@@ -4,14 +4,12 @@
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
 
-data "aws_iam_policy" "workload_boundary" {
-  name = "vivekium-workload-boundary"
-}
-
 locals {
   name_prefix = "vivekium"
-  image_uri   = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com/${var.ecr_repository}@${var.image_digest}"
-  app_origin  = "https://app.${var.domain}"
+  # Built, not looked up: the release role may not list IAM policies, and bootstrap owns this name.
+  workload_boundary_arn = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:policy/vivekium-workload-boundary"
+  image_uri             = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com/${var.ecr_repository}@${var.image_digest}"
+  app_origin            = "https://app.${var.domain}"
   domain_names = [
     var.domain,
     "www.${var.domain}",
@@ -72,7 +70,7 @@ module "queues" {
 module "functions" {
   source                   = "../modules/functions"
   name_prefix              = local.name_prefix
-  permissions_boundary_arn = data.aws_iam_policy.workload_boundary.arn
+  permissions_boundary_arn = local.workload_boundary_arn
   image_uri                = local.image_uri
   image_digest             = var.image_digest
   vpc_id                   = module.network.vpc_id
@@ -89,7 +87,7 @@ module "functions" {
 module "media_task" {
   source                   = "../modules/media_task"
   name_prefix              = local.name_prefix
-  permissions_boundary_arn = data.aws_iam_policy.workload_boundary.arn
+  permissions_boundary_arn = local.workload_boundary_arn
   image_uri                = local.image_uri
   bucket_arns              = { media = module.storage.buckets["media"].arn }
   vpc_id                   = module.network.vpc_id
@@ -113,7 +111,7 @@ module "edge" {
   web_assets_bucket           = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
   web_assets_base_policy_json = module.storage.web_assets_tls_policy_json
   firebase_auth_host          = var.firebase_auth_host
-  permissions_boundary_arn    = data.aws_iam_policy.workload_boundary.arn
+  permissions_boundary_arn    = local.workload_boundary_arn
 }
 
 module "mail" {
@@ -126,7 +124,7 @@ module "mail" {
 module "schedules" {
   source                   = "../modules/schedules"
   name_prefix              = local.name_prefix
-  permissions_boundary_arn = data.aws_iam_policy.workload_boundary.arn
+  permissions_boundary_arn = local.workload_boundary_arn
   target_queue_arn         = module.queues.queues["data-duties"].arn
 }
 
