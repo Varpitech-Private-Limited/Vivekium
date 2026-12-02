@@ -1,0 +1,132 @@
+# Proves the GitHub to AWS connection, and nothing else.
+#
+# It assumes each role over OIDC, prints the identity AWS sees and the claims the
+# token carried, then asserts that the guardrails refuse what they must. It
+# changes no resource. The deployment pipelines (DEVOPS_DELIVERY section 5) use
+# the same roles and are a separate piece of work.
+#
+# The OIDC token itself is masked and never printed; only its payload claims are.
+name: AWS connection check
+
+on:
+  # Same-repository pull requests that touch the trust or this file.
+  pull_request:
+    paths:
+      - ".github/workflows/aws-connection-check.yml"
+      - "infra/bootstrap/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aws-connection-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: ap-south-1
+
+jobs:
+  plan-role:
+    name: Plan role (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A fork pull request receives no OIDC token and no variables.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Show the token claims AWS will judge
+        run: |
+          set -euo pipefail
+          token="$(curl -sSf -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" | jq -r .value)"
+          echo "::add-mask::${token}"
+          python3 - "$token" <<'PY'
+          import base64, json, sys
+          part = sys.argv[1].split(".")[1]
+          claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+          keep = ("sub", "aud", "environment", "ref", "repository", "repository_id", "job_workflow_ref", "event_name")
+          print(json.dumps({k: claims.get(k) for k in keep}, indent=2))
+          PY
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: gha-plan-check
+          role-duration-seconds: 900
+
+      - name: Identity and a read
+        run: |
+          # The logs of a public repository are public: print the role, not the account or bucket names.
+          aws sts get-caller-identity --query Arn --output text | sed -E 's/[0-9]{12}/ACCOUNT/'
+          aws s3api list-buckets >/dev/null && echo "read ok"
+
+      - name: The plan role cannot write
+        run: |
+          if aws s3api create-bucket --bucket "vivekium-should-not-exist-$GITHUB_RUN_ID" \
+               --create-bucket-configuration LocationConstraint=ap-south-1 2>err.txt; then
+            echo "FAIL: the plan role created a bucket" >&2; exit 1
+          fi
+          grep -q "AccessDenied" err.txt || { cat err.txt >&2; echo "FAIL: refused for a reason other than access" >&2; exit 1; }
+          echo "write refused, as designed"
+
+  release-role:
+    name: Release role (gated environment)
+    needs: plan-role
+    # The release role trusts one gated environment, and that environment is
+    # limited to main. Only a manual run on main can reach it.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Show the token claims AWS will judge
+        run: |
+          set -euo pipefail
+          token="$(curl -sSf -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" | jq -r .value)"
+          echo "::add-mask::${token}"
+          python3 - "$token" <<'PY'
+          import base64, json, sys
+          part = sys.argv[1].split(".")[1]
+          claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+          keep = ("sub", "aud", "environment", "ref", "repository", "repository_id", "job_workflow_ref", "event_name")
+          print(json.dumps({k: claims.get(k) for k in keep}, indent=2))
+          PY
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: gha-release-check
+          role-duration-seconds: 900
+
+      - name: Identity and a read
+        run: |
+          aws sts get-caller-identity --query Arn --output text | sed -E 's/[0-9]{12}/ACCOUNT/'
+          aws ec2 describe-availability-zones >/dev/null && echo "read ok"
+
+      - name: The guardrails refuse what they must
+        run: |
+          refuse() {
+            local label="$1"; shift
+            if "$@" >/dev/null 2>err.txt; then
+              echo "FAIL: ${label} was allowed" >&2; exit 1
+            fi
+            grep -qE "AccessDenied|UnauthorizedOperation|not authorized" err.txt \
+              || { cat err.txt >&2; echo "FAIL: ${label} failed for a reason other than access" >&2; exit 1; }
+            echo "refused: ${label}"
+          }
+          refuse "reading an IAM user's access keys" aws iam list-access-keys --user-name vivekium-admin
+          refuse "touching the OIDC trust" aws iam get-open-id-connect-provider \
+            --open-id-connect-provider-arn "arn:aws:iam::$(aws sts get-caller-identity --query Account --output text):oidc-provider/token.actions.githubusercontent.com"
+          refuse "a region outside the approved two" aws ec2 describe-vpcs --region eu-west-1
+          refuse "reading a secret value" aws secretsmanager get-secret-value --secret-id vivekium-guardrail-probe

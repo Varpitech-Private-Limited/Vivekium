@@ -1,0 +1,543 @@
+# Two roles, matching DEVOPS_DELIVERY section 5 and sdlc-automation:
+#   vivekium-gha-plan     read-only: pull request plans and the weekly drift plan
+#   vivekium-gha-release  apply and deploy, only from the gated environment
+#
+# Neither role can change these roles, the OIDC provider or the permissions
+# boundary (guardrails below), so a pipeline run cannot widen its own trust.
+
+# ── Plan role ────────────────────────────────────────────────────────────────
+
+resource "aws_iam_role" "plan" {
+  name                 = "vivekium-gha-plan"
+  description          = "GitHub Actions: terraform plan and drift. Read-only."
+  assume_role_policy   = data.aws_iam_policy_document.plan_trust.json
+  max_session_duration = 3600
+}
+
+resource "aws_iam_role_policy_attachment" "plan_read_only" {
+  role       = aws_iam_role.plan.name
+  policy_arn = "arn:${local.partition}:iam::aws:policy/ReadOnlyAccess"
+}
+
+data "aws_iam_policy_document" "plan_state" {
+  # Read the state. A plan runs with -lock=false, so it never writes.
+  statement {
+    sid       = "ReadStateObjects"
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
+    resources = ["${local.state_bucket}/${var.release_state_prefix}*"]
+  }
+
+  statement {
+    sid       = "ListStateBucket"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+    resources = [local.state_bucket]
+  }
+}
+
+# ReadOnlyAccess includes data-plane reads. Close the ones that would expose
+# application data or secrets to a role that only needs to describe resources.
+data "aws_iam_policy_document" "plan_denies" {
+  statement {
+    sid    = "NoDataPlaneReads"
+    effect = "Deny"
+    # Not denied, because `terraform plan` needs them to refresh: lambda:GetFunction*
+    # (returns function configuration, including environment variables) and
+    # ecs:DescribeTaskDefinition. Secrets therefore stay out of environment
+    # variables and task definitions (DEVOPS_DELIVERY section 4).
+    actions = [
+      "athena:GetQueryResults",
+      "dynamodb:BatchGetItem",
+      "dynamodb:GetItem",
+      "dynamodb:GetRecords",
+      "dynamodb:GetShardIterator",
+      "dynamodb:PartiQLSelect",
+      "dynamodb:Query",
+      "dynamodb:Scan",
+      "kinesis:GetRecords",
+      "kms:Decrypt",
+      "logs:FilterLogEvents",
+      "logs:GetLogEvents",
+      "logs:GetLogRecord",
+      "logs:GetQueryResults",
+      "logs:StartLiveTail",
+      "logs:StartQuery",
+      "secretsmanager:BatchGetSecretValue",
+      "secretsmanager:GetSecretValue",
+      "sqs:ReceiveMessage",
+    ]
+    resources = ["*"]
+  }
+
+  # Parameters in THIS account only. Public AWS parameters (AMI lookups under
+  # /aws/service/) carry no account id and stay readable for Terraform.
+  statement {
+    sid    = "NoOwnParameterReads"
+    effect = "Deny"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameterHistory",
+      "ssm:GetParameters",
+      "ssm:GetParametersByPath",
+    ]
+    resources = ["arn:${local.partition}:ssm:*:${local.account_id}:parameter/*"]
+  }
+
+  statement {
+    sid           = "NoObjectReadsOutsideState"
+    effect        = "Deny"
+    actions       = ["s3:GetObject*"]
+    not_resources = ["${local.state_bucket}/${var.release_state_prefix}*"]
+  }
+}
+
+resource "aws_iam_role_policy" "plan_state" {
+  name   = "state-read"
+  role   = aws_iam_role.plan.id
+  policy = data.aws_iam_policy_document.plan_state.json
+}
+
+resource "aws_iam_role_policy" "plan_denies" {
+  name   = "no-data-reads"
+  role   = aws_iam_role.plan.id
+  policy = data.aws_iam_policy_document.plan_denies.json
+}
+
+# ── Release role ─────────────────────────────────────────────────────────────
+#
+# OWNER RULING 2026-12-02: the release role holds the full service rights the
+# approved architecture needs, with the account boundary held by explicit
+# denies, the region lock, and a permissions boundary on every role it creates.
+# It is not narrowed to the first slice. Adding a service the design later needs
+# is a change to this file, applied from the administrator's machine.
+
+resource "aws_iam_role" "release" {
+  name                 = "vivekium-gha-release"
+  description          = "GitHub Actions: terraform apply and release. Only from the gated environment."
+  assume_role_policy   = data.aws_iam_policy_document.release_trust.json
+  max_session_duration = 3600
+}
+
+# What the approved design uses (CLOUD_WORKLOADS.md, DEVOPS_DELIVERY.md).
+data "aws_iam_policy_document" "release_services" {
+  # checkov:skip=CKV_AWS_107: the release role holds full service rights by owner ruling 2026-12-02; the account boundary is the Deny set in release_guardrails, the region lock and the permissions boundary
+  # checkov:skip=CKV_AWS_108: the release role holds full service rights by owner ruling 2026-12-02; the account boundary is the Deny set in release_guardrails, the region lock and the permissions boundary
+  # checkov:skip=CKV_AWS_110: the release role holds full service rights by owner ruling 2026-12-02; the account boundary is the Deny set in release_guardrails, the region lock and the permissions boundary
+  statement {
+    sid    = "ApprovedServices"
+    effect = "Allow"
+    actions = [
+      "acm:*",
+      "application-autoscaling:*",
+      "apigateway:*",
+      "autoscaling:*",
+      "backup:*",
+      "bedrock:*",
+      "budgets:*",
+      "ce:*",
+      "cloudfront:*",
+      "cloudwatch:*",
+      "dynamodb:*",
+      "ec2:*",
+      "ecr:*",
+      "ecs:*",
+      "events:*",
+      "kms:*",
+      "lambda:*",
+      "logs:*",
+      "rds:*",
+      "route53:*",
+      "s3:*",
+      "scheduler:*",
+      "secretsmanager:*",
+      "ses:*",
+      "sns:*",
+      "sqs:*",
+      "ssm:*",
+      "tag:*",
+      "transcribe:*",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "ReadAccountState"
+    effect = "Allow"
+    actions = [
+      "cloudtrail:DescribeTrails",
+      "cloudtrail:GetTrailStatus",
+      "cloudtrail:LookupEvents",
+      "iam:GetAccountSummary",
+      "iam:ListAccountAliases",
+      "sts:GetCallerIdentity",
+    ]
+    resources = ["*"]
+  }
+}
+
+# IAM, scoped. The release role may create and shape roles named vivekium-wl-*, but
+# only roles that carry the permissions boundary, so nothing it creates can be
+# more powerful than the boundary.
+data "aws_iam_policy_document" "release_iam" {
+  # The actions IAM evaluates the boundary condition on.
+  statement {
+    sid    = "ShapeWorkloadRoles"
+    effect = "Allow"
+    actions = [
+      "iam:CreateRole",
+      "iam:PutRolePolicy",
+      "iam:DeleteRolePolicy",
+      "iam:AttachRolePolicy",
+      "iam:DetachRolePolicy",
+      "iam:PutRolePermissionsBoundary",
+    ]
+    resources = [local.workload_role]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [local.boundary_arn]
+    }
+  }
+
+  statement {
+    sid    = "ManageWorkloadRoleMetadata"
+    effect = "Allow"
+    actions = [
+      "iam:DeleteRole",
+      "iam:UpdateRole",
+      "iam:UpdateAssumeRolePolicy",
+      "iam:TagRole",
+      "iam:UntagRole",
+    ]
+    resources = [local.workload_role]
+  }
+
+  statement {
+    sid    = "ReadWorkloadRoles"
+    effect = "Allow"
+    actions = [
+      "iam:GetRole",
+      "iam:GetRolePolicy",
+      "iam:ListRolePolicies",
+      "iam:ListAttachedRolePolicies",
+      "iam:ListRoleTags",
+      "iam:ListInstanceProfilesForRole",
+    ]
+    resources = [local.workload_role]
+  }
+
+  statement {
+    sid    = "ManageWorkloadPolicies"
+    effect = "Allow"
+    actions = [
+      "iam:CreatePolicy",
+      "iam:DeletePolicy",
+      "iam:CreatePolicyVersion",
+      "iam:DeletePolicyVersion",
+      "iam:GetPolicy",
+      "iam:GetPolicyVersion",
+      "iam:ListPolicyVersions",
+      "iam:TagPolicy",
+      "iam:UntagPolicy",
+    ]
+    resources = ["arn:${local.partition}:iam::${local.account_id}:policy/vivekium-*"]
+  }
+
+  statement {
+    sid    = "ManageInstanceProfiles"
+    effect = "Allow"
+    actions = [
+      "iam:CreateInstanceProfile",
+      "iam:DeleteInstanceProfile",
+      "iam:GetInstanceProfile",
+      "iam:AddRoleToInstanceProfile",
+      "iam:RemoveRoleFromInstanceProfile",
+      "iam:TagInstanceProfile",
+    ]
+    resources = ["arn:${local.partition}:iam::${local.account_id}:instance-profile/vivekium-*"]
+  }
+
+  statement {
+    sid       = "PassWorkloadRoles"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = [local.workload_role]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values = [
+        "apigateway.amazonaws.com",
+        "backup.amazonaws.com",
+        "ec2.amazonaws.com",
+        "ecs-tasks.amazonaws.com",
+        "events.amazonaws.com",
+        "lambda.amazonaws.com",
+        "monitoring.rds.amazonaws.com",
+        "scheduler.amazonaws.com",
+        "vpc-flow-logs.amazonaws.com",
+      ]
+    }
+  }
+
+  statement {
+    sid       = "ServiceLinkedRoles"
+    effect    = "Allow"
+    actions   = ["iam:CreateServiceLinkedRole", "iam:GetRole"]
+    resources = ["arn:${local.partition}:iam::${local.account_id}:role/aws-service-role/*"]
+  }
+
+  statement {
+    sid       = "ReadAwsManagedPolicies"
+    effect    = "Allow"
+    actions   = ["iam:GetPolicy", "iam:GetPolicyVersion"]
+    resources = ["arn:${local.partition}:iam::aws:policy/*"]
+  }
+}
+
+# The account boundary. A Deny wins over any Allow above.
+data "aws_iam_policy_document" "release_guardrails" {
+  # Only the home region and us-east-1 (CloudFront certificate). Global services
+  # that have no region are listed so they are not refused by accident.
+  statement {
+    sid    = "OnlyApprovedRegions"
+    effect = "Deny"
+    not_actions = [
+      "budgets:*",
+      "ce:*",
+      "cloudfront:*",
+      "iam:*",
+      "route53:*",
+      "sts:*",
+    ]
+    resources = ["*"]
+
+    condition {
+      test     = "StringNotEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.allowed_regions
+    }
+  }
+
+  statement {
+    sid    = "NoAccountOrBilling"
+    effect = "Deny"
+    actions = [
+      "account:*",
+      "aws-portal:*",
+      "billing:*",
+      "aws-marketplace:*",
+      "organizations:*",
+      "payments:*",
+      "purchase-orders:*",
+      "savingsplans:*",
+      "ec2:PurchaseReservedInstancesOffering",
+      "ec2:PurchaseHostReservation",
+      "rds:PurchaseReservedDBInstancesOffering",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "NoHumanIdentitiesOrFederation"
+    effect = "Deny"
+    actions = [
+      "iam:*AccessKey*",
+      "iam:*AccountAlias",
+      "iam:*AccountPasswordPolicy",
+      "iam:*Group*",
+      "iam:*LoginProfile",
+      "iam:*MFADevice",
+      "iam:*OpenIDConnectProvider*",
+      "iam:*SAMLProvider*",
+      "iam:*ServerCertificate*",
+      "iam:*SigningCertificate",
+      "iam:*SSHPublicKey",
+      "iam:*User*",
+      "iam:*VirtualMFADevice",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "ProtectBootstrapIdentity"
+    effect    = "Deny"
+    actions   = ["iam:*"]
+    resources = local.bootstrap_iam
+  }
+
+  statement {
+    sid       = "RolesMustCarryTheBoundary"
+    effect    = "Deny"
+    actions   = ["iam:CreateRole", "iam:PutRolePermissionsBoundary"]
+    resources = ["*"]
+
+    condition {
+      test     = "StringNotEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [local.boundary_arn]
+    }
+  }
+
+  statement {
+    sid       = "BoundaryCannotBeRemoved"
+    effect    = "Deny"
+    actions   = ["iam:DeleteRolePermissionsBoundary"]
+    resources = ["*"]
+  }
+
+  # A release deploys; it does not open a shell on running workloads or copy a
+  # table out. None of these is in the approved design.
+  statement {
+    sid    = "NoShellOrBulkDataPaths"
+    effect = "Deny"
+    actions = [
+      "backup:StartCopyJob",
+      "dynamodb:ExportTableToPointInTime",
+      "dynamodb:RestoreTableFromBackup",
+      "dynamodb:RestoreTableToPointInTime",
+      "ec2:ModifyImageAttribute",
+      "ec2:ModifySnapshotAttribute",
+      "ecs:ExecuteCommand",
+      "logs:CreateExportTask",
+      "rds:ModifyDBSnapshotAttribute",
+      "rds:ModifyDBClusterSnapshotAttribute",
+      "ssm:CreateAssociation",
+      "ssm:CreateAssociationBatch",
+      "ssm:CreateMaintenanceWindow",
+      "ssm:RegisterTaskWithMaintenanceWindow",
+      "ssm:ResumeSession",
+      "ssm:SendCommand",
+      "ssm:StartAssociationsOnce",
+      "ssm:StartAutomationExecution",
+      "ssm:StartChangeRequestExecution",
+      "ssm:StartSession",
+      "ssm:UpdateAssociation",
+    ]
+    resources = ["*"]
+  }
+
+  # The pipeline's own audit trail is not the pipeline's to switch off.
+  statement {
+    sid    = "NoTrailTampering"
+    effect = "Deny"
+    actions = [
+      "cloudtrail:DeleteTrail",
+      "cloudtrail:PutEventSelectors",
+      "cloudtrail:StopLogging",
+      "cloudtrail:UpdateTrail",
+    ]
+    resources = ["*"]
+  }
+
+  # Secrets are created empty and filled by the owner; values never enter state
+  # (DEVOPS_DELIVERY section 4). Nothing in a release reads application data.
+  statement {
+    sid    = "NoApplicationDataReads"
+    effect = "Deny"
+    actions = [
+      "athena:GetQueryResults",
+      "dynamodb:BatchGetItem",
+      "dynamodb:GetItem",
+      "dynamodb:GetRecords",
+      "dynamodb:GetShardIterator",
+      "dynamodb:PartiQLSelect",
+      "dynamodb:Query",
+      "dynamodb:Scan",
+      "kinesis:GetRecords",
+      "kms:Decrypt",
+      "logs:FilterLogEvents",
+      "logs:GetLogEvents",
+      "logs:GetLogRecord",
+      "logs:GetQueryResults",
+      "logs:StartLiveTail",
+      "logs:StartQuery",
+      "secretsmanager:BatchGetSecretValue",
+      "secretsmanager:GetSecretValue",
+      "sqs:ReceiveMessage",
+    ]
+    resources = ["*"]
+  }
+
+  # Parameters in THIS account only. Public AWS parameters (AMI lookups under
+  # /aws/service/) carry no account id and stay readable for Terraform.
+  statement {
+    sid    = "NoOwnParameterReads"
+    effect = "Deny"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameterHistory",
+      "ssm:GetParameters",
+      "ssm:GetParametersByPath",
+    ]
+    resources = ["arn:${local.partition}:ssm:*:${local.account_id}:parameter/*"]
+  }
+
+  # Reading objects is not a deployment capability. State and the web and
+  # artifact buckets (named vivekium-web-* and vivekium-artifacts-*; application
+  # data buckets must never use those prefixes) stay readable.
+  statement {
+    sid     = "NoObjectReadsOutsideDeployBuckets"
+    effect  = "Deny"
+    actions = ["s3:GetObject*"]
+    not_resources = [
+      "${local.state_bucket}/${var.release_state_prefix}*",
+      "arn:${local.partition}:s3:::vivekium-web-*/*",
+      "arn:${local.partition}:s3:::vivekium-artifacts-*/*",
+    ]
+  }
+
+  # The state bucket predates Terraform and is not managed by it. A release may
+  # use its own prefix and nothing else in that bucket.
+  statement {
+    sid    = "StateBucketIsNotAReleaseResource"
+    effect = "Deny"
+    actions = [
+      "s3:DeleteBucket",
+      "s3:DeleteBucketPolicy",
+      "s3:PutBucketAcl",
+      "s3:PutBucketPolicy",
+      "s3:PutBucketPublicAccessBlock",
+      "s3:PutBucketVersioning",
+      "s3:PutEncryptionConfiguration",
+      "s3:PutLifecycleConfiguration",
+    ]
+    resources = [local.state_bucket]
+  }
+
+  # State history is kept: a release never deletes an object version.
+  statement {
+    sid       = "StateHistoryIsKept"
+    effect    = "Deny"
+    actions   = ["s3:DeleteObjectVersion"]
+    resources = ["${local.state_bucket}/*"]
+  }
+
+  # The bootstrap state records the pipeline's own trust.
+  statement {
+    sid       = "BootstrapStateIsOffLimits"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = ["${local.state_bucket}/bootstrap/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "release_services" {
+  name   = "approved-services"
+  role   = aws_iam_role.release.id
+  policy = data.aws_iam_policy_document.release_services.json
+}
+
+resource "aws_iam_role_policy" "release_iam" {
+  name   = "scoped-iam"
+  role   = aws_iam_role.release.id
+  policy = data.aws_iam_policy_document.release_iam.json
+}
+
+resource "aws_iam_role_policy" "release_guardrails" {
+  name   = "guardrails"
+  role   = aws_iam_role.release.id
+  policy = data.aws_iam_policy_document.release_guardrails.json
+}
