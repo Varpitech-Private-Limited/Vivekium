@@ -16,6 +16,13 @@ variable "image_uri" {
 variable "bucket_arns" {
   description = "Buckets the task reads recordings from and writes results to."
   type        = map(string)
+
+  # The site's own assets are published only by the release; a function that
+  # could write them could serve script to every visitor.
+  validation {
+    condition     = !contains(keys(var.bucket_arns), "web_assets")
+    error_message = "bucket_arns must not include web_assets."
+  }
 }
 
 variable "subnet_ids" {

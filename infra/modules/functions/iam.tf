@@ -50,12 +50,6 @@ data "aws_iam_policy_document" "base" {
 # api and worker: database, table, files, models, queue sends. web touches none of it.
 data "aws_iam_policy_document" "data" {
   statement {
-    sid       = "DatabaseSecret"
-    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
-    resources = [var.db_secret_arn]
-  }
-
-  statement {
     sid       = "DatabaseIamAuth"
     actions   = ["rds-db:connect"]
     resources = ["arn:${local.partition}:rds-db:${local.region}:${local.account}:dbuser:${var.db_cluster_resource_id}/*"]
@@ -131,12 +125,23 @@ data "aws_iam_policy_document" "worker" {
   }
 }
 
+# shortcut: the master secret serves only the phase 2 deep health check on the
+# api; phase 3 adds an application database user with IAM auth and drops this.
+data "aws_iam_policy_document" "api_database_secret" {
+  statement {
+    sid       = "DatabaseSecret"
+    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = [var.db_secret_arn]
+  }
+}
+
 data "aws_iam_policy_document" "combined" {
   for_each = local.functions
   source_policy_documents = compact([
     data.aws_iam_policy_document.base[each.key].json,
     each.key == "web" ? "" : data.aws_iam_policy_document.data.json,
     each.key == "worker" ? data.aws_iam_policy_document.worker.json : "",
+    each.key == "api" ? data.aws_iam_policy_document.api_database_secret.json : "",
   ])
 }
 

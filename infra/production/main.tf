@@ -79,7 +79,7 @@ module "functions" {
   subnet_ids               = module.network.private_subnet_ids
   queues                   = module.queues.queues
   table_arn                = module.tables.table_arn
-  bucket_arns              = { for k, b in module.storage.buckets : k => b.arn }
+  bucket_arns              = { for k in ["uploads", "media"] : k => module.storage.buckets[k].arn }
   db_cluster_resource_id   = module.database.cluster_resource_id
   db_secret_arn            = module.database.master_user_secret_arn
   db_endpoint              = module.database.endpoint
@@ -91,7 +91,7 @@ module "media_task" {
   name_prefix              = local.name_prefix
   permissions_boundary_arn = data.aws_iam_policy.workload_boundary.arn
   image_uri                = local.image_uri
-  bucket_arns              = { for k, b in module.storage.buckets : k => b.arn }
+  bucket_arns              = { media = module.storage.buckets["media"].arn }
   vpc_id                   = module.network.vpc_id
   subnet_ids               = module.network.private_subnet_ids
 }
