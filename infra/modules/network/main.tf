@@ -1,6 +1,7 @@
 data "aws_region" "current" {}
 
 data "aws_availability_zones" "available" {
+  # checkov:skip=CKV_AWS_394: the first az_count zones are taken in name order, so a zone AWS adds later never enters the set; pinning zone ids would put a region literal in the module
   state = "available"
 }
 

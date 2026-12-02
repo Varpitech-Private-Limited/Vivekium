@@ -3,6 +3,7 @@
 # created by that same plan would not exist yet when the copy runs.
 # Images are promoted by digest, so tags never move.
 resource "aws_ecr_repository" "app" {
+  # checkov:skip=CKV_AWS_136: AES256 at rest; a customer-managed KMS key bills monthly while idle and adds nothing for public-source images
   name                 = "vivekium-app"
   image_tag_mutability = "IMMUTABLE"
 
