@@ -1,0 +1,92 @@
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
+
+locals {
+  account_id    = data.aws_caller_identity.current.account_id
+  partition     = data.aws_partition.current.partition
+  oidc_host     = "token.actions.githubusercontent.com"
+  state_bucket  = "arn:${local.partition}:s3:::${var.state_bucket}"
+  boundary_arn  = "arn:${local.partition}:iam::${local.account_id}:policy/vivekium-workload-boundary"
+  workload_role = "arn:${local.partition}:iam::${local.account_id}:role/vivekium-*"
+  bootstrap_iam = [
+    "arn:${local.partition}:iam::${local.account_id}:role/vivekium-gha-*",
+    "arn:${local.partition}:iam::${local.account_id}:policy/vivekium-gha-*",
+    local.boundary_arn,
+    "arn:${local.partition}:iam::${local.account_id}:oidc-provider/${local.oidc_host}",
+  ]
+}
+
+# GitHub's token issuer. AWS validates the issuer's certificate chain itself, so
+# no thumbprint is given. Nothing here is a secret.
+resource "aws_iam_openid_connect_provider" "github" {
+  url            = "https://${local.oidc_host}"
+  client_id_list = ["sts.amazonaws.com"]
+}
+
+# ── Trust ────────────────────────────────────────────────────────────────────
+#
+# THE TRUST IS THE SECURITY BOUNDARY, because the repository is public: anyone
+# can read the workflows and open a fork pull request. Three things hold it.
+#
+#   1. `sub` is the IMMUTABLE form, with the numeric owner and repository ids.
+#      A repository deleted and re-created under the same name, or a fork, has
+#      different ids and cannot assume these roles.
+#   2. `aud` is sts.amazonaws.com and nothing else.
+#   3. The release role accepts only a job that names the gated environment.
+#      That environment requires a reviewer and, in GitHub, is limited to main.
+#
+# A condition key the policy language does not recognise matches nothing, so a
+# mistake in any of these fails closed.
+
+data "aws_iam_policy_document" "plan_trust" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${local.oidc_host}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    # A pull request from this repository, and a run on main. A fork pull
+    # request receives no OIDC token from GitHub at all.
+    condition {
+      test     = "StringEquals"
+      variable = "${local.oidc_host}:sub"
+      values = [
+        "${var.github_subject_prefix}:pull_request",
+        "${var.github_subject_prefix}:ref:refs/heads/main",
+      ]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "release_trust" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${local.oidc_host}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${local.oidc_host}:sub"
+      values   = [for name in var.release_environment_names : "${var.github_subject_prefix}:environment:${name}"]
+    }
+  }
+}

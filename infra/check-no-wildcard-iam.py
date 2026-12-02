@@ -90,6 +90,22 @@ RESOURCELESS_ACTIONS = {
 #:
 #: Keyed by document name so this stays an enumeration rather than a rule about
 #: shapes: a new resource policy has to be added here, with its reason.
+#: OWNER-RULED BROAD GRANTS, the one place a wildcard Allow is accepted.
+#:
+#: Owner ruling 2026-12-02: the GitHub release role holds the full service rights
+#: the approved architecture needs and is not narrowed to the first slice. The
+#: control is not a short action list; it is the explicit Deny statements beside
+#: it (region lock, no account or billing, no human identities, bootstrap
+#: identity protected, no application-data reads), the permissions boundary on
+#: every role it creates, and a trust that accepts one gated environment.
+#: Both documents live in `bootstrap/`, which only the administrator applies. A
+#: Deny in these files is still judged by the normal rule; only the Allow
+#: wildcard is excused, and only for the documents named here.
+OWNER_RULED_DOCUMENTS = {
+    "release_services": "the release role's service rights (owner ruling 2026-12-02). Bounded by the Deny statements and region lock in `release_guardrails` and by the permissions boundary on created roles.",
+    "workload_boundary": "a permissions BOUNDARY, which caps and never grants. Each workload role carries its own narrow policy; this lists the data-plane verbs a role may ever hold.",
+}
+
 RESOURCE_POLICY_DOCUMENTS = {
     "kms": "a KMS key policy. Its `Resource` can only be the key it is attached to, and the `kms:*` grant to the account root is what makes the key manageable at all.",
     "source_key": "the image builder's dedicated KMS key policy. Its `Resource` can only be that key, and the account-root grant enables IAM-controlled administration without granting the builder access to application data.",
@@ -158,7 +174,7 @@ def main() -> int:
             for match in re.finditer(r'data\s+"aws_iam_policy_document"\s+"(\w+)"', source):
                 if source.count("\n", 0, match.start()) + 1 <= line:
                     owner = match.group(1)
-            if owner in RESOURCE_POLICY_DOCUMENTS:
+            if owner in RESOURCE_POLICY_DOCUMENTS or owner in OWNER_RULED_DOCUMENTS:
                 continue
 
             effect = _field(body, "effect")
