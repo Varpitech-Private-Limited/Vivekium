@@ -100,6 +100,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      fingerprint: ${{ steps.plan.outputs.fingerprint }}
     env:
       TF_VAR_region: ${{ vars.AWS_REGION }}
       TF_VAR_certificate_region: ${{ vars.CERT_REGION }}
@@ -135,26 +137,25 @@ jobs:
             -backend-config="use_lockfile=true"
 
       - name: plan
+        id: plan
         # The plan role is read-only, so it cannot write the lock file.
+        # The binary plan is never uploaded: the repository is public and an
+        # artifact is downloadable by anyone signed in. The apply job re-plans
+        # and must reach the same fingerprint as the plan the owner reviewed.
         run: |
+          set -euo pipefail
           terraform plan -input=false -no-color -lock=false -out=tfplan -var "image_digest=${DIGEST}"
-          terraform show -no-color tfplan | sed -E 's/[0-9]{12}/ACCOUNT/g' > "$RUNNER_TEMP/plan.txt"
+          fingerprint="$(terraform show -json tfplan | jq -S '[.resource_changes[] | {address, actions: .change.actions, after: .change.after}]' | sha256sum | cut -d' ' -f1)"
+          echo "fingerprint=${fingerprint}" >> "$GITHUB_OUTPUT"
+          terraform show -no-color tfplan             | sed -E 's/[0-9]{12}/ACCOUNT/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/EMAIL/g' > "$RUNNER_TEMP/plan.txt"
           {
             echo "### Terraform plan for image \`${DIGEST}\`"
+            echo "Fingerprint \`${fingerprint}\`"
             echo '```'
             head -c 900000 "$RUNNER_TEMP/plan.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: tfplan
-          path: |
-            infra/production/tfplan
-            infra/production/.terraform.lock.hcl
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 5
+          rm -f tfplan
 
   apply:
     name: Apply and promote (owner approval)
@@ -171,14 +172,15 @@ jobs:
       TAG: ${{ needs.build.outputs.tag }}
       ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
       AWS_REGION: ${{ vars.AWS_REGION }}
+      REVIEWED_FINGERPRINT: ${{ needs.plan.outputs.fingerprint }}
+      TF_VAR_region: ${{ vars.AWS_REGION }}
+      TF_VAR_certificate_region: ${{ vars.CERT_REGION }}
+      TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
+      TF_VAR_firebase_auth_host: ${{ vars.FIREBASE_AUTH_HOST }}
+      TF_VAR_ecr_repository: ${{ vars.ECR_REPOSITORY }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: tfplan
-          path: infra/production
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -239,14 +241,21 @@ jobs:
           aws rds wait db-cluster-snapshot-available --db-cluster-snapshot-identifier "$snapshot"
           echo "snapshot ${snapshot} available"
 
-      - name: Apply the saved plan
+      - name: Apply the reviewed plan
         working-directory: infra/production
         run: |
+          set -euo pipefail
           terraform init -input=false -no-color \
             -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
             -backend-config="key=production/terraform.tfstate" \
             -backend-config="region=${{ vars.AWS_REGION }}" \
             -backend-config="use_lockfile=true"
+          terraform plan -input=false -no-color -out=tfplan -var "image_digest=${DIGEST}" > /dev/null
+          fingerprint="$(terraform show -json tfplan | jq -S '[.resource_changes[] | {address, actions: .change.actions, after: .change.after}]' | sha256sum | cut -d' ' -f1)"
+          if [ "$fingerprint" != "$REVIEWED_FINGERPRINT" ]; then
+            echo "::error::The plan changed after review (${REVIEWED_FINGERPRINT} -> ${fingerprint}). Re-run the release."
+            exit 1
+          fi
           terraform apply -input=false -no-color tfplan
           terraform output -json functions > "$RUNNER_TEMP/functions.json"
           echo "DISTRIBUTION_ID=$(terraform output -raw distribution_id)" >> "$GITHUB_ENV"
