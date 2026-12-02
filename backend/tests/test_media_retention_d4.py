@@ -14,7 +14,7 @@ promise is kept by three things this file pins together:
     deletion it did not see;
 
 plus the retry pass for raw segments whose deletion did not confirm, and the
-S3 half of the same promise in `infra/modules/s3`, which is only the backstop.
+S3 half of the same promise in `infra/legacy/modules/s3`, which is only the backstop.
 """
 from __future__ import annotations
 

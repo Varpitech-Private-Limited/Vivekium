@@ -74,7 +74,7 @@ SUPPORT_CHECKED: frozenset[tuple[str, str]] = frozenset(
 TRAIL_VERSION = 2
 
 #: The ERROR log event a withheld statement produces. A CloudWatch metric
-#: filter matches this exact token (infra/modules/observability), so it is a
+#: filter matches this exact token (infra/legacy/modules/observability), so it is a
 #: constant and a test pins the log line to it.
 WITHHELD_LOG_EVENT = "prism.statement_withheld_for_review"
 

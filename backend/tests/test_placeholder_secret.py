@@ -17,7 +17,7 @@ key is supposed to cost the internet segment of AI Reach; a missing SMTP
 password is supposed to be a loud warning at startup. All of those are written
 and tested. None of them run if the task cannot start.
 
-Secrets Manager refuses an empty `SecretString`, so `infra/modules/secrets`
+Secrets Manager refuses an empty `SecretString`, so `infra/legacy/modules/secrets`
 seeds every secret with a sentinel instead, and `app.core.config` turns that
 sentinel back into "" before anything reads it.
 

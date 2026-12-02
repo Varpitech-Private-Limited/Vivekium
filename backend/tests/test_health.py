@@ -164,7 +164,7 @@ async def test_health_gives_up_on_a_hanging_redis(monkeypatch) -> None:
     """
     assert health_module.PROBE_TIMEOUT_SECONDS < 10, (
         "the probe may not outlast the load balancer's health check timeout, "
-        "which infra/environments/*/main.tf sets to 10 seconds"
+        "which infra/legacy/environments/*/main.tf sets to 10 seconds"
     )
 
     monkeypatch.setattr("app.core.db.get_session_factory", lambda: lambda: _Session())

@@ -367,7 +367,7 @@ resource "aws_cloudwatch_metric_alarm" "lambda_throttles" {
 #
 # THERE WAS NO ELASTICACHE ALARM AT ALL, and this is the gap that mattered
 # most, because of a decision made deliberately elsewhere.
-# `maxmemory-policy` is `noeviction` (see `infra/modules/elasticache`): LRU
+# `maxmemory-policy` is `noeviction` (see `infra/legacy/modules/elasticache`): LRU
 # would evict a live assessment's proctoring warning counter under memory
 # pressure and silently reset a candidate's warnings to zero.
 #

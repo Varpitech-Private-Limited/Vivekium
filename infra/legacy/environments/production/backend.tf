@@ -4,7 +4,7 @@
  * A FILE OF ITS OWN, deliberately, and the same shape as
  * `../pilot/backend.tf`. `terraform plan` refuses to run against an
  * uninitialised backend, and the offline planning profile has no credentials
- * and no network to initialise an S3 backend with, so `infra/plan-offline.sh`
+ * and no network to initialise an S3 backend with, so `infra/legacy/plan-offline.sh`
  * plans a copy of this directory with this one file left out. That is the whole
  * reason it is not in `main.tf`.
  *

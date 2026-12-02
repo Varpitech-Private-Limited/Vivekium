@@ -370,7 +370,7 @@ variable "judge0_image_digests" {
 # ── The native arm64 image builder ───────────────────────────────────────────
 
 variable "image_builder_enabled" {
-  description = "Create the CodeBuild image builder (infra/modules/image_builder). TRUE by default because it is purely additive: a bucket, a log group, a role and a project that no existing resource references. scripts/build-images-remote.sh is how it is used."
+  description = "Create the CodeBuild image builder (infra/legacy/modules/image_builder). TRUE by default because it is purely additive: a bucket, a log group, a role and a project that no existing resource references. scripts/build-images-remote.sh is how it is used."
   type        = bool
   default     = true
 }

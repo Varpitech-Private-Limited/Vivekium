@@ -38,7 +38,7 @@ These hold regardless of the open points, because they are properties of grading
 | `services/code_execution/` (port, Judge0 adapter, fake, limits, languages) | Built, disabled (`CODE_EXECUTION_BACKEND=disabled`) | Remove |
 | `services/coding_assessment/` run, submit, keys, execution, final answer, scoring | Built, disabled | Remove the execution and key parts; keep evidence, review and phrasing as the basis for the new path |
 | `coding_question_keys`, `coding_submissions`, `coding_runs` tables | Exist | Retire through a guarded migration; owner approval first (register R-02) |
-| `infra/modules/code_sandbox`, `judge0_*` settings, `scripts/mirror-judge0-images.sh` | Terraform and scripts exist; stage A resources destroyed 2026-09-28 | Remove |
+| `infra/legacy/modules/code_sandbox`, `judge0_*` settings, `scripts/mirror-judge0-images.sh` | Terraform and scripts exist; stage A resources destroyed 2026-09-28 | Remove |
 | Run button and hidden-test UI in the frontend | Built | Do not extend; remove with the backend |
 | `tests/test_candidate_code_never_executes.py` | Pins the exact set of execution capabilities in the image | Must be updated when a static checker is added (it analyses, it does not execute) |
 

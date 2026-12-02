@@ -10,7 +10,7 @@ unconditional.
 
 ENCRYPTION IS `aws:kms` UNDER THIS ENVIRONMENT'S KEY, AND NOTHING ELSE
 ------------------------------------------------------------------------
-`infra/modules/s3` denies any PutObject whose `x-amz-server-side-encryption`
+`infra/legacy/modules/s3` denies any PutObject whose `x-amz-server-side-encryption`
 header is not `aws:kms`. This module sent `AES256` until 2026-09-24, so on a
 bucket built from that module every recording upload would have been refused
 (pilot held zero recordings when this was found, CONTRACT v3).
@@ -315,7 +315,7 @@ def delete_verified(key: str) -> bool:
     of an object a worker had no permission to touch.
 
     The bucket keeps a noncurrent version for one day under the lifecycle
-    rule for these prefixes (`infra/modules/s3`), which is what turns this
+    rule for these prefixes (`infra/legacy/modules/s3`), which is what turns this
     delete into a purge.
     """
     from botocore.exceptions import ClientError  # noqa: PLC0415

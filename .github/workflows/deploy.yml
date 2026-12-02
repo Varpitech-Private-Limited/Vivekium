@@ -88,7 +88,7 @@ env:
   # THE OFFLINE PLAN'S DUMMY CREDENTIALS ARE NOT SET HERE, DELIBERATELY.
   #
   # spec-doc6 §13.3 asks for "dummy static credentials supplied from environment
-  # variables in CI", and `infra/plan-offline.sh` exports them itself, defaulting
+  # variables in CI", and `infra/legacy/plan-offline.sh` exports them itself, defaulting
   # only when the environment does not already carry a value.
   #
   # Naming an AWS credential variable in this file, even with an obviously fake
@@ -810,7 +810,7 @@ jobs:
   # `var.secret_policy_arns["frontend"]`, an apply-time failure that every
   # module's `terraform validate` had reported as clean.
   #
-  # READ `infra/plan-offline.sh` FOR WHAT A GREEN PLAN PROVES AND WHAT IT DOES
+  # READ `infra/legacy/plan-offline.sh` FOR WHAT A GREEN PLAN PROVES AND WHAT IT DOES
   # NOT. It has never spoken to AWS. "Plan succeeds" is not "ready to run".
   terraform:
     name: Terraform gates
@@ -828,13 +828,13 @@ jobs:
       - name: fmt and validate, every module and every environment
         # `init -backend=false` plus `validate` resolves every module, variable
         # type, output reference and expression without touching AWS.
-        run: ./infra/validate.sh
+        run: ./infra/legacy/validate.sh
 
       - name: No wildcard IAM
         # spec-doc6 §10.1 rule 7. A parser rather than a grep: a wildcard looks
         # identical whether it is over-broad or exactly right, and a check whose
         # output is entirely false positives is one everybody scrolls past.
-        run: python infra/check-no-wildcard-iam.py
+        run: python infra/legacy/check-no-wildcard-iam.py
 
       - uses: terraform-linters/setup-tflint@v4
         with:
@@ -875,7 +875,7 @@ jobs:
 
       - name: Offline plan, pilot, staging and production
         # No credentials, no account, no network. See the script's header.
-        run: ./infra/plan-offline.sh --artifact
+        run: ./infra/legacy/plan-offline.sh --artifact
 
       - name: Publish the plans
         # spec-doc6 §13.3: "uploads the plan output as an artifact, so a human
@@ -885,7 +885,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: terraform-plan-${{ github.sha }}
-          path: infra/plan-output/
+          path: infra/legacy/plan-output/
           retention-days: 30
           if-no-files-found: error
 
@@ -1119,7 +1119,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Plan
-        working-directory: infra/environments/pilot
+        working-directory: infra/legacy/environments/pilot
         run: |
           terraform init -input=false
           terraform plan -input=false -no-color \
@@ -1131,7 +1131,7 @@ jobs:
         # exactly what was printed above; `terraform apply -auto-approve` would
         # re-plan against whatever the world looks like now and could apply
         # something nobody read.
-        working-directory: infra/environments/pilot
+        working-directory: infra/legacy/environments/pilot
         run: terraform apply -input=false -no-color tfplan
 
       - name: Migrate
@@ -1301,7 +1301,7 @@ jobs:
 
       - name: Plan
         id: plan
-        working-directory: infra/environments/staging
+        working-directory: infra/legacy/environments/staging
         run: |
           terraform init -input=false
           terraform plan -input=false -no-color \
@@ -1316,7 +1316,7 @@ jobs:
         with:
           script: |
             const fs = require('fs');
-            const plan = fs.readFileSync('infra/environments/staging/plan.txt', 'utf8');
+            const plan = fs.readFileSync('infra/legacy/environments/staging/plan.txt', 'utf8');
             const body = '### terraform plan (staging)\n\n<details><summary>Plan</summary>\n\n```\n'
               + plan.slice(0, 55000) + '\n```\n\n</details>';
             await github.rest.issues.createComment({
@@ -1365,7 +1365,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Apply
-        working-directory: infra/environments/staging
+        working-directory: infra/legacy/environments/staging
         run: |
           terraform init -input=false
           terraform apply -input=false -auto-approve \
@@ -1432,7 +1432,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Plan, and do not apply
-        working-directory: infra/environments/production
+        working-directory: infra/legacy/environments/production
         run: |
           terraform init -input=false
           terraform plan -input=false -no-color \
@@ -1496,7 +1496,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Apply
-        working-directory: infra/environments/production
+        working-directory: infra/legacy/environments/production
         run: |
           terraform init -input=false
           terraform apply -input=false -auto-approve \

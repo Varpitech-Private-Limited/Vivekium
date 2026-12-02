@@ -1,5 +1,5 @@
 # The native arm64 image build. Embedded in the CodeBuild project by
-# infra/modules/image_builder at apply time; started by
+# infra/legacy/modules/image_builder at apply time; started by
 # scripts/build-images-remote.sh, which supplies the per-build variables below.
 #
 # It builds EXACTLY what the deploy scripts consume, under the tag they expect:

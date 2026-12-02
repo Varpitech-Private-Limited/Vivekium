@@ -193,7 +193,7 @@ resource "aws_route_table_association" "sandbox" {
 # uses THIS endpoint (the ECR layer download is a presigned URL and the package
 # repository is anonymous), and the endpoint is reachable only from the sandbox
 # route table, so the restriction that matters is the resource list. Declared
-# in infra/check-no-wildcard-iam.py RESOURCE_POLICY_DOCUMENTS with this reason.
+# in infra/legacy/check-no-wildcard-iam.py RESOURCE_POLICY_DOCUMENTS with this reason.
 data "aws_iam_policy_document" "sandbox_s3_endpoint" {
   statement {
     sid    = "ImageLayersAndOsPackagesOnly"

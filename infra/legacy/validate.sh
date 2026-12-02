@@ -14,10 +14,10 @@
 #
 # So the boundary moved, and the honest statement of where it sits now is:
 #
-#   ./infra/validate.sh        fmt + validate. Resolves every module, variable
+#   ./infra/legacy/validate.sh        fmt + validate. Resolves every module, variable
 #                              type, output reference and expression.
 #
-#   ./infra/plan-offline.sh    plan, every environment, no credentials. Also
+#   ./infra/legacy/plan-offline.sh    plan, every environment, no credentials. Also
 #                              resolves the resource GRAPH and type-checks every
 #                              argument against the provider schema, which
 #                              `validate` cannot: it has no way to evaluate a
@@ -40,7 +40,7 @@
 # `docs/operations/DEPLOY_AWS.md` states this at length, and it is the thing not to let
 # "the pipeline is green" quietly stand in for.
 #
-#   ./infra/validate.sh
+#   ./infra/legacy/validate.sh
 #
 set -euo pipefail
 
@@ -107,7 +107,7 @@ fi
 cat <<'NOTE'
 All modules and every environment are formatted and valid.
 
-NOT PROVEN BY THIS RUN: the resource graph. Run `./infra/plan-offline.sh` for
+NOT PROVEN BY THIS RUN: the resource graph. Run `./infra/legacy/plan-offline.sh` for
 that; it needs no credentials either. `validate` cannot evaluate a `for_each`
 key against the map it indexes, and that is exactly the gap the offline plan
 closed on this repository the first time it ran.

@@ -60,7 +60,7 @@ command -v aws >/dev/null 2>&1 || { echo "aws CLI is required." >&2; exit 127; }
 command -v terraform >/dev/null 2>&1 || { echo "terraform is required." >&2; exit 127; }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENV_DIR="${ROOT}/infra/environments/${ENVIRONMENT}"
+ENV_DIR="${ROOT}/infra/legacy/environments/${ENVIRONMENT}"
 [ -d "$ENV_DIR" ] || { echo "No such environment: ${ENVIRONMENT}" >&2; exit 2; }
 
 # The private subnets and the ECS security group, read from the state that

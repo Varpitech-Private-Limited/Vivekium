@@ -342,7 +342,7 @@ def test_the_script_tags_exactly_as_ci_does() -> None:
 
 
 def test_the_script_names_the_module_buildspec_and_the_module_project() -> None:
-    assert 'BUILDSPEC_PATH="infra/modules/image_builder/buildspec.yml"' in SCRIPT_TEXT
+    assert 'BUILDSPEC_PATH="infra/legacy/modules/image_builder/buildspec.yml"' in SCRIPT_TEXT
     assert 'BUILDER="${PROJECT}-${ENVIRONMENT}-image-builder"' in SCRIPT_TEXT
     assert re.search(r'name\s*=\s*"\$\{var\.project\}-\$\{var\.environment\}-image-builder"', CODE)
 

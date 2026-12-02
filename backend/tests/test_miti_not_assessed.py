@@ -13,7 +13,7 @@ PLAN-p5 P5-D4, the integration half (the unit half is Miti's item stage in
      alarm token is logged. The evaluation row is still ONE live row, now
      `complete` with the attempt count.
   3. THE TOKEN IS THE ALARM'S. The CloudWatch metric filter in
-     `infra/modules/observability` counts exactly the string the orchestrator
+     `infra/legacy/modules/observability` counts exactly the string the orchestrator
      logs; renaming one without the other would stop the count in silence.
 """
 from __future__ import annotations

@@ -15,7 +15,7 @@
  * decision and every one is stated in this file rather than defaulted, so the
  * production file's differences are readable as a diff.
  *
- * READ `infra/environments/README.md` BEFORE RUNNING ANYTHING. spec-doc5 §D.1
+ * READ `infra/legacy/environments/README.md` BEFORE RUNNING ANYTHING. spec-doc5 §D.1
  * is explicit that this phase produces a codebase that is buildable and
  * planable but that NO LIVE DEPLOYMENT IS EXECUTED -- and it makes that a
  * pass/fail criterion in the opposite direction from usual.
@@ -39,7 +39,7 @@ terraform {
   # initialised the LOCAL backend and every apply would have started from empty
   # state on an ephemeral runner. Read `backend.tf` for what that costs.
   #
-  # It lives in its own file so `infra/plan-offline.sh` can plan a copy of this
+  # It lives in its own file so `infra/legacy/plan-offline.sh` can plan a copy of this
   # directory with that one file omitted, which is what lets a plan run with no
   # credentials and no network.
 }
@@ -102,7 +102,7 @@ locals {
   #
   # The ids are deterministic: ElastiCache names the members of a replication
   # group `<group id>-001`, `-002`, and the group id is `<project>-<environment>`
-  # (see `infra/modules/elasticache`). The replica count is a local rather than
+  # (see `infra/legacy/modules/elasticache`). The replica count is a local rather than
   # a literal in the module block below so that the two cannot disagree, which
   # would show up as an alarm on a node that does not exist sitting in
   # INSUFFICIENT_DATA for ever and reading as quiet.
@@ -784,7 +784,7 @@ module "ecs" {
 #
 # The short half of background work: one Lambda runs every task routed to
 # Route.LAMBDA, and the agent task definition above runs every Route.ECS one.
-# See `infra/environments/pilot/main.tf` for the full argument; the short
+# See `infra/legacy/environments/pilot/main.tf` for the full argument; the short
 # version is that short work is billed per invocation, long work is one
 # on-demand Fargate task per dispatch, and the schedule is a managed
 # scheduler with no singleton process to lose.

@@ -23,7 +23,7 @@ from app.services.siddhi import citations
 from app.services.siddhi import report as siddhi_report
 from app.services.siddhi import synthesis
 
-#: The metric filter pattern in infra/modules/observability matches this
+#: The metric filter pattern in infra/legacy/modules/observability matches this
 #: token. If it changes, the alarm silently stops counting.
 FILTER_TOKEN = "prism.statement_withheld_for_review"
 

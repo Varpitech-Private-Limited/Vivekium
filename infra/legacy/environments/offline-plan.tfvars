@@ -68,7 +68,7 @@ ses_receiving_regions = [
 
 # PILOT-ONLY. The code sandbox is DISABLED by default in the real environment;
 # the offline plan switches EVERY stage on (A1, A2 and the stage B caller
-# wiring) so CI plans every resource of infra/modules/code_sandbox and every
+# wiring) so CI plans every resource of infra/legacy/modules/code_sandbox and every
 # caller attachment rather than skipping them. The AMI id is all
 # zeros and the digests are sha256 of nothing in particular, the same
 # never-real shape as every value above.
@@ -84,7 +84,7 @@ judge0_image_digests = {
 
 # PILOT-ONLY. The image builder is on by default in the real environment too;
 # it is set explicitly here so CI plans every resource of
-# infra/modules/image_builder whatever the default becomes. The bucket name is
+# infra/legacy/modules/image_builder whatever the default becomes. The bucket name is
 # the same never-created shape as every other bucket in this file.
 image_builder_enabled     = true
 image_builder_bucket_name = "readypick-never-created-image-builds"

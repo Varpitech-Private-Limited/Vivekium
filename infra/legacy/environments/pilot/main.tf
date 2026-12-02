@@ -59,7 +59,7 @@ terraform {
   # The backend lives in `backend.tf`, on its own, and that separation is
   # load-bearing rather than tidy: `terraform plan` refuses to run against an
   # uninitialised backend, and the offline planning profile has no credentials
-  # and no network to initialise an S3 one with. `infra/plan-offline.sh` copies
+  # and no network to initialise an S3 one with. `infra/legacy/plan-offline.sh` copies
   # this directory WITHOUT that one file, which is how this environment can have
   # both real remote state and a plan CI can run with no AWS account at all.
 }
@@ -285,7 +285,7 @@ locals {
   #
   # The ids are deterministic: ElastiCache names the members of a replication
   # group `<group id>-001`, `-002`, and the group id is `<project>-<environment>`
-  # (see `infra/modules/elasticache`). The replica count is a local rather than
+  # (see `infra/legacy/modules/elasticache`). The replica count is a local rather than
   # a literal in the module block below so that the two cannot disagree, which
   # would show up as an alarm on a node that does not exist sitting in
   # INSUFFICIENT_DATA for ever and reading as quiet.

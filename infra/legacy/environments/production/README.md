@@ -80,9 +80,9 @@ The offline gates run here exactly as they do for staging, and need no
 credentials:
 
 ```bash
-./infra/validate.sh
-./infra/plan-offline.sh          # plans BOTH environments
-python infra/check-no-wildcard-iam.py
+./infra/legacy/validate.sh
+./infra/legacy/plan-offline.sh          # plans BOTH environments
+python infra/legacy/check-no-wildcard-iam.py
 ```
 
 A green offline plan proves the configuration is internally consistent and that

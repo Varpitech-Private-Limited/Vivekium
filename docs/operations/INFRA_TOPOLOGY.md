@@ -1,13 +1,13 @@
 # Infrastructure topology
 
-**Status:** current. **Reviewed:** 2026-10-14 against `infra/environments/pilot` composition names; counts and sizes are as last recorded.
+**Status:** current. **Reviewed:** 2026-10-14 against `infra/legacy/environments/pilot` composition names; counts and sizes are as last recorded.
 
-What runs where on AWS, as composed by `infra/environments/pilot/main.tf`
+What runs where on AWS, as composed by `infra/legacy/environments/pilot/main.tf`
 after the Vivekium simplification release (2026-09-25). Pilot IS the live site
-(region `ap-south-2`); `infra/environments/staging` and `production` have never
+(region `ap-south-2`); `infra/legacy/environments/staging` and `production` have never
 been applied, and `production` is DERIVED from `staging` by
-`infra/environments/derive-production.py` (run it, then review
-`git diff infra/environments/production`). Deploying is `DEPLOY_AWS.md`;
+`infra/legacy/environments/derive-production.py` (run it, then review
+`git diff infra/legacy/environments/production`). Deploying is `DEPLOY_AWS.md`;
 disaster recovery is `DISASTER_RECOVERY.md`. The code sandbox described
 below is decided removal (register S-20), not a live component.
 
@@ -41,7 +41,7 @@ Not designed in detail and not built. The rest of this page records the previous
 | `readypick-assessment-trigger` | Lambda, zip | `ecs:RunTask` for the `agent` family | the ONLY holder of `iam:PassRole`; thirty lines and boto3 |
 | `inbound_email` | Lambda, zip | parses SES inbound mail from S3 via SNS | exists only when `INBOUND_EMAIL_DOMAIN` is set: pilot has none (inert) |
 | Judge0 host | EC2 t3.medium, AL2023, optional | the code sandbox. **Decided removal (S-20)**; stage A resources were destroyed on 2026-09-28 and nothing is provisioned | `judge0_enabled` / `judge0_instance_enabled` / `judge0_clients_enabled`, all default false |
-| Image builder | CodeBuild, native arm64 | image builds from a commit on main | `infra/modules/image_builder`, `scripts/build-images-remote.sh`; the role can push to ECR and never deploy |
+| Image builder | CodeBuild, native arm64 | image builds from a commit on main | `infra/legacy/modules/image_builder`, `scripts/build-images-remote.sh`; the role can push to ECR and never deploy |
 
 **Retries live in one place**: `runtime.run_task` owns them and every Lambda
 event invoke config sets `maximum_retry_attempts = 0`.
@@ -108,7 +108,7 @@ this release: `reconcile_job_setup` (rewritten), `remind_unsaved_skills`,
 
 ## 6. Alarms added by this release
 
-`infra/modules/observability`, each a log metric filter over a token the code
+`infra/legacy/modules/observability`, each a log metric filter over a token the code
 logs, each pinned to its constant by a test:
 
 | Alarm | Token | Log group | Meaning |

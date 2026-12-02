@@ -45,7 +45,7 @@ misconfigurations:
   # `environments/staging/main.tf` states everywhere else.
   - id: AWS-0133
     paths:
-      - "infra/modules/rds/main.tf"
+      - "infra/legacy/modules/rds/main.tf"
     statement: >-
       Enabled in production through a conditional Trivy cannot evaluate.
       Off in staging as a stated cost decision.
@@ -58,7 +58,7 @@ misconfigurations:
   # finding on the ALB and is skipped for the same reason (CKV_AWS_150).
   - id: AWS-0177
     paths:
-      - "infra/modules/rds/main.tf"
+      - "infra/legacy/modules/rds/main.tf"
     statement: >-
       Enabled in production through a conditional Trivy cannot evaluate, with a
       mandatory final snapshot as a second guard. Staging is meant to be
@@ -72,7 +72,7 @@ misconfigurations:
   # saturated" is a production question. Checkov: CKV_AWS_65.
   - id: AWS-0034
     paths:
-      - "infra/modules/ecs/main.tf"
+      - "infra/legacy/modules/ecs/main.tf"
     statement: >-
       Enhanced in production, disabled in staging on cost. Mirrors the checkov
       skip CKV_AWS_65.
@@ -90,7 +90,7 @@ misconfigurations:
   # Checkov: CKV_AWS_145.
   - id: AWS-0132
     paths:
-      - "infra/modules/alb/main.tf"
+      - "infra/legacy/modules/alb/main.tf"
     statement: >-
       The ALB log delivery service supports only SSE-S3 or an AWS-managed key.
       A CMK makes every write fail silently. The resume bucket is CMK-encrypted.
@@ -102,7 +102,7 @@ misconfigurations:
   # would have two things to expire instead of one. Checkov: CKV_AWS_21.
   - id: AWS-0090
     paths:
-      - "infra/modules/alb/main.tf"
+      - "infra/legacy/modules/alb/main.tf"
     statement: >-
       Access log objects are written once. A version history would hold only
       delete markers and would double what the lifecycle rule has to expire.
@@ -117,7 +117,7 @@ misconfigurations:
   # and the data subnets have no route to the internet in either direction.
   - id: AWS-0053
     paths:
-      - "infra/modules/alb/main.tf"
+      - "infra/legacy/modules/alb/main.tf"
     statement: >-
       A public product needs a public load balancer. Ingress from 0.0.0.0/0
       exists nowhere else, and port 80 only redirects.
@@ -132,7 +132,7 @@ misconfigurations:
   # Checkov: CKV_AWS_382.
   - id: AWS-0104
     paths:
-      - "infra/modules/network/main.tf"
+      - "infra/legacy/modules/network/main.tf"
     statement: >-
       Tasks must reach the model provider, the vendor APIs and SMTP. The data
       subnets have no route to the internet in either direction, which is the
@@ -151,9 +151,9 @@ misconfigurations:
   # Checkov: CKV_AWS_18.
   - id: AWS-0089
     paths:
-      - "infra/modules/s3/main.tf"
-      - "infra/modules/alb/main.tf"
-      - "infra/modules/image_builder/main.tf"
+      - "infra/legacy/modules/s3/main.tf"
+      - "infra/legacy/modules/alb/main.tf"
+      - "infra/legacy/modules/image_builder/main.tf"
     statement: >-
       CloudTrail S3 data events identify who read an object in the resume or
       build-source bucket. This account-level owner step is in DEPLOY_AWS.md;
@@ -165,7 +165,7 @@ misconfigurations:
   # the owner cost decision is recorded. This exception applies only there.
   - id: AWS-0066
     paths:
-      - "infra/modules/lambda/main.tf"
+      - "infra/legacy/modules/lambda/main.tf"
     statement: >-
       Worker diagnostics use structured logs and correlation identifiers.
       X-Ray tracing remains PassThrough as an explicit owner cost decision.

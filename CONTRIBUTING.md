@@ -49,8 +49,8 @@ their versions track `infra/` rather than being chosen:
 
 | Service | Image | Host port | Tracks |
 |---|---|---|---|
-| Postgres + pgvector | `pgvector/pgvector:pg16` | **55432** | `infra/modules/rds/variables.tf`: `engine_version = "16"`, `parameter_group_family = "postgres16"`. RDS pins the major only and lets the minor move under `auto_minor_version_upgrade`, so the major is the only thing there is to match. |
-| Redis | `redis:7.2-alpine` | **6381** | `infra/modules/elasticache/variables.tf`: `engine_version = "7.1"`, family `redis7`. There is no `redis:7.1` image; see below. |
+| Postgres + pgvector | `pgvector/pgvector:pg16` | **55432** | `infra/legacy/modules/rds/variables.tf`: `engine_version = "16"`, `parameter_group_family = "postgres16"`. RDS pins the major only and lets the minor move under `auto_minor_version_upgrade`, so the major is the only thing there is to match. |
+| Redis | `redis:7.2-alpine` | **6381** | `infra/legacy/modules/elasticache/variables.tf`: `engine_version = "7.1"`, family `redis7`. There is no `redis:7.1` image; see below. |
 | MinIO (S3) | `minio/minio:RELEASE.2025-04-22T22-12-26Z` | **9101** API, **9102** console | The `s3` module. `app/core/config.py` already declares `s3_endpoint_url` for exactly this. |
 
 ### Why those ports and not the defaults
@@ -78,7 +78,7 @@ is recorded here so the next person does not go looking for a 7.1 image.
 **Redis is `noeviction`, not `allkeys-lru`.** It carries a live assessment's
 proctoring warning counter and the run-status record a recruiter is watching, not just a
 cache, and the test stack carries production's semantics
-(`infra/modules/elasticache/main.tf` sets the same). Under memory pressure the
+(`infra/legacy/modules/elasticache/main.tf` sets the same). Under memory pressure the
 LRU default silently evicts queued TASKS, and the symptom is work that was
 accepted and never happened with nothing recording the drop.
 

@@ -46,8 +46,8 @@
 #   ordered runbook there is what a real deployment follows.
 # ══════════════════════════════════════════════════════════════════════════════
 #
-#   ./infra/plan-offline.sh            # both environments, human-readable
-#   ./infra/plan-offline.sh --artifact # also writes plan-<env>.txt for CI
+#   ./infra/legacy/plan-offline.sh            # both environments, human-readable
+#   ./infra/legacy/plan-offline.sh --artifact # also writes plan-<env>.txt for CI
 #
 set -euo pipefail
 

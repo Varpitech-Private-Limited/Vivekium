@@ -43,7 +43,7 @@ Three consequences, and each has real examples in this tree:
 Adding an allowlist entry means editing this file, which means somebody reviews
 the reason. That is the intended cost.
 
-    python infra/check-no-wildcard-iam.py
+    python infra/legacy/check-no-wildcard-iam.py
 """
 from __future__ import annotations
 

@@ -47,7 +47,7 @@ __all__ = [
 SECURITY_EMAIL_TASK = "pickready.send_security_email"
 
 #: Where a transport other than SES is refused. The pilot runs with
-#: ENVIRONMENT=production (infra/environments/pilot), and "pilot" is listed so
+#: ENVIRONMENT=production (infra/legacy/environments/pilot), and "pilot" is listed so
 #: a composition that ever sets its own name is covered too.
 _SES_ONLY_ENVIRONMENTS = frozenset({"production", "pilot"})
 

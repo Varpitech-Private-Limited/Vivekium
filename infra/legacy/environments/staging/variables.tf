@@ -16,7 +16,7 @@
  * presented as the owner's decision rather than as a value already chosen.
  *
  * Every one of these is documented with the command that produces it in
- * `infra/environments/staging/README.md`.
+ * `infra/legacy/environments/staging/README.md`.
  */
 
 variable "project" {

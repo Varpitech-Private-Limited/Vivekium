@@ -209,7 +209,7 @@ async def run_assessment(
             )
         if not miti.complete:
             # THE ALARM. A CloudWatch metric filter counts this token
-            # (`infra/modules/observability`, `miti_not_assessed_final`).
+            # (`infra/legacy/modules/observability`, `miti_not_assessed_final`).
             logger.error(
                 "miti.not_assessed_final_report link_id=%s attempts=%d skills=%d",
                 link.id, attempt, len(miti.not_assessed_skills),

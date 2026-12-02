@@ -9,7 +9,7 @@ rotated it. The copy went stale and every database connection in the product
 failed at once: the API, the health probe, and therefore sign-in. No deploy, no
 code change, no warning.
 
-`infra/modules/rds` had documented the correct design in its header from the
+`infra/legacy/modules/rds` had documented the correct design in its header from the
 first day -- the application uses a least-privileged role, the master exists to
 create that role and to run migrations -- and the role had never been created.
 

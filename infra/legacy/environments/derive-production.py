@@ -18,8 +18,8 @@ matches twice is refused as loudly as one that matches never, because
 `str.replace(..., 1)` rewriting the first of two occurrences is a silent choice
 of which block production gets.
 
-Run it from anywhere: `python infra/environments/derive-production.py`, then
-review `git diff infra/environments/production`.
+Run it from anywhere: `python infra/legacy/environments/derive-production.py`, then
+review `git diff infra/legacy/environments/production`.
 """
 import pathlib
 
@@ -51,7 +51,7 @@ HEADER_OLD = '''/**
  * decision and every one is stated in this file rather than defaulted, so the
  * production file's differences are readable as a diff.
  *
- * READ `infra/environments/README.md` BEFORE RUNNING ANYTHING. spec-doc5 §D.1
+ * READ `infra/legacy/environments/README.md` BEFORE RUNNING ANYTHING. spec-doc5 §D.1
  * is explicit that this phase produces a codebase that is buildable and
  * planable but that NO LIVE DEPLOYMENT IS EXECUTED -- and it makes that a
  * pass/fail criterion in the opposite direction from usual.
@@ -83,7 +83,7 @@ HEADER_NEW = '''/**
  * NOTHING IN THIS DIRECTORY MAY BE APPLIED IN THIS PHASE. spec-doc5 §D.1 and
  * the §D acceptance list make that a pass/fail criterion in the opposite
  * direction from usual: running `terraform apply` here is a failure of scope,
- * not an accomplishment. `infra/environments/README.md` says the same thing at
+ * not an accomplishment. `infra/legacy/environments/README.md` says the same thing at
  * more length, and the CI pipeline stops at a required-reviewer gate before it.
  */'''
 

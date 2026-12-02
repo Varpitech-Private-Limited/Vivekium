@@ -2,7 +2,7 @@
 
 THE DEFECT THIS FILE REPLACES
 ------------------------------
-`infra/environments/staging` and `infra/environments/production` had no
+`infra/legacy/environments/staging` and `infra/legacy/environments/production` had no
 `backend.tf`. Both carried the block COMMENTED OUT inside `main.tf` with a note
 saying the state bucket had to be bootstrapped by hand first. That reasoning was
 correct on the day it was written. The bucket was bootstrapped on 2026-09-04,
@@ -43,7 +43,7 @@ ENVIRONMENTS_DIR = REPO / "infra" / "environments"
 # fourth environment, and a fourth environment with no remote state is exactly
 # the failure above.
 # DOT-PREFIXED DIRECTORIES ARE SCRATCH, NOT ENVIRONMENTS, and skipping them is
-# load bearing rather than tidy. `infra/plan-offline.sh` copies each
+# load bearing rather than tidy. `infra/legacy/plan-offline.sh` copies each
 # environment into `environments/.<env>-offline-plan` to plan it against a dummy
 # account, and removes them afterwards. Those copies carry a `main.tf` and no
 # `backend.tf` by design, because the offline plan deliberately uses a LOCAL
@@ -85,7 +85,7 @@ def test_every_environment_root_declares_remote_state(root: pathlib.Path) -> Non
     """No `backend.tf` means `terraform init` silently uses local state."""
     backend = root / "backend.tf"
     assert backend.is_file(), (
-        f"infra/environments/{root.name}/ has a main.tf and no backend.tf.\n\n"
+        f"infra/legacy/environments/{root.name}/ has a main.tf and no backend.tf.\n\n"
         "Terraform does not warn about this. `terraform init` initialises the "
         "LOCAL backend, and the deploy workflow runs on an ephemeral runner, so "
         "an apply starts from empty state, tries to create the whole "
@@ -101,7 +101,7 @@ def test_the_backend_is_in_its_own_file(root: pathlib.Path) -> None:
 
     Two reasons, and the second is the one that bit this repository.
 
-    `infra/plan-offline.sh` plans a COPY of the directory with `backend.tf`
+    `infra/legacy/plan-offline.sh` plans a COPY of the directory with `backend.tf`
     omitted, which is what lets a plan run with no credentials and no network. A
     backend block in `main.tf` cannot be omitted that way.
 
@@ -116,7 +116,7 @@ def test_the_backend_is_in_its_own_file(root: pathlib.Path) -> None:
         if re.search(r'backend\s+"s3"', line)
     ]
     assert not offenders, (
-        f'infra/environments/{root.name}/main.tf mentions a `backend "s3"` '
+        f'infra/legacy/environments/{root.name}/main.tf mentions a `backend "s3"` '
         f"block: {offenders}. It belongs in backend.tf, uncommented. A "
         "commented-out backend block reads as configured and is not."
     )
@@ -157,7 +157,7 @@ def test_no_two_environments_share_a_state_key() -> None:
         assert match, f"{root.name}/backend.tf sets no `key`."
         key = match.group(1)
         assert key not in keys, (
-            f"infra/environments/{root.name} and infra/environments/{keys[key]} "
+            f"infra/legacy/environments/{root.name} and infra/legacy/environments/{keys[key]} "
             f"both store state at key '{key}'.\n\n"
             "One of them was copied from the other and the key came with it. "
             "The second apply would read the first environment's state and "
@@ -170,7 +170,7 @@ def test_no_two_environments_share_a_state_key() -> None:
     # `production/` is distinct AND wrong, which the check above cannot see.
     for key, name in keys.items():
         assert key.startswith(f"{name}/"), (
-            f"infra/environments/{name} stores state at '{key}', which does not "
+            f"infra/legacy/environments/{name} stores state at '{key}', which does not "
             f"begin with '{name}/'. Distinct but mislabelled state is harder to "
             "spot than shared state, because nothing ever disagrees."
         )

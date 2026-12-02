@@ -58,7 +58,7 @@ __all__ = ["Judge0Provider", "PROVIDER_NAME", "MAX_SUBMISSION_BATCH_SIZE"]
 PROVIDER_NAME = "judge0"
 
 #: Judge0's own `MAX_SUBMISSION_BATCH_SIZE`, set to the same value in
-#: `infra/modules/code_sandbox/judge0.conf.tftpl`. Larger batches are split.
+#: `infra/legacy/modules/code_sandbox/judge0.conf.tftpl`. Larger batches are split.
 MAX_SUBMISSION_BATCH_SIZE = 20
 
 #: A runtime error whose peak memory reached this share of the limit is

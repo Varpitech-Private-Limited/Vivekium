@@ -28,7 +28,7 @@ that document does not: the data is wrong, and the fix is to rewind it.
 
 **Automated backups are deleted with the instance.** Thirty days of retention
 protects nothing once the instance is gone, which is why
-`skip_final_snapshot = false` is now the default in `infra/modules/rds` rather
+`skip_final_snapshot = false` is now the default in `infra/legacy/modules/rds` rather
 than a production-only setting.
 
 ### RPO
@@ -137,7 +137,7 @@ restore time whether or not the rows you needed are in it.
 
 ### 4.1 The master credential is NEW, and the application's is STALE
 
-`infra/modules/rds` sets `manage_master_user_password = true`, so the master
+`infra/legacy/modules/rds` sets `manage_master_user_password = true`, so the master
 password lives in a Secrets Manager secret that AWS rotates. **A restored
 instance gets its own secret.** The old one still exists, still rotates, and
 now belongs to an instance you may be about to delete.
@@ -229,7 +229,7 @@ peak connection count.
 
 ## 5. Redis is not restored, and that has consequences
 
-Redis holds four things (`infra/modules/elasticache`): the rate limiter, the
+Redis holds four things (`infra/legacy/modules/elasticache`): the rate limiter, the
 caches, the background run-status record, and the **proctoring warning
 counter**. It is not a broker any more, so nothing queued is lost -- but a
 rewound database and a Redis that was never rewound disagree, and every one of
@@ -247,7 +247,7 @@ those disagreements is silent.
 **So flush it, deliberately, as part of the restore:**
 
 ```bash
-redis-cli -h <primary endpoint> --tls -a "$(terraform -chdir=infra/environments/$ENV output -raw redis_auth_token)" FLUSHALL
+redis-cli -h <primary endpoint> --tls -a "$(terraform -chdir=infra/legacy/environments/$ENV output -raw redis_auth_token)" FLUSHALL
 ```
 
 Note `--tls`: transit encryption is on, and a client connecting without it

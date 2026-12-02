@@ -11,7 +11,7 @@ variable "account_id" {
     The AWS account these functions live in.
 
     PASSED IN RATHER THAN LOOKED UP. `data "aws_caller_identity"` calls STS,
-    which means the OFFLINE PLAN cannot evaluate it: `infra/plan-offline.sh`
+    which means the OFFLINE PLAN cannot evaluate it: `infra/legacy/plan-offline.sh`
     runs against account 000000000000 in region xx-plan-1 with dummy
     credentials and has never contacted AWS, so an STS call there fails DNS
     resolution and takes the whole plan with it. The plan is the only pre-apply

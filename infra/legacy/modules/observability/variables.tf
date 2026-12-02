@@ -125,7 +125,7 @@ variable "db_connection_alarm_threshold" {
     track LAMBDA CONCURRENCY and not the ECS pool size. Exhausting it does not
     degrade: a new connection is refused, and the request that needed it fails.
     An RDS Proxy would be the usual answer and was evaluated and refused
-    (2026-09-10, see `infra/modules/rds`), so this alarm is the warning that
+    (2026-09-10, see `infra/legacy/modules/rds`), so this alarm is the warning that
     replaces it.
   EOT
   type        = number

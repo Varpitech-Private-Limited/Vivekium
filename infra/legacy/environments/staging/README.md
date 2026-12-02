@@ -122,9 +122,9 @@ downgrade the encryption on the resumes.
 
 ```bash
 # Offline, always safe, needs no credentials at all:
-./infra/validate.sh
-./infra/plan-offline.sh
-python infra/check-no-wildcard-iam.py
+./infra/legacy/validate.sh
+./infra/legacy/plan-offline.sh
+python infra/legacy/check-no-wildcard-iam.py
 
 # Against a real account, once the values above exist:
 terraform init
