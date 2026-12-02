@@ -1,0 +1,141 @@
+# The one composition (DEVOPS_DELIVERY section 4). Each module is described in
+# its own folder; this file only wires them together.
+
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
+
+data "aws_iam_policy" "workload_boundary" {
+  name = "vivekium-workload-boundary"
+}
+
+locals {
+  name_prefix = "vivekium"
+  image_uri   = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com/${var.ecr_repository}@${var.image_digest}"
+  app_origin  = "https://app.${var.domain}"
+  domain_names = [
+    var.domain,
+    "www.${var.domain}",
+    "app.${var.domain}",
+    "demo.${var.domain}",
+  ]
+}
+
+module "network" {
+  source      = "../modules/network"
+  name_prefix = local.name_prefix
+}
+
+module "observability" {
+  source            = "../modules/observability"
+  name_prefix       = local.name_prefix
+  alert_email       = var.alert_email
+  function_names    = { for k, f in module.functions.functions : k => f.name }
+  queues            = module.queues.queues
+  db_cluster_id     = module.database.cluster_id
+  api_function_name = module.functions.functions["api"].name
+}
+
+module "nat" {
+  source                  = "../modules/nat"
+  name_prefix             = local.name_prefix
+  vpc_id                  = module.network.vpc_id
+  vpc_cidr                = module.network.vpc_cidr
+  public_subnet_id        = module.network.public_subnet_ids[0]
+  private_route_table_ids = module.network.private_route_table_ids
+  alarm_topic_arn         = module.observability.alarm_topic_arn
+}
+
+module "database" {
+  source                    = "../modules/database"
+  name_prefix               = local.name_prefix
+  vpc_id                    = module.network.vpc_id
+  subnet_ids                = module.network.private_subnet_ids
+  client_security_group_ids = [module.functions.security_group_id, module.media_task.security_group_id]
+}
+
+module "tables" {
+  source      = "../modules/tables"
+  name_prefix = local.name_prefix
+}
+
+module "storage" {
+  source      = "../modules/storage"
+  name_prefix = local.name_prefix
+  app_origin  = local.app_origin
+}
+
+module "queues" {
+  source      = "../modules/queues"
+  name_prefix = local.name_prefix
+}
+
+module "functions" {
+  source                   = "../modules/functions"
+  name_prefix              = local.name_prefix
+  permissions_boundary_arn = data.aws_iam_policy.workload_boundary.arn
+  image_uri                = local.image_uri
+  image_digest             = var.image_digest
+  vpc_id                   = module.network.vpc_id
+  subnet_ids               = module.network.private_subnet_ids
+  queues                   = module.queues.queues
+  table_arn                = module.tables.table_arn
+  bucket_arns              = { for k, b in module.storage.buckets : k => b.arn }
+  db_cluster_resource_id   = module.database.cluster_resource_id
+  db_secret_arn            = module.database.master_user_secret_arn
+  db_endpoint              = module.database.endpoint
+  db_name                  = module.database.database_name
+}
+
+module "media_task" {
+  source                   = "../modules/media_task"
+  name_prefix              = local.name_prefix
+  permissions_boundary_arn = data.aws_iam_policy.workload_boundary.arn
+  image_uri                = local.image_uri
+  bucket_arns              = { for k, b in module.storage.buckets : k => b.arn }
+  vpc_id                   = module.network.vpc_id
+  subnet_ids               = module.network.private_subnet_ids
+}
+
+module "edge" {
+  source = "../modules/edge"
+  providers = {
+    aws           = aws
+    aws.us_east_1 = aws.us_east_1
+  }
+  name_prefix              = local.name_prefix
+  domain_names             = local.domain_names
+  zone_id                  = aws_route53_zone.this.zone_id
+  create_alias_records     = false
+  api_function_url_domain  = module.functions.api_function_url_domain
+  web_function_url_domain  = module.functions.web_function_url_domain
+  api_function_name        = module.functions.functions["api"].name
+  web_function_name        = module.functions.functions["web"].name
+  web_assets_bucket        = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
+  firebase_auth_host       = var.firebase_auth_host
+  permissions_boundary_arn = data.aws_iam_policy.workload_boundary.arn
+}
+
+module "mail" {
+  source      = "../modules/mail"
+  name_prefix = local.name_prefix
+  domain      = var.domain
+  zone_id     = aws_route53_zone.this.zone_id
+}
+
+module "schedules" {
+  source                   = "../modules/schedules"
+  name_prefix              = local.name_prefix
+  permissions_boundary_arn = data.aws_iam_policy.workload_boundary.arn
+  target_queue_arn         = module.queues.queues["data-duties"].arn
+}
+
+# The apex-and-www certificate is replaced by the edge module's certificate for
+# every host (I-46). Its validation records share names with the new ones, so
+# they are released from state rather than destroyed, which would delete the
+# records the new certificate validates with.
+removed {
+  from = aws_route53_record.cert_validation
+  lifecycle {
+    destroy = false
+  }
+}

@@ -3,6 +3,11 @@ resource "aws_route53_zone" "this" {
   # checkov:skip=CKV2_AWS_39: query logging needs a CloudWatch log group in us-east-1 and bills for every query. Decided, pending: add if abuse appears.
   name    = var.domain
   comment = "Vivekium public zone. Delegated from Squarespace by changing nameservers."
+
+  # Holds the domain's mail; losing it takes Google Workspace offline.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 # Google Workspace mail. These mirror the records that exist at Squarespace DNS
@@ -21,6 +26,10 @@ resource "aws_route53_record" "mx" {
     "10 alt3.aspmx.l.google.com.",
     "10 alt4.aspmx.l.google.com.",
   ]
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 # Interim web records, copied from Squarespace DNS (read 2026-12-02) so the

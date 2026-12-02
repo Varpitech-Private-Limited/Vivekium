@@ -36,7 +36,7 @@ import re
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-ENVIRONMENTS_DIR = REPO / "infra" / "environments"
+ENVIRONMENTS_DIR = REPO / "infra" / "legacy" / "environments"
 
 # A directory is an environment root when it has a `main.tf`. Not when it is
 # named in a list here: a list is what goes stale the first time somebody adds a

@@ -51,7 +51,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 #: nothing to do with the schedule.
 ENVIRONMENTS = sorted(
     path
-    for path in (ROOT / "infra" / "environments").iterdir()
+    for path in (ROOT / "infra" / "legacy" / "environments").iterdir()
     if path.is_dir() and not path.name.startswith(".")
 )
 

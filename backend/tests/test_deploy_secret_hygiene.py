@@ -72,10 +72,10 @@ from typing import Any
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-STAGING = ROOT / "infra" / "environments" / "staging" / "main.tf"
-PRODUCTION = ROOT / "infra" / "environments" / "production" / "main.tf"
-SECRETS_VARS = ROOT / "infra" / "modules" / "secrets" / "variables.tf"
-ECS_MAIN = ROOT / "infra" / "modules" / "ecs" / "main.tf"
+STAGING = ROOT / "infra" / "legacy" / "environments" / "staging" / "main.tf"
+PRODUCTION = ROOT / "infra" / "legacy" / "environments" / "production" / "main.tf"
+SECRETS_VARS = ROOT / "infra" / "legacy" / "modules" / "secrets" / "variables.tf"
+ECS_MAIN = ROOT / "infra" / "legacy" / "modules" / "ecs" / "main.tf"
 WORKFLOW = ROOT / ".github" / "workflows" / "deploy.yml"
 INFRA = ROOT / "infra"
 ALB_MAIN = INFRA / "modules" / "alb" / "main.tf"
@@ -368,7 +368,7 @@ def _secret_names() -> list[str]:
 
 #: Held and injected into nothing. See `test_a_held_secret_is_granted_to_no_service`.
 HELD_UNGRANTED = "LLM_KEY_ENCRYPTION_SECRET"
-ALL_ENVIRONMENT_ROOTS = [ROOT / "infra" / "environments" / "pilot" / "main.tf", STAGING, PRODUCTION]
+ALL_ENVIRONMENT_ROOTS = [ROOT / "infra" / "legacy" / "environments" / "pilot" / "main.tf", STAGING, PRODUCTION]
 
 
 def test_a_held_secret_is_granted_to_no_service() -> None:
@@ -409,7 +409,7 @@ def test_the_secret_policy_enumerates_arns_rather_than_a_prefix() -> None:
     """A prefix grant re-creates the wildcard this whole design removes: it
     silently covers every secret added later, without anybody deciding it
     should."""
-    source = _source(ROOT / "infra" / "modules" / "secrets" / "main.tf")
+    source = _source(ROOT / "infra" / "legacy" / "modules" / "secrets" / "main.tf")
     start = source.index('data "aws_iam_policy_document" "service"')
     end = source.index('resource "aws_iam_policy" "service"', start)
     block = source[start:end]

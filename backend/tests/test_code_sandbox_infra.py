@@ -16,12 +16,12 @@ import subprocess
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-MODULE = REPO / "infra" / "modules" / "code_sandbox"
+MODULE = REPO / "infra" / "legacy" / "modules" / "code_sandbox"
 MAIN = (MODULE / "main.tf").read_text(encoding="utf-8")
 CONF = (MODULE / "judge0.conf.tftpl").read_text(encoding="utf-8")
 BOOT = (MODULE / "cloud-init.sh.tftpl").read_text(encoding="utf-8")
-PILOT = REPO / "infra" / "environments" / "pilot"
-NETWORK = REPO / "infra" / "modules" / "network"
+PILOT = REPO / "infra" / "legacy" / "environments" / "pilot"
+NETWORK = REPO / "infra" / "legacy" / "modules" / "network"
 
 #: EC2 refuses user data over this many bytes (before base64).
 USER_DATA_LIMIT = 16384
@@ -358,7 +358,7 @@ def test_the_network_module_admits_extra_endpoint_clients_without_a_standalone_r
 
 
 def test_the_offline_plan_exercises_the_whole_module() -> None:
-    tfvars = (REPO / "infra" / "environments" / "offline-plan.tfvars").read_text(encoding="utf-8")
+    tfvars = (REPO / "infra" / "legacy" / "environments" / "offline-plan.tfvars").read_text(encoding="utf-8")
     assert re.search(r"^judge0_enabled\s*=\s*true", tfvars, re.MULTILINE)
     assert re.search(r"^judge0_instance_enabled\s*=\s*true", tfvars, re.MULTILINE)
     assert re.search(r"^judge0_clients_enabled\s*=\s*true", tfvars, re.MULTILINE)
@@ -430,7 +430,7 @@ def test_the_module_extensions_are_empty_by_default() -> None:
         ("ecs", ("extra_security_group_ids", "extra_execution_policy_arns")),
         ("lambda", ("extra_security_group_ids", "extra_policy_arns")),
     ):
-        variables = (REPO / "infra" / "modules" / module / "variables.tf").read_text(
+        variables = (REPO / "infra" / "legacy" / "modules" / module / "variables.tf").read_text(
             encoding="utf-8"
         )
         for field in fields:

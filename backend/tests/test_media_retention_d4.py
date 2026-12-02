@@ -38,7 +38,7 @@ from tests.recording_world import (
 )
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-S3_MODULE = REPO / "infra" / "modules" / "s3"
+S3_MODULE = REPO / "infra" / "legacy" / "modules" / "s3"
 ENVIRONMENTS = ("pilot", "staging", "production")
 FULL = b"v" * (5 * 1024 * 1024)
 
@@ -481,7 +481,7 @@ def test_every_environment_gives_the_task_worker_the_grant_and_the_key(
     """The sweeps that delete media run on the task worker. With no object
     grant each deletion would answer AccessDenied, forever; with no key id
     every media write refuses."""
-    source = (REPO / "infra" / "environments" / environment / "main.tf").read_text(
+    source = (REPO / "infra" / "legacy" / "environments" / environment / "main.tf").read_text(
         encoding="utf-8"
     )
     attachment = source[source.index('resource "aws_iam_role_policy_attachment" "task_worker_s3"'):]
@@ -498,7 +498,7 @@ def test_speech_to_text_is_granted_to_the_worker_that_calls_it() -> None:
     """The video-interview transcription on the ECS agent is deleted; spoken
     answers are transcribed by a Route.LAMBDA task, so the grant and the
     three settings moved to the task worker."""
-    source = (REPO / "infra" / "environments" / "pilot" / "main.tf").read_text(
+    source = (REPO / "infra" / "legacy" / "environments" / "pilot" / "main.tf").read_text(
         encoding="utf-8"
     )
     assert 'resource "aws_iam_role_policy" "agent_transcribe"' not in source

@@ -40,7 +40,7 @@ from tests.test_miti_report_rows import _application, _run
 
 ALARM_TOKEN = "miti.not_assessed_final_report"
 OBSERVABILITY = (
-    pathlib.Path(__file__).resolve().parents[2] / "infra" / "modules" / "observability" / "main.tf"
+    pathlib.Path(__file__).resolve().parents[2] / "infra" / "legacy" / "modules" / "observability" / "main.tf"
 )
 
 

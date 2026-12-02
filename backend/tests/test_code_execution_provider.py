@@ -32,7 +32,7 @@ from app.services.code_execution.provider import (
 )
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-JUDGE0_CONF = REPO / "infra" / "modules" / "code_sandbox" / "judge0.conf.tftpl"
+JUDGE0_CONF = REPO / "infra" / "legacy" / "modules" / "code_sandbox" / "judge0.conf.tftpl"
 
 
 @pytest.fixture
