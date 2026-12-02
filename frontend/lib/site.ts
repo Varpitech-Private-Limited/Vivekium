@@ -44,7 +44,7 @@ export const SITE_DESCRIPTION =
  * subject line that says what the message is.
  */
 export const REQUEST_ACCESS_HREF =
-  "mailto:manjuchro@gmail.com?subject=Vivekium%20access%20request";
+  "mailto:contact@vivekium.com?subject=Vivekium%20access%20request";
 
 /**
  * The home page's title, which is also the site-wide default title and the

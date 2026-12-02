@@ -1,6 +1,8 @@
 # Branch protection on `main`
 **Status:** current, **applied**. **Measured:** 2026-10-14 by `gh api repos/HanuLisa-Technologies-LLP/pickready/branches/main/protection` (read-only).
 
+**Decided, pending (2026-11-30):** the checks change with the new pipelines ([delivery](../architecture/DEVOPS_DELIVERY.md)); the repository is `Varpitech-Private-Limited/Vivekium`; protection stays unenforced for administrators (I-42).
+
 `main` is the only deployable branch (owner ruling, CONTRACT v7, 2026-09-25). A pull request into `main` runs the checks below and deploys nothing; a push to `main` starts the deploy pipeline.
 
 ## Live settings

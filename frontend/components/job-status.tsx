@@ -223,12 +223,7 @@ export function JobStatus({
       <p className="text-sm font-medium">{job.stage ?? job.message}</p>
       {job.stage ? <p className="text-sm text-muted-foreground">{job.message}</p> : null}
       {job.percent !== null ? (
-        <progress
-          className="mt-2 h-2 w-full"
-          value={job.percent}
-          max={100}
-          aria-label={`${label} progress`}
-        />
+        <p className="mt-1 text-sm tabular-nums">{job.percent}% complete</p>
       ) : null}
       <p className="mt-1 text-xs text-muted-foreground">
         {lastUpdatedText(job.updated_at)}

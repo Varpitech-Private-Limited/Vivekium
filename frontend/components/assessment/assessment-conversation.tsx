@@ -31,12 +31,14 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, Loader2, Send, Sparkles, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowUp, CheckCircle2, Loader2, Trash2 } from "lucide-react";
 
+import { VivekiumAiThinking } from "@/components/brand";
 import { PageHeader } from "@/components/app-shell";
-import { AssessmentProgress, AssessmentSteps } from "@/components/assessment-progress";
+import { AssessmentProgress } from "@/components/assessment-progress";
 import { AutosaveIndicator } from "@/components/assessment/autosave-indicator";
 import { CodingSubmitButton } from "@/components/assessment/coding-submit-button";
+import { AssistantMessage, CandidateMessage } from "@/components/assessment/chat-message";
 import { HistoryList } from "@/components/assessment/history-list";
 import { QuestionRenderer } from "@/components/assessment/question-renderer";
 import { TurnTimer, remainingMs } from "@/components/assessment/turn-timer";
@@ -73,7 +75,6 @@ import type {
   QuestionOut,
   RespondBody,
 } from "@/lib/assessment/contracts";
-import { useAuth } from "@/lib/auth-context";
 
 /** How often a conversation that is being prepared, or is paused by the
  *  proctoring layer, is asked for again. */
@@ -128,7 +129,6 @@ const START_PATH = (linkId: string) =>
 
 export function AssessmentConversation({ linkId }: { linkId: string }) {
   const { toast } = useToast();
-  const { user } = useAuth();
   const bridge = useProctoring();
   const [conversation, setConversation] = React.useState<ConversationTurn | null>(null);
   const [receivedAt, setReceivedAt] = React.useState(0);
@@ -465,7 +465,6 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     if (outcome === "failed") setVoiceRetry({ id, transcript, timedOut });
   };
 
-  const candidateInitials = initials(user?.full_name || "You");
   const pauseLabel =
     voiceHoldsClock
       ? PAUSE_LABELS.transcription
@@ -494,39 +493,29 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
         }
       />
 
-      <div className="mx-auto max-w-5xl">
+      <div className="mx-auto max-w-3xl">
         {conversation ? (
-          <AssessmentSteps
-            answered={conversation.answered_questions}
-            total={conversation.total_questions}
-          />
-        ) : null}
-        <div className="mt-6 grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
-          {conversation ? (
+          <div>
             <AssessmentProgress
               answered={conversation.answered_questions}
               total={conversation.total_questions}
             />
-          ) : (
-            <div />
-          )}
-          <div className="min-w-0 space-y-4">
-            <HistoryList entries={conversation?.history ?? []} initials={candidateInitials} />
+          </div>
+        ) : null}
+        <div className="mt-8">
+          <div className="min-w-0 space-y-8">
+            <HistoryList entries={conversation?.history ?? []} />
 
             {pending ? (
-              <div className="space-y-3 opacity-80" data-testid="pending-exchange">
-                <div className="sm:mr-10">
-                  <div className="rounded-2xl rounded-tl-md border border-border bg-surface p-5 text-sm leading-7 shadow-card">
-                    {pending.prompt}
-                  </div>
-                </div>
-                <div className="sm:ml-10">
-                  <div className="rounded-2xl rounded-tr-md border border-brand-600/30 bg-brand-100/70 p-5 text-sm leading-7">
-                    <p className="whitespace-pre-wrap">
-                      {pending.answer || "No answer was given before time ran out."}
-                    </p>
-                  </div>
-                </div>
+              <div className="space-y-6" data-testid="pending-exchange">
+                <AssistantMessage>
+                  <p className="whitespace-pre-wrap">{pending.prompt}</p>
+                </AssistantMessage>
+                <CandidateMessage>
+                  <p className="whitespace-pre-wrap">
+                    {pending.answer || "No answer was given before time ran out."}
+                  </p>
+                </CandidateMessage>
               </div>
             ) : null}
 
@@ -550,25 +539,16 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
             ) : null}
 
             {sending ? (
-              <div className="sm:mr-10" aria-live="polite">
-                <p className="sr-only">The interviewer is typing</p>
-                <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-tl-md border border-border bg-surface px-5 py-4 shadow-card">
-                  <Dot delay="0ms" />
-                  <Dot delay="150ms" />
-                  <Dot delay="300ms" />
-                </div>
-              </div>
+              <VivekiumAiThinking size={30} className="text-base font-medium" />
             ) : null}
 
             {conversation?.status === "preparing" ? (
-              <p
-                role="status"
-                className="flex items-center justify-center gap-2 py-12 text-sm"
-                data-testid="preparing"
-              >
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Your questions are being prepared. This page will carry on by itself in a moment.
-              </p>
+              <div className="flex justify-center py-12 text-sm" data-testid="preparing">
+                <VivekiumAiThinking
+                  size={34}
+                  label="Your questions are being prepared. This page will carry on by itself in a moment."
+                />
+              </div>
             ) : null}
 
             {conversation?.status === "terminated" ? (
@@ -602,36 +582,29 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
             ) : conversation?.prompt && conversation.turn && turnKey !== null ? (
               // Hidden rather than unmounted while an answer is on its way, so
               // a spoken answer's state survives a submission that fails.
-              <div className="space-y-4" hidden={pending !== null}>
-                <div className="sm:mr-10">
-                  <div className="rounded-2xl rounded-tl-md border border-border bg-surface p-5 shadow-card">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="grid h-7 w-7 place-items-center rounded-full bg-brand-100 text-brand-700">
-                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                      </span>
-                      <span className="font-semibold">AI Assessor</span>
-                      <span className="ml-auto">
-                        <TurnTimer
-                          key={turnKey}
-                          deadlineAt={conversation.turn.deadline_at}
-                          serverNow={conversation.turn.server_now}
-                          receivedAtMs={receivedAt}
-                          paused={clockPaused}
-                          pauseLabel={pauseLabel}
-                          onExpire={() => void expire()}
-                        />
-                      </span>
-                    </div>
-                    <p className="mt-3 type-eyebrow text-brand-600">
-                      {conversation.is_reask
-                        ? `Re-asking ${conversation.progress_label}`
-                        : conversation.progress_label}
-                    </p>
-                    <p className="mt-2 text-pretty leading-7">{conversation.prompt}</p>
-                  </div>
-                </div>
+              <div className="space-y-6" hidden={pending !== null}>
+                <AssistantMessage
+                  aside={
+                    <TurnTimer
+                      key={turnKey}
+                      deadlineAt={conversation.turn.deadline_at}
+                      serverNow={conversation.turn.server_now}
+                      receivedAtMs={receivedAt}
+                      paused={clockPaused}
+                      pauseLabel={pauseLabel}
+                      onExpire={() => void expire()}
+                    />
+                  }
+                >
+                  <p className="type-eyebrow text-teal-700">
+                    {conversation.is_reask
+                      ? `Re-asking ${conversation.progress_label}`
+                      : conversation.progress_label}
+                  </p>
+                  <p className="mt-2 text-pretty">{conversation.prompt}</p>
+                </AssistantMessage>
 
-                <div className="space-y-3 sm:ml-10">
+                <div className="chat-surface chat-composer space-y-3 rounded-3xl p-4 sm:p-5">
                   {expiryNotice ? (
                     <p role="alert" className="border border-warning bg-warning/10 p-3 text-sm">
                       {expiryNotice}
@@ -703,10 +676,12 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                   {showTyping ? (
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <AutosaveIndicator state={autosave} />
-                      <div className="flex items-center gap-2">
+                      <div className="ml-auto flex items-center gap-2">
                         <Button
                           type="button"
-                          variant="outline"
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-full"
                           disabled={inputDisabled || isEmpty(value)}
                           onClick={() => setValue(question ? emptyAnswerFor(question) : { text: "" })}
                         >
@@ -724,16 +699,18 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                           />
                         ) : (
                           <Button
-                            size="lg"
+                            size="icon"
+                            className="h-11 w-11 rounded-full"
+                            title="Send"
                             disabled={inputDisabled || !complete}
                             onClick={() => void submit({ timedOut: false })}
                           >
                             {sending ? (
                               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                             ) : (
-                              <Send className="h-4 w-4" aria-hidden="true" />
+                              <ArrowUp className="h-5 w-5" aria-hidden="true" />
                             )}
-                            {sending ? "Sending" : "Send"}
+                            <span className="sr-only">{sending ? "Sending" : "Send"}</span>
                           </Button>
                         )}
                       </div>
@@ -763,25 +740,4 @@ function proseTurn(turnKey: string): QuestionOut {
     payload: {},
     time_allocation_seconds: 0,
   };
-}
-
-/** One animated dot of the typing indicator.
- *
- * A FADE, NOT A BOUNCE. An overshooting indicator on a screen where somebody
- * is waiting to be asked the next question in an assessment of their career
- * is the product being cheerful at somebody who is nervous. DESIGN.md section
- * 7 forbids spring overshoot on anything a person is waiting on.
- */
-function Dot({ delay }: { delay: string }) {
-  return (
-    <span
-      className="h-2 w-2 rounded-full bg-navy-600/70 motion-safe:animate-[typing-dot_1.2s_ease-in-out_infinite]"
-      style={{ animationDelay: delay }}
-    />
-  );
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return (parts[0]?.[0] || "Y") + (parts[1]?.[0] || "");
 }

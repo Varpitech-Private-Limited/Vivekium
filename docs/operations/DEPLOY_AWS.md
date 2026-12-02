@@ -2,6 +2,8 @@
 
 **Status:** current. **Reviewed:** 2026-10-14. The deployment runbook. Pilot (`readypick-pilot`, `ap-south-2`) has been applied from this configuration and is the live site; staging and production are defined and have **never been applied**, so every statement about them below is what the commands are documented to produce, not something anyone observed. What runs where: [INFRA_TOPOLOGY.md](INFRA_TOPOLOGY.md). Restoring data: [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md). Rules: [../engineering/infrastructure.md](../engineering/infrastructure.md).
 
+**Decided, pending (2026-11-30):** this runbook belongs to the previous account, which the owner no longer uses (I-33). Do not run it against the new account. The new design is [delivery](../architecture/DEVOPS_DELIVERY.md).
+
 Do not run `terraform apply`, a migration or a deploy from an agent task unless the owner asks.
 
 ---

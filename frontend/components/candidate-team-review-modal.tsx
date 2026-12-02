@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Loader2, MessageSquareText, Sparkles } from "lucide-react";
 
+import { VivekiumAiMark } from "@/components/brand";
 import { apiGet, apiPost, apiPut } from "@/lib/api";
 import type {
   CandidateTeamReviews,
@@ -228,7 +229,7 @@ export function CandidateTeamReviewModal({
                       disabled={rewriting || remarks.trim().length < 3}
                       onClick={() => void rewrite()}
                     >
-                      {rewriting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                      {rewriting ? <VivekiumAiMark size={16} thinking /> : <Sparkles className="h-4 w-4" />}
                       Help me clarify with AI
                     </Button>
                   </div>

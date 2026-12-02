@@ -7,6 +7,17 @@
 > persisted. Original project retention is a future capability and is out of
 > scope for the current implementation.**
 
+## Decided, pending (owner, 2026-11-30)
+
+Not built. Today project evidence never blocks an assessment, accepts loose files, and parsing is described below.
+
+- **Sources (S-30).** A public GitHub repository or a ZIP file only. For technical jobs.
+- **Parse at upload (S-30).** Parsing runs when the candidate uploads. A failure appears in a pop-up on that screen.
+- **Start gate (S-30).** The assessment starts only after the projects given are parsed; with none given it starts straight away. A candidate must always be able to retry or remove a failed project, so nobody is stranded.
+- **Storage (S-30).** Parsed results stay in PostgreSQL until the assessment work is done, then may move to S3. Original files are still deleted after parsing.
+- **Stronger parsers and parsed context only (S-32).** Open-source parsers where useful; agents receive only parsed information. Library choice belongs to the implementation plan and keeps the security model below.
+- **Use (S-31).** The context grounds questions about understanding, architecture, infrastructure, stack and concepts, never file, line, function or bug recall.
+
 ## What it is
 
 Candidates may OPTIONALLY add projects to their profile (Validation Profile,

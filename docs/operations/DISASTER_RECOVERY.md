@@ -7,6 +7,8 @@ target rather than as a measurement. The first person to rehearse this should
 replace the estimates with what actually happened and delete this paragraph's
 first sentence.
 
+**Decided, pending (2026-11-30):** written for the previous setup and never rehearsed. A restore of the new database is rehearsed before launch ([reliability](../architecture/RELIABILITY_PERFORMANCE.md)).
+
 `DEPLOY_AWS.md` §7 covers rolling back an **image**. This file covers the case
 that document does not: the data is wrong, and the fix is to rewind it.
 

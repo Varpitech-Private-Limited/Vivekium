@@ -77,6 +77,7 @@ import {
   Undo2,
 } from "lucide-react";
 
+import { VivekiumAiMark } from "@/components/brand";
 import { apiGet, apiPost, apiPut, ApiError } from "@/lib/api";
 import type { SwotAnalysis, SwotAnalysisDraft } from "@/lib/types";
 import { CAP, resolvePermission } from "@/lib/permissions";
@@ -469,7 +470,7 @@ export function JobSwotAnalysisPanel({
             onClick={() => void runGeneration(false)}
           >
             {generating ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              <VivekiumAiMark size={16} thinking />
             ) : (
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             )}
@@ -525,11 +526,9 @@ export function JobSwotAnalysisPanel({
             ) : null}
 
             {generating ? (
-              // The bar's motion inherits the reduced-motion rules in
-              // globals.css via motion-safe, so it holds still for anyone who
-              // asked everything to.
-              <div aria-hidden="true" className="h-0.5 w-full bg-muted">
-                <div className="h-full w-full bg-teal-600 motion-safe:animate-pulse" />
+              <div aria-hidden="true" className="flex items-center gap-2.5 text-sm font-medium">
+                <VivekiumAiMark size={24} thinking />
+                <span className="vk-shimmer">Vivekium AI is working on this</span>
               </div>
             ) : null}
 

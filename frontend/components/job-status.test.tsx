@@ -109,11 +109,12 @@ describe("JobStatus", () => {
     expect(document.querySelector("progress")).toBeNull();
   });
 
-  it("draws a bar only when the server reports a percentage", async () => {
+  it("states a reported percentage in words and draws no bar", async () => {
     apiGet.mockResolvedValue(job({ percent: 40 }));
     render(<JobStatus resourceType="candidate_project" resourceId="p1" />);
     await flush();
-    expect(document.querySelector("progress")?.getAttribute("value")).toBe("40");
+    expect(screen.getByText("40% complete")).toBeTruthy();
+    expect(document.querySelector("progress")).toBeNull();
   });
 
   it("renders nothing for a resource that never had a job", async () => {

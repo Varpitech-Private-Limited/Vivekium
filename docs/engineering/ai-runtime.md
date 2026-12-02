@@ -3,6 +3,8 @@
 **Status:** current. **Reviewed:** 2026-10-14. Loaded on demand by `.claude/rules/ai.md`.
 How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_RUNTIME.md). Flows: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md), [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md). Model calls and prompts: [backend.md](backend.md).
 
+**Decided, pending (2026-11-30):** models move to Amazon Bedrock behind a model layer; no model name or vendor library outside its connector. [AI design](../architecture/AI_DESIGN.md). The rules below bind today's code.
+
 ## The agents and who owns what
 
 | Agent | Job | Hard limit |

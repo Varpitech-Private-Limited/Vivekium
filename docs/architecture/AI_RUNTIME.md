@@ -7,6 +7,10 @@ Read it beside:
 - [../verification/AI_UPGRADE_BASELINE.md](../verification/AI_UPGRADE_BASELINE.md): the W0 measurement, taken 2026-09-09 and never edited to match new behaviour.
 - [../verification/VERIFICATION_RESULTS.md](../verification/VERIFICATION_RESULTS.md): the log of live vendor runs that succeeded, with dates. `backend/tests/test_no_live_vendor_claims.py` reads it, so a claim about a live call that is not evidenced there fails the suite.
 
+## Decided, pending (owner, 2026-11-30)
+
+Not built. The rest of this page is today's OpenAI and Voyage runtime. Models (GPT-6 Luna and Claude Haiku 5.5 on Bedrock, Titan embeddings), the twenty approved fixes, vendor independence and cost tracking are in [AI_DESIGN.md](AI_DESIGN.md).
+
 ## The shape
 
 ```

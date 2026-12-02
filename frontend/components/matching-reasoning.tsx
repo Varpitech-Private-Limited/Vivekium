@@ -48,8 +48,9 @@
  * assessment output, and nothing on this panel grades anybody.
  */
 import * as React from "react";
-import { AlertTriangle, Check, Loader2, Minus } from "lucide-react";
+import { AlertTriangle, Check, Minus } from "lucide-react";
 
+import { VivekiumAiMark } from "@/components/brand";
 import { cn } from "@/lib/utils";
 
 export interface MatchingStage {
@@ -77,7 +78,7 @@ export type MatchingRunState = "idle" | "running" | "done" | "error";
 
 function StatusMark({ status }: { status: MatchingStage["status"] }) {
   if (status === "active") {
-    return <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />;
+    return <VivekiumAiMark size={14} thinking />;
   }
   if (status === "done") {
     return <Check className="h-3.5 w-3.5" aria-hidden="true" />;

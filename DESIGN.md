@@ -137,7 +137,12 @@ states use their semantic ramps and never masquerade as evidence grades.
 ## 8. Motion and interaction
 
 Motion explains state change. Use short opacity, colour and small positional
-transitions. Avoid decorative looping motion, spring overshoot, parallax and
+transitions. Nothing enters on load or on scroll (U-01). Three owner-approved
+exceptions loop: the Vivekium AI mark while it works (U-07), the product
+walkthrough, which can be paused (U-05), and the curved screen band on the
+landing page; the cover drawing also shifts slightly with the pointer. All
+stop under reduced motion. Otherwise avoid decorative looping motion, spring
+overshoot, parallax and
 large transforms. Respect `prefers-reduced-motion`.
 
 Keyboard focus is visible on every interactive element. Dialogs restore focus,

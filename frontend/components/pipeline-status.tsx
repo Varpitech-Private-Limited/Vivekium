@@ -277,11 +277,6 @@ export function PipelineFunnel({
             <p className="text-chip leading-tight">
               {PIPELINE_SHORT_LABELS[stage.status] ?? stage.label}
             </p>
-            <div
-              aria-hidden
-              className="mt-1.5 h-1 rounded bg-foreground/80"
-              style={{ width: `${Math.round((stage.count / peak) * 100)}%` }}
-            />
           </li>
         ))}
       </ol>

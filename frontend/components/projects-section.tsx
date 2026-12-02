@@ -438,12 +438,6 @@ export function ProjectsSection() {
 
                 {submitting ? (
                   <div className="space-y-1.5" aria-live="polite">
-                    <div className="h-2 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full bg-primary transition-all"
-                        style={{ width: `${progress}%` }}
-                      />
-                    </div>
                     <p className="text-xs">Uploading {progress}%</p>
                   </div>
                 ) : null}

@@ -3,4 +3,5 @@
  *
  *   import { Logo } from "@/components/brand";
  */
-export { Logo, type LogoProps } from "./logo";
+export { Logo, LogoGlyph, type LogoProps } from "./logo";
+export { VivekiumAiMark, VivekiumAiThinking } from "./vivekium-ai-mark";

@@ -16,8 +16,9 @@
 // CONFIDENCE IS AN APPROVED MATCHING WORD, never a number, percentage or meter.
 
 import * as React from "react";
-import { ExternalLink, Globe, Search, Sparkles, Users } from "lucide-react";
+import { ExternalLink, Globe, Search, Users } from "lucide-react";
 
+import { VivekiumAiMark } from "@/components/brand";
 import { apiPost } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import type {
@@ -216,7 +217,7 @@ export function AIReachPage() {
           <Button type="submit" className="gap-2" disabled={searching}>
             {searching ? (
               <>
-                <Sparkles className="h-4 w-4 animate-pulse" /> Searching…
+                <VivekiumAiMark size={16} thinking /> Searching…
               </>
             ) : (
               <>

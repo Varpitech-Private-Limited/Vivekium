@@ -23,8 +23,10 @@ export const metadata: Metadata = publicPageMetadata({
 export default function PricingPage() {
   return (
     <main id="main" className="mx-auto max-w-7xl px-6 py-16">
-      <h1 className="mb-3 type-section-title">Monthly plans</h1>
-      <p className="mb-10 max-w-2xl type-lead">Choose the capacity your team needs. Every plan includes the complete platform.</p>
+      <div className="mb-12 text-center">
+        <h1 className="type-display mx-auto">Monthly plans</h1>
+        <p className="type-lead mx-auto mt-4 text-muted-foreground">Choose the capacity your team needs. Every plan includes the complete platform.</p>
+      </div>
       <PricingCatalogue />
     </main>
   );

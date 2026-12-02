@@ -10,4 +10,3 @@
  */
 export { Marquee } from "./marquee";
 export { DotPattern } from "./dot-pattern";
-export { BlurFade } from "./blur-fade";

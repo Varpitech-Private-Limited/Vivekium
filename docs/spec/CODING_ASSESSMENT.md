@@ -3,6 +3,8 @@
 **Status:** decided 2026-10-14, confirmed in the second ruling (register S-20), **not built**. **Reviewed:** 2026-10-14 against `services/assessment_questions/budget.py`, `services/code_execution/`, `services/coding_assessment/`.
 Replaces the sandbox design recorded in [../history/SUPERSEDED.md](../history/SUPERSEDED.md). Where the code and this page disagree, this page states the intent and the code is owed a change ([../decisions/REGISTER.md](../decisions/REGISTER.md), Pending change 2).
 
+**Decided, pending (2026-11-30):** the AI review runs on the models in [AI design](../architecture/AI_DESIGN.md).
+
 ## 1. The decision
 
 - Candidate code is **never executed** by the product. No sandbox (Judge0) is required, and the sandbox stays switched off.

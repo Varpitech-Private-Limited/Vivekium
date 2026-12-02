@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   AssessmentProgress,
-  AssessmentSteps,
 } from "@/components/assessment-progress";
 import { ProctoringProvider } from "@/components/proctoring/proctoring-context";
 import type { ProctoringBridge } from "@/lib/assessment/contracts";
@@ -96,26 +95,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("candidate assessment progress", () => {
-  it("renders the exact answered count and circular percentage", () => {
+  it("states the exact answered count and draws no bar", () => {
     render(<AssessmentProgress answered={7} total={45} />);
 
     expect(screen.getByText("Assessment Progress")).toBeTruthy();
     expect(screen.getByText("7 / 45 Questions Answered")).toBeTruthy();
-    const progress = screen.getByRole("progressbar", {
-      name: "Assessment progress",
-    });
-    expect(progress.getAttribute("aria-valuenow")).toBe("16");
-    expect(progress.getAttribute("style")).toContain("16%");
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
-  it("marks completed, current, and pending stages accessibly", () => {
-    render(<AssessmentSteps answered={12} total={45} />);
-
-    expect(screen.getByRole("list", { name: "Assessment stages" })).toBeTruthy();
-    expect(document.querySelector('[aria-current="step"]')).toBeTruthy();
-    expect(screen.getByText("Start")).toBeTruthy();
-    expect(screen.getByText("Complete")).toBeTruthy();
-  });
 });
 
 describe("the assessment page", () => {

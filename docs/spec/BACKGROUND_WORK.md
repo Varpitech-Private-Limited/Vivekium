@@ -2,6 +2,8 @@
 
 **Status:** current. **Reviewed:** 2026-11-01. How background work is dispatched, routed, retried and scheduled, and what a person needs to know before adding a task, adding a sweep, or debugging one that did not run. Rules in short form: [../engineering/backend.md](../engineering/backend.md).
 
+**Decided, pending (2026-11-30):** SQS queues replace direct function invocation and container launches; frequent sweeps become when-due and nightly jobs; only video processing keeps a container. [Groups 3 and 4](../architecture/CLOUD_WORKLOADS.md).
+
 ## 1. Shape
 
 Short work is billed per invocation (Lambda); long work is one on-demand Fargate task per dispatch. There is no standing worker pool and no scheduler process to lose. A task's name, implementation, destination and retry policy are one declaration. The product's own economics have this shape: an assessment either is running or it is not.

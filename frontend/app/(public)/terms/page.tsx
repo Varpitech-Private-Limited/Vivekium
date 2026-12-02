@@ -41,8 +41,8 @@ export default function TermsPage() {
           <h2 className="text-xl font-semibold">11. Contact</h2>
           <p className="mt-3 leading-8">
             Questions about these terms may be sent to{" "}
-            <a className="font-semibold text-brand-600 underline underline-offset-4" href="mailto:manjuchro@gmail.com">
-              manjuchro@gmail.com
+            <a className="font-semibold text-brand-600 underline underline-offset-4" href="mailto:contact@vivekium.com">
+              contact@vivekium.com
             </a>.
           </p>
         </section>

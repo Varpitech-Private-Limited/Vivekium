@@ -52,6 +52,7 @@ import * as React from "react";
 import { Loader2, Lock, Pencil, Send, Sparkles } from "lucide-react";
 import { useParams } from "next/navigation";
 
+import { VivekiumAiMark } from "@/components/brand";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import {
   JOB_GRADES,
@@ -1247,7 +1248,7 @@ export default function OrgJobDetailPage() {
               onClick={() => void runMatching()}
             >
               {matchingState === "running" ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <VivekiumAiMark size={16} thinking />
               ) : (
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
               )}

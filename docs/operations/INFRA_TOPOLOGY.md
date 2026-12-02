@@ -11,6 +11,22 @@ been applied, and `production` is DERIVED from `staging` by
 disaster recovery is `DISASTER_RECOVERY.md`. The code sandbox described
 below is decided removal (register S-20), not a live component.
 
+## Decided, pending (owner, 2026-11-29 and 2026-11-30)
+
+Not designed in detail and not built. The rest of this page records the previous `ap-south-2` pilot, whose account and domain the owner no longer uses (I-33, I-35).
+
+- **From scratch (I-32, I-33):** a new AWS account, new Terraform and GitHub Actions pipelines, no data carried over.
+- **Mumbai, `ap-south-1` (I-30).** **Production** (I-34), domain `vivekium.com`, registered through Squarespace, mail on Google Workspace (I-35). No demo mode (I-36). Firebase, Razorpay and Tavily stay (I-37).
+- **Load (I-32):** 100 concurrent people using the platform, not 100 simultaneous assessments.
+- **Near-zero idle cost (I-31):** costly services sleep or are off; a request wakes them; work queues in SQS; a long task keeps its worker until done. A slow first visit after days idle is accepted.
+- **Constraints for the design:** a database can only auto-pause with no open connection and no RDS Proxy (AWS Aurora documentation, minimum idle window five minutes), so today's five and fifteen minute sweeps would keep it awake; always-on items (load balancer, NAT gateway, standing Fargate services, provisioned database and Redis) cannot meet I-31 as they are.
+- **Account set-up facts (vendor documentation, 2026-11-30):** the AWS Free plan excludes AWS Marketplace, through which Claude on Bedrock is billed, so the account needs the Paid plan; the engineer works with the IAM administrator's access key (I-42).
+- **Direction (I-38):** serverless first with a few on-demand containers. Approved design: [workload placement](../architecture/CLOUD_WORKLOADS.md) and [delivery](../architecture/DEVOPS_DELIVERY.md).
+- **Reliability and lifecycle:** [targets and accepted failure points](../architecture/RELIABILITY_PERFORMANCE.md), [agent automation](../engineering/sdlc-automation.md).
+- **Built so far (2026-12-02, I-44):** `infra/production/` holds a state bucket, the Route 53 zone for `vivekium.com` with the Google Workspace records, an ACM certificate in `us-east-1` and a budget. Squarespace nameservers point at Route 53. Evidence: [DNS_DELEGATION_2026-12-02.md](../verification/DNS_DELEGATION_2026-12-02.md). Everything else in this list is still not built. Re-apply with `terraform init -backend-config=backend.hcl` in that folder (`backend.hcl` and `terraform.tfvars` are gitignored and hold the bucket name and the alert address).
+- **GitHub to AWS (2026-12-02, I-45):** `infra/bootstrap/` (applied once from the administrator's machine; its own state key `bootstrap/terraform.tfstate`; `backend.hcl` and `terraform.tfvars` gitignored) holds the GitHub OIDC provider, the read-only role `vivekium-gha-plan`, the release role `vivekium-gha-release` and the permissions boundary `vivekium-workload-boundary`. Workload roles the release role creates are named `vivekium-wl-*` and must carry the boundary. Role ARNs are repository variables (`AWS_PLAN_ROLE_ARN`, `AWS_RELEASE_ROLE_ARN`), not secrets. Evidence: [GITHUB_AWS_OIDC_2026-12-02.md](../verification/GITHUB_AWS_OIDC_2026-12-02.md). No pipeline uses the roles yet.
+- **Open:** Q-41.
+
 ## 1. Compute
 
 | Unit | Kind | Runs | Notes |

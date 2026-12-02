@@ -40,8 +40,8 @@ export default function PrivacyPage() {
           <h2 className="text-xl font-semibold">Contact and grievance handling</h2>
           <p className="mt-3 leading-8">
             Write to{" "}
-            <a className="font-semibold text-brand-600 underline underline-offset-4" href="mailto:manjuchro@gmail.com">
-              manjuchro@gmail.com
+            <a className="font-semibold text-brand-600 underline underline-offset-4" href="mailto:contact@vivekium.com">
+              contact@vivekium.com
             </a>{" "}
             with the subject “Privacy request”. We aim to acknowledge a grievance within 7 days and provide a substantive response within 30 days. If you are not satisfied, you may use the remedies available under applicable law.
           </p>

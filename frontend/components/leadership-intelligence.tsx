@@ -20,6 +20,7 @@
 import * as React from "react";
 import { Check, Sparkles } from "lucide-react";
 
+import { VivekiumAiMark } from "@/components/brand";
 import { PageHeader } from "@/components/app-shell";
 import { ReadOnlyNotice } from "@/components/permission-notice";
 import { Badge } from "@/components/ui/badge";
@@ -240,7 +241,11 @@ export function LeadershipEditor({ me, onSaved }: { me: LeadershipMe; onSaved: (
       <CardContent className="space-y-5">
         <div className="flex flex-wrap items-center gap-3">
           <Button type="button" variant="outline" onClick={generate} disabled={drafting || saving}>
-            <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
+            {drafting ? (
+              <VivekiumAiMark size={16} thinking className="mr-2" />
+            ) : (
+              <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
+            )}
             {drafting ? "Drafting" : "Generate draft with AI"}
           </Button>
           {draft?.status === "drafted" ? (
