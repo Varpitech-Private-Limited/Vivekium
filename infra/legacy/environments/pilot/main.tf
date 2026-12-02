@@ -225,7 +225,7 @@ locals {
     "inbound-email" = {
       package     = "zip"
       description = "Parses one received message and posts it to the inbound-email webhook. Reads one S3 object and nothing else."
-      source_dir  = "${path.root}/../../../lambda/inbound_email"
+      source_dir  = "${path.root}/../../../../lambda/inbound_email"
       handler     = "handler.handler"
       memory_mb   = 256
       # A large attachment is fetched whole before it is parsed. Thirty seconds
@@ -1865,7 +1865,7 @@ module "lambda" {
     "assessment-trigger" = {
       package         = "zip"
       description     = "Starts one on-demand assessment-agent task and returns. Holds iam:PassRole and reads no secret."
-      source_dir      = "${path.root}/../../../lambda/assessment_trigger"
+      source_dir      = "${path.root}/../../../../lambda/assessment_trigger"
       handler         = "handler.lambda_handler"
       memory_mb       = 128
       timeout_seconds = 30
