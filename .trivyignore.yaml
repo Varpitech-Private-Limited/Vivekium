@@ -276,7 +276,7 @@ misconfigurations:
     paths:
       - "infra/modules/tables/main.tf"
     statement: >-
-      Encrypted with the AWS-managed DynamoDB key. A customer-managed key bills
+      Encrypted with the AWS-owned DynamoDB key (the default). A customer-managed key bills
       while idle. Checkov: CKV_AWS_119.
   - id: AWS-0033
     paths:
