@@ -51,7 +51,8 @@ import pathlib
 import re
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent
+# infra/, so the gate still covers bootstrap/, production/ and the new modules.
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 #: IAM actions that genuinely have no resource form. An ARN here would make the
 #: statement match nothing.
