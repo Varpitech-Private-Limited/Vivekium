@@ -2,7 +2,7 @@
 
 WHY THIS EXISTS: THE 2026-09-11 OUTAGE
 ---------------------------------------
-`infra/modules/rds` has said from the first line of its header that "THE
+`infra/legacy/modules/rds` has said from the first line of its header that "THE
 APPLICATION DOES NOT USE THE MASTER CREDENTIAL. `DATABASE_URL` is a separate
 secret holding a least-privileged application role; the master exists to create
 that role and to run migrations." That role was never created. `DATABASE_URL`
@@ -71,7 +71,7 @@ not an argument, so it is not in a `RunTask` API call, not in CloudTrail, not in
 a shell history and not in this process's own logs. That is also why the target
 secret is named by ARN in the environment rather than composed from a prefix:
 the task role's grant is one enumerated ARN (`service_secret_writers` in
-`infra/modules/secrets`), so the blast radius of this script is one secret.
+`infra/legacy/modules/secrets`), so the blast radius of this script is one secret.
 
 RE-RUNNING IT IS A ROTATION
 ----------------------------

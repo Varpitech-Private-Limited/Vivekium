@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+
+# The auto-assigned public address is swapped for the Elastic IP shortly after boot, which can cut a download.
+for attempt in 1 2 3 4 5 6; do
+  dnf install -y iptables-services && break
+  sleep 10
+done
+
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/90-nat.conf
+sysctl --system
+
+systemctl enable --now iptables
+# The packaged rule set rejects all forwarding; replace it with masquerade for the VPC only.
+iptables -F FORWARD
+iface=$(ip route show default | awk '{print $5; exit}')
+iptables -t nat -A POSTROUTING -o "$iface" -s ${vpc_cidr} -j MASQUERADE
+iptables-save > /etc/sysconfig/iptables

@@ -95,11 +95,11 @@ def _pushes_an_image(step: dict) -> bool:
 
 
 def test_the_workflow_triggers_are_the_ones_this_file_reasons_about() -> None:
+    # The old pipeline is manual-only until launch removes it (rebuild phase 2,
+    # task 2.13); a merge runs only release.yml. A dispatch still runs from a
+    # chosen ref, so the build-job ref restriction below keeps its meaning.
     triggers = _workflow().get(True) or _workflow().get("on")
-    assert set(triggers) == {"push", "pull_request", "workflow_dispatch"}, triggers
-    assert triggers["push"] == {"branches": ["main"]}, (
-        "push fires on main only; a pushed branch that builds is the drift this guards"
-    )
+    assert set(triggers) == {"workflow_dispatch"}, triggers
 
 
 def test_every_image_push_is_a_named_build_job() -> None:

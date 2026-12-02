@@ -18,7 +18,7 @@ from pathlib import Path
 from app.services.siddhi import report as siddhi_report
 
 _MAIN_TF = (
-    Path(__file__).resolve().parents[2] / "infra" / "modules" / "observability" / "main.tf"
+    Path(__file__).resolve().parents[2] / "infra" / "legacy" / "modules" / "observability" / "main.tf"
 )
 
 

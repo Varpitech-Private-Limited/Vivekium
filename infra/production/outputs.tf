@@ -6,3 +6,24 @@ output "name_servers" {
 output "zone_id" {
   value = aws_route53_zone.this.zone_id
 }
+
+output "functions" {
+  description = "Per function: name, ARN, the version this apply published, and the live alias. The release moves live to these versions."
+  value       = module.functions.functions
+}
+
+output "distribution_id" {
+  value = module.edge.distribution_id
+}
+
+output "distribution_domain_name" {
+  value = module.edge.distribution_domain_name
+}
+
+output "image_digest" {
+  value = var.image_digest
+}
+
+output "alarm_topic_arn" {
+  value = module.observability.alarm_topic_arn
+}

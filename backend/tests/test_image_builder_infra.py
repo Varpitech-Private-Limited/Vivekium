@@ -18,10 +18,10 @@ import pytest
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-MODULE = REPO / "infra" / "modules" / "image_builder"
+MODULE = REPO / "infra" / "legacy" / "modules" / "image_builder"
 MAIN = (MODULE / "main.tf").read_text(encoding="utf-8")
 BUILDSPEC_TEXT = (MODULE / "buildspec.yml").read_text(encoding="utf-8")
-PILOT = REPO / "infra" / "environments" / "pilot"
+PILOT = REPO / "infra" / "legacy" / "environments" / "pilot"
 SCRIPT = REPO / "scripts" / "build-images-remote.sh"
 SCRIPT_TEXT = SCRIPT.read_text(encoding="utf-8")
 VERIFY_TEXT = (REPO / "scripts" / "verify-deployment.sh").read_text(encoding="utf-8")
@@ -342,7 +342,7 @@ def test_the_script_tags_exactly_as_ci_does() -> None:
 
 
 def test_the_script_names_the_module_buildspec_and_the_module_project() -> None:
-    assert 'BUILDSPEC_PATH="infra/modules/image_builder/buildspec.yml"' in SCRIPT_TEXT
+    assert 'BUILDSPEC_PATH="infra/legacy/modules/image_builder/buildspec.yml"' in SCRIPT_TEXT
     assert 'BUILDER="${PROJECT}-${ENVIRONMENT}-image-builder"' in SCRIPT_TEXT
     assert re.search(r'name\s*=\s*"\$\{var\.project\}-\$\{var\.environment\}-image-builder"', CODE)
 
@@ -481,7 +481,7 @@ def test_the_switch_defaults_on_and_the_offline_plan_exercises_the_module() -> N
     variables = (PILOT / "variables.tf").read_text(encoding="utf-8")
     body = variables[variables.index('variable "image_builder_enabled"') :]
     assert re.search(r"default\s*=\s*true", body[: body.index("\n}") + 2])
-    tfvars = (REPO / "infra" / "environments" / "offline-plan.tfvars").read_text(encoding="utf-8")
+    tfvars = (REPO / "infra" / "legacy" / "environments" / "offline-plan.tfvars").read_text(encoding="utf-8")
     assert re.search(r"^image_builder_enabled\s*=\s*true", tfvars, re.MULTILINE)
     assert re.search(r'^image_builder_bucket_name\s*=\s*"readypick-never-created-', tfvars, re.MULTILINE)
 

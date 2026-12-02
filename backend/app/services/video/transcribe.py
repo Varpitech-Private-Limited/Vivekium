@@ -47,7 +47,7 @@ TRANSCRIBE_DISABLED_DETAIL = (
 )
 
 #: Every Transcribe job name starts with this: the task worker's IAM grant is
-#: scoped to `transcription-job/readypick-*` (infra/environments/pilot/main.tf),
+#: scoped to `transcription-job/readypick-*` (infra/legacy/environments/pilot/main.tf),
 #: and a name outside it is refused by AWS with AccessDenied on the first call.
 JOB_NAME_PREFIX = "readypick-voice-"
 

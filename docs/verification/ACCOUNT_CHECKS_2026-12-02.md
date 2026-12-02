@@ -12,7 +12,9 @@ Read-only checks of AWS account `589885114704` at the start of the rebuild (step
 
 The earlier refusal text ("account is currently being verified") no longer appears. `get-foundation-model-availability` shows `agreementAvailability: NOT_AVAILABLE` for Luna and Haiku (authorization, entitlement and region all available) and `AVAILABLE` for Titan.
 
-**Still needed, owner action:** accept the Marketplace offer for each model (an unaccepted offer exists for Luna and for Haiku in `list-foundation-model-agreement-offers`), and submit the Anthropic use-case form (`get-use-case-for-model-access` returns `You have not filled out the request form.`). Accepting terms is the owner's; the agent accepted nothing.
+**Later the same night, under I-48:** the agent accepted the Marketplace offer for each model (`create-foundation-model-agreement` with the offer token; offers `offer-gmo53nkzc5or6` for Luna and `offer-u3aih6zr7uw5u` for Haiku) and sent the Anthropic use-case form (company Varpitech LLP, website `https://vivekium.com`, external users, human resources, recruitment use case; `get-use-case-for-model-access` now returns the stored form). Right after, `agreementAvailability` read `PENDING` for both and the two Converse calls were still refused with the same message. A model counts as working only when a call returns text, recorded below.
+
+**2026-12-03, about 01:00 IST:** both agreements moved to `ERROR` with `INVALID_PAYMENT_INSTRUMENT:A valid payment instrument must be provided.` Calls still refused. **Owner action:** add or fix the payment method that pays this account's Marketplace charges (Billing, Payment preferences; for a member account, the management account's), then the agent re-runs `create-foundation-model-agreement` for both models. Entering payment details is the owner's alone.
 
 ## Quotas (`ap-south-1`)
 
@@ -35,7 +37,11 @@ No requests-per-minute quota is listed for Luna or Haiku. Haiku stays unusable u
 | Lambda concurrent executions | 1000 | `26afb2c87bc241ccaf2f3ab92a62ea469STIFtKJ` | CLOUD_WORKLOADS "raise"; the API scales by environments and new accounts start low |
 | Transcribe concurrent streams | 75 | `2c211ff115a440f698edfb9b9bf987abVrvlcxGl` | 25 concurrent assessments, surge test at three times that (RELIABILITY_PERFORMANCE) |
 
-Haiku tokens per minute is requested after the agreement is accepted.
+Haiku tokens per minute (to 10,000,000) was refused for now: `This account has reached the maximum number of open service quota increase (SQI) requests.` The two requests above hold both slots; it is filed when one closes.
+
+## Image registry
+
+`vivekium-app` in ECR (immutable tags, scan on push, lifecycle: untagged after 7 days, 30 release images kept) added to `infra/bootstrap/registry.tf` and applied by the administrator: `Apply complete! Resources: 2 added, 0 changed, 0 destroyed.`
 
 ## SES (`ap-south-1`)
 

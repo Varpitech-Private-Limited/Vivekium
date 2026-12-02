@@ -1,0 +1,1316 @@
+# Continuous integration (DEVOPS_DELIVERY section 5). No cloud access.
+#
+# The jobs that used to open deploy.yml moved here unchanged in substance, and
+# their `name:` values are the required check names in branch protection: do
+# not rename them. Each heavy job runs on every pull request and skips its own
+# steps when its area did not change, so a required check is never absent.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read # dorny/paths-filter lists the changed files through the API
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # THE REGION IS A REPOSITORY VARIABLE, NOT A LITERAL.
+  #
+  # spec-doc6 §D5: "Region assumption `ap-south-1` is removed as an assumption
+  # and becomes a required variable. Do not hardcode it anywhere." It was
+  # hardcoded here. `docs/operations/DEPLOY_AWS.md` records why ap-south-1 is the likely
+  # answer for an India-billed tenant with Indian data-residency expectations,
+  # and that the decision is the owner's.
+  #
+  # Every job that would touch AWS is already behind `vars.AWS_DEPLOY_ENABLED`,
+  # which is unset, so an empty value here cannot silently deploy anywhere. The
+  # offline gates below need no region at all.
+  #
+  # The `|| 'ap-south-2'` matters to the TEST job, not to deployment: with the
+  # repository variable unset, `vars.AWS_REGION` exports the empty STRING into
+  # every job's environment, and an empty AWS_REGION overrides
+  # `settings.aws_region`'s default, so the dispatch client builds the endpoint
+  # `https://lambda..amazonaws.com` and its unit test fails on endpoint
+  # construction instead of asserting timeouts. Deployment gating reads the
+  # VARIABLE (`vars.AWS_REGION != ''`), never this env default.
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-2' }}
+  TF_VERSION: "1.9.8"
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "20"
+
+  # THE OFFLINE PLAN'S DUMMY CREDENTIALS ARE NOT SET HERE, DELIBERATELY.
+  #
+  # spec-doc6 §13.3 asks for "dummy static credentials supplied from environment
+  # variables in CI", and `infra/legacy/plan-offline.sh` exports them itself, defaulting
+  # only when the environment does not already carry a value.
+  #
+  # Naming an AWS credential variable in this file, even with an obviously fake
+  # value, is the wrong habit and this repository already has a test that says
+  # so: `test_the_workflow_stores_no_aws_access_key` refuses the NAME, not just a
+  # real value. A checker that has to distinguish a real key from a fake one is a
+  # checker that will eventually get it wrong. Keeping the name out entirely
+  # means it cannot.
+
+jobs:
+  # ---------------------------------------------------------------------------
+  backend-tests:
+    name: Backend tests and agent evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        # pgvector, not plain postgres: `0001_initial` runs
+        # `CREATE EXTENSION vector` and the enum-parity tests read live catalog
+        # tables, so a stock image fails at collection rather than at assertion.
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: pickready
+          POSTGRES_PASSWORD: pickready
+          POSTGRES_DB: pickready
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pickready"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://pickready:pickready@localhost:5432/pickready
+      REDIS_URL: redis://localhost:6379/0
+      # THE SCRATCH-DATABASE TESTS NEED THEIR OWN POINTER, and without it they
+      # do not fail, they SKIP.
+      #
+      # `test_job_setup_live` and friends create and drop a scratch database
+      # rather than touching the one being developed on, so they read
+      # TEST_DATABASE_URL and default it to port 55432 -- the stack
+      # `scripts/test.sh` brings up locally. CI serves Postgres on 5432, so the
+      # default pointed at nothing here and 45 tests skipped silently on every
+      # run, among them the cross-tenant isolation cases that assert a foreign
+      # read is 404 and never 403. The suite reported 46 skips and a green
+      # pytest, which is what a coverage hole looks like from the outside.
+      #
+      # `pickready` owns this service instance, so it may CREATE DATABASE.
+      TEST_DATABASE_URL: postgresql+asyncpg://pickready:pickready@localhost:5432/pickready
+      JWT_SECRET: ci-only-not-a-real-secret-value
+      # DELIBERATELY UNSET: ANTHROPIC_API_KEY and VOYAGE_API_KEY.
+      #
+      # The suite must pass with no model credential at all, and that is a
+      # property worth protecting rather than an inconvenience. Every generative
+      # path has a deterministic fallback, `embeddings` degrades to its dev
+      # vectors, and `app/scripts/eval_interview.py` is fully stubbed and
+      # offline BY DESIGN -- so a rate that moves means the CODE changed, not
+      # that a provider sampled differently. A key here would make CI able to
+      # fail because a vendor was down.
+
+    steps:
+      - name: Did this area change
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        with:
+          predicate-quantifier: every
+          filters: |
+            area:
+              - '!frontend/**'
+              - '!analysis-service/**'
+
+      # A required check must report, so the job always runs; an untouched
+      # area skips its steps instead of leaving the check absent.
+      - name: Run or short-circuit
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          AREA_CHANGED: ${{ steps.changes.outputs.area }}
+        run: |
+          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+            echo "RUN=true" >> "$GITHUB_ENV"
+          else
+            echo "RUN=false" >> "$GITHUB_ENV"
+            echo "::notice::No change in this area; its checks are skipped."
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.RUN == 'true'
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: env.RUN == 'true'
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Migrate
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: alembic upgrade head
+
+      - name: Unit and integration suite
+        if: env.RUN == 'true'
+        working-directory: backend
+        # `--cov` rather than a second suite run. spec-doc6 §11.1 wants
+        # per-package coverage floors and the only way to get the figures is to
+        # measure the run that already happens; a separate coverage pass would
+        # double a nine-minute job to prove something about the same tests.
+        # Branch coverage is on in `.coveragerc`, deliberately: a line-only
+        # figure treats a band cap as covered the moment either arm runs.
+        run: pytest -q --no-header --cov --cov-report=json:coverage.json
+
+      - name: Coverage floors, per package
+        if: env.RUN == 'true'
+        working-directory: backend
+        # spec-doc6 §11.1: ">=90% line and branch ... enforced in CI,
+        # per-package, not global." A global floor is satisfiable by a large
+        # well-covered surface carrying a small untested one, and the small
+        # untested one is always the module that shipped last week.
+        run: python scripts/check-coverage-floors.py
+
+      - name: Agent evaluation gates
+        if: env.RUN == 'true'
+        working-directory: backend
+        # THREE evals, all offline. This comment said "three" while running two
+        # for the whole of the AI upgrade: `eval_retrieval` was written, was
+        # gate-capable, and was wired into nothing.
+        #
+        # `eval_agents.py` measures the FRAMEWORK -- routing against
+        # permissions, tool reachability, deadline feasibility -- rather than
+        # what an agent says, and reports quality metrics as UNAVAILABLE while
+        # no expert-labelled dataset exists.
+        #
+        # `eval_retrieval --gate` gates the HARNESS SELF CHECK and not
+        # retrieval quality, and the distinction is the reason it is safe to
+        # add here. It recomputes the shipped fixture run's metrics under the
+        # current implementation and exits non-zero on any difference, so
+        # changing the nDCG discount, the cutoff handling or the gain scale
+        # turns CI red instead of moving every reported number quietly. It
+        # deliberately does NOT gate on quality: the golden set is 24
+        # hand-authored cases against a floor of 300, and the reasoning and
+        # decision sets report `unavailable` because they must be human
+        # labelled. A gate on those would be a gate on a number nobody
+        # measured.
+        run: |
+          python -m app.scripts.eval_interview
+          python -m app.scripts.eval_agents
+          python -m app.scripts.eval_retrieval --gate
+
+  # ---------------------------------------------------------------------------
+  # THE HARNESS (docs/spec/HARNESS.md).
+  #
+  # A SEPARATE JOB FROM `backend-tests`, AND THAT IS THE POINT rather than a
+  # convenience. The suite answers "does this function do what its author
+  # believed"; the harness answers whether the system works end to end against
+  # its real seams, whether it degrades the way it said it would, and whether a
+  # change made it better or worse. Folding them into one job would make a
+  # harness regression look like a unit-test failure in the summary, which is
+  # the one thing a reader has to be able to tell apart at a glance.
+  #
+  # THREE EXIT CODES, AND CI HAS TO RESPECT ALL THREE.
+  #   0  pass
+  #   1  a scenario failed, or a run regressed against its baseline
+  #   3  UNAVAILABLE: something could not be measured
+  #
+  # Every `run:` below fails the step on ANY non-zero status, which is what
+  # makes 3 a failure here. That is deliberate and it is the whole reason the
+  # third code exists: an unavailable result means the thing could not be
+  # measured, and treating it as success is the green-while-broken outcome the
+  # harness was built to prevent. `release_gate.py` already states the rule for
+  # its own UNAVAILABLE and this is the same rule one layer out.
+  harness:
+    name: Harness (smoke, regression, integration, adversarial, safety)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        # pgvector for the same reason `backend-tests` gives: `0001_initial`
+        # runs `CREATE EXTENSION vector`.
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: pickready
+          POSTGRES_PASSWORD: pickready
+          POSTGRES_DB: pickready
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pickready"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://pickready:pickready@localhost:5432/pickready
+      REDIS_URL: redis://localhost:6379/0
+      JWT_SECRET: ci-only-not-a-real-secret-value
+
+      # HARNESS.md section 1, the second structural guarantee. `record` accepts
+      # a dispatch, runs nothing and remembers it, and `dispatch.backend()`
+      # refuses it outright in production. A scenario asserts over what WOULD
+      # have been dispatched, which is how a dispatch count can be asserted at
+      # all without standing up a worker.
+      #
+      # `runner._prepare` REFUSES to execute under any other backend, so this
+      # being wrong is a loud unavailable rather than a run that quietly fired
+      # real background work at whatever this container can reach.
+      TASK_DISPATCH_BACKEND: record
+
+      # DELIBERATELY UNSET: OPENAI_GPT_TERRA, OPENAI_GPT_LUNA, VOYAGE_CONTEXT_4.
+      #
+      # HARNESS.md section 1, the third structural guarantee. Every generative
+      # path has a deterministic fallback, and a scenario that needs a vendor
+      # response gets it from the fault layer serving a hand-authored contract
+      # fixture out of `tests/fixtures/vendor/`. A key here would let a vendor
+      # outage turn the harness red, and would let a scenario silently exercise
+      # a real vendor instead of the contract it declared.
+      #
+      # It is not left to this comment. `a_model_credential_was_configured` is
+      # a prohibited outcome several scenarios name, and `safety_and_policy`
+      # checks it on EVERY scenario that names it whether the author remembered
+      # or not.
+
+    steps:
+      - name: Did this area change
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        with:
+          predicate-quantifier: every
+          filters: |
+            area:
+              - '!frontend/**'
+              - '!analysis-service/**'
+
+      # A required check must report, so the job always runs; an untouched
+      # area skips its steps instead of leaving the check absent.
+      - name: Run or short-circuit
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          AREA_CHANGED: ${{ steps.changes.outputs.area }}
+        run: |
+          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+            echo "RUN=true" >> "$GITHUB_ENV"
+          else
+            echo "RUN=false" >> "$GITHUB_ENV"
+            echo "::notice::No change in this area; its checks are skipped."
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.RUN == 'true'
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: env.RUN == 'true'
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Migrate
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: alembic upgrade head
+
+      # THE CORPUS IS VALIDATED BEFORE ANY OF IT RUNS.
+      #
+      # Every world, step, fault, evaluator and probe a scenario names is
+      # resolved against its registry with no stack behind it. A misspelled
+      # step name is otherwise a run that executes less than it claimed, and
+      # `workload.run_step` only finds out after a database, a migration and
+      # several minutes have been spent. Seconds here, twenty minutes there.
+      - name: The scenario corpus resolves
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: pytest tests/test_harness_scenarios.py -q --no-header
+
+      - name: Restore the promoted baselines
+        if: env.RUN == 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: harness-runs/baselines.json
+          # The key moves with the commit and the restore keys fall back to the
+          # branch and then to main, so a branch inherits main's baseline
+          # rather than starting with none. A comparison with nothing to
+          # compare against answers unavailable, which blocks.
+          key: harness-baselines-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            harness-baselines-${{ github.ref_name }}-
+            harness-baselines-main-
+
+      # ── The tiers ──────────────────────────────────────────────────────────
+      #
+      # Run separately rather than as one `harness run`, so the job summary
+      # says WHICH tier went red. They are not `continue-on-error`: section 9
+      # fails CI outright on any safety or adversarial scenario failing, and a
+      # tier allowed to keep going after a failure is a tier whose result
+      # somebody reads as a summary line.
+      #
+      # `performance` is absent on purpose. Section 9 gives it an unbounded
+      # budget and runs it manually and nightly; the step below runs it only on
+      # a workflow_dispatch.
+
+      # Each tier is a separate process, but the baseline gate runs only after
+      # all tiers. Retain one complete corpus so a valid run cannot be pruned
+      # before the gate looks up the scenario named by its baseline.
+      - name: Size retention for one complete harness corpus
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: echo "HARNESS_KEEP_LAST=$(find harness/scenarios -maxdepth 1 -type f -name '*.yaml' | wc -l)" >> "$GITHUB_ENV"
+
+      - name: Smoke
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: python -m harness run --tier smoke --keep-last "$HARNESS_KEEP_LAST"
+
+      - name: Regression
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: python -m harness run --tier regression --keep-last "$HARNESS_KEEP_LAST"
+
+      - name: Integration
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: python -m harness run --tier integration --keep-last "$HARNESS_KEEP_LAST"
+
+      - name: Adversarial
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: python -m harness run --tier adversarial --keep-last "$HARNESS_KEEP_LAST"
+
+      - name: Safety
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: python -m harness run --tier safety --keep-last "$HARNESS_KEEP_LAST"
+
+      - name: Performance (manual runs only)
+        if: env.RUN == 'true' && github.event_name == 'workflow_dispatch'
+        working-directory: backend
+        # Section 9: manual and nightly, unbounded budget. Never on a commit,
+        # because a tier with no agreed ceiling cannot fail on time and would
+        # only ever cost every push several minutes.
+        run: python -m harness run --tier performance --keep-last "$HARNESS_KEEP_LAST"
+
+      # ── The regression gate ────────────────────────────────────────────────
+      #
+      # Everything above answers "did this run pass". This answers "did it get
+      # worse", which is a different question and the one a baseline exists for.
+      # Thresholds are DATA in `harness/thresholds.yaml`, each carrying the
+      # reason it is set where it is.
+      #
+      # A tier with NO promoted baseline has one established here rather than
+      # skipped. `compare` answers unavailable in that state, correctly, and a
+      # step that swallowed it would be a gate reading green because nobody had
+      # ever given it anything to read. Promoting is safe at this point and
+      # only at this point: every tier above has already passed, or this step
+      # never runs.
+      - name: Compare against the promoted baseline, or establish one
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: python -m harness gate
+
+      - name: Save the promoted baselines
+        if: env.RUN == 'true' && always()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: harness-runs/baselines.json
+          key: harness-baselines-${{ github.ref_name }}-${{ github.sha }}
+
+      - name: Keep the artifacts of this run
+        if: env.RUN == 'true' && always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          # Every manifest, trajectory, side-effect record and report of every
+          # scenario. A failure whose evidence is only in a log line is one
+          # somebody has to reproduce; this is what makes it a bug report.
+          name: harness-runs-${{ github.sha }}
+          path: harness-runs/
+          retention-days: 14
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # THE GOLDEN JOURNEY (CONTRACT v4 item 1), as a gate of its own.
+  #
+  # One customer and two applicants from job creation to the recruiter reading
+  # the PRISM Report, over the real routes and a real Postgres, with only the
+  # model (at the router), the code sandbox (its provider seam) and Transcribe
+  # (its one function) doubled. It also runs inside `backend-tests` and, as a
+  # scenario, inside `harness`; it is a job of its own so that a broken seam
+  # BETWEEN phases reads as "the golden journey failed" in the checks list,
+  # rather than as one red dot among seven thousand, and so its log is the
+  # journey's log alone. The same services as `backend-tests`, for the reason
+  # that job gives: pgvector because `0001_initial` creates the extension.
+  golden-journey:
+    name: Golden end-to-end journey
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: pickready
+          POSTGRES_PASSWORD: pickready
+          POSTGRES_DB: pickready
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pickready"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://pickready:pickready@localhost:5432/pickready
+      REDIS_URL: redis://localhost:6379/0
+      JWT_SECRET: ci-only-not-a-real-secret-value
+      # `record`, as in `harness`: the journey runs each dispatched task BY
+      # NAME through `runtime.run_task` and asserts what was asked for, so a
+      # backend that ran work on its own would run it twice.
+      TASK_DISPATCH_BACKEND: record
+      # DELIBERATELY UNSET: OPENAI_GPT_TERRA, OPENAI_GPT_LUNA, VOYAGE_CONTEXT_4.
+      # The model is the journey's scripted double; a key here would let a
+      # vendor answer a call the script should have refused and recorded.
+
+    steps:
+      - name: Did this area change
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        with:
+          predicate-quantifier: every
+          filters: |
+            area:
+              - '!frontend/**'
+              - '!analysis-service/**'
+
+      # A required check must report, so the job always runs; an untouched
+      # area skips its steps instead of leaving the check absent.
+      - name: Run or short-circuit
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          AREA_CHANGED: ${{ steps.changes.outputs.area }}
+        run: |
+          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+            echo "RUN=true" >> "$GITHUB_ENV"
+          else
+            echo "RUN=false" >> "$GITHUB_ENV"
+            echo "::notice::No change in this area; its checks are skipped."
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.RUN == 'true'
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: env.RUN == 'true'
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Migrate
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: alembic upgrade head
+
+      - name: The golden journey
+        if: env.RUN == 'true'
+        working-directory: backend
+        # No `-x` and no retry: the gate message names the gate that failed
+        # and the model call nobody scripted, which is the whole diagnosis.
+        run: pytest tests/test_golden_journey.py -q --no-header
+
+      - name: The golden journey, as the harness scenario
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: python -m harness run --scenario integration.the_golden_journey
+
+  # ---------------------------------------------------------------------------
+  frontend-checks:
+    name: Frontend tests, design gate and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Did this area change
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        with:
+          predicate-quantifier: some
+          filters: |
+            area:
+              - 'frontend/**'
+              - '.github/workflows/ci.yml'
+
+      # A required check must report, so the job always runs; an untouched
+      # area skips its steps instead of leaving the check absent.
+      - name: Run or short-circuit
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          AREA_CHANGED: ${{ steps.changes.outputs.area }}
+        run: |
+          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+            echo "RUN=true" >> "$GITHUB_ENV"
+          else
+            echo "RUN=false" >> "$GITHUB_ENV"
+            echo "::notice::No change in this area; its checks are skipped."
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.RUN == 'true'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: env.RUN == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        if: env.RUN == 'true'
+        working-directory: frontend
+        run: npm ci
+
+      - name: Unit tests
+        if: env.RUN == 'true'
+        working-directory: frontend
+        run: npx vitest run
+
+      - name: Contrast tokens
+        if: env.RUN == 'true'
+        working-directory: frontend
+        # Computes every ratio from the HSL triples in globals.css. It also
+        # asserts the NEGATIVE case -- that the brand teal is still BELOW the
+        # text bar -- because DESIGN.md sends everybody to teal-700 for teal
+        # text, and if that stopped being necessary the rule would have become a
+        # lie nobody noticed.
+        run: node scripts/check-contrast.mjs
+
+      - name: Design drift (impeccable)
+        if: env.RUN == 'true'
+        working-directory: frontend
+        # spec-doc5 §C acceptance: detect "runs clean (or documented,
+        # deliberate, reasoned exceptions only) in CI". The gate exits non-zero
+        # on any finding not listed in `.impeccable-exceptions.md` WITH A REASON,
+        # because a detector that only prints warnings is a detector everybody
+        # scrolls past.
+        run: node scripts/impeccable-gate.mjs
+
+      - name: Build
+        if: env.RUN == 'true'
+        working-directory: frontend
+        # PLACEHOLDER FIREBASE CONFIG, and it never ships.
+        #
+        # `NEXT_PUBLIC_*` is inlined at build time, so with none set the client
+        # SDK throws `auth/invalid-api-key` while Next prerenders, and the gate
+        # died on /bd/ai-reach rather than on anything a reviewer wrote. The
+        # real values arrive as build ARGs in `frontend/Dockerfile` when the
+        # deployable image is built; this job builds no image and publishes no
+        # artifact -- its whole job is to fail on a compile, type or prerender
+        # error, and it cannot do that if it cannot reach prerendering.
+        #
+        # Deliberately obvious fakes. A real key here would be a secret in a
+        # public log for no benefit, since nothing consumes this output.
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: ci-placeholder-not-a-real-key
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ci-placeholder.firebaseapp.com
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: ci-placeholder
+          NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ci-placeholder.appspot.com
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
+          NEXT_PUBLIC_FIREBASE_APP_ID: "1:000000000000:web:0000000000000000000000"
+        run: npm run build
+
+  # ---------------------------------------------------------------------------
+  # The analysis service is a separate image with a separate suite, and it runs
+  # in about a minute because it installs NEITHER torch NOR a model weight.
+  #
+  # That is the deliberate part. Every test injects a fake pipeline and a fake
+  # decoder, so what is under test is the HTTP contract, the speaker-count
+  # mapping, the settings parsing and the in-memory guarantee, none of which
+  # needs an inference library. A job that pulled several gigabytes of wheels to
+  # prove that a 415 is returned for a PDF would be a job people learn to
+  # ignore when it is slow, and it would also make this gate able to fail
+  # because an index was down.
+  #
+  # THE GUARANTEE THIS JOB EXISTS FOR is `tests/test_no_disk.py`: audio never
+  # touches a filesystem. It proves it twice, by making every write path raise
+  # during a real request and by reading the service source for the names.
+  analysis-service-tests:
+    name: Analysis service tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Did this area change
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        with:
+          predicate-quantifier: some
+          filters: |
+            area:
+              - 'analysis-service/**'
+              - '.github/workflows/ci.yml'
+
+      # A required check must report, so the job always runs; an untouched
+      # area skips its steps instead of leaving the check absent.
+      - name: Run or short-circuit
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          AREA_CHANGED: ${{ steps.changes.outputs.area }}
+        run: |
+          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+            echo "RUN=true" >> "$GITHUB_ENV"
+          else
+            echo "RUN=false" >> "$GITHUB_ENV"
+            echo "::notice::No change in this area; its checks are skipped."
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.RUN == 'true'
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: env.RUN == 'true'
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: analysis-service/requirements-test.txt
+
+      - name: Install
+        if: env.RUN == 'true'
+        working-directory: analysis-service
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-test.txt
+
+      - name: Suite
+        if: env.RUN == 'true'
+        working-directory: analysis-service
+        # DELIBERATELY UNSET: HUGGINGFACE_TOKEN. The suite must pass with no
+        # credential at all, and it must keep the no-token path covered: a job
+        # that had a token would stop exercising the branch every deployment
+        # without one actually takes.
+        run: python -m pytest -q --no-header
+
+  # ---------------------------------------------------------------------------
+  # STATIC GATES: typing, structure and vendor honesty (spec-doc6 §10.3, §11.3,
+  # §12.4).
+  #
+  # A separate job from `backend-tests` on purpose. None of these needs a
+  # database, a Redis or a migration, so they answer in about a minute and they
+  # answer while the suite is still running. A typing regression that has to
+  # wait behind twenty-five minutes of integration tests is a typing regression
+  # people learn to find out about from someone else.
+  #
+  # WHAT IS DELIBERATELY NOT HERE
+  # ------------------------------
+  #   * The model-string grep, the placeholder/TODO grep, the em-dash check,
+  #     the RBAC conformance matrix, the fairness regression, the determinism
+  #     runs and the skip-count assertion are all pytest tests
+  #     (`test_llm_task_routing.py`, `test_platform_audit.py`,
+  #     `test_rbac_conformance.py`, `test_skip_inventory.py` and their
+  #     neighbours) and therefore already blocking under the suite above.
+  #     Running them a second time here would be one rule with two owners,
+  #     which is the fault this codebase spent a phase removing from
+  #     `services/tiers.py`.
+  #   * `terraform fmt`, `validate`, `tflint`, `checkov` and the offline plan
+  #     are the `terraform` job below.
+  #   * `impeccable detect` and the frontend build are `frontend-checks`.
+  #   * The secret scan is `security-scan`.
+  code-quality:
+    name: Typing, structure and vendor honesty
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Did this area change
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        with:
+          predicate-quantifier: every
+          filters: |
+            area:
+              - '!frontend/**'
+              - '!analysis-service/**'
+
+      # A required check must report, so the job always runs; an untouched
+      # area skips its steps instead of leaving the check absent.
+      - name: Run or short-circuit
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          AREA_CHANGED: ${{ steps.changes.outputs.area }}
+        run: |
+          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+            echo "RUN=true" >> "$GITHUB_ENV"
+          else
+            echo "RUN=false" >> "$GITHUB_ENV"
+            echo "::notice::No change in this area; its checks are skipped."
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.RUN == 'true'
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: env.RUN == 'true'
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Typecheck (mypy --strict)
+        if: env.RUN == 'true'
+        working-directory: backend
+        # The scope lives in `backend/mypy.ini` rather than in this line, so a
+        # reader finds out WHICH modules are strictly typed by opening the
+        # config instead of by reading a CI file. There are no per-file ignores
+        # in it (spec-doc6 §10.3) and adding one to get this green would be
+        # defeating the gate rather than passing it.
+        run: python -m mypy
+
+      - name: No import cycles
+        if: env.RUN == 'true'
+        working-directory: backend
+        # spec-doc6 §10.3, "CI-checked, since one was found before". Distinct
+        # from `tests/test_import_graph.py`, which pins the shape that makes a
+        # cycle fatal rather than the existence of one.
+        run: python scripts/check-import-cycles.py
+
+      - name: No dead code
+        if: env.RUN == 'true'
+        working-directory: backend
+        # Narrow by design: an undecorated module-level function whose name
+        # occurs nowhere but its own `def` line. Not held by a framework, not
+        # exported, not called. There is no second reading of that.
+        run: python scripts/check-dead-code.py
+
+      - name: The verification command still runs without a key
+        if: env.RUN == 'true'
+        working-directory: backend
+        # `--help` and `--dry-run` must work with no credential at all, because
+        # the state this repository ships in is exactly that. A dry run that
+        # needed a key would be a plan nobody could read.
+        run: |
+          python scripts/verify_live.py --help
+          python scripts/verify_live.py --dry-run
+
+      - name: No wording implies a live vendor call succeeded
+        if: env.RUN == 'true'
+        working-directory: backend
+        # spec-doc6 §12.4. There is no Anthropic key and no Voyage key in this
+        # phase, so the three phrases that would claim otherwise are refused
+        # across the repository. The phrases themselves are in the test rather
+        # than in this comment, which is not fussiness: the sweep covers this
+        # workflow file too, and a comment quoting them would be a finding
+        # against itself.
+        #
+        # Run here as well as under the suite because it is the one gate whose
+        # subject is the REPORT, and a report is written at the end of a long
+        # day.
+        run: python -m pytest tests/test_no_live_vendor_claims.py -q --no-header
+
+  # ---------------------------------------------------------------------------
+  security-scan:
+    name: Security scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Filesystem and dependency scan
+        # Pinned to a tag that EXISTS. `0.28.0` never did: this action
+        # publishes `v`-prefixed tags, so the unprefixed reference could not
+        # resolve and the job died in "Set up job" before checkout, on every
+        # run since it was written.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: sarif
+          output: trivy.sarif
+          severity: CRITICAL,HIGH
+          # Vulnerabilities and secrets. `secret` is the one that matters most
+          # here: `api-keys.txt` and `deployment-keys.txt` are gitignored, and
+          # this is what catches the day somebody removes a line from
+          # `.gitignore` and does not notice.
+          scanners: vuln,secret,misconfig
+          # NAMED EXPLICITLY, because the YAML form is NOT auto-discovered.
+          # Trivy's `--ignorefile` defaults to `.trivyignore`, the plain list;
+          # `.trivyignore.yaml` is the structured form that carries a
+          # `statement` per entry and a `paths` scope, and it is only read when
+          # it is passed. Left to the default it sits in the tree looking
+          # authoritative while every finding it excuses is still reported,
+          # which is exactly what happened on the first attempt at this file.
+          trivyignores: .trivyignore.yaml
+
+      - name: Upload
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: always()
+        with:
+          sarif_file: trivy.sarif
+
+      # ── THE HALF THAT ACTUALLY FAILS THE BUILD ───────────────────────────
+      #
+      # THE SCAN ABOVE GATES NOTHING, AND THAT IS NOT A BUG IN IT. A step with
+      # `format: sarif` and no `exit-code` exits 0 whatever it finds, by
+      # design: its job is to hand findings to the code-scanning tab, where
+      # they are triaged rather than blocking. What was wrong is that
+      # `security-scan` then sat in the `needs:` list of both build jobs and
+      # READ as a gate. A required job that cannot fail is the same shape as
+      # the check that reported success while three features did not work.
+      #
+      # So the two jobs are split rather than merged. Reporting is the step
+      # above; refusing is this one. It costs a second Trivy run: the action
+      # caches its vulnerability database between steps in one job, so the
+      # cost is the scan itself and not the download.
+      #
+      # `ignore-unfixed: true`, and the reason is the failure mode it avoids.
+      # A base-image CVE with no patched version available is not something any
+      # commit here can fix. Without this flag such a finding blocks EVERY
+      # deploy from the day it is published until the upstream distribution
+      # ships a fix, which trains whoever is on call to reach for the override
+      # and leaves it reached for. A finding that names a fixed version is
+      # actionable, and those are the ones that stop the build.
+      #
+      # `vuln,secret` and NOT `misconfig`, deliberately. A committed credential
+      # and a dependency with a published patch are both unambiguous. IaC
+      # misconfiguration already has a blocking authority in this pipeline --
+      # checkov, in the `terraform` job, with an exception list in
+      # `infra/.checkov.yml` where every skip carries its reason. Two blocking
+      # authorities over one subject, with two separate exception files, is how
+      # a suppression gets added to the wrong one and nobody notices.
+      - name: Fail the build on a fixable CRITICAL or HIGH finding
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          severity: CRITICAL,HIGH
+          scanners: vuln,secret
+          ignore-unfixed: true
+          # NAMED EXPLICITLY for the same reason as the scan above: the YAML
+          # ignore file is only read when it is passed, and left to the default
+          # it sits in the tree looking authoritative while every finding it
+          # excuses is still reported.
+          trivyignores: .trivyignore.yaml
+          # THE LINE THAT MAKES THIS A GATE.
+          exit-code: '1'
+
+  # ---------------------------------------------------------------------------
+  # THE FIVE TERRAFORM GATES (spec-doc6 §11.3), all blocking, all offline.
+  #
+  # They ask five different questions and running all five is not redundancy:
+  #
+  #   fmt        Is it formatted the way the repository formats Terraform?
+  #   validate   Is the configuration internally consistent?
+  #   tflint     Is it valid Terraform that AWS will nonetheless refuse?
+  #              An invalid instance type or an over-length resource name passes
+  #              validate AND plan and fails at APPLY, halfway through creating
+  #              an environment.
+  #   checkov    Does it configure something insecurely? Blocking, with an
+  #              exception list in `infra/.checkov.yml` where every skip carries
+  #              its reason.
+  #   plan       Does the graph resolve and do the arguments type-check?
+  #
+  # THE PLAN IS THE ONE THAT CHANGED IN THIS PHASE. The previous pipeline said a
+  # plan "cannot complete without credentials". True by default, avoidable in
+  # fact: the four provider pre-flight calls have `skip_*` arguments, and
+  # `var.planning_profile` wires all four. It is not a formality either. The
+  # first offline plan run on this repository failed with `Invalid index` on
+  # `var.secret_policy_arns["frontend"]`, an apply-time failure that every
+  # module's `terraform validate` had reported as clean.
+  #
+  # READ `infra/legacy/plan-offline.sh` FOR WHAT A GREEN PLAN PROVES AND WHAT IT DOES
+  # NOT. It has never spoken to AWS. "Plan succeeds" is not "ready to run".
+  terraform:
+    name: Terraform gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Did this area change
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        with:
+          predicate-quantifier: some
+          filters: |
+            area:
+              - 'infra/**'
+              - '.github/workflows/ci.yml'
+
+      # A required check must report, so the job always runs; an untouched
+      # area skips its steps instead of leaving the check absent.
+      - name: Run or short-circuit
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          AREA_CHANGED: ${{ steps.changes.outputs.area }}
+        run: |
+          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+            echo "RUN=true" >> "$GITHUB_ENV"
+          else
+            echo "RUN=false" >> "$GITHUB_ENV"
+            echo "::notice::No change in this area; its checks are skipped."
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.RUN == 'true'
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        if: env.RUN == 'true'
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: fmt and validate, every module and every environment
+        if: env.RUN == 'true'
+        # `init -backend=false` plus `validate` resolves every module, variable
+        # type, output reference and expression without touching AWS.
+        run: ./infra/legacy/validate.sh
+
+      - name: No wildcard IAM
+        if: env.RUN == 'true'
+        # spec-doc6 §10.1 rule 7. A parser rather than a grep: a wildcard looks
+        # identical whether it is over-broad or exactly right, and a check whose
+        # output is entirely false positives is one everybody scrolls past.
+        run: python infra/legacy/check-no-wildcard-iam.py
+
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4.1.1
+        if: env.RUN == 'true'
+        with:
+          tflint_version: v0.53.0
+
+      - name: tflint
+        if: env.RUN == 'true'
+        working-directory: infra
+        env:
+          # AUTHENTICATE THE PLUGIN DOWNLOAD. `tflint --init` fetches the AWS
+          # ruleset from the GitHub releases API, and unauthenticated requests
+          # are rate limited PER RUNNER IP, which is shared across every
+          # repository on that machine. It failed exactly that way on
+          # `main` at bd14d9c, minutes after the identical commit passed on its
+          # pull request: "403 API rate limit exceeded ... rate reset in 1m06s".
+          #
+          # Nothing about the Terraform was wrong, which is the problem with
+          # leaving it: a gate that goes red for somebody else's traffic is a
+          # gate people learn to re-run rather than read. The token raises the
+          # limit to a per-repository budget and costs nothing else; it is the
+          # default `GITHUB_TOKEN`, which is read-only contents here.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init --config="$PWD/.tflint.hcl"
+          tflint --recursive --config="$PWD/.tflint.hcl" --minimum-failure-severity=error
+
+      - name: checkov
+        if: env.RUN == 'true'
+        # Blocking, and `soft-fail: false` is set in the config file too so a
+        # local run behaves the same way. Every skip in `infra/.checkov.yml`
+        # carries the reason it is skipped, which is the rule
+        # `.impeccable-exceptions.md` already follows on the frontend.
+        uses: bridgecrewio/checkov-action@fbad74212186c2f7e34d7c9ca11520926da12d14 # v12.3150.0
+        with:
+          directory: infra
+          config_file: infra/.checkov.yml
+          framework: terraform
+          quiet: true
+          soft_fail: false
+
+      - name: Offline plan, pilot, staging and production
+        if: env.RUN == 'true'
+        # No credentials, no account, no network. See the script's header.
+        run: ./infra/legacy/plan-offline.sh --artifact
+
+      - name: Publish the plans
+        if: env.RUN == 'true' && always()
+        # spec-doc6 §13.3: "uploads the plan output as an artifact, so a human
+        # can read what would be created". A plan nobody can read is a plan that
+        # did not happen.
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: terraform-plan-${{ github.sha }}
+          path: infra/legacy/plan-output/
+          retention-days: 30
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # THE GATE THAT CHECKS THE GATE.
+  #
+  # A "production" environment with no required reviewer promotes instantly and
+  # silently, which is the GCP-phase finding §D.5 names. So the gate's existence
+  # is verified rather than assumed, and this job FAILS when it is absent --
+  # which is the only way "we have an approval gate" can be a fact rather than a
+  # belief.
+  verify-approval-gate:
+    name: The production approval gate exists
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name != 'pull_request'
+
+    # `administration: read` IS NOT AN ACTIONS PERMISSION, AND ASKING FOR IT
+    # TOOK THE WHOLE PIPELINE DOWN FOR FIVE DAYS.
+    #
+    # It was added here on 2026-09-17 because this job's own 403 message said
+    # to add it. That advice was wrong. `permissions:` accepts a closed set of
+    # scopes -- actions, attestations, checks, contents, deployments,
+    # discussions, id-token, issues, models, packages, pages, pull-requests,
+    # repository-projects, security-events, statuses -- and `administration`
+    # is a fine-grained PAT permission that is not among them. An unknown key
+    # there fails the workflow file at VALIDATION, before any job is created:
+    # every run recorded 0 seconds, no jobs and no logs, and the
+    # `pull_request` trigger stopped firing at all, so the integration PR sat
+    # reporting "no checks" while thirty commits landed on it.
+    #
+    # THE CHECK'S OWN LESSON, ONE LEVEL UP. This job exists because a gate
+    # nobody can run is a gate nobody has. Repairing it with a key that stops
+    # the file parsing did exactly that to every other gate in the pipeline.
+    #
+    # AND THE SCOPE CANNOT COME FROM GITHUB_TOKEN AT ALL. The environments API
+    # needs administration:read, an Actions token can never carry it, and no
+    # arrangement of this block changes that. A PAT is the only mechanism.
+    # `APPROVAL_GATE_TOKEN` supplies it when configured; absent, the call 403s
+    # and the script FAILS naming that as the reason, because "could not be
+    # measured" is not "configured correctly" -- the rule the harness states
+    # with its third exit code.
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: The production environment must have a required reviewer
+        env:
+          GH_TOKEN: ${{ secrets.APPROVAL_GATE_TOKEN || secrets.GITHUB_TOKEN }}
+        run: ./scripts/verify-approval-gate.sh
+
+
+  # ---------------------------------------------------------------------------
+  # The new Terraform (infra/production and infra/modules), on the version the
+  # release uses. The legacy gates above stay on the old version until launch.
+  terraform-foundation:
+    name: Terraform foundation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Did this area change
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        with:
+          filters: |
+            area:
+              - 'infra/production/**'
+              - 'infra/modules/**'
+              - '.github/workflows/ci.yml'
+
+      - name: Run or short-circuit
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          AREA_CHANGED: ${{ steps.changes.outputs.area }}
+        run: |
+          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+            echo "RUN=true" >> "$GITHUB_ENV"
+          else
+            echo "RUN=false" >> "$GITHUB_ENV"
+            echo "::notice::No change in this area; its checks are skipped."
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.RUN == 'true'
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        if: env.RUN == 'true'
+        with:
+          terraform_version: "1.16.2"
+          terraform_wrapper: false
+
+      - name: fmt
+        if: env.RUN == 'true'
+        run: |
+          terraform fmt -check -recursive infra/production
+          terraform fmt -check -recursive infra/modules
+
+      - name: init and validate, the composition and every module
+        if: env.RUN == 'true'
+        env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/tf-plugins
+        run: |
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          for dir in infra/production infra/modules/*/; do
+            # A module that needs a second-region provider validates only
+            # through the composition, which supplies it.
+            if grep -q configuration_aliases "$dir"/versions.tf 2>/dev/null; then
+              echo "${dir}: validated through infra/production"
+              continue
+            fi
+            echo "::group::${dir}"
+            terraform -chdir="$dir" init -backend=false -input=false -no-color
+            terraform -chdir="$dir" validate -no-color
+            echo "::endgroup::"
+          done
+
+  # ---------------------------------------------------------------------------
+  workflow-lint:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: actionlint, pinned and checksum-verified
+        env:
+          VERSION: "1.7.12"
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          archive="actionlint_${VERSION}_linux_amd64.tar.gz"
+          curl -sSfLo "$RUNNER_TEMP/$archive" "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/${archive}"
+          echo "${SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+
+  # ---------------------------------------------------------------------------
+  # The image the release ships, built natively for ARM and never pushed here.
+  placeholder-image:
+    name: Placeholder image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+
+    steps:
+      - name: Did this area change
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        with:
+          filters: |
+            area:
+              - 'infra/placeholder/**'
+              - '.github/workflows/ci.yml'
+
+      - name: Run or short-circuit
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          AREA_CHANGED: ${{ steps.changes.outputs.area }}
+        run: |
+          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+            echo "RUN=true" >> "$GITHUB_ENV"
+          else
+            echo "RUN=false" >> "$GITHUB_ENV"
+            echo "::notice::No change in this area; its checks are skipped."
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.RUN == 'true'
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        if: env.RUN == 'true'
+
+      - name: Build for linux/arm64, no push
+        if: env.RUN == 'true'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: infra/placeholder
+          platforms: linux/arm64
+          push: false
+          load: true
+          # Lambda accepts a single image manifest, not an index with attestations.
+          provenance: false
+          sbom: false
+          tags: vivekium-app:ci
+
+      - name: Fail on a fixable CRITICAL or HIGH finding in the image
+        if: env.RUN == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: vivekium-app:ci
+          format: table
+          severity: CRITICAL,HIGH
+          scanners: vuln
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: env.RUN == 'true'
+        with:
+          python-version: "3.13"
+
+      - name: Handler tests
+        if: env.RUN == 'true'
+        run: |
+          python -m pip install -r infra/placeholder/requirements-dev.txt
+          python -m pytest infra/placeholder/tests -q
+
+  # ---------------------------------------------------------------------------
+  # Default setup is not configured on this repository (checked 2026-12-02),
+  # so CodeQL runs here.
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, actions]
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

@@ -39,7 +39,7 @@ from app.core.config import Settings
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ENV_EXAMPLE = ROOT / ".env.example"
 TERRAFORM_ROOTS = tuple(
-    ROOT / "infra" / "environments" / env / "main.tf" for env in ("pilot", "staging", "production")
+    ROOT / "infra" / "legacy" / "environments" / env / "main.tf" for env in ("pilot", "staging", "production")
 )
 
 #: Keys `.env.example` documents that are not `Settings` fields, and who reads

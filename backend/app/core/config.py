@@ -18,7 +18,7 @@ PLATFORM_TIMEZONE = "Asia/Kolkata"
 #: WHY IT EXISTS AT ALL. ECS fetches every secret in a task definition before
 #: the container starts, so a secret with no version stops the whole service
 #: rather than degrading one feature. Secrets Manager will not accept an empty
-#: string, so `infra/modules/secrets` seeds each one with this instead.
+#: string, so `infra/legacy/modules/secrets` seeds each one with this instead.
 #:
 #: WHY IT IS NORMALISED HERE AND NOWHERE ELSE. Every "is this configured"
 #: check in the product tests for a falsy value: `missing_delivery_keys`,
@@ -99,7 +99,7 @@ class Settings(BaseSettings):
     # health probe, and therefore sign-in. The DSN now carries the least
     # privileged application role (`postgres_rls_app_role`), which owns no
     # object and whose password nothing else rotates, exactly as
-    # `infra/modules/rds` has documented the design from the start.
+    # `infra/legacy/modules/rds` has documented the design from the start.
     #
     # That role deliberately has no DDL rights, so the migration job, and ONLY
     # the migration job, escalates to the object owner for the length of its
@@ -318,7 +318,7 @@ class Settings(BaseSettings):
     # empty). A setting kept "as key material" is a setting that reads as live.
     # The KEY MATERIAL is not here and never was: it is the
     # `LLM_KEY_ENCRYPTION_SECRET` container in Secrets Manager, which
-    # `infra/modules/secrets` still creates and grants to no service, because
+    # `infra/legacy/modules/secrets` still creates and grants to no service, because
     # destroying a secret is irreversible once its recovery window passes and
     # is the owner's decision (CONTRACT v2), not a side effect of a cleanup.
 
@@ -468,7 +468,7 @@ class Settings(BaseSettings):
     #
     # No access key or secret lives here. In a deployed environment boto3
     # resolves the ECS task role, which is scoped to exactly this bucket by the
-    # per-service IAM policy in `infra/modules/secrets`. A long-lived key in an
+    # per-service IAM policy in `infra/legacy/modules/secrets`. A long-lived key in an
     # env var is precisely what that scoping exists to avoid.
     s3_bucket: str = ""
     # ap-south-2 (Hyderabad). The deployment region is a locked decision;
@@ -481,7 +481,7 @@ class Settings(BaseSettings):
     s3_endpoint_url: str = ""
     #: The KMS key assessment media is encrypted under (Terraform output
     #: `aws_kms_key.this.arn`, exported as S3_KMS_KEY_ID). The bucket policy in
-    #: `infra/modules/s3` DENIES any PutObject whose
+    #: `infra/legacy/modules/s3` DENIES any PutObject whose
     #: `x-amz-server-side-encryption` header is not `aws:kms`, and a request
     #: that names `aws:kms` without a key id is encrypted under the AWS-managed
     #: `aws/s3` key rather than this environment's key. So `video/storage`
@@ -648,7 +648,7 @@ class Settings(BaseSettings):
     #: must be one of `CODE_EXECUTION_LANGUAGE_KEYS`.
     code_execution_languages: str = "python,java,cpp,javascript"
     #: Per-run limits sent with EVERY submission. The sandbox's own MAX_* caps
-    #: (`infra/modules/code_sandbox/judge0.conf.tftpl`) are the second fence;
+    #: (`infra/legacy/modules/code_sandbox/judge0.conf.tftpl`) are the second fence;
     #: `code_execution.limits.HOST_MAXIMA` mirrors them and a test pins both.
     code_execution_cpu_seconds: float = 2.0
     code_execution_cpu_extra_seconds: float = 0.5
@@ -677,7 +677,7 @@ class Settings(BaseSettings):
     judge0_url: str = ""
     #: Mounted from Secrets Manager as `JUDGE0_AUTH_TOKEN`
     #: (`<project>-<environment>/JUDGE0_AUTH_TOKEN`, created by
-    #: `infra/modules/code_sandbox`). Sent as both the authentication and the
+    #: `infra/legacy/modules/code_sandbox`). Sent as both the authentication and the
     #: authorization header; never logged.
     judge0_auth_token: str = ""
     #: Adapter-only language ids ("key:id,..."). Checked against the sandbox's
@@ -1004,7 +1004,7 @@ class Settings(BaseSettings):
     #: `media_purge_due_at` when it is finalized, so changing it here moves
     #: no deadline a candidate was already given. Must be positive: zero used
     #: to mean "no time-based purge", and D4 replaced that policy.
-    #: `infra/modules/s3` carries the same number as the backstop lifecycle
+    #: `infra/legacy/modules/s3` carries the same number as the backstop lifecycle
     #: rule, and `tests/test_media_retention_d4.py` compares the two.
     assessment_media_retention_days: int = 90
 
@@ -1233,7 +1233,7 @@ class Settings(BaseSettings):
 
         Applied to EVERY string field rather than a named list, because the
         list would be the thing that drifts: a secret added to
-        `infra/modules/secrets` without a matching entry here would arrive as a
+        `infra/legacy/modules/secrets` without a matching entry here would arrive as a
         non-empty sentinel and read as configured.
         """
         for name, field in type(self).model_fields.items():

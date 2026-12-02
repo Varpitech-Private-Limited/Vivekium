@@ -3,7 +3,7 @@
 TWO FENCES, AND THIS IS THE FIRST ONE. Every submission carries explicit CPU,
 wall, memory, stack, process and file-size limits, so a candidate program is
 bounded by what the application asked for. The sandbox host carries its own
-MAX_* caps (`infra/modules/code_sandbox/judge0.conf.tftpl`), which bound it
+MAX_* caps (`infra/legacy/modules/code_sandbox/judge0.conf.tftpl`), which bound it
 again if a request ever asked for more. `HOST_MAXIMA` mirrors those caps and
 `tests/test_code_execution_provider.py` parses the template and compares, so
 the two cannot drift into a state where every request is refused by the host.

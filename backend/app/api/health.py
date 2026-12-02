@@ -65,7 +65,7 @@ router = APIRouter()
 #: Bound on each dependency probe.
 #:
 #: MUST STAY BELOW THE LOAD BALANCER'S OWN TIMEOUT, which the Terraform sets to
-#: 10 seconds (`infra/modules/alb`, `health_timeout_seconds`). The two probes run
+#: 10 seconds (`infra/legacy/modules/alb`, `health_timeout_seconds`). The two probes run
 #: concurrently, so the endpoint's worst case is one of these plus overhead
 #: rather than the sum. If the probe could outlast the load balancer's patience,
 #: a slow dependency and an unreachable one would look identical from outside:

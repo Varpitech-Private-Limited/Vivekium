@@ -43,7 +43,7 @@ from app.workers.schedule import SCHEDULE
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 #: Discovered, not listed, so an environment added without a schedule block is
-#: still checked. DOT-PREFIXED DIRECTORIES ARE SKIPPED: `infra/plan-offline.sh`
+#: still checked. DOT-PREFIXED DIRECTORIES ARE SKIPPED: `infra/legacy/plan-offline.sh`
 #: copies each environment to a `.<env>-offline-plan` sibling (the module paths
 #: are relative, so the copy has to sit at the same depth) and removes it on
 #: exit. One left behind by an interrupted run is a scratch directory, not an
@@ -51,7 +51,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 #: nothing to do with the schedule.
 ENVIRONMENTS = sorted(
     path
-    for path in (ROOT / "infra" / "environments").iterdir()
+    for path in (ROOT / "infra" / "legacy" / "environments").iterdir()
     if path.is_dir() and not path.name.startswith(".")
 )
 

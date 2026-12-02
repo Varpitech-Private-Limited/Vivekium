@@ -9,7 +9,7 @@
 # The code sandbox host has NO route to the internet, by design: it runs
 # candidate code, and a host that can reach Docker Hub can reach anywhere.
 # So the images it runs are copied into the environment's own registries
-# (created by infra/modules/code_sandbox, stage A1 of the runbook) and the host
+# (created by infra/legacy/modules/code_sandbox, stage A1 of the runbook) and the host
 # pulls them over the VPC endpoints, BY DIGEST.
 #
 # WHAT IT PRINTS

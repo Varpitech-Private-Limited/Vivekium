@@ -198,7 +198,7 @@ def sse_arguments() -> dict[str, str]:
     """The server-side encryption arguments EVERY write to the bucket carries.
 
     `aws:kms` under this environment's own key, named explicitly: the bucket
-    policy (`infra/modules/s3`) refuses a PutObject that names any other
+    policy (`infra/legacy/modules/s3`) refuses a PutObject that names any other
     encryption, another key, or `aws:kms` with no key id (which S3 would
     encrypt under the AWS-managed `aws/s3` key instead). This module sent
     `AES256` until the stage 3 final sweeps, so on pilot every resume,

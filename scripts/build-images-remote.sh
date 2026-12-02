@@ -11,7 +11,7 @@
 # ---------------
 # The images run on arm64 Fargate and arm64 Lambda. Built on the operator's
 # x86 laptop they went through QEMU, and a release spent about two hours there.
-# `infra/modules/image_builder` is a CodeBuild project on a NATIVE arm64 host;
+# `infra/legacy/modules/image_builder` is a CodeBuild project on a NATIVE arm64 host;
 # this script is the only intended way to start it.
 #
 # WHAT IT BUILDS, AND FROM WHAT
@@ -154,7 +154,7 @@ else
   fi
 fi
 
-BUILDSPEC_PATH="infra/modules/image_builder/buildspec.yml"
+BUILDSPEC_PATH="infra/legacy/modules/image_builder/buildspec.yml"
 if ! COMMIT_BUILDSPEC="$(git show "${COMMIT}:${BUILDSPEC_PATH}" 2>/dev/null)"; then
   echo "REFUSED: ${COMMIT:0:12} predates the image builder (${BUILDSPEC_PATH} is not in it)." >&2
   echo "  Build it with the local QEMU fallback in docs/operations/DEPLOY_AWS.md." >&2
@@ -172,7 +172,7 @@ project_var() {
 if [ "$(aws codebuild batch-get-projects --names "$BUILDER" --region "$REGION" \
     --query 'length(projects)' --output text | tr -d '\r')" != "1" ]; then
   echo "REFUSED: no CodeBuild project ${BUILDER} in ${REGION}." >&2
-  echo "  Apply infra/environments/${ENVIRONMENT} with image_builder_enabled = true first." >&2
+  echo "  Apply infra/legacy/environments/${ENVIRONMENT} with image_builder_enabled = true first." >&2
   exit 1
 fi
 
@@ -195,7 +195,7 @@ APPLIED_BUILDSPEC="$(aws codebuild batch-get-projects --names "$BUILDER" --regio
   --query 'projects[0].source.buildspec' --output text | tr -d '\r')"
 if [ "$APPLIED_BUILDSPEC" != "$(printf '%s' "$COMMIT_BUILDSPEC" | tr -d '\r')" ]; then
   echo "REFUSED: the buildspec applied to ${BUILDER} differs from ${BUILDSPEC_PATH} at ${COMMIT:0:12}." >&2
-  echo "  terraform apply infra/environments/${ENVIRONMENT} from this commit, then run again." >&2
+  echo "  terraform apply infra/legacy/environments/${ENVIRONMENT} from this commit, then run again." >&2
   exit 1
 fi
 

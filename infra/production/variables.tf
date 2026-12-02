@@ -24,3 +24,25 @@ variable "monthly_budget_usd" {
   type        = number
   default     = 25
 }
+
+variable "image_digest" {
+  description = "Digest (sha256:...) of the release image. Set by the pipeline; the image is promoted by digest, never by tag."
+  type        = string
+
+  validation {
+    condition     = can(regex("^sha256:[0-9a-f]{64}$", var.image_digest))
+    error_message = "image_digest must be sha256: followed by 64 hex characters."
+  }
+}
+
+variable "ecr_repository" {
+  description = "Image registry created in infra/bootstrap."
+  type        = string
+  default     = "vivekium-app"
+}
+
+variable "firebase_auth_host" {
+  description = "Firebase's auth handler host; CloudFront serves it under /__/auth on our own host (Q-59)."
+  type        = string
+  default     = "pick-ready.firebaseapp.com"
+}

@@ -1,13 +1,13 @@
 # Infrastructure topology
 
-**Status:** current. **Reviewed:** 2026-10-14 against `infra/environments/pilot` composition names; counts and sizes are as last recorded.
+**Status:** current. **Reviewed:** 2026-10-14 against `infra/legacy/environments/pilot` composition names; counts and sizes are as last recorded.
 
-What runs where on AWS, as composed by `infra/environments/pilot/main.tf`
+What runs where on AWS, as composed by `infra/legacy/environments/pilot/main.tf`
 after the Vivekium simplification release (2026-09-25). Pilot IS the live site
-(region `ap-south-2`); `infra/environments/staging` and `production` have never
+(region `ap-south-2`); `infra/legacy/environments/staging` and `production` have never
 been applied, and `production` is DERIVED from `staging` by
-`infra/environments/derive-production.py` (run it, then review
-`git diff infra/environments/production`). Deploying is `DEPLOY_AWS.md`;
+`infra/legacy/environments/derive-production.py` (run it, then review
+`git diff infra/legacy/environments/production`). Deploying is `DEPLOY_AWS.md`;
 disaster recovery is `DISASTER_RECOVERY.md`. The code sandbox described
 below is decided removal (register S-20), not a live component.
 
@@ -24,7 +24,8 @@ Not designed in detail and not built. The rest of this page records the previous
 - **Direction (I-38):** serverless first with a few on-demand containers. Approved design: [workload placement](../architecture/CLOUD_WORKLOADS.md) and [delivery](../architecture/DEVOPS_DELIVERY.md).
 - **Reliability and lifecycle:** [targets and accepted failure points](../architecture/RELIABILITY_PERFORMANCE.md), [agent automation](../engineering/sdlc-automation.md).
 - **Built so far (2026-12-02, I-44):** `infra/production/` holds a state bucket, the Route 53 zone for `vivekium.com` with the Google Workspace records, an ACM certificate in `us-east-1` and a budget. Squarespace nameservers point at Route 53. Evidence: [DNS_DELEGATION_2026-12-02.md](../verification/DNS_DELEGATION_2026-12-02.md). Everything else in this list is still not built. Re-apply with `terraform init -backend-config=backend.hcl` in that folder (`backend.hcl` and `terraform.tfvars` are gitignored and hold the bucket name and the alert address).
-- **GitHub to AWS (2026-12-02, I-45):** `infra/bootstrap/` (applied once from the administrator's machine; its own state key `bootstrap/terraform.tfstate`; `backend.hcl` and `terraform.tfvars` gitignored) holds the GitHub OIDC provider, the read-only role `vivekium-gha-plan`, the release role `vivekium-gha-release` and the permissions boundary `vivekium-workload-boundary`. Workload roles the release role creates are named `vivekium-wl-*` and must carry the boundary. Role ARNs are repository variables (`AWS_PLAN_ROLE_ARN`, `AWS_RELEASE_ROLE_ARN`), not secrets. Evidence: [GITHUB_AWS_OIDC_2026-12-02.md](../verification/GITHUB_AWS_OIDC_2026-12-02.md). No pipeline uses the roles yet.
+- **GitHub to AWS (2026-12-02, I-45):** `infra/bootstrap/` (applied once from the administrator's machine; its own state key `bootstrap/terraform.tfstate`; `backend.hcl` and `terraform.tfvars` gitignored) holds the GitHub OIDC provider, the read-only role `vivekium-gha-plan`, the release role `vivekium-gha-release` and the permissions boundary `vivekium-workload-boundary`. Workload roles the release role creates are named `vivekium-wl-*` and must carry the boundary. Role ARNs are repository variables (`AWS_PLAN_ROLE_ARN`, `AWS_RELEASE_ROLE_ARN`), not secrets. Evidence: [GITHUB_AWS_OIDC_2026-12-02.md](../verification/GITHUB_AWS_OIDC_2026-12-02.md). `infra/bootstrap/` also holds the image registry `vivekium-app` and the account activity trail `vivekium-account-activity` (the release role may not change a trail), both applied 2026-12-03.
+- **New foundation (2026-12-03, phase 2, decided, pending release):** `infra/modules/` (network, nat, database, tables, storage, queues, functions, media_task, edge, mail, schedules, observability) composed by `infra/production/main.tf`; released by `.github/workflows/release.yml` after approval in the `Production` environment. Plan: [phase-2.md](../engineering/rebuild/phase-2.md). The old Terraform is in `infra/legacy/` and its pipeline (`deploy.yml`) runs only by hand until launch.
 - **Open:** Q-41.
 
 ## 1. Compute
@@ -41,7 +42,7 @@ Not designed in detail and not built. The rest of this page records the previous
 | `readypick-assessment-trigger` | Lambda, zip | `ecs:RunTask` for the `agent` family | the ONLY holder of `iam:PassRole`; thirty lines and boto3 |
 | `inbound_email` | Lambda, zip | parses SES inbound mail from S3 via SNS | exists only when `INBOUND_EMAIL_DOMAIN` is set: pilot has none (inert) |
 | Judge0 host | EC2 t3.medium, AL2023, optional | the code sandbox. **Decided removal (S-20)**; stage A resources were destroyed on 2026-09-28 and nothing is provisioned | `judge0_enabled` / `judge0_instance_enabled` / `judge0_clients_enabled`, all default false |
-| Image builder | CodeBuild, native arm64 | image builds from a commit on main | `infra/modules/image_builder`, `scripts/build-images-remote.sh`; the role can push to ECR and never deploy |
+| Image builder | CodeBuild, native arm64 | image builds from a commit on main | `infra/legacy/modules/image_builder`, `scripts/build-images-remote.sh`; the role can push to ECR and never deploy |
 
 **Retries live in one place**: `runtime.run_task` owns them and every Lambda
 event invoke config sets `maximum_retry_attempts = 0`.
@@ -108,7 +109,7 @@ this release: `reconcile_job_setup` (rewritten), `remind_unsaved_skills`,
 
 ## 6. Alarms added by this release
 
-`infra/modules/observability`, each a log metric filter over a token the code
+`infra/legacy/modules/observability`, each a log metric filter over a token the code
 logs, each pinned to its constant by a test:
 
 | Alarm | Token | Log group | Meaning |

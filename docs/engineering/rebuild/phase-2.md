@@ -1,6 +1,6 @@
 # Rebuild phase 2: Terraform foundation and new pipelines (plan)
 
-Status: **proposed, not started.** Starts after phase 0 is merged. Design: [DEVOPS_DELIVERY.md](../../architecture/DEVOPS_DELIVERY.md) sections 4 to 8, [CLOUD_WORKLOADS.md](../../architecture/CLOUD_WORKLOADS.md), register I-44, I-45, I-46.
+Status: **built 2026-12-03, release pending.** Modules, composition, pipelines and tests are on `main` once the phase 2 pull request merges; the first release then applies them after approval. Choices made while building: register I-49 (origin access control instead of a secret header; trail in bootstrap; old Terraform in `infra/legacy/` with its tests kept); the worker's time limit is 120 s until phase 3 gives long queues their own function. Design: [DEVOPS_DELIVERY.md](../../architecture/DEVOPS_DELIVERY.md) sections 4 to 8, [CLOUD_WORKLOADS.md](../../architecture/CLOUD_WORKLOADS.md), register I-44, I-45, I-46.
 
 ## In simple words
 

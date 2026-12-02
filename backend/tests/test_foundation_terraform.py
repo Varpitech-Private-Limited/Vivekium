@@ -1,0 +1,121 @@
+"""Properties of the new Terraform foundation that the design depends on.
+
+The rebuild's cost and safety goals live in a handful of attribute values that
+a later edit can flip without any plan looking wrong: a database that never
+sleeps, a NAT gateway billing by the hour, a role without the boundary, a
+secret generated into state. Each test below pins one of them, reading the
+module source (DEVOPS_DELIVERY sections 4 and 9, CLOUD_WORKLOADS).
+"""
+from __future__ import annotations
+
+import pathlib
+import re
+
+import pytest
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+MODULES = REPO / "infra" / "modules"
+PRODUCTION = REPO / "infra" / "production"
+NEW_TREE = [MODULES, PRODUCTION, REPO / "infra" / "bootstrap"]
+
+
+def _tf_files(roots=NEW_TREE):
+    for root in roots:
+        yield from sorted(root.rglob("*.tf"))
+
+
+def _source(path: pathlib.Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _module_source(name: str) -> str:
+    folder = MODULES / name
+    assert folder.is_dir(), f"infra/modules/{name} is missing"
+    return "\n".join(_source(p) for p in sorted(folder.glob("*.tf")))
+
+
+def _blocks(source: str, kind: str, type_: str):
+    """Yield the body of each `kind "type_" "name" {...}` block, by brace matching."""
+    for match in re.finditer(rf'{kind}\s+"{type_}"\s+"[^"]+"\s*\{{', source):
+        depth, i = 1, match.end()
+        while depth and i < len(source):
+            depth += {"{": 1, "}": -1}.get(source[i], 0)
+            i += 1
+        yield source[match.end() : i - 1]
+
+
+def _variable_default(source: str, name: str) -> str:
+    match = re.search(rf'variable\s+"{name}"\s*\{{(.*?)\n\}}', source, re.S)
+    assert match, f"variable {name} not declared"
+    default = re.search(r"default\s*=\s*([^\n]+)", match.group(1))
+    assert default, f"variable {name} has no default"
+    return default.group(1).strip()
+
+
+def test_every_module_is_wired_into_the_one_composition():
+    composition = "\n".join(_source(p) for p in PRODUCTION.glob("*.tf"))
+    for folder in sorted(p for p in MODULES.iterdir() if p.is_dir()):
+        assert f'"../modules/{folder.name}"' in composition, f"{folder.name} is not used by infra/production"
+
+
+def test_database_sleeps_when_idle_and_cannot_be_deleted_by_accident():
+    source = _module_source("database")
+    assert _variable_default(source, "min_capacity") == "0"
+    assert int(_variable_default(source, "seconds_until_auto_pause")) <= 3600
+    assert _variable_default(source, "deletion_protection") == "true"
+    assert "manage_master_user_password" in source
+    assert not re.search(r"publicly_accessible\s*=\s*true", source)
+
+
+def test_no_hourly_network_charges():
+    for path in _tf_files():
+        source = _source(path)
+        assert 'resource "aws_nat_gateway"' not in source, f"{path}: NAT gateway bills hourly; the design uses one NAT instance"
+        for body in _blocks(source, "resource", "aws_vpc_endpoint"):
+            assert re.search(r'vpc_endpoint_type\s*=\s*"Gateway"', body), f"{path}: interface endpoints bill hourly"
+
+
+def test_five_queues_each_with_a_dead_letter_queue():
+    source = _module_source("queues")
+    default = re.search(r'variable\s+"queues"\s*\{(.*?)\n\}', source, re.S).group(1)
+    names = set(re.findall(r'"?([a-z-]+)"?\s*=\s*\{\s*visibility_timeout_seconds', default))
+    assert names == {"waiting-person", "scoring", "bulk", "mail", "data-duties"}
+    assert "redrive_policy" in source
+
+
+def test_live_alias_is_the_one_thing_terraform_does_not_own():
+    ignores = []
+    for path in _tf_files([MODULES, PRODUCTION]):
+        for match in re.finditer(r"ignore_changes\s*=\s*\[([^\]]*)\]", _source(path)):
+            ignores.append((path.relative_to(REPO).as_posix(), match.group(1)))
+    assert ignores, "the live alias must ignore function_version"
+    for where, fields in ignores:
+        assert "function_version" in fields, f"{where}: ignore_changes [{fields}] hides drift outside the live alias exception"
+    assert all(where.startswith("infra/modules/functions/") for where, _ in ignores)
+
+
+def test_every_workload_role_carries_the_boundary():
+    for path in _tf_files([MODULES, PRODUCTION]):
+        folder = "\n".join(_source(p) for p in path.parent.glob("*.tf"))
+        for body in _blocks(_source(path), "resource", "aws_iam_role"):
+            assert "permissions_boundary" in body, f"{path}: role without the workload boundary"
+            name = re.search(r"^\s*name\s*=\s*([^\n]+)", body, re.M)
+            assert name, f"{path}: workload role without a fixed name"
+            value = name.group(1)
+            local = re.fullmatch(r"local\.(\w+)", value.strip())
+            if local:
+                value = re.search(rf"^\s*{local.group(1)}\s*=\s*([^\n]+)", folder, re.M).group(1)
+            assert "vivekium-wl-" in value, f"{path}: workload role names start vivekium-wl-"
+
+
+@pytest.mark.parametrize("generator", ["random_password", "random_string", "tls_private_key"])
+def test_no_secret_is_generated_into_state(generator):
+    for path in _tf_files():
+        assert f'resource "{generator}"' not in _source(path), f"{path}: a generated secret lands in Terraform state"
+
+
+def test_mail_records_are_protected():
+    dns = _source(PRODUCTION / "dns.tf")
+    zone = next(_blocks(dns, "resource", "aws_route53_zone"))
+    mx = next(_blocks(dns, "resource", "aws_route53_record"))
+    assert "prevent_destroy = true" in zone and "prevent_destroy = true" in mx

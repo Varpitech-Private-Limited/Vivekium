@@ -6,10 +6,10 @@
 
 | Path | What it is |
 |---|---|
-| `infra/modules/` | Independently plannable Terraform modules, one directory each |
-| `infra/environments/pilot` | The live composition. `staging` and `production` are defined and never applied |
-| `infra/environments/derive-production.py` | Derives the production root from staging so the two cannot drift in shape, only in the values that should differ. Every edit must match exactly once; review `git diff infra/environments/production` |
-| `infra/validate.sh`, `infra/plan-offline.sh` | Offline validation and an offline plan (proves internal consistency only) |
+| `infra/legacy/modules/` | Independently plannable Terraform modules, one directory each |
+| `infra/legacy/environments/pilot` | The live composition. `staging` and `production` are defined and never applied |
+| `infra/legacy/environments/derive-production.py` | Derives the production root from staging so the two cannot drift in shape, only in the values that should differ. Every edit must match exactly once; review `git diff infra/legacy/environments/production` |
+| `infra/legacy/validate.sh`, `infra/legacy/plan-offline.sh` | Offline validation and an offline plan (proves internal consistency only) |
 | `.github/workflows/deploy.yml` | The whole pipeline |
 | `scripts/build-images-remote.sh` | Native arm64 image build from a commit on `main` |
 | `scripts/run-migration.sh` | One-shot ECS task; waits for the exit code |

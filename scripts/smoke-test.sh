@@ -18,8 +18,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # `deploy.sh` is gone with Cloud Run; the equivalent source of truth is now the
 # environment root's state.
 ENVIRONMENT="${1:-}"
-if [ -n "$ENVIRONMENT" ] && [ -d "${REPO_ROOT}/infra/environments/${ENVIRONMENT}" ]    && command -v terraform >/dev/null 2>&1; then
-  pushd "${REPO_ROOT}/infra/environments/${ENVIRONMENT}" >/dev/null
+if [ -n "$ENVIRONMENT" ] && [ -d "${REPO_ROOT}/infra/legacy/environments/${ENVIRONMENT}" ]    && command -v terraform >/dev/null 2>&1; then
+  pushd "${REPO_ROOT}/infra/legacy/environments/${ENVIRONMENT}" >/dev/null
   BACKEND_STAGED_URL="${BACKEND_STAGED_URL:-$(terraform output -raw backend_url 2>/dev/null || true)}"
   FRONTEND_STAGED_URL="${FRONTEND_STAGED_URL:-$(terraform output -raw frontend_url 2>/dev/null || true)}"
   popd >/dev/null

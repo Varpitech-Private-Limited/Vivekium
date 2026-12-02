@@ -13,7 +13,7 @@
 # after the instance was created AWS rotated it. Nothing had changed in the
 # code, nothing had been deployed, and the product was down.
 #
-# `infra/modules/rds` had described the correct design in its header since the
+# `infra/legacy/modules/rds` had described the correct design in its header since the
 # day it was written -- "THE APPLICATION DOES NOT USE THE MASTER CREDENTIAL.
 # `DATABASE_URL` is a separate secret holding a least-privileged application
 # role" -- and that role had simply never been created. This script creates it,
@@ -67,7 +67,7 @@ command -v aws >/dev/null 2>&1 || { echo "aws CLI is required." >&2; exit 127; }
 command -v terraform >/dev/null 2>&1 || { echo "terraform is required." >&2; exit 127; }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENV_DIR="${ROOT}/infra/environments/${ENVIRONMENT}"
+ENV_DIR="${ROOT}/infra/legacy/environments/${ENVIRONMENT}"
 [ -d "$ENV_DIR" ] || { echo "No such environment: ${ENVIRONMENT}" >&2; exit 2; }
 
 pushd "$ENV_DIR" >/dev/null

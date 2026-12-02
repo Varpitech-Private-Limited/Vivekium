@@ -15,20 +15,20 @@ This table is the one to read before repeating any claim from this document.
 
 | Claim | How to reproduce | Status |
 |---|---|---|
-| All 11 modules and both environment roots are syntactically valid, resolve every reference and type-check their variables | `./infra/validate.sh` | **Verified, offline** |
+| All 11 modules and both environment roots are syntactically valid, resolve every reference and type-check their variables | `./infra/legacy/validate.sh` | **Verified, offline** |
 | Every file is canonically formatted | `terraform fmt -check -recursive infra` | **Verified** |
-| The resource graph resolves and every argument type-checks against the provider schema, for staging and production | `./infra/plan-offline.sh` | **Verified, offline.** Read §2 for exactly what this does and does not mean |
+| The resource graph resolves and every argument type-checks against the provider schema, for staging and production | `./infra/legacy/plan-offline.sh` | **Verified, offline.** Read §2 for exactly what this does and does not mean |
 | No credential is delivered as a plain environment variable | `pytest backend/tests/test_deploy_secret_hygiene.py` | **Verified** |
 | No service role can read another service's secret | same | **Verified** |
 | The public job path is unauthenticated at the listener AND in the application, and nothing else is | same | **Verified** |
-| No wildcard IAM grant outside the documented resource-less actions | `python infra/check-no-wildcard-iam.py` | **Verified** |
+| No wildcard IAM grant outside the documented resource-less actions | `python infra/legacy/check-no-wildcard-iam.py` | **Verified** |
 | No insecure configuration outside the reasoned exception list | `checkov --config-file infra/.checkov.yml` | **Verified** |
 | The health endpoint refuses a task whose database or broker is unreachable | `pytest backend/tests/test_health.py` | **Verified** |
 | An AWS account can create these resources, quotas suffice, the IAM roles behave | Read-only describe calls and deploy records for pilot | **Observed for pilot only** (2026-09-17 and later); NOT VERIFIED for staging or production |
 
 ### What the offline plan proves
 
-`./infra/plan-offline.sh` runs `terraform plan` for both environments with no
+`./infra/legacy/plan-offline.sh` runs `terraform plan` for both environments with no
 credentials, no account and no network. That is a real improvement over
 `validate` alone, and it is worth being exact about the size of it.
 
@@ -36,7 +36,7 @@ The previous phase wrote that a plan "cannot complete without credentials". True
 by default: the AWS provider makes four calls before it plans anything, including
 `sts:GetCallerIdentity`. Each has a `skip_*` argument, and `var.planning_profile`
 wires all four. The plan then runs against
-`infra/environments/offline-plan.tfvars`, whose account is all zeros, whose
+`infra/legacy/environments/offline-plan.tfvars`, whose account is all zeros, whose
 region `xx-plan-1` does not exist, and whose domain is under the RFC 2606
 `.invalid` TLD reserved so that it can never resolve.
 
@@ -65,7 +65,7 @@ delegates to.
 spec-doc6 §D5 removes these from the implementation's hands. Each is a Terraform
 variable with **no default**, so a plan or an apply fails until it is supplied
 rather than proceeding on a guess. They are documented individually in
-`infra/environments/staging/README.md` and `infra/environments/production/README.md`.
+`infra/legacy/environments/staging/README.md` and `infra/legacy/environments/production/README.md`.
 
 | Variable | What it is |
 |---|---|
@@ -208,7 +208,7 @@ apply would have started from empty state. That does not fail; it tries to
 create an entire environment from scratch, collides on globally unique names,
 and throws the state away when the job ends.
 
-`backend.tf` is a file of its own so `infra/plan-offline.sh` can plan a copy of
+`backend.tf` is a file of its own so `infra/legacy/plan-offline.sh` can plan a copy of
 the directory without it, which is what lets the offline plan run with no
 credentials. `backend/tests/test_terraform_remote_state.py` asserts that every
 environment root has one and that no two share a key.
@@ -219,7 +219,7 @@ all three `backend.tf` files. Leave the keys alone.
 **Verify:**
 
 ```bash
-cd infra/environments/staging && terraform init
+cd infra/legacy/environments/staging && terraform init
 ```
 
 **Expect:** `Successfully configured the backend "s3"!`
@@ -301,13 +301,13 @@ gh variable list
 
 ### Step 5 — Variable values
 
-Create `infra/environments/staging/terraform.tfvars` (gitignored) from the
+Create `infra/legacy/environments/staging/terraform.tfvars` (gitignored) from the
 template in that directory's `README.md`, and the same for production.
 
 **Verify:**
 
 ```bash
-cd infra/environments/staging && terraform plan -var="image_tag=sha-placeholder"
+cd infra/legacy/environments/staging && terraform plan -var="image_tag=sha-placeholder"
 ```
 
 **Expect:** a plan, not a prompt. Terraform asking for a variable interactively
@@ -388,7 +388,7 @@ This is listed so the gap is visible rather than silently skipped.
 
 Every image runs on arm64 (Fargate and Lambda). Built on an x86 laptop they go
 through QEMU emulation, which cost a release about two hours.
-`infra/modules/image_builder` is a CodeBuild project on a NATIVE arm64 host
+`infra/legacy/modules/image_builder` is a CodeBuild project on a NATIVE arm64 host
 (`ARM_CONTAINER`, `amazonlinux2-aarch64-standard:3.0`, `BUILD_GENERAL1_LARGE`),
 created in pilot by `image_builder_enabled` (default true, purely additive).
 `scripts/build-images-remote.sh` is the only intended way to start it:
@@ -461,11 +461,11 @@ discipline afterwards: read each digest with `aws ecr describe-images`.
 ### Staging
 
 ```bash
-./infra/validate.sh                             # offline, always safe
-./infra/plan-offline.sh                         # offline, always safe
-python infra/check-no-wildcard-iam.py           # offline, always safe
+./infra/legacy/validate.sh                             # offline, always safe
+./infra/legacy/plan-offline.sh                         # offline, always safe
+python infra/legacy/check-no-wildcard-iam.py           # offline, always safe
 
-cd infra/environments/staging
+cd infra/legacy/environments/staging
 terraform init
 terraform plan  -var="image_tag=sha-$(git rev-parse --short=12 HEAD)"
 terraform apply -var="image_tag=sha-$(git rev-parse --short=12 HEAD)"

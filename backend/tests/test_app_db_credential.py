@@ -9,7 +9,7 @@ rotated it. The copy went stale and every database connection in the product
 failed at once: the API, the health probe, and therefore sign-in. No deploy, no
 code change, no warning.
 
-`infra/modules/rds` had documented the correct design in its header from the
+`infra/legacy/modules/rds` had documented the correct design in its header from the
 first day -- the application uses a least-privileged role, the master exists to
 create that role and to run migrations -- and the role had never been created.
 
@@ -44,8 +44,8 @@ from app.scripts import provision_app_db_role as provision
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 REPO = BACKEND.parent
 ENV_PY = BACKEND / "alembic" / "env.py"
-ENVIRONMENTS = sorted((REPO / "infra" / "environments").glob("*/main.tf"))
-SECRETS_MODULE = REPO / "infra" / "modules" / "secrets"
+ENVIRONMENTS = sorted((REPO / "infra" / "legacy" / "environments").glob("*/main.tf"))
+SECRETS_MODULE = REPO / "infra" / "legacy" / "modules" / "secrets"
 
 
 # ── Composing the rotated DSN ────────────────────────────────────────────────
@@ -344,7 +344,7 @@ def test_the_jwt_guard_is_declared_by_the_signers() -> None:
     import re
     from pathlib import Path
 
-    infra = Path(__file__).resolve().parents[2] / "infra" / "environments"
+    infra = Path(__file__).resolve().parents[2] / "infra" / "legacy" / "environments"
     pilot = (infra / "pilot" / "main.tf").read_text(encoding="utf-8")
 
     assignments = [

@@ -45,7 +45,7 @@ misconfigurations:
   # `environments/staging/main.tf` states everywhere else.
   - id: AWS-0133
     paths:
-      - "infra/modules/rds/main.tf"
+      - "infra/legacy/modules/rds/main.tf"
     statement: >-
       Enabled in production through a conditional Trivy cannot evaluate.
       Off in staging as a stated cost decision.
@@ -58,7 +58,7 @@ misconfigurations:
   # finding on the ALB and is skipped for the same reason (CKV_AWS_150).
   - id: AWS-0177
     paths:
-      - "infra/modules/rds/main.tf"
+      - "infra/legacy/modules/rds/main.tf"
     statement: >-
       Enabled in production through a conditional Trivy cannot evaluate, with a
       mandatory final snapshot as a second guard. Staging is meant to be
@@ -72,7 +72,7 @@ misconfigurations:
   # saturated" is a production question. Checkov: CKV_AWS_65.
   - id: AWS-0034
     paths:
-      - "infra/modules/ecs/main.tf"
+      - "infra/legacy/modules/ecs/main.tf"
     statement: >-
       Enhanced in production, disabled in staging on cost. Mirrors the checkov
       skip CKV_AWS_65.
@@ -90,7 +90,7 @@ misconfigurations:
   # Checkov: CKV_AWS_145.
   - id: AWS-0132
     paths:
-      - "infra/modules/alb/main.tf"
+      - "infra/legacy/modules/alb/main.tf"
     statement: >-
       The ALB log delivery service supports only SSE-S3 or an AWS-managed key.
       A CMK makes every write fail silently. The resume bucket is CMK-encrypted.
@@ -102,7 +102,7 @@ misconfigurations:
   # would have two things to expire instead of one. Checkov: CKV_AWS_21.
   - id: AWS-0090
     paths:
-      - "infra/modules/alb/main.tf"
+      - "infra/legacy/modules/alb/main.tf"
     statement: >-
       Access log objects are written once. A version history would hold only
       delete markers and would double what the lifecycle rule has to expire.
@@ -117,7 +117,7 @@ misconfigurations:
   # and the data subnets have no route to the internet in either direction.
   - id: AWS-0053
     paths:
-      - "infra/modules/alb/main.tf"
+      - "infra/legacy/modules/alb/main.tf"
     statement: >-
       A public product needs a public load balancer. Ingress from 0.0.0.0/0
       exists nowhere else, and port 80 only redirects.
@@ -132,7 +132,7 @@ misconfigurations:
   # Checkov: CKV_AWS_382.
   - id: AWS-0104
     paths:
-      - "infra/modules/network/main.tf"
+      - "infra/legacy/modules/network/main.tf"
     statement: >-
       Tasks must reach the model provider, the vendor APIs and SMTP. The data
       subnets have no route to the internet in either direction, which is the
@@ -151,9 +151,9 @@ misconfigurations:
   # Checkov: CKV_AWS_18.
   - id: AWS-0089
     paths:
-      - "infra/modules/s3/main.tf"
-      - "infra/modules/alb/main.tf"
-      - "infra/modules/image_builder/main.tf"
+      - "infra/legacy/modules/s3/main.tf"
+      - "infra/legacy/modules/alb/main.tf"
+      - "infra/legacy/modules/image_builder/main.tf"
     statement: >-
       CloudTrail S3 data events identify who read an object in the resume or
       build-source bucket. This account-level owner step is in DEPLOY_AWS.md;
@@ -165,7 +165,7 @@ misconfigurations:
   # the owner cost decision is recorded. This exception applies only there.
   - id: AWS-0066
     paths:
-      - "infra/modules/lambda/main.tf"
+      - "infra/legacy/modules/lambda/main.tf"
     statement: >-
       Worker diagnostics use structured logs and correlation identifiers.
       X-Ray tracing remains PassThrough as an explicit owner cost decision.
@@ -186,6 +186,190 @@ misconfigurations:
       Health checks are declared in the ECS task definition and the compose
       file, where the platform can act on them. A second copy in the image
       would be one behaviour with two definitions.
+
+  # ── DELIBERATE: THE REBUILD FOUNDATION (register I-30 to I-38, I-49) ──────
+  #
+  # The new foundation's direction is idle cost as close to zero as possible.
+  # A customer-managed KMS key bills 1 USD a month each whether or not anything
+  # uses it, and the same argument already turned down a 6 USD a month Valkey
+  # (docs/architecture/CLOUD_WORKLOADS.md). Every store below is still
+  # encrypted at rest, with an AWS-managed key or SSE-S3. Checkov carries the
+  # same skips beside each resource.
+
+  # AWS-0132 "Bucket does not encrypt data with a customer managed key"
+  - id: AWS-0132
+    paths:
+      - "infra/modules/storage/main.tf"
+      - "infra/bootstrap/trail.tf"
+    statement: >-
+      Encrypted with SSE-S3. A customer-managed key bills monthly while idle,
+      against the near-zero idle cost direction (I-30 to I-38).
+
+  # AWS-0015 "CloudTrail should use Customer managed keys to encrypt the logs"
+  - id: AWS-0015
+    paths:
+      - "infra/bootstrap/trail.tf"
+    statement: >-
+      Trail logs land in an SSE-S3 bucket with public access blocked and a
+      TLS-only policy. A customer-managed key adds a monthly bill and no reader.
+
+  # AWS-0079 "There is no encryption specified or encryption is disabled on the RDS Cluster"
+  # `storage_encrypted = true` is set; Trivy also demands a kms_key_id, which
+  # would be a customer-managed key. Checkov: CKV_AWS_327.
+  - id: AWS-0079
+    paths:
+      - "infra/modules/database/main.tf"
+    statement: >-
+      Storage is encrypted with the AWS-managed RDS key. Trivy fails it only
+      for lacking a customer-managed key id.
+
+  # AWS-0095 "Unencrypted SNS topic"
+  # CloudWatch alarms cannot publish to a topic encrypted with the AWS-managed
+  # SNS key; only a customer-managed key with a CloudWatch grant works. The
+  # topic carries alarm names and states, never candidate data.
+  - id: AWS-0095
+    paths:
+      - "infra/modules/observability/alarms.tf"
+    statement: >-
+      Alarms cannot publish to the AWS-managed SNS key. The topic holds alarm
+      states only, and a customer-managed key would bill while idle.
+
+  # AWS-0104 "Security group rule allows unrestricted egress to any IP address"
+  # Functions and the media task reach Firebase, Bedrock and vendor APIs, none
+  # with a stable range; the NAT instance forwards that same traffic. Ingress is
+  # closed on all three, and S3 and DynamoDB go through gateway endpoints.
+  - id: AWS-0104
+    paths:
+      - "infra/modules/functions/main.tf"
+      - "infra/modules/media_task/main.tf"
+      - "infra/modules/nat/main.tf"
+    statement: >-
+      Outbound must reach Firebase, Bedrock and vendor APIs without stable
+      address ranges. No ingress is open on these groups.
+
+  # AWS-0011 "CloudFront distribution does not have a WAF in front"
+  # A web ACL bills a fixed monthly amount whether or not traffic arrives. The
+  # rebuild keeps rate limits in the application (DynamoDB counters), origins
+  # accept only CloudFront through origin access control (I-49), and CloudFront
+  # carries AWS Shield Standard at no charge. Adding a WAF later is one
+  # resource in modules/edge and an owner cost decision.
+  - id: AWS-0011
+    paths:
+      - "infra/modules/edge/distribution.tf"
+    statement: >-
+      No fixed-cost web ACL under the near-zero idle direction. Rate limits are
+      in the application, origins accept only CloudFront, Shield Standard applies.
+
+  # The low and medium findings on the same foundation, same direction.
+
+  # AWS-0017, AWS-0025, AWS-0033 "use a customer managed key" (log groups,
+  # DynamoDB, ECR). Each is encrypted at rest with the AWS-managed key.
+  - id: AWS-0017
+    paths:
+      - "infra/modules/database/main.tf"
+      - "infra/modules/functions/main.tf"
+      - "infra/modules/media_task/main.tf"
+    statement: >-
+      CloudWatch Logs encrypts at rest by default. A customer-managed key bills
+      while idle.
+  - id: AWS-0025
+    paths:
+      - "infra/modules/tables/main.tf"
+    statement: >-
+      Encrypted with the AWS-managed DynamoDB key. A customer-managed key bills
+      while idle. Checkov: CKV_AWS_119.
+  - id: AWS-0033
+    paths:
+      - "infra/bootstrap/registry.tf"
+    statement: >-
+      AES256 at rest for images built from public sources. Checkov: CKV_AWS_136.
+
+  # AWS-0090 "Bucket does not have versioning enabled" (trail bucket only;
+  # the application buckets are versioned). Log objects are written once and
+  # `enable_log_file_validation = true` makes any deletion or change detectable
+  # through the signed digest files.
+  - id: AWS-0090
+    paths:
+      - "infra/bootstrap/trail.tf"
+    statement: >-
+      Trail objects are written once; log file validation detects any change
+      or deletion.
+
+  # AWS-0089 "Bucket has logging disabled". The account trail records API
+  # calls; S3 server access logs are best-effort and hours late, and logging the
+  # trail bucket into a bucket would need yet another bucket.
+  - id: AWS-0089
+    paths:
+      - "infra/bootstrap/trail.tf"
+      - "infra/modules/storage/main.tf"
+    statement: >-
+      The account trail is the access record. Server access logs are
+      best-effort, delayed by hours, and need another bucket.
+
+  # AWS-0162 "CloudTrail logs should also go to CloudWatch Logs". Delivery
+  # bills per GB ingested; the bucket keeps the record. Checkov: CKV2_AWS_10.
+  - id: AWS-0162
+    paths:
+      - "infra/bootstrap/trail.tf"
+    statement: >-
+      CloudWatch Logs delivery bills per GB while the bucket already holds the
+      record.
+
+  # AWS-0133 "Enable Performance Insights". A serverless cluster that pauses
+  # to zero; the paid retention tier bills while idle, and slow queries come
+  # through the postgresql log export.
+  - id: AWS-0133
+    paths:
+      - "infra/modules/database/main.tf"
+    statement: >-
+      Slow queries arrive through the postgresql log export. Paid Performance
+      Insights retention would bill while the cluster sleeps.
+
+  # AWS-0034 "Container insights". One on-demand media task; insights bill per
+  # metric while it is idle, and the task logs to CloudWatch.
+  - id: AWS-0034
+    paths:
+      - "infra/modules/media_task/main.tf"
+    statement: >-
+      One short on-demand task. Container insights bill per metric; the task
+      logs to CloudWatch.
+
+  # AWS-0066 "X-Ray tracing". PassThrough, as in the legacy Lambda module:
+  # structured logs carry request identifiers. Lambda@Edge cannot use X-Ray.
+  - id: AWS-0066
+    paths:
+      - "infra/modules/functions/main.tf"
+      - "infra/modules/edge/body_hash.tf"
+    statement: >-
+      Structured logs with request identifiers; tracing stays PassThrough as
+      the owner cost decision. Lambda@Edge does not support X-Ray.
+
+  # DS-0026 "No HEALTHCHECK". Lambda ignores it; the release smoke-tests each
+  # function version before the alias moves.
+  - id: DS-0026
+    paths:
+      - "infra/placeholder/Dockerfile"
+    statement: >-
+      Lambda ignores HEALTHCHECK. The release smoke-tests each version before
+      moving the live alias.
+
+  # AWS-0010 "Distribution does not have logging enabled". Standard logs need
+  # a log bucket and bill per request. Checkov: CKV_AWS_86.
+  - id: AWS-0010
+    paths:
+      - "infra/modules/edge/distribution.tf"
+    statement: >-
+      Standard logs need another bucket and bill per request; function logs and
+      the trail answer the questions asked.
+
+  # AWS-0178 "VPC Flow Logs". Flow logs bill per GB ingested; no ingress is
+  # open anywhere in this VPC and the trail records every API call.
+  - id: AWS-0178
+    paths:
+      - "infra/modules/network/main.tf"
+    statement: >-
+      No ingress is open in this VPC. Flow logs bill per GB ingested against
+      the near-zero idle direction.
 
   # ── DELIBERATE ─────────────────────────────────────────────────────────────
 

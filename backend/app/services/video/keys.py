@@ -15,7 +15,7 @@ pipeline and every deletion path read, so no builder for it survives here.
 
 The two prefixes are also the unit of everything infrastructure decides about
 these objects: the application's IAM grant and the lifecycle rules in
-`infra/modules/s3` name them, so a key outside them is a key the product can
+`infra/legacy/modules/s3` name them, so a key outside them is a key the product can
 neither write nor expire.
 """
 from __future__ import annotations

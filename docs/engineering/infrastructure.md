@@ -7,13 +7,13 @@ What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.
 
 ## Environments and branches
 
-- `readypick-pilot` (`ap-south-2`, Hyderabad) is the only environment ever applied and it is the live site, so there is nowhere to rehearse. `infra/environments/staging` and `production` are defined, never applied; `production` is derived from `staging` by `infra/environments/derive-production.py` (every edit must match exactly once; review `git diff infra/environments/production`).
+- `readypick-pilot` (`ap-south-2`, Hyderabad) is the only environment ever applied and it is the live site, so there is nowhere to rehearse. `infra/legacy/environments/staging` and `production` are defined, never applied; `production` is derived from `staging` by `infra/legacy/environments/derive-production.py` (every edit must match exactly once; review `git diff infra/legacy/environments/production`).
 - `main` is the only deployable branch. Pilot is built and deployed from a commit on `main`, verified by image digest. Pushing to `main` starts `.github/workflows/deploy.yml`; a pull request into `main` runs checks and deploys nothing. Branch protection is applied with ten required checks ([../operations/BRANCH_PROTECTION.md](../operations/BRANCH_PROTECTION.md)).
 - The deploy workflow's ref restriction is pinned (`tests/test_deploy_workflow_guard.py`). An environment with no required reviewer runs silently; `verify-approval-gate.sh` fails without one. `administration` is not a valid GitHub Actions permission.
 
 ## Terraform
 
-- Never apply from an agent task without explicit instruction. An offline plan (`infra/plan-offline.sh`) proves the configuration is internally consistent; it proves nothing about a real account, quotas or IAM.
+- Never apply from an agent task without explicit instruction. An offline plan (`infra/legacy/plan-offline.sh`) proves the configuration is internally consistent; it proves nothing about a real account, quotas or IAM.
 - IAM is per service and enumerated, never a prefix or wildcard. Task role and execution role are separate. `iam:PassRole` is held only by the thirty-line trigger function. A `for_each` or `count` keyed on an ARN cannot be planned; key by a literal name.
 - Secret containers are not configured secrets. A copy of a credential something else rotates is an outage with a date on it; the application's database credential is its own.
 - Data subnets have no route to the internet in either direction. ECR tags are immutable and retained by count. Redis is `noeviction` (it holds a live proctoring warning counter and run status).
