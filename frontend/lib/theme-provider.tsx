@@ -1,7 +1,8 @@
 "use client";
 
-// Class-based dark mode via CSS variables. Per claude.md rule 10, the toggle
-// is exposed ONLY on Settings/Profile pages, never in the navbar.
+// Class-based dark mode via CSS variables. The toggle is exposed on the
+// Settings and Profile pages and, since 2026-11-26, in the public footer.
+// Never in a navigation bar.
 
 import * as React from "react";
 

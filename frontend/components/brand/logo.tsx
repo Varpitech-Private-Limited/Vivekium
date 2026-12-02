@@ -19,6 +19,30 @@ export interface LogoProps {
   className?: string;
 }
 
+/** The one drawing of the mark. The AI mark turns this same geometry. */
+export function LogoGlyph({
+  className,
+  core = true,
+}: {
+  className?: string;
+  /** The teal evidence point. The turning AI mark draws it as a ball. */
+  core?: boolean;
+}) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} role="presentation">
+      <path
+        d="M18 14 L24 4 L30 14 M34 18 L44 24 L34 30 M30 34 L24 44 L18 34 M14 30 L4 24 L14 18"
+        stroke="currentColor"
+        strokeWidth="4"
+        strokeLinecap="butt"
+        strokeLinejoin="miter"
+        fill="none"
+      />
+      {core ? <circle cx="24" cy="24" r="6" className="fill-teal-600" /> : null}
+    </svg>
+  );
+}
+
 export function Logo({
   variant = "full",
   height = 32,
@@ -34,21 +58,7 @@ export function Logo({
       className="relative block aspect-square shrink-0 text-ink"
       style={{ height, width: height }}
     >
-      <svg
-        viewBox="0 0 48 48"
-        className="absolute inset-0 h-full w-full"
-        role="presentation"
-      >
-        <path
-          d="M18 14 L24 4 L30 14 M34 18 L44 24 L34 30 M30 34 L24 44 L18 34 M14 30 L4 24 L14 18"
-          stroke="currentColor"
-          strokeWidth="4"
-          strokeLinecap="butt"
-          strokeLinejoin="miter"
-          fill="none"
-        />
-        <circle cx="24" cy="24" r="6" className="fill-teal-600" />
-      </svg>
+      <LogoGlyph className="absolute inset-0 h-full w-full" />
     </span>
   );
   const content = (

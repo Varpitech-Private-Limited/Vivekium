@@ -60,7 +60,7 @@ export function ResumeFileInput({
           <div className="mt-1 text-xs">{(file.size / 1024 / 1024).toFixed(2)} MB</div>
           {disabled ? (
             <div className="mt-3 space-y-1.5">
-              <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-all" style={{ width: `${progress}%` }} /></div>
+              
               <div className="flex items-center gap-1 text-xs"><UploadCloud className="h-3.5 w-3.5 animate-pulse" />Uploading securely, {progress}%</div>
             </div>
           ) : progress === 100 && !error ? <div className="mt-2 flex items-center gap-1 text-xs text-foreground"><FileCheck2 className="h-3.5 w-3.5" />Uploaded and linked to this application.</div> : null}

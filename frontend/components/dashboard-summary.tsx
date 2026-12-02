@@ -64,10 +64,8 @@ import { ExportXlsxButton } from "@/components/export-xlsx-button";
 /**
  * The five volumes are a SEQUENCE, not five independent facts, and rendering
  * them as five identical tiles threw that away. Sourced people get shortlisted,
- * shortlisted people get offered, offered people join. Laid out in order with
- * each bar drawn against the widest stage, the shape of the pipeline is
- * readable without reading a single number, which is the whole job of the top
- * of this page.
+ * shortlisted people get offered, offered people join. Laid out in order, each
+ * with its figure. No bar is drawn (owner, 2026-11-27).
  */
 const FUNNEL_STAGES = [
   {
@@ -115,12 +113,6 @@ function funnelTotals(jobs: DashboardJobMetrics[]): FunnelTotals {
 }
 
 function Funnel({ totals }: { totals: FunnelTotals }) {
-  // Every bar is drawn against the FIRST stage, not against its own neighbour.
-  // Scaling each bar to the one before it would make a pipeline that loses nine
-  // candidates in ten look identical to one that loses none, because every bar
-  // would be full width.
-  const widest = Math.max(totals.sourced, 1);
-
   return (
     <section
       aria-label="Pipeline funnel"
@@ -138,7 +130,6 @@ function Funnel({ totals }: { totals: FunnelTotals }) {
       <ol className="divide-y divide-border">
         {FUNNEL_STAGES.map((stage) => {
           const value = totals[stage.key];
-          const share = Math.round((value / widest) * 100);
           return (
             <li key={stage.key} className="px-5 py-4">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -148,15 +139,6 @@ function Funnel({ totals }: { totals: FunnelTotals }) {
                 </p>
               </div>
               <p className="mt-0.5 text-xs">{stage.hint}</p>
-              {/* The bar is presentation only. Its value is stated as text
-                  directly above, so the track carries aria-hidden rather than a
-                  progressbar role that would read the same number twice. */}
-              <div aria-hidden="true" className="mt-2 h-1.5 w-full bg-navy-50">
-                <div
-                  className="h-full bg-navy-600 transition-[width] duration-500 ease-out motion-reduce:transition-none"
-                  style={{ width: share + "%" }}
-                />
-              </div>
             </li>
           );
         })}

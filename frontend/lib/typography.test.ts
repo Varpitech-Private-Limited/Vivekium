@@ -100,7 +100,9 @@ describe("the component roles", () => {
 describe("no invented sizes outside the roles", () => {
   // The workflow animation draws a miniature product UI at a fraction of its
   // real size, so its sub-role pixel sizes are geometry, not typography.
-  const EXEMPT = ["components/workflow-animation/"];
+  // The showcase is a picture of the product drawn at a fixed size and scaled
+  // as one image, so its type is set in the picture's own pixels.
+  const EXEMPT = ["components/workflow-animation/", "components/landing/showcase-screens.tsx"];
 
   it("no component sets a pixel or rem font size by hand", () => {
     for (const file of FILES.filter((f) => extname(f) !== ".css")) {

@@ -39,6 +39,7 @@
  */
 import * as React from "react";
 
+import { VivekiumAiMark } from "@/components/brand";
 import { cn } from "@/lib/utils";
 import type { AiActivityView } from "./use-ai-activity";
 
@@ -103,19 +104,26 @@ export function AiActivityIndicator({
       data-state={state}
       data-source={line?.source ?? "none"}
     >
-      <span className="mt-1 shrink-0" aria-hidden="true">
-        <span
-          className={cn(
-            "block h-2 w-2 rounded-full border",
-            failed
-              ? "border-destructive bg-destructive"
-              : evidenced
-                ? "border-teal-600 bg-teal-600"
-                : "border-navy-600 bg-navy-600/20",
-            state === "running" && "animate-pulse motion-reduce:animate-none"
-          )}
-        />
-      </span>
+      {state === "running" ? (
+        // A halo behind the turning mark when the step reports a finding:
+        // teal is the one colour here that means evidence.
+        <span className={cn("shrink-0 rounded-full", evidenced && "bg-teal-600/15")}>
+          <VivekiumAiMark size={16} thinking />
+        </span>
+      ) : (
+        <span className="mt-1 shrink-0" aria-hidden="true">
+          <span
+            className={cn(
+              "block h-2 w-2 rounded-full border",
+              failed
+                ? "border-destructive bg-destructive"
+                : evidenced
+                  ? "border-teal-600 bg-teal-600"
+                  : "border-navy-600 bg-navy-600/20"
+            )}
+          />
+        </span>
+      )}
       <span
         // Keyed on the milestone so a new sentence fades in rather than being
         // swapped under the reader. `motion-reduce` removes the movement and

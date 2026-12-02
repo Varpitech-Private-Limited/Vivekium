@@ -26,6 +26,7 @@
 import * as React from "react";
 import { Loader2, Send, Sparkles, PenLine, AlertTriangle } from "lucide-react";
 
+import { VivekiumAiMark } from "@/components/brand";
 import { apiGet, apiPost } from "@/lib/api";
 import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
@@ -384,7 +385,7 @@ export function EmailCompositionModal({
                   className="gap-1.5"
                 >
                   {drafting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <VivekiumAiMark size={16} thinking />
                   ) : (
                     <Sparkles className="h-4 w-4" />
                   )}

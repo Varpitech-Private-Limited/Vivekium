@@ -65,6 +65,7 @@ import {
   X,
 } from "lucide-react";
 
+import { VivekiumAiMark } from "@/components/brand";
 import {
   apiDelete,
   apiGet,
@@ -870,10 +871,7 @@ export function JobSkillsPanel({
                 {view.locked ? (
                   <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 ) : drafting ? (
-                  <Loader2
-                    className="mt-0.5 h-4 w-4 shrink-0 motion-safe:animate-spin"
-                    aria-hidden="true"
-                  />
+                  <VivekiumAiMark size={18} thinking />
                 ) : null}
                 <span>{stateSentence}</span>
               </p>

@@ -38,6 +38,7 @@
 import * as React from "react";
 import { AlertTriangle, Loader2, Mic, Square } from "lucide-react";
 
+import { VivekiumAiMark } from "@/components/brand";
 import { formatClock } from "@/components/assessment/turn-timer";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost, apiUpload } from "@/lib/api";
@@ -511,7 +512,11 @@ export const VoiceAnswer = React.forwardRef<VoiceAnswerHandle, Props>(function V
     return (
       <div className="space-y-1 text-sm" role="status" aria-live="polite" data-testid="voice-processing">
         <p className="flex items-center gap-2 font-medium">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          {phase === "uploading" ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <VivekiumAiMark size={20} thinking />
+          )}
           {phase === "uploading" ? "Sending your recording" : "Turning your answer into text"}
         </p>
         <p className="text-xs">The timer is paused while this happens.</p>

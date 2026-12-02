@@ -31,6 +31,7 @@ import { AlertTriangle, Sparkles, X } from "lucide-react";
 
 import Link from "next/link";
 
+import { VivekiumAiMark } from "@/components/brand";
 import { apiGet, apiPost } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -667,7 +668,7 @@ export default function CreateJobPage() {
               onClick={() => void generate()}
               disabled={generating}
             >
-              <Sparkles className="h-4 w-4" />
+              {generating ? <VivekiumAiMark size={16} thinking /> : <Sparkles className="h-4 w-4" />}
               {generating ? "Drafting" : hasJd ? "Draft again" : "Generate with AI"}
             </Button>
           </FormSection>

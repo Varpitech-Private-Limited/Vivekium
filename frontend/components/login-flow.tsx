@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { GoogleMark } from "@/components/google-mark";
 import { ForgotPassword } from "@/components/forgot-password";
+import { PortalSwitch } from "@/components/portal-switch";
 
 /**
  * Which sign-in page this is. The surface is the portal: a candidate page
@@ -210,24 +211,12 @@ export function LoginFlow({
     });
 
   const footer = contexts ? null : surface === "candidate" ? (
-    <div className="space-y-2">
-      <p>
-        Need an account?{" "}
-        <AuthLink href={withNext("/register", currentNextPath())}>
-          Create one
-        </AuthLink>
-      </p>
-      <p>
-        Part of a company hiring team?{" "}
-        <AuthLink href="/company/login">Company login</AuthLink>
-      </p>
-      <p>
-        Vivekium staff:{" "}
-        <AuthLink href="/login?portal=owner">Provider</AuthLink>
-        {" · "}
-        <AuthLink href="/login?portal=bd">Business development</AuthLink>
-      </p>
-    </div>
+    <p>
+      Need an account?{" "}
+      <AuthLink href={withNext("/register", currentNextPath())}>
+        Create one
+      </AuthLink>
+    </p>
   ) : surface === "company" ? (
     <div className="space-y-2">
       <p>
@@ -237,15 +226,8 @@ export function LoginFlow({
       <p>
         Joining a team? Use the invitation email your company admin sent you.
       </p>
-      <p>
-        Looking for jobs? <AuthLink href="/login">Candidate sign in</AuthLink>
-      </p>
     </div>
-  ) : (
-    <p>
-      <AuthLink href="/login">Back to candidate sign in</AuthLink>
-    </p>
-  );
+  ) : undefined;
 
   return (
     <AuthShell
@@ -288,6 +270,7 @@ export function LoginFlow({
         <div className="space-y-5">
           {!resetOpen ? (
             <>
+              <PortalSwitch current={surface} />
               {GOOGLE_ALLOWED[surface] ? (
                 <>
                   <Button

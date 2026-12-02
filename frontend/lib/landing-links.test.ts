@@ -34,11 +34,15 @@ const appDir = join(frontend, "app");
 const publicDir = join(appDir, "(public)");
 
 /** The landing page, its sections and the frame it renders. */
+const landingComponentsDir = join(frontend, "components", "landing");
 const LANDING_FILES = [
-  "landing-page.tsx",
-  "site-header.tsx",
-  "site-footer.tsx",
-].map((name) => join(publicDir, name));
+  ...["landing-page.tsx", "site-header.tsx", "site-footer.tsx"].map((name) =>
+    join(publicDir, name),
+  ),
+  ...readdirSync(landingComponentsDir)
+    .filter((name) => name.endsWith(".tsx"))
+    .map((name) => join(landingComponentsDir, name)),
+];
 
 /**
  * Destinations a landing link may send somebody to that need a session, each
@@ -152,7 +156,7 @@ describe("the landing page's links", () => {
   it("reads a real number of links from the page and the header", () => {
     // A parser that matched nothing would make every assertion below pass.
     expect(links.length).toBeGreaterThanOrEqual(5);
-    for (const name of ["landing-page.tsx", "site-header.tsx"]) {
+    for (const name of ["home-hero.tsx", "site-header.tsx"]) {
       expect(links.some((link) => link.file.endsWith(name)), name).toBe(true);
     }
   });
@@ -175,10 +179,16 @@ describe("the landing page's links", () => {
     expect(refused).toEqual([]);
   });
 
-  it("sends the landing action to Start and keeps the public pricing page linked", () => {
+  it("sends the demo and report actions to their pages", () => {
     expect(links.filter(({ target }) => target.includes("#pricing"))).toEqual([]);
-    expect(read(join(publicDir, "landing-page.tsx"))).toContain('href="#brief"');
-    expect(read(join(publicDir, "site-header.tsx"))).toContain('"/pricing"');
+    const hero = read(join(landingComponentsDir, "home-hero.tsx"));
+    expect(hero).toContain('href="/demo"');
+    // Owner, 2026-11-26: no sample report is offered to a visitor from the cover.
+    expect(hero).not.toContain('href="/report"');
+    const header = read(join(publicDir, "site-header.tsx"));
+    for (const route of ["/why", "/report", "/company", "/investment", "/login", "/demo"]) {
+      expect(header, route).toContain(`"${route}"`);
+    }
   });
 
   it("points every in-page anchor at a mounted landing section", () => {
@@ -187,10 +197,9 @@ describe("the landing page's links", () => {
       .filter(({ target }) => target.startsWith("#"))
       .filter(({ target }) => !ids.has(target.slice(1)));
     expect(missing).toEqual([]);
-    expect(ids.has("brief")).toBe(true);
+    expect(ids.has("product")).toBe(true);
+    expect(ids.has("contrast")).toBe(true);
     expect(ids.has("audience")).toBe(true);
-    expect(ids.has("process")).toBe(true);
-    expect(ids.has("start")).toBe(true);
   });
 
   it("writes to the request-access mailbox and nowhere else by mail", () => {
@@ -201,16 +210,17 @@ describe("the landing page's links", () => {
     expect(mail.filter(({ target }) => !allowed.has(target))).toEqual([]);
   });
 
-  it("offers company login and company registration from the header", () => {
+  it("links the four section routes from the header", () => {
     const header = read(join(publicDir, "site-header.tsx"));
-    expect(header).toContain('"/company/login"');
-    expect(header).toContain('"/company/register"');
+    for (const route of ["/why", "/report", "/company", "/investment"]) {
+      expect(header, route).toContain(`"${route}"`);
+    }
   });
 
   it("uses Vivekium and names no retired product", () => {
     expect(LANDING_FILES.some((file) => /Vivekium/i.test(read(file)))).toBe(true);
     for (const file of LANDING_FILES) {
-      expect(read(file), file).not.toMatch(/ReadyPick|Varpitech|HanuLisa/i);
+      expect(read(file), file).not.toMatch(/ReadyPick|HanuLisa/i);
     }
   });
 
