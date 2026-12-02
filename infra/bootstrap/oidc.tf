@@ -7,7 +7,7 @@ locals {
   oidc_host     = "token.actions.githubusercontent.com"
   state_bucket  = "arn:${local.partition}:s3:::${var.state_bucket}"
   boundary_arn  = "arn:${local.partition}:iam::${local.account_id}:policy/vivekium-workload-boundary"
-  workload_role = "arn:${local.partition}:iam::${local.account_id}:role/vivekium-*"
+  workload_role = "arn:${local.partition}:iam::${local.account_id}:role/vivekium-wl-*"
   bootstrap_iam = [
     "arn:${local.partition}:iam::${local.account_id}:role/vivekium-gha-*",
     "arn:${local.partition}:iam::${local.account_id}:policy/vivekium-gha-*",
@@ -87,6 +87,14 @@ data "aws_iam_policy_document" "release_trust" {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
       values   = [for name in var.release_environment_names : "${var.github_subject_prefix}:environment:${name}"]
+    }
+
+    # The workflow definition must come from main, so a branch cannot edit the
+    # job that asks for this role.
+    condition {
+      test     = "StringLike"
+      variable = "${local.oidc_host}:job_workflow_ref"
+      values   = ["${var.github_repository}/.github/workflows/*@refs/heads/main"]
     }
   }
 }

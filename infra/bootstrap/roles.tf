@@ -176,7 +176,7 @@ data "aws_iam_policy_document" "release_services" {
   }
 }
 
-# IAM, scoped. The release role may create and shape roles named vivekium-*, but
+# IAM, scoped. The release role may create and shape roles named vivekium-wl-*, but
 # only roles that carry the permissions boundary, so nothing it creates can be
 # more powerful than the boundary.
 data "aws_iam_policy_document" "release_iam" {
@@ -305,14 +305,12 @@ data "aws_iam_policy_document" "release_guardrails" {
     sid    = "OnlyApprovedRegions"
     effect = "Deny"
     not_actions = [
-      "acm:*",
       "budgets:*",
       "ce:*",
       "cloudfront:*",
       "iam:*",
       "route53:*",
       "sts:*",
-      "tag:*",
     ]
     resources = ["*"]
 
@@ -396,13 +394,27 @@ data "aws_iam_policy_document" "release_guardrails" {
     sid    = "NoShellOrBulkDataPaths"
     effect = "Deny"
     actions = [
+      "backup:StartCopyJob",
       "dynamodb:ExportTableToPointInTime",
       "dynamodb:RestoreTableFromBackup",
       "dynamodb:RestoreTableToPointInTime",
+      "ec2:ModifyImageAttribute",
+      "ec2:ModifySnapshotAttribute",
       "ecs:ExecuteCommand",
+      "logs:CreateExportTask",
+      "rds:ModifyDBSnapshotAttribute",
+      "rds:ModifyDBClusterSnapshotAttribute",
+      "ssm:CreateAssociation",
+      "ssm:CreateAssociationBatch",
+      "ssm:CreateMaintenanceWindow",
+      "ssm:RegisterTaskWithMaintenanceWindow",
       "ssm:ResumeSession",
       "ssm:SendCommand",
+      "ssm:StartAssociationsOnce",
+      "ssm:StartAutomationExecution",
+      "ssm:StartChangeRequestExecution",
       "ssm:StartSession",
+      "ssm:UpdateAssociation",
     ]
     resources = ["*"]
   }
@@ -435,6 +447,7 @@ data "aws_iam_policy_document" "release_guardrails" {
       "dynamodb:Query",
       "dynamodb:Scan",
       "kinesis:GetRecords",
+      "kms:Decrypt",
       "logs:FilterLogEvents",
       "logs:GetLogEvents",
       "logs:GetLogRecord",
@@ -462,6 +475,20 @@ data "aws_iam_policy_document" "release_guardrails" {
     resources = ["arn:${local.partition}:ssm:*:${local.account_id}:parameter/*"]
   }
 
+  # Reading objects is not a deployment capability. State and the web and
+  # artifact buckets (named vivekium-web-* and vivekium-artifacts-*; application
+  # data buckets must never use those prefixes) stay readable.
+  statement {
+    sid     = "NoObjectReadsOutsideDeployBuckets"
+    effect  = "Deny"
+    actions = ["s3:GetObject*"]
+    not_resources = [
+      "${local.state_bucket}/${var.release_state_prefix}*",
+      "arn:${local.partition}:s3:::vivekium-web-*/*",
+      "arn:${local.partition}:s3:::vivekium-artifacts-*/*",
+    ]
+  }
+
   # The state bucket predates Terraform and is not managed by it. A release may
   # use its own prefix and nothing else in that bucket.
   statement {
@@ -470,7 +497,6 @@ data "aws_iam_policy_document" "release_guardrails" {
     actions = [
       "s3:DeleteBucket",
       "s3:DeleteBucketPolicy",
-      "s3:DeleteObjectVersion",
       "s3:PutBucketAcl",
       "s3:PutBucketPolicy",
       "s3:PutBucketPublicAccessBlock",
@@ -479,6 +505,14 @@ data "aws_iam_policy_document" "release_guardrails" {
       "s3:PutLifecycleConfiguration",
     ]
     resources = [local.state_bucket]
+  }
+
+  # State history is kept: a release never deletes an object version.
+  statement {
+    sid       = "StateHistoryIsKept"
+    effect    = "Deny"
+    actions   = ["s3:DeleteObjectVersion"]
+    resources = ["${local.state_bucket}/*"]
   }
 
   # The bootstrap state records the pipeline's own trust.

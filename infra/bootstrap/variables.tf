@@ -42,3 +42,13 @@ variable "release_state_prefix" {
   type        = string
   default     = "production/"
 }
+
+variable "github_repository" {
+  description = "OWNER/REPO by name, as it appears in a workflow reference. Supply it in terraform.tfvars (gitignored)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", var.github_repository))
+    error_message = "Expected OWNER/REPO."
+  }
+}

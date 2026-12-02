@@ -61,8 +61,9 @@ jobs:
 
       - name: Identity and a read
         run: |
-          aws sts get-caller-identity
-          aws s3api list-buckets --query 'Buckets[].Name' --output text
+          # The logs of a public repository are public: print the role, not the account or bucket names.
+          aws sts get-caller-identity --query Arn --output text | sed -E 's/[0-9]{12}/ACCOUNT/'
+          aws s3api list-buckets >/dev/null && echo "read ok"
 
       - name: The plan role cannot write
         run: |
@@ -110,8 +111,8 @@ jobs:
 
       - name: Identity and a read
         run: |
-          aws sts get-caller-identity
-          aws ec2 describe-availability-zones --query 'AvailabilityZones[].ZoneName' --output text
+          aws sts get-caller-identity --query Arn --output text | sed -E 's/[0-9]{12}/ACCOUNT/'
+          aws ec2 describe-availability-zones >/dev/null && echo "read ok"
 
       - name: The guardrails refuse what they must
         run: |
