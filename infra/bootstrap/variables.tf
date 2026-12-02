@@ -25,9 +25,9 @@ variable "github_subject_prefix" {
 }
 
 variable "release_environment_names" {
-  description = "Spellings of the GitHub environment whose approval gates a release. GitHub treats environment names case-insensitively; list the spelling the token carries. Tighten to one after the first observed token."
+  description = "The GitHub environment whose approval gates a release, spelled as the token carries it (lowercase)."
   type        = list(string)
-  default     = ["production", "Production"]
+  default     = ["production"]
 }
 
 variable "state_bucket" {

@@ -186,3 +186,18 @@ misconfigurations:
       Health checks are declared in the ECS task definition and the compose
       file, where the platform can act on them. A second copy in the image
       would be one behaviour with two definitions.
+
+  # ── DELIBERATE ─────────────────────────────────────────────────────────────
+
+  # AWS-0342 "IAM policy allows 'iam:PassRole' action"
+  # The permissions boundary lets a workload role pass only roles named
+  # `vivekium-wl-*`, and only to ecs-tasks and scheduler (`iam:PassedToService`).
+  # A function role needs this to start the video task and its schedules. The
+  # release role's own PassRole in `bootstrap/roles.tf` carries the same
+  # restriction. Checkov raises no finding for it.
+  - id: AWS-0342
+    paths:
+      - "infra/bootstrap/boundary.tf"
+    statement: >-
+      Constrained PassRole: vivekium-wl-* roles only, to ecs-tasks and
+      scheduler only.
