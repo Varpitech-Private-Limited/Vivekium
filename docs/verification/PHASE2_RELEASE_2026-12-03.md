@@ -10,6 +10,8 @@ The new foundation ([phase-2.md](../engineering/rebuild/phase-2.md)) applied to 
 | 46983664165 | `80254617` (PR #34) | failed after 124 resources were created | `UpdateTimeToLive` on `vivekium-state` called `kms:Decrypt` as the caller (AWS-managed key); the release role has an explicit deny on `kms:Decrypt`. Fixed in PR #35: the table uses the AWS-owned key. The deny stays |
 | **46988564913** | `f476c060` (PR #35) | **success** | Plan `32 to add, 0 to change, 2 to destroy` (the tainted empty table, the media task definition's previous revision). `Apply complete! Resources: 32 added, 0 changed, 2 destroyed.` |
 
+A fourth run, 46995148365 (`a7ad77dd`, PR #36), applied `1 added, 3 changed, 1 destroyed` and then stopped at "Smoke test the new versions directly": `api serves another digest`. The new versions ran the new image but kept the old `IMAGE_DIGEST`, because the blanket `kms:Decrypt` deny stops Lambda returning environment variables to the release role, so Terraform saw them as empty and the change never landed. `live` was not moved, so the site kept serving `sha256:96bbb993...`. Fixed by register I-50.
+
 Between the second and third runs the administrator switched off deletion protection on `vivekium-state` so the release could replace it. A `scan --select COUNT` returned `0` first. The replacement is created with protection on.
 
 The one resource the first plan destroyed was the old `vivekium.com` certificate in us-east-1, which `acm list-certificates` showed as `InUse: False`.
