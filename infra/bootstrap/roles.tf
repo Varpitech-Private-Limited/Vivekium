@@ -390,6 +390,23 @@ data "aws_iam_policy_document" "release_guardrails" {
     resources = ["*"]
   }
 
+  # A release deploys; it does not open a shell on running workloads or copy a
+  # table out. None of these is in the approved design.
+  statement {
+    sid    = "NoShellOrBulkDataPaths"
+    effect = "Deny"
+    actions = [
+      "dynamodb:ExportTableToPointInTime",
+      "dynamodb:RestoreTableFromBackup",
+      "dynamodb:RestoreTableToPointInTime",
+      "ecs:ExecuteCommand",
+      "ssm:ResumeSession",
+      "ssm:SendCommand",
+      "ssm:StartSession",
+    ]
+    resources = ["*"]
+  }
+
   # The pipeline's own audit trail is not the pipeline's to switch off.
   statement {
     sid    = "NoTrailTampering"
