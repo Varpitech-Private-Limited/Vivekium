@@ -260,6 +260,117 @@ misconfigurations:
       No fixed-cost web ACL under the near-zero idle direction. Rate limits are
       in the application, origins accept only CloudFront, Shield Standard applies.
 
+  # The low and medium findings on the same foundation, same direction.
+
+  # AWS-0017, AWS-0025, AWS-0033 "use a customer managed key" (log groups,
+  # DynamoDB, ECR). Each is encrypted at rest with the AWS-managed key.
+  - id: AWS-0017
+    paths:
+      - "infra/modules/database/main.tf"
+      - "infra/modules/functions/main.tf"
+      - "infra/modules/media_task/main.tf"
+    statement: >-
+      CloudWatch Logs encrypts at rest by default. A customer-managed key bills
+      while idle.
+  - id: AWS-0025
+    paths:
+      - "infra/modules/tables/main.tf"
+    statement: >-
+      Encrypted with the AWS-managed DynamoDB key. A customer-managed key bills
+      while idle. Checkov: CKV_AWS_119.
+  - id: AWS-0033
+    paths:
+      - "infra/bootstrap/registry.tf"
+    statement: >-
+      AES256 at rest for images built from public sources. Checkov: CKV_AWS_136.
+
+  # AWS-0090 "Bucket does not have versioning enabled" (trail bucket only;
+  # the application buckets are versioned). Log objects are written once and
+  # `enable_log_file_validation = true` makes any deletion or change detectable
+  # through the signed digest files.
+  - id: AWS-0090
+    paths:
+      - "infra/bootstrap/trail.tf"
+    statement: >-
+      Trail objects are written once; log file validation detects any change
+      or deletion.
+
+  # AWS-0089 "Bucket has logging disabled". The account trail records API
+  # calls; S3 server access logs are best-effort and hours late, and logging the
+  # trail bucket into a bucket would need yet another bucket.
+  - id: AWS-0089
+    paths:
+      - "infra/bootstrap/trail.tf"
+      - "infra/modules/storage/main.tf"
+    statement: >-
+      The account trail is the access record. Server access logs are
+      best-effort, delayed by hours, and need another bucket.
+
+  # AWS-0162 "CloudTrail logs should also go to CloudWatch Logs". Delivery
+  # bills per GB ingested; the bucket keeps the record. Checkov: CKV2_AWS_10.
+  - id: AWS-0162
+    paths:
+      - "infra/bootstrap/trail.tf"
+    statement: >-
+      CloudWatch Logs delivery bills per GB while the bucket already holds the
+      record.
+
+  # AWS-0133 "Enable Performance Insights". A serverless cluster that pauses
+  # to zero; the paid retention tier bills while idle, and slow queries come
+  # through the postgresql log export.
+  - id: AWS-0133
+    paths:
+      - "infra/modules/database/main.tf"
+    statement: >-
+      Slow queries arrive through the postgresql log export. Paid Performance
+      Insights retention would bill while the cluster sleeps.
+
+  # AWS-0034 "Container insights". One on-demand media task; insights bill per
+  # metric while it is idle, and the task logs to CloudWatch.
+  - id: AWS-0034
+    paths:
+      - "infra/modules/media_task/main.tf"
+    statement: >-
+      One short on-demand task. Container insights bill per metric; the task
+      logs to CloudWatch.
+
+  # AWS-0066 "X-Ray tracing". PassThrough, as in the legacy Lambda module:
+  # structured logs carry request identifiers. Lambda@Edge cannot use X-Ray.
+  - id: AWS-0066
+    paths:
+      - "infra/modules/functions/main.tf"
+      - "infra/modules/edge/body_hash.tf"
+    statement: >-
+      Structured logs with request identifiers; tracing stays PassThrough as
+      the owner cost decision. Lambda@Edge does not support X-Ray.
+
+  # DS-0026 "No HEALTHCHECK". Lambda ignores it; the release smoke-tests each
+  # function version before the alias moves.
+  - id: DS-0026
+    paths:
+      - "infra/placeholder/Dockerfile"
+    statement: >-
+      Lambda ignores HEALTHCHECK. The release smoke-tests each version before
+      moving the live alias.
+
+  # AWS-0010 "Distribution does not have logging enabled". Standard logs need
+  # a log bucket and bill per request. Checkov: CKV_AWS_86.
+  - id: AWS-0010
+    paths:
+      - "infra/modules/edge/distribution.tf"
+    statement: >-
+      Standard logs need another bucket and bill per request; function logs and
+      the trail answer the questions asked.
+
+  # AWS-0178 "VPC Flow Logs". Flow logs bill per GB ingested; no ingress is
+  # open anywhere in this VPC and the trail records every API call.
+  - id: AWS-0178
+    paths:
+      - "infra/modules/network/main.tf"
+    statement: >-
+      No ingress is open in this VPC. Flow logs bill per GB ingested against
+      the near-zero idle direction.
+
   # ── DELIBERATE ─────────────────────────────────────────────────────────────
 
   # AWS-0342 "IAM policy allows 'iam:PassRole' action"
