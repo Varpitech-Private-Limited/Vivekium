@@ -117,6 +117,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [DNS_DELEGATION_2026-12-02.md](verification/DNS_DELEGATION_2026-12-02.md) | Route 53 zone, Google Workspace records, certificate and the Squarespace nameserver change, as read from public DNS and the AWS CLI (measurement) |
 | [ACCOUNT_CHECKS_2026-12-02.md](verification/ACCOUNT_CHECKS_2026-12-02.md) | Bedrock model access, quotas, SES state and tool versions at the start of the rebuild, plus the quota requests filed (measurement) |
 | [GITHUB_AWS_OIDC_2026-12-02.md](verification/GITHUB_AWS_OIDC_2026-12-02.md) | GitHub to AWS OIDC provider, plan and release roles, and the runs that prove them (measurement) |
+| [PHASE2_RELEASE_2026-12-03.md](verification/PHASE2_RELEASE_2026-12-03.md) | First release of the new foundation: the two failed runs and their fixes, the digest served, the database asleep, DNS unchanged (measurement) |
 | [AI_UPGRADE_BASELINE.md](verification/AI_UPGRADE_BASELINE.md) | The 2026-09-09 measurement later work is compared against; never edited to match new behaviour |
 
 ### `history/`: provenance, never instructions

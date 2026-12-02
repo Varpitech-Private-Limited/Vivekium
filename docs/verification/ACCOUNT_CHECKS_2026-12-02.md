@@ -39,6 +39,8 @@ No requests-per-minute quota is listed for Luna or Haiku. Haiku stays unusable u
 
 Haiku tokens per minute (to 10,000,000) was refused for now: `This account has reached the maximum number of open service quota increase (SQI) requests.` The two requests above hold both slots; it is filed when one closes.
 
+**2026-12-03:** the Lambda request closed: `get-service-quota L-B99A9384` returns `1000.0`. In the freed slot, Haiku tokens per minute to 10,000,000 was filed: request `65a4241e715444d282240b35cded5e5exntOD3ay`, status `PENDING`. Transcribe is still `CASE_OPENED`. The Haiku agreement still reads `ERROR INVALID_PAYMENT_INSTRUMENT`, so Luna and Haiku stay unusable until the owner adds a valid payment method to the account.
+
 ## Image registry
 
 `vivekium-app` in ECR (immutable tags, scan on push, lifecycle: untagged after 7 days, 30 release images kept) added to `infra/bootstrap/registry.tf` and applied by the administrator: `Apply complete! Resources: 2 added, 0 changed, 0 destroyed.`
