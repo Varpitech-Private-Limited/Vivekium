@@ -14,6 +14,8 @@ The earlier refusal text ("account is currently being verified") no longer appea
 
 **Later the same night, under I-48:** the agent accepted the Marketplace offer for each model (`create-foundation-model-agreement` with the offer token; offers `offer-gmo53nkzc5or6` for Luna and `offer-u3aih6zr7uw5u` for Haiku) and sent the Anthropic use-case form (company Varpitech LLP, website `https://vivekium.com`, external users, human resources, recruitment use case; `get-use-case-for-model-access` now returns the stored form). Right after, `agreementAvailability` read `PENDING` for both and the two Converse calls were still refused with the same message. A model counts as working only when a call returns text, recorded below.
 
+**2026-12-03, about 01:00 IST:** both agreements moved to `ERROR` with `INVALID_PAYMENT_INSTRUMENT:A valid payment instrument must be provided.` Calls still refused. **Owner action:** add or fix the payment method that pays this account's Marketplace charges (Billing, Payment preferences; for a member account, the management account's), then the agent re-runs `create-foundation-model-agreement` for both models. Entering payment details is the owner's alone.
+
 ## Quotas (`ap-south-1`)
 
 | Quota | Code | Current | AWS default | Adjustable |

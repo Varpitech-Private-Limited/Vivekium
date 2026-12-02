@@ -1,0 +1,254 @@
+data "aws_cloudfront_cache_policy" "disabled" {
+  name = "Managed-CachingDisabled"
+}
+
+data "aws_cloudfront_cache_policy" "optimized" {
+  name = "Managed-CachingOptimized"
+}
+
+data "aws_cloudfront_origin_request_policy" "all_except_host" {
+  name = "Managed-AllViewerExceptHostHeader"
+}
+
+locals {
+  # 60 s is the CloudFront default ceiling; 120 s (the slow AI requests) needs a quota increase first.
+  origin_read_timeout = 60
+  all_methods         = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
+  function_origins = {
+    api = var.api_function_url_domain
+    web = var.web_function_url_domain
+  }
+  function_names = {
+    api = var.api_function_name
+    web = var.web_function_name
+  }
+}
+
+resource "aws_cloudfront_origin_access_control" "lambda" {
+  name                              = "${var.name_prefix}-function-urls"
+  description                       = "Signs requests to the api and web function URLs"
+  origin_access_control_origin_type = "lambda"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}
+
+resource "aws_cloudfront_origin_access_control" "assets" {
+  name                              = "${var.name_prefix}-web-assets"
+  description                       = "Reads the web assets bucket"
+  origin_access_control_origin_type = "s3"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}
+
+# Firebase sign-in needs its query string (apiKey, redirect) and nothing else.
+resource "aws_cloudfront_origin_request_policy" "firebase" {
+  name    = "${var.name_prefix}-firebase-auth"
+  comment = "Query strings only, no cookies or viewer headers"
+
+  cookies_config {
+    cookie_behavior = "none"
+  }
+  headers_config {
+    header_behavior = "none"
+  }
+  query_strings_config {
+    query_string_behavior = "all"
+  }
+}
+
+resource "aws_cloudfront_response_headers_policy" "security" {
+  # checkov:skip=CKV_AWS_259: HSTS preload is not set; joining the browser preload list is hard to undo and is the owner's decision
+  name = "${var.name_prefix}-security-headers"
+
+  security_headers_config {
+    strict_transport_security {
+      access_control_max_age_sec = 31536000
+      include_subdomains         = true
+      override                   = true
+    }
+    content_type_options {
+      override = true
+    }
+    frame_options {
+      frame_option = "DENY"
+      override     = true
+    }
+    referrer_policy {
+      referrer_policy = "strict-origin-when-cross-origin"
+      override        = true
+    }
+  }
+}
+
+resource "aws_cloudfront_distribution" "this" {
+  # checkov:skip=CKV_AWS_68: no WAF (idle cost rule; owner design CLOUD_WORKLOADS)
+  # checkov:skip=CKV2_AWS_47: no WAF (idle cost rule; owner design CLOUD_WORKLOADS)
+  # checkov:skip=CKV_AWS_86: standard logs need a log bucket and bill per request; CloudTrail and function logs cover the questions asked
+  # checkov:skip=CKV_AWS_310: each path has one origin; a function URL has no second copy to fail over to
+  # checkov:skip=CKV_AWS_305: the web function renders the root path; there is no index object
+  # checkov:skip=CKV_AWS_374: candidates and employers may be anywhere; no country is refused
+  comment             = var.name_prefix
+  enabled             = true
+  is_ipv6_enabled     = true
+  http_version        = "http2and3"
+  price_class         = "PriceClass_200"
+  aliases             = var.domain_names
+  wait_for_deployment = false
+
+  dynamic "origin" {
+    for_each = local.function_origins
+    content {
+      origin_id                = origin.key
+      domain_name              = origin.value
+      origin_access_control_id = aws_cloudfront_origin_access_control.lambda.id
+
+      custom_origin_config {
+        http_port              = 80
+        https_port             = 443
+        origin_protocol_policy = "https-only"
+        origin_ssl_protocols   = ["TLSv1.2"]
+        origin_read_timeout    = local.origin_read_timeout
+      }
+    }
+  }
+
+  origin {
+    origin_id                = "assets"
+    domain_name              = var.web_assets_bucket.regional_domain_name
+    origin_access_control_id = aws_cloudfront_origin_access_control.assets.id
+  }
+
+  origin {
+    origin_id   = "firebase"
+    domain_name = var.firebase_auth_host
+
+    custom_origin_config {
+      http_port              = 80
+      https_port             = 443
+      origin_protocol_policy = "https-only"
+      origin_ssl_protocols   = ["TLSv1.2"]
+    }
+  }
+
+  default_cache_behavior {
+    target_origin_id           = "web"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = local.all_methods
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = true
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_except_host.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+
+    lambda_function_association {
+      event_type   = "origin-request"
+      lambda_arn   = aws_lambda_function.body_hash.qualified_arn
+      include_body = true
+    }
+  }
+
+  ordered_cache_behavior {
+    path_pattern               = "/api/*"
+    target_origin_id           = "api"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = local.all_methods
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = true
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_except_host.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+
+    lambda_function_association {
+      event_type   = "origin-request"
+      lambda_arn   = aws_lambda_function.body_hash.qualified_arn
+      include_body = true
+    }
+  }
+
+  dynamic "ordered_cache_behavior" {
+    for_each = ["/_next/static/*", "/assets/*"]
+    content {
+      path_pattern               = ordered_cache_behavior.value
+      target_origin_id           = "assets"
+      viewer_protocol_policy     = "redirect-to-https"
+      allowed_methods            = ["GET", "HEAD"]
+      cached_methods             = ["GET", "HEAD"]
+      compress                   = true
+      cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+    }
+  }
+
+  dynamic "ordered_cache_behavior" {
+    for_each = ["/__/auth/*", "/__/firebase/*"]
+    content {
+      path_pattern             = ordered_cache_behavior.value
+      target_origin_id         = "firebase"
+      viewer_protocol_policy   = "https-only"
+      allowed_methods          = ["GET", "HEAD", "OPTIONS"]
+      cached_methods           = ["GET", "HEAD"]
+      compress                 = true
+      cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+      origin_request_policy_id = aws_cloudfront_origin_request_policy.firebase.id
+    }
+  }
+
+  restrictions {
+    geo_restriction {
+      restriction_type = "none"
+    }
+  }
+
+  viewer_certificate {
+    acm_certificate_arn      = aws_acm_certificate_validation.this.certificate_arn
+    ssl_support_method       = "sni-only"
+    minimum_protocol_version = "TLSv1.2_2021"
+  }
+}
+
+# A function URL behind origin access control needs both grants since October 2025.
+resource "aws_lambda_permission" "invoke_url" {
+  for_each               = local.function_names
+  statement_id           = "cloudfront-invoke-url"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = each.value
+  qualifier              = "live"
+  principal              = "cloudfront.amazonaws.com"
+  source_arn             = aws_cloudfront_distribution.this.arn
+  function_url_auth_type = "AWS_IAM"
+}
+
+resource "aws_lambda_permission" "invoke" {
+  for_each      = local.function_names
+  statement_id  = "cloudfront-invoke"
+  action        = "lambda:InvokeFunction"
+  function_name = each.value
+  qualifier     = "live"
+  principal     = "cloudfront.amazonaws.com"
+  source_arn    = aws_cloudfront_distribution.this.arn
+}
+
+# The storage module's base statements (TLS only) plus CloudFront read: a bucket has one policy.
+data "aws_iam_policy_document" "web_assets" {
+  source_policy_documents = [var.web_assets_base_policy_json]
+
+  statement {
+    sid       = "CloudFrontRead"
+    actions   = ["s3:GetObject"]
+    resources = ["${var.web_assets_bucket.arn}/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.this.arn]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "web_assets" {
+  bucket = var.web_assets_bucket.id
+  policy = data.aws_iam_policy_document.web_assets.json
+}

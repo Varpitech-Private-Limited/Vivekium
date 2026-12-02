@@ -102,17 +102,18 @@ module "edge" {
     aws           = aws
     aws.us_east_1 = aws.us_east_1
   }
-  name_prefix              = local.name_prefix
-  domain_names             = local.domain_names
-  zone_id                  = aws_route53_zone.this.zone_id
-  create_alias_records     = false
-  api_function_url_domain  = module.functions.api_function_url_domain
-  web_function_url_domain  = module.functions.web_function_url_domain
-  api_function_name        = module.functions.functions["api"].name
-  web_function_name        = module.functions.functions["web"].name
-  web_assets_bucket        = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
-  firebase_auth_host       = var.firebase_auth_host
-  permissions_boundary_arn = data.aws_iam_policy.workload_boundary.arn
+  name_prefix                 = local.name_prefix
+  domain_names                = local.domain_names
+  zone_id                     = aws_route53_zone.this.zone_id
+  create_alias_records        = false
+  api_function_url_domain     = module.functions.api_function_url_domain
+  web_function_url_domain     = module.functions.web_function_url_domain
+  api_function_name           = module.functions.functions["api"].name
+  web_function_name           = module.functions.functions["web"].name
+  web_assets_bucket           = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
+  web_assets_base_policy_json = module.storage.web_assets_tls_policy_json
+  firebase_auth_host          = var.firebase_auth_host
+  permissions_boundary_arn    = data.aws_iam_policy.workload_boundary.arn
 }
 
 module "mail" {

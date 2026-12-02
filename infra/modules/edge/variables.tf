@@ -1,0 +1,60 @@
+variable "name_prefix" {
+  description = "Prefix for every name, e.g. vivekium or vivekium-rehearsal."
+  type        = string
+}
+
+variable "domain_names" {
+  description = "Hosts the distribution answers; the first is the certificate's primary name."
+  type        = list(string)
+}
+
+variable "zone_id" {
+  description = "Route 53 hosted zone for certificate validation and alias records."
+  type        = string
+}
+
+variable "create_alias_records" {
+  description = "Point domain_names at the distribution. Off until launch (phase 7)."
+  type        = bool
+  default     = false
+}
+
+variable "api_function_url_domain" {
+  type = string
+}
+
+variable "web_function_url_domain" {
+  type = string
+}
+
+variable "api_function_name" {
+  type = string
+}
+
+variable "web_function_name" {
+  type = string
+}
+
+variable "web_assets_bucket" {
+  type = object({
+    name                 = string
+    arn                  = string
+    regional_domain_name = string
+    id                   = string
+  })
+}
+
+variable "web_assets_base_policy_json" {
+  description = "The storage module's web_assets policy (TLS only); CloudFront read is added to it here."
+  type        = string
+}
+
+variable "firebase_auth_host" {
+  type    = string
+  default = "pick-ready.firebaseapp.com"
+}
+
+variable "permissions_boundary_arn" {
+  description = "The workload permissions boundary from infra/bootstrap."
+  type        = string
+}

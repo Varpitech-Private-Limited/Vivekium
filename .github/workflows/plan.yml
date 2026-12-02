@@ -1,0 +1,115 @@
+# Posts the production plan on a pull request that touches infra/
+# (DEVOPS_DELIVERY section 5). Read-only role; a fork gets no credentials.
+name: Terraform plan
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - ".github/workflows/plan.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Terraform plan (production)
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write # the sticky plan comment
+    env:
+      TF_IN_AUTOMATION: "1"
+      TF_VAR_region: ${{ vars.AWS_REGION }}
+      TF_VAR_certificate_region: ${{ vars.CERT_REGION }}
+      TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
+      TF_VAR_firebase_auth_host: ${{ vars.FIREBASE_AUTH_HOST }}
+      TF_VAR_ecr_repository: ${{ vars.ECR_REPOSITORY }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+    defaults:
+      run:
+        working-directory: infra/production
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-plan
+          mask-aws-account-id: true
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.16.2"
+          terraform_wrapper: false
+
+      - name: Newest image digest in the registry
+        run: |
+          digest="$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+            --query 'sort_by(imageDetails, &imagePushedAt)[-1].imageDigest' --output text)"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::notice::The registry holds no image yet; planning with a zero digest."
+            digest="sha256:$(printf '0%.0s' {1..64})"
+          fi
+          echo "TF_VAR_image_digest=${digest}" >> "$GITHUB_ENV"
+
+      - name: init
+        run: |
+          terraform init -input=false -no-color \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=production/terraform.tfstate" \
+            -backend-config="region=${{ vars.AWS_REGION }}" \
+            -backend-config="use_lockfile=true"
+
+      - name: plan
+        id: plan
+        # The plan role is read-only, so it cannot write the lock file.
+        run: |
+          set +e
+          terraform plan -input=false -no-color -lock=false > plan.txt 2>&1
+          status=$?
+          set -e
+          # The repository is public: the comment carries no account number.
+          sed -E 's/[0-9]{12}/ACCOUNT/g' plan.txt > plan-public.txt
+          cat plan-public.txt
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      - name: Post the plan, updating one sticky comment
+        if: always() && steps.plan.outcome != 'skipped'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          PLAN_OUTCOME: ${{ steps.plan.outcome }}
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- terraform-plan-production -->';
+            let plan = fs.existsSync('infra/production/plan-public.txt')
+              ? fs.readFileSync('infra/production/plan-public.txt', 'utf8')
+              : 'No plan output.';
+            const limit = 60000;
+            if (plan.length > limit) {
+              plan = '... (trimmed; the full plan is in the run log)\n' + plan.slice(-limit);
+            }
+            const body = `${marker}\n### Terraform plan (production): ${process.env.PLAN_OUTCOME}\n\n`
+              + `Commit ${context.sha.slice(0, 12)}, [run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})\n\n`
+              + '<details><summary>Plan</summary>\n\n```\n' + plan + '\n```\n\n</details>';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo, issue_number: context.issue.number, per_page: 100,
+            });
+            const mine = comments.find(c => c.user.type === 'Bot' && c.body.includes(marker));
+            if (mine) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: mine.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+            }

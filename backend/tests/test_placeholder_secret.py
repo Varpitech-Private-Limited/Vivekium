@@ -38,6 +38,7 @@ from app.core.config import PLACEHOLDER_SECRET, Settings, get_settings
 TERRAFORM_VARS = (
     pathlib.Path(__file__).resolve().parents[2]
     / "infra"
+    / "legacy"
     / "modules"
     / "secrets"
     / "variables.tf"

@@ -1,0 +1,114 @@
+data "aws_partition" "current" {}
+data "aws_region" "current" {}
+data "aws_caller_identity" "current" {}
+
+locals {
+  partition = data.aws_partition.current.partition
+  region    = data.aws_region.current.region
+  account   = data.aws_caller_identity.current.account_id
+
+  # The worker serves every queue, and an SQS event source refuses a function
+  # whose timeout exceeds the queue visibility timeout; 120 s is the smallest.
+  functions = {
+    api    = { command = "handler.api", timeout = 120, memory = 1024 }
+    web    = { command = "handler.web", timeout = 30, memory = 1024 }
+    worker = { command = "handler.worker", timeout = 120, memory = 1024 }
+  }
+
+  env = merge(var.environment, {
+    IMAGE_DIGEST  = var.image_digest
+    DB_SECRET_ARN = var.db_secret_arn
+    DB_ENDPOINT   = var.db_endpoint
+    DB_NAME       = var.db_name
+    TABLE_NAME    = element(split("/", var.table_arn), 1)
+    QUEUE_URLS    = jsonencode({ for key, q in var.queues : key => q.url })
+  })
+
+  url_domain = { for key, url in aws_lambda_function_url.this : key => trimsuffix(trimprefix(url.function_url, "https://"), "/") }
+}
+
+resource "aws_security_group" "functions" {
+  name        = "${var.name_prefix}-functions"
+  description = "Lambda functions: no inbound, all outbound through the NAT instance"
+  vpc_id      = var.vpc_id
+
+  egress {
+    description = "Database, AWS endpoints and vendor APIs"
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "aws_cloudwatch_log_group" "this" {
+  # checkov:skip=CKV_AWS_158: no customer-managed keys (idle cost rule); CloudWatch Logs encrypts at rest with its own key
+  for_each          = local.functions
+  name              = "/aws/lambda/${var.name_prefix}-${each.key}"
+  retention_in_days = var.log_retention_days
+}
+
+resource "aws_lambda_function" "this" {
+  # checkov:skip=CKV_AWS_115: reserved concurrency would carve out of a small new-account pool; queue intake is capped per event source instead
+  # checkov:skip=CKV_AWS_50: X-Ray is outside the workload boundary; logs carry the request id
+  for_each = local.functions
+
+  function_name = "${var.name_prefix}-${each.key}"
+  role          = aws_iam_role.this[each.key].arn
+  package_type  = "Image"
+  image_uri     = var.image_uri
+  architectures = ["arm64"]
+  memory_size   = each.value.memory
+  timeout       = each.value.timeout
+  publish       = true
+
+  image_config {
+    command = [each.value.command]
+  }
+
+  environment {
+    variables = local.env
+  }
+
+  vpc_config {
+    subnet_ids         = var.subnet_ids
+    security_group_ids = [aws_security_group.functions.id]
+  }
+
+  logging_config {
+    log_format = "JSON"
+    log_group  = aws_cloudwatch_log_group.this[each.key].name
+  }
+
+  depends_on = [aws_iam_role_policy.this]
+}
+
+# The release moves `live` to a tested version; Terraform never does.
+resource "aws_lambda_alias" "live" {
+  for_each         = aws_lambda_function.this
+  name             = "live"
+  function_name    = each.value.function_name
+  function_version = each.value.version
+
+  lifecycle {
+    ignore_changes = [function_version, routing_config]
+  }
+}
+
+resource "aws_lambda_function_url" "this" {
+  for_each           = toset(["api", "web"])
+  function_name      = aws_lambda_function.this[each.key].function_name
+  qualifier          = aws_lambda_alias.live[each.key].name
+  authorization_type = "AWS_IAM"
+}
+
+resource "aws_lambda_event_source_mapping" "worker" {
+  for_each                = var.queues
+  event_source_arn        = each.value.arn
+  function_name           = aws_lambda_alias.live["worker"].arn
+  function_response_types = ["ReportBatchItemFailures"]
+
+  scaling_config {
+    maximum_concurrency = max(2, lookup(var.queue_concurrency, each.key, 2))
+  }
+}

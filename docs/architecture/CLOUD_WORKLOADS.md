@@ -45,7 +45,7 @@ Two things wake the database for nobody today and change: the landing page write
 | Outbound network | **A very small NAT instance** | The database stays private and the functions must reach Firebase, Razorpay, Tavily, GitHub and AWS services | **This is the one thing that runs all day.** About 7 USD a month with its address (E) against about 36 for a managed NAT gateway (D). It needs patching and automatic replacement. A public database avoids it and is rejected: candidate data would be exposed. The RDS Data API avoids it and means rewriting all database access |
 | Files | S3, browser uploads directly with signed links | 6 MB request limit; video, ZIP and resumes should not pass through code | Upload checks move to after arrival |
 | Secrets | Parameter Store for most, Secrets Manager for the database credential | Secrets Manager bills 0.40 USD per secret per month (D) | Parameter Store has no built-in rotation |
-| Load balancer, managed NAT, standing containers, provisioned Redis | Removed | Bill when idle | CloudFront and function URLs replace them. A function URL behind CloudFront signing requires the browser to send a body hash (D), so the URL instead checks a secret header added by CloudFront |
+| Load balancer, managed NAT, standing containers, provisioned Redis | Removed | Bill when idle | CloudFront and function URLs replace them. Function URLs accept only requests CloudFront signs (origin access control). Signing needs a body hash the browser does not send, so a small edge function adds it; a shared secret header was rejected because its value would sit in Terraform state (I-49) |
 
 ## 3. Group 3: background work
 

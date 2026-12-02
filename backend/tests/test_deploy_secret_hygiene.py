@@ -78,11 +78,11 @@ SECRETS_VARS = ROOT / "infra" / "legacy" / "modules" / "secrets" / "variables.tf
 ECS_MAIN = ROOT / "infra" / "legacy" / "modules" / "ecs" / "main.tf"
 WORKFLOW = ROOT / ".github" / "workflows" / "deploy.yml"
 INFRA = ROOT / "infra"
-ALB_MAIN = INFRA / "modules" / "alb" / "main.tf"
-ALB_VARS = INFRA / "modules" / "alb" / "variables.tf"
-ACM_MAIN = INFRA / "modules" / "acm" / "main.tf"
-DNS_MAIN = INFRA / "modules" / "dns" / "main.tf"
-WAF_MAIN = INFRA / "modules" / "waf" / "main.tf"
+ALB_MAIN = INFRA / "legacy" / "modules" / "alb" / "main.tf"
+ALB_VARS = INFRA / "legacy" / "modules" / "alb" / "variables.tf"
+ACM_MAIN = INFRA / "legacy" / "modules" / "acm" / "main.tf"
+DNS_MAIN = INFRA / "legacy" / "modules" / "dns" / "main.tf"
+WAF_MAIN = INFRA / "legacy" / "modules" / "waf" / "main.tf"
 
 #: Every module and environment root, for the tree-wide assertions.
 ALL_TERRAFORM = sorted(
@@ -1071,7 +1071,7 @@ def test_the_certificate_arn_comes_from_the_validation_resource() -> None:
     request exists, which lets the HTTPS listener be created against a
     PENDING_VALIDATION certificate. AWS accepts that listener and then fails the
     TLS handshake for every visitor."""
-    source = (INFRA / "modules" / "acm" / "outputs.tf").read_text(encoding="utf-8")
+    source = (INFRA / "legacy" / "modules" / "acm" / "outputs.tf").read_text(encoding="utf-8")
     assert "aws_acm_certificate_validation.this.certificate_arn" in source, (
         "certificate_arn is not read from the validation resource, so the "
         "listener can be built on an unissued certificate"
@@ -1120,7 +1120,7 @@ def test_the_waf_is_built_and_disabled() -> None:
         "the web ACL is not gated on `enabled`, so it is created regardless"
     )
 
-    variables = (INFRA / "modules" / "waf" / "variables.tf").read_text(encoding="utf-8")
+    variables = (INFRA / "legacy" / "modules" / "waf" / "variables.tf").read_text(encoding="utf-8")
     start = variables.index('variable "enabled"')
     end = variables.index('variable "count_only"', start)
     assert re.search(r"default\s*=\s*false", variables[start:end]), (
@@ -1254,7 +1254,7 @@ def test_the_planning_profile_passes_no_credential_as_a_variable() -> None:
                 f"the provider through the environment, never through a variable."
             )
 
-    tfvars = INFRA / "environments" / "offline-plan.tfvars"
+    tfvars = INFRA / "legacy" / "environments" / "offline-plan.tfvars"
     assert tfvars.exists(), "the offline plan inputs are missing"
     body = tfvars.read_text(encoding="utf-8")
     for forbidden in ("access_key", "secret_key", "session_token", "password"):

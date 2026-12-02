@@ -96,10 +96,16 @@ def test_live_alias_is_the_one_thing_terraform_does_not_own():
 
 def test_every_workload_role_carries_the_boundary():
     for path in _tf_files([MODULES, PRODUCTION]):
+        folder = "\n".join(_source(p) for p in path.parent.glob("*.tf"))
         for body in _blocks(_source(path), "resource", "aws_iam_role"):
             assert "permissions_boundary" in body, f"{path}: role without the workload boundary"
-            name = re.search(r"\bname\s*=\s*\"([^\"]+)\"", body) or re.search(r"\bname\s*=\s*([^\n]+)", body)
-            assert name and "vivekium-wl-" in name.group(1), f"{path}: workload role names start vivekium-wl-"
+            name = re.search(r"^\s*name\s*=\s*([^\n]+)", body, re.M)
+            assert name, f"{path}: workload role without a fixed name"
+            value = name.group(1)
+            local = re.fullmatch(r"local\.(\w+)", value.strip())
+            if local:
+                value = re.search(rf"^\s*{local.group(1)}\s*=\s*([^\n]+)", folder, re.M).group(1)
+            assert "vivekium-wl-" in value, f"{path}: workload role names start vivekium-wl-"
 
 
 @pytest.mark.parametrize("generator", ["random_password", "random_string", "tls_private_key"])
