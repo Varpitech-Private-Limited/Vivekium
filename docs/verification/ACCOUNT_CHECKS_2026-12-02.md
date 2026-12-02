@@ -1,0 +1,46 @@
+# Account checks, 2026-12-02 (measurement)
+
+Read-only checks of AWS account `589885114704` at the start of the rebuild (step 0 of [the rebuild prompt](../engineering/rebuild-prompt.md)), plus the two quota requests filed in Phase 1. Run with the administrator profile, region `ap-south-1`, by the agent on the evening of 2026-12-02. No secret value was read or printed. Prices and quotas change; read them again before relying on them.
+
+## Bedrock (`ap-south-1`)
+
+| Model | Call | Result |
+|---|---|---|
+| `global.openai.gpt-6-luna` | Converse, "Say ok", 16 tokens | Refused: `AccessDeniedException ... openai.gpt-6-luna is not available for this account.` |
+| `global.anthropic.claude-haiku-5-5` | Converse, "Say ok", 16 tokens | Refused: `AccessDeniedException ... anthropic.claude-haiku-5-5 is not available for this account.` |
+| `amazon.titan-embed-text-v2:0` | InvokeModel, `{"inputText":"ok"}` | **Works.** Embedding length 1024, 2 input tokens. |
+
+The earlier refusal text ("account is currently being verified") no longer appears. `get-foundation-model-availability` shows `agreementAvailability: NOT_AVAILABLE` for Luna and Haiku (authorization, entitlement and region all available) and `AVAILABLE` for Titan.
+
+**Still needed, owner action:** accept the Marketplace offer for each model (an unaccepted offer exists for Luna and for Haiku in `list-foundation-model-agreement-offers`), and submit the Anthropic use-case form (`get-use-case-for-model-access` returns `You have not filled out the request form.`). Accepting terms is the owner's; the agent accepted nothing.
+
+## Quotas (`ap-south-1`)
+
+| Quota | Code | Current | AWS default | Adjustable |
+|---|---|---|---|---|
+| Lambda concurrent executions | L-B99A9384 | 400 | 1000 | yes |
+| Bedrock GPT-6 Luna global tokens per minute | L-CCC92354 | 4,000,000 | 4,000,000 | yes |
+| Bedrock Haiku 5.5 global tokens per minute | L-F26CA8D1 | **0** | 10,000,000 | yes |
+| Titan Embed Text v2 requests per minute | L-26C560CE | 600 | 6000 | no |
+| Titan Embed Text v2 tokens per minute | L-DE641971 | 300,000 | 300,000 | no |
+| Transcribe concurrent streams | L-0599F82B | 25 | 25 | yes |
+| Fargate on-demand vCPU | L-3032A538 | 30 | 6 | yes |
+
+No requests-per-minute quota is listed for Luna or Haiku. Haiku stays unusable until its tokens-per-minute quota is raised, even after the agreement is accepted.
+
+**Requested 2026-12-02 (Phase 1), status PENDING at filing:**
+
+| Quota | Desired | Request id | Why |
+|---|---|---|---|
+| Lambda concurrent executions | 1000 | `26afb2c87bc241ccaf2f3ab92a62ea469STIFtKJ` | CLOUD_WORKLOADS "raise"; the API scales by environments and new accounts start low |
+| Transcribe concurrent streams | 75 | `2c211ff115a440f698edfb9b9bf987abVrvlcxGl` | 25 concurrent assessments, surge test at three times that (RELIABILITY_PERFORMANCE) |
+
+Haiku tokens per minute is requested after the agreement is accepted.
+
+## SES (`ap-south-1`)
+
+In the sandbox: production access off, sending enabled, enforcement `HEALTHY`, 200 messages per 24 hours at 1 per second, none sent. No email identity exists. No production-access request filed.
+
+## Tools on the workstation
+
+AWS CLI 2.36.19; Docker 29.10.1; Node 24.14.0; Python 3.14.3 through `py` (`python` resolves to the Store alias); Terraform 1.16.2 from WinGet at `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Hashicorp.Terraform_Microsoft.Winget.Source_8wekyb3d8bbwe\terraform.exe` (an older 1.9.8 is first on `PATH` and is not used).

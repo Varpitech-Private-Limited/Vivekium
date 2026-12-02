@@ -6,6 +6,10 @@ Vivekium (formerly ReadyPick) is a multi-tenant recruitment platform: Next.js (`
 
 During and after every task, synchronously update all affected authoritative documentation and context records alongside the implementation, keeping them accurate, minimal, consistent, and free of obsolete information.
 
+## Rebuild decided 2026-11-30 (not built)
+
+A from-scratch serverless AWS deployment, Bedrock models behind a model layer and new assessment rules are approved. Where this file or older documents conflict with [the register](docs/decisions/REGISTER.md) rows of 2026-11-29 and 2026-11-30, the register wins for new work. Start from [docs/engineering/rebuild-prompt.md](docs/engineering/rebuild-prompt.md).
+
 ## Working
 
 - Start narrow: read the file or document the task names; search with targeted `grep` before opening; do not scan the repository; bound command output (`head`, `wc -l`, `git diff --stat`).

@@ -14,3 +14,4 @@ paths:
 - A new scheduled sweep needs the Python schedule entry AND the Terraform rule in every environment.
 - Never write credentials into a file. One Compose project; clean up temporary worktrees and containers (`docs/development-storage-policy.md`).
 - Email target is SES only (register I-20); not built yet.
+- Owner 2026-11-30, decided and NOT built: new from-scratch Mumbai deployment with near-zero idle cost (register I-30 to I-42; approved design in docs/architecture/CLOUD_WORKLOADS.md, DEVOPS_DELIVERY.md, RELIABILITY_PERFORMANCE.md and docs/engineering/sdlc-automation.md). The current Terraform is the live pilot only.

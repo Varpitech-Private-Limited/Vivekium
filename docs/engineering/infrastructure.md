@@ -3,6 +3,8 @@
 **Status:** current. **Reviewed:** 2026-10-14. Loaded on demand by `.claude/rules/infrastructure.md`.
 What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md). Runbooks: [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md), [../operations/DISASTER_RECOVERY.md](../operations/DISASTER_RECOVERY.md). Workspace hygiene: [../development-storage-policy.md](../development-storage-policy.md).
 
+**Decided, pending (2026-11-30):** the infrastructure is rebuilt from scratch in a new account. [Delivery design](../architecture/DEVOPS_DELIVERY.md) and [workload placement](../architecture/CLOUD_WORKLOADS.md). The rules below describe the previous pilot.
+
 ## Environments and branches
 
 - `readypick-pilot` (`ap-south-2`, Hyderabad) is the only environment ever applied and it is the live site, so there is nowhere to rehearse. `infra/environments/staging` and `production` are defined, never applied; `production` is derived from `staging` by `infra/environments/derive-production.py` (every edit must match exactly once; review `git diff infra/environments/production`).

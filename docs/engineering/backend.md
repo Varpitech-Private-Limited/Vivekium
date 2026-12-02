@@ -4,6 +4,8 @@
 **Scope:** `backend/app/` (FastAPI, async SQLAlchemy, asyncpg, Pydantic v2). Loaded on demand by `.claude/rules/backend.md`.
 Product behaviour lives in [../spec/](../spec/); decisions in [../decisions/REGISTER.md](../decisions/REGISTER.md).
 
+**Decided, pending (2026-11-30):** background work moves to SQS queues and functions, with one database connection per function. [Placement](../architecture/CLOUD_WORKLOADS.md), [reliability](../architecture/RELIABILITY_PERFORMANCE.md).
+
 ## Requests and routes
 
 - Python 3.12, `async def` handlers, Pydantic v2 for every request and response. No bare dict crosses the API boundary. Declare every response field: an undeclared field is silently dropped by Pydantic (the old ranked table lost seven columns this way). Assert the response JSON, not the serializer.

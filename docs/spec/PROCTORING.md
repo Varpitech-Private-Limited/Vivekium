@@ -4,6 +4,16 @@
 
 Current behaviour in one paragraph: a lost camera or microphone pauses the assessment (Path P) rather than ending it; every paused second is a row the server wrote in `assessment_pauses`; the rules the candidate reads are served from the same settings the pipeline enforces; the audio rules measure a second voice and log speech during non-audio questions; every blocked paste is itemised; the session recording arrives in segments and is purged at ninety days or the job-closure purge (register P-08).
 
+## Decided, pending (owner, 2026-11-30)
+
+Not built. Everything below this section describes today's behaviour.
+
+- **No audio or video proctoring (P-32).** Camera and microphone only record the session ([SESSION_RECORDING.md](SESSION_RECORDING.md)). Object, face and identity detection, second-voice, speech and loudness rules and the analysis service are to be removed. The device pause stays.
+- **Three attempts (P-33).** Each of these counts: leaving full screen; switching tab or leaving the window; trying to copy or paste; typing implausibly fast; answering in a very short time after long gaps. No per-job setting.
+- **Fairness rules for the build (engineering, not owner statements):** one act counts once even when it raises several browser events; dictated answers are never judged as typing; typing thresholds are compared with the candidate's own pace and tuned on samples.
+- **At the third attempt** the exam waits with its clock held until the recruiter chooses continue or stop. This reverses principle P2 below. Every malpractice stays in the proctoring report and the recruiter may watch the video.
+- **Engineering choices, not owner statements:** the candidate may close the page and return; the recruiter is notified by email and in the workspace; after "continue", later malpractices are recorded without a second hold; an undecided hold ends with the job's closure.
+
 ## The seven principles, and where each one is enforced
 
 | # | Principle | Enforced by |

@@ -3,6 +3,8 @@
 **Status:** current. **Reviewed:** 2026-10-14 against the decision register, the specifications in [../spec/](../spec/) and the code names they cite. **Updated:** 2026-10-30 (A-24). Sections marked **decided, pending** state an owner ruling that is not built yet.
 **Authority:** the latest dated owner statement ([../decisions/REGISTER.md](../decisions/REGISTER.md)), then the RBAC specification and the Runbook, then [../spec/](../spec/). Where the running product differs from a specification the code shows what exists and the register's Pending changes say what is owed. Removed behaviour is recorded in [../history/](../history/).
 
+**Decided on 2026-11-30, not built** ([register](../decisions/REGISTER.md)): recording only, with no audio or video proctoring; browser integrity rules with three attempts; assessment waits for parsed project evidence; questions test understanding, not recall; AI moves to Amazon Bedrock. Sections below describe current behaviour.
+
 ## 1. What the product is
 
 Vivekium (Varpitech LLP; formerly ReadyPick) is a multi-tenant hiring operations platform. One chain runs from a job draft to a joined candidate: job setup, candidate intake, resume reading, one proctored assessment, an immutable PRISM Report, pipeline communication, employer verification, billing and business development.

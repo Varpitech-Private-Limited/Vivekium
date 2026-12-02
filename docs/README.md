@@ -46,8 +46,12 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | File | Holds |
 |---|---|
 | [ESD.md](architecture/ESD.md) | Engineering and system design: the map, the invariants, where each concern lives |
+| [AI_DESIGN.md](architecture/AI_DESIGN.md) | New models, approved AI fixes and principles; decided, pending |
 | [AI_RUNTIME.md](architecture/AI_RUNTIME.md) | The AI runtime as built: retrieval, tool layer, scoring lock, evaluation, and what is not built |
 | [adr/](architecture/adr/) | Architecture decision records |
+| [CLOUD_WORKLOADS.md](architecture/CLOUD_WORKLOADS.md) | New AWS placement, workload by workload; decided, pending |
+| [DEVOPS_DELIVERY.md](architecture/DEVOPS_DELIVERY.md) | Account set-up, Terraform, pipelines, release, monitoring and recovery; decided, pending |
+| [RELIABILITY_PERFORMANCE.md](architecture/RELIABILITY_PERFORMANCE.md) | Speed and crash targets, protections, tests; decided, pending |
 
 ### `spec/`: normative specifications
 
@@ -60,6 +64,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [ASSESSMENT_QUESTION_FORMATS.md](spec/ASSESSMENT_QUESTION_FORMATS.md) | The six question formats, scoring and the candidate boundary |
 | [CODING_ASSESSMENT.md](spec/CODING_ASSESSMENT.md) | Coding questions without a sandbox: decided, not built |
 | [PROCTORING.md](spec/PROCTORING.md) | Mandatory monitoring: principles, paths including the device pause, audio rules, the report, retention |
+| [SESSION_RECORDING.md](spec/SESSION_RECORDING.md) | Assessment video: compressed storage and on-demand viewing; decided, pending |
 | [RETRIEVAL.md](spec/RETRIEVAL.md) | Candidate Retrieval (Yukti) and Evidence RAG: ownership and boundaries |
 | [CANDIDATE_COMMUNICATIONS.md](spec/CANDIDATE_COMMUNICATIONS.md) | Candidate identity, the idle rule, the application form, messages, the one email writer |
 | [CANDIDATE_DASHBOARD_SPECIFICATION.md](spec/CANDIDATE_DASHBOARD_SPECIFICATION.md) | The candidate list surface (owner-filed, rank 4) |
@@ -76,6 +81,9 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [backend.md](engineering/backend.md), [database.md](engineering/database.md), [security.md](engineering/security.md), [ai-runtime.md](engineering/ai-runtime.md), [frontend.md](engineering/frontend.md), [testing.md](engineering/testing.md), [infrastructure.md](engineering/infrastructure.md) | The rules per area |
 | [documentation-policy.md](engineering/documentation-policy.md) | Status labels, precedence, lifecycle, checks |
 | [agent-workflow.md](engineering/agent-workflow.md) | Context management, handoff, compaction, the extension audit |
+| [sdlc-automation.md](engineering/sdlc-automation.md) | Lifecycle, agent access and quality gates; decided, pending |
+| [rebuild-prompt.md](engineering/rebuild-prompt.md) | The prompt that starts the approved rebuild |
+| [rebuild/](engineering/rebuild/) | One plan per rebuild phase ([phase 0](engineering/rebuild/phase-0.md), [phase 1](engineering/rebuild/phase-1.md)) and the [sign-in across hosts proposal](engineering/rebuild/sign-in-across-hosts.md) (proposed) |
 
 ### `reference/`: lookup material
 
@@ -106,6 +114,9 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [VERIFICATION_RESULTS.md](verification/VERIFICATION_RESULTS.md) | Live vendor runs that succeeded, with dates |
 | [VERIFICATION_PENDING.md](verification/VERIFICATION_PENDING.md) | What remains unproven, stated plainly |
 | [PRODUCTION_DEFECTS_2026-11-01.md](verification/PRODUCTION_DEFECTS_2026-11-01.md) | The ten production defects traced to root cause, with the live task, image and quota state of 2026-11-01 (measurement) |
+| [DNS_DELEGATION_2026-12-02.md](verification/DNS_DELEGATION_2026-12-02.md) | Route 53 zone, Google Workspace records, certificate and the Squarespace nameserver change, as read from public DNS and the AWS CLI (measurement) |
+| [ACCOUNT_CHECKS_2026-12-02.md](verification/ACCOUNT_CHECKS_2026-12-02.md) | Bedrock model access, quotas, SES state and tool versions at the start of the rebuild, plus the quota requests filed (measurement) |
+| [GITHUB_AWS_OIDC_2026-12-02.md](verification/GITHUB_AWS_OIDC_2026-12-02.md) | GitHub to AWS OIDC provider, plan and release roles, and the runs that prove them (measurement) |
 | [AI_UPGRADE_BASELINE.md](verification/AI_UPGRADE_BASELINE.md) | The 2026-09-09 measurement later work is compared against; never edited to match new behaviour |
 
 ### `history/`: provenance, never instructions

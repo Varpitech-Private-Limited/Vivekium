@@ -3,6 +3,8 @@
 **Status:** current. **Reviewed:** 2026-10-14. **Updated:** 2026-10-30 (A-24 replaces A-02; A-23 demo flag on the pilot task definition). Loaded on demand by `.claude/rules/security.md`.
 Decisions A-01 to A-13 and A-24 in [../decisions/REGISTER.md](../decisions/REGISTER.md). A-24 (2026-10-30) removes the server-drawn text CAPTCHA from every auth surface. A-23 stays for public demo mode and does not restore a CAPTCHA.
 
+**Decided, pending (2026-11-30):** proctoring becomes browser only (P-32, P-33), the live site has no demo mode (I-36), agent access follows [sdlc-automation.md](sdlc-automation.md), and the retrieval injection screen is built with [AI fix 16](../architecture/AI_DESIGN.md).
+
 ## Authentication and sessions
 
 - Firebase is identity only; database roles and `role_permissions` stay authoritative. Google or email and password; no phone, no login OTP.

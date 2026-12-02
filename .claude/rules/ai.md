@@ -14,3 +14,4 @@ paths:
 - Judges live in `app/evaluation/` only. `unavailable` is never a pass.
 - Coding questions: static checker plus AI review, no execution or sandbox (S-20): decided and NOT built. Yukti five-part score 45/15/20/15/5 (S-21): decided and NOT built; code is still six-part. A suspicious retrieved chunk is quarantined and recorded (A-20), not yet wired.
 - Bump a prompt's version line; register its builder in `tests/test_ctc_never_in_prompt.py`.
+- Owner 2026-11-30, decided and NOT built: Bedrock (Haiku 5.5 mostly, GPT-6 Luna for depth), vendor-neutral code (I-43), Titan V2 embeddings, conceptual questions with no file or bug recall, project parsing gates the start (register A-26 to A-31, S-30 to S-32; docs/architecture/AI_DESIGN.md).

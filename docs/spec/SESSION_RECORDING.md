@@ -1,0 +1,33 @@
+# Session recording
+
+**Status:** decided, pending. **Reviewed:** 2026-11-30 (owner statement of that day; "Built today" read against `services/video/processing.py`, `services/assessment_video_access.py` and `core/config.py`). Register: V-31, P-32, P-33. Questions: [OPEN.md](../decisions/OPEN.md) Q-41.
+
+## Required (owner, 2026-11-30)
+
+1. Every assessment records video with audio, as one MP4 file.
+2. The file is compressed and stored in S3. Only the compressed file is stored, to keep storage cost low.
+3. In the company workspace the recruiter presses a button to watch the proctoring video with its audio, usually after a doubt raised by the report.
+4. The browser loads the video and decompresses it (a short buffering wait), then plays it. The recruiter may download it.
+5. Nothing decompressed is stored. It lasts only while the browser session lasts; pressing the button again loads it again.
+6. Compression and viewing must work smoothly and be handled properly.
+7. The recording is evidence for a person. Nothing is detected or scored from it (P-32).
+
+Whether the stored compressed file keeps today's timed deletion is open (Q-41).
+
+## Design reading
+
+The browser's own video decoder is the decompression step: the recruiter's browser fetches the compressed MP4 and plays it, with no server-side unpacked copy and no extra archive layer. The view link must tell the browser not to cache the file to disk. A downloaded file is the recruiter's own copy.
+
+## Built today
+
+| Step | Behaviour |
+|---|---|
+| Capture | Browser records WebM segments, at most 640x360, 400 kbit/s video and 48 kbit/s audio; parts are uploaded through the API to S3 |
+| Processing | `pickready.process_assessment_video` joins the segments and encodes H.264 (CRF 28) with AAC audio into `assessment-compressed/.../assessment.mp4` |
+| Storage | The compressed MP4 is kept; raw segments are deleted. Purge at 90 days or the job-closure purge |
+| View | A presigned link (3 hours) streams the MP4; the browser decodes while playing. No server-side unpacked copy exists |
+| Download | A presigned attachment link (15 minutes), gated on the candidate's retention consent, audited |
+
+This shape meets most of the requirements. Still to do: the button and buffering state, and the no-cache instruction on the view link.
+
+Observation for the plan: processing re-encodes audio at 96 kbit/s although capture is 48 kbit/s.
