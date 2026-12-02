@@ -28,7 +28,7 @@ provider "aws" {
 # CloudFront reads its certificate from us-east-1 only.
 provider "aws" {
   alias  = "us_east_1"
-  region = "us-east-1"
+  region = var.certificate_region
 
   default_tags {
     tags = {

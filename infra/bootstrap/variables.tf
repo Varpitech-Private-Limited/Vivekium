@@ -1,13 +1,11 @@
 variable "region" {
-  description = "Home region (register I-30). IAM is global; this is where the provider talks."
+  description = "Home region (register I-30). IAM is global; this is where the provider talks. Supply it in terraform.tfvars (gitignored)."
   type        = string
-  default     = "ap-south-1"
 }
 
 variable "allowed_regions" {
   description = "The only regions the release role may call. us-east-1 is here for the CloudFront certificate and WAF scope."
   type        = list(string)
-  default     = ["ap-south-1", "us-east-1"]
 }
 
 variable "github_subject_prefix" {

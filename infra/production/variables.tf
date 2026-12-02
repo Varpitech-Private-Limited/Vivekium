@@ -1,7 +1,11 @@
 variable "region" {
-  description = "Home region for everything except the CloudFront certificate (register I-30)."
+  description = "Home region for everything except the CloudFront certificate (register I-30). Supply it in terraform.tfvars (gitignored)."
   type        = string
-  default     = "ap-south-1"
+}
+
+variable "certificate_region" {
+  description = "The one region CloudFront reads certificates from. Supply it in terraform.tfvars (gitignored)."
+  type        = string
 }
 
 variable "domain" {
