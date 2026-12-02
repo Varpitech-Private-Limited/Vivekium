@@ -96,5 +96,13 @@ data "aws_iam_policy_document" "release_trust" {
       variable = "${local.oidc_host}:job_workflow_ref"
       values   = ["${var.github_repository}/.github/workflows/*@refs/heads/main"]
     }
+
+    # And the run itself must be on main, exactly. The wildcard above could
+    # otherwise be satisfied by a branch whose name ends in @refs/heads/main.
+    condition {
+      test     = "StringEquals"
+      variable = "${local.oidc_host}:ref"
+      values   = ["refs/heads/main"]
+    }
   }
 }
