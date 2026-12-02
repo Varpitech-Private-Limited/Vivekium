@@ -18,4 +18,7 @@ ADD https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem ${LAMBDA_T
 
 COPY handler.py ${LAMBDA_TASK_ROOT}/
 
+# Lambda already runs images as an unprivileged user; ECS honours this line for the media task.
+USER 1000:1000
+
 CMD ["handler.api"]

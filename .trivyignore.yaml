@@ -187,6 +187,79 @@ misconfigurations:
       file, where the platform can act on them. A second copy in the image
       would be one behaviour with two definitions.
 
+  # ── DELIBERATE: THE REBUILD FOUNDATION (register I-30 to I-38, I-49) ──────
+  #
+  # The new foundation's direction is idle cost as close to zero as possible.
+  # A customer-managed KMS key bills 1 USD a month each whether or not anything
+  # uses it, and the same argument already turned down a 6 USD a month Valkey
+  # (docs/architecture/CLOUD_WORKLOADS.md). Every store below is still
+  # encrypted at rest, with an AWS-managed key or SSE-S3. Checkov carries the
+  # same skips beside each resource.
+
+  # AWS-0132 "Bucket does not encrypt data with a customer managed key"
+  - id: AWS-0132
+    paths:
+      - "infra/modules/storage/main.tf"
+      - "infra/bootstrap/trail.tf"
+    statement: >-
+      Encrypted with SSE-S3. A customer-managed key bills monthly while idle,
+      against the near-zero idle cost direction (I-30 to I-38).
+
+  # AWS-0015 "CloudTrail should use Customer managed keys to encrypt the logs"
+  - id: AWS-0015
+    paths:
+      - "infra/bootstrap/trail.tf"
+    statement: >-
+      Trail logs land in an SSE-S3 bucket with public access blocked and a
+      TLS-only policy. A customer-managed key adds a monthly bill and no reader.
+
+  # AWS-0079 "There is no encryption specified or encryption is disabled on the RDS Cluster"
+  # `storage_encrypted = true` is set; Trivy also demands a kms_key_id, which
+  # would be a customer-managed key. Checkov: CKV_AWS_327.
+  - id: AWS-0079
+    paths:
+      - "infra/modules/database/main.tf"
+    statement: >-
+      Storage is encrypted with the AWS-managed RDS key. Trivy fails it only
+      for lacking a customer-managed key id.
+
+  # AWS-0095 "Unencrypted SNS topic"
+  # CloudWatch alarms cannot publish to a topic encrypted with the AWS-managed
+  # SNS key; only a customer-managed key with a CloudWatch grant works. The
+  # topic carries alarm names and states, never candidate data.
+  - id: AWS-0095
+    paths:
+      - "infra/modules/observability/alarms.tf"
+    statement: >-
+      Alarms cannot publish to the AWS-managed SNS key. The topic holds alarm
+      states only, and a customer-managed key would bill while idle.
+
+  # AWS-0104 "Security group rule allows unrestricted egress to any IP address"
+  # Functions and the media task reach Firebase, Bedrock and vendor APIs, none
+  # with a stable range; the NAT instance forwards that same traffic. Ingress is
+  # closed on all three, and S3 and DynamoDB go through gateway endpoints.
+  - id: AWS-0104
+    paths:
+      - "infra/modules/functions/main.tf"
+      - "infra/modules/media_task/main.tf"
+      - "infra/modules/nat/main.tf"
+    statement: >-
+      Outbound must reach Firebase, Bedrock and vendor APIs without stable
+      address ranges. No ingress is open on these groups.
+
+  # AWS-0011 "CloudFront distribution does not have a WAF in front"
+  # A web ACL bills a fixed monthly amount whether or not traffic arrives. The
+  # rebuild keeps rate limits in the application (DynamoDB counters), origins
+  # accept only CloudFront through origin access control (I-49), and CloudFront
+  # carries AWS Shield Standard at no charge. Adding a WAF later is one
+  # resource in modules/edge and an owner cost decision.
+  - id: AWS-0011
+    paths:
+      - "infra/modules/edge/distribution.tf"
+    statement: >-
+      No fixed-cost web ACL under the near-zero idle direction. Rate limits are
+      in the application, origins accept only CloudFront, Shield Standard applies.
+
   # ── DELIBERATE ─────────────────────────────────────────────────────────────
 
   # AWS-0342 "IAM policy allows 'iam:PassRole' action"
