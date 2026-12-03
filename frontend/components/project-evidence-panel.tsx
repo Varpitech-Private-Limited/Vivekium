@@ -10,6 +10,7 @@
 // or being analysed is shown as exactly that, never as absent.
 
 import * as React from "react";
+import { useVisibleInterval } from "@/lib/visible-poll";
 import { FolderGit2 } from "lucide-react";
 
 import { apiGet } from "@/lib/api";
@@ -131,18 +132,12 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
   }, [load]);
 
   // While analysis is still pending, re-read the status; stop on any settled
-  // state, and skip the poll while the tab is hidden.
-  React.useEffect(() => {
-    if (!waiting) return;
-    let cancelled = false;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load(() => cancelled);
-    }, POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [waiting, load]);
+  // state, and stop the poll while the tab is hidden.
+  useVisibleInterval(
+    (signal) => load(() => signal.aborted),
+    POLL_MS,
+    waiting,
+  );
 
   if (loading) {
     return (

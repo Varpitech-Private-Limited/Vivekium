@@ -9,6 +9,7 @@
 // original file, because none exists to offer.
 
 import * as React from "react";
+import { useVisibleInterval } from "@/lib/visible-poll";
 import { FolderGit2, Loader2, Plus, Trash2, Upload } from "lucide-react";
 
 import { apiDelete, apiGet, apiPost, apiUploadWithProgress } from "@/lib/api";
@@ -133,11 +134,7 @@ export function ProjectsSection() {
   }, []);
 
   const anyPending = data?.projects.some((p) => PENDING_STATUSES.has(p.status));
-  React.useEffect(() => {
-    if (!anyPending) return;
-    const timer = setInterval(() => void refresh(), 5000);
-    return () => clearInterval(timer);
-  }, [anyPending, refresh]);
+  useVisibleInterval(refresh, 5000, Boolean(anyPending));
 
   const limits = data?.limits;
   const wordCount = countWords(description);

@@ -10,19 +10,12 @@ of the ROUTE and would pass a service test while being broken in production:
     `tenant_scope` session rather than a Python filter;
   * a BGV thread refuses a chat send, so the employer contact surface cannot be
     reached from the ordinary message box;
-  * the realtime notification is published AFTER the transaction commits, which
-    is the one ordering bug that is invisible locally and constant under load.
-
-The last one is the reason this file exists. A publish inside the transaction
-passes every test that only checks "a message came back", and then, in a
-deployment with two API tasks, announces a message the receiving browser cannot
-fetch yet. The assertion here reads the row from a SEPARATE connection at the
-moment the publish happens, which is exactly what another instance would see.
+  * what one side sends is in the other side's next read of the message list,
+    which is the read the screens poll (there is no socket, rebuild task 3.6).
 """
 from __future__ import annotations
 
 import asyncio
-import time
 import uuid
 from typing import Iterator
 
@@ -46,25 +39,8 @@ from app.main import app
 from app.models.conversation import KIND_BGV, PARTY_CANDIDATE
 from app.models.enums import Role
 from app.services import conversations as conversation_service
-from app.services import realtime
 
 CONV = "/api/v1/conversations"
-
-#: The publish is genuinely concurrent now: it is fired by SQLAlchemy's
-#: `after_commit` onto the application's own loop, which runs in TestClient's
-#: portal thread. So the test WAITS for it rather than assuming it has already
-#: happened. This is not a sleep papering over flakiness -- it is waiting on an
-#: event the production code deliberately does not make the caller block on.
-SETTLE_SECONDS = 5.0
-
-
-def _settle(predicate) -> bool:
-    deadline = time.monotonic() + SETTLE_SECONDS
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.02)
-    return predicate()
 
 
 def _run(coro):
@@ -529,86 +505,6 @@ def test_your_own_message_is_never_unread_and_the_other_partys_is(
     assert client.http.get(f"{CONV}/unread").json()["total"] == 1
     assert client.http.post(f"{CONV}/{conversation_id}/read").status_code == 200
     assert client.http.get(f"{CONV}/unread").json()["total"] == 0
-
-
-# ── The ordering that matters ────────────────────────────────────────────────
-
-
-def test_the_notification_is_published_only_after_the_row_is_committed(
-    client: Caller, world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The bug this prevents is invisible on one instance and constant on four.
-
-    A publish inside the request transaction announces a message that another
-    API task cannot yet read. The check is made from a SEPARATE connection at
-    the exact moment the publish runs, which is what the other task sees.
-    """
-    client.as_recruiter(world, world.tenant_a)
-    conversation_id = _open_thread(client, world.candidate_a).json()["id"]
-
-    sessions = _sessions()
-    observed: list[tuple[dict, bool]] = []
-
-    async def _visible_elsewhere(message_id: str) -> bool:
-        async with sessions() as session:
-            async with superadmin_scope(session):
-                found = (
-                    await session.execute(
-                        sa.text("SELECT 1 FROM conversation_messages WHERE id = :mid"),
-                        {"mid": message_id},
-                    )
-                ).scalar()
-        return found is not None
-
-    async def _fake_publish(payload: dict) -> None:
-        observed.append((payload, await _visible_elsewhere(payload["message"]["id"])))
-
-    monkeypatch.setattr(realtime.hub, "publish", _fake_publish)
-
-    sent = client.http.post(
-        f"{CONV}/{conversation_id}/messages",
-        json={"body": "Committed before announced.", "client_token": "tok-order"},
-    )
-    assert sent.status_code == 200
-
-    assert _settle(lambda: len(observed) == 1), (
-        "the message was stored but no notification was ever published"
-    )
-    payload, was_committed = observed[0]
-    assert was_committed, (
-        "the notification was published before the transaction committed, so "
-        "another API instance would announce a message it cannot read"
-    )
-    assert payload["type"] == "message"
-    assert payload["tenant_id"] == str(world.tenant_a)
-    assert payload["conversation_id"] == conversation_id
-    assert payload["message"]["body"] == "Committed before announced."
-
-
-def test_a_refused_send_publishes_nothing(
-    client: Caller, world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A notification for a message that was never stored is worse than none:
-    every listening tab would render a message that does not exist."""
-    client.as_recruiter(world, world.tenant_a)
-    conversation_id = _open_thread(client, world.candidate_a).json()["id"]
-
-    published: list[dict] = []
-
-    async def _fake_publish(payload: dict) -> None:
-        published.append(payload)
-
-    monkeypatch.setattr(realtime.hub, "publish", _fake_publish)
-
-    refused = client.http.post(
-        f"{CONV}/{conversation_id}/messages",
-        json={"body": "  ", "client_token": "tok-refused-publish"},
-    )
-    assert refused.status_code == 422
-    # Waited for, not merely observed as absent right away: a publish that was
-    # simply slow would pass an immediate check and still be the bug.
-    assert not _settle(lambda: bool(published))
-    assert published == []
 
 
 # ── The candidate's own side ─────────────────────────────────────────────────

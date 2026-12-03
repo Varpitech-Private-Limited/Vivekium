@@ -31,6 +31,7 @@
 import * as React from "react";
 
 import { api, ApiError, NETWORK_ERROR } from "@/lib/api";
+import { whenVisible } from "@/lib/visible-poll";
 
 /** The mount every assessment route lives on (`backend/app/main.py`). */
 export const ASSESSMENT_CONVERSATIONS = "/api/v2/assessments/conversations";
@@ -234,6 +235,7 @@ export async function pollRun({
   let networkFailures = 0;
   for (;;) {
     await wait(delay, signal);
+    await whenVisible(signal);
     let run: CodingRunOut | null = null;
     try {
       run = await fetchOnce(conversationId, questionId, runId, signal);

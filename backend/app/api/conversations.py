@@ -1,36 +1,20 @@
-"""Conversations: REST for history and sending, one WebSocket for live updates.
+"""Conversations: REST for history and sending. Screens poll; there is no socket.
 
-AUTHORISATION IS ASKED OF THE ROW, ON EVERY ENTRY POINT, INCLUDING THE SOCKET
-------------------------------------------------------------------------------
-Every route and the socket call `conversations.authorize_participant`, which
-re-reads the conversation under the caller's own RLS session and compares the
-tenant. A conversation id arriving from a browser is a claim, never a fact, and
-a conversation belonging to another customer is NOT FOUND rather than forbidden,
+AUTHORISATION IS ASKED OF THE ROW, ON EVERY ENTRY POINT
+---------------------------------------------------------
+Every route calls `conversations.authorize_participant`, which re-reads the
+conversation under the caller's own RLS session and compares the tenant. A
+conversation id arriving from a browser is a claim, never a fact, and a
+conversation belonging to another customer is NOT FOUND rather than forbidden,
 which is the rule cross-tenant reads already follow everywhere else here.
 
-THE SOCKET ADDS NO AUTHORITY, AND IT IS READ ONLY BY CONSTRUCTION
-------------------------------------------------------------------
-It authenticates with the same cookie the REST routes use, checks the same
-capability, joins exactly one conversation it has already been authorised for,
-and accepts no frame that writes anything. Sending goes through the POST, which
-is where idempotency, the audit trail and the email bridge live. A socket that
-could write would be a second send path with none of that, and the two would
-drift -- one implementation per concept (claude.md rule 5).
-
-THE NOTIFICATION IS PUBLISHED BY THE COMMIT ITSELF
-----------------------------------------------------
-`get_tenant_db` holds the whole request in one transaction and commits when the
-dependency exits. Publishing inline would announce a message that another API
-instance cannot read yet, and on a rollback would announce one that never
-existed at all -- every listening tab rendering a message that is not there.
-
-`BackgroundTasks` does NOT solve this, and believing it does is the trap: in
-FastAPI the response is sent, and therefore background tasks run, INSIDE the
-dependency exit stack, so a background publish still fires before the commit.
-`tests/test_conversations_api.py` asserts this from a second connection and
-caught exactly that. So the publish hangs off SQLAlchemy's `after_commit`, which
-is the one event that means what it says and does not depend on the web
-framework's ordering.
+HOW A NEW MESSAGE REACHES THE OTHER SCREEN
+--------------------------------------------
+By the next poll of `GET .../messages` (rebuild phase 3, task 3.6). The live
+socket and its Redis fan-out were removed: the socket only ever said "this
+thread changed", and the message list was always the truth. Polling reads the
+same rows the socket's reconnect did, needs no connection held open by an API
+function, and stops in a hidden tab.
 
 WHY SENDING TO AN EMPLOYER IS REFUSED FROM HERE
 ------------------------------------------------
@@ -43,9 +27,8 @@ candidate's former employer.
 from __future__ import annotations
 
 import hashlib
-import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 
 from fastapi import (
     APIRouter,
@@ -55,27 +38,21 @@ from fastapi import (
     HTTPException,
     Query,
     UploadFile,
-    WebSocket,
     status,
 )
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.websockets import WebSocketDisconnect
 
 from app.api.deps import (
-    ACCESS_COOKIE,
     CurrentUser,
-    authenticate_socket_token,
     get_candidate_db,
     get_current_candidate,
     get_current_user,
     get_tenant_db,
     require_organisation_wide,
 )
-from app.core.db import get_session_factory, tenant_scope
-from app.core.security import AUDIENCE_ORG
 from app.models.conversation import (
     CHANNEL_CHAT,
     KIND_BGV,
@@ -84,12 +61,9 @@ from app.models.conversation import (
     PARTY_CANDIDATE,
     PARTY_RECRUITER,
 )
-from app.services import department_access
 from app.services import capabilities as caps
-from app.services import candidate_identity, conversations, object_storage, rbac, realtime
+from app.services import candidate_identity, conversations, object_storage
 from app.workers.dispatch import dispatch_after_commit
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -281,8 +255,7 @@ def _notify_candidate_after_commit(
 ) -> None:
     """Queue the candidate's email and Updates entry for this message.
 
-    AFTER THE COMMIT, like the realtime publish and for the same reason: the
-    task reads the message, and a task about a row that rolled back would
+    AFTER THE COMMIT: the task reads the message, and a task about a row that rolled back would
     tell a candidate about a message that does not exist. Only a CANDIDATE
     thread notifies anybody; a BGV thread's reader is the recruiter. A lost
     invoke costs one notification and nothing else: the message is stored,
@@ -485,7 +458,7 @@ async def send_message(
     user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> MessageOut:
-    """Post one message. Persist first, publish after the commit."""
+    """Post one message. Other screens see it on their next poll."""
     conversation = await _load_conversation(
         session, conversation_id=conversation_id, tenant_id=user.tenant_id
     )
@@ -514,13 +487,6 @@ async def send_message(
         raise _refused(exc) from exc
 
     names = await _author_names(session, [message])
-    _publish_after_commit(
-        session,
-        tenant_id=user.tenant_id,
-        conversation_id=conversation_id,
-        message=message,
-        names=names,
-    )
     _notify_candidate_after_commit(session, conversation=conversation, message=message)
     return _to_message_out(message, names=names)
 
@@ -544,34 +510,6 @@ async def mark_read(
         user_id=user.user_id,
     )
     return {"ok": True}
-
-
-def _publish_after_commit(
-    session: AsyncSession,
-    *,
-    tenant_id: uuid.UUID,
-    conversation_id: uuid.UUID,
-    message: dict,
-    names: dict[str, str],
-) -> None:
-    """Announce this message the moment its transaction commits, never before.
-
-    The mechanism lives in `services/realtime` because the inbound-email
-    webhook needs the same guarantee from a different session, and two copies
-    of an ordering rule is two places for it to stop being true.
-    """
-    realtime.publish_after_commit(
-        session,
-        realtime.message_event(
-            tenant_id=tenant_id,
-            conversation_id=conversation_id,
-            message={
-                **message,
-                "author_name": names.get(str(message.get("author_user_id")))
-                or message.get("author_name"),
-            },
-        ),
-    )
 
 
 # ── Attachments ──────────────────────────────────────────────────────────────
@@ -681,13 +619,6 @@ async def upload_attachment(
         },
     )
     names = await _author_names(session, [message])
-    _publish_after_commit(
-        session,
-        tenant_id=user.tenant_id,
-        conversation_id=conversation_id,
-        message=message,
-        names=names,
-    )
     _notify_candidate_after_commit(session, conversation=conversation, message=message)
     # Re-read rather than trusting the insert: a retry that collapsed onto an
     # existing message must answer with the attachment that is actually there.
@@ -739,99 +670,6 @@ async def attachment_url(
             status_code=503, detail="The file could not be opened. Try again."
         ) from exc
     return {"url": url, "expires_in": ATTACHMENT_URL_TTL_SECONDS}
-
-
-# ── The socket ───────────────────────────────────────────────────────────────
-
-
-@router.websocket("/{conversation_id}/stream")
-async def stream(websocket: WebSocket, conversation_id: uuid.UUID) -> None:
-    """Live updates for one conversation. READ ONLY, by construction.
-
-    The three checks the REST routes make are all made here, in the same order:
-    the token is a valid org access token for a LIVE session, the caller holds
-    USE_CONVERSATIONS, and the conversation belongs to their tenant. A socket
-    is not a back door around a capability, so the capability is resolved live
-    rather than trusted from the token, exactly as `require_capability` does.
-
-    The token comes from the same cookie the REST routes read. A query-string
-    token is accepted because some proxies drop cookies from an upgrade
-    request; it is the same token by a different door, validated identically
-    by `deps.authenticate_socket_token`, including the session check that a
-    signed-out or revoked session fails. That check never renews the idle
-    deadline: an open socket is not activity.
-    """
-    user = await authenticate_socket_token(
-        websocket.cookies.get(ACCESS_COOKIE) or websocket.query_params.get("token"),
-        AUDIENCE_ORG,
-    )
-    if user is None or user.tenant_id is None:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
-
-    async with get_session_factory()() as session:
-        async with session.begin():
-            async with tenant_scope(session, user.tenant_id):
-                allowed = await rbac.has_capability(
-                    session,
-                    user.tenant_id,
-                    user.role,
-                    caps.USE_CONVERSATIONS,
-                    user.user_id,
-                )
-                # The same organisation-wide rule the REST routes apply
-                # (`deps.require_organisation_wide`): conversations span a
-                # candidate's applications in every department, so a
-                # department-scoped account holds no socket onto them.
-                if not allowed or (
-                    await department_access.department_scope(session, user)
-                    is not None
-                ):
-                    await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-                    return
-                try:
-                    await conversations.authorize_participant(
-                        session,
-                        conversation_id=conversation_id,
-                        tenant_id=user.tenant_id,
-                    )
-                except conversations.ConversationNotFound:
-                    await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-                    return
-
-    await websocket.accept()
-    queue = await realtime.hub.join(
-        tenant_id=user.tenant_id, conversation_id=conversation_id
-    )
-    try:
-        # A hello frame, so a client can tell "connected" apart from "connected
-        # and nobody has typed" without waiting for a first message.
-        await websocket.send_json(
-            {
-                "type": "ready",
-                "conversation_id": str(conversation_id),
-                "at": datetime.now(timezone.utc).isoformat(),
-            }
-        )
-        while True:
-            await websocket.send_json(await queue.get())
-    except WebSocketDisconnect:
-        # THE ORDINARY END OF A SOCKET, not a failure: the tab closed, the
-        # laptop slept, a proxy timed out, a deploy moved the connection to
-        # another task. Recorded rather than swallowed, and it costs the client
-        # nothing, because the socket only ever carried a hint: they reconnect
-        # and refetch, and anything they missed is in Postgres.
-        logger.debug(
-            "conversations.socket_closed conversation=%s", conversation_id
-        )
-    finally:
-        # ALWAYS, on every exit path. A queue left registered is a slow leak
-        # that ends with the reader fanning out to sockets nobody is holding.
-        await realtime.hub.leave(
-            tenant_id=user.tenant_id,
-            conversation_id=conversation_id,
-            queue=queue,
-        )
 
 
 # ── The candidate's own side ─────────────────────────────────────────────────
@@ -1068,14 +906,5 @@ async def my_reply(
     # would be wrong the moment they sent.
     await conversations.mark_candidate_read(
         session, conversation_id=conversation_id, candidate_id=candidate_id
-    )
-
-    realtime.publish_after_commit(
-        session,
-        realtime.message_event(
-            tenant_id=tenant_id,
-            conversation_id=conversation_id,
-            message=message,
-        ),
     )
     return _to_message_out(message, names={})

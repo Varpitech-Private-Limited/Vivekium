@@ -222,8 +222,9 @@ class ConversationMessage(Base, UUIDPKMixin, CreatedAtMixin):
 
     __tablename__ = "conversation_messages"
     __table_args__ = (
-        # IDEMPOTENCY. A retried send, a double-clicked button and a websocket
-        # replay all carry the same client token, and the second one loses.
+        # IDEMPOTENCY. A retried send, a double-clicked button and a send
+        # replayed after a lost response all carry the same client token, and
+        # the second one loses.
         UniqueConstraint(
             "conversation_id", "client_token", name="uq_message_client_token"
         ),

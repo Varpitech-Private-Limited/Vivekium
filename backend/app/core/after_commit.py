@@ -10,10 +10,9 @@ already been sent about a row that was never stored. Both have happened here
 (PLAN-p3 3.1, the audit's "dispatch before commit" finding).
 
 `on_commit` holds the callback on the session and runs it from SQLAlchemy's
-own `after_commit` event, the one hook that means what it says. It is the
-generalisation of `services/realtime.publish_after_commit`, whose docstring
-records why FastAPI's `BackgroundTasks` cannot give the same guarantee: they
-run inside the dependency exit stack, BEFORE `get_tenant_db` commits.
+own `after_commit` event, the one hook that means what it says. FastAPI's
+`BackgroundTasks` cannot give the same guarantee: they run inside the
+dependency exit stack, BEFORE `get_tenant_db` commits.
 
 THE THREE RULES
 ---------------
@@ -25,8 +24,7 @@ THE THREE RULES
 - A callback that raises is LOGGED, never raised out of `commit()`. The event
   runs inside `commit()`, so whatever it raises the caller raises, AFTER the
   write is durable: a request that stored its row would answer 500 and the
-  client would retry a success. The 2026-09-16 section of CLAUDE.md records
-  the same failure in the realtime hub. Callers therefore do every check that
+  client would retry a success (the 2026-09-16 finding). Callers therefore do every check that
   can fail for a programming reason (an unknown task name, an argument that is
   not JSON) BEFORE registering, inside the request, where raising is correct.
 - Callbacks run in registration order, once each.

@@ -166,7 +166,7 @@ The offer gate (a declared employer must be verified by a person before an offer
 
 One writer of candidate email (`email_outbox.queue_candidate_email`) resolves the sender (a named active company sender, else the tenant default, else the platform mailbox), claims the row before sending, and is idempotent per stage. Content is AI-drafted with a deterministic fallback and editable where composition is offered. Today the transport is `email_transport` = `smtp` or `ses` (the pilot runs SES). **Decided, pending (I-20):** Amazon SES only, platform mail from `contact@readypick.ai`, company-sender mail unchanged. Security codes always come from the platform sender.
 
-Background verification: the candidate's employment history is submitted once and immutable; each hiring tenant runs its own verifications; a request carries a reply address; a person marks the result. Inbound reply threading is inert on pilot. Candidate chat is native: written to Postgres first and announced second, the socket accepts no write frame.
+Background verification: the candidate's employment history is submitted once and immutable; each hiring tenant runs its own verifications; a request carries a reply address; a person marks the result. Inbound reply threading is inert on pilot. Candidate chat is native: written to Postgres, and both chat screens poll the message list every 5 s while their tab is visible (no socket, rebuild task 3.6).
 
 ## 15. Billing
 

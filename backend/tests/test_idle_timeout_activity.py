@@ -29,10 +29,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.api.deps import authenticate_socket_token
 from app.core import cache
 from app.core.config import get_settings
-from app.core.security import AUDIENCE_CANDIDATE, AUDIENCE_ORG
 from app.main import app
 from app.services import auth_sessions
 from tests.candidate_session import close_candidate_session, create_candidate_session
@@ -109,34 +107,6 @@ async def test_an_expired_session_is_refused_whatever_the_header_says(signed_in)
     client = cache._redis()  # noqa: SLF001
     await client.delete(auth_sessions._key(signed_in.sid))  # noqa: SLF001
     assert _get_me(signed_in, activity=True) == 401
-
-
-async def test_the_socket_check_refuses_a_revoked_session_and_never_renews(
-    signed_in,
-) -> None:
-    """The conversation socket used to decode the JWT and never ask the session
-    store, so a signed-out tab kept streaming. The shared authenticator asks,
-    and asks without touching the deadline."""
-    await _lower(signed_in.sid)
-    user = await authenticate_socket_token(signed_in.access, AUDIENCE_CANDIDATE)
-    assert user is not None and user.user_id == signed_in.user_id
-    assert await _ttl(signed_in.sid) <= LOWERED_TTL
-
-    # A token for the wrong audience is refused before the store is asked.
-    assert await authenticate_socket_token(signed_in.access, AUDIENCE_ORG) is None
-    assert await authenticate_socket_token(None, AUDIENCE_CANDIDATE) is None
-
-    await auth_sessions.revoke(signed_in.sid, signed_in.user_id)
-    assert await authenticate_socket_token(signed_in.access, AUDIENCE_CANDIDATE) is None
-
-
-async def test_the_socket_check_refuses_when_the_store_cannot_answer(
-    signed_in, monkeypatch
-) -> None:
-    """Fail closed, the posture every REST route takes: a store outage refuses
-    the socket rather than letting an unverifiable session stream."""
-    monkeypatch.setattr(cache, "_redis", lambda: None)
-    assert await authenticate_socket_token(signed_in.access, AUDIENCE_CANDIDATE) is None
 
 
 async def test_validate_needs_an_explicit_decision() -> None:

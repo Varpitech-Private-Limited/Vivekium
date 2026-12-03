@@ -19,11 +19,10 @@
 // list of indistinguishable rows, and replying to the wrong company about a
 // notice period is a real and embarrassing failure.
 //
-// WHY THERE IS NO SOCKET HERE
-// A candidate reads a thread when they come to it, not while they sit on it.
-// The recruiter's screen holds a conversation open for an hour and a live
-// connection earns its cost there; here the thread loads on open, on demand,
-// and again whenever the window regains focus.
+// HOW THE OPEN THREAD STAYS CURRENT
+// The same way the recruiter's does: no socket, the newest page re-read every
+// `MESSAGE_POLL_MS` while the tab is visible (rebuild phase 3, task 3.6), so a
+// recruiter's message appears here within one polling interval.
 //
 // THREE THINGS THIS PAGE OWES THE REST OF THE PORTAL
 // * Opening a thread marks it read, and says so to the navigation badge.
@@ -47,6 +46,7 @@ import {
 import { apiErrorMessage } from "@/lib/validation-errors";
 import {
   MESSAGE_PAGE_SIZE,
+  MESSAGE_POLL_MS,
   announceUnreadChanged,
   listMyMessages,
   listMyThreads,
@@ -57,6 +57,7 @@ import {
   type Message,
 } from "@/lib/conversations";
 import { createComposerToken, type ComposerToken } from "@/lib/composer-token";
+import { useVisibleInterval } from "@/lib/visible-poll";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -105,6 +106,8 @@ function MessagesView() {
   const [threads, setThreads] = React.useState<CandidateThread[] | null>(null);
   const [selected, setSelected] = React.useState<string | null>(null);
   const [messages, setMessages] = React.useState<Message[]>([]);
+  const held = React.useRef(messages);
+  held.current = messages;
   const [hasEarlier, setHasEarlier] = React.useState(false);
   const [loadingEarlier, setLoadingEarlier] = React.useState(false);
   // One draft PER THREAD. A single shared box carried words written to one
@@ -163,16 +166,21 @@ function MessagesView() {
     announceUnreadChanged();
   }, []);
 
-  /** The newest page. `replace` on opening a thread; a merge on a refetch, so
-   *  history already paged in with "Load earlier" is kept. */
+  /** The newest page. `replace` on opening a thread; a merge on a poll, so
+   *  history already paged in with "Load earlier" is kept. A poll that brought
+   *  nothing new marks nothing read: one read, no write. */
   const loadLatest = React.useCallback(
     async (conversationId: string, replace: boolean) => {
+      let fresh = replace;
       try {
         const page = await listMyMessages(conversationId);
         if (replace) {
           setMessages(page);
           setHasEarlier(page.length >= MESSAGE_PAGE_SIZE);
         } else {
+          fresh = page.some(
+            (message) => !held.current.some((known) => known.id === message.id),
+          );
           setMessages((current) => mergeMessages(current, page));
         }
         setError(null);
@@ -181,7 +189,7 @@ function MessagesView() {
         setError(apiErrorMessage(failure));
         return;
       }
-      await markRead(conversationId);
+      if (fresh) await markRead(conversationId);
     },
     [markRead],
   );
@@ -205,15 +213,18 @@ function MessagesView() {
     void loadLatest(selected, true);
   }, [selected, loadLatest]);
 
-  // Back to the tab after a while: whatever arrived in between is fetched.
+  // The open thread is re-read while the tab is visible, and at once when it
+  // comes back (`lib/visible-poll.ts`). The thread list is re-read on focus.
+  useVisibleInterval(
+    () => (selected ? loadLatest(selected, false) : undefined),
+    MESSAGE_POLL_MS,
+    selected !== null,
+  );
   React.useEffect(() => {
-    const onFocus = () => {
-      void loadThreads();
-      if (selected) void loadLatest(selected, false);
-    };
+    const onFocus = () => void loadThreads();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [loadThreads, loadLatest, selected]);
+  }, [loadThreads]);
 
   const newestId = messages.length ? messages[messages.length - 1].id : null;
   React.useLayoutEffect(() => {

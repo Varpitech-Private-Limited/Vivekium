@@ -373,7 +373,7 @@ async def _thread(
 ) -> None:
     """Bind the email to the candidate's thread and show it there."""
     from app.models.conversation import CHANNEL_EMAIL, DELIVERY_PENDING, PARTY_RECRUITER
-    from app.services import conversations, realtime
+    from app.services import conversations
 
     conversation = await conversations.ensure_candidate_conversation(
         session,
@@ -385,7 +385,7 @@ async def _thread(
     )
     conversation_id = uuid.UUID(str(conversation["id"]))
     row.conversation_id = conversation_id
-    message = await conversations.post_message(
+    await conversations.post_message(
         session,
         conversation_id=conversation_id,
         tenant_id=tenant_id,
@@ -401,14 +401,6 @@ async def _thread(
         email_log_id=row.id,
     )
     await session.flush()
-    realtime.publish_after_commit(
-        session,
-        realtime.message_event(
-            tenant_id=tenant_id,
-            conversation_id=conversation_id,
-            message=message,
-        ),
-    )
 
 
 # ── Claiming a row, and settling the thread message that mirrors it ──────────

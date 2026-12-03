@@ -33,11 +33,8 @@ the same task as the endpoint, so the binding is simply in scope.
 It never raises. A logging correlation aid that can 500 a request has inverted
 its own value, so the only thing it does outside a guard is call the app.
 
-HTTP ONLY, deliberately. A WebSocket is one long-lived connection rather than a
-request, so a single id on it would label an hour of traffic as one event and
-read as correlation while correlating nothing. The socket in this product is a
-notification channel whose writes all arrive as ordinary POSTs, and those do
-carry an id.
+HTTP ONLY: the application serves no long-lived connection, so every request
+carries its own id.
 """
 from __future__ import annotations
 

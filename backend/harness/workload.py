@@ -94,8 +94,8 @@ class Application:
 
     ONE CLIENT FOR THE WHOLE SCENARIO, and the principal is switched between
     requests rather than rebuilt with it. A fresh `TestClient` per request
-    would run the lifespan again per request, which starts and stops the
-    realtime hub and disposes the engine each time; the 2026-09-16 finding
+    would run the lifespan again per request, which closes the cache pool
+    and disposes the engine each time; the 2026-09-16 finding
     about a singleton outliving its loop is exactly what that produces.
     """
 
