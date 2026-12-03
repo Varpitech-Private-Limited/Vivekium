@@ -49,6 +49,8 @@ Haiku tokens per minute (to 10,000,000) was refused for now: `This account has r
 
 In the sandbox: production access off, sending enabled, enforcement `HEALTHY`, 200 messages per 24 hours at 1 per second, none sent. No email identity exists. No production-access request filed.
 
+**2026-12-03, after the phase 2 release (task 1.5 done, 1.6 filed):** `get-email-identity vivekium.com` shows `VerifiedForSendingStatus: True`, DKIM `SUCCESS`, MAIL FROM `mail.vivekium.com` `SUCCESS`. Configuration set `vivekium` sends `BOUNCE,COMPLAINT,DELIVERY,REJECT` to EventBridge; the account suppression list covers `BOUNCE` and `COMPLAINT`. Production access requested with `put-account-details` (transactional, `https://vivekium.com`, mail from `contact@vivekium.com`); `get-account` then read `ProductionAccessEnabled: False`, review `PENDING`. Processing of the queued bounce events inside the application is phase 3 work; the request describes it as the design.
+
 ## Tools on the workstation
 
 AWS CLI 2.36.19; Docker 29.10.1; Node 24.14.0; Python 3.14.3 through `py` (`python` resolves to the Store alias); Terraform 1.16.2 from WinGet at `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Hashicorp.Terraform_Microsoft.Winget.Source_8wekyb3d8bbwe\terraform.exe` (an older 1.9.8 is first on `PATH` and is not used).
