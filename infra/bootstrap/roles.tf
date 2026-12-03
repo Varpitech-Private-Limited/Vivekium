@@ -56,7 +56,6 @@ data "aws_iam_policy_document" "plan_denies" {
       "dynamodb:Query",
       "dynamodb:Scan",
       "kinesis:GetRecords",
-      "kms:Decrypt",
       "logs:FilterLogEvents",
       "logs:GetLogEvents",
       "logs:GetLogRecord",
@@ -68,6 +67,22 @@ data "aws_iam_policy_document" "plan_denies" {
       "sqs:ReceiveMessage",
     ]
     resources = ["*"]
+  }
+
+  # Lambda decrypts environment variables with KMS as the caller, so a blanket
+  # kms:Decrypt deny hides every function's configuration from Terraform and
+  # silently drops environment changes. Environment variables hold no secrets
+  # (DEVOPS_DELIVERY section 4); every other path to kms:Decrypt stays closed.
+  statement {
+    sid       = "NoDecryptExceptLambdaConfiguration"
+    effect    = "Deny"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    condition {
+      test     = "StringNotLike"
+      variable = "kms:ViaService"
+      values   = ["lambda.*.amazonaws.com"]
+    }
   }
 
   # Parameters in THIS account only. Public AWS parameters (AMI lookups under
@@ -447,7 +462,6 @@ data "aws_iam_policy_document" "release_guardrails" {
       "dynamodb:Query",
       "dynamodb:Scan",
       "kinesis:GetRecords",
-      "kms:Decrypt",
       "logs:FilterLogEvents",
       "logs:GetLogEvents",
       "logs:GetLogRecord",
@@ -459,6 +473,22 @@ data "aws_iam_policy_document" "release_guardrails" {
       "sqs:ReceiveMessage",
     ]
     resources = ["*"]
+  }
+
+  # Lambda decrypts environment variables with KMS as the caller, so a blanket
+  # kms:Decrypt deny hides every function's configuration from Terraform and
+  # silently drops environment changes. Environment variables hold no secrets
+  # (DEVOPS_DELIVERY section 4); every other path to kms:Decrypt stays closed.
+  statement {
+    sid       = "NoDecryptExceptLambdaConfiguration"
+    effect    = "Deny"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    condition {
+      test     = "StringNotLike"
+      variable = "kms:ViaService"
+      values   = ["lambda.*.amazonaws.com"]
+    }
   }
 
   # Parameters in THIS account only. Public AWS parameters (AMI lookups under
