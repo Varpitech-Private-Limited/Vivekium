@@ -67,11 +67,11 @@ resource "aws_ecs_task_definition" "this" {
   }
 
   container_definitions = jsonencode([{
-    name                   = "media"
-    image                  = var.image_uri
-    essential              = true
-    entryPoint             = ["python"]
-    command                = ["-m", "handler", "video"]
+    name      = "media"
+    image     = var.image_uri
+    essential = true
+    # The backend image's one-shot task role (backend/docker-entrypoint.sh).
+    command                = ["agent"]
     readonlyRootFilesystem = true
     mountPoints            = [{ sourceVolume = "scratch", containerPath = "/tmp", readOnly = false }]
     logConfiguration = {

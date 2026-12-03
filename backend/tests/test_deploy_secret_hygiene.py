@@ -534,6 +534,11 @@ _PUBLIC_BY_DESIGN: dict[str, str] = {
     "/health": (
         "the load balancer's health check. It returns a status word and no data."
     ),
+    "/api/health": (
+        "the release smoke test through CloudFront. It returns a status word "
+        "and the image digest the release just built, touches no dependency, "
+        "and is what the sign-in page pings to wake the function."
+    ),
     # Sign-in. A route that mints a session cannot require one.
     "/api/v1/auth/demo-status": (
         "reports whether public demo mode is on. It sets no cookie and "
