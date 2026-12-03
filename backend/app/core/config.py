@@ -141,10 +141,16 @@ class Settings(BaseSettings):
     db_pool_timeout_seconds: int = 30
     db_pool_recycle_seconds: int = 1800
 
-    # Redis. Cache, rate limiting, the proctoring warning counter and the
+    # Redis. Sessions, rate limiting, the proctoring warning counter and the
     # background run-status record. It is no longer a message broker: there is
     # no queue in it, and nothing consumes from it.
     redis_url: str = "redis://localhost:6379/0"
+    #: The short-lived store (`core/kv.py`): the DynamoDB table Terraform
+    #: names to the functions as TABLE_NAME. Empty means the store is
+    #: unavailable, which every caller records.
+    table_name: str = ""
+    #: DynamoDB Local only. Empty in every real environment.
+    dynamodb_endpoint_url: str = ""
     #: Hours a job may sit with a Sutra skills draft nobody has saved before
     #: the people who can save it are reminded, once
     #: (`pickready.remind_unsaved_skills`). Renamed in the Vivekium release:

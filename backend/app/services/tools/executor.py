@@ -112,7 +112,7 @@ def _cache_key(tool: str, payload: BaseModel, tenant_id: Any) -> str:
     only for as long as two tenants shared an input shape.
 
     The tenant appears twice on purpose. As a key SEGMENT so an operator
-    reading Redis can see whose entry an item is without decoding a digest, and
+    reading the store can see whose entry an item is without decoding a digest, and
     inside the DIGEST so the segment cannot be spoofed by a tool name that
     carries the separator.
 

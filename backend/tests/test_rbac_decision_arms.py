@@ -151,11 +151,11 @@ async def test_invalidating_one_tenant_drops_only_that_tenant_s_keys(monkeypatch
     async def fake_delete(key):  # noqa: ANN001
         deleted.append(key)
 
-    async def fake_delete_pattern(pattern):  # noqa: ANN001
-        patterns.append(pattern)
+    async def fake_delete_prefix(prefix):  # noqa: ANN001
+        patterns.append(prefix)
 
     monkeypatch.setattr(rbac.tenant_cache, "delete", fake_delete)
-    monkeypatch.setattr(rbac.tenant_cache, "delete_pattern", fake_delete_pattern)
+    monkeypatch.setattr(rbac.tenant_cache, "delete_prefix", fake_delete_prefix)
 
     await rbac.invalidate_role_permissions(TENANT, [Role.recruiter])
     assert patterns == [], "a single tenant must not clear every tenant's cache"
@@ -170,12 +170,12 @@ async def test_invalidating_with_no_tenant_clears_the_global_template(monkeypatc
     serving the old answer for two minutes."""
     patterns: list[str] = []
 
-    async def fake_delete_pattern(pattern):  # noqa: ANN001
-        patterns.append(pattern)
+    async def fake_delete_prefix(prefix):  # noqa: ANN001
+        patterns.append(prefix)
 
-    monkeypatch.setattr(rbac.tenant_cache, "delete_pattern", fake_delete_pattern)
+    monkeypatch.setattr(rbac.tenant_cache, "delete_prefix", fake_delete_prefix)
     monkeypatch.setattr(rbac.tenant_cache, "delete", lambda *_a: None)
 
     await rbac.invalidate_role_permissions(None)
-    assert len(patterns) == 1
-    assert patterns[0].endswith("role_permissions:*")
+    # The bare namespace: the whole role_permissions partition, every tenant.
+    assert patterns == [rbac.cache.key("role_permissions")]

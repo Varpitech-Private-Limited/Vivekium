@@ -1,7 +1,7 @@
 # The reproducible test stack (spec-doc6 §3.2). Infrastructure only: Postgres
-# with pgvector, Redis, and an S3-compatible object store. No application
-# container, because the suite runs on the host (or in CI) against these three
-# and nothing else.
+# with pgvector, Redis, an S3-compatible object store and DynamoDB Local. No
+# application container, because the suite runs on the host (or in CI) against
+# these and nothing else.
 #
 #   docker compose -f docker-compose.test.yml up -d
 #   ./scripts/test.sh            # or: make test-all
@@ -33,6 +33,7 @@
 #   6381   Redis      (dev stack holds 6380)
 #   9101   MinIO S3 API
 #   9102   MinIO console
+#   8101   DynamoDB Local (dev stack holds 8001; the analysis service holds 8100)
 name: readypick-test
 
 services:
@@ -91,6 +92,21 @@ services:
       - "6381:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  dynamodb:
+    # The short-lived store (`backend/app/core/kv.py`, rebuild task 3.4).
+    # In memory, so a restart is a flush; one database for every credential.
+    # The suite creates the table itself (`tests/conftest.py`, `state_table`).
+    image: amazon/dynamodb-local:3.1.0@sha256:7ef4a2c45b58c2901e70a4f28e0953a422c2c631baaaf5e2c15e0805740c7752
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    ports:
+      - "8101:8000"
+    healthcheck:
+      # Any HTTP answer (a 400 to a bare GET) means the server is up.
+      test: ["CMD-SHELL", "curl -s -o /dev/null localhost:8000"]
       interval: 3s
       timeout: 3s
       retries: 20
