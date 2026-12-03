@@ -9,14 +9,23 @@ locals {
 
   # The worker serves every queue, and an SQS event source refuses a function
   # whose timeout exceeds the queue visibility timeout; 120 s is the smallest.
+  # `command` is the backend image's entrypoint role (backend/docker-entrypoint.sh);
+  # null keeps the image's own CMD. AWS_LWA_PORT is what starts the Lambda Web
+  # Adapter in the backend image (backend/lambda-adapter-gate.sh), so only the
+  # api sets it; the web image always runs the adapter, on its PORT.
   functions = {
-    api    = { command = "handler.api", timeout = 120, memory = 1024 }
-    web    = { command = "handler.web", timeout = 30, memory = 1024 }
-    worker = { command = "handler.worker", timeout = 120, memory = 1024 }
+    api = {
+      command = ["api"], timeout = 120, memory = 1024
+      env     = { AWS_LWA_PORT = "8000", AWS_LWA_READINESS_CHECK_PATH = "/api/health" }
+    }
+    web = { command = null, timeout = 30, memory = 1024, env = {} }
+    worker = {
+      command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 120, memory = 1024
+      env     = {}
+    }
   }
 
   env = merge(var.environment, {
-    IMAGE_DIGEST  = var.image_digest
     DB_SECRET_ARN = var.db_secret_arn
     DB_ENDPOINT   = var.db_endpoint
     DB_NAME       = var.db_name
@@ -56,18 +65,21 @@ resource "aws_lambda_function" "this" {
   function_name = "${var.name_prefix}-${each.key}"
   role          = aws_iam_role.this[each.key].arn
   package_type  = "Image"
-  image_uri     = var.image_uri
+  image_uri     = var.images[each.key].uri
   architectures = ["arm64"]
   memory_size   = each.value.memory
   timeout       = each.value.timeout
   publish       = true
 
-  image_config {
-    command = [each.value.command]
+  dynamic "image_config" {
+    for_each = each.value.command == null ? [] : [each.value.command]
+    content {
+      command = image_config.value
+    }
   }
 
   environment {
-    variables = local.env
+    variables = merge(local.env, each.value.env, { IMAGE_DIGEST = var.images[each.key].digest })
   }
 
   vpc_config {

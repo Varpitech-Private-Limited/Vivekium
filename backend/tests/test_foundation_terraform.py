@@ -119,3 +119,29 @@ def test_mail_records_are_protected():
     zone = next(_blocks(dns, "resource", "aws_route53_zone"))
     mx = next(_blocks(dns, "resource", "aws_route53_record"))
     assert "prevent_destroy = true" in zone and "prevent_destroy = true" in mx
+
+
+def _module_call(source: str, name: str) -> str:
+    match = re.search(rf'module\s+"{name}"\s*\{{(.*?)\n\}}', source, re.S)
+    assert match, f"module {name} is not called"
+    return match.group(1)
+
+
+def test_each_function_runs_the_image_of_its_runtime():
+    """Phase 3 task 3.1: one Python image (api, worker, media task) and one
+    Node image (web), each promoted by its own digest."""
+    composition = _source(PRODUCTION / "main.tf")
+    images = re.search(r"images\s*=\s*\{([^}]*)\}", _module_call(composition, "functions"))
+    assert images, "the functions module takes one image per function"
+    pairs = dict(re.findall(r"(\w+)\s*=\s*local\.(\w+)", images.group(1)))
+    assert pairs == {"api": "python_image", "worker": "python_image", "web": "node_image"}
+    assert "local.python_image.uri" in _module_call(composition, "media_task")
+
+
+def test_only_the_api_starts_the_web_adapter_in_the_python_image():
+    """backend/lambda-adapter-gate.sh starts the adapter where AWS_LWA_PORT is
+    set; on the worker it would take the runtime away from awslambdaric."""
+    source = _module_source("functions")
+    assert len(re.findall(r"AWS_LWA_PORT\s*=", source)) == 1
+    api = re.search(r"\n\s*api\s*=\s*\{(.*?)\n\s*\}", source, re.S)
+    assert api and "AWS_LWA_PORT" in api.group(1)

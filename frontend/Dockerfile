@@ -71,12 +71,18 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 # failed exactly that way, with "Ready in 0ms" in the logs of every task ECS
 # then stopped. The image and the health check are two halves of one
 # contract, so the dependency is installed where the contract is consumed.
-RUN apk add --no-cache curl
+#
+# The upgrade takes security fixes the base image has not picked up yet, and
+# the package managers the base image ships (npm, corepack, yarn) are removed:
+# the server never runs them, and their bundled dependencies carry most of the
+# findings the release's image scan refuses.
+RUN apk upgrade --no-cache && apk add --no-cache curl \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
-# Cloud Run injects PORT (8080) and routes to it. Next's standalone server
-# reads PORT, but it also defaults HOSTNAME to localhost, which would accept
-# only loopback traffic: the container would pass no health check and every
-# revision would fail to go ready. Binding 0.0.0.0 is what makes it reachable.
+# Next's standalone server and the Lambda Web Adapter both read PORT. Next
+# also defaults HOSTNAME to localhost, which on ECS would accept only loopback
+# traffic and fail every health check. Binding 0.0.0.0 is what makes it reachable.
 ENV PORT=8080 HOSTNAME=0.0.0.0
 
 # Run unprivileged. There is no compose file in the cloud to select a user, so
@@ -88,6 +94,14 @@ RUN addgroup -g 10001 -S nodejs && adduser -u 10001 -S nextjs -G nodejs
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
+
+# On Lambda the web function runs this image: the Lambda Web Adapter (an
+# extension, pinned by digest) turns each invocation into a request to the
+# server on $PORT and waits for `/` to answer before the first one. Lambda
+# mounts the root filesystem read-only, so Next's cache (fetch and image
+# optimisation) is pointed at /tmp, the only writable path there.
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0@sha256:17cfd08eff1dfea3f6a9a1e9c65fdac80aa4919b6085e746615530f43f57d2f1 /lambda-adapter /opt/extensions/lambda-adapter
+RUN rm -rf .next/cache && ln -s /tmp .next/cache
 
 USER nextjs
 EXPOSE 8080

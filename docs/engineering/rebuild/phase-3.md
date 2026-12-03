@@ -1,6 +1,6 @@
 # Rebuild phase 3: the application on the new architecture (plan)
 
-Status: **planned 2026-12-03, not started.** Design: [CLOUD_WORKLOADS.md](../../architecture/CLOUD_WORKLOADS.md) groups 1 to 4, [DEVOPS_DELIVERY.md](../../architecture/DEVOPS_DELIVERY.md) section 4. Foundation it runs on: [phase-2.md](phase-2.md), released ([evidence](../../verification/PHASE2_RELEASE_2026-12-03.md)).
+Status: **planned 2026-12-03; task 3.1 built, not released** (see "Choices made" below). Design: [CLOUD_WORKLOADS.md](../../architecture/CLOUD_WORKLOADS.md) groups 1 to 4, [DEVOPS_DELIVERY.md](../../architecture/DEVOPS_DELIVERY.md) section 4. Foundation it runs on: [phase-2.md](phase-2.md), released ([evidence](../../verification/PHASE2_RELEASE_2026-12-03.md)).
 
 ## In simple words
 
@@ -57,6 +57,15 @@ Each task is one pull request with its tests, merged through the gates and relea
 | 3.11 | **Wake on intent.** Sign-in and apply pages ping the API while the person types | Frontend test | Measured resume time recorded in `docs/verification/` |
 
 **Order.** 3.1, 3.2 and 3.3 first: everything else needs a running application. 3.4 (a to d), 3.6, 3.7 and 3.8 touch separate files and can run in parallel. 3.5 follows 3.4(d), because task status moves in 3.4. 3.9 to 3.11 come last.
+
+## Choices made (technical, the agent's)
+
+- **3.1, one registry, two images.** `vivekium-app` holds both, tagged `python-sha-<commit>` and `node-sha-<commit>`. Terraform takes `python_image_digest` (api, worker, media task) and `node_image_digest` (web); the functions module takes an image per function.
+- **3.1, the adapter in the Python image is gated.** Lambda starts everything in `/opt/extensions` in every function of an image, and the adapter has no off switch: on the worker it would take the runtime from `awslambdaric`. So `backend/lambda-adapter-gate.sh` sits there, starts the adapter only where `AWS_LWA_PORT` is set (the api), and elsewhere registers as an idle extension. The Node image runs the adapter directly.
+- **3.1, health.** `/api/health` (no dependency) answers `{"status", "image_digest"}` for the release smoke test. The phase 2 `/api/health/deep` is not carried over; the database probe returns with 3.3. The web smoke test uses `/` (the landing page, no API call).
+- **3.1, production settings on the functions.** `ENVIRONMENT=production` and `FRONTEND_URL=https://app.vivekium.com` are set by Terraform, so the API does not boot as `development` (interactive docs open) on a public domain. No secret is set; that is 3.2.
+- **3.1, images upgraded at build.** Both runtime stages take OS security fixes at build time, and the Node runtime drops npm, corepack and yarn, which it never runs; the release refuses a fixable HIGH or CRITICAL finding.
+- **3.1, the worker keeps today's handler** (`lambda_worker.lambda_handler`, one task event). An SQS batch reaching it fails and goes to the dead-letter queue until 3.5 gives it the batch handler; nothing sends to the queues before 3.5.
 
 ## Checks for the phase
 

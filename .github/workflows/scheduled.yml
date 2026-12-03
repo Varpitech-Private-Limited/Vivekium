@@ -50,15 +50,19 @@ jobs:
           terraform_version: "1.16.2"
           terraform_wrapper: false
 
-      - name: Newest image digest in the registry
+      - name: Newest digest of each image in the registry
         run: |
-          digest="$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
-            --query 'sort_by(imageDetails, &imagePushedAt)[-1].imageDigest' --output text)"
-          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::notice::The registry holds no image yet; planning with a zero digest."
-            digest="sha256:$(printf '0%.0s' {1..64})"
-          fi
-          echo "TF_VAR_image_digest=${digest}" >> "$GITHUB_ENV"
+          # One repository holds both images; the release tags them python-sha-* and node-sha-*.
+          for image in python node; do
+            digest="$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --query "sort_by(imageDetails[?imageTags[?starts_with(@, '${image}-sha-')]], &imagePushedAt)[-1].imageDigest" \
+              --output text)"
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::notice::The registry holds no ${image} image yet; planning with a zero digest."
+              digest="sha256:$(printf '0%.0s' {1..64})"
+            fi
+            echo "TF_VAR_${image}_image_digest=${digest}" >> "$GITHUB_ENV"
+          done
 
       - name: init
         run: |

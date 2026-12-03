@@ -8,14 +8,22 @@ variable "permissions_boundary_arn" {
   type        = string
 }
 
-variable "image_uri" {
-  description = "Backend image, repository@sha256:digest."
-  type        = string
-}
+variable "images" {
+  description = "The image of each function (api, web, worker): uri is repository@sha256:digest, digest is that digest alone, exposed to the code as IMAGE_DIGEST."
+  type = map(object({
+    uri    = string
+    digest = string
+  }))
 
-variable "image_digest" {
-  description = "The sha256 digest of image_uri, exposed to the code as IMAGE_DIGEST."
-  type        = string
+  validation {
+    condition     = toset(keys(var.images)) == toset(["api", "web", "worker"])
+    error_message = "images must name exactly api, web and worker."
+  }
+
+  validation {
+    condition     = alltrue([for image in values(var.images) : endswith(image.uri, "@${image.digest}")])
+    error_message = "Each image uri must end with @ and its own digest: functions run images by digest, never by tag."
+  }
 }
 
 variable "vpc_id" {

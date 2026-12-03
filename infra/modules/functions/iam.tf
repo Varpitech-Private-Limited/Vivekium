@@ -125,8 +125,8 @@ data "aws_iam_policy_document" "worker" {
   }
 }
 
-# shortcut: the master secret serves only the phase 2 deep health check on the
-# api; phase 3 adds an application database user with IAM auth and drops this.
+# shortcut: the api reads the master secret until phase 3 task 3.3 adds an
+# application database user with IAM auth and drops this.
 data "aws_iam_policy_document" "api_database_secret" {
   statement {
     sid       = "DatabaseSecret"

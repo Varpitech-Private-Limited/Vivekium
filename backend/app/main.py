@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.api import health as health_api
 from app.api import leadership as leadership_api
 from app.api import (
     bgv,
@@ -341,6 +342,8 @@ app.include_router(pipeline.router, prefix="/api/v2/pipeline", tags=["pipeline-v
 # router object as the v1 mount above — one implementation, two prefixes.
 app.include_router(provider.router, prefix="/api/v2/provider", tags=["provider-v2"])
 app.include_router(bd.router, prefix="/api/v2/bd", tags=["bd-v2"])
+# `/api/health`: the release smoke test, served through CloudFront's `/api/*`.
+app.include_router(health_api.router, tags=["health"])
 
 
 @app.get("/health/live")
