@@ -8,15 +8,15 @@
 # torch, torchaudio and torchcodec move in lock step: torchaudio pins the
 # exact torch it was built against and torchcodec 0.12 is the release paired
 # with torch 2.11. Bump all three together or the resolver refuses.
-torch==2.11.0
-torchaudio==2.11.0
-torchcodec==0.12.0
+torch==2.15.0
+torchaudio==2.11.1
+torchcodec==0.17.0
 # pyannote.audio 4 loads the pinned 3.1 pipeline through the same
 # from_pretrained(revision=...) path it uses for its own models, and its
 # inner segmentation and embedding models are pinned per repository by
 # app/diarization.py rather than left to whatever "main" points at.
-pyannote.audio==4.0.7
+pyannote.audio==4.1.1
 # transformers 5 loads the RoBERTa detector from its safetensors file. The
 # hub client is pinned because both libraries above import it.
-transformers==5.5.4
+transformers==5.24.1
 huggingface_hub==1.11.0
