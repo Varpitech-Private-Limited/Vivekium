@@ -83,7 +83,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [agent-workflow.md](engineering/agent-workflow.md) | Context management, handoff, compaction, the extension audit |
 | [sdlc-automation.md](engineering/sdlc-automation.md) | Lifecycle, agent access and quality gates; decided, pending |
 | [rebuild-prompt.md](engineering/rebuild-prompt.md) | The prompt that starts the approved rebuild |
-| [rebuild/](engineering/rebuild/) | One plan per rebuild phase ([phase 0](engineering/rebuild/phase-0.md), [phase 1](engineering/rebuild/phase-1.md), [phase 2](engineering/rebuild/phase-2.md)) and the [sign-in across hosts proposal](engineering/rebuild/sign-in-across-hosts.md) (proposed) |
+| [rebuild/](engineering/rebuild/) | One plan per rebuild phase ([phase 0](engineering/rebuild/phase-0.md), [phase 1](engineering/rebuild/phase-1.md), [phase 2](engineering/rebuild/phase-2.md), [phase 3](engineering/rebuild/phase-3.md)) and the [sign-in across hosts proposal](engineering/rebuild/sign-in-across-hosts.md) (proposed) |
 
 ### `reference/`: lookup material
 
