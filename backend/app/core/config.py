@@ -69,6 +69,7 @@ def _parse_pairs(raw: str, setting: str) -> list[tuple[str, str]]:
         pairs.append((key, value))
     return pairs
 
+import os
 from functools import lru_cache
 
 from pydantic import Field, model_validator
@@ -1651,4 +1652,29 @@ def preflight_delivery_config() -> list[str]:
 
 @lru_cache
 def get_settings() -> Settings:
+    _load_parameters()
     return Settings()
+
+
+def _load_parameters() -> None:
+    """Copy the SecureString parameters under PARAMETER_PATH into the process
+    environment, once per cold start, before Settings reads it.
+
+    The functions carry no secret in their environment or in Terraform state
+    (DEVOPS_DELIVERY section 4); the owner types the values into Parameter
+    Store. The parameter's last path segment is the variable name
+    (`/vivekium/production/JWT_SECRET` -> `JWT_SECRET`). A variable already set
+    wins. Any failure raises: a function that cannot read its secrets must
+    not start on defaults. Values are never logged.
+    """
+    path = os.environ.get("PARAMETER_PATH", "").strip()
+    if not path:
+        return
+    import boto3
+
+    client = boto3.client("ssm")
+    for page in client.get_paginator("get_parameters_by_path").paginate(
+        Path=path, WithDecryption=True, Recursive=False
+    ):
+        for parameter in page["Parameters"]:
+            os.environ.setdefault(parameter["Name"].rsplit("/", 1)[-1], parameter["Value"])

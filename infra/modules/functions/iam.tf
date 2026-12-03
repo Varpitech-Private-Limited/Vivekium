@@ -50,6 +50,12 @@ data "aws_iam_policy_document" "base" {
 # api and worker: database, table, files, models, queue sends. web touches none of it.
 data "aws_iam_policy_document" "data" {
   statement {
+    sid       = "OwnParameters"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${trimsuffix(var.parameter_path, "/")}"]
+  }
+
+  statement {
     sid       = "DatabaseIamAuth"
     actions   = ["rds-db:connect"]
     resources = ["arn:${local.partition}:rds-db:${local.region}:${local.account}:dbuser:${var.db_cluster_resource_id}/*"]

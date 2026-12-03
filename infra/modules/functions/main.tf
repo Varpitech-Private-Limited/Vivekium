@@ -16,21 +16,22 @@ locals {
   functions = {
     api = {
       command = ["api"], timeout = 120, memory = 1024
-      env     = { AWS_LWA_PORT = "8000", AWS_LWA_READINESS_CHECK_PATH = "/api/health" }
+      env     = { AWS_LWA_PORT = "8000", AWS_LWA_READINESS_CHECK_PATH = "/api/health", REQUIRE_JWT_SECRET = "true" }
     }
     web = { command = null, timeout = 30, memory = 1024, env = {} }
     worker = {
       command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 120, memory = 1024
-      env     = {}
+      env     = { REQUIRE_JWT_SECRET = "true" }
     }
   }
 
   env = merge(var.environment, {
-    DB_SECRET_ARN = var.db_secret_arn
-    DB_ENDPOINT   = var.db_endpoint
-    DB_NAME       = var.db_name
-    TABLE_NAME    = element(split("/", var.table_arn), 1)
-    QUEUE_URLS    = jsonencode({ for key, q in var.queues : key => q.url })
+    DB_SECRET_ARN  = var.db_secret_arn
+    DB_ENDPOINT    = var.db_endpoint
+    DB_NAME        = var.db_name
+    TABLE_NAME     = element(split("/", var.table_arn), 1)
+    QUEUE_URLS     = jsonencode({ for key, q in var.queues : key => q.url })
+    PARAMETER_PATH = var.parameter_path
   })
 
   url_domain = { for key, url in aws_lambda_function_url.this : key => trimsuffix(trimprefix(url.function_url, "https://"), "/") }

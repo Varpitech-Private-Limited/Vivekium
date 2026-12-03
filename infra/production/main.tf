@@ -76,11 +76,13 @@ module "functions" {
   permissions_boundary_arn = local.workload_boundary_arn
   images                   = { api = local.python_image, worker = local.python_image, web = local.node_image }
   # Without these the backend boots as `development`: interactive docs open and
-  # development defaults on a public domain. Secrets arrive with task 3.2.
+  # development defaults on a public domain. Secrets are SecureString parameters
+  # under parameter_path, typed by the owner and read at cold start (task 3.2).
   environment = {
     ENVIRONMENT  = "production"
     FRONTEND_URL = local.app_origin
   }
+  parameter_path         = "/vivekium/production/"
   vpc_id                 = module.network.vpc_id
   subnet_ids             = module.network.private_subnet_ids
   queues                 = module.queues.queues

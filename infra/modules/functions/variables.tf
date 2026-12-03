@@ -100,3 +100,12 @@ variable "log_retention_days" {
   type    = number
   default = 30
 }
+
+variable "parameter_path" {
+  description = "Parameter Store path whose SecureString parameters the api and worker load at cold start (values typed by the owner; never in Terraform)."
+  type        = string
+  validation {
+    condition     = can(regex("^/[a-z0-9-]+/[a-z0-9-]+/$", var.parameter_path))
+    error_message = "parameter_path is /<prefix>/<environment>/ with a trailing slash."
+  }
+}
