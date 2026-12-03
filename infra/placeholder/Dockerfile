@@ -1,6 +1,6 @@
 # Placeholder application image for the rebuild (phase 2). One image serves the api, web and worker
 # Lambda functions and the ECS media task.
-FROM public.ecr.aws/lambda/python:3.13-arm64@sha256:00e26599e170a603781eb45e8f0d53b7ef8b8286c42168ae4d757d10fb023b83
+FROM public.ecr.aws/lambda/python:3.15-arm64@sha256:adcb139bbce465d473a4f6f0345cbc59f251b299ecfaed6256522531f63f1810
 
 # The base image lags the distribution's security fixes, and pip (with the
 # libraries it bundles) is needed only to build, never to run.

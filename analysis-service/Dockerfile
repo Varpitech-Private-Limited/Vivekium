@@ -16,7 +16,7 @@
 # ---------------------------------------------------------------------------
 # builder: wheels only. Nothing here reaches the runtime image except /wheels.
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 
@@ -32,7 +32,7 @@ RUN pip wheel --wheel-dir /wheels \
 # ---------------------------------------------------------------------------
 # runtime
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
