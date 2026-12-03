@@ -1,9 +1,10 @@
-"""Redis-backed cache for hot, rarely-changing reads (latency pass §6).
+"""JSON cache for hot, rarely-changing reads (latency pass section 6), on the
+short-lived store (`core/kv.py`, DynamoDB) since rebuild phase 3, task 3.4(a).
 
 Three rules keep this from becoming a source of bugs rather than speed:
 
-1. **A cache miss and a dead Redis look identical to the caller.** Every
-   operation is wrapped so a connection error degrades to "not cached" instead
+1. **A cache miss and an unreachable store look identical to the caller.** A
+   `KvUnavailable` degrades to "not cached" and is logged at warning, instead
    of failing the request. A cache that can take the API down is worse than no
    cache at all.
 
@@ -14,11 +15,24 @@ Three rules keep this from becoming a source of bugs rather than speed:
 
 3. **Only DERIVED or SLOW-CHANGING data.** A job description, a company
    profile, a price list. Never a balance, never a permission, never anything
-   a user just wrote and expects to see back — those must be read through.
+   a user just wrote and expects to see back; those must be read through.
+
+WHERE A KEY LIVES. Every key is built by `key(namespace, *parts)`. Its first
+part is the namespace and becomes the partition (`pk = cache:v1:<namespace>`);
+the remaining parts, joined by `:`, are the sort key. So a sweep is always one
+partition: `invalidate_prefix(key("role_permissions"))` drops the namespace,
+`invalidate_prefix(key("candidate", id))` drops that key and every key below it.
+A string `key()` did not build is refused with ValueError.
+shortcut: one partition per namespace; split a namespace by its first part if
+one ever nears DynamoDB's per-partition rate (about 1,000 writes a second).
 
 The namespace carries a version. Bumping `_VERSION` invalidates everything at
 once, which is the escape hatch when a payload shape changes and stale entries
 would deserialize into the wrong thing.
+
+The Redis client (`_CLIENT`, `_redis`, `close`) is still defined here for the
+modules that have not moved yet (sessions, security codes, rate limits,
+proctoring, run status: task 3.4 (b) to (d)); the cache no longer uses it.
 """
 from __future__ import annotations
 
@@ -26,6 +40,7 @@ import json
 import logging
 from typing import Any, Awaitable, Callable
 
+from app.core import kv
 from app.core.redis_loop import LoopBoundRedis
 
 log = logging.getLogger(__name__)
@@ -35,23 +50,32 @@ _PREFIX = f"pickready:{_VERSION}"
 
 # TTLs, in seconds. Chosen per the latency brief's "5-60 minutes" guidance and
 # by how badly a stale read would read to a user.
-TTL_JOB_DESCRIPTION = 600      # 10 min — edited occasionally, read constantly
+TTL_JOB_DESCRIPTION = 600      # 10 min: edited occasionally, read constantly
 TTL_COMPANY_PROFILE = 900      # 15 min
-TTL_CANDIDATE_PROFILE = 3600   # 1 hour — static between the candidate's edits
+TTL_CANDIDATE_PROFILE = 3600   # 1 hour: static between the candidate's edits
 TTL_SHORT = 60
 
-#: The one loop-bound client for the cache, the rate limiter and the session
-#: store (all three reach it through `_redis()`, which is also the seam the
-#: harness and the tests substitute).
+#: The one loop-bound Redis client for the rate limiter, the session store and
+#: the security codes until they move to `core/kv.py` (all reach it through
+#: `_redis()`, which is also the seam the harness and the tests substitute).
 _CLIENT = LoopBoundRedis(name="cache", socket_timeout=1, connect_timeout=1)
 
 
 def key(*parts: Any) -> str:
-    """Build a namespaced cache key from its parts.
+    """Build a namespaced cache key; the first part is the namespace.
 
     Callers pass the tenant id as a part for anything tenant-scoped; see rule 2.
     """
     return ":".join([_PREFIX, *(str(part) for part in parts)])
+
+
+def _locate(cache_key: str) -> tuple[str, str]:
+    """The (partition, sort key) a `key()` string is stored under."""
+    head = _PREFIX + ":"
+    if not cache_key.startswith(head) or len(cache_key) == len(head):
+        raise ValueError(f"not a cache.key() string: {cache_key!r}")
+    namespace, _, rest = cache_key[len(head):].partition(":")
+    return f"cache:{_VERSION}:{namespace}", rest or kv.NO_SUB
 
 
 def _redis():
@@ -70,34 +94,31 @@ def _redis():
 
 
 async def get(cache_key: str) -> Any | None:
-    client = _redis()
-    if client is None:
-        return None
+    pk, sk = _locate(cache_key)
     try:
-        raw = await client.get(cache_key)
-    except Exception as exc:  # noqa: BLE001
-        log.debug("cache.get_failed key=%s err=%s", cache_key, type(exc).__name__)
+        raw = await kv.get(pk, sk)
+    except kv.KvUnavailable as exc:
+        log.warning("cache.get_failed key=%s err=%s", cache_key, exc)
         return None
     if raw is None:
         return None
     try:
         return json.loads(raw)
-    except (TypeError, ValueError):
+    except ValueError:
         # A value written by an older payload shape. Treat as a miss rather
         # than handing the caller something it cannot read.
+        log.warning("cache.undecodable key=%s", cache_key)
         return None
 
 
-async def set(cache_key: str, value: Any, ttl: int = TTL_SHORT) -> bool:
-    client = _redis()
-    if client is None:
-        return False
+async def set(cache_key: str, value: Any, ttl: int = TTL_SHORT) -> bool:  # noqa: A001
+    pk, sk = _locate(cache_key)
     try:
-        await client.set(cache_key, json.dumps(value, default=str), ex=ttl)
-        return True
-    except Exception as exc:  # noqa: BLE001
-        log.debug("cache.set_failed key=%s err=%s", cache_key, type(exc).__name__)
+        await kv.set(pk, json.dumps(value, default=str), ttl, sk)
+    except kv.KvUnavailable as exc:
+        log.warning("cache.set_failed key=%s err=%s", cache_key, exc)
         return False
+    return True
 
 
 async def invalidate(*cache_keys: str) -> None:
@@ -107,61 +128,36 @@ async def invalidate(*cache_keys: str) -> None:
     a recruiter edits: they see their own change immediately, and everyone else
     sees it within the TTL at worst.
     """
-    client = _redis()
-    if client is None or not cache_keys:
-        return
-    try:
-        await client.delete(*cache_keys)
-    except Exception as exc:  # noqa: BLE001
-        log.debug("cache.invalidate_failed err=%s", type(exc).__name__)
+    for cache_key in cache_keys:
+        pk, sk = _locate(cache_key)
+        try:
+            await kv.delete(pk, sk)
+        except kv.KvUnavailable as exc:
+            log.warning("cache.invalidate_failed key=%s err=%s", cache_key, exc)
 
 
-#: Upper bound on the keys one `invalidate_pattern` sweep will visit.
-#:
-#: `SCAN` is cursor based and returns a partial batch per round trip, so a
-#: pattern matching a large keyspace costs an unbounded number of them. The
-#: only caller is the RBAC role-permission flush, whose keyspace is
-#: (tenants x roles) and is nowhere near this, so the bound is a ceiling on a
-#: pathological pattern rather than a limit the product ever reaches. Stopping
-#: is safe for this data: every entry carries a TTL, so an unswept key expires
-#: on its own rather than serving a stale row for ever.
-_PATTERN_SCAN_LIMIT = 10_000
-_PATTERN_SCAN_BATCH = 100
+async def purge_prefix(prefix_key: str) -> int:
+    """Delete `prefix_key` and every key below it; raises `kv.KvUnavailable`.
 
-
-async def invalidate_pattern(pattern: str) -> None:
-    """Drop every key matching a glob, e.g. `pickready:tenant:*:role_permissions:*`.
-
-    Provenance: `services/tenant_cache.delete_pattern` before the 2026-09-17
-    consolidation; it is the flush `rbac.invalidate_role_permissions` uses when
-    a global capability row changes and every tenant's copy has to go.
-
-    SCAN rather than KEYS, because KEYS blocks the Redis event loop for the
-    whole keyspace and this is called from a request handler.
+    A bare namespace (`key("role_permissions")`) drops the whole partition.
+    Otherwise the match is by whole segments: `key("candidate", "a")` drops
+    `...:candidate:a` and `...:candidate:a:...`, never `...:candidate:ab`.
+    For a caller that must know the purge happened (erasure).
     """
-    client = _redis()
-    if client is None:
-        return
-    seen = 0
+    pk, sk = _locate(prefix_key)
+    if sk == kv.NO_SUB:
+        return await kv.delete_prefix(pk, "")
+    exact = 1 if await kv.delete(pk, sk) else 0
+    return exact + await kv.delete_prefix(pk, sk + ":")
+
+
+async def invalidate_prefix(prefix_key: str) -> None:
+    """`purge_prefix` for a write path: an unreachable store is logged, and every
+    entry carries a TTL, so an unswept key expires on its own."""
     try:
-        async for cache_key in client.scan_iter(
-            match=pattern, count=_PATTERN_SCAN_BATCH
-        ):
-            await client.delete(cache_key)
-            seen += 1
-            if seen >= _PATTERN_SCAN_LIMIT:
-                log.warning(
-                    "cache.invalidate_pattern_truncated pattern=%s visited=%s",
-                    pattern,
-                    seen,
-                )
-                return
-    except Exception as exc:  # noqa: BLE001
-        log.debug(
-            "cache.invalidate_pattern_failed pattern=%s err=%s",
-            pattern,
-            type(exc).__name__,
-        )
+        await purge_prefix(prefix_key)
+    except kv.KvUnavailable as exc:
+        log.warning("cache.invalidate_prefix_failed key=%s err=%s", prefix_key, exc)
 
 
 async def get_or_set(
@@ -184,5 +180,5 @@ async def get_or_set(
 
 
 async def close() -> None:
-    """Release the connection pool at shutdown. Never raises; failures are logged."""
+    """Release the Redis connection pool at shutdown. Never raises; failures are logged."""
     await _CLIENT.aclose()

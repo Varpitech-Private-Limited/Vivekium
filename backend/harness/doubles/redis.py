@@ -12,7 +12,7 @@ way, and between them they issue exactly the commands implemented below:
     workers/status            get, set(ex=)
     services/proctoring/state get, set(nx=, ex=), incr, incrby, expire, delete,
                               exists, scan
-    core/cache                get, set(ex=), delete, scan_iter
+    tests (rate-limit fixture) scan_iter  (core/cache moved to DynamoDB, task 3.4(a))
     api/health                ping, aclose
 
 Anything outside that set is ABSENT rather than approximated. A double that

@@ -44,18 +44,6 @@ async def _factory_or_skip():
     return engine, async_sessionmaker(engine, expire_on_commit=False)
 
 
-def _redis_or_skip():
-    import redis.asyncio as redis_asyncio
-
-    return redis_asyncio.from_url(
-        get_settings().redis_url,
-        encoding="utf-8",
-        decode_responses=True,
-        socket_connect_timeout=2,
-        socket_timeout=2,
-    )
-
-
 class World:
     """One tenant, two candidates. The second one is the control: an erasure
     that deleted everything would pass every "zero residual" assertion."""
@@ -222,10 +210,11 @@ async def test_the_database_classifies_a_chunk_no_writer_classified() -> None:
 
 
 @pytest.mark.asyncio
-async def test_erasure_leaves_zero_residual_vectors_and_zero_cache_keys() -> None:
+async def test_erasure_leaves_zero_residual_vectors_and_zero_cache_keys(
+    state_table: str,
+) -> None:
     engine, factory = await _factory_or_skip()
     world = World()
-    redis = _redis_or_skip()
     subject_keys = [
         cache.key(erasure.CANDIDATE_CACHE_NAMESPACE, str(world.subject)),
         cache.key(
@@ -239,11 +228,8 @@ async def test_erasure_leaves_zero_residual_vectors_and_zero_cache_keys() -> Non
         erasure.CANDIDATE_CACHE_NAMESPACE, str(world.bystander), "profile"
     )
     try:
-        try:
-            for key in [*subject_keys, bystander_key]:
-                await redis.set(key, "cached", ex=300)
-        except Exception:  # noqa: BLE001
-            pytest.skip("no redis reachable, skipping erasure integration test")
+        for key in [*subject_keys, bystander_key]:
+            assert await cache.set(key, "cached", ttl=300) is True
 
         async with factory() as session:
             async with superadmin_scope(session):
@@ -330,10 +316,10 @@ async def test_erasure_leaves_zero_residual_vectors_and_zero_cache_keys() -> Non
                     )
                 ).scalar_one() == 1
 
-        # ZERO RESIDUAL CACHE KEYS, read back from Redis.
+        # ZERO RESIDUAL CACHE KEYS, read back from the store.
         for key in subject_keys:
-            assert await redis.get(key) is None
-        assert await redis.get(bystander_key) == "cached"
+            assert await cache.get(key) is None
+        assert await cache.get(bystander_key) == "cached"
 
         assert receipt.chunks_deleted == 2
         assert receipt.profile_vectors_cleared == 1
@@ -343,8 +329,7 @@ async def test_erasure_leaves_zero_residual_vectors_and_zero_cache_keys() -> Non
         async with factory() as session:
             async with superadmin_scope(session):
                 await _cleanup(session, world)
-        await redis.delete(bystander_key)
-        await redis.aclose()
+        await cache.invalidate(bystander_key)
         await engine.dispose()
 
 

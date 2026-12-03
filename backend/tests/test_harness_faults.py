@@ -791,19 +791,16 @@ async def test_redis_down_makes_the_session_store_refuse_rather_than_fail_open(
 ) -> None:
     """The degradation each caller declared, under one fault.
 
-    The cache answers a MISS, because a cache that can take the API down is
-    worse than no cache. The session store answers 503, because an unavailable
-    session store that fell open would turn revocation into an allow. A fault
-    that produced the same behaviour in both would be hiding the difference the
-    scenario exists to check.
+    The session store answers 503, because an unavailable session store that
+    fell open would turn revocation into an allow. (The cache, which degrades
+    to a miss, is on DynamoDB since task 3.4(a) and outside this fault.)
     """
     from fastapi import HTTPException
 
     from app.services import auth_sessions
 
     with faults.redis_down():
-        assert await cache.get(cache.key("harness", "probe")) is None
-        assert await cache.set(cache.key("harness", "probe"), {"a": 1}) is False
+        assert cache._redis() is None  # noqa: SLF001
 
         with pytest.raises(HTTPException) as caught:
             await auth_sessions.validate("sid", uuid.uuid4(), touch=True)
@@ -819,16 +816,16 @@ async def test_redis_slow_adds_latency_and_changes_no_answer(monkeypatch) -> Non
     monkeypatch.setattr(cache, "_redis", lambda: double)
 
     delay = 0.05
-    probe = cache.key("harness", "slow")
-    await cache.set(probe, {"value": 7}, ttl=60)
+    probe = "harness:slow"
+    await double.set(probe, "7", ex=60)
 
     with faults.redis_slow(delay):
         started = asyncio.get_running_loop().time()
-        assert await cache.get(probe) == {"value": 7}
+        assert await cache._redis().get(probe) == "7"  # noqa: SLF001
         elapsed = asyncio.get_running_loop().time() - started
 
     assert elapsed >= delay
-    assert await cache.get(probe) == {"value": 7}
+    assert await cache._redis().get(probe) == "7"  # noqa: SLF001
 
 
 @pytest.mark.asyncio

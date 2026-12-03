@@ -12,6 +12,8 @@ The new foundation ([phase-2.md](../engineering/rebuild/phase-2.md)) applied to 
 
 A fourth run, 46995148365 (`a7ad77dd`, PR #36), applied `1 added, 3 changed, 1 destroyed` and then stopped at "Smoke test the new versions directly": `api serves another digest`. The new versions ran the new image but kept the old `IMAGE_DIGEST`, because the blanket `kms:Decrypt` deny stops Lambda returning environment variables to the release role, so Terraform saw them as empty and the change never landed. `live` was not moved, so the site kept serving `sha256:96bbb993...`. Fixed by register I-50.
 
+The fifth run, 47000075496 (`aef162d2`, PR #37), proves the fix: its plan showed `~ "IMAGE_DIGEST" = "sha256:96bbb993..." -> "sha256:6381619f..."` on each function (the environment was read, not `+ variables`), `1 to add, 3 to change, 1 to destroy`. It succeeded end to end, tag `release-20261203-aef162d21ac4`, and `https://d1lu46peijo096.cloudfront.net/api/health` then returned `{"status": "ok", "image_digest": "sha256:6381619fd71cd8d799ba099c833c3a99e96db98885a5f01aa01dbf4ac01bfa41"}`.
+
 Between the second and third runs the administrator switched off deletion protection on `vivekium-state` so the release could replace it. A `scan --select COUNT` returned `0` first. The replacement is created with protection on.
 
 The one resource the first plan destroyed was the old `vivekium.com` certificate in us-east-1, which `acm list-certificates` showed as `InUse: False`.

@@ -20,7 +20,7 @@ which is why it is the one that got built.
 
 IN PROCESS, NOT DISTRIBUTED, AND THAT IS THE WHOLE DESIGN
 -----------------------------------------------------------
-There is no lock in Redis here. `core.cache.get_or_set` already records why: a
+There is no lock in the store here. `core.cache.get_or_set` already records why: a
 distributed lock costs a round trip on every hit and a stuck lock takes the
 endpoint down. What this module removes is the narrower and much more common
 waste, N concurrent calls inside ONE process, and it removes it with a plain
