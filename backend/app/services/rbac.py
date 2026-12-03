@@ -26,6 +26,7 @@ from sqlalchemy import or_, select, text
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import cache
 from app.models.enums import Role
 from app.models.tenant import RolePermission
 from app.models.user import User
@@ -34,7 +35,7 @@ from app.services import tenant_cache
 
 
 def _role_cache_key(tenant_id: uuid.UUID | None, role: Role) -> str:
-    return f"pickready:tenant:{tenant_id or 'global'}:role_permissions:{role.value}"
+    return cache.key("role_permissions", tenant_id or "global", role.value)
 
 
 async def _permission_rows(
@@ -68,7 +69,7 @@ async def invalidate_role_permissions(
     tenant_id: uuid.UUID | None, roles: list[Role] | None = None
 ) -> None:
     if tenant_id is None:
-        await tenant_cache.delete_pattern("pickready:tenant:*:role_permissions:*")
+        await tenant_cache.delete_prefix(cache.key("role_permissions"))
         return
     for role in roles or list(Role):
         await tenant_cache.delete(_role_cache_key(tenant_id, role))

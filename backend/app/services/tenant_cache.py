@@ -1,32 +1,15 @@
-"""Tenant-scoped cache facade over the ONE Redis client, `app.core.cache`.
+"""Tenant-scoped cache facade over the one cache, `app.core.cache`.
 
-WHY THIS MODULE IS NOW FOUR DELEGATIONS AND NOTHING ELSE
----------------------------------------------------------
-It used to build its own `redis.asyncio` client, with NO
-`socket_connect_timeout` and NO `socket_timeout`, and to open and close a fresh
-one on EVERY call. That is the hot path: `rbac._permission_rows` reads through
-here, and `require_capability` calls it on essentially every authorized route
-in the product.
+Four delegations and nothing else. It once built its own `redis.asyncio`
+client with no socket timeouts, on the hot path `rbac._permission_rows` reads
+through for essentially every authorized route; folding it into `core/cache`
+(2026-09-17) left one cache implementation. Since rebuild task 3.4(a) that
+cache lives on the short-lived store (`core/kv.py`, DynamoDB).
 
-The `except Exception` guards it carried could not save it. They catch a raised
-error; they cannot catch a HANG, and an unreachable Redis does not raise, it
-blocks. With no socket timeout a network partition between the API task and
-ElastiCache would have stalled every RBAC-gated request in the product until
-the kernel gave up on the connection, and `/health` would have kept answering,
-because the same class of failure is what the broker publish timeout taught
-this repository once already (claude.md, 2026-08-05).
-
-So this is a "one implementation per concept" repair, not a patch: there were
-two Redis cache layers, and the one missing the guard was the one on the hot
-path. `app/core/cache.py` already had all three properties this needed -- one
-second connect and read timeouts, a lazily-built module-level client so a
-request does not pay for a handshake, and an `_unavailable` latch so an outage
-costs one failed connection rather than one per request. This module keeps its
-own NAME and its own KEY FORMAT (`pickready:tenant:<id>:...`, spelled by its
-callers and swept by `tests/test_cache_tenant_keying.py`) and owns no client.
-
-Behaviour on the happy path and on a genuine Redis outage is unchanged: a read
-returns None, a write is dropped, and the caller falls through to Postgres.
+Callers build keys with `cache.key(namespace, ...)`, the tenant as a part
+(swept by `tests/test_cache_tenant_keying.py`). A read returns None on a miss
+or an unreachable store, a write is dropped and logged, and the caller falls
+through to Postgres.
 """
 from __future__ import annotations
 
@@ -50,6 +33,6 @@ async def delete(key: str) -> None:
     await cache.invalidate(key)
 
 
-async def delete_pattern(pattern: str) -> None:
-    """Drop every key matching a glob. See `cache.invalidate_pattern`."""
-    await cache.invalidate_pattern(pattern)
+async def delete_prefix(prefix_key: str) -> None:
+    """Drop a key and every key below it. See `cache.purge_prefix`."""
+    await cache.invalidate_prefix(prefix_key)

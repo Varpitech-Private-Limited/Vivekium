@@ -48,12 +48,19 @@ done
 PGPORT_TEST=55432
 REDIS_PORT_TEST=6381
 S3_PORT_TEST=9101
+DYNAMODB_PORT_TEST=8101
 DB_NAME=readypick_test
 DB_USER=readypick_test
 DB_PASSWORD=readypick_test
 
 export DATABASE_URL="postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@127.0.0.1:${PGPORT_TEST}/${DB_NAME}"
 export REDIS_URL="redis://127.0.0.1:${REDIS_PORT_TEST}/0"
+# The short-lived store (core/kv.py) on DynamoDB Local. The credentials are
+# DynamoDB Local's: it accepts any letters and digits, and they protect nothing.
+export TABLE_NAME="vivekium-state-test"
+export DYNAMODB_ENDPOINT_URL="http://127.0.0.1:${DYNAMODB_PORT_TEST}"
+export AWS_ACCESS_KEY_ID="dynamodblocal"
+export AWS_SECRET_ACCESS_KEY="dynamodblocal"
 # Not a secret. It signs tokens that exist for the duration of one test run
 # against a database that lives in tmpfs, and it is committed so a clean clone
 # needs no local file to produce a green suite. Long enough to clear the
@@ -91,12 +98,12 @@ teardown() {
 
 if [[ "${BRING_UP}" -eq 1 ]]; then
   trap teardown EXIT
-  echo "==> Starting the test stack (postgres, redis, minio)"
-  # The three long-running services are named explicitly. `up --wait` treats a
+  echo "==> Starting the test stack (postgres, redis, minio, dynamodb)"
+  # The long-running services are named explicitly. `up --wait` treats a
   # container that EXITS as a failure, including the one-shot `minio-init` that
   # exits 0 having done its job, so waiting on the whole project returns 1 on a
   # perfectly healthy stack.
-  "${COMPOSE[@]}" up -d --wait postgres redis minio
+  "${COMPOSE[@]}" up -d --wait postgres redis minio dynamodb
 fi
 
 # The bucket, asserted rather than assumed. `minio-init` provisions it on a
@@ -129,6 +136,11 @@ echo "==> Recreating ${DB_NAME}"
 # reproducibility hole waiting for a fixed-identifier key to fall into it.
 echo "==> Flushing the test Redis"
 "${COMPOSE[@]}" exec -T redis redis-cli FLUSHALL >/dev/null
+
+# And to the short-lived store. DynamoDB Local runs in memory, so recreating the
+# container is its flush; the suite creates the table (tests/conftest.py).
+echo "==> Flushing the test DynamoDB"
+"${COMPOSE[@]}" up -d --wait --force-recreate dynamodb >/dev/null
 
 echo "==> alembic upgrade head"
 ( cd "${REPO_ROOT}/backend" && python -m alembic upgrade head >/dev/null )

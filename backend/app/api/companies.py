@@ -36,6 +36,7 @@ from app.api.deps import (
     require_capability,
     require_organisation_wide,
 )
+from app.core import cache
 from app.core.config import get_settings
 from app.models.company import Company, EmailTemplate, HiringManager
 from app.models.compliance import (
@@ -205,7 +206,7 @@ async def get_company_profile(
     Never 404s: a tenant that has not authored a profile yet gets empty
     sections rather than an error, so the page opens straight into the form.
     """
-    cache_key = f"pickready:tenant:{user.tenant_id}:company_profile"
+    cache_key = cache.key("company_profile", user.tenant_id)
     cached = await tenant_cache.get_json(cache_key)
     if cached is not None:
         return CompanyProfileOut.model_validate(cached)
@@ -307,7 +308,7 @@ async def update_company_profile(
     if "benefits" in sent:
         company.benefits_text = body.benefits
     await session.flush()
-    await tenant_cache.delete(f"pickready:tenant:{user.tenant_id}:company_profile")
+    await tenant_cache.delete(cache.key("company_profile", user.tenant_id))
     await audit(
         session,
         tenant_id=user.tenant_id,

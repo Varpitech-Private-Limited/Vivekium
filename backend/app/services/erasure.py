@@ -11,7 +11,7 @@ of the person's data survive it:
   `(source_type, source_id)` with its own `tenant_id` foreign key and no
   reference to `candidates` at all, so a resume's chunks and their embeddings
   outlive the candidate row entirely.
-* **Caches.** Redis holds no foreign keys and answers every read that arrives
+* **Caches.** The cache (DynamoDB, `core/kv.py`) holds no foreign keys and answers every read that arrives
   before a TTL expires.
 
 And a vector is not an anonymisation. Published inversion work recovers 50 to
@@ -40,7 +40,7 @@ RAISES, NEVER DEGRADES
 Every step raises on failure, including the cache purge. An erasure that
 silently failed to clear a cache is the finding, and reporting success would
 make it unfindable. This is the opposite of `core/cache`'s contract, which
-degrades to "not cached" so a Redis outage cannot take a request down, and the
+degrades to "not cached" so a store outage cannot take a request down, and the
 difference is deliberate: a slow page is not a data-protection breach.
 """
 from __future__ import annotations
@@ -54,8 +54,7 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import cache
-from app.core.config import get_settings
+from app.core import cache, kv
 from app.models.deletion import CandidateDeletionRequest
 from app.services import audit, chunk_acl, deletion_requests
 
@@ -369,12 +368,6 @@ async def job_closure_erasure(
     return receipt
 
 
-def candidate_cache_patterns(candidate_id: uuid.UUID | str) -> tuple[str, ...]:
-    """Every Redis key pattern that may hold this candidate's data."""
-    scoped = cache.key(CANDIDATE_CACHE_NAMESPACE, str(candidate_id))
-    return (scoped, f"{scoped}:*")
-
-
 class CachePurgeFailed(RuntimeError):
     """The cache could not be reached, so the erasure is not complete."""
 
@@ -382,32 +375,19 @@ class CachePurgeFailed(RuntimeError):
 async def purge_candidate_cache(candidate_id: uuid.UUID | str) -> int:
     """Delete every cached value under the candidate namespace. Raises.
 
-    Builds its own client rather than reusing `core/cache`, whose whole contract
-    is to swallow a Redis failure and answer "not cached". That is right for a
-    read path and wrong here: an erasure that could not reach Redis has not
-    erased anything from it, and must say so.
+    Uses `cache.purge_prefix`, the raising half of the cache, rather than
+    `invalidate_prefix`, whose contract is to log a store failure and carry on.
+    That is right for a write path and wrong here: an erasure that could not
+    reach the store has not erased anything from it, and must say so.
     """
-    import redis.asyncio as redis_asyncio  # noqa: PLC0415 -- one call path
-
-    client = redis_asyncio.from_url(
-        get_settings().redis_url,
-        encoding="utf-8",
-        decode_responses=True,
-        socket_connect_timeout=5,
-        socket_timeout=5,
-    )
-    deleted = 0
     try:
-        for pattern in candidate_cache_patterns(candidate_id):
-            async for found in client.scan_iter(match=pattern, count=200):
-                deleted += int(await client.delete(found))
-    except Exception as exc:  # noqa: BLE001 -- re-raised as a named failure
+        return await cache.purge_prefix(
+            cache.key(CANDIDATE_CACHE_NAMESPACE, str(candidate_id))
+        )
+    except kv.KvUnavailable as exc:
         raise CachePurgeFailed(
-            f"the candidate cache could not be purged: {type(exc).__name__}"
+            f"the candidate cache could not be purged: {exc}"
         ) from exc
-    finally:
-        await client.aclose()
-    return deleted
 
 
 async def cascade_erasure(
