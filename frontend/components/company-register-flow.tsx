@@ -27,6 +27,7 @@ import { firebaseAuth } from "@/lib/firebase";
 import { friendlyAuthError } from "@/lib/firebase-session";
 import { useAuth } from "@/lib/auth-context";
 import { openSubscriptionCheckout } from "@/lib/razorpay";
+import { useVisibleInterval } from "@/lib/visible-poll";
 import type {
   AuthSession,
   OnboardingState,
@@ -117,18 +118,17 @@ export function CompanyRegisterFlow() {
     void loadState();
   }, [loadState]);
 
-  React.useEffect(() => {
-    if (!paymentPending || state?.stage !== "choose_pack") return;
-    const timer = window.setInterval(() => {
-      void apiGet<OnboardingState>(`${BASE}/state`).then((next) => {
+  useVisibleInterval(
+    () =>
+      apiGet<OnboardingState>(`${BASE}/state`).then((next) => {
         setState(next);
         if (next.stage === "set_password") setPaymentPending(false);
       }).catch(() => {
         setNotice("Your first charge is still being confirmed. Keep this page open or return later to continue.");
-      });
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [paymentPending, state?.stage]);
+      }),
+    5000,
+    paymentPending && state?.stage === "choose_pack",
+  );
 
   // The plan step reads the same server-owned prices the public page displays.
   React.useEffect(() => {

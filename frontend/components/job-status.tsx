@@ -28,6 +28,7 @@ import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { ApiError, apiGet, apiPost } from "@/lib/api";
+import { whenVisible } from "@/lib/visible-poll";
 
 export type JobState =
   | "queued"
@@ -115,6 +116,7 @@ export function useJobStatus(
 
   React.useEffect(() => {
     let cancelled = false;
+    const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let unchanged = 0;
     let lastSeen = "";
@@ -125,9 +127,9 @@ export function useJobStatus(
     };
 
     const poll = async () => {
+      // Hidden tab: no request and no next timer until it is visible again.
+      await whenVisible(stop.signal);
       if (cancelled) return;
-      // Hidden tab: no request, no timer. `visibilitychange` restarts it.
-      if (document.hidden) return;
       try {
         const next = await apiGet<JobStatusData>(
           `/job-status/resource/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}`
@@ -154,20 +156,11 @@ export function useJobStatus(
       schedule();
     };
 
-    const onVisibility = () => {
-      if (!document.hidden && !cancelled) {
-        if (timer) clearTimeout(timer);
-        unchanged = 0;
-        void poll();
-      }
-    };
-
-    document.addEventListener("visibilitychange", onVisibility);
     void poll();
     return () => {
       cancelled = true;
+      stop.abort();
       if (timer) clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [resourceType, resourceId, epoch]);
 

@@ -54,6 +54,7 @@ import { useParams } from "next/navigation";
 
 import { VivekiumAiMark } from "@/components/brand";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { whenVisible } from "@/lib/visible-poll";
 import {
   JOB_GRADES,
   jobGradeLabel,
@@ -661,6 +662,7 @@ export default function OrgJobDetailPage() {
           break;
         }
         await new Promise((resolve) => window.setTimeout(resolve, 1500));
+        await whenVisible();
       }
       if (!finished) {
         throw new Error("AI matching is taking longer than six minutes. The job is still running; refresh this page to check its results.");

@@ -67,6 +67,7 @@
  */
 
 import * as React from "react";
+import { useVisibleInterval } from "@/lib/visible-poll";
 import {
   AlertTriangle,
   Loader2,
@@ -305,13 +306,12 @@ export function JobSwotAnalysisPanel({
 
   // Re-read a generating document until the worker has finished with it.
   const documentGenerating = analysis?.status === "generating";
-  React.useEffect(() => {
-    if (!documentGenerating) return;
-    if (polls.current >= GENERATION_POLL_LIMIT) {
-      setPollExhausted(true);
-      return;
-    }
-    const timer = window.setTimeout(async () => {
+  useVisibleInterval(
+    async () => {
+      if (polls.current >= GENERATION_POLL_LIMIT) {
+        setPollExhausted(true);
+        return;
+      }
       polls.current += 1;
       try {
         const res = await apiGet<SwotAnalysis>(`${BASE}/${jobId}/swot-analysis`);
@@ -330,9 +330,10 @@ export function JobSwotAnalysisPanel({
           error instanceof Error ? error.message : "The SWOT could not be loaded."
         );
       }
-    }, GENERATION_POLL_MS);
-    return () => window.clearTimeout(timer);
-  }, [documentGenerating, analysis, jobId, announce]);
+    },
+    GENERATION_POLL_MS,
+    documentGenerating && !pollExhausted && !loadError,
+  );
 
   const runGeneration = async (overwrite: boolean) => {
     setRequesting(true);

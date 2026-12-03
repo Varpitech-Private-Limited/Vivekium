@@ -107,7 +107,7 @@ async def test_one_candidate_thread_per_tenant_is_reused() -> None:
 
 
 async def test_a_retried_send_produces_one_message_not_two() -> None:
-    """The double-clicked button, the websocket replay and the task retry all
+    """The double-clicked button, the retried send and the task retry all
     arrive here carrying the same client token."""
     engine, factory = await _factory_or_skip()
     try:

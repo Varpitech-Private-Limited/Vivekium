@@ -37,7 +37,7 @@ from app.models.conversation import (
     PARTY_EMPLOYER_HR,
 )
 from app.schemas.verification import InboundEmailIn, InboundEmailOut
-from app.services import conversations, realtime
+from app.services import conversations
 from app.workers.dispatch import dispatch_after_commit
 
 logger = logging.getLogger(__name__)
@@ -186,7 +186,7 @@ async def _match_conversation_reply(
         )
 
     try:
-        message = await conversations.post_message(
+        await conversations.post_message(
             session,
             conversation_id=conversation_id,
             tenant_id=tenant_id,
@@ -213,15 +213,6 @@ async def _match_conversation_reply(
             ),
             {"vid": str(row["bgv_verification_id"])},
         )
-
-    realtime.publish_after_commit(
-        session,
-        realtime.message_event(
-            tenant_id=tenant_id,
-            conversation_id=conversation_id,
-            message=message,
-        ),
-    )
     return InboundEmailOut(matched=True)
 
 

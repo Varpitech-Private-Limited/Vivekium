@@ -30,6 +30,7 @@
 // unmonitored mode and the page never mounts this outside the shell.
 
 import * as React from "react";
+import { useVisibleInterval } from "@/lib/visible-poll";
 import Link from "next/link";
 import { ArrowLeft, ArrowUp, CheckCircle2, Loader2, Trash2 } from "lucide-react";
 
@@ -253,16 +254,12 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
   // asked for again until it can be answered. The server's answer is the
   // only thing that ends the wait; a spoken answer being transcribed is
   // followed by its own poll and needs no second one.
-  React.useEffect(() => {
-    if (!conversation) return;
-    const waiting =
-      conversation.status === "preparing" ||
+  const waiting =
+    conversation !== null &&
+    (conversation.status === "preparing" ||
       conversation.status === "paused" ||
-      (conversation.status === "active" && Boolean(conversation.turn?.paused) && !voiceHoldsClock);
-    if (!waiting) return;
-    const timer = window.setTimeout(() => void resync(), WAITING_POLL_MS);
-    return () => window.clearTimeout(timer);
-  }, [conversation, resync, voiceHoldsClock]);
+      (conversation.status === "active" && Boolean(conversation.turn?.paused) && !voiceHoldsClock));
+  useVisibleInterval(resync, WAITING_POLL_MS, waiting);
 
   // The proctoring layer released a pause: the server extended the deadline
   // by however long it lasted, so the face re-reads it.

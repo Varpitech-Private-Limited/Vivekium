@@ -1,17 +1,17 @@
 "use client";
 
-// One conversation, live.
+// One conversation, kept current by polling.
 //
-// WHY THE SOCKET'S STATE IS ON SCREEN
-// A chat that has quietly stopped updating is indistinguishable from a chat
-// nobody has written in, and the person looking at it has no way to tell. So
-// the connection says which of the two it is, and when it is down the thread is
-// kept current by refetching rather than by hoping. A degradation is recorded,
-// never silent (claude.md, 2026-09-09).
+// HOW IT STAYS CURRENT
+// There is no socket (rebuild phase 3, task 3.6). The newest page is re-read
+// every `MESSAGE_POLL_MS` while the tab is visible, through the same `sync`
+// that opens the thread and that the Refresh button calls. A read that fails
+// puts its reason on screen: a chat that has quietly stopped updating is
+// indistinguishable from a chat nobody has written in (claude.md, 2026-09-09).
 //
 // WHY A SENT MESSAGE IS RECONCILED BY ID AND NOT APPENDED
 // The same message arrives twice by design: once as the POST's response and
-// once through the socket. Both carry the server's id, so the list is keyed on
+// once in the next poll. Both carry the server's id, so the list is keyed on
 // it and the second arrival replaces the first rather than doubling it. A
 // client-side "did I send this" flag would get this wrong the moment a second
 // recruiter had the same thread open.
@@ -31,23 +31,22 @@
 // looks available and is not is the specific way a gate becomes infuriating.
 
 import * as React from "react";
-import { Loader2, Paperclip, RefreshCw, Send, Wifi, WifiOff } from "lucide-react";
+import { Loader2, Paperclip, RefreshCw, Send } from "lucide-react";
 import { InlineError } from "@/components/page-primitives";
 
 import {
   type Message,
-  type StreamState,
-  OFFLINE_REFRESH_MS,
+  MESSAGE_POLL_MS,
   attachmentUrl,
   listMessages,
   listMessagesBefore,
   markConversationRead,
-  openConversationStream,
   readableSize,
   sendMessage,
   uploadAttachment,
 } from "@/lib/conversations";
 import { useComposerToken } from "@/lib/composer-token";
+import { useVisibleInterval } from "@/lib/visible-poll";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -58,12 +57,6 @@ const PARTY_LABEL: Record<Message["author_party"], string> = {
   candidate: "Candidate",
   employer_hr: "Previous employer",
   system: "Vivekium",
-};
-
-const STATE_LABEL: Record<StreamState, string> = {
-  connecting: "Connecting",
-  live: "Live",
-  offline: "Reconnecting, refreshing meanwhile",
 };
 
 /** One page, matching the server's default. Used to decide whether asking for
@@ -78,7 +71,7 @@ function byOldestFirst(messages: Message[]): Message[] {
   );
 }
 
-/** Merge on the SERVER's id, so the POST response and the socket frame for one
+/** Merge on the SERVER's id, so the POST response and the polled copy of one
  *  message are one row however they are ordered. */
 function merge(existing: Message[], arriving: Message[]): Message[] {
   const byId = new Map(existing.map((message) => [message.id, message]));
@@ -86,9 +79,8 @@ function merge(existing: Message[], arriving: Message[]): Message[] {
     const previous = byId.get(message.id);
     byId.set(
       message.id,
-      // The fetched copy carries attachments; a socket frame does not. Keeping
-      // the richer one means an attachment does not vanish when the live frame
-      // for the same message arrives second.
+      // Keep the copy that carries attachments, so an attachment does not
+      // vanish when a copy of the same message without them arrives second.
       previous && previous.attachments.length && !message.attachments.length
         ? { ...message, attachments: previous.attachments }
         : message,
@@ -108,7 +100,6 @@ export function ConversationPanel({
 }) {
   const { toast } = useToast();
   const [messages, setMessages] = React.useState<Message[]>([]);
-  const [state, setState] = React.useState<StreamState>("connecting");
   const [draft, setDraft] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -116,14 +107,21 @@ export function ConversationPanel({
   const endRef = React.useRef<HTMLDivElement | null>(null);
   const fileRef = React.useRef<HTMLInputElement | null>(null);
   const composerToken = useComposerToken();
+  const held = React.useRef(messages);
+  held.current = messages;
 
   const sync = React.useCallback(async () => {
     try {
       const page = await listMessages(conversationId, PAGE);
+      // Marked read only when the page brought a message this screen did not
+      // hold, so a quiet poll is one read and no write.
+      const fresh = page.some(
+        (message) => !held.current.some((known) => known.id === message.id),
+      );
       setMessages((current) => merge(current, page));
       setHasMore(page.length >= PAGE);
       setLoadError(null);
-      await markConversationRead(conversationId);
+      if (fresh) await markConversationRead(conversationId);
     } catch (error) {
       setLoadError(apiErrorMessage(error));
     }
@@ -132,22 +130,9 @@ export function ConversationPanel({
   React.useEffect(() => {
     setMessages([]);
     void sync();
-    const close = openConversationStream(conversationId, {
-      onMessage: (message) => setMessages((current) => merge(current, [message])),
-      onSync: () => void sync(),
-      onState: setState,
-    });
-    return close;
   }, [conversationId, sync]);
 
-  // The degraded mode, and ONLY the degraded mode. While the socket is live
-  // this interval does not exist, so a healthy connection never pays for a
-  // poll that has nothing to find.
-  React.useEffect(() => {
-    if (state !== "offline") return;
-    const timer = setInterval(() => void sync(), OFFLINE_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [state, sync]);
+  useVisibleInterval(sync, MESSAGE_POLL_MS);
 
   React.useEffect(() => {
     endRef.current?.scrollIntoView({ block: "nearest" });
@@ -209,15 +194,7 @@ export function ConversationPanel({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 text-xs font-medium">
-          {state === "live" ? (
-            <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
-          ) : (
-            <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-          {STATE_LABEL[state]}
-        </span>
+      <div className="flex items-center justify-end gap-2">
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void sync()}>
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="ml-1">Refresh</span>

@@ -70,3 +70,10 @@ Sections of `docs/product/PRD.md` and `docs/architecture/ESD.md` that described 
 - **Why obsolete:** owner statement of 2026-10-31 (register A-25). The withhold stopped every security code and every notification from reaching a real mailbox, and the sweep would have erased persistent demo accounts and their business records.
 - **Replaced by:** [../operations/DEMO_MODE.md](../operations/DEMO_MODE.md) and register A-25.
 - **Original:** `git show b222eff4:backend/app/services/demo_access.py` and `git show b222eff4:backend/app/workers/tasks_demo.py`.
+
+## K. Conversation WebSocket and the realtime hub (2026-09 to 2026-12-03)
+
+- **What:** one read-only socket per open recruiter thread (`/api/v1/conversations/{id}/stream`), fed by Redis publish and subscribe on a per-tenant channel (`services/realtime.py`), published after commit from every message write, stopped by the API lifespan; the panel showed Live or Reconnecting and polled every 15 s only while the socket was down. The candidate page had no socket and refetched on focus.
+- **Why obsolete:** the serverless rebuild (register I-39, CLOUD_WORKLOADS group 1, decision D1) runs the API as functions that cannot hold a connection, and Redis leaves the stack. The socket only ever said "this thread changed".
+- **Replaced by:** rebuild task 3.6: both chat screens poll the newest message page every 5 s while visible, and every poller waits on `frontend/lib/visible-poll.ts`. `backend/tests/test_websocket_removed.py` keeps the socket out.
+- **Original:** `git show aef162d2:backend/app/services/realtime.py`, `git show aef162d2:backend/app/api/conversations.py` and `git show aef162d2:frontend/lib/conversations.ts`.
