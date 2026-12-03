@@ -32,6 +32,14 @@ os.environ.setdefault(
     "postgresql+asyncpg://readypick_test:readypick_test@127.0.0.1:55432/readypick_test",
 )
 os.environ.setdefault("REDIS_URL", "redis://127.0.0.1:6381/0")
+# The short-lived store (`core/kv.py`): DynamoDB Local in the test stack, on a
+# port nothing else claims, for the same reason as the Postgres port above.
+# DynamoDB Local accepts any letters-and-digits credentials; these also keep a
+# developer's real AWS profile out of the suite. They protect nothing.
+os.environ.setdefault("TABLE_NAME", "vivekium-state-test")
+os.environ.setdefault("DYNAMODB_ENDPOINT_URL", "http://127.0.0.1:8101")
+os.environ.setdefault("AWS_ACCESS_KEY_ID", "dynamodblocal")
+os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "dynamodblocal")
 # Not a secret: it signs tokens for one test run against a tmpfs database. Long
 # enough to clear the 32-byte HMAC recommendation so a run is not buried in
 # InsecureKeyLengthWarning.
@@ -89,3 +97,60 @@ def _reset_provider_breaker():
     llm_router.clear_provider_breaker()
     yield
     llm_router.clear_provider_breaker()
+
+
+def _create_state_table() -> str:
+    """The short-lived store's table on DynamoDB Local, shaped as Terraform
+    shapes `vivekium-state` (infra/modules/tables), created when absent."""
+    import boto3
+    import botocore.config
+
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    client = boto3.client(
+        "dynamodb",
+        endpoint_url=settings.dynamodb_endpoint_url,
+        region_name=settings.aws_region,
+        # A local endpoint answers at once or not at all; do not retry for a minute.
+        config=botocore.config.Config(connect_timeout=2, retries={"max_attempts": 1}),
+    )
+    if settings.table_name not in client.list_tables()["TableNames"]:
+        client.create_table(
+            TableName=settings.table_name,
+            AttributeDefinitions=[
+                {"AttributeName": "pk", "AttributeType": "S"},
+                {"AttributeName": "sk", "AttributeType": "S"},
+            ],
+            KeySchema=[
+                {"AttributeName": "pk", "KeyType": "HASH"},
+                {"AttributeName": "sk", "KeyType": "RANGE"},
+            ],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        client.get_waiter("table_exists").wait(TableName=settings.table_name)
+    return settings.table_name
+
+
+@pytest.fixture(scope="session")
+def state_table() -> str:
+    """The table, for a test that needs the store. With no DynamoDB Local
+    reachable it ERRORS rather than skips: a skipped store test is a store
+    nobody tested."""
+    return _create_state_table()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _state_table_when_reachable() -> None:
+    """Create the table for every test that reaches the store indirectly (the
+    erasure purge, the RBAC cache), not only for tests that ask for it. A run
+    without DynamoDB Local (a database-free unit run) gets a named warning;
+    tests that request `state_table` still error there."""
+    import warnings
+
+    from botocore.exceptions import ConnectionError as BotoConnectionError
+
+    try:
+        _create_state_table()
+    except BotoConnectionError as exc:
+        warnings.warn(f"DynamoDB Local unreachable, state table not created: {exc}", stacklevel=1)

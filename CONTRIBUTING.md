@@ -44,7 +44,7 @@ and nothing is lost.
 
 ## The test stack
 
-`docker-compose.test.yml`, project name `readypick-test`. Three services, and
+`docker-compose.test.yml`, project name `readypick-test`. Four services, and
 their versions track `infra/` rather than being chosen:
 
 | Service | Image | Host port | Tracks |
@@ -52,6 +52,7 @@ their versions track `infra/` rather than being chosen:
 | Postgres + pgvector | `pgvector/pgvector:pg16` | **55432** | `infra/legacy/modules/rds/variables.tf`: `engine_version = "16"`, `parameter_group_family = "postgres16"`. RDS pins the major only and lets the minor move under `auto_minor_version_upgrade`, so the major is the only thing there is to match. |
 | Redis | `redis:7.2-alpine` | **6381** | `infra/legacy/modules/elasticache/variables.tf`: `engine_version = "7.1"`, family `redis7`. There is no `redis:7.1` image; see below. |
 | MinIO (S3) | `minio/minio:RELEASE.2025-04-22T22-12-26Z` | **9101** API, **9102** console | The `s3` module. `app/core/config.py` already declares `s3_endpoint_url` for exactly this. |
+| DynamoDB Local | `amazon/dynamodb-local:3.1.0`, pinned by digest | **8101** | `infra/modules/tables` (`vivekium-state`, `pk`/`sk`, TTL `expires_at`). In memory; the suite creates the table (`tests/conftest.py`, `state_table`). |
 
 ### Why those ports and not the defaults
 
