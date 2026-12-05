@@ -1,6 +1,6 @@
 # DevOps and delivery design
 
-**Status:** decided, pending (register I-39; access per I-42). **Reviewed:** 2026-11-30 (read against `.github/workflows/deploy.yml`, `infra/`, `scripts/`, `backend/tests` and the repository settings). Nothing here is built or deployed. What runs where is [CLOUD_WORKLOADS.md](CLOUD_WORKLOADS.md). Direction: [register](../decisions/REGISTER.md) I-30 to I-38.
+**Status:** decided, pending (register I-39; access per I-42). **Reviewed:** 2026-11-30 (read against `.github/workflows/deploy.yml`, `infra/`, `scripts/`, `backend/tests` and the repository settings). Section 2 and this review date are history. Built since: `infra/bootstrap/` (applied to the current account 2026-12-05, [AWS_BOOTSTRAP.md](../operations/AWS_BOOTSTRAP.md)) and the phase 2 foundation and pipelines, which no account runs today. What runs where is [CLOUD_WORKLOADS.md](CLOUD_WORKLOADS.md). Direction: [register](../decisions/REGISTER.md) I-30 to I-38.
 
 ## 1. Fixed by the owner
 
@@ -23,7 +23,7 @@ The lesson carried forward: **one path changes production.**
 
 | The owner does | The engineer does |
 |---|---|
-| Creates the account on the **Paid plan** (the Free plan excludes AWS Marketplace, which bills Claude), adds a payment method, creates the IAM administrator user and its access key and enters them with `aws configure` | Works with the access key and secret of the IAM administrator user (I-42) |
+| Creates the account on the **Paid plan** (the Free plan excludes AWS Marketplace, which bills Claude), adds a payment method, sets up IAM Identity Center access (I-52) | Works through the SSO profile `vivekium-admin` |
 | Turns on MFA for root and the administrator; creates no root key | State storage, GitHub trust (OIDC), release roles, budgets |
 | Accepts the AWS Marketplace model subscriptions and the Anthropic use-case form for Bedrock | Files quota requests (functions, Bedrock, Transcribe streams) and leaving the mail sandbox |
 | Changes name servers at Squarespace when asked | Copies the Google Workspace mail records (MX, SPF, DKIM, verification) into AWS DNS **before** that change, and checks mail afterwards |
@@ -34,7 +34,7 @@ The lesson carried forward: **one path changes production.**
 
 ```
 infra/
-  bootstrap/     applied once: state bucket, GitHub OIDC provider, release roles, budget
+  bootstrap/     applied once: GitHub OIDC provider, roles, boundary, image registry, trail (the state bucket is made by hand; the budget is in production/)
   modules/       network, nat, database, tables, storage, queues, functions,
                  media_task, edge (CloudFront, certificate, DNS), mail,
                  schedules, observability
