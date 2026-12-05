@@ -78,7 +78,7 @@
     "sharp": "$sharp",
     "node-fetch": "^2.6.7",
     "nanoid": "^3.3.18",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "@grpc/grpc-js": "1.14.5"
   }
 }
