@@ -545,6 +545,15 @@ data "aws_iam_policy_document" "release_guardrails" {
     resources = ["${local.state_bucket}/*"]
   }
 
+  # The trail's log files and bucket settings are the audit record. Denying
+  # trail changes alone would leave s3:* free to delete or expire the logs.
+  statement {
+    sid       = "AuditLogsAreNotAReleaseResource"
+    effect    = "Deny"
+    actions   = ["s3:Delete*", "s3:Put*"]
+    resources = [aws_s3_bucket.trail.arn, "${aws_s3_bucket.trail.arn}/*"]
+  }
+
   # The bootstrap state records the pipeline's own trust.
   statement {
     sid       = "BootstrapStateIsOffLimits"
