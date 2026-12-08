@@ -150,3 +150,11 @@ removed {
     destroy = false
   }
 }
+
+# AWS allows one SERVICE-dimension cost monitor per account, and account
+# 646145579297 already had "Default-Services-Monitor" before the first apply.
+# Adopt it instead of failing to create a second one.
+import {
+  to = module.observability.aws_ce_anomaly_monitor.services
+  id = "arn:aws:ce::646145579297:anomalymonitor/317e6846-65ba-4b11-a233-a661a8469310"
+}
