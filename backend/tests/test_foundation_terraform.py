@@ -145,3 +145,12 @@ def test_only_the_api_starts_the_web_adapter_in_the_python_image():
     assert len(re.findall(r"AWS_LWA_PORT\s*=", source)) == 1
     api = re.search(r"\n\s*api\s*=\s*\{(.*?)\n\s*\}", source, re.S)
     assert api and "AWS_LWA_PORT" in api.group(1)
+
+
+def test_google_domain_verification_survives_delegation():
+    dns = _source(PRODUCTION / "dns.tf")
+    block = dns.split('resource "aws_route53_record" "google_verification" {', 1)[1].split("\n}", 1)[0]
+    name = re.search(r'^\s*name\s*=\s*"([^"]+)"', block, re.M).group(1)
+    records = re.search(r'^\s*records\s*=\s*\["([^"]+)"\]', block, re.M).group(1)
+    assert name == "23v3mhqw52er.${var.domain}"
+    assert records == "gv-e36zvhuoxfype4.dv.googlehosted.com"
