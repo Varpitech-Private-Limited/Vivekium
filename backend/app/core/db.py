@@ -74,7 +74,8 @@ def _database_url(settings) -> str:
         host=settings.db_endpoint,
         port=5432,
         database=settings.db_name,
-        query={"ssl": "require"},
+        # verify-full against PGSSLROOTCERT, the RDS bundle in the image (certs/).
+        query={"ssl": "verify-full"},
     ).render_as_string(hide_password=False)
 
 

@@ -58,6 +58,7 @@ import os
 
 from fastapi import APIRouter
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import get_settings
 
@@ -145,3 +146,21 @@ async def release_health() -> dict:
     function.
     """
     return {"status": "ok", "image_digest": os.environ.get("IMAGE_DIGEST", "")}
+
+
+#: Aurora resumes from a pause in about 15 seconds; the wake ping waits for it.
+WAKE_TIMEOUT_SECONDS = 30.0
+
+
+@router.get("/api/health/wake")
+async def wake() -> dict:
+    """Wake on intent (task 3.11): the sign-in and apply pages call this while
+    the person types, so the function and the paused database are up before the
+    form is sent. It answers 503 when the database does not answer in time."""
+    from fastapi import HTTPException
+
+    try:
+        await asyncio.wait_for(_probe_database(), timeout=WAKE_TIMEOUT_SECONDS)
+    except (TimeoutError, OSError, SQLAlchemyError) as exc:
+        raise HTTPException(status_code=503, detail="database not ready") from exc
+    return {"status": "ok"}

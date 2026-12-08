@@ -18,6 +18,22 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # vivekium_app inherits everything pickready_app holds, so pickready_app
+    # must hold no role (in particular no path to an object owner).
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (
+                SELECT FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
+                WHERE r.rolname = 'pickready_app'
+            ) THEN
+                RAISE EXCEPTION 'pickready_app is a member of another role; refusing to grant it to vivekium_app';
+            END IF;
+        END
+        $$
+        """
+    )
     op.execute(
         """
         DO $$

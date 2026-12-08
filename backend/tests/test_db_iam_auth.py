@@ -33,8 +33,17 @@ def test_without_an_iam_user_the_configured_url_is_used():
 def test_the_iam_address_carries_no_password_and_requires_tls():
     url = db._database_url(_settings())
     assert url == (
-        "postgresql+asyncpg://vivekium_app@vivekium.cluster-x.ap-south-1.rds.amazonaws.com:5432/vivekium?ssl=require"
+        "postgresql+asyncpg://vivekium_app@vivekium.cluster-x.ap-south-1.rds.amazonaws.com:5432/vivekium?ssl=verify-full"
     )
+
+
+def test_the_rds_trust_bundle_ships_in_the_image_and_terraform_points_at_it():
+    root = __import__("pathlib").Path(__file__).resolve().parents[2]
+    bundle = root / "backend" / "certs" / "rds-global-bundle.pem"
+    assert bundle.read_text(encoding="ascii").count("BEGIN CERTIFICATE") > 10
+    assert 'PGSSLROOTCERT           = "/app/certs/rds-global-bundle.pem"' in (
+        root / "infra" / "modules" / "functions" / "main.tf"
+    ).read_text(encoding="utf-8")
 
 
 def test_an_iam_user_without_an_endpoint_refuses_to_start():
@@ -70,7 +79,7 @@ def test_the_migration_url_comes_from_the_master_secret(monkeypatch):
     monkeypatch.setattr("boto3.client", lambda service: FakeSecrets())
     url = migrate._master_url("arn:secret", "host.example", "vivekium")
     assert url.startswith("postgresql+asyncpg://vivekium_admin:p%40ss%2Fword@host.example:5432/vivekium")
-    assert url.endswith("?ssl=require")
+    assert url.endswith("?ssl=verify-full")
 
 
 def test_the_migration_function_refuses_without_its_settings(monkeypatch):

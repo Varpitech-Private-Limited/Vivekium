@@ -35,6 +35,7 @@ locals {
   # it can pause. DB_IAM_USER signs in with an IAM token; no password exists.
   env = merge(var.environment, {
     DB_IAM_USER             = "vivekium_app"
+    PGSSLROOTCERT           = "/app/certs/rds-global-bundle.pem"
     DB_POOL_SIZE            = "1"
     DB_MAX_OVERFLOW         = "0"
     DB_POOL_RECYCLE_SECONDS = "240"

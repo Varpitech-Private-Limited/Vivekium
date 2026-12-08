@@ -29,7 +29,7 @@ def _master_url(secret_arn: str, endpoint: str, database: str) -> str:
         host=endpoint,
         port=5432,
         database=database,
-        query={"ssl": "require"},
+        query={"ssl": "verify-full"},
     ).render_as_string(hide_password=False)
 
 
