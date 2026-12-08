@@ -119,3 +119,8 @@ def test_mail_records_are_protected():
     zone = next(_blocks(dns, "resource", "aws_route53_zone"))
     mx = next(_blocks(dns, "resource", "aws_route53_record"))
     assert "prevent_destroy = true" in zone and "prevent_destroy = true" in mx
+
+
+def test_google_domain_verification_survives_delegation():
+    dns = _source(PRODUCTION / "dns.tf")
+    assert "23v3mhqw52er.${var.domain}" in dns and "gv-e36zvhuoxfype4.dv.googlehosted.com" in dns
