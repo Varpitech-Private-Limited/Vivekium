@@ -14,7 +14,7 @@
 `scoring`      the 70/30 score. Pure; None unless both halves exist.
 `evidence`     `CodingEvidence`, what the grader reads per coding answer.
 `phrasing`     the result in spelled-out words; no digit leaves it.
-`sweeps`       the reconcile sweep, the sandbox probe, the operator verification.
+`sweeps`       the operator's sandbox verification.
 
 Generation lives beside the other question writers, in
 `services/assessment_formats/coding_generation.py`. Execution goes through

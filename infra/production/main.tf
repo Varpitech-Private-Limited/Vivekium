@@ -126,6 +126,9 @@ module "schedules" {
   name_prefix              = local.name_prefix
   permissions_boundary_arn = local.workload_boundary_arn
   target_queue_arn         = module.queues.queues["data-duties"].arn
+  # The functions module names each role vivekium-wl-<function name>; reading
+  # the name from its output also orders the grant after the role exists.
+  client_role_names = [for k in ["api", "worker"] : "vivekium-wl-${module.functions.functions[k].name}"]
 }
 
 # The apex-and-www certificate is replaced by the edge module's certificate for

@@ -99,9 +99,10 @@ DNS for `readypick.ai` (the domain stays; the product name is Vivekium).
 
 ## 5. Schedules
 
-`app/workers/schedule.py` is the source of truth; every environment mirrors it
-as EventBridge Scheduler rules in `module "scheduler"`, and
-`tests/test_schedule_parity.py` compares them. Sweeps added or rewritten by
+The pilot's `module "scheduler"` holds the `rate()` rules of the code it runs.
+On `main`, timed work is nightly or one-time (rebuild task 3.8) and
+`tests/test_schedule_parity.py` compares `app/workers/schedule.py` with
+`infra/modules/schedules`, not with this environment. Sweeps added or rewritten by
 this release: `reconcile_job_setup` (rewritten), `remind_unsaved_skills`,
 `reconcile_queued_emails`, `reconcile_assessment_recordings`,
 `reconcile_coding_submissions`, `probe_code_execution`,

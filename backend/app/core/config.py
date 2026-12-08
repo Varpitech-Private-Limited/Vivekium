@@ -243,6 +243,15 @@ class Settings(BaseSettings):
     #           model provider. Refused outright in production.
     task_dispatch_backend: str = "aws"
 
+    # One-time schedules (`workers/schedule.schedule_once`, CLOUD_WORKLOADS
+    # group 4) under the `aws` backend: the EventBridge Scheduler group, the
+    # role the scheduler sends with, and the queue it sends to (data-duties).
+    # All three are `infra/modules/schedules` outputs (`function_environment`).
+    # Empty under `aws` refuses the schedule; `local` and `record` ignore them.
+    schedule_group_name: str = ""
+    scheduler_role_arn: str = ""
+    schedule_target_arn: str = ""
+
     # How long a synchronous agent invoke may take before the CLIENT gives up.
     # Deliberately longer than the functions' own timeouts, so the function's
     # ceiling is what stops the work: a client that times out first abandons a
@@ -774,18 +783,12 @@ class Settings(BaseSettings):
     #: before it records the attempt and hands back to the retry loop. The
     #: ticket is committed first, so a later attempt COLLECTS, never resubmits.
     coding_submission_poll_deadline_seconds: float = 120.0
-    #: The sweep re-dispatches an execution still open after this long.
-    coding_submission_redispatch_minutes: int = 5
-    #: The sweep retries a failed or unstarted code-quality review after this.
-    coding_review_retry_minutes: int = 15
     #: The share of a coding question's score that comes from the hidden tests
     #: (CONTRACT v2: 70 hidden tests, 30 code-quality review). Internal.
     coding_score_test_weight: float = 0.7
     #: Scoring waits for a pending coding submission for at most this long;
     #: past it the answer is "Not assessed" and the report goes to a person.
     coding_execution_max_wait_hours: int = 24
-    #: The five-minute sandbox probe's canary run may take this long.
-    coding_probe_deadline_seconds: float = 20.0
     #: One check of the operator verification task may take this long.
     coding_verify_deadline_seconds: float = 45.0
 
@@ -1541,10 +1544,7 @@ class Settings(BaseSettings):
             "CODING_RUN_MAX_PER_QUESTION": self.coding_run_max_per_question,
             "CODING_RUN_DEADLINE_SECONDS": self.coding_run_deadline_seconds,
             "CODING_SUBMISSION_POLL_DEADLINE_SECONDS": self.coding_submission_poll_deadline_seconds,
-            "CODING_SUBMISSION_REDISPATCH_MINUTES": self.coding_submission_redispatch_minutes,
-            "CODING_REVIEW_RETRY_MINUTES": self.coding_review_retry_minutes,
             "CODING_EXECUTION_MAX_WAIT_HOURS": self.coding_execution_max_wait_hours,
-            "CODING_PROBE_DEADLINE_SECONDS": self.coding_probe_deadline_seconds,
             "CODING_VERIFY_DEADLINE_SECONDS": self.coding_verify_deadline_seconds,
         }.items():
             if value <= 0:

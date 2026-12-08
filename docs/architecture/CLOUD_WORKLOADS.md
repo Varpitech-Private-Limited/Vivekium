@@ -1,6 +1,6 @@
 # Cloud workload placement
 
-**Status:** decided, pending (register I-39). **Reviewed:** 2026-11-30 (read against `backend/app`, `frontend/`, `workers/schedule.py` and vendor documentation). Built in code so far: the two polling rows of group 1 (rebuild task 3.6, not yet released); the rest is not built or deployed. Direction: [register](../decisions/REGISTER.md) I-30 to I-38: **serverless first, a few on-demand containers, no conventional always-on servers, idle cost as close to zero as possible.** Delivery is [DEVOPS_DELIVERY.md](DEVOPS_DELIVERY.md).
+**Status:** decided, pending (register I-39). **Reviewed:** 2026-11-30 (read against `backend/app`, `frontend/`, `workers/schedule.py` and vendor documentation). Built in code so far: the two polling rows of group 1 (rebuild task 3.6) and the group 4 schedules (rebuild task 3.8), neither yet released; the rest is not built or deployed. Direction: [register](../decisions/REGISTER.md) I-30 to I-38: **serverless first, a few on-demand containers, no conventional always-on servers, idle cost as close to zero as possible.** Delivery is [DEVOPS_DELIVERY.md](DEVOPS_DELIVERY.md).
 
 Evidence marks: **M** measured here, **D** vendor documentation, **C** read from code, **E** estimate, **R** recalled price, not re-read. Prices are US East list prices; no Mumbai price was obtained.
 
@@ -68,10 +68,10 @@ A 5 or 15 minute job keeps the database awake for ever. The replacement is: queu
 | Today | Jobs | Becomes |
 |---|---|---|
 | Every 5 min | `sweep_background_jobs` | Queue redrive and dead-letter alarm; a nightly check |
-| Every 5 min | `refresh_dashboard_views` | Queued after a change, at most once per few minutes while there is activity |
+| Every 5 min | `refresh_dashboard_views` | Nightly. No screen reads `dashboard_job_metrics` (the dashboard reads the live tables), so a refresh queued after every change would serve nobody |
 | Every 5 min, 15 min | `probe_code_execution`, `reconcile_coding_submissions` | Deleted (no sandbox, S-20) |
-| Every 15 min | `reconcile_job_setup`, `reconcile_queued_emails` | Delayed check queued with the work; nightly check |
-| Hourly, time-bound | `remind_unsaved_skills`, `reconcile_proctoring_sessions`, `reconcile_assessment_recordings`, `release_held_assessments` | One-time schedule at the due moment (or the credit purchase event); nightly check |
+| Every 15 min | `reconcile_job_setup`, `reconcile_queued_emails` | Delayed check queued with the work (needs the queue dispatch of rebuild task 3.5, not built); nightly check |
+| Hourly, time-bound | `remind_unsaved_skills`, `reconcile_proctoring_sessions`, `reconcile_assessment_recordings`, `release_held_assessments` | One-time schedule at the due moment: draft landed plus the reminder hours, device pause plus its grace, recording start plus its maximum length and orphan grace; `release_held_assessments` keeps the credit purchase event. Nightly check for all four |
 | Hourly, housekeeping | `reconcile_assessment_credits`, `reconcile_project_intake`, `purge_assessment_media`, `purge_closed_job_assessments`, `reconcile_candidate_erasures`, `reconcile_context_index`, `repair_semantic_index`, `purge_proctoring_events` | Nightly |
 | Daily | `sweep_consent_lifecycle`, `sweep_bgv_reminders`, `expire_credit_lots` | Nightly |
 

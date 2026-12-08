@@ -95,7 +95,9 @@ from app.services.audit import record_action, record_agent_action
 from app.services.hiring import sutra
 from app.services.leadership import context as leadership_context
 from app.services.hiring_pipeline import DRAFTING_STATES, JobLifecycleState
+from app.core.config import get_settings
 from app.workers.dispatch import TaskHandle, dispatch_after_commit
+from app.workers.schedule import schedule_once_after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -1190,6 +1192,13 @@ async def draft(
     job.skills_draft_status = SKILLS_DRAFT_DRAFTED
     job.skills_draft_error = None
     job.skills_drafted_at = now
+    # The reminder is due once the draft has sat unsaved for the threshold
+    # (CLOUD_WORKLOADS group 4); the nightly rule is the check behind it.
+    schedule_once_after_commit(
+        db,
+        "pickready.remind_unsaved_skills",
+        now + timedelta(hours=get_settings().skills_setup_reminder_hours),
+    )
     # None when no saved SWOT was read: a SWOT saved later is then newer than
     # the draft, which is what offers a re-draft (`redraft_available`).
     job.skills_drafted_swot_version = swot_version
