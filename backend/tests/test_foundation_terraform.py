@@ -119,3 +119,12 @@ def test_mail_records_are_protected():
     zone = next(_blocks(dns, "resource", "aws_route53_zone"))
     mx = next(_blocks(dns, "resource", "aws_route53_record"))
     assert "prevent_destroy = true" in zone and "prevent_destroy = true" in mx
+
+
+def test_google_domain_verification_survives_delegation():
+    dns = _source(PRODUCTION / "dns.tf")
+    block = dns.split('resource "aws_route53_record" "google_verification" {', 1)[1].split("\n}", 1)[0]
+    name = re.search(r'^\s*name\s*=\s*"([^"]+)"', block, re.M).group(1)
+    records = re.search(r'^\s*records\s*=\s*\["([^"]+)"\]', block, re.M).group(1)
+    assert name == "23v3mhqw52er.${var.domain}"
+    assert records == "gv-e36zvhuoxfype4.dv.googlehosted.com"
