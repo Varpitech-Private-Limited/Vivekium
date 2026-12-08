@@ -617,9 +617,11 @@ def redis_down() -> Iterator[FaultSpec]:
     modules that build their OWN client would meet.
 
     THE LIMIT, STATED: a module holding an ALREADY BUILT client keeps it for
-    the rest of that event loop. `proctoring/state`, `workers/status` and the
-    web-search breaker hold a `core/redis_loop` client, so a scenario that exercised them earlier IN THE SAME LOOP still
+    the rest of that event loop. The web-search breaker holds a
+    `core/redis_loop` client, so a scenario that exercised it earlier IN THE SAME LOOP still
     reaches a live client; a new loop rebuilds through the patched factory.
+    `proctoring/state` and `workers/status` are on DynamoDB since task 3.4(d)
+    and are outside this fault.
     `cache._redis` is the seam HARNESS.md names and is the one that covers
     `rate_limit` and `auth_sessions`.
 

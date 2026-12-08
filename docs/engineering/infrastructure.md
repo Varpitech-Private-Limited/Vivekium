@@ -16,7 +16,7 @@ What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.
 - Never apply from an agent task without explicit instruction. An offline plan (`infra/legacy/plan-offline.sh`) proves the configuration is internally consistent; it proves nothing about a real account, quotas or IAM.
 - IAM is per service and enumerated, never a prefix or wildcard. Task role and execution role are separate. `iam:PassRole` is held only by the thirty-line trigger function. A `for_each` or `count` keyed on an ARN cannot be planned; key by a literal name.
 - Secret containers are not configured secrets. A copy of a credential something else rotates is an outage with a date on it; the application's database credential is its own.
-- Data subnets have no route to the internet in either direction. ECR tags are immutable and retained by count. Redis is `noeviction` (it holds a live proctoring warning counter and run status).
+- Data subnets have no route to the internet in either direction. ECR tags are immutable and retained by count. Redis is `noeviction` (it holds live sign-in sessions; the warning counter and run status moved to DynamoDB in task 3.4(d)).
 - Never delete `*.tfstate`, `terraform.tfvars`, secrets, retained plans, backend config or the lock file. `.terraform/providers` and downloaded modules are reproducible; the shared `TF_PLUGIN_CACHE_DIR` stays.
 
 ## Deploying and verifying

@@ -123,9 +123,11 @@ Background    Lambda                       task-worker / jd-gen / company-profil
 Schedules     EventBridge Scheduler        7 sweeps, mirroring workers/schedule.py
 Database      RDS PostgreSQL 16            + pgvector, created by migration 0001
 Object store  S3                           resumes, compliance docs, evidence
-Shared state  ElastiCache Redis 7.1        rate limits, the proctoring warning
-                                           counter, run status, cache. NOT a
-                                           broker. noeviction, AUTH token, TLS
+Shared state  ElastiCache Redis 7.1        rate limits, sign-in sessions. NOT
+                                           a broker. noeviction, AUTH token, TLS.
+                                           The cache, the proctoring warning
+                                           counter and run status are on
+                                           DynamoDB (`core/kv.py`, task 3.4)
 Registry      ECR                          immutable tags, SHA-named
 Secrets       Secrets Manager              per-service IAM, enumerated
 IaC           Terraform                    14 modules, 3 environment roots

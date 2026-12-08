@@ -2,18 +2,19 @@
 
 WHAT IT IS SCOPED TO, AND HOW THAT SCOPE WAS DECIDED
 ------------------------------------------------------
-By reading the callers rather than by copying a vendor's command list. Five
-modules reach Redis through `core/cache._redis()` or build a client the same
+By reading the callers rather than by copying a vendor's command list. The
+modules below reach Redis through `core/cache._redis()` or build a client the same
 way, and between them they issue exactly the commands implemented below:
 
     services/rate_limit       incr, expire, ttl
     services/auth_sessions    pipeline(hset/expire/sadd/delete/srem), smembers,
                               eval (two Lua scripts)
-    workers/status            get, set(ex=)
-    services/proctoring/state get, set(nx=, ex=), incr, incrby, expire, delete,
-                              exists, scan
     tests (rate-limit fixture) scan_iter  (core/cache moved to DynamoDB, task 3.4(a))
     api/health                ping, aclose
+
+`workers/status` and `services/proctoring/state` moved to DynamoDB in task
+3.4(d). `set(nx=)`, `incrby`, `exists` and `scan` were theirs; they stay here,
+parity-checked, until Redis itself is retired with the rest of task 3.4.
 
 Anything outside that set is ABSENT rather than approximated. A double that
 answers a command the product does not issue is a claim nobody checked, and a
@@ -23,8 +24,8 @@ DECODED RESPONSES, BECAUSE THE CLIENT IS BUILT THAT WAY
 ---------------------------------------------------------
 `cache._redis()` builds its client with `decode_responses=True`, so every read
 in the product is a `str`. This double stores `str` and stringifies on write for
-the same reason real Redis does: `proctoring/state` writes `int(mirrored)` and
-reads it back expecting text it can `int()`. A double that handed back the
+the same reason real Redis does: a counter written as an `int` reads back as
+text the caller must `int()`. A double that handed back the
 Python object it was given would let a test pass on a round trip the wire cannot
 perform.
 
@@ -155,7 +156,7 @@ class InMemoryRedis:
         """SET, with the two modifiers the product uses.
 
         Returns None rather than False when `nx` loses, because that is what
-        redis-py returns and `proctoring/state._once` reads the result for
+        redis-py returns and a caller of `nx` reads the result for
         truthiness: False behaves identically today and would diverge the moment
         somebody writes `is None`.
         """
@@ -307,7 +308,7 @@ class InMemoryRedis:
         protocol promises only that a key present for the whole scan is returned
         at least once, and `count` is advisory to the server. What IS reproduced
         faithfully is the cursor sentinel, zero meaning complete, because that
-        is the value `proctoring/state` loops on and an always-nonzero cursor
+        is the value a SCAN loop stops on and an always-nonzero cursor
         would spin for ever.
         """
         if cursor != 0:

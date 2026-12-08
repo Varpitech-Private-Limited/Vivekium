@@ -107,7 +107,7 @@ docker compose -f infra/docker-compose.yml exec backend \
 
 ## 8. Run status
 
-`app/workers/status.py`. **The database decides, Redis only describes** (changed 2026-11-01). A run's state comes from its `background_jobs` row; Redis (six-hour TTL) carries the stage payload and the task's return value that a row should not hold (a leadership draft is text).
+`app/workers/status.py`. **The database decides, the short-lived store only describes** (changed 2026-11-01). A run's state comes from its `background_jobs` row; the short-lived store (`core/kv.py`, DynamoDB, since rebuild task 3.4(d); six-hour TTL) carries the stage payload and the task's return value that a row should not hold (a leadership draft is text).
 
 - **Ledger row present:** the state is the row's, mapped to `PENDING` (queued, accepted, capacity_blocked, retrying), `PROGRESS` (running, waiting_external), `SUCCESS` or `FAILURE`. Redis supplies the payload only when it agrees about the phase, so a stale `PROGRESS` record never decorates a finished run. A `SUCCESS` whose Redis result expired is `SUCCESS` with `result_expired=True` and an empty payload.
 - **No row, Redis record present:** Redis's (an untracked `dispatch()`).
@@ -127,7 +127,7 @@ The permanent record of what happened is elsewhere: `email_log` for delivery, `a
 | The run-status record | The stage payload and a task's return value; the state itself is read from `background_jobs` |
 | The caches | A slower read |
 
-`/health` probes Redis as well as the database, so a task that has lost it leaves the target group instead of serving assessments it cannot monitor. `maxmemory-policy` stays `noeviction`: LRU would evict a live assessment's warning counter and silently reset a candidate's warnings to zero, and evict the run-status record a recruiter is watching.
+`/health` probes Redis as well as the database, so a task that has lost it leaves the target group instead of serving assessments it cannot monitor. `maxmemory-policy` stays `noeviction` while Redis holds sign-in sessions and rate limits. The warning counter and the run-status record are on DynamoDB since rebuild task 3.4(d), which never evicts a live item; expiry is checked on every read.
 
 ## 10. The job ledger and the outbox
 

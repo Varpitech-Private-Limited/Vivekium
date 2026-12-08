@@ -290,14 +290,14 @@ async def test_run_task_executes_a_twice_delivered_run_once(factory, monkeypatch
     assert (await bypass_read(factory, job_id)).state == "succeeded"
 
 
-# -- Redis never decides ------------------------------------------------------
+# -- The short-lived store never decides --------------------------------------
 
 
-async def test_an_expired_redis_record_does_not_turn_a_finished_run_into_pending(factory, monkeypatch) -> None:
+async def test_an_expired_store_record_does_not_turn_a_finished_run_into_pending(factory, monkeypatch) -> None:
     async def no_cache(run_id):
         return None
 
-    monkeypatch.setattr(status, "_read_redis", no_cache)
+    monkeypatch.setattr(status, "_read_store", no_cache)
     done = await seed(factory, state="succeeded", completed_at=datetime.now(timezone.utc))
     queued = await seed(factory)
     failed = await seed(factory, state="failed", failure_class="worker_error", failure_detail="Boom")
@@ -315,7 +315,7 @@ async def test_a_stale_progress_record_never_decorates_a_finished_run(factory, m
     async def stale(run_id):
         return status.RunStatus(run_id=run_id, state="PROGRESS", payload={"stages": ["x"]})
 
-    monkeypatch.setattr(status, "_read_redis", stale)
+    monkeypatch.setattr(status, "_read_store", stale)
     done = await seed(factory, state="succeeded", completed_at=datetime.now(timezone.utc))
     result = await status.read(str(done))
     assert result.state == "SUCCESS" and result.payload == {}

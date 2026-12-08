@@ -43,7 +43,8 @@ browser (all inference here)
 
 backend
   services/proctoring/ingestion.py  classifies, debounces, counts warnings in
-                                    Redis (authoritative), terminates
+                                    the short-lived store (authoritative),
+                                    terminates
   services/proctoring/behaviour.py  evaluates typing against the candidate's
                                     own baseline at submission
   services/proctoring/audio.py      hands the chunk to the analysis service
@@ -202,9 +203,10 @@ coding editor refuse the act and report it once, with its kind.
 
 The server decides. The browser reports a mismatch; the server counts the
 second consecutive one. The browser reports a focus loss; the server ignores
-one under two seconds. Cooldowns are held in Redis so a phone on the desk
-cannot burn three warnings in six seconds. Redis being unreachable answers
-503 rather than silently issuing no warning.
+one under two seconds. Cooldowns are held in the short-lived store
+(`core/kv.py`, DynamoDB) so a phone on the desk cannot burn three warnings in
+six seconds. The store being unreachable answers 503 rather than silently
+issuing no warning.
 
 ## The recruiter's one setting (spec section 6)
 

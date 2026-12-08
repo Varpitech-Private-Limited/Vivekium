@@ -9,7 +9,7 @@ THREE THINGS THE BROWSER IS NOT TRUSTED WITH
    microphone loss shorter than the glitch window is an interruption, not a
    pause. A browser cannot escalate by naming a graver identifier.
 2. THE COUNT. The warning number comes from `state.increment_warning`, an
-   atomic Redis INCR, and is mirrored onto the row afterwards. The browser
+   atomic store increment (`kv.add`), and is mirrored onto the row afterwards. The browser
    never sends a count and would not be believed if it did. The same holds for
    the pause count, which is the number of pause rows (`device_pause.py`).
 3. THE VERDICT. Whether the third warning ends the assessment is the
@@ -832,7 +832,7 @@ async def _loud(
 async def _identity_check(run: _Run, meta: dict[str, Any]) -> None:
     """Section 3.3: two consecutive mismatches confirm an identity mismatch.
 
-    The run is counted in Redis so it survives the browser's batching, and it
+    The run is counted in the store so it survives the browser's batching, and it
     is reset by a heartbeat that reports a match (`heartbeat`) or by a check
     whose reported distance is inside the threshold.
     """

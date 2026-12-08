@@ -96,6 +96,50 @@ async def test_concurrent_adds_return_distinct_counts() -> None:
     assert await kv.add(pk, 5, 60) == 45
 
 
+async def test_count_reads_a_live_counter_and_never_writes() -> None:
+    pk = _pk()
+    assert await kv.count(pk) == 0
+    assert await kv.get_and_delete(pk) is None, "count must not create an item"
+    await kv.add(pk, 3, 60)
+    assert await kv.count(pk) == 3
+    await kv.set(pk, "text", 60, sk="value")
+    assert await kv.count(pk, "value") == 0, "a value is not a counter"
+    expired = _pk()
+    _write_expired(expired, n={"N": "9"})
+    assert await kv.count(expired) == 0
+
+
+async def test_add_start_seeds_only_an_absent_or_expired_counter() -> None:
+    pk = _pk()
+    assert await kv.add(pk, 0, 60, start=2) == 2
+    assert await kv.add(pk, 0, 60, start=7) == 2, "a live counter is never reseeded"
+    assert await kv.add(pk, 1, 60) == 3
+
+    expired = _pk()
+    _write_expired(expired, n={"N": "41"})
+    assert await kv.add(expired, 1, 60, start=5) == 6
+
+
+async def test_concurrent_adds_after_a_seed_lose_nothing() -> None:
+    pk = _pk()
+    assert await kv.add(pk, 0, 60, start=2) == 2
+    results = await asyncio.gather(
+        *(kv.add(pk, 1, 60) for _ in range(30)),
+        *(kv.add(pk, 0, 60, start=0) for _ in range(5)),
+    )
+    increments = sorted(results[:30])
+    assert increments == list(range(3, 33))
+    assert await kv.count(pk) == 32
+
+
+async def test_concurrent_first_adds_with_a_start_lose_nothing() -> None:
+    """Every writer races the conditional first put; exactly one seeds, the
+    rest add onto it, so the total is the seed plus every increment."""
+    pk = _pk()
+    results = await asyncio.gather(*(kv.add(pk, 1, 60, start=10) for _ in range(20)))
+    assert sorted(results) == list(range(11, 31))
+
+
 async def test_delete_reports_whether_there_was_an_item() -> None:
     pk = _pk()
     await kv.set(pk, "x", 60, sk="a")

@@ -124,18 +124,26 @@ def test_the_sweep_actually_finds_redis_clients() -> None:
 
 
 def test_the_loop_bound_callers_build_no_client_of_their_own() -> None:
-    """The three modules that share `LoopBoundRedis` must not grow a second,
+    """The modules that share `LoopBoundRedis` must not grow a second,
     process-global client back: that is exactly the warm-worker defect."""
     sites = _client_sites()
     for module in (
         "core/cache.py",
-        "workers/status.py",
         "services/web_research.py",
-        "services/proctoring/state.py",
     ):
         assert module not in sites, module
         source = (BACKEND_APP / module).read_text(encoding="utf-8")
         assert "LoopBoundRedis(" in source, module
+
+
+def test_the_store_callers_reach_no_redis_at_all() -> None:
+    """The run-status record and the proctoring state moved to `core/kv.py`
+    (DynamoDB) in rebuild phase 3, task 3.4(d). Neither may reach Redis again,
+    by a client of its own or through the shared loop-bound one."""
+    for module in ("workers/status.py", "services/proctoring/state.py"):
+        source = (BACKEND_APP / module).read_text(encoding="utf-8")
+        assert "from app.core import kv" in source, module
+        assert "redis" not in source.lower(), f"{module} reaches Redis again"
 
 
 def test_every_redis_client_bounds_its_socket() -> None:

@@ -1,20 +1,21 @@
 """What a dispatched task run is doing, for the screens that poll it.
 
-THE DATABASE DECIDES, REDIS ONLY DESCRIBES (rewritten 2026-11-01)
-------------------------------------------------------------------
+THE DATABASE DECIDES, THE STORE ONLY DESCRIBES (rewritten 2026-11-01)
+----------------------------------------------------------------------
 A run's state comes from its `background_jobs` row (`workers/jobs`), written in
-the dispatching transaction and moved by the worker and the sweep. Redis holds
-the thing a database row should not: the in-flight stage payload and the
+the dispatching transaction and moved by the worker and the sweep. The
+short-lived store (`core/kv.py`, DynamoDB, since rebuild phase 3, task 3.4(d))
+holds the thing a database row should not: the in-flight stage payload and the
 task's return value, which can be a recruiter's draft text. It expires after
-`TTL_SECONDS`, and an expired or unreachable Redis record therefore changes
-nothing about the STATE a screen is told; it only means the payload is gone.
+`TTL_SECONDS`, and an expired or unreachable record therefore changes nothing
+about the STATE a screen is told; it only means the payload is gone.
 
-The previous rule, that an id missing from Redis reads PENDING, made a run
-whose record expired, whose Redis was down, or whose worker never started look
+The previous rule, that an id missing from the store reads PENDING, made a run
+whose record expired, whose store was down, or whose worker never started look
 "queued" for ever. That was a lie by construction, so:
 
   ledger row present   state is the row's, mapped to the vocabulary below
-  no row, Redis record Redis's (a plain `dispatch()` with no ledger row)
+  no row, a record     the record's (a plain `dispatch()` with no ledger row)
   neither              UNKNOWN. Not PENDING: nothing in the system says this
                        run is waiting, so nothing here claims it is
 
@@ -33,7 +34,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from app.core.redis_loop import LoopBoundRedis
+from app.core import kv
 
 logger = logging.getLogger(__name__)
 
@@ -43,37 +44,22 @@ STATE_PENDING = "PENDING"
 STATE_PROGRESS = "PROGRESS"
 STATE_SUCCESS = "SUCCESS"
 STATE_FAILURE = "FAILURE"
-#: No ledger row and no Redis record. See the module docstring.
+#: No ledger row and no stored record. See the module docstring.
 STATE_UNKNOWN = "UNKNOWN"
 
 TERMINAL_STATES = frozenset({STATE_SUCCESS, STATE_FAILURE})
 
 #: Six hours: longer than any run this product performs, plus the time a
 #: recruiter might leave the page open afterwards. Generous on purpose, because
-#: an expired record is indistinguishable from one that was never written and
-#: therefore reads as PENDING for ever (see the docstring).
+#: an expired record is indistinguishable from one that was never written, so
+#: a run with no ledger row reads UNKNOWN once it expires (see the docstring).
 TTL_SECONDS = 6 * 3600
 
-_PREFIX = "pickready:taskrun:v1"
-
-#: LOOP-BOUND, since 2026-09-24. This module used to cache ONE client for the
-#: life of the process, and every task body runs under its own `asyncio.run`
-#: (`workers/runtime._run`), so on a warm Lambda the second invocation's reads
-#: and writes met a client built on the first invocation's dead loop, failed
-#: inside redis-py, and were swallowed at DEBUG. The job page's stage list and
-#: the outreach modal's delivery state then read PENDING for ever, with nothing
-#: in any log at the default level. `LoopBoundRedis` is the one implementation
-#: of the rule `core/cache` already followed.
-_CLIENT = LoopBoundRedis(name="taskrun_status", socket_timeout=5, connect_timeout=5)
+_PREFIX = "taskrun:v1"
 
 
 def _key(run_id: str) -> str:
     return f"{_PREFIX}:{run_id}"
-
-
-def _redis():
-    """The client for the running loop, or None when one cannot be built."""
-    return _CLIENT.client()
 
 
 @dataclass(frozen=True)
@@ -86,9 +72,9 @@ class RunStatus:
     #: Present only on FAILURE. The exception CLASS NAME, never its message:
     #: a message can quote a row, and this is read by a recruiter's browser.
     error: str | None = None
-    #: Where the state came from: "ledger", "redis" or "none".
-    source: str = "redis"
-    #: The ledger says the run succeeded but its Redis result has expired.
+    #: Where the state came from: "ledger", "store" or "none".
+    source: str = "store"
+    #: The ledger says the run succeeded but its stored result has expired.
     result_expired: bool = False
 
     @property
@@ -145,19 +131,14 @@ async def _ledger_state(run_id: str, session: Any) -> tuple[str, str | None] | N
     return None if row is None else (row[0], row[1])
 
 
-async def _read_redis(run_id: str) -> RunStatus | None:
-    client = _redis()
-    if client is None:
-        return None
+async def _read_store(run_id: str) -> RunStatus | None:
     try:
-        raw = await client.get(_key(run_id))
-    except Exception as exc:  # noqa: BLE001 -- an unreadable cache is absent, loudly
-        # WARNING, never DEBUG: at DEBUG this was the invisible half of the
-        # warm-worker defect above. The run id and the exception CLASS only;
-        # never the payload, which a recruiter's browser reads.
-        logger.warning(
-            "taskrun.read_failed run_id=%s error=%s", run_id, type(exc).__name__
-        )
+        raw = await kv.get(_key(run_id))
+    except kv.KvUnavailable as exc:
+        # An unreadable record is absent, loudly: WARNING, never DEBUG. The run
+        # id and the store's error only; never the payload, which a
+        # recruiter's browser reads.
+        logger.warning("taskrun.read_failed run_id=%s error=%s", run_id, exc)
         return None
     if not raw:
         return None
@@ -175,7 +156,7 @@ async def _read_redis(run_id: str) -> RunStatus | None:
 
 
 async def read(run_id: str, session: Any = None) -> RunStatus:
-    """The run's state: the ledger's if it has a row, else Redis's, else UNKNOWN."""
+    """The run's state: the ledger's if it has a row, else the store's, else UNKNOWN."""
     try:
         ledger = await _ledger_state(run_id, session)
     except Exception as exc:  # noqa: BLE001 -- falls back to the cache, loudly
@@ -183,11 +164,11 @@ async def read(run_id: str, session: Any = None) -> RunStatus:
             "taskrun.ledger_read_failed run_id=%s error=%s", run_id, type(exc).__name__
         )
         ledger = None
-    cached = await _read_redis(run_id)
+    cached = await _read_store(run_id)
     if ledger is None:
         return cached if cached is not None else unknown(run_id)
     state = _LEDGER_TO_STATE[ledger[0]]
-    # Redis supplies detail only when it agrees with the ledger about the phase;
+    # The store supplies detail only when it agrees with the ledger about the phase;
     # a stale PROGRESS record never decorates a finished run.
     payload = cached.payload if cached is not None and cached.state == state else {}
     return RunStatus(
@@ -212,21 +193,13 @@ async def write(
     worse trade than a display that goes blank, which is the same rule
     `matching_progress.Progress` already states for its own publish callback.
     """
-    client = _redis()
-    if client is None:
-        return
     body = json.dumps(
         {"state": state, "payload": payload or {}, "error": error},
         default=str,
     )
     try:
-        await client.set(_key(run_id), body, ex=TTL_SECONDS)
-    except Exception as exc:  # noqa: BLE001 -- never fails the work it describes
+        await kv.set(_key(run_id), body, TTL_SECONDS)
+    except kv.KvUnavailable as exc:  # never fails the work it describes
         logger.warning(
-            "taskrun.write_failed run_id=%s state=%s error=%s",
-            run_id, state, type(exc).__name__,
+            "taskrun.write_failed run_id=%s state=%s error=%s", run_id, state, exc
         )
-
-
-async def close() -> None:
-    await _CLIENT.aclose()

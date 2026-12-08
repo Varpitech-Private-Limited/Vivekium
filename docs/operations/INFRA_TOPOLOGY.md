@@ -57,7 +57,7 @@ a private engine.
 | Store | Module | Notes |
 |---|---|---|
 | Postgres + pgvector | `rds` (`db.t4g.medium`, 50 GB floor, 200 GB ceiling, `multi_az = false`) | the app connects as `pickready_app` (NOINHERIT, its own rotated password); `?ssl=require`; no RDS Proxy (pinning, 2026-09-10) |
-| Redis | `elasticache`, `noeviction` | rate limiter, caches (tenant-keyed), run-status records, auth sessions, the proctoring warning counter; every client is a `LoopBoundRedis` |
+| Redis | `elasticache`, `noeviction` | rate limiter, auth sessions, the web-search breaker; every client is a `LoopBoundRedis`. Caches, run-status records and proctoring state are on DynamoDB (`core/kv.py`, task 3.4) |
 | Object store | `s3`, one bucket, KMS | see section 3 |
 | Transcribe working bucket | `aws_s3_bucket.transcribe`, in the Transcribe region, SSE-S3 | spoken answers are copied here for Transcribe and expire |
 | Secrets | `secrets` | read map per service, enumerated; `service_secret_writers` for the rotation; `LLM_KEY_ENCRYPTION_SECRET` HELD, granted to no service |

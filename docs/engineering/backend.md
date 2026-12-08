@@ -23,7 +23,7 @@ Product behaviour lives in [../spec/](../spec/); decisions in [../decisions/REGI
 - A scheduled sweep is added to `workers/schedule.py` and to every environment's `module "scheduler"`. `test_schedule_parity.py` compares them; one without the other never runs.
 - Retries live in `runtime.run_task` only (platform retry is zero). The loop predicts: it refuses an attempt that cannot finish in the remaining budget. A final failure is re-raised so the alarm fires. Every boto3 client has explicit connect and read timeouts and a bounded retry count; an unreachable endpoint that hangs defeats every `try/except`.
 - Backends: `aws`, `local` (thread, compose), `record` (tests; refused in production). Never a fallback chain.
-- Run progress is published from both sides of a loop (`runtime.TaskContext.publish`). Run-status is Redis with a six-hour TTL; an unknown id reads as PENDING; a failure records the exception class name only.
+- Run progress is published from both sides of a loop (`runtime.TaskContext.publish`). Run-status is on the short-lived store (`core/kv.py`) with a six-hour TTL; the ledger row decides the state and an id with neither row nor record reads UNKNOWN; a failure records the exception class name only.
 
 ## Writes, locks, idempotency
 
@@ -32,7 +32,7 @@ Product behaviour lives in [../spec/](../spec/); decisions in [../decisions/REGI
 - `services/locks` is the one lock implementation. Keys come from BLAKE2b, never `hash()` (salted per process). Use `pg_try_advisory_xact_lock` and return when held; use the blocking `advisory_xact_lock(SKILLS, job_id)` for skills writes, grade changes and starts. **Never hold a lock across a model call.** One scoring run per application; the task returns on an existing report under the lock.
 - A SQLAlchemy `default=` lands at INSERT, not `__init__`; a fresh row carries `None`. A parameter used in both the SELECT list and the WHERE of an `INSERT ... SELECT` gets two types in asyncpg. A statement that has only met a stub has not been tested.
 - Absorb only `SQLAlchemyError` inside a savepoint. A `TypeError` is never an operational failure.
-- A Redis client is bound to its loop (`core/redis_loop.LoopBoundRedis`); proctoring state fails closed (503).
+- A Redis client is bound to its loop (`core/redis_loop.LoopBoundRedis`). Proctoring state is on `core/kv.py` and fails closed (503).
 - Short-lived state moves from Redis to `core/kv.py` (DynamoDB table `vivekium-state`, rebuild task 3.4). Every item carries `expires_at` and every read and condition treats a past one as absent, because DynamoDB deletes expired items late. A store failure is `kv.KvUnavailable`; each caller chooses its degradation. The cache (`core/cache.py`) is on it: build keys with `cache.key(namespace, ...)`, one partition per namespace; a sweep is `invalidate_prefix` on one partition, never a scan.
 - An `after_commit` callback (`core/after_commit.on_commit`) must not raise into `commit()`; never guard on `task.done()` (a task on a closed loop is never done).
 - No WebSocket and no publish and subscribe: chat screens poll the message list while their tab is visible (rebuild task 3.6; `tests/test_websocket_removed.py`).
