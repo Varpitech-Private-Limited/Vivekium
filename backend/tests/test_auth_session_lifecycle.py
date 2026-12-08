@@ -1,4 +1,4 @@
-"""Browser-session cookie lifecycle. Redis independently bounds idle time."""
+"""Browser-session cookie lifecycle. The session store independently bounds idle time."""
 import pytest
 from fastapi import Response
 

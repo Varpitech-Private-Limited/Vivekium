@@ -14,7 +14,7 @@ WHAT IS REAL HERE
 Nothing is overridden. The candidate is signed in by `tests/candidate_session`,
 which writes the rows through `candidate_identity.link_on_sign_in` and the
 session record through `auth._issue_session`, so the cookie carries a real
-`sid` backed by a real Redis hash. The staff token is minted by the same
+`sid` backed by a real session item on the store. The staff token is minted by the same
 function under the ORG audience. Writes are read back on a SECOND connection
 after the response, because a write that answered 200 and rolled back at commit
 is invisible to an assertion on the response body.

@@ -1,4 +1,4 @@
-"""A REAL candidate session for tests: real rows, real Redis record, real cookies.
+"""A REAL candidate session for tests: real rows, real session record, real cookies.
 
 WHY THIS EXISTS
 ---------------
@@ -16,13 +16,13 @@ What a caller gets is minted by the production path and nothing else:
   makes;
 * the session record, written by `auth._issue_session`, which is what
   `/auth/firebase/session` runs after a proven identity, so the access and
-  refresh cookies carry a real `sid` backed by a real Redis hash.
+  refresh cookies carry a real `sid` backed by a real session item on the store.
 
 So a request made with `cookies()` passes `get_current_candidate` and
 `get_candidate_db` exactly as a browser's does, and fails them exactly as a
 browser's would. Use it with NO dependency overrides; that is the point.
 
-Requires the suite's declared infrastructure (Postgres and Redis). It does not
+Requires the suite's declared infrastructure (Postgres and the short-lived store). It does not
 skip: a helper that quietly skipped would turn every test built on it back into
 the untested claim it replaces.
 """

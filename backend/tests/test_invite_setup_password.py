@@ -1,7 +1,7 @@
 """An invitation's password is set on the SERVER, for exactly the invited email.
 
 Auth spec 2.5 and 11.4: all company team members are invitation only, and only
-the invited address may create its password. Real Postgres, real Redis, a real
+the invited address may create its password. Real Postgres, the real short-lived store, a real
 CAPTCHA proof; Firebase's Admin API is doubled at `create_password_user`, which
 records the address it was asked for.
 """
@@ -12,14 +12,12 @@ import uuid
 import pytest
 from fastapi import HTTPException, Response
 from pydantic import ValidationError
-from redis.exceptions import RedisError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.api import companies
 from app.api.deps import ACCESS_COOKIE
-from app.core import cache
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
 from app.core.security import AUDIENCE_ORG, decode_token
@@ -35,14 +33,7 @@ PASSWORD = "Join-The-Team-7"
 
 
 @pytest.fixture
-async def world(monkeypatch):
-    client = cache._redis()  # noqa: SLF001
-    if client is None:
-        pytest.skip("no Redis client")
-    try:
-        await client.ping()
-    except (RedisError, OSError):
-        pytest.skip("no Redis reachable at REDIS_URL")
+async def world(monkeypatch, state_table):
     engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
     try:
         async with engine.connect():

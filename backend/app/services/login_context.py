@@ -25,9 +25,10 @@ moved as they were and then changed in exactly two ways, both deliberate:
 * THE SINGLE-USE FLAG FAILS CLOSED. It lived in a limiter that silently fell
   back to per-process memory on any Redis error, which made a context token
   replayable across API tasks during a Redis blip without anybody knowing. It
-  is now one atomic `SET NX EX` through `core/cache._redis()`, and a Redis that
-  cannot answer raises `ContextStoreUnavailable` (the route answers 503), the
-  posture `services/auth_sessions` already takes for the session record.
+  is now one atomic set-if-absent on the short-lived store (`core/kv.py`), and
+  a store that cannot answer raises `ContextStoreUnavailable` (the route
+  answers 503), the posture `services/auth_sessions` takes for the session
+  record.
 """
 from __future__ import annotations
 
@@ -38,11 +39,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Sequence
 
 import jwt as pyjwt
-from redis.exceptions import RedisError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import cache
+from app.core import kv
 from app.core.config import get_settings
 from app.core.security import ALGORITHM
 from app.models.enums import Role, UserStatus
@@ -89,7 +89,7 @@ class ContextStoreUnavailable(LoginContextError):
     """The single-use ledger could not answer, so the token is NOT exchanged.
 
     Failing open here would make a context token replayable, so the route
-    answers 503 and the person tries again when Redis is back.
+    answers 503 and the person tries again when the store is back.
     """
 
 
@@ -201,26 +201,23 @@ def decode_context_token(token: str) -> dict:
 
 
 def _consumed_key(jti: str) -> str:
-    # The key spelling is inherited unchanged from the retired module, so a
-    # token consumed by the previous release during a rolling deploy is still
-    # consumed for this one. It is not a cache key and carries no tenant data.
+    # Not a cache key and carries no tenant data. The spelling is kept from the
+    # Redis ledger; flags set there are not carried over, and live five
+    # minutes at most.
     return f"otp:ctx:{jti}"
 
 
 async def _consume_once(jti: str) -> None:
     """Mark a context token used, atomically. Raises if it already was.
 
-    One `SET NX EX` rather than a read followed by a write: two concurrent
+    One set-if-absent rather than a read followed by a write: two concurrent
     selections of one token cannot both see "unused". Fails CLOSED.
     """
-    client = cache._redis()  # noqa: SLF001 - the shared, loop-aware client
-    if client is None:
-        raise ContextStoreUnavailable("the session store is unavailable")
     try:
-        won = await client.set(
-            _consumed_key(jti), "1", nx=True, ex=CONTEXT_TOKEN_TTL_MINUTES * 60
+        won = await kv.set_if_absent(
+            _consumed_key(jti), "1", CONTEXT_TOKEN_TTL_MINUTES * 60
         )
-    except (RedisError, OSError) as exc:
+    except kv.KvUnavailable as exc:
         raise ContextStoreUnavailable("the session store is unavailable") from exc
     if not won:
         raise ContextTokenConsumed("context token already used")
