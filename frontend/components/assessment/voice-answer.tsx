@@ -42,6 +42,7 @@ import { VivekiumAiMark } from "@/components/brand";
 import { formatClock } from "@/components/assessment/turn-timer";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost, apiUpload } from "@/lib/api";
+import { whenVisible } from "@/lib/visible-poll";
 import type { VoiceAnswerOut } from "@/lib/assessment/contracts";
 import { setVoiceRecordingActive } from "@/lib/assessment/voice-activity";
 
@@ -384,6 +385,8 @@ export const VoiceAnswer = React.forwardRef<VoiceAnswerHandle, Props>(function V
     let cancelled = false;
     let failures = 0;
     const poll = async () => {
+      await whenVisible();
+      if (cancelled) return;
       try {
         const read = await apiGet<VoiceAnswerOut>(`${base}/${voice.id}`);
         if (cancelled) return;

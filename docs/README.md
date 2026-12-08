@@ -99,6 +99,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [SETUP.md](operations/SETUP.md) | File map, one-time CI/CD setup, what is not obvious |
 | [DEPLOY_AWS.md](operations/DEPLOY_AWS.md) | The AWS deployment runbook |
 | [INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md) | What runs where on pilot: compute, data, object store, network, schedules, alarms, switches |
+| [AWS_BOOTSTRAP.md](operations/AWS_BOOTSTRAP.md) | The AWS account, how GitHub signs in, repository variables, bootstrap apply and recovery |
 | [DEMO_MODE.md](operations/DEMO_MODE.md) | Public demo mode: flags, confirm gate, who is refused, credits, email allowlist, cleanup. As of 2026-10-30 the pilot API task definition `readypick-pilot-api:56` sets `DEMO_MODE=true` and `DEMO_MODE_CONFIRM=public-demo`. The frontend image `readypick-pilot-frontend:46` (tag `sha-cdf9b73d358a`) was built with `NEXT_PUBLIC_DEMO_MODE=true`. tfvars were not changed and must not say `demo_mode=true` |
 | [DISASTER_RECOVERY.md](operations/DISASTER_RECOVERY.md) | Restoring the database; written, never rehearsed |
 | [BRANCH_PROTECTION.md](operations/BRANCH_PROTECTION.md) | The protection on `main` (applied) and its ten required checks |
@@ -116,7 +117,8 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [PRODUCTION_DEFECTS_2026-11-01.md](verification/PRODUCTION_DEFECTS_2026-11-01.md) | The ten production defects traced to root cause, with the live task, image and quota state of 2026-11-01 (measurement) |
 | [DNS_DELEGATION_2026-12-02.md](verification/DNS_DELEGATION_2026-12-02.md) | Route 53 zone, Google Workspace records, certificate and the Squarespace nameserver change, as read from public DNS and the AWS CLI (measurement) |
 | [ACCOUNT_CHECKS_2026-12-02.md](verification/ACCOUNT_CHECKS_2026-12-02.md) | Bedrock model access, quotas, SES state and tool versions at the start of the rebuild, plus the quota requests filed (measurement) |
-| [GITHUB_AWS_OIDC_2026-12-02.md](verification/GITHUB_AWS_OIDC_2026-12-02.md) | GitHub to AWS OIDC provider, plan and release roles, and the runs that prove them (measurement) |
+| [GITHUB_AWS_OIDC_2026-12-05.md](verification/GITHUB_AWS_OIDC_2026-12-05.md) | Bootstrap of account `646145579297` and the runs that prove GitHub can sign in (measurement) |
+| [GITHUB_AWS_OIDC_2026-12-02.md](verification/GITHUB_AWS_OIDC_2026-12-02.md) | Historical: the same proof for the suspended account `589885114704` |
 | [PHASE2_RELEASE_2026-12-03.md](verification/PHASE2_RELEASE_2026-12-03.md) | First release of the new foundation: the two failed runs and their fixes, the digest served, the database asleep, DNS unchanged (measurement) |
 | [AI_UPGRADE_BASELINE.md](verification/AI_UPGRADE_BASELINE.md) | The 2026-09-09 measurement later work is compared against; never edited to match new behaviour |
 

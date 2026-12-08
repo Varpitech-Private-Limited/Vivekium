@@ -40,8 +40,8 @@ def _run(coro_factory):
     asyncpg connection belongs to the loop that opened it, and the pool hands
     the same connection to the next call on a different loop, which fails with
     "cannot perform operation: another operation is in progress". That is the
-    same per-loop binding trap `claude.md` records for the realtime hub, met
-    here through a connection pool instead of a task.
+    same per-loop binding trap of the 2026-09-16 finding, met here through a
+    connection pool instead of a task.
 
     So `coro_factory` is a CALLABLE that builds its coroutine after the engine
     exists, and the engine is created and disposed inside this one loop.

@@ -36,6 +36,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { apiGet, apiPost, apiPut } from "@/lib/api";
+import { whenVisible } from "@/lib/visible-poll";
 import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
 
@@ -138,8 +139,10 @@ function savedLine(profile: LeadershipProfile): string {
   return `Version ${profile.version}, saved by ${profile.saved_by ?? "a former team member"} on ${when}.`;
 }
 
-function wait(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/** One poll period, then however long the tab stays hidden. */
+async function wait(ms: number) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  await whenVisible();
 }
 
 export function LeadershipEditor({ me, onSaved }: { me: LeadershipMe; onSaved: (next: LeadershipMe) => void }) {

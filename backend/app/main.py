@@ -76,18 +76,10 @@ async def lifespan(app: FastAPI):
     if missing:
         log.warning("delivery.preflight_missing_keys", missing=missing)
     yield
-    # Stop the realtime subscription BEFORE disposing the engine, so the loop
-    # is torn down with nothing still awaiting a socket on it. `leave()` only
-    # stops the reader when the last socket goes, which is not what a deploy
-    # does: a deploy stops a task with sockets still open, so the reader and its
-    # redis connection were never closed at all. On Windows that is not untidy
-    # but fatal -- `ProactorEventLoop.close()` waits on outstanding overlapped
-    # I/O, which hung `TestClient.__exit__` and with it the whole test suite,
-    # silently and with no failing test to point at.
-    from app.services import realtime
-
-    await realtime.hub.shutdown()
-    # Same argument, applied to the cache's connection pool. It is a
+    # Close the cache's connection pool BEFORE disposing the engine, so the
+    # loop is torn down with nothing still awaiting a socket on it. On Windows
+    # an open one is fatal: `ProactorEventLoop.close()` waits on outstanding
+    # overlapped I/O, which hung `TestClient.__exit__` and the whole suite. It is a
     # module-level client now that `tenant_cache` delegates to it, so the RBAC
     # read on the last request before a deploy leaves a live socket on this
     # loop. Closed BEFORE the engine for the same ordering reason, and the
@@ -261,9 +253,7 @@ app.include_router(support.router, prefix=f"{API_PREFIX}/support", tags=["suppor
 app.include_router(bgv.router, prefix=f"{API_PREFIX}/bgv", tags=["bgv"])
 app.include_router(leadership_api.router, prefix=f"{API_PREFIX}/leadership", tags=["leadership"])
 # Native conversations (recruiter to candidate, and the BGV threads with an
-# employer's HR contact). The REST routes and the one WebSocket live together
-# because they authorise identically: the socket is a NOTIFICATION channel over
-# the same rows, never a second write path.
+# employer's HR contact). REST only: screens poll the message list.
 app.include_router(
     conversations.router, prefix=f"{API_PREFIX}/conversations", tags=["conversations"]
 )

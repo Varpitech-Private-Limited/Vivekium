@@ -52,6 +52,7 @@
  */
 
 import * as React from "react";
+import { useVisibleInterval } from "@/lib/visible-poll";
 import {
   ArrowRightLeft,
   Check,
@@ -643,18 +644,18 @@ export function JobSkillsPanel({
   // turns a stale draft into a failed one, so this ends on its own; the limit
   // is only there so a broken server cannot keep a tab polling for ever.
   const drafting = view?.draft_status === "drafting";
-  React.useEffect(() => {
-    if (!drafting) return;
-    if (polls.current >= DRAFT_POLL_LIMIT) {
-      setPollExhausted(true);
-      return;
-    }
-    const timer = window.setTimeout(() => {
+  useVisibleInterval(
+    () => {
+      if (polls.current >= DRAFT_POLL_LIMIT) {
+        setPollExhausted(true);
+        return;
+      }
       polls.current += 1;
-      void load(true);
-    }, DRAFT_POLL_MS);
-    return () => window.clearTimeout(timer);
-  }, [drafting, view, load]);
+      return load(true);
+    },
+    DRAFT_POLL_MS,
+    drafting && !pollExhausted && !loadError,
+  );
 
   // The SWOT panel's re-draft call to action lands here. It opens the
   // confirmation and nothing more: a re-draft is never silent.

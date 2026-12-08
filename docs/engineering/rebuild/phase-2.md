@@ -1,6 +1,6 @@
 # Rebuild phase 2: Terraform foundation and new pipelines (plan)
 
-Status: **released 2026-12-03** (placeholder image; evidence [PHASE2_RELEASE_2026-12-03.md](../../verification/PHASE2_RELEASE_2026-12-03.md)). Public hosts are not switched yet. Choices made while building: register I-49 (origin access control instead of a secret header; trail in bootstrap; old Terraform in `infra/legacy/` with its tests kept); the worker's time limit is 120 s until phase 3 gives long queues their own function. Design: [DEVOPS_DELIVERY.md](../../architecture/DEVOPS_DELIVERY.md) sections 4 to 8, [CLOUD_WORKLOADS.md](../../architecture/CLOUD_WORKLOADS.md), register I-44, I-45, I-46.
+Status: **released 2026-12-03** (placeholder image; evidence [PHASE2_RELEASE_2026-12-03.md](../../verification/PHASE2_RELEASE_2026-12-03.md)). Public hosts are not switched yet. Choices made while building: register I-49 (origin access control instead of a secret header; trail in bootstrap; old Terraform in `infra/legacy/` with its tests kept); the worker's time limit is 120 s until phase 3 gives long queues their own function. Design: [DEVOPS_DELIVERY.md](../../architecture/DEVOPS_DELIVERY.md) sections 4 to 8, [CLOUD_WORKLOADS.md](../../architecture/CLOUD_WORKLOADS.md), register I-44, I-45, I-46. That release lives in the suspended account `589885114704`; the current account has not had it (I-52).
 
 ## In simple words
 

@@ -1,5 +1,7 @@
 # GitHub to AWS over OIDC
 
+**Historical.** This measures account `589885114704`, which AWS Organizations reported `SUSPENDED` on 2026-12-05. Nothing below describes the current account: see [GITHUB_AWS_OIDC_2026-12-05.md](GITHUB_AWS_OIDC_2026-12-05.md).
+
 **Status:** measurement. **Measured:** 2026-12-02, from GitHub Actions runs on `Varpitech-Private-Limited/Vivekium` against AWS account `589885114704` (register I-45).
 
 ## What exists

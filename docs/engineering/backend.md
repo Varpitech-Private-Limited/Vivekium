@@ -34,7 +34,8 @@ Product behaviour lives in [../spec/](../spec/); decisions in [../decisions/REGI
 - Absorb only `SQLAlchemyError` inside a savepoint. A `TypeError` is never an operational failure.
 - A Redis client is bound to its loop (`core/redis_loop.LoopBoundRedis`); proctoring state fails closed (503).
 - Short-lived state moves from Redis to `core/kv.py` (DynamoDB table `vivekium-state`, rebuild task 3.4). Every item carries `expires_at` and every read and condition treats a past one as absent, because DynamoDB deletes expired items late. A store failure is `kv.KvUnavailable`; each caller chooses its degradation. The cache (`core/cache.py`) is on it: build keys with `cache.key(namespace, ...)`, one partition per namespace; a sweep is `invalidate_prefix` on one partition, never a scan.
-- The realtime hub is stopped by the lifespan before the engine is disposed; never guard on `task.done()` (a task on a closed loop is never done); a scheduled publish from an `after_commit` handler must not raise into `commit()`. The socket accepts no frame that writes.
+- An `after_commit` callback (`core/after_commit.on_commit`) must not raise into `commit()`; never guard on `task.done()` (a task on a closed loop is never done).
+- No WebSocket and no publish and subscribe: chat screens poll the message list while their tab is visible (rebuild task 3.6; `tests/test_websocket_removed.py`).
 
 ## Models and prompts
 

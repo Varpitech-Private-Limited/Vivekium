@@ -20,13 +20,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const conversations = vi.hoisted(() => {
   let minted = 0;
   return {
-    OFFLINE_REFRESH_MS: 15_000,
+    MESSAGE_POLL_MS: 5_000,
     attachmentUrl: vi.fn(),
-    listMessages: vi.fn(async () => []),
+    listMessages: vi.fn(async (): Promise<unknown[]> => []),
     listMessagesBefore: vi.fn(async () => []),
     markConversationRead: vi.fn(async () => ({ ok: true })),
     newClientToken: vi.fn(() => `c-token-${++minted}`),
-    openConversationStream: vi.fn(() => () => undefined),
     readableSize: (bytes: number) => `${bytes} bytes`,
     sendMessage: vi.fn(),
     uploadAttachment: vi.fn(),
@@ -127,5 +126,32 @@ describe("ConversationPanel composer", () => {
     await waitFor(() => expect(conversations.sendMessage).toHaveBeenCalledTimes(2));
     const [first, second] = conversations.sendMessage.mock.calls;
     expect(second[2]).not.toBe(first[2]);
+  });
+});
+
+describe("ConversationPanel polling", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("re-reads the thread and marks it read only when something arrived", async () => {
+    vi.useFakeTimers();
+    conversations.listMessages.mockReset();
+    conversations.markConversationRead.mockClear();
+    conversations.listMessages
+      .mockResolvedValueOnce([message("m-1", "Hello")])
+      .mockResolvedValueOnce([message("m-1", "Hello")])
+      .mockResolvedValueOnce([message("m-1", "Hello"), message("m-2", "Reply")]);
+
+    render(<ConversationPanel conversationId="conv-1" />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(conversations.markConversationRead).toHaveBeenCalledTimes(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(conversations.listMessages).toHaveBeenCalledTimes(2);
+    expect(conversations.markConversationRead).toHaveBeenCalledTimes(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(conversations.listMessages).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("Reply")).toBeTruthy();
+    expect(conversations.markConversationRead).toHaveBeenCalledTimes(2);
   });
 });

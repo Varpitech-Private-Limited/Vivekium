@@ -30,6 +30,7 @@
 //     opened this profile, so a visible button is an honest one.
 
 import * as React from "react";
+import { useVisibleInterval } from "@/lib/visible-poll";
 import { Download, Loader2, Lock, Play, RotateCcw, Video } from "lucide-react";
 
 import { apiGet, apiPost } from "@/lib/api";
@@ -101,16 +102,14 @@ export function AssessmentVideoSection({ linkId }: { linkId: string }) {
   // While the pipeline is still working the answer changes by itself: look
   // again, quietly, only while the tab is visible, and stop at any other stage.
   const inProgress = access !== null && IN_PROGRESS_STAGES.includes(access.video_stage);
-  React.useEffect(() => {
-    if (!inProgress) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== "visible") return;
+  useVisibleInterval(
+    () =>
       apiGet<VideoAccess>(`/videos/links/${linkId}`)
         .then(setAccess)
-        .catch(() => undefined);
-    }, VIDEO_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [inProgress, linkId]);
+        .catch(() => undefined),
+    VIDEO_POLL_MS,
+    inProgress,
+  );
 
   const openPreview = async () => {
     setWorking("preview");
