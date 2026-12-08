@@ -68,6 +68,8 @@ Each task is one pull request with its tests, merged through the gates and relea
 - **3.2, the inbound-mail webhook fails closed in production.** With no `INBOUND_WEBHOOK_SECRET` a production API refuses every relay call; open-when-unset stays for a laptop.
 - **3.4(c), the client address behind CloudFront.** Rate limits key on the last `X-Forwarded-For` entry, which behind CloudFront and the function URL is a CloudFront edge, not the viewer. 3.4(c) keys on `CloudFront-Viewer-Address` instead.
 - **3.1, images upgraded at build.** Both runtime stages take OS security fixes at build time, and the Node runtime drops npm, corepack and yarn, which it never runs; the release refuses a fixable HIGH or CRITICAL finding.
+- **3.3, one connection, no password.** Api and worker sign in as `vivekium_app` (migration `0139_iam_app_user`: LOGIN, `rds_iam`, inherits `pickready_app`, so RLS binds it) with an IAM token signed per new connection (`core/db._sign_each_connection`); pool of 1, no overflow. The cluster parameter group closes a session idle 5 minutes (`idle_session_timeout`), so warm functions do not hold the database awake; the pool pings and reconnects. The api lost its read of the master secret.
+- **3.9, the migration function.** A fourth function, `migrate` (Python image, `app.workers.entrypoints.migrate`), is the only reader of the master secret. The release invokes its new version after apply and before the smoke tests; a function error stops the release with `live` unmoved.
 - **3.1, the worker keeps today's handler** (`lambda_worker.lambda_handler`, one task event). An SQS batch reaching it fails and goes to the dead-letter queue until 3.5 gives it the batch handler; nothing sends to the queues before 3.5.
 
 ## Checks for the phase

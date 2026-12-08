@@ -90,6 +90,14 @@ class Settings(BaseSettings):
     # Database
     database_url: str = "postgresql+asyncpg://pickready:pickready@localhost:5432/pickready"
     postgres_rls_app_role: str = "pickready_app"
+    # On the functions (task 3.3): no password anywhere. When `db_iam_user` is
+    # set, core/db builds the address from `db_endpoint` and `db_name` and signs
+    # a fresh IAM token for every new connection; `database_url` is unused. The
+    # migration function alone reads the master secret (`db_secret_arn`).
+    db_iam_user: str = ""
+    db_endpoint: str = ""
+    db_name: str = ""
+    db_secret_arn: str = ""
     # The role migrations SET ROLE to before running DDL, or empty to skip.
     #
     # WHY THIS EXISTS (2026-09-11). `DATABASE_URL` used to carry the RDS MASTER

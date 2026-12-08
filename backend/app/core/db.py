@@ -13,7 +13,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from sqlalchemy import text
+from sqlalchemy import URL, event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
@@ -49,7 +49,7 @@ def get_engine():
     if _engine is None:
         settings = get_settings()
         _engine = create_async_engine(
-            settings.database_url,
+            _database_url(settings),
             pool_size=settings.db_pool_size,
             max_overflow=settings.db_max_overflow,
             pool_timeout=settings.db_pool_timeout_seconds,
@@ -57,7 +57,38 @@ def get_engine():
             pool_pre_ping=True,
             pool_use_lifo=True,
         )
+        if settings.db_iam_user:
+            _sign_each_connection(_engine, settings)
     return _engine
+
+
+def _database_url(settings) -> str:
+    """The configured URL, or on the functions the IAM-auth address (no password)."""
+    if not settings.db_iam_user:
+        return settings.database_url
+    if not settings.db_endpoint or not settings.db_name:
+        raise RuntimeError("DB_IAM_USER is set but DB_ENDPOINT or DB_NAME is not")
+    return URL.create(
+        "postgresql+asyncpg",
+        username=settings.db_iam_user,
+        host=settings.db_endpoint,
+        port=5432,
+        database=settings.db_name,
+        query={"ssl": "require"},
+    ).render_as_string(hide_password=False)
+
+
+def _sign_each_connection(engine, settings) -> None:
+    """An IAM token lives 15 minutes, so each new connection gets its own."""
+    import boto3
+
+    client = boto3.client("rds")
+
+    @event.listens_for(engine.sync_engine, "do_connect")
+    def _token(dialect, conn_rec, cargs, cparams):
+        cparams["password"] = client.generate_db_auth_token(
+            DBHostname=settings.db_endpoint, Port=5432, DBUsername=settings.db_iam_user
+        )
 
 
 def get_session_factory() -> async_sessionmaker[AsyncSession]:

@@ -296,6 +296,20 @@ jobs:
           echo "DISTRIBUTION_ID=$(terraform output -raw distribution_id)" >> "$GITHUB_ENV"
           echo "DISTRIBUTION_DOMAIN=$(terraform output -raw distribution_domain_name)" >> "$GITHUB_ENV"
 
+      - name: Migrate the database
+        # Before any new version serves (task 3.9). Migrations are additive, so
+        # the version still live keeps working on the new schema. A failure
+        # stops the release here, with `live` unmoved.
+        run: |
+          set -euo pipefail
+          name="$(jq -r .migrate.name "$RUNNER_TEMP/functions.json")"
+          version="$(jq -r .migrate.version "$RUNNER_TEMP/functions.json")"
+          meta="$(aws lambda invoke --function-name "$name" --qualifier "$version"             --cli-read-timeout 900 --payload '{}' --cli-binary-format raw-in-base64-out "$RUNNER_TEMP/migrate.json")"
+          if [ "$(jq -r '.FunctionError // empty' <<<"$meta")" != "" ]; then
+            echo "::error::alembic upgrade head failed"; cat "$RUNNER_TEMP/migrate.json"; exit 1
+          fi
+          echo "alembic upgrade head: $(jq -r .migrated_to "$RUNNER_TEMP/migrate.json")"
+
       - name: Smoke test the new versions directly
         run: |
           set -euo pipefail

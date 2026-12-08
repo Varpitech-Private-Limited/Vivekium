@@ -9,15 +9,15 @@ variable "permissions_boundary_arn" {
 }
 
 variable "images" {
-  description = "The image of each function (api, web, worker): uri is repository@sha256:digest, digest is that digest alone, exposed to the code as IMAGE_DIGEST."
+  description = "The image of each function (api, web, worker, migrate): uri is repository@sha256:digest, digest is that digest alone, exposed to the code as IMAGE_DIGEST."
   type = map(object({
     uri    = string
     digest = string
   }))
 
   validation {
-    condition     = toset(keys(var.images)) == toset(["api", "web", "worker"])
-    error_message = "images must name exactly api, web and worker."
+    condition     = toset(keys(var.images)) == toset(["api", "migrate", "web", "worker"])
+    error_message = "images must name exactly api, migrate, web and worker."
   }
 
   validation {

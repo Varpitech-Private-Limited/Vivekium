@@ -23,15 +23,26 @@ locals {
       command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 120, memory = 1024
       env     = { REQUIRE_JWT_SECRET = "true" }
     }
+    # Run by the release before `live` moves (task 3.9); the only reader of the master secret.
+    migrate = {
+      command = ["lambda", "app.workers.entrypoints.migrate.lambda_handler"], timeout = 900, memory = 1024
+      env     = { DB_SECRET_ARN = var.db_secret_arn }
+    }
   }
 
+  # One connection per function instance (task 3.3): an instance serves one
+  # request at a time, and the database closes a connection idle 5 minutes so
+  # it can pause. DB_IAM_USER signs in with an IAM token; no password exists.
   env = merge(var.environment, {
-    DB_SECRET_ARN  = var.db_secret_arn
-    DB_ENDPOINT    = var.db_endpoint
-    DB_NAME        = var.db_name
-    TABLE_NAME     = element(split("/", var.table_arn), 1)
-    QUEUE_URLS     = jsonencode({ for key, q in var.queues : key => q.url })
-    PARAMETER_PATH = var.parameter_path
+    DB_IAM_USER             = "vivekium_app"
+    DB_POOL_SIZE            = "1"
+    DB_MAX_OVERFLOW         = "0"
+    DB_POOL_RECYCLE_SECONDS = "240"
+    DB_ENDPOINT             = var.db_endpoint
+    DB_NAME                 = var.db_name
+    TABLE_NAME              = element(split("/", var.table_arn), 1)
+    QUEUE_URLS              = jsonencode({ for key, q in var.queues : key => q.url })
+    PARAMETER_PATH          = var.parameter_path
   })
 
   url_domain = { for key, url in aws_lambda_function_url.this : key => trimsuffix(trimprefix(url.function_url, "https://"), "/") }
