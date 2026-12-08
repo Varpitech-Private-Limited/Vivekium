@@ -244,6 +244,43 @@ def _delete_prefix_sync(pk: str, prefix: str) -> int:
             return deleted
 
 
+def ensure_local_table() -> str:
+    """Create the table on DynamoDB Local, shaped as Terraform shapes
+    `vivekium-state` (infra/modules/tables), when it is absent. Returns its name.
+
+    For the test suite and the harness only. It refuses without
+    `DYNAMODB_ENDPOINT_URL`: in AWS the table is Terraform's, never the app's.
+    """
+    endpoint = get_settings().dynamodb_endpoint_url
+    if not endpoint:
+        raise KvUnavailable("no DYNAMODB_ENDPOINT_URL; only a local table is created here")
+    name = _table()
+    try:
+        client = _client()
+        if name not in client.list_tables()["TableNames"]:
+            client.create_table(
+                TableName=name,
+                AttributeDefinitions=[
+                    {"AttributeName": "pk", "AttributeType": "S"},
+                    {"AttributeName": "sk", "AttributeType": "S"},
+                ],
+                KeySchema=[
+                    {"AttributeName": "pk", "KeyType": "HASH"},
+                    {"AttributeName": "sk", "KeyType": "RANGE"},
+                ],
+                BillingMode="PAY_PER_REQUEST",
+            )
+            client.get_waiter("table_exists").wait(TableName=name)
+    except ClientError as exc:
+        code = exc.response["Error"]["Code"]
+        if code != "ResourceInUseException":  # another process is creating it
+            raise KvUnavailable(f"ensure_local_table: {code}") from exc
+        _client().get_waiter("table_exists").wait(TableName=name)
+    except BotoCoreError as exc:
+        raise KvUnavailable(f"ensure_local_table at {endpoint}: {type(exc).__name__}") from exc
+    return name
+
+
 async def delete_prefix(pk: str, prefix: str) -> int:
     """Remove every item in partition `pk` whose sort key begins with `prefix`
     (the whole partition when `prefix` is empty). Returns how many it removed."""

@@ -140,6 +140,19 @@ async def test_concurrent_first_adds_with_a_start_lose_nothing() -> None:
     assert sorted(results) == list(range(11, 31))
 
 
+def test_ensure_local_table_is_idempotent_and_refuses_without_a_local_endpoint(
+    monkeypatch,
+) -> None:
+    assert kv.ensure_local_table() == kv._table()  # noqa: SLF001
+    assert kv.ensure_local_table() == kv._table(), "a second call finds the table"  # noqa: SLF001
+
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "dynamodb_endpoint_url", "")
+    with pytest.raises(kv.KvUnavailable, match="DYNAMODB_ENDPOINT_URL"):
+        kv.ensure_local_table()
+
+
 async def test_delete_reports_whether_there_was_an_item() -> None:
     pk = _pk()
     await kv.set(pk, "x", 60, sk="a")
