@@ -113,10 +113,12 @@ def test_the_sweep_actually_finds_redis_clients() -> None:
     A matcher that found nothing would pass for ever and protect nothing. The
     floor is above the ledger's size so the ledger cannot be what satisfies it,
     and one module is named outright: `core/redis_loop.py` builds the client
-    the session store and rate limits, every run-status poll and the web-search
-    breaker go through (since 2026-09-24 those three share it rather than each
-    building their own, so the floor moved from five to four with that reason;
-    to three on 2026-12-03, when the erasure purge moved to DynamoDB, task 3.4(a)).
+    the session store, every run-status poll and the proctoring state go
+    through (since 2026-09-24 they share it rather than each building their
+    own, so the floor moved from five to four with that reason; to three on
+    2026-12-03, when the erasure purge moved to DynamoDB, task 3.4(a)). The
+    rate limits and the web-search breaker left Redis in task 3.4(c); the
+    sweep in `test_rate_limit.py` keeps them off it.
     """
     sites = _client_sites()
     assert len(sites) >= 3, f"only {sorted(sites)} matched; the sweep is broken"
@@ -124,13 +126,12 @@ def test_the_sweep_actually_finds_redis_clients() -> None:
 
 
 def test_the_loop_bound_callers_build_no_client_of_their_own() -> None:
-    """The three modules that share `LoopBoundRedis` must not grow a second,
+    """The modules that share `LoopBoundRedis` must not grow a second,
     process-global client back: that is exactly the warm-worker defect."""
     sites = _client_sites()
     for module in (
         "core/cache.py",
         "workers/status.py",
-        "services/web_research.py",
         "services/proctoring/state.py",
     ):
         assert module not in sites, module
