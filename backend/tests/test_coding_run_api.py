@@ -277,9 +277,13 @@ def test_every_refusal_has_a_status() -> None:
 
 
 async def test_the_database_cap_holds_when_the_rate_window_fails_open(factory, candidate, monkeypatch) -> None:
-    """Redis down makes the rate window allow everything (by design); the
+    """The store down makes the rate window allow everything (by design); the
     per-question cap counted in `coding_runs` is the fence that still holds."""
-    monkeypatch.setattr(rate_limit_module.cache, "_redis", lambda: None)
+
+    async def _store_down(*_args, **_kwargs):
+        raise rate_limit_module.kv.KvUnavailable("update_item: ServiceUnavailable")
+
+    monkeypatch.setattr(rate_limit_module.kv, "add", _store_down)
     monkeypatch.setattr(get_settings(), "coding_run_max_per_question", 2)
     question_id = await _persist(factory, candidate.world)
     provider = FakeProvider()

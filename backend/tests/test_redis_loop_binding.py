@@ -23,7 +23,6 @@ from redis.exceptions import RedisError
 
 from app.core import cache
 from app.core.redis_loop import LoopBoundRedis
-from app.services import web_research
 from app.workers import status
 
 
@@ -51,10 +50,10 @@ requires_redis = pytest.mark.skipif(
 
 @pytest.fixture(autouse=True)
 def _fresh_clients():
-    for bound in (cache._CLIENT, status._CLIENT, web_research._BREAKER_CLIENT):
+    for bound in (cache._CLIENT, status._CLIENT):
         bound.reset_for_tests()
     yield
-    for bound in (cache._CLIENT, status._CLIENT, web_research._BREAKER_CLIENT):
+    for bound in (cache._CLIENT, status._CLIENT):
         bound.reset_for_tests()
 
 
@@ -80,14 +79,14 @@ def test_one_loop_reuses_its_client() -> None:
     assert a is b
 
 
-def test_the_four_callers_share_the_one_implementation() -> None:
+def test_the_three_callers_share_the_one_implementation() -> None:
     """Several copies of "a client for this loop" is how two of them were
-    wrong. The proctoring state joined in the stage 3 final sweeps."""
+    wrong. The proctoring state joined in the stage 3 final sweeps; the
+    web-search breaker left for DynamoDB in task 3.4(c)."""
     from app.services.proctoring import state as proctoring_state
 
     assert isinstance(cache._CLIENT, LoopBoundRedis)
     assert isinstance(status._CLIENT, LoopBoundRedis)
-    assert isinstance(web_research._BREAKER_CLIENT, LoopBoundRedis)
     assert isinstance(proctoring_state._CLIENT, LoopBoundRedis)
 
 
@@ -171,20 +170,6 @@ def test_a_status_write_failure_is_a_warning_naming_the_run_and_never_the_payloa
     assert any("taskrun.write_failed run_id=run-1" in m for m in messages), messages
     assert any("taskrun.read_failed run_id=run-1" in m for m in messages), messages
     assert all("PAYLOAD" not in m for m in messages)
-
-
-@requires_redis
-def test_the_web_search_breaker_counts_across_loops() -> None:
-    """Three failures recorded in three separate loops open the breaker, which
-    a fourth loop can read. On the old process-global client the second loop's
-    INCR raised and was reduced to a warning, so the breaker never opened."""
-    asyncio.run(web_research._clear_breaker())
-    try:
-        for _ in range(web_research._FAILURE_THRESHOLD):
-            asyncio.run(web_research._record_failure())
-        assert asyncio.run(web_research._breaker_retry_after()) > 0
-    finally:
-        assert asyncio.run(web_research._clear_breaker()) is True
 
 
 def test_close_never_raises_and_forgets_the_client() -> None:

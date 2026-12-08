@@ -35,10 +35,10 @@ WHAT NEEDS A DATABASE AND WHAT DOES NOT
 opened, and the limiter is a route-level dependency. Those two run anywhere.
 403, 404 and 422 need real rows and skip without one.
 
-THE LIMITER IS DRIVEN BY A FAKE REDIS, DELIBERATELY
+THE LIMITER IS DRIVEN BY A FAKE COUNTER, DELIBERATELY
 -----------------------------------------------------
-`rate_limit.check` FAILS OPEN when Redis is absent, by design, so a 429 test
-against a deployment with no Redis would pass 200s for ever and report
+`rate_limit.check` FAILS OPEN when the store is down, by design, so a 429 test
+against a deployment with no store would pass 200s for ever and report
 nothing. Supplying a counter that works is the only way to observe the
 refusal, and it is the technique `test_rate_limit.py` already uses. What is
 NOT faked is the dependency's presence on the route: `test_the_route_is
@@ -60,7 +60,7 @@ from sqlalchemy.pool import NullPool
 
 from app.api import email_senders as senders_api
 from app.api.deps import CurrentUser, get_current_user, get_tenant_db
-from app.core import cache
+from app.core import kv
 from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
 from app.core.security import AUDIENCE_CANDIDATE, AUDIENCE_ORG, AUDIENCE_OWNER
@@ -101,6 +101,10 @@ async def _reachable() -> bool:
 # ── 401: no session at all. No database involved. ───────────────────────────
 
 
+async def _store_down(*_args, **_kwargs) -> int:
+    raise kv.KvUnavailable("update_item: ServiceUnavailable")
+
+
 @pytest.fixture
 def limiter_off(monkeypatch: pytest.MonkeyPatch):
     """Take the limiter out of the way for the tests that are not about it.
@@ -111,11 +115,11 @@ def limiter_off(monkeypatch: pytest.MonkeyPatch):
     on the order pytest happened to run them in, which is the order-dependent
     failure that reproduces on CI and not locally.
 
-    `None` rather than a fresh fake, because the limiter FAILS OPEN on a
-    missing Redis by design, so this exercises the real production branch for
-    a deployment whose cache is down.
+    A store that refuses rather than a fresh fake, because the limiter FAILS
+    OPEN when the store is down by design, so this exercises the real
+    production branch for a deployment whose store is down.
     """
-    monkeypatch.setattr(cache, "_redis", lambda: None)
+    monkeypatch.setattr(kv, "add", _store_down)
 
 
 def test_an_anonymous_request_is_401_and_not_403(limiter_off) -> None:
@@ -185,28 +189,21 @@ def test_a_session_from_another_portal_is_403_and_not_401(
 # ── 429: the limiter, with a counter that actually counts ───────────────────
 
 
-class _FakeRedis:
-    """Enough of Redis to drive the fixed-window counter.
+class _FakeCounter:
+    """Enough of `kv.add` to drive the fixed-window counter.
 
-    Copied in shape from `test_rate_limit.py` rather than imported from it: a
+    Copied in shape from `test_telemetry.py` rather than imported from it: a
     test helper shared between two files is a helper that gets changed for one
     of them.
     """
 
     def __init__(self) -> None:
         self.counts: dict[str, int] = {}
-        self.expiries: dict[str, int] = {}
 
-    async def incr(self, key: str) -> int:
-        self.counts[key] = self.counts.get(key, 0) + 1
-        return self.counts[key]
-
-    async def expire(self, key: str, window: int) -> bool:
-        self.expiries[key] = window
-        return True
-
-    async def ttl(self, key: str) -> int:
-        return self.expiries.get(key, -1)
+    async def __call__(self, pk: str, amount: int, ttl: int, sk: str = kv.NO_SUB) -> int:
+        # Keyed by caller only, so the test cannot straddle a window boundary.
+        self.counts[pk] = self.counts.get(pk, 0) + amount
+        return self.counts[pk]
 
 
 def test_the_route_is_actually_rate_limited() -> None:
@@ -247,8 +244,7 @@ def test_over_the_limit_is_429_with_a_retry_after(
     # ONE counter for the whole test. A factory returning a fresh fake per
     # call would reset the window on every request and report 401 for ever,
     # which is the exact shape of a limiter test that measures nothing.
-    fake = _FakeRedis()
-    monkeypatch.setattr(cache, "_redis", lambda: fake)
+    monkeypatch.setattr(kv, "add", _FakeCounter())
     body = {"name": "Rahul", "email": "hr@sarkarcorp.com"}
     with TestClient(app) as http:
         statuses = [http.post(SENDERS, json=body).status_code for _ in range(11)]
@@ -286,8 +282,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     if not _run(_reachable()):
         pytest.skip("no database reachable -- skipping API contract test")
     # The limiter must not interfere with the status codes below, and a
-    # missing Redis fails OPEN, which is exactly what is wanted here.
-    monkeypatch.setattr(cache, "_redis", lambda: None)
+    # store that is down fails OPEN, which is exactly what is wanted here.
+    monkeypatch.setattr(kv, "add", _store_down)
 
     w = World()
     sessions = _sessions()

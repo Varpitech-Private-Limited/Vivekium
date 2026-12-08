@@ -2,8 +2,8 @@
 
 The direction of each failure is the whole design, so both are asserted:
 
-  * **Fails OPEN when Redis is down.** A limiter that fails closed turns a
-    cache blip into a total outage of the candidate portal, for a mechanism
+  * **Fails OPEN when the store is down.** A limiter that fails closed turns a
+    store blip into a total outage of the candidate portal, for a mechanism
     whose only job is to slow down abuse. Nothing downstream is unsafe because
     a counter did not run: an over-limit request was authorized anyway.
   * **Never authorizes anything.** It is an abuse control. `require_capability`
@@ -11,124 +11,123 @@ The direction of each failure is the whole design, so both are asserted:
     this module works.
 
 And the evasion the identifier has to resist: `X-Forwarded-For` is
-caller-supplied past its first entry, so a limiter that reads the whole header
-is a limiter anyone can escape by appending to it.
+caller-supplied, so the address is the one CloudFront observed
+(`CloudFront-Viewer-Address`), and a limiter that read the forwarded header
+would be one anyone can escape by sending it.
+
+The counter tests run against DynamoDB Local (`state_table`), each in a bucket
+of its own because the table outlives a test.
 """
 from __future__ import annotations
 
+import asyncio
+import logging
+import types
+import uuid
+
 import pytest
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
-from app.core import cache
+from app.core import kv
 from app.core.security import AUDIENCE_CANDIDATE, AUDIENCE_ORG, create_access_token
 from app.models.enums import Role
 from app.services import rate_limit
 
+store = pytest.mark.usefixtures("state_table")
 
-class _FakeRedis:
-    """Enough of Redis to drive the fixed-window counter."""
 
-    def __init__(self, *, explode: bool = False, forget_ttl: bool = False) -> None:
-        self.counts: dict[str, int] = {}
-        self.expiries: dict[str, int] = {}
-        self.explode = explode
-        self.forget_ttl = forget_ttl
-        self.expire_calls = 0
-
-    async def incr(self, key: str) -> int:
-        if self.explode:
-            raise ConnectionError("redis is down")
-        self.counts[key] = self.counts.get(key, 0) + 1
-        return self.counts[key]
-
-    async def expire(self, key: str, window: int) -> bool:
-        self.expire_calls += 1
-        self.expiries[key] = window
-        return True
-
-    async def ttl(self, key: str) -> int:
-        if self.forget_ttl:
-            return -1
-        return self.expiries.get(key, -1)
+def _bucket() -> str:
+    return f"test-{uuid.uuid4()}"
 
 
 @pytest.fixture
-def redis(monkeypatch):
-    fake = _FakeRedis()
-    monkeypatch.setattr(cache, "_redis", lambda: fake)
-    return fake
+def store_down(monkeypatch):
+    async def _refuse(*_args, **_kwargs):
+        raise kv.KvUnavailable("update_item: ServiceUnavailable")
+
+    monkeypatch.setattr(kv, "add", _refuse)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """One clock for the limiter and the store, so a window can be crossed
+    without waiting for it."""
+    now = types.SimpleNamespace(t=1_800_000_000)
+    monkeypatch.setattr(rate_limit, "time", types.SimpleNamespace(time=lambda: now.t))
+    monkeypatch.setattr(kv, "_now", lambda: now.t)
+    return now
 
 
 # ── The counter ─────────────────────────────────────────────────────────────
 
-@pytest.mark.asyncio
-async def test_requests_are_allowed_up_to_the_limit_and_refused_after(redis) -> None:
+@store
+async def test_requests_are_allowed_up_to_the_limit_and_refused_after() -> None:
+    bucket = _bucket()
     for expected_remaining in (2, 1, 0):
-        decision = await rate_limit.check("bucket", "ip:1.2.3.4", limit=3, window=60)
+        decision = await rate_limit.check(bucket, "ip:1.2.3.4", limit=3, window=60)
         assert decision.allowed
         assert decision.remaining == expected_remaining
 
-    refused = await rate_limit.check("bucket", "ip:1.2.3.4", limit=3, window=60)
+    refused = await rate_limit.check(bucket, "ip:1.2.3.4", limit=3, window=60)
     assert not refused.allowed
     assert refused.remaining == 0
     # A caller told to back off needs to know for how long.
     assert refused.retry_after > 0
 
 
-@pytest.mark.asyncio
-async def test_the_window_is_only_set_once(redis) -> None:
-    """A busy caller must not be able to push the window forward forever.
+@store
+async def test_the_window_is_aligned_to_the_clock_and_rolls_over(clock) -> None:
+    """A busy caller must not be able to push the window forward forever, and
+    a caller told to come back in N seconds must find the window reset then."""
+    bucket = _bucket()
+    clock.t = 1_800_000_000 - 1_800_000_000 % 60 + 50  # ten seconds before a boundary
+    for _ in range(2):
+        assert (await rate_limit.check(bucket, "ip:1.2.3.4", limit=2, window=60)).allowed
+    refused = await rate_limit.check(bucket, "ip:1.2.3.4", limit=2, window=60)
+    assert not refused.allowed
+    assert refused.retry_after == 10
 
-    If EXPIRE ran on every request, a client sending steadily would keep
-    resetting the TTL and the counter would never roll over -- so the limit
-    would be permanent rather than per-window.
-    """
-    for _ in range(5):
-        await rate_limit.check("bucket", "ip:1.2.3.4", limit=10, window=60)
-    assert redis.expire_calls == 1
-
-
-@pytest.mark.asyncio
-async def test_a_key_with_no_expiry_is_repaired_rather_than_limiting_forever(
-    monkeypatch,
-) -> None:
-    """Seen when a process dies between INCR and EXPIRE: the key exists, has no
-    TTL, and that caller is rate limited for the lifetime of the Redis."""
-    fake = _FakeRedis(forget_ttl=True)
-    monkeypatch.setattr(cache, "_redis", lambda: fake)
-    await rate_limit.check("bucket", "ip:1.2.3.4", limit=10, window=60)
-    await rate_limit.check("bucket", "ip:1.2.3.4", limit=10, window=60)
-    assert fake.expire_calls >= 2, "a TTL-less key was left to limit forever"
+    clock.t += refused.retry_after
+    fresh = await rate_limit.check(bucket, "ip:1.2.3.4", limit=2, window=60)
+    assert fresh.allowed and fresh.remaining == 1
 
 
-@pytest.mark.asyncio
-async def test_buckets_and_callers_are_counted_separately(redis) -> None:
-    await rate_limit.check("a", "ip:1", limit=1, window=60)
+@store
+async def test_buckets_and_callers_are_counted_separately() -> None:
+    a, b = _bucket(), _bucket()
+    await rate_limit.check(a, "ip:1", limit=1, window=60)
     # A different caller in the same bucket is unaffected.
-    assert (await rate_limit.check("a", "ip:2", limit=1, window=60)).allowed
+    assert (await rate_limit.check(a, "ip:2", limit=1, window=60)).allowed
     # And the same caller in a different bucket.
-    assert (await rate_limit.check("b", "ip:1", limit=1, window=60)).allowed
+    assert (await rate_limit.check(b, "ip:1", limit=1, window=60)).allowed
     # But the first pair is now over.
-    assert not (await rate_limit.check("a", "ip:1", limit=1, window=60)).allowed
+    assert not (await rate_limit.check(a, "ip:1", limit=1, window=60)).allowed
+
+
+@store
+async def test_concurrent_requests_never_exceed_the_limit() -> None:
+    """The count is one atomic add, so a burst from many instances at once is
+    admitted exactly `limit` times, never more. A read-then-write counter
+    would let the racing requests all read the same total and all pass."""
+    bucket = _bucket()
+    decisions = await asyncio.gather(
+        *(rate_limit.check(bucket, "ip:1.2.3.4", limit=10, window=3600) for _ in range(30))
+    )
+    assert sum(d.allowed for d in decisions) == 10
+    assert sorted(d.remaining for d in decisions if d.allowed) == list(range(10))
 
 
 # ── The failure direction ───────────────────────────────────────────────────
 
-@pytest.mark.asyncio
-async def test_redis_being_absent_allows_the_request(monkeypatch) -> None:
-    monkeypatch.setattr(cache, "_redis", lambda: None)
-    decision = await rate_limit.check("bucket", "ip:1.2.3.4", limit=1, window=60)
-    assert decision.allowed, "a missing Redis must never refuse a request"
-
-
-@pytest.mark.asyncio
-async def test_redis_raising_allows_the_request(monkeypatch) -> None:
-    monkeypatch.setattr(cache, "_redis", lambda: _FakeRedis(explode=True))
-    for _ in range(10):
-        decision = await rate_limit.check("bucket", "ip:1.2.3.4", limit=1, window=60)
-        assert decision.allowed, "a broken Redis must never refuse a request"
+async def test_the_store_raising_allows_the_request_and_says_so(store_down, caplog) -> None:
+    with caplog.at_level(logging.WARNING, logger="app.services.rate_limit"):
+        for _ in range(10):
+            decision = await rate_limit.check("bucket", "ip:1.2.3.4", limit=1, window=60)
+            assert decision.allowed, "a broken store must never refuse a request"
+    # No silent fallback: the degradation is recorded.
+    assert any("rate_limit.store_unavailable" in r.getMessage() for r in caplog.records)
 
 
 # ── Who gets limited ────────────────────────────────────────────────────────
@@ -147,38 +146,41 @@ def _request(headers: dict[str, str] | None = None, client=("10.0.0.9", 1234)):
     return Request(scope)
 
 
-def test_only_the_last_forwarded_address_is_trusted() -> None:
-    """The address THIS deployment's own load balancer observed.
+def test_the_address_is_the_one_cloudfront_observed() -> None:
+    """`CloudFront-Viewer-Address` is `ip:port`; the port goes, the address
+    stays, and an IPv6 address keeps its own colons."""
+    v4 = _request({"cloudfront-viewer-address": "203.0.113.7:46532"})
+    assert rate_limit.client_identifier(v4) == "ip:203.0.113.7"
 
-    THIS TEST PREVIOUSLY ASSERTED THE OPPOSITE, AND THE OPPOSITE WAS THE BUG.
-    It read `test_only_the_first_forwarded_address_is_trusted`, with the
-    reasoning that "the rest of X-Forwarded-For is caller-supplied". Half of
-    that is right: the rest of the header IS caller-supplied. The half that was
-    wrong is which end.
+    v6 = _request({"cloudfront-viewer-address": "2001:db8::1:46532"})
+    assert rate_limit.client_identifier(v6) == "ip:2001:db8::1"
 
-    An AWS ALB APPENDS the peer address it saw to whatever `X-Forwarded-For`
-    arrived on the request. So on `evil, evil, <real client>` the leftmost
-    entry is the attacker's invention and the rightmost is the only one this
-    infrastructure vouches for. Trusting the first meant a rotating
-    `X-Forwarded-For` header bought a fresh bucket on every request, and every
-    rate limit in the product was one header away from unlimited -- with no
-    backstop, because the WAF module is instantiated disabled.
-    """
-    request = _request({"x-forwarded-for": "10.0.0.1, 10.0.0.2, 203.0.113.7"})
-    assert rate_limit.client_identifier(request) == "ip:203.0.113.7"
-
-    # The spoof this is actually defending against: everything to the left of
-    # the appended address is chosen by the caller and must not reach a bucket.
-    spoofed = _request({"x-forwarded-for": "evil-1, evil-2, evil-3, 203.0.113.7"})
-    assert rate_limit.client_identifier(spoofed) == "ip:203.0.113.7"
-
-    # And a caller who sends no header at all still lands in the ALB's bucket
-    # rather than one they picked.
-    single = _request({"x-forwarded-for": "203.0.113.7"})
-    assert rate_limit.client_identifier(single) == "ip:203.0.113.7"
+    bracketed = _request({"cloudfront-viewer-address": "[2001:db8::7]:443"})
+    assert rate_limit.client_identifier(bracketed) == "ip:2001:db8::7"
 
 
-def test_the_socket_address_is_used_when_there_is_no_proxy_header() -> None:
+def test_x_forwarded_for_is_never_read() -> None:
+    """Every entry a caller can write is ignored, first or last, so a rotating
+    header cannot buy a fresh bucket."""
+    behind_cloudfront = _request(
+        {
+            "x-forwarded-for": "evil-1, 198.51.100.1",
+            "cloudfront-viewer-address": "203.0.113.7:46532",
+        }
+    )
+    assert rate_limit.client_identifier(behind_cloudfront) == "ip:203.0.113.7"
+
+    direct = _request({"x-forwarded-for": "198.51.100.1"})
+    assert rate_limit.client_identifier(direct) == "ip:10.0.0.9"
+
+
+@pytest.mark.parametrize("garbage", ["", "not-an-address:80", "203.0.113.7", ":443"])
+def test_a_viewer_header_that_does_not_parse_falls_back_to_the_socket(garbage) -> None:
+    request = _request({"cloudfront-viewer-address": garbage})
+    assert rate_limit.client_identifier(request) == "ip:10.0.0.9"
+
+
+def test_the_socket_address_is_used_when_there_is_no_viewer_header() -> None:
     assert rate_limit.client_identifier(_request()) == "ip:10.0.0.9"
 
 
@@ -206,7 +208,7 @@ def test_an_authenticated_caller_is_limited_by_account_not_by_address() -> None:
     people, and one account should not slip the limit by changing networks."""
     token = _access_token("user-123")
     request = _request(
-        {"x-forwarded-for": "203.0.113.7", "cookie": f"pr_access={token}"}
+        {"cloudfront-viewer-address": "203.0.113.7:1", "cookie": f"pr_access={token}"}
     )
     assert rate_limit.client_identifier(request) == "user:user-123"
 
@@ -230,7 +232,7 @@ def test_a_tampered_token_falls_back_to_the_address() -> None:
     forge `sub` and either escape their own limit or burn somebody else's."""
     forged = _access_token("victim-user") + "tampered"
     request = _request(
-        {"x-forwarded-for": "203.0.113.7", "cookie": f"pr_access={forged}"}
+        {"cloudfront-viewer-address": "203.0.113.7:1", "cookie": f"pr_access={forged}"}
     )
     assert rate_limit.client_identifier(request) == "ip:203.0.113.7"
 
@@ -248,19 +250,19 @@ def test_an_anonymous_caller_still_falls_back_to_the_address() -> None:
 
 # ── The dependency, end to end ──────────────────────────────────────────────
 
-def test_the_dependency_answers_429_with_a_real_cause_and_retry_after(redis) -> None:
+def _limited_app(bucket: str, limit: int) -> FastAPI:
     app = FastAPI()
 
-    @app.get(
-        "/thing",
-        dependencies=[__import__("fastapi").Depends(
-            rate_limit.rate_limit("thing", limit=2, window=60)
-        )],
-    )
+    @app.get("/thing", dependencies=[Depends(rate_limit.rate_limit(bucket, limit=limit, window=60))])
     async def _thing() -> dict:
         return {"ok": True}
 
-    client = TestClient(app)
+    return app
+
+
+@store
+def test_the_dependency_answers_429_with_a_real_cause_and_retry_after() -> None:
+    client = TestClient(_limited_app(_bucket(), 2))
     assert client.get("/thing").status_code == 200
     assert client.get("/thing").status_code == 200
 
@@ -274,20 +276,8 @@ def test_the_dependency_answers_429_with_a_real_cause_and_retry_after(redis) -> 
     assert refused.headers["X-RateLimit-Limit"] == "2"
 
 
-def test_the_dependency_lets_everything_through_when_redis_is_gone(monkeypatch) -> None:
-    monkeypatch.setattr(cache, "_redis", lambda: None)
-    app = FastAPI()
-
-    @app.get(
-        "/thing",
-        dependencies=[__import__("fastapi").Depends(
-            rate_limit.rate_limit("thing", limit=1, window=60)
-        )],
-    )
-    async def _thing() -> dict:
-        return {"ok": True}
-
-    client = TestClient(app)
+def test_the_dependency_lets_everything_through_when_the_store_is_gone(store_down) -> None:
+    client = TestClient(_limited_app("thing", 1))
     for _ in range(5):
         assert client.get("/thing").status_code == 200
 
@@ -326,3 +316,14 @@ def test_the_public_endpoints_that_do_real_work_are_limited() -> None:
     assert any("firebase/session" in path for path in session), (
         f"the session exchange is not rate limited: {session}"
     )
+
+
+def test_the_limiter_and_the_web_search_breaker_no_longer_reach_redis() -> None:
+    """Rebuild task 3.4(c): both moved to the short-lived store, and a removal
+    ships with its sweep."""
+    import inspect
+
+    from app.services import web_research
+
+    for module in (rate_limit, web_research):
+        assert "redis" not in inspect.getsource(module).lower(), module.__name__

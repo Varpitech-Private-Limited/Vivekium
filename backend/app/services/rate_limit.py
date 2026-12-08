@@ -9,44 +9,41 @@ consuming a shared resource faster than the product can afford: the assessment
 invitation resolver and the public apply page both do real database work for an
 unauthenticated visitor, and answering an assessment turn costs a model call.
 
-WHY IT FAILS OPEN
------------------
-If Redis is unreachable, every request is ALLOWED. That is a deliberate
-trade and the direction matters:
+WHAT HAPPENS WHEN THE STORE IS DOWN: THE REQUEST IS ALLOWED
+------------------------------------------------------------
+The counter lives in the short-lived store (`core/kv.py`, DynamoDB) since
+rebuild task 3.4(c). When the store raises `KvUnavailable`, the request is
+allowed and the degradation is logged at warning as
+`rate_limit.store_unavailable bucket=...`. Failing closed would turn a store
+blip into a total outage of the candidate portal, for a mechanism whose job is
+to slow down abuse; nothing downstream is unsafe because a counter did not run,
+since an over-limit request would have been authorized anyway.
 
-  * failing closed turns a cache blip into a total outage of the candidate
-    portal, for a mechanism whose entire job is to slow down abuse; and
-  * the thing being protected is cost and capacity, not correctness. Nothing
-    downstream is unsafe because a limiter did not run -- an over-limit
-    request would have been authorized anyway.
-
-The same reasoning `core/cache` already uses, stated here because a limiter is
-the one place where "fail open" looks careless and is not.
-
-WHY REDIS AND NOT A PROCESS DICTIONARY
---------------------------------------
-ECS runs several tasks. A per-process counter divides the real limit
-by the instance count and, worse, moves with autoscaling -- so the limit a
-caller actually experiences depends on how busy the service is. Redis is
-already a hard dependency (the cache and the proctoring warning counter), so a shared counter costs
-nothing new.
+WHY A SHARED STORE AND NOT A PROCESS DICTIONARY
+-----------------------------------------------
+Many Lambda instances serve the API. A per-process counter divides the real
+limit by the instance count and moves with scaling, so the limit a caller
+experiences would depend on how busy the service is.
 
 THE ALGORITHM IS A FIXED WINDOW, ON PURPOSE
 -------------------------------------------
-INCR plus EXPIRE. A sliding window is more accurate at the boundary and needs
-either a sorted set per caller or a Lua script; for "stop one IP hammering a
-public endpoint" the extra accuracy buys nothing, and the simpler thing is the
-one that stays correct under a Redis version bump.
+One atomic `kv.add` on a key that names the window (`now // window`). The
+window is aligned to the clock, so `Retry-After` is computed here without a
+second read and a busy caller cannot push its window forward. A sliding window
+is more accurate at the boundary and buys nothing for "stop one address
+hammering a public endpoint".
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
+import time
 from dataclasses import dataclass
 
 from fastapi import HTTPException, Request, status
 from jwt import PyJWTError
 
-from app.core import cache
+from app.core import kv
 from app.core.security import (
     AUDIENCE_CANDIDATE,
     AUDIENCE_ORG,
@@ -56,7 +53,7 @@ from app.core.security import (
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["Decision", "check", "rate_limit", "client_identifier"]
+__all__ = ["Decision", "check", "rate_limit", "client_address", "client_identifier"]
 
 
 @dataclass(frozen=True)
@@ -106,6 +103,29 @@ def _verified_subject(request: Request) -> str | None:
     return str(subject) if subject else None
 
 
+def client_address(request: Request) -> str:
+    """The viewer's address as CloudFront observed it.
+
+    CloudFront sends `CloudFront-Viewer-Address` (`ip:port`, the port after the
+    LAST colon, so an IPv6 address keeps its own colons) to the function URL,
+    and the function URL is reachable only through CloudFront (origin access
+    control, register I-49). `X-Forwarded-For` is not read: everything in it
+    but CloudFront's own append is caller-supplied, and a limiter keyed on a
+    caller-supplied value is one header away from unlimited. Without the header
+    (the local stack, a test client) the socket address is used; a header that
+    does not parse as an address is treated as absent.
+    """
+    viewer = request.headers.get("cloudfront-viewer-address", "")
+    host = viewer.rpartition(":")[0].strip("[]")
+    if host:
+        try:
+            return str(ipaddress.ip_address(host))
+        except ValueError:
+            logger.warning("rate_limit.viewer_address_unparsed")
+    client = request.client
+    return client.host if client else "unknown"
+
+
 def client_identifier(request: Request) -> str:
     """Who is being limited.
 
@@ -114,18 +134,11 @@ def client_identifier(request: Request) -> str:
     account abusing an endpoint should not be able to escape by changing
     networks.
 
-    Anonymous callers fall back to the client address, because the socket
-    address is the load balancer and would put every visitor in one bucket.
+    Anonymous callers fall back to the client address CloudFront observed,
+    because the socket address is a CloudFront edge server and would put every
+    visitor in one bucket.
 
-    THE LAST ENTRY, NOT THE FIRST, AND THE DIRECTION IS THE WHOLE CONTROL.
-    ---------------------------------------------------------------------
-    This read the FIRST entry, with a docstring arguing that the rest of the
-    header is caller-supplied. That is true and it is backwards. An AWS ALB
-    APPENDS the address it observed to whatever `X-Forwarded-For` arrived, so
-    the first entry is precisely the attacker-supplied part and the last is the
-    one the load balancer saw. Reading the first meant
-    `X-Forwarded-For: <random>` on every request bought a fresh bucket, and
-    every limit in the product was one header away from unlimited.
+    THE ADDRESS IS THE ONE CLOUDFRONT SAW. See `client_address`.
 
     WHY THE SUBJECT IS DECODED HERE RATHER THAN READ OFF `request.state`.
     ---------------------------------------------------------------------
@@ -145,7 +158,7 @@ def client_identifier(request: Request) -> str:
     unverified `sub` would be worse than no subject at all: the claim is
     attacker-controlled, so anyone could name somebody else's bucket and
     exhaust a stranger's allowance. A signature check is one HMAC and is
-    cheaper than the Redis round trip that follows it.
+    cheaper than the store round trip that follows it.
 
     Any failure at all falls back to the address bucket. A request with no
     token, an expired token or a refresh token is exactly the anonymous case.
@@ -153,53 +166,31 @@ def client_identifier(request: Request) -> str:
     token_subject = _verified_subject(request)
     if token_subject:
         return f"user:{token_subject}"
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        # The LAST entry: what this deployment's own load balancer observed.
-        # Everything to its left arrived from outside and is caller-controlled.
-        observed = forwarded.split(",")[-1].strip()
-        if observed:
-            return f"ip:{observed}"
-    client = request.client
-    return f"ip:{client.host}" if client else "ip:unknown"
+    return f"ip:{client_address(request)}"
 
 
 async def check(bucket: str, identifier: str, *, limit: int, window: int) -> Decision:
     """Count one request against `bucket` for `identifier`.
 
-    Allowed-by-default when Redis cannot answer (see the module docstring).
+    Allowed when the store cannot answer (see the module docstring).
     """
-    client = cache._redis()  # noqa: SLF001 - one lazily-built client for the process
-    if client is None:
-        return Decision(True, limit, limit, 0)
-
-    key = f"ratelimit:{bucket}:{identifier}"
+    now = int(time.time())
+    retry_after = window - now % window  # seconds to the end of this window, 1..window
     try:
-        count = await client.incr(key)
-        if count == 1:
-            # Only the first request in a window sets the expiry, so a busy
-            # caller cannot keep pushing the window forward and never reset.
-            await client.expire(key, window)
-            ttl = window
-        else:
-            ttl = await client.ttl(key)
-            if ttl is None or ttl < 0:
-                # A key with no expiry would limit that caller forever. Seen
-                # when a process dies between INCR and EXPIRE.
-                await client.expire(key, window)
-                ttl = window
-    except Exception as exc:  # noqa: BLE001 - never break a request over a counter
-        logger.debug("rate_limit.unavailable bucket=%s err=%s", bucket, type(exc).__name__)
+        count = await kv.add(
+            f"ratelimit:{bucket}:{identifier}", 1, retry_after, sk=str(now // window)
+        )
+    except kv.KvUnavailable as exc:
+        logger.warning("rate_limit.store_unavailable bucket=%s err=%s", bucket, exc)
         return Decision(True, limit, limit, 0)
 
-    remaining = max(0, limit - count)
     if count > limit:
         logger.warning(
             "rate_limit.exceeded bucket=%s identifier=%s count=%d limit=%d",
             bucket, identifier, count, limit,
         )
-        return Decision(False, limit, 0, int(ttl))
-    return Decision(True, limit, remaining, int(ttl))
+        return Decision(False, limit, 0, retry_after)
+    return Decision(True, limit, limit - count, retry_after)
 
 
 def rate_limit(bucket: str, *, limit: int, window: int):

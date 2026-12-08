@@ -162,7 +162,7 @@ async def world(monkeypatch):
     marker = uuid.uuid4().hex[:10]
     # A fresh client address per test, so the anonymous rate limits of one
     # test never spend another's allowance.
-    headers = {"X-Forwarded-For": f"10.{int(marker[:2], 16)}.{int(marker[2:4], 16)}.{int(marker[4:6], 16)}"}
+    headers = {"CloudFront-Viewer-Address": f"10.{int(marker[:2], 16)}.{int(marker[2:4], 16)}.{int(marker[4:6], 16)}:443"}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test", headers=headers
     ) as http:

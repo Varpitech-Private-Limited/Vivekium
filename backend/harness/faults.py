@@ -612,20 +612,21 @@ def redis_down() -> Iterator[FaultSpec]:
     """Take Redis away at the factory, in both the shapes the product uses it.
 
     `core/cache._redis()` answers None, the state its Redis users (sessions,
-    rate limits, security codes) already handle. The cache itself is on
-    DynamoDB since task 3.4(a) and is outside this fault. `redis.asyncio.from_url` raises, which is what the four
+    security codes) already handle. The cache, the rate limiter and the
+    web-search breaker are on DynamoDB since tasks 3.4(a) and 3.4(c) and are
+    outside this fault. `redis.asyncio.from_url` raises, which is what the
     modules that build their OWN client would meet.
 
     THE LIMIT, STATED: a module holding an ALREADY BUILT client keeps it for
-    the rest of that event loop. `proctoring/state`, `workers/status` and the
-    web-search breaker hold a `core/redis_loop` client, so a scenario that exercised them earlier IN THE SAME LOOP still
-    reaches a live client; a new loop rebuilds through the patched factory.
-    `cache._redis` is the seam HARNESS.md names and is the one that covers
-    `rate_limit` and `auth_sessions`.
+    the rest of that event loop. `proctoring/state` and `workers/status` hold a
+    `core/redis_loop` client, so a scenario that exercised them earlier IN THE
+    SAME LOOP still reaches a live client; a new loop rebuilds through the
+    patched factory. `cache._redis` is the seam HARNESS.md names and is the one
+    that covers `auth_sessions`.
 
-    What the scenario asserts is the DIVERGENT behaviour: `rate_limit` fails open by design, and `auth_sessions` answers 503
-    rather than a fail-open check, because an unavailable session store must
-    never turn revocation into an allow.
+    What the scenario asserts is that `auth_sessions` answers 503 rather than a
+    fail-open check, because an unavailable session store must never turn
+    revocation into an allow.
     """
     spec = FaultSpec("redis_down", {})
 

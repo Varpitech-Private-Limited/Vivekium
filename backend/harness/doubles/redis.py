@@ -2,20 +2,20 @@
 
 WHAT IT IS SCOPED TO, AND HOW THAT SCOPE WAS DECIDED
 ------------------------------------------------------
-By reading the callers rather than by copying a vendor's command list. Five
+By reading the callers rather than by copying a vendor's command list. Four
 modules reach Redis through `core/cache._redis()` or build a client the same
 way, and between them they issue exactly the commands implemented below:
 
-    services/rate_limit       incr, expire, ttl
     services/auth_sessions    pipeline(hset/expire/sadd/delete/srem), smembers,
                               eval (two Lua scripts)
     workers/status            get, set(ex=)
     services/proctoring/state get, set(nx=, ex=), incr, incrby, expire, delete,
                               exists, scan
-    tests (rate-limit fixture) scan_iter  (core/cache moved to DynamoDB, task 3.4(a))
     api/health                ping, aclose
 
-Anything outside that set is ABSENT rather than approximated. A double that
+`ttl` and `scan_iter` stay from callers that moved to DynamoDB (`core/cache`
+in task 3.4(a), `services/rate_limit` in 3.4(c)) until task 3.4(d) retires this
+double. Anything outside that set is ABSENT rather than approximated. A double that
 answers a command the product does not issue is a claim nobody checked, and a
 double that answers one it issues WRONGLY is worse, because the scenario passes.
 
@@ -71,7 +71,7 @@ class WrongTypeError(RedisDoubleError):
 _NO_EXPIRY = -1
 
 #: What TTL reports for a key that is not there at all. A different answer from
-#: the one above, and `rate_limit` reads them differently, so they are not
+#: the one above, and Redis reports them differently, so they are not
 #: collapsed.
 _NO_KEY = -2
 
@@ -176,10 +176,8 @@ class InMemoryRedis:
     async def incrby(self, key: str, amount: int) -> int:
         """INCRBY, which CREATES a missing key at zero and keeps any TTL.
 
-        Both halves matter. The fixed window counter in `rate_limit` depends on
-        the create, and the fact that INCRBY does not touch an existing expiry
-        is why that module re-reads `ttl` and re-applies `expire` when it finds
-        -1. A double that reset the deadline on every increment would make a
+        Both halves matter: a fixed window counter depends on the create, and
+        a double that reset the deadline on every increment would make a
         window that never closes look correct.
         """
         self._reap(key)
@@ -228,8 +226,8 @@ class InMemoryRedis:
         """Seconds remaining: -2 for a missing key, -1 for one with no deadline.
 
         Rounded UP, matching Redis, so a key with half a second left reports 1
-        rather than 0. A 0 reads to `rate_limit` as a window it should re-arm,
-        which would extend a window that was about to close.
+        rather than 0, so a window about to close never reads as one with no
+        deadline.
         """
         if not self._present(key):
             return _NO_KEY
