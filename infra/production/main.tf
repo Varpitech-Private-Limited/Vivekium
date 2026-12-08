@@ -81,6 +81,8 @@ module "functions" {
   environment = {
     ENVIRONMENT  = "production"
     FRONTEND_URL = local.app_origin
+    # The provider sign-in (register I-35); the migrate function seeds its row.
+    OWNER_EMAIL = "manjunath@${var.domain}"
   }
   parameter_path         = "/vivekium/production/"
   vpc_id                 = module.network.vpc_id
