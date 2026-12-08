@@ -174,7 +174,7 @@ retry/budget/breaker discipline.
 - **AI context**: `services/projects/context.candidate_project_context` joins
   the per-candidate PPI question-generation payload, so the interviewer can
   probe project evidence and its validation areas. It moves no weight, no
-  grade, and no report section; the PRISM section order is untouched.
+  grade, and no report section; the V-HINT section order is untouched.
 
 Role relevance is judged at consumption time against the job in context (the
 question generator sees the JD beside the evidence); the stored record is

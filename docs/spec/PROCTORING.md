@@ -20,7 +20,7 @@ Not built. Everything below this section describes today's behaviour.
 |---|---|---|
 | P1 | **REVERSED 2026-09-22.** Assessment media IS stored; the PROCTORING module still stores none | Owner ruling, verbatim: "Media storage is required. The assessment video must be compressed and stored securely in S3, linked to the candidate assessment." The browser still infers over frames in a Web Worker and posts detections only, and the analysis service still decodes audio from bytes in memory and deletes the buffer. Assessment media is written by ONE pipeline, `services/video/`, onto ONE table, `video_recordings`, encrypted at rest, retrievable only by an authorized hiring-team member inside the tenant, and reachable by both candidate erasure and the thirty day job-closure purge. `backend/tests/test_proctoring_no_media.py` was rewritten rather than deleted and now fails the build on a media write outside that pipeline, on a bucket name or object key crossing an API boundary, and on a scorer reaching the media package. P3 and P4 are UNCHANGED. |
 | P2 | No human review during a live session | There is no live proctor route, no review queue and no mid-session write path for staff. Decisions are made by `services/proctoring/ingestion.py` in the request that carries the event. |
-| P3 | Proctoring never affects any score or ranking | Nothing under `services/proctoring/` is imported by any scorer, by Miti, by Siddhi, by the dashboard or by any ranking query. `backend/tests/test_proctoring_scoring_isolation.py` asserts the import graph. The report is appended to the PRISM Report as its final, informational section and read nowhere else. |
+| P3 | Proctoring never affects any score or ranking | Nothing under `services/proctoring/` is imported by any scorer, by Miti, by Siddhi, by the dashboard or by any ranking query. `backend/tests/test_proctoring_scoring_isolation.py` asserts the import graph. The report is appended to the V-HINT Analysis as its final, informational section and read nowhere else. |
 | P4 | Proctoring is mandatory | `services/proctoring/gate.require_active` runs first in both `start_conversation` and `respond`. There is no enable flag and no role bypass. The earlier optional screen-capture consent component was removed because it contradicted this principle and P1. |
 | P5 | The candidate is always informed | The rules screen renders the server's `candidate_rules` (`GET /proctoring/config`, composed by `phrasing.candidate_rules` from the same numbers the pipeline applies; no fallback text when they cannot load), and the consent screen requires an explicit "I understand and agree" and the timestamp lands on `proctoring_sessions.consented_at`, which is NOT NULL. |
 | P6 | Recruiter-facing language has zero internal terminology | `services/proctoring/phrasing.py` is a lookup table; `tests/test_proctoring_report.py` sweeps every generated sentence for the forbidden words. |
@@ -49,7 +49,7 @@ backend
   services/proctoring/audio.py      hands the chunk to the analysis service
                                     and destroys it
   services/proctoring/report.py     generates the report once, after the
-                                    session ends; joins it onto the PRISM
+                                    session ends; joins it onto the V-HINT
                                     payload and the PDF as the last section
 
 analysis-service (separate ECS service, CPU)
@@ -216,19 +216,19 @@ job. It moves no score.
 
 ## The report (spec section 7)
 
-Generated once by `pickready.generate_proctoring_report` after the PRISM
+Generated once by `pickready.generate_proctoring_report` after the V-HINT
 report is written (completion or termination) or by the hourly
 `pickready.reconcile_proctoring_sessions` sweep for abandoned sessions.
 Stored on `proctoring_reports.report_content` as WORDS: counts are spelled
 out, durations are approximate ("about half a minute"), and the only digits
 are clock times in the date line and the activity log. That is what lets the
 report travel inside `FunctionalReportOut` under the serialiser-level number
-ban unchanged. The section order of the PRISM Report is now eight entries,
+ban unchanged. The section order of the V-HINT Analysis is now eight entries,
 with `proctoring` last, written once per renderer and pinned by
 `tests/test_prism_report.py` as before. `GET /proctoring/links/{id}/report`
 calls `job_assessment_retention.require_readable` after the tenant check and
-before loading, so a closed job answers 410 exactly as the PRISM Report does.
-A termination orders the PRISM Report after commit.
+before loading, so a closed job answers 410 exactly as the V-HINT Analysis does.
+A termination orders the V-HINT Analysis after commit.
 
 **Why there is no report is stated, not implied (2026-11-01).**
 `FunctionalReportOut.proctoring_state` (`{state, message}`, words only) is

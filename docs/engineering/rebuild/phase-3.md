@@ -64,8 +64,8 @@ Each task is one pull request with its tests, merged through the gates and relea
 - No Redis, socket, uvicorn-only path or upload body through a function remains (sweep tests).
 - The database sleeps when idle. Evidence goes in `docs/verification/`.
 
-## Questions this phase reaches
+## Rulings this phase uses
 
-- **Q-58, delete the demo-mode code.** Reached in 3.2 (settings) and 3.1 (web image). Until the owner answers, demo mode stays switched off, as the live site already runs it, and is not ported to new paths.
-- **Q-59, sign-in across hosts.** Not needed until the hosts switch (phase 7). Phase 3 serves api and web from one CloudFront domain, so today's cookies work unchanged.
+- **Demo mode (V-50).** Kept and switched off by default; enabling it needs the internal secret a developer sets. Reached in 3.2 (settings) and 3.1 (web image). The port keeps the gate and does not enable it on new paths.
+- **Sign-in across hosts (V-51).** Not needed until the hosts switch (phase 7). Phase 3 serves api and web from one CloudFront domain, so today's cookies work unchanged.
 - **The analysis service.** It is not in the new stack. The two proctoring calls (`ai_text`, `diarize`) record a degradation instead of failing silently until phase 5 replaces them with browser-only proctoring.

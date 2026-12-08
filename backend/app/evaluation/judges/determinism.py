@@ -23,7 +23,7 @@ Two arms per model, `repeats` calls each over the same fixed cases:
 
   1. TEMPERATURE 0.0, no seed. The naive assumption every judging pipeline
      makes. This platform has been burned by exactly that assumption once
-     already: `gpt-5.6-terra` and `gpt-5.6-luna` REFUSE temperature 0.0
+     already: `gpt-6.1-terra` and `gpt-6-luna` REFUSE temperature 0.0
      outright (400 `unsupported_parameter`), which cost the product a stated
      determinism guarantee it believed it held for a whole phase.
 

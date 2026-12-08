@@ -3,11 +3,11 @@
 **Status:** current. **Reviewed:** 2026-10-14 against the decision register, the specifications in [../spec/](../spec/) and the code names they cite. **Updated:** 2026-10-30 (A-24). Sections marked **decided, pending** state an owner ruling that is not built yet.
 **Authority:** the latest dated owner statement ([../decisions/REGISTER.md](../decisions/REGISTER.md)), then the RBAC specification and the Runbook, then [../spec/](../spec/). Where the running product differs from a specification the code shows what exists and the register's Pending changes say what is owed. Removed behaviour is recorded in [../history/](../history/).
 
-**Decided on 2026-11-30, not built** ([register](../decisions/REGISTER.md)): recording only, with no audio or video proctoring; browser integrity rules with three attempts; assessment waits for parsed project evidence; questions test understanding, not recall; AI moves to Amazon Bedrock. Sections below describe current behaviour.
+**Decided on 2026-11-30, not built** ([register](../decisions/REGISTER.md)): recording only, with no audio or video proctoring; browser integrity rules with three attempts; assessment waits for parsed project evidence; questions test understanding, not recall. Decided on 2026-12-08 (A-32, A-33): OpenAI models and Voyage embeddings; Whisper small for voice answers. Decided on 2026-12-07 and 2026-12-09 (V-01 to V-51, C-11): the V-HINT Analysis for new jobs, and the answers in the register. Sections below describe current behaviour.
 
 ## 1. What the product is
 
-Vivekium (Varpitech LLP; formerly ReadyPick) is a multi-tenant hiring operations platform. One chain runs from a job draft to a joined candidate: job setup, candidate intake, resume reading, one proctored assessment, an immutable PRISM Report, pipeline communication, employer verification, billing and business development.
+Vivekium (Varpitech Private Limited, V-22; formerly ReadyPick) is a multi-tenant hiring operations platform. One chain runs from a job draft to a joined candidate: job setup, candidate intake, resume reading, one proctored assessment, an immutable report (the current structure today; the new V-HINT Analysis structure for new jobs, decided pending build), pipeline communication, employer verification, billing and business development.
 
 | Workspace | Users | Purpose |
 |---|---|---|
@@ -54,7 +54,7 @@ flowchart LR
     E --> F["Yukti reads resumes, one rank"]
     F --> G["Recruiter invites"]
     G --> H["Proctored assessment, graded by Miti"]
-    H --> I["PRISM Report"]
+    H --> I["V-HINT Analysis (new structure for new jobs)"]
     I --> J["Pipeline: interview, offer, join"]
 ```
 
@@ -96,7 +96,7 @@ Detail and the state tables: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.
 
 ## 8. Resume reading and ranking (Yukti)
 
-Yukti reads each resume against the job's saved Skills on fixed parts and produces one grade word and evidence tags. Compensation never reaches a model. Quotes are verified by code against the resume; an ungrounded claim is dropped; behavioural skills are never judged from a resume; a model failure is "not assessed". A fresh resume is read without anyone re-running matching. Ranking is one key derived in SQL: the blend of resume reading and, once assessed, the assessment, with a failed Must-have capping the result; unscored candidates are listed last, never hidden. The recruiter's table is paginated at 25 and shows words only: Name, AI Match, CTC Match, Notice Period, Education, BGV Status, Type of Procurement, Status, Resume, PRISM Report, Q&A, Validation, Team review, Decision. A Functional Head sees only their department's resume for a shared candidate.
+Yukti reads each resume against the job's saved Skills on fixed parts and produces one grade word and evidence tags. Compensation never reaches a model. Quotes are verified by code against the resume; an ungrounded claim is dropped; behavioural skills are never judged from a resume; a model failure is "not assessed". A fresh resume is read without anyone re-running matching. Ranking is one key derived in SQL: the blend of resume reading and, once assessed, the assessment, with a failed Must-have capping the result; unscored candidates are listed last, never hidden. The recruiter's table is paginated at 25 and shows words only: Name, AI Match, CTC Match, Notice Period, Education, BGV Status, Type of Procurement, Status, Resume, V-HINT Analysis, Q&A, Validation, Team review, Decision. A Functional Head sees only their department's resume for a shared candidate.
 
 Part weights are internal. The code computes a six-part model today; the owner approved a five-part score (Must-have 45, Nice-to-have 15, Role Fit 20, Experience 15, Company Need 5), with compensation, notice period and document readiness shown separately. Decided, pending (S-21); versioning of the weights is unresolved (T-05). Detail: [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md).
 
@@ -112,9 +112,9 @@ Detail: [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/PROCT
 - **Grading.** Miti is the sole grader. Each skill is graded, unanswered (an unanswered Must-have fails) or not assessed. The overall comes from skill grades; a failed Must-have caps it. A statement without a supporting citation is withheld and the report goes to a person.
 - **Credit.** One credit is spent per completed assessment, including STEM.
 
-## 10. The PRISM Report
+## 10. The V-HINT Analysis
 
-The **Tatva Assessment** is the process; the **PRISM Report** is the document it produces ("Evidence-Based Role Intelligence & Suitability Mapping"). The two names are never interchanged. The report is immutable, has no retake, and its grades are words only: **Highly Matching, Matching, Moderately Matching, Not Matching** (cut points 90, 75, 60, inclusive upward). Sections in fixed order: AI Match (Yukti's frozen snapshot), Overall Assessment, Must-have, Nice-to-have, Behavioural, Gap Analysis and Action Plan, Validation, Proctoring. Three number-free radar charts (Overall, Must-have, Nice-to-have). Remarks: 45 to 50 words for rated items and 25 to 30 for gap probes, always complete, never truncated, and each says how it was written (model, template or catalogue). A skill not assessed draws no spoke. The report carries its reference code, the contract version and digest, and the model and prompt that wrote it. The PDF leaves only through gate G4 and the candidate's retention consent. Opening a report on screen is not gated.
+The **Tatva Assessment** is the process; the **V-HINT Analysis** is the document it produces ("Evidence-Based Role Intelligence & Suitability Mapping"). The two names are never interchanged. The report is immutable, has no retake, and its grades are words only: **Highly Matching, Matching, Partly Matching, Not Matching** (cut points 90, 75, 60, inclusive upward). Sections in fixed order: AI Match (Yukti's frozen snapshot), Overall Assessment, Must-have, Nice-to-have, Behavioural, Gap Analysis and Action Plan, Validation, Proctoring. Three number-free radar charts (Overall, Must-have, Nice-to-have). Remarks: 45 to 50 words for rated items and 25 to 30 for gap probes, always complete, never truncated, and each says how it was written (model, template or catalogue). A skill not assessed draws no spoke. The report carries its reference code, the contract version and digest, and the model and prompt that wrote it. The PDF leaves only through gate G4 and the candidate's retention consent. Opening a report on screen is not gated.
 
 ## 11. Pipeline, communications and verification
 
@@ -124,6 +124,8 @@ The **Tatva Assessment** is the process; the **PRISM Report** is the document it
 - **Employer pages** list a company's in-window published jobs with a closed allowlist of fields.
 
 ## 12. Billing and credits
+
+**Decided 2026-12-07 (C-11), pending:** plans, excluding GST: Trial ₹9,999 (20 reports, one-time purchase), Starter ₹24,000 (48), Growth ₹52,800 (110), Scale ₹1,19,600 (260) and Pro ₹2,42,000 (550); unused reports roll over for three months. The figures match the Investment page today; the single price source is V-48.
 
 **Decided 2026-10-14 (C-10), not built:** per-credit pricing replaces monthly subscriptions. Existing subscribers keep their paid period and move to credits at their next renewal. Conversion rates, unused benefits, customer notification terms, credit price, GST, expiry, refunds and billing transitions are unresolved (OPEN T-04).
 

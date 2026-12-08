@@ -47,8 +47,8 @@ second transport.
 
 THE THREE ENDPOINTS, AND NOTHING ELSE
 --------------------------------------
-    reasoning / writing / judgment  -> gpt-5.6-terra
-    extraction / classification     -> gpt-5.6-luna
+    reasoning / writing / judgment  -> gpt-6.1-terra
+    extraction / classification     -> gpt-6-luna
     every embedding                 -> voyage-4
 
 The two-tier split is the point of the mapping and it survived the vendor
@@ -65,8 +65,8 @@ closure and greps the executable source for any other model string.
 
 THE TWO MODEL IDS HAVE NEVER BEEN SENT TO A LIVE ENDPOINT
 ----------------------------------------------------------
-There is no OpenAI key in this phase, so neither `gpt-5.6-terra` nor
-`gpt-5.6-luna` has been resolved against the models endpoint. They are the
+There is no OpenAI key in this phase, so neither `gpt-6.1-terra` nor
+`gpt-6-luna` has been resolved against the models endpoint. They are the
 owner's strings, used verbatim. They are named constants here precisely so a
 wrong id is a one-line fix rather than a search, and the first live response on
 each path is checked against a hand-authored fixture by
@@ -90,11 +90,11 @@ from typing import Literal
 
 #: Reasoning, writing and judgment. Every task that requires genuine
 #: evaluation, dialogue generation, or evidence-grounded writing.
-MODEL_TERRA = "gpt-5.6-terra"
+MODEL_TERRA = "gpt-6.1-terra"
 
 #: Extraction, classification and routing. High-volume, low-ambiguity,
 #: mechanical sub-tasks.
-MODEL_LUNA = "gpt-5.6-luna"
+MODEL_LUNA = "gpt-6-luna"
 
 #: The sole embedding model for every RAG surface in the platform.
 #:
@@ -1112,7 +1112,7 @@ def is_truncation_finish_reason(finish_reason: str | None) -> bool:
 #
 # THESE TWO ROWS ARE UNVERIFIED FOR THESE TWO MODEL IDS, and saying so is the
 # point of this paragraph. No published price sheet has been read for
-# `gpt-5.6-terra` or `gpt-5.6-luna`; the rates below carry forward the previous
+# `gpt-6.1-terra` or `gpt-6-luna`; the rates below carry forward the previous
 # roster's reasoning-tier and extraction-tier figures unchanged, so what they
 # encode honestly is the RATIO between the tiers and not the absolute cost of
 # either. `VERIFICATION_PENDING.md` carries the row.

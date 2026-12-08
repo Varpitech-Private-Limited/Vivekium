@@ -8,7 +8,7 @@ During and after every task, synchronously update all affected authoritative doc
 
 ## Rebuild decided 2026-11-30 (not built)
 
-A from-scratch serverless AWS deployment, Bedrock models behind a model layer and new assessment rules are approved. Where this file or older documents conflict with [the register](docs/decisions/REGISTER.md) rows of 2026-11-29 and 2026-11-30, the register wins for new work. Start from [docs/engineering/rebuild-prompt.md](docs/engineering/rebuild-prompt.md).
+A from-scratch serverless AWS deployment, OpenAI models and Voyage embeddings behind a model layer (A-32, 2026-12-08) and new assessment rules are approved. Where this file or older documents conflict with [the register](docs/decisions/REGISTER.md) rows of 2026-11-29 to 2026-12-08, the register wins for new work. Start from [docs/engineering/rebuild-prompt.md](docs/engineering/rebuild-prompt.md).
 
 ## Working
 

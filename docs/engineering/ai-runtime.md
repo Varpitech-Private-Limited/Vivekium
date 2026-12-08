@@ -3,7 +3,7 @@
 **Status:** current. **Reviewed:** 2026-10-14. Loaded on demand by `.claude/rules/ai.md`.
 How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_RUNTIME.md). Flows: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md), [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md). Model calls and prompts: [backend.md](backend.md).
 
-**Decided, pending (2026-11-30):** models move to Amazon Bedrock behind a model layer; no model name or vendor library outside its connector. [AI design](../architecture/AI_DESIGN.md). The rules below bind today's code.
+**Decided, pending (2026-12-08, A-32):** models are called directly from OpenAI and embeddings from Voyage, behind a model layer; no model name or vendor library outside its connector. [AI design](../architecture/AI_DESIGN.md). The rules below bind today's code.
 
 ## The agents and who owns what
 
@@ -14,7 +14,7 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 | Yukti | Reads resumes against the saved Skills; one rank key | Model returns words and quotes; code decides worth; failure is "not assessed" |
 | Vaada | Writes each candidate's questions and rubric together | Reads the bound snapshot; persists only what is shown |
 | Miti | **Sole grading authority** | Five evaluators judge authenticity, floors, hold, confidence; they grade nothing |
-| Siddhi | Composes the PRISM Report | Withholds any statement without a supporting citation; no bypass flag |
+| Siddhi | Composes the V-HINT Analysis | Withholds any statement without a supporting citation; no bypass flag |
 
 ## Rules that must not break
 

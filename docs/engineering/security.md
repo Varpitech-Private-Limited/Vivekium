@@ -40,4 +40,4 @@ Decisions A-01 to A-13 and A-24 in [../decisions/REGISTER.md](../decisions/REGIS
 - `backend/harness/` is never imported by `backend/app/`.
 - A fabricated citation is worse than a missing one: provenance fields are cleared on rename, never carried across.
 - **Production-grade controls whenever real users are served (A-22, pending).** The pilot serves real users, so the controls written for production apply to it. Today `ENVIRONMENT=pilot` makes `Settings.is_production` false and five guards are inert (JSON log rendering, refusal of the `record` dispatch backend, refusal of pseudo-random embeddings without a key, the demo-seed opt-in, the diagnostics middleware). Configuration is what keeps two of them safe. Do not describe the pilot as production-hardened until Pending change 7 ships.
-- **Explanations are recruiter-facing only (A-21).** A candidate receives application status, never the internal scoring explanation, subject to legal obligations nobody has yet mapped (OPEN Q-30).
+- **Explanations are recruiter-facing only (A-21).** A candidate receives application status, never the internal scoring explanation (V-46).

@@ -38,9 +38,9 @@ STEP 0: READ-ONLY CHECKS, then report
   do not discard or overwrite any of it.
 - aws sts get-caller-identity --profile vivekium; account plan; region.
 - gh auth status and repository settings.
-- Bedrock access in ap-south-1 for global.openai.gpt-6-luna, global.anthropic.claude-haiku-5-5 and
-  amazon.titan-embed-text-v2:0, and any Marketplace subscription or use-case form still needed.
-- Quotas: Lambda concurrency, Bedrock tokens, Transcribe streams, SES sandbox.
+- OpenAI and Voyage keys present (environment variables only; never print or write them): OPENAI_GPT_TERRA,
+  OPENAI_GPT_LUNA, VOYAGE_CONTEXT_4.
+- Quotas: Lambda concurrency, OpenAI and Voyage rate limits, Transcribe streams (until A-33), SES sandbox.
 - Tool versions: terraform, aws, docker, node, python.
 
 STEP 1: PLAN
@@ -57,15 +57,16 @@ PHASES (do not start the next until the current one passes its checks)
 3. Application on the new architecture: function entry points, five SQS queues, DynamoDB instead
    of Redis, direct-to-S3 uploads, event-driven and nightly schedules, one database connection per
    function, polling instead of the WebSocket.
-4. AI: model layer with Bedrock connectors and a model list file (no model name or vendor library
-   elsewhere), GPT-6 Luna and Haiku 5.5 task split, Titan embeddings, open-source re-ranker, the
-   twenty approved fixes, token and cost tracking, CloudWatch dashboard, provider portal summary.
+4. AI: model layer with OpenAI and Voyage connectors and a model list file (no model name or vendor
+   library elsewhere), the task split between gpt-6.1-terra and gpt-6-luna (V-43), Voyage embeddings
+   and reranking, the twenty approved fixes, token and cost tracking, CloudWatch dashboard, provider
+   portal summary.
 5. Product rules: browser-only proctoring with three attempts and the recruiter's continue or stop,
    project parsing at upload and the start gate, question style, chat screen with live voice,
    recording playback, vivekium.com everywhere, SES only, production guards on.
 6. Rehearsal copy: load, surge, wake-from-sleep, failure and restore tests against the targets;
    security review; confirm real costs when idle and under load; destroy the copy.
-7. Launch: secrets, Firebase domains, Razorpay webhook, name server change with me, smoke tests,
+7. Launch: secrets, Firebase domains, Razorpay webhook, web DNS records at Squarespace with me (I-53), smoke tests,
    then remove the old pipeline, infrastructure code, sandbox and analysis service.
 
 DONE MEANS
@@ -74,7 +75,7 @@ asleep with no traffic), a release needs only my approval, and no document descr
 as current.
 
 ASK ME (only when the work reaches them)
-Q-41 (is the stored video ever deleted on a timer), Q-58 (delete the demo-mode code), and any other
-open item in docs/decisions/OPEN.md that blocks a task. Older pending changes 1, 2, 5, 6 and 8 in the
-register are outside this rebuild unless I add them.
+No owner question is open; docs/decisions/OPEN.md holds technical debt only. Ask me only when a task
+reaches a decision that docs/decisions/REGISTER.md does not settle. Older pending changes 1, 2, 5, 6 and 8
+in the register are outside this rebuild unless I add them.
 ```
