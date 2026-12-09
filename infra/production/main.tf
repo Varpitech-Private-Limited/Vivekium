@@ -37,11 +37,12 @@ module "observability" {
 }
 
 module "nat" {
-  source                  = "../modules/nat"
-  name_prefix             = local.name_prefix
-  vpc_id                  = module.network.vpc_id
-  vpc_cidr                = module.network.vpc_cidr
-  public_subnet_id        = module.network.public_subnet_ids[0]
+  source      = "../modules/nat"
+  name_prefix = local.name_prefix
+  vpc_id      = module.network.vpc_id
+  vpc_cidr    = module.network.vpc_cidr
+  # ap-south-1a had no t4g.nano capacity on 2026-12-09 (InsufficientInstanceCapacity); ap-south-1b had.
+  public_subnet_id        = module.network.public_subnet_ids[1]
   private_route_table_ids = module.network.private_route_table_ids
   alarm_topic_arn         = module.observability.alarm_topic_arn
 }
@@ -114,6 +115,7 @@ module "edge" {
   domain_names                = local.domain_names
   zone_id                     = aws_route53_zone.this.zone_id
   create_alias_records        = false
+  attach_domain_names         = var.attach_domain_names
   api_function_url_domain     = module.functions.api_function_url_domain
   web_function_url_domain     = module.functions.web_function_url_domain
   api_function_name           = module.functions.functions["api"].name
