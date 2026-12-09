@@ -50,6 +50,12 @@ data "aws_iam_policy_document" "base" {
 # api and worker: database, table, files, models, queue sends. web touches none of it.
 data "aws_iam_policy_document" "data" {
   statement {
+    sid       = "OwnParameters"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${trimsuffix(var.parameter_path, "/")}"]
+  }
+
+  statement {
     sid       = "DatabaseIamAuth"
     actions   = ["rds-db:connect"]
     resources = ["arn:${local.partition}:rds-db:${local.region}:${local.account}:dbuser:${var.db_cluster_resource_id}/*"]
@@ -125,8 +131,8 @@ data "aws_iam_policy_document" "worker" {
   }
 }
 
-# shortcut: the master secret serves only the phase 2 deep health check on the
-# api; phase 3 adds an application database user with IAM auth and drops this.
+# shortcut: the api reads the master secret until phase 3 task 3.3 adds an
+# application database user with IAM auth and drops this.
 data "aws_iam_policy_document" "api_database_secret" {
   statement {
     sid       = "DatabaseSecret"

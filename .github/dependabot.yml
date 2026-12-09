@@ -13,7 +13,6 @@ updates:
     directories:
       - /backend
       - /analysis-service
-      - /infra/placeholder
     schedule:
       interval: weekly
     groups:
@@ -30,7 +29,6 @@ updates:
 
   - package-ecosystem: docker
     directories:
-      - /infra/placeholder
       - /backend
       - /frontend
       - /analysis-service

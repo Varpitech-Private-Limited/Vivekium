@@ -54,6 +54,7 @@ outage, which is the opposite trade.
 from __future__ import annotations
 
 import asyncio
+import os
 
 from fastapi import APIRouter
 from sqlalchemy import text
@@ -132,6 +133,15 @@ async def probe_dependencies() -> dict:
     return {"status": "ok", "database": "ok", "cache": "ok"}
 
 
-@router.get("/health")
-async def health() -> dict:
-    return await probe_dependencies()
+@router.get("/api/health")
+async def release_health() -> dict:
+    """The release smoke test: which image answers, with no dependency touched.
+
+    The release invokes each new api version with this path, then fetches it
+    through CloudFront, and refuses to move `live` unless the body names the
+    digest it just built. IMAGE_DIGEST is set on the function by Terraform; the
+    digest is an image identifier, not a score. It touches nothing, so a
+    sleeping database stays asleep and the sign-in page can use it to wake the
+    function.
+    """
+    return {"status": "ok", "image_digest": os.environ.get("IMAGE_DIGEST", "")}
