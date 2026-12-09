@@ -66,7 +66,12 @@ def _require_relay_secret(request: Request) -> None:
     A 403 rather than a 401: there is no authentication scheme to negotiate
     here, so telling a caller to try again with credentials would be a lie.
     """
-    expected = get_settings().inbound_webhook_secret
+    settings = get_settings()
+    expected = settings.inbound_webhook_secret
+    if not expected and settings.is_production:
+        # A public deployment never takes an unauthenticated relay call.
+        logger.warning("verification.inbound_refused reason=no_inbound_webhook_secret_in_production")
+        raise HTTPException(status_code=403, detail="Not permitted.")
     if not expected:
         # See `Settings.inbound_webhook_secret`. Unconfigured is a real state,
         # and it is logged every time rather than once so the line cannot be
