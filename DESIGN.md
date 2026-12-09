@@ -61,6 +61,10 @@ border. Teal remains evidence. The code editor keeps a navy keyword and a teal
 literal so syntax stays readable; that blue is not page chrome. Light mode is
 the reference presentation and keeps navy as structure.
 
+The landing page alternates light and dark bands. A dark band (`.band-dark`
+in `frontend/app/globals.css`) re-points the same tokens as the footer: navy
+with cream text in light mode, near black with white text in dark mode (V-35).
+
 ## 3. Brand mark
 
 The Vivekium mark is four navy directional chevrons around one teal evidence
@@ -137,13 +141,11 @@ states use their semantic ramps and never masquerade as evidence grades.
 ## 8. Motion and interaction
 
 Motion explains state change. Use short opacity, colour and small positional
-transitions. Nothing enters on load or on scroll (U-01). Three owner-approved
-exceptions loop: the Vivekium AI mark while it works (U-07), the product
-walkthrough, which can be paused (U-05), and the curved screen band on the
-landing page; the cover drawing also shifts slightly with the pointer. All
-stop under reduced motion. Otherwise avoid decorative looping motion, spring
-overshoot, parallax and
-large transforms. Respect `prefers-reduced-motion`.
+transitions. Nothing enters on load or on scroll (U-01); the landing page's
+kite chart is drawn in its final state (V-37). One owner-approved exception
+loops: the Vivekium AI mark while it works (U-07). It stops under reduced
+motion. Otherwise avoid decorative looping motion, spring overshoot, parallax
+and large transforms. Respect `prefers-reduced-motion`.
 
 Keyboard focus is visible on every interactive element. Dialogs restore focus,
 menus support arrow-key behaviour through their primitives, and async states
