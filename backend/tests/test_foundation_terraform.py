@@ -154,3 +154,15 @@ def test_google_domain_verification_survives_delegation():
     records = re.search(r'^\s*records\s*=\s*\["([^"]+)"\]', block, re.M).group(1)
     assert name == "23v3mhqw52er.${var.domain}"
     assert records == "gv-e36zvhuoxfype4.dv.googlehosted.com"
+
+
+def test_nat_leaves_ap_south_1a_and_domain_names_are_optional():
+    """2026-12-09: no t4g.nano in ap-south-1a, and the old holder kept the four names."""
+    main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
+    assert "module.network.public_subnet_ids[1]" in main
+    assert "public_subnet_ids[0]" not in main
+    edge = (REPO / "infra" / "modules" / "edge" / "distribution.tf").read_text(encoding="utf-8")
+    assert "aliases             = var.attach_domain_names ? var.domain_names : []" in edge
+    variables = (PRODUCTION / "variables.tf").read_text(encoding="utf-8")
+    block = variables.split('variable "attach_domain_names" {', 1)[1].split("\n}", 1)[0]
+    assert "default     = false" in block

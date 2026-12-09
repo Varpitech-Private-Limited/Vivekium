@@ -56,3 +56,9 @@ variable "firebase_auth_host" {
   type        = string
   default     = "pick-ready.firebaseapp.com"
 }
+
+variable "attach_domain_names" {
+  description = "Attach vivekium.com, www, app and demo to the distribution. False until CloudFront AssociateAlias or the old holder frees the names (CNAMEAlreadyExists, 2026-12-09)."
+  type        = bool
+  default     = false
+}

@@ -13,6 +13,12 @@ variable "zone_id" {
   type        = string
 }
 
+variable "attach_domain_names" {
+  description = "Put domain_names on the distribution as alternate domain names. Off while another distribution still holds them (CNAMEAlreadyExists); the certificate stays attached so AssociateAlias can move them."
+  type        = bool
+  default     = true
+}
+
 variable "create_alias_records" {
   description = "Point domain_names at the distribution. Off until launch (phase 7)."
   type        = bool

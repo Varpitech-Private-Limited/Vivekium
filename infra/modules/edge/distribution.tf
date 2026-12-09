@@ -92,7 +92,7 @@ resource "aws_cloudfront_distribution" "this" {
   is_ipv6_enabled     = true
   http_version        = "http2and3"
   price_class         = "PriceClass_200"
-  aliases             = var.domain_names
+  aliases             = var.attach_domain_names ? var.domain_names : []
   wait_for_deployment = false
 
   dynamic "origin" {
