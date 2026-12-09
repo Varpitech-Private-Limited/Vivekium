@@ -2,7 +2,7 @@
 
 **Status:** live log of the overnight run under register I-54. Replaced by `OVERNIGHT_REPORT.md` in the morning.
 
-**Heartbeat:** 2026-12-09 05:55 IST (resumed 05:11 after a usage-limit stop at 02:50)
+**Heartbeat:** 2026-12-10 01:45 IST. Run finished: see `OVERNIGHT_REPORT.md`.
 
 ## Done
 
