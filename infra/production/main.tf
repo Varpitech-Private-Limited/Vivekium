@@ -82,6 +82,7 @@ module "functions" {
   db_secret_arn            = module.database.master_user_secret_arn
   db_endpoint              = module.database.endpoint
   db_name                  = module.database.database_name
+  environment              = module.schedules.function_environment
 }
 
 module "media_task" {

@@ -132,6 +132,13 @@ def test_the_client_role_names_match_the_functions_module() -> None:
     assert '"vivekium-wl-${module.functions.functions[k].name}"' in production
 
 
+def test_the_functions_receive_the_schedule_environment() -> None:
+    """Without it every one-time schedule is refused and only the nightly check runs."""
+    production = (REPO / "infra" / "production" / "main.tf").read_text(encoding="utf-8")
+    functions_call = production.split('module "functions" {', 1)[1].split("
+}", 1)[0]
+    assert "module.schedules.function_environment" in functions_call
+
 def test_the_function_environment_names_real_settings() -> None:
     outputs = (MODULE / "outputs.tf").read_text(encoding="utf-8")
     block = outputs[outputs.index('output "function_environment"') :]
