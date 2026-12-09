@@ -172,20 +172,20 @@ misconfigurations:
 
   # DS-0026 "Add HEALTHCHECK instruction in your Dockerfile"
   # All three images. This platform health-checks containers where the platform
-  # can act on the answer: the ECS task definition declares the check and
-  # replaces a task that fails it, and `infra/docker-compose.yml` does the same
-  # locally. A HEALTHCHECK baked into the image would be a second definition of
-  # the same thing, in a place ECS ignores, and two mechanisms for one behaviour
-  # is the rule this codebase spent a phase removing from `services/tiers.py`.
+  # can act on the answer: the release smoke-tests each new function version
+  # before `live` moves (Lambda ignores HEALTHCHECK), the legacy ECS task
+  # definition declares its own check, and `infra/docker-compose.yml` does the
+  # same locally. A HEALTHCHECK baked into the image would be a second
+  # definition of the same thing, in a place neither platform reads.
   - id: DS-0026
     paths:
       - "backend/Dockerfile"
       - "frontend/Dockerfile"
       - "analysis-service/Dockerfile"
     statement: >-
-      Health checks are declared in the ECS task definition and the compose
-      file, where the platform can act on them. A second copy in the image
-      would be one behaviour with two definitions.
+      Health checks are declared where the platform acts on them: the release
+      smoke test, the legacy ECS task definition and the compose file. Lambda
+      ignores HEALTHCHECK.
 
   # ── DELIBERATE: THE REBUILD FOUNDATION (register I-30 to I-38, I-49) ──────
   #
@@ -343,15 +343,6 @@ misconfigurations:
     statement: >-
       Structured logs with request identifiers; tracing stays PassThrough as
       the owner cost decision. Lambda@Edge does not support X-Ray.
-
-  # DS-0026 "No HEALTHCHECK". Lambda ignores it; the release smoke-tests each
-  # function version before the alias moves.
-  - id: DS-0026
-    paths:
-      - "infra/placeholder/Dockerfile"
-    statement: >-
-      Lambda ignores HEALTHCHECK. The release smoke-tests each version before
-      moving the live alias.
 
   # AWS-0010 "Distribution does not have logging enabled". Standard logs need
   # a log bucket and bill per request. Checkov: CKV_AWS_86.

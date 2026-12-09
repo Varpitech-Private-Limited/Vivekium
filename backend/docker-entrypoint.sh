@@ -1,8 +1,8 @@
 #!/bin/sh
-# One image, five roles. The same digest backs the API service, the on-demand
-# assessment agent, the Lambda functions that run the backend code, the local
-# in-process task runner and the migration job, so dependency drift between
-# them is impossible.
+# One image, several roles. The same digest backs the api function (the `api`
+# role behind the Lambda Web Adapter, see lambda-adapter-gate.sh), the worker
+# function (`lambda`), the media task on Fargate (`agent`), the local stack and
+# the migration job, so dependency drift between them is impossible.
 #
 # Usage: docker-entrypoint.sh [api|agent|lambda|migrate] [extra args...]
 #
