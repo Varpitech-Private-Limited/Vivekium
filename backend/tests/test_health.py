@@ -274,3 +274,18 @@ async def test_readiness_still_refuses_when_a_dependency_is_down(wire) -> None:
 
     with pytest.raises(Exception):
         await main.health()
+
+
+@pytest.mark.asyncio
+async def test_release_health_names_the_image_and_touches_nothing(wire, monkeypatch) -> None:
+    """`/api/health` is the release smoke test: the release refuses to move
+    `live` unless the body names the digest it built, and the probe must not
+    wake the database it is called on while that sleeps."""
+    session, redis = wire()
+    digest = "sha256:" + "a" * 64
+    monkeypatch.setenv("IMAGE_DIGEST", digest)
+
+    assert await health_module.release_health() == {"status": "ok", "image_digest": digest}
+    assert session.statements == [], "the release probe executed a query"
+    assert not redis.pinged, "the release probe opened Redis"
+    assert "/api/health" in {route.path for route in health_module.router.routes}

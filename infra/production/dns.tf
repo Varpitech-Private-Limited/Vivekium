@@ -52,6 +52,15 @@ resource "aws_route53_record" "www_web" {
   records = ["ext-sq.squarespace.com"]
 }
 
+# Google's CNAME proof that the domain is ours (Squarespace panel, 2026-12-05).
+resource "aws_route53_record" "google_verification" {
+  zone_id = aws_route53_zone.this.zone_id
+  name    = "23v3mhqw52er.${var.domain}"
+  type    = "CNAME"
+  ttl     = 300
+  records = ["gv-e36zvhuoxfype4.dv.googlehosted.com"]
+}
+
 resource "aws_route53_record" "apex_txt" {
   zone_id = aws_route53_zone.this.zone_id
   name    = var.domain

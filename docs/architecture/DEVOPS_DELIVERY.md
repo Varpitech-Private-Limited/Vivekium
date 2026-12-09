@@ -44,7 +44,7 @@ infra/
 - State in S3 with versioning and Terraform's own lock file; no lock table.
 - The CloudFront certificate is issued in `us-east-1`; everything else is in Mumbai.
 - Terraform owns everything **except one pointer**: which function version the `live` alias serves. The release moves it. A test states this exception.
-- The image digest is a Terraform input. No script updates a function or service behind Terraform.
+- Two images, one registry (`vivekium-app`): Python (`backend/`: api through the Lambda Web Adapter, worker, video task) and Node (`frontend/`: web through the adapter). Each digest is a Terraform input (`python_image_digest`, `node_image_digest`). No script updates a function or service behind Terraform.
 - Secrets are created empty by Terraform and filled by the owner; values never enter state.
 - A weekly job plans without applying and raises an alert on drift.
 - The old `infra/` is not reused as code. Its comments record real failures and are read as a checklist.
@@ -82,7 +82,7 @@ merge -> build images once -> scan -> terraform plan
 - **No percentage rollout.** With few users, a small share of traffic gives no useful signal. Testing the new version before any user reaches it does.
 - **Rollback** moves `live` back, in seconds, with the previous web assets still in place.
 - Queue workers follow the same alias, so web and workers never differ.
-- The video container uses the same digest as the functions.
+- The video container uses the same Python image digest as the api and worker functions.
 
 ## 7. Database changes
 

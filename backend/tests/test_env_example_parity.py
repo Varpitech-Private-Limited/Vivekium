@@ -51,6 +51,7 @@ EXTERNAL: dict[str, str] = {
     "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "read by third-party GenAI instrumentation",
     "BACKEND_INTERNAL_URL": "read by the frontend's same-origin API proxy, per request",
     "NEXT_PUBLIC_DEMO_MODE": "frontend submit handlers, not a Settings field",
+    "PARAMETER_PATH": "read by core/config._load_parameters from os.environ before Settings exists",
 }
 
 #: `Settings` fields deliberately NOT in `.env.example`, grouped by the reason.

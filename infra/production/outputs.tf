@@ -20,8 +20,12 @@ output "distribution_domain_name" {
   value = module.edge.distribution_domain_name
 }
 
-output "image_digest" {
-  value = var.image_digest
+output "python_image_digest" {
+  value = var.python_image_digest
+}
+
+output "node_image_digest" {
+  value = var.node_image_digest
 }
 
 output "alarm_topic_arn" {

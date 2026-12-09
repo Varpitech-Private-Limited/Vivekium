@@ -103,9 +103,29 @@ def test_an_unconfigured_secret_leaves_the_route_open(
 
     class _Settings:
         inbound_webhook_secret = ""
+        is_production = False
 
     monkeypatch.setattr(verification, "get_settings", lambda: _Settings())
     verification._require_relay_secret(_request())
+
+
+def test_production_without_a_secret_refuses_everything(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A PUBLIC deployment fails closed. Open-when-unconfigured suits a laptop;
+    on the internet it would let anyone post into any thread whose token leaked
+    through a forwarded email."""
+
+    class _Settings:
+        inbound_webhook_secret = ""
+        is_production = True
+
+    monkeypatch.setattr(verification, "get_settings", lambda: _Settings())
+    with pytest.raises(HTTPException) as refused:
+        verification._require_relay_secret(
+            _request({verification.INBOUND_SECRET_HEADER: "anything"})
+        )
+    assert refused.value.status_code == 403
 
 
 def test_the_comparison_is_constant_time() -> None:
