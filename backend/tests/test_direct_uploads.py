@@ -80,7 +80,7 @@ def test_a_link_is_signed_for_exactly_the_declared_size_and_type(
     assert signed["Key"] == f"incoming/{link['upload_id']}"
     assert signed["ContentLength"] == len(good)
     assert signed["ContentType"] == content_type
-    assert signed["ServerSideEncryption"] == "aws:kms"
+    assert signed["ServerSideEncryption"] == "AES256"
     assert 0 < signed["expires"] <= 900
     assert link["headers"]["Content-Type"] == content_type
     record = json.loads(kv.items[f"upload:{link['upload_id']}"])

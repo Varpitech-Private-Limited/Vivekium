@@ -73,6 +73,9 @@ Each task is one pull request with its tests, merged through the gates and relea
 - **3.3, TLS.** Both database addresses use `ssl=verify-full` against the RDS trust bundle shipped in the image (`backend/certs/rds-global-bundle.pem`, `PGSSLROOTCERT`). Migration `0139` refuses to run if `pickready_app` is a member of any role, because `vivekium_app` inherits all it holds.
 - **3.11, wake on intent.** `/api/health/wake` runs `SELECT 1` (up to 30 s, so a paused cluster resumes); the sign-in flow and the apply page call it on the first key press or focus, at most once in four minutes (`frontend/lib/wake-on-intent.ts`). The measured resume time is recorded after the release.
 - **3.1, the worker keeps today's handler** (`lambda_worker.lambda_handler`, one task event). An SQS batch reaching it fails and goes to the dead-letter queue until 3.5 gives it the batch handler; nothing sends to the queues before 3.5.
+- **3.7, upload, check, claim.** The browser declares a file (`POST /api/v1/uploads/<kind>`), PUTs it to `incoming/<upload id>`, polls `GET /api/v1/uploads/<id>`, then names the id in the request that uses it (`services/direct_uploads`). The object-created event reaches the `waiting-person` queue through EventBridge, so uploads work in production only with 3.5's batch handler. A laptop has no such event: against a real bucket an upload stays pending.
+- **3.7, one exemption.** The proctoring audio chunk (at most 2 MB) is still posted to the API, because it is analysed and never stored. Phase 5 replaces it.
+- **3.7, encryption.** Writes ask for SSE-S3, which is how the production buckets encrypt; `S3_KMS_KEY_ID` is gone. The content security policy allows `connect-src` to storage in `ap-south-1`.
 
 ## Checks for the phase
 

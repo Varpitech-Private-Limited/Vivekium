@@ -16,8 +16,7 @@ What is pinned, against the real schema and an in-memory store
 
   * the recording opens only for a consented, live proctored session, and a
     reload comes back to the same recording;
-  * a segment is a multipart upload under `aws:kms` with THIS environment's
-    key, at an ids-only key;
+  * a segment is an encrypted multipart upload, at an ids-only key;
   * the size rules run BEFORE a part's link is signed, and a small part is
     the segment's last whether or not the browser said so, so S3 can never
     refuse a segment at completion, after the session is over;
@@ -182,7 +181,7 @@ async def test_a_reload_reopens_the_same_recording_and_serves_every_ceiling(
 
 
 @pytest.mark.asyncio
-async def test_a_segment_is_a_kms_multipart_upload_at_an_ids_only_key(
+async def test_a_segment_is_an_encrypted_multipart_upload_at_an_ids_only_key(
     monkeypatch,
 ) -> None:
     from app.core.db import superadmin_scope
@@ -203,27 +202,10 @@ async def test_a_segment_is_a_kms_multipart_upload_at_an_ids_only_key(
             f"assessment-raw/{world.conv_id}/{started.recording_id}/seg-0000.webm"
         )
         create = next(w for w in store.writes if w["op"] == "CreateMultipartUpload")
-        assert create["ServerSideEncryption"] == "aws:kms"
-        assert create["SSEKMSKeyId"] == fake_s3.KMS_KEY_ARN
+        assert create["ServerSideEncryption"] == "AES256"
     finally:
         await cleanup(factory, world)
         await engine.dispose()
-
-
-def test_media_writes_refuse_without_this_environments_key(monkeypatch) -> None:
-    """`aws:kms` with no key id is the AWS-managed key, and the bucket policy
-    denies it. Refusing here names the missing setting instead of letting the
-    store deny every part of every candidate's recording."""
-    from app.core.config import get_settings
-    from app.services import object_storage
-    from app.services.video import storage
-
-    fake_s3.install(monkeypatch)
-    monkeypatch.setattr(get_settings(), "s3_kms_key_id", "")
-    with pytest.raises(object_storage.ObjectStorageNotConfigured) as refused:
-        storage.create_multipart(key="assessment-raw/a/b/seg-0000.webm",
-                                 content_type="video/webm")
-    assert "S3_KMS_KEY_ID" in str(refused.value)
 
 
 # ── Parts ────────────────────────────────────────────────────────────────────

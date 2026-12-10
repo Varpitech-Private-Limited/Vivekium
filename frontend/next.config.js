@@ -33,6 +33,9 @@ function contentSecurityPolicy() {
       "https://accounts.google.com",
       "https://api.razorpay.com",
       "https://lumberjack.razorpay.com",
+      // Uploads PUT straight to storage on signed links (task 3.7).
+      // shortcut: any bucket in the region; name ours when the build knows them.
+      "https://*.s3.ap-south-1.amazonaws.com",
     ],
     // The Google sign-in popup and the Razorpay checkout iframe.
     "frame-src": [

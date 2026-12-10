@@ -64,17 +64,14 @@ a private engine.
 
 ## 3. The object store
 
-One bucket per environment, default encryption `aws:kms` under the
-environment's key (`aws_kms_key.this`). **The bucket policy refuses any
-encryption other than `aws:kms`, any KMS key other than this environment's,
-and `aws:kms` without a key id**, so every writer sends `aws:kms` and
-`S3_KMS_KEY_ID` (the key's ARN) through `object_storage.sse_arguments`; an
-empty key id refuses before any request. Versioning is on
+Every write asks for SSE-S3 (`object_storage.sse_arguments`), which is how
+the rebuild's buckets (`infra/modules/storage`) encrypt. Versioning is on
 (`noncurrent_retain_days`, thirty in pilot).
 
 | Prefix | Written by | Lifecycle (the BACKSTOP, not the clock) |
 |---|---|---|
 | resumes, compliance, attachments, legacy BGV documents (no new uploads) | `object_storage` | none |
+| `incoming/` | the browser, on a signed link | 2 days if never claimed (`infra/modules/storage`) |
 | `project-intake/` | project evidence intake | deleted by the pipeline after derivation, HEAD-confirmed |
 | `assessment-raw/` | session recording segments (multipart) | 7 days; noncurrent versions 1 day |
 | `assessment-compressed/` | the processed recording | `assessment_media_retention_days` (90); noncurrent 1 day |

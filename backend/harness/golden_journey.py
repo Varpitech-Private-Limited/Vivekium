@@ -30,8 +30,8 @@ Yukti and the proctoring report.
 THE DEPLOYMENT IT RUNS AS (`deployment`)
 -----------------------------------------
 Four settings are DEPLOYMENT DATA and are set for the duration of the journey,
-then restored: a bucket and its KMS key (media writes refuse without one),
-Transcribe enabled (voice is offered only where it can work), and the question
+then restored: a bucket, Transcribe enabled (voice is offered only where it
+can work), and the question
 mix. The mix is the one deliberate departure from the defaults: at the default
 70/20/10 every budget the skills store allows (8 to 15) carries exactly ONE
 objective question, so a single assessment can never hold both a multiple
@@ -328,7 +328,6 @@ def deployment() -> Iterator[Deployment]:
         stack.enter_context(
             _settings(
                 s3_bucket="golden-journey-private",
-                s3_kms_key_id="golden-journey-key",
                 transcribe_enabled=True,
                 assessment_share_prose=QUESTION_SHARES["prose"],
                 assessment_share_coding=QUESTION_SHARES["coding"],

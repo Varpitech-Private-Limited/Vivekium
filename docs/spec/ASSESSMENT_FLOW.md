@@ -107,8 +107,8 @@ a re-ask. Opening one increments `turn_seq`, stamps `prompt_shown_at` once
 ## 5. Spoken answers
 
 Prose turns only, offered only where `transcribe_enabled`. The capture is a
-`voice_answers` row (one in flight per turn), the audio is stored through
-`services/video/voice.py` under `voice-answers/` and refused above
+`voice_answers` row (one in flight per turn), the browser PUTs the audio
+under `voice-answers/` on a link `services/video/voice.py` signs, refused above
 `assessment_voice_max_bytes` (never truncated; `assessment_voice_max_seconds`
 180). `pickready.transcribe_voice_answer` (Route.LAMBDA) runs after commit
 with a `transcription` pause capped at the Transcribe budget

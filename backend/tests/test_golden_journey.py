@@ -20,7 +20,7 @@ evaluation and Siddhi's report (neither templated), the proctoring report,
 Yukti's re-rank putting the assessed candidate above the rival, and the
 recruiter reading only words. Then, over the whole run: Vaada and Miti logged
 the same contract digest, no number and no em dash reached any response, and
-the spoken answer was stored under the bucket's own KMS key and deleted.
+the spoken answer was stored encrypted and deleted.
 
 HOW IT DIFFERS FROM THE HARNESS SCENARIO
 ------------------------------------------
@@ -563,7 +563,7 @@ def test_the_golden_journey() -> None:
         # deleted once transcribed (the gate read the row; this reads the store).
         voice_keys = [key for key in installed.encryption if key.startswith("voice-answers/")]
         assert voice_keys and all(
-            installed.encryption[key] == ("aws:kms", "golden-journey-key") for key in voice_keys
+            installed.encryption[key] == ("AES256", None) for key in voice_keys
         ), installed.encryption
         assert not [key for key in installed.objects if key.startswith("voice-answers/")]
     finally:

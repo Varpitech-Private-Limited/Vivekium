@@ -18,7 +18,7 @@ behaviour those calls rely on and nothing more:
     not read), which a strict HEAD must never read as "gone".
 
 `install(monkeypatch)` points `object_storage.client()` at one instance and
-sets the bucket and KMS key settings the storage module refuses to run
+sets the bucket settings the storage module refuses to run
 without. The real module attribute is patched, never `sys.modules`
 (claude.md, the Miti harness lesson).
 """
@@ -31,7 +31,6 @@ from typing import Any
 from botocore.exceptions import ClientError
 
 MIN_PART = 5 * 1024 * 1024
-KMS_KEY_ARN = "arn:aws:kms:xx-test-1:000000000000:key/test-key"
 
 
 def _error(code: str, operation: str) -> ClientError:
@@ -172,5 +171,4 @@ def install(monkeypatch, store: FakeS3 | None = None) -> FakeS3:
     monkeypatch.setattr(object_storage, "client", lambda: store)
     settings = get_settings()
     monkeypatch.setattr(settings, "s3_bucket", "readypick-test-private")
-    monkeypatch.setattr(settings, "s3_kms_key_id", KMS_KEY_ARN)
     return store

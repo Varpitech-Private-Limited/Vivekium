@@ -83,7 +83,7 @@ class InMemoryObjectStore:
     objects: dict[str, _StoredBytes] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
     #: Key -> (ServerSideEncryption, SSEKMSKeyId) as the last PUT sent them, so
-    #: a scenario can assert a media write carried the bucket policy's aws:kms.
+    #: a scenario can assert a media write asked for server-side encryption.
     encryption: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)
 
     def head_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
