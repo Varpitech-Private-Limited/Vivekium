@@ -77,7 +77,7 @@ empty key id refuses before any request. Versioning is on
 | resumes, compliance, attachments, legacy BGV documents (no new uploads) | `object_storage` | none |
 | `project-intake/` | project evidence intake | deleted by the pipeline after derivation, HEAD-confirmed |
 | `assessment-raw/` | session recording segments (multipart) | 7 days; noncurrent versions 1 day |
-| `assessment-compressed/` | the processed recording | `assessment_media_retention_days` (90); noncurrent 1 day |
+| `assessment-compressed/` | the processed recording | 90-day backstop in the legacy stack (the database removes it at job closure); noncurrent 1 day |
 | `voice-answers/` | spoken answers | 1 day; noncurrent 1 day |
 
 The clock for a recording is `video_recordings.media_purge_due_at`, stamped

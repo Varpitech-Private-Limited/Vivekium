@@ -324,20 +324,15 @@ async def response_arrived(session: AsyncSession, verification_id: uuid.UUID) ->
         )
 
 
-async def stop_for_job(session: AsyncSession, job_id: uuid.UUID, at: datetime) -> int:
+async def stop_for_job(session: AsyncSession, job_id: uuid.UUID, at: datetime) -> None:
     """The job closed: every unfinished run stops (V-12). Pending requests
     then show "Stopped at job closure" and none is sent again."""
-    return int(
-        (
-            await session.execute(
-                text(
-                    "UPDATE bgv_runs SET stopped_at = :at WHERE job_id = :jid "
-                    "AND stopped_at IS NULL AND summary_sent_at IS NULL"
-                ),
-                {"at": at, "jid": str(job_id)},
-            )
-        ).rowcount
-        or 0
+    await session.execute(
+        text(
+            "UPDATE bgv_runs SET stopped_at = :at WHERE job_id = :jid "
+            "AND stopped_at IS NULL AND summary_sent_at IS NULL"
+        ),
+        {"at": at, "jid": str(job_id)},
     )
 
 

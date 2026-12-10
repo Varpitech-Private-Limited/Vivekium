@@ -142,6 +142,7 @@ describe("the assessment page", () => {
     await screen.findByTestId("proctoring-shell");
     expect(apiPost).toHaveBeenCalledWith(CONSENT, {
       consent_keys: ITEMS.map((item) => item.key),
+      report_download: false,
     });
   });
 });

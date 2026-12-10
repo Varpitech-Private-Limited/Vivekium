@@ -341,3 +341,35 @@ async def on_shortlist(
             opened,
         )
     return opened
+
+
+async def on_history_submitted(
+    session: AsyncSession, *, candidate_id: uuid.UUID
+) -> int:
+    """`on_shortlist` for every open application already shortlisted or later.
+
+    The session must be in a bypass scope: the applications span tenants.
+    """
+    from app.services import bgv_runs
+
+    rows = (
+        await session.execute(
+            text(
+                "SELECT l.id, l.tenant_id, l.job_id FROM job_candidate_links l "
+                "JOIN jobs j ON j.id = l.job_id "
+                "WHERE l.candidate_id = :cid AND j.closed_at IS NULL "
+                "AND l.status = ANY(:stages)"
+            ),
+            {"cid": str(candidate_id), "stages": sorted(bgv_runs.ACTIVE_STAGES)},
+        )
+    ).mappings().all()
+    asked = 0
+    for row in rows:
+        asked += await on_shortlist(
+            session,
+            tenant_id=uuid.UUID(str(row["tenant_id"])),
+            candidate_id=candidate_id,
+            link_id=uuid.UUID(str(row["id"])),
+            job_id=uuid.UUID(str(row["job_id"])),
+        )
+    return asked

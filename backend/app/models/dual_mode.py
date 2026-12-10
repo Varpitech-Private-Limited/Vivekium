@@ -202,12 +202,9 @@ class VideoRecording(Base, UUIDPKMixin, CreatedAtMixin):
     failed deletion increments `raw_delete_failures` and never blocks
     `ready`; `pickready.reconcile_assessment_recordings` retries it hourly.
 
-    RETENTION (owner decision D4): `media_purge_due_at` is stamped ONCE when
-    the recording is finalized, as the earlier of the session end plus
-    `assessment_media_retention_days` and the job's closure purge date if the
-    job is already closed. The sweep reads the LEAST of this and
-    `jobs.assessment_purge_due_at`, so a later closure still wins, and a
-    settings change never moves a stored deadline.
+    RETENTION (V-30): the stored media goes when the job closes.
+    `media_purge_due_at` is set only on rows written before V-30, which keep
+    the earlier date their candidate was given.
 
     `question_marks_json` is HISTORY ONLY: the deleted interview mode stamped
     its question timeline there. The column is kept (no drop of a column that

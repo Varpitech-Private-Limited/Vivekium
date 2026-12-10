@@ -24,7 +24,7 @@ The browser's own video decoder is the decompression step: the recruiter's brows
 |---|---|
 | Capture | Browser records WebM segments, at most 640x360, 400 kbit/s video and 48 kbit/s audio; parts are uploaded through the API to S3 |
 | Processing | `pickready.process_assessment_video` joins the segments and encodes H.264 (CRF 28) with AAC audio into `assessment-compressed/.../assessment.mp4` |
-| Storage | The compressed MP4 is kept; raw segments are deleted. Purge at 90 days or the job-closure purge |
+| Storage | The compressed MP4 is kept; raw segments are deleted. Removed when the job closes (V-30); the viewing copy is never stored by the browser (V-49) |
 | View | A presigned link (3 hours) streams the MP4; the browser decodes while playing. No server-side unpacked copy exists |
 | Download | A presigned attachment link (15 minutes), gated on the candidate's retention consent, audited |
 

@@ -55,7 +55,7 @@ export default function AssessmentPage() {
   }, [linkId]);
 
   const accept = React.useCallback(
-    async (consentKeys: string[]) => {
+    async (consentKeys: string[], reportDownload: boolean) => {
       setBusy(true);
       setError(null);
       try {
@@ -63,7 +63,7 @@ export default function AssessmentPage() {
         // separately server-side, and the server refuses a short list.
         const updated = await apiPost<AssessmentConsentState>(
           `/api/v2/assessments/conversations/links/${linkId}/consent`,
-          { consent_keys: consentKeys }
+          { consent_keys: consentKeys, report_download: reportDownload }
         );
         setState(updated);
         if (updated.consented) setStep("assessment");
@@ -111,7 +111,7 @@ export default function AssessmentPage() {
         terms={state.consent}
         busy={busy}
         error={error}
-        onAccept={(consentKeys) => void accept(consentKeys)}
+        onAccept={(consentKeys, reportDownload) => void accept(consentKeys, reportDownload)}
       />
     );
   }

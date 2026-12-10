@@ -95,6 +95,7 @@ from app.services import (
     bgv_documents,
     bgv_form,
     bgv_maintenance,
+    bgv_runs,
     bgv_workflow,
     candidate_identity,
     conversations,
@@ -276,6 +277,11 @@ async def save_employment_history(
             },
         )
     await session.flush()
+    if body.finalize and body.background == "experienced":
+        # V-12: day 0 for an application shortlisted before this submission.
+        dispatch_after_commit(
+            session, "pickready.start_bgv_runs", args=[str(candidate_id)]
+        )
     return await _history_out(session, candidate_id)
 
 
@@ -350,6 +356,8 @@ async def append_employer_route(
         "pickready.bgv_auto_maintenance",
         args=[str(candidate_id), result["added_id"]],
     )
+    # An open V-HINT run takes the new employer too.
+    dispatch_after_commit(session, "pickready.start_bgv_runs", args=[str(candidate_id)])
     return await _history_out(session, candidate_id)
 
 
@@ -1379,6 +1387,7 @@ async def submit_employer_checkbox_form(
             "vid": str(row["id"]),
         },
     )
+    await bgv_runs.response_arrived(session, uuid.UUID(str(row["id"])))
     await audit(
         session,
         tenant_id=uuid.UUID(str(row["tenant_id"])),

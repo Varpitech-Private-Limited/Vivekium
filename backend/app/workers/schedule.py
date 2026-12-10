@@ -195,6 +195,14 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         ),
     ),
     ScheduledTask(
+        task="pickready.sweep_bgv_runs",
+        why=(
+            "V-12: the day 3 and 6 requests, the reply notices and the day 8 "
+            "summary. The nightly check behind the one-time schedules a run "
+            "and a reply set."
+        ),
+    ),
+    ScheduledTask(
         task="pickready.expire_credit_lots",
         why=(
             "Change request 25: writes the ledger debit for a credit lot past "

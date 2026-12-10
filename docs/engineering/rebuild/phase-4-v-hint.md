@@ -1,6 +1,6 @@
 # Phase 4: V-HINT Analysis, landing page and legal pages (plan)
 
-**Status:** decided, pending. This is the plan for the next build. Nothing here is built or deployed. Build, test and deploy happen in that order (build-before-deploy rule).
+**Status:** steps 5, 6 and 7 are built (not deployed): `services/report_access`, `services/bgv_runs`, `services/job_assessment_retention` and the access panel. The consent and undertaking wording still waits for the lawyer's check. The other steps are tracked in their own changes; nothing here is deployed. Build, test and deploy happen in that order (build-before-deploy rule).
 **Owners of the decisions:** [../../decisions/REGISTER.md](../../decisions/REGISTER.md) rows V-01 to V-15 (7 December), V-16 to V-51 (9 December), C-11 and L-01 to L-02. **Open questions:** none. [../../decisions/OPEN.md](../../decisions/OPEN.md) holds technical debt only.
 
 ## 1. What this phase delivers

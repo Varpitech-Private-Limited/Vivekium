@@ -47,6 +47,8 @@ vi.mock("@/components/assessment-video-section", () => ({
     <div>Assessment video section for {linkId}</div>
   ),
 }));
+// Its own fetch and its own tests.
+vi.mock("@/components/report-access-panel", () => ({ ReportAccessPanel: () => null }));
 vi.mock("@/components/ui/dialog", () => ({
   Dialog: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,

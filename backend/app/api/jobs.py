@@ -80,6 +80,7 @@ from uuid import uuid4 as _uuid4
 
 from app.services import approval_fsm as fsm
 from app.services import assessment_contract
+from app.services import bgv_runs
 from app.services import capabilities as caps
 from app.services import credits
 from app.services import department_access
@@ -98,6 +99,7 @@ from app.services import telemetry_events
 from app.services.audit import audit, record_action
 from app.workers import agent_client
 from app.workers.dispatch import dispatch_after_commit
+from app.workers.schedule import schedule_once_after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -916,6 +918,12 @@ async def close_job(
         job.closed_at
     )
     await session.flush()
+    # V-12: pending BGV requests stop. V-30: session media goes now, not at
+    # the end of the thirty days; the nightly sweep is the check behind it.
+    await bgv_runs.stop_for_job(session, job.id, job.closed_at)
+    schedule_once_after_commit(
+        session, "pickready.purge_assessment_media", job.closed_at
+    )
     await invalidate_public_job(job.id)
     await audit(
         session,

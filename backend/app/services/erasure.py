@@ -221,6 +221,7 @@ class JobClosureReceipt:
     conversations_deleted: int
     questions_deleted: int
     chunks_deleted: int
+    bgv_runs_deleted: int = 0
 
     def as_json(self) -> dict[str, object]:
         return {
@@ -231,6 +232,7 @@ class JobClosureReceipt:
             "conversations_deleted": self.conversations_deleted,
             "questions_deleted": self.questions_deleted,
             "chunks_deleted": self.chunks_deleted,
+            "bgv_runs_deleted": self.bgv_runs_deleted,
         }
 
 
@@ -283,6 +285,9 @@ async def job_closure_erasure(
       LINK id and which no foreign key reaches, the same orphan-vector trap
       `cascade_erasure` exists for.
 
+    * the job's BGV runs, with their verifications and threads, and the BGV
+      and download-request mail (V-21).
+
     WHAT IT DELIBERATELY KEEPS. The `job_candidate_links` rows and their
     pipeline history (the process happened; consent item 3 scopes the
     deletion to the assessment ARTIFACTS), the `credit_ledger` rows (the
@@ -294,9 +299,8 @@ async def job_closure_erasure(
     delete below destroyed the consent record along with it. The prose was
     right and nothing enforced it, for as long as nothing asserted it. 0112
     makes the reference SET NULL and `tests/test_job_closure_erasure.py` now
-    reads the row back), and video recordings, which the brief's own Stage A item
-    2 places under the candidate's retention consents rather than under the
-    job's lifetime.
+    reads the row back). Video recording rows go with their
+    conversations; their objects went at closure (V-30).
     """
     links_sql = "SELECT id FROM job_candidate_links WHERE job_id = :job_id"
 
@@ -346,8 +350,26 @@ async def job_closure_erasure(
         )
     ).rowcount
 
+    # The BGV section (V-21). The mail first: it names the candidate and the
+    # employers, and its link to a verification is SET NULL, not CASCADE.
+    # Verifications and their threads CASCADE from the run.
+    await session.execute(
+        text(
+            "DELETE FROM email_log WHERE job_id = :job_id AND email_type IN "
+            "('bgv_verification', 'bgv_notice', 'report_access_request')"
+        ),
+        {"job_id": str(job_id)},
+    )
+    bgv_runs = (
+        await session.execute(
+            text("DELETE FROM bgv_runs WHERE job_id = :job_id RETURNING id"),
+            {"job_id": str(job_id)},
+        )
+    ).rowcount
+
     receipt = JobClosureReceipt(
         job_id=job_id,
+        bgv_runs_deleted=int(bgv_runs or 0),
         erased_at=datetime.now(timezone.utc),
         reports_deleted=int(reports or 0),
         evaluations_deleted=int(evaluations or 0),

@@ -25,7 +25,15 @@ from app.api.deps import (
     require_capability,
 )
 from app.models.candidate import JobCandidateLink
-from app.services import audit, bgv_runs, candidate_identity, department_access, report_access
+from app.models.job import Job
+from app.services import (
+    audit,
+    bgv_runs,
+    candidate_identity,
+    department_access,
+    job_assessment_retention,
+    report_access,
+)
 from app.services import capabilities as caps
 
 router = APIRouter()
@@ -74,6 +82,22 @@ async def _panel(session: AsyncSession, link_id: uuid.UUID) -> dict:
     return report_access.panel(facts, datetime.now(timezone.utc))
 
 
+async def _employer_view(
+    session: AsyncSession, user: CurrentUser, link: JobCandidateLink
+) -> dict:
+    """The panel stays readable through the download window (V-21). The BGV
+    section is report content, so the closure gate withholds it."""
+    job = await session.get(Job, link.job_id)
+    try:
+        await job_assessment_retention.require_readable(session, user, job)
+        section = await bgv_runs.section(session, link.id)
+    except HTTPException as refused:
+        if refused.status_code != 410:
+            raise
+        section = None
+    return {**await _panel(session, link.id), "bgv": section}
+
+
 @router.get("/links/{link_id}")
 async def access_panel(
     link_id: uuid.UUID,
@@ -82,7 +106,7 @@ async def access_panel(
 ) -> dict:
     """The access panel and the BGV section, in words and dates."""
     link = await _employer_link(session, user, link_id)
-    return {**await _panel(session, link.id), "bgv": await bgv_runs.section(session, link.id)}
+    return await _employer_view(session, user, link)
 
 
 @router.post("/links/{link_id}/request")
@@ -115,7 +139,7 @@ async def request_download(
         candidate_id=link.candidate_id,
         metadata={"undertaking": True},
     )
-    return {**await _panel(session, link.id), "bgv": await bgv_runs.section(session, link.id)}
+    return await _employer_view(session, user, link)
 
 
 @router.get("/me/links/{link_id}")
