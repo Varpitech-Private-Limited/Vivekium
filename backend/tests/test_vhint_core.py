@@ -10,6 +10,7 @@ import json
 import pathlib
 import re
 import uuid
+from dataclasses import replace
 
 import pytest
 from sqlalchemy import text
@@ -236,10 +237,61 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
         )
         assert decided.json()["decision"]["choice"] == "Do not proceed"
 
+    # The single report and the decision carry the list's gates: another
+    # department reads a missing report, a closed job's data is gone.
+    head = await _head_of_another_department(w)
+    report_url = f"/api/v2/vhint/links/{link}"
+    list_url = f"/api/v2/vhint/jobs/{w.job}/analyses"
+    decision = {"decision": "Hold", "reason": "Waiting for the panel."}
+    async with http.api(w) as api:
+        api.user = replace(api.user, user_id=head, role=Role.functional_head)
+        assert (await api.http.get(report_url)).status_code == 404
+        assert (await api.http.get(list_url)).status_code == 404
+        refused = await api.http.post(f"{report_url}/decision", json=decision)
+        assert refused.status_code in (403, 404), refused.text
+        await fx.run_as(
+            w,
+            lambda s, job: s.execute(
+                text(
+                    "UPDATE jobs SET closed_at = now(), "
+                    "assessment_purge_due_at = now() + interval '30 days' WHERE id = :j"
+                ),
+                {"j": w.job},
+            ),
+        )
+        api.acting_as("client", Role.client)
+        assert (await api.http.get(report_url)).status_code == 410
+        assert (await api.http.get(list_url)).status_code == 410
+        gone = await api.http.post(f"{report_url}/decision", json=decision)
+        assert gone.status_code == 410, gone.text
+
     with pytest.raises(DBAPIError):
         await fx.run_as(
             w, lambda s, job: s.execute(text("UPDATE job_vhint_settings SET locked_at = NULL"))
         )
+
+
+async def _head_of_another_department(w: fx.World) -> uuid.UUID:
+    department, user = uuid.uuid4(), uuid.uuid4()
+    async with fx.sessions()() as session:
+        async with session.begin():
+            async with superadmin_scope(session):
+                await session.execute(
+                    text(
+                        "INSERT INTO company_departments (id, tenant_id, name, normalized_name) "
+                        "VALUES (:d, :t, 'Finance', 'finance')"
+                    ),
+                    {"d": department, "t": w.tenant},
+                )
+                await session.execute(
+                    text(
+                        "INSERT INTO users (id, tenant_id, email, full_name, role, status, "
+                        "department_id) VALUES (:u, :t, :e, 'Finance Head', "
+                        "'functional_head', 'active', :d)"
+                    ),
+                    {"u": user, "t": w.tenant, "e": f"{user.hex}@vh.invalid", "d": department},
+                )
+    return user
 
 
 def _recorded() -> list[tuple]:
