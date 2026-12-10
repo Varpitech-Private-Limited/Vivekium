@@ -14,7 +14,7 @@ INVITE LIFECYCLE — there is no password anywhere (claude.md rule 2):
     -> mint a single-use, 7-day, SHA-256-hashed token
     -> dispatch `pickready.send_email` (never inline — rule 4) with a
        /join?invite=<token> link, and ALSO return the link so an admin can
-       copy it when SMTP is not yet configured
+       copy it
     -> invitee opens /join, signs in with Firebase (Google / email+password)
     -> /auth/firebase/session links the Firebase uid to this row BY EMAIL and
        flips invited -> active
@@ -23,7 +23,7 @@ INVITE LIFECYCLE — there is no password anywhere (claude.md rule 2):
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, Form, HTTPException, status
 from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -85,7 +85,7 @@ from app.schemas.provider import (
 from app.services import capabilities as caps
 from app.services import department_access
 from app.services import departments
-from app.services import document_storage
+from app.services import direct_uploads, document_storage
 from app.services import rbac
 from app.services import role_hierarchy
 from app.services import tenant_cache
@@ -360,17 +360,9 @@ def _staff_out(
 
 # ── Invitations ──────────────────────────────────────────────────────────────
 
-def _email_dispatch_state() -> str:
-    """Honest reporting for the UI: is the SMTP sender actually configured?
-
-    The task is dispatched either way (rule 4/5 — the worker owns the
-    delivery taxonomy), but the admin is told up front when nothing can leave
-    the building, so the copyable invite link is understood as THE delivery
-    mechanism rather than a fallback nobody notices.
-    """
-    settings = get_settings()
-    configured = bool(settings.smtp_host and settings.smtp_user and settings.smtp_password)
-    return "queued" if configured else "not_configured"
+#: What the response says of the invite email: it is always a dispatched SES
+#: task (rule 4, register I-20), so there is no "not configured" state.
+EMAIL_DISPATCH_QUEUED = "queued"
 
 
 async def _latest_invites(
@@ -468,14 +460,6 @@ async def _issue_invite(
 
     link = build_invite_link(get_settings().frontend_url, token)
     await _ensure_invite_template(session, actor.tenant_id)
-    # `dispatch_state`, NOT `dispatch`. This local was called `dispatch` and it
-    # SHADOWED THE IMPORTED FUNCTION on the next line: `_email_dispatch_state()`
-    # returns a str, so the `dispatch(...)` call that stood below raised
-    # `TypeError: 'str' object is not callable` and POST /companies/me/staff
-    # answered 500 unconditionally. Staff invitation has been completely broken
-    # since 2026-09-05, and no test ever issued the request, so nothing caught
-    # it. The third return value is the STATE, which is what the caller wants.
-    dispatch_state = _email_dispatch_state()
     # Rule 4: delivery is ALWAYS a dispatched task, never inline in the handler.
     # After the COMMIT: the link carries a token whose hash is written above,
     # and an invitation mailed for a rolled-back invite would open onto
@@ -498,7 +482,7 @@ async def _issue_invite(
             },
         ],
     )
-    return invite, link, dispatch_state
+    return invite, link, EMAIL_DISPATCH_QUEUED
 
 
 async def _tenant_name(session: AsyncSession, tenant_id: uuid.UUID | None) -> str:
@@ -834,7 +818,7 @@ async def resend_staff_invite(
     session: AsyncSession = Depends(get_tenant_db),
 ) -> StaffOut:
     """Revoke the previous token and mint a fresh one (see INVITE_TTL_DAYS).
-    Returns the new link so it can be copied even when SMTP is unconfigured."""
+    Returns the new link so it can be copied as well as emailed."""
     staff_user = await _load_staff(session, user, user_id)
     ensure_can_manage(user.role, staff_user.role)
     if staff_user.status == UserStatus.disabled:
@@ -1490,7 +1474,9 @@ async def list_compliance_documents(
 )
 async def upload_compliance_document(
     document_type: str = Form(..., description="One of the seven compliance types."),
-    file: UploadFile = File(..., description=document_storage.UPLOAD_LIMITS_HINT),
+    upload_id: uuid.UUID = Form(
+        ..., description=f"A checked compliance-document upload: {document_storage.UPLOAD_LIMITS_HINT}"
+    ),
     user: CurrentUser = Depends(require_capability(caps.MANAGE_COMPLIANCE_DOCUMENTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> list[ComplianceDocumentSlot]:
@@ -1508,10 +1494,13 @@ async def upload_compliance_document(
     tenant_id = _own_tenant(user)
     existing = await _own_document(session, tenant_id, document_type)
 
-    # Store FIRST, write the row second. A failed upload must leave behind no
-    # row claiming a document exists; store_document is content-addressed and
-    # idempotent, so a retry after a lost response cannot orphan an asset.
-    stored = await document_storage.store_document(file)
+    # The file went straight to storage and passed its checks on arrival
+    # (task 3.7). Moved to its durable key FIRST, the row second: a failed move
+    # leaves no row claiming a document exists, and the key is content-addressed,
+    # so a retry after a lost response cannot orphan an asset.
+    stored = document_storage.document_from_upload(
+        await direct_uploads.claim(upload_id, kind="compliance-document", user=user)
+    )
 
     row = existing or ComplianceDocument(
         tenant_id=tenant_id, document_type=document_type

@@ -322,10 +322,10 @@ def test_the_repair_window_closes_at_the_first_reminder() -> None:
     assert credit_reconciliation.INVITATION_TASK == assessment_invitations.INVITATION_TASK
 
 
-def test_the_task_is_registered_on_the_short_route() -> None:
-    from app.workers.registry import Route, resolve
+def test_the_task_is_registered_on_the_mail_queue() -> None:
+    from app.workers.registry import Queue, resolve
 
     spec = resolve(INVITE)
-    assert spec.route is Route.LAMBDA
+    assert spec.queue is Queue.MAIL
     assert spec.max_attempts >= 2, "an idempotent task should survive a blip"
     assert uuid.UUID(email_outbox.invitation_key(uuid.UUID(int=1)).split(":")[1])

@@ -49,6 +49,7 @@ import {
 import type { FunctionalReport } from "@/components/functional-skills-report";
 import type { ReportCitations } from "@/components/report-citations";
 import { AssessmentVideoSection } from "@/components/assessment-video-section";
+import { ReportAccessPanel, type ReportAccess } from "@/components/report-access-panel";
 import { Button } from "@/components/ui/button";
 
 // Recharts is sizeable and only needed after a recruiter opens a report.
@@ -95,6 +96,10 @@ export function PPIReportModal({
   jobTitle?: string | null;
 }) {
   const { toast } = useToast();
+  // The access panel and BGV section answer separately from the report, so
+  // the download stays reachable while a closed job's window runs (V-21).
+  const [access, setAccess] = React.useState<ReportAccess | null>(null);
+  const governed = Boolean(access?.consent?.status);
   const [report, setReport] = React.useState<FunctionalReport | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -130,6 +135,17 @@ export function PPIReportModal({
       setDownloading(false);
     }
   };
+
+  const downloadButton = (
+    <Button size="sm" variant="outline" disabled={downloading} onClick={() => void downloadPdf()}>
+      {downloading ? (
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+      ) : (
+        <Download className="mr-2 h-4 w-4" aria-hidden />
+      )}
+      Download PDF
+    </Button>
+  );
 
   React.useEffect(() => {
     citationsRequest.current = null;
@@ -206,7 +222,7 @@ export function PPIReportModal({
                   data-testid="pdf-view-only"
                 >
                   <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-                  {VIEW_ONLY_NOTICE}
+                  {(governed && access?.access.message) || VIEW_ONLY_NOTICE}
                 </p>
               ) : report.pdf_available === false ? (
                 // Gate G4: the server's own sentence, verbatim.
@@ -214,15 +230,10 @@ export function PPIReportModal({
                   {report.pdf_blocked_reason || G4_FALLBACK_NOTICE}
                 </p>
               ) : (
-                <Button size="sm" variant="outline" disabled={downloading} onClick={() => void downloadPdf()}>
-                  {downloading ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
-                  ) : (
-                    <Download className="mr-2 h-4 w-4" aria-hidden />
-                  )}
-                  Download PDF
-                </Button>
+                downloadButton
               )
+            ) : !loading && governed && access?.access.download_open ? (
+              downloadButton
             ) : null}
           </div>
           <DialogDescription className="flex items-center gap-1.5">
@@ -240,6 +251,8 @@ export function PPIReportModal({
         ) : report ? (
           <FunctionalSkillsReportView report={report} loadCitations={loadCitations} />
         ) : null}
+
+        {open && linkId ? <ReportAccessPanel linkId={linkId} onLoad={setAccess} /> : null}
 
         {/* Assessment video (2026-09-05 dashboard/video spec section 20).
             BESIDE the report, never inside it: the PRISM Report's section

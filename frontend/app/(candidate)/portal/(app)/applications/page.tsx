@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 
 import { ApiError, apiGet } from "@/lib/api";
+import { CandidateReportAccess } from "@/components/candidate-report-access";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import {
   PIPELINE_LABELS,
@@ -244,6 +245,10 @@ function ApplicationCard({
         ) : null}
 
         <Timeline events={application.timeline} />
+
+        {application.assessment_completed ? (
+          <CandidateReportAccess linkId={application.link_id} />
+        ) : null}
 
         <div className="flex flex-wrap gap-2 pt-1">
           {assessmentOpen ? (

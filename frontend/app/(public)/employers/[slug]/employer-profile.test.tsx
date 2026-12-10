@@ -36,7 +36,7 @@ const PAGE = {
       experience_min_years: 3,
       experience_max_years: 6,
       apply_path: "/apply/r1",
-      apply_url: "https://readypick.ai/apply/r1",
+      apply_url: "https://app.vivekium.com/apply/r1",
       skill_buckets: [
         { bucket: "must_have", label: "Must-have skills", names: ["Python"] },
         { bucket: "nice_to_have", label: "Nice-to-have skills", names: ["Terraform"] },
@@ -51,7 +51,7 @@ const PAGE = {
       id: "r2",
       title: "Legacy Analyst",
       apply_path: "/apply/r2",
-      apply_url: "https://readypick.ai/apply/r2",
+      apply_url: "https://app.vivekium.com/apply/r2",
     },
   ],
 };

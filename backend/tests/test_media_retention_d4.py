@@ -1,20 +1,16 @@
-"""Owner decision D4: a session recording is purged at whichever comes first,
-90 days after the session or the job-closure purge.
+"""V-30: a session recording is removed when its job closes. The 90-day rule of
+owner decision D4 ended.
 
-"Both deadlines are stored or derived, never a moving constant", and the
-promise is kept by three things this file pins together:
-
-  * the recording's own date, `media_purge_due_at`, STAMPED once when the
-    recording is finalized, so a settings change never moves a deadline a
-    candidate was already given;
-  * the closure date, `jobs.assessment_purge_due_at`, read at SWEEP time, so a
-    job closed after the recording was stamped still wins;
-  * the hourly sweep that deletes HEAD-confirmed, leaves the row as the record
-    that a recording existed, and counts a failure instead of reporting a
-    deletion it did not see;
+  * `jobs.closed_at` is read at SWEEP time, so closing the job makes every one
+    of its recordings due at once;
+  * a `media_purge_due_at` stamped before V-30 is still honoured, so no
+    deadline a candidate was already given moves later, and nothing stamps one;
+  * the sweep deletes HEAD-confirmed, leaves the row as the record that a
+    recording existed, and counts a failure instead of reporting a deletion it
+    did not see;
 
 plus the retry pass for raw segments whose deletion did not confirm, and the
-S3 half of the same promise in `infra/legacy/modules/s3`, which is only the backstop.
+S3 lifecycle backstop in `infra/legacy/modules/s3`.
 """
 from __future__ import annotations
 
@@ -27,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import text
 
+from app.services import object_storage
 from tests import fake_s3
 from tests.recording_world import (
     World,
@@ -46,34 +43,19 @@ FULL = b"v" * (5 * 1024 * 1024)
 # ── The rule, pure ───────────────────────────────────────────────────────────
 
 
-def test_the_earlier_of_the_two_deadlines_is_the_purge_date() -> None:
-    from app.services.video.recordings import purge_due_at
+def test_nothing_stamps_an_age_based_purge_date() -> None:
+    from app.core.config import Settings
+    from app.services.video import recordings
 
-    ended = datetime(2026, 9, 24, 10, 0, tzinfo=timezone.utc)
-    assert purge_due_at(
-        session_ended_at=ended, retention_days=90, job_purge_due_at=None
-    ) == ended + timedelta(days=90)
-    closure = ended + timedelta(days=12)
-    assert purge_due_at(
-        session_ended_at=ended, retention_days=90, job_purge_due_at=closure
-    ) == closure
-    later_closure = ended + timedelta(days=200)
-    assert purge_due_at(
-        session_ended_at=ended, retention_days=90, job_purge_due_at=later_closure
-    ) == ended + timedelta(days=90)
+    assert "assessment_media_retention_days" not in Settings.model_fields
+    assert not hasattr(recordings, "stamp_purge_due")
 
 
-def test_the_retention_is_ninety_days_and_can_never_be_zero() -> None:
-    """Zero used to mean "no time-based purge"; D4 replaced that policy, and a
-    zero now would stamp every recording due the moment it was stored."""
+def test_part_size_below_the_storage_floor_is_refused_at_boot() -> None:
     from pydantic import ValidationError
 
     from app.core.config import Settings
 
-    assert Settings.model_fields["assessment_media_retention_days"].default == 90
-    for bad in (0, -1):
-        with pytest.raises(ValidationError, match="ASSESSMENT_MEDIA_RETENTION_DAYS"):
-            Settings(assessment_media_retention_days=bad)
     with pytest.raises(ValidationError, match="VIDEO_PART_MAX_BYTES"):
         Settings(video_part_max_bytes=fake_s3.MIN_PART - 1)
 
@@ -103,8 +85,13 @@ async def _stored_recording(factory, world: World, monkeypatch) -> uuid.UUID:
                 )
                 recording = await recordings.active_recording(s, world.conv_id)
                 segment = await s.get(VideoRecordingSegment, opened.segment_id)
-                await recordings.record_part(
-                    s, recording, segment, part_number=1, data=FULL, final=True
+                await recordings.sign_part(
+                    s, recording, segment, part_number=1, size=len(FULL), final=True
+                )
+                # The browser's PUT on the signed link (task 3.7).
+                object_storage.client().upload_part(
+                    Bucket="b", Key=segment.s3_key, UploadId=segment.multipart_upload_id,
+                    PartNumber=1, Body=FULL,
                 )
                 await routes.finalize_recording(
                     world.conv_id, user=candidate(world), session=s
@@ -135,69 +122,9 @@ async def _read(factory, sql: str, **params):
 
 
 @pytest.mark.asyncio
-async def test_a_settings_change_never_moves_a_stamped_date(monkeypatch) -> None:
-    """Mutation-checked: letting `stamp_purge_due` overwrite a stamped date
-    moves this recording's deadline to thirty days."""
-    from app.core.config import get_settings
-    from app.core.db import superadmin_scope
-    from app.models.dual_mode import VideoRecording
-    from app.services.video import recordings
-
-    engine, factory = await factory_or_skip()
-    world = World()
-    fake_s3.install(monkeypatch)
-    try:
-        await seed(factory, world)
-        recording_id = await _stored_recording(factory, world, monkeypatch)
-        before = await _read(
-            factory,
-            "SELECT ended_at, media_purge_due_at FROM video_recordings WHERE id = :r",
-            r=str(recording_id),
-        )
-        assert before["media_purge_due_at"] == before["ended_at"] + timedelta(days=90)
-
-        monkeypatch.setattr(get_settings(), "assessment_media_retention_days", 30)
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    recording = await s.get(VideoRecording, recording_id)
-                    await recordings.stamp_purge_due(s, recording)
-        after = await _read(
-            factory,
-            "SELECT media_purge_due_at FROM video_recordings WHERE id = :r",
-            r=str(recording_id),
-        )
-        assert after["media_purge_due_at"] == before["media_purge_due_at"]
-    finally:
-        await cleanup(factory, world)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_a_closed_job_stamps_its_earlier_purge_date(monkeypatch) -> None:
-    engine, factory = await factory_or_skip()
-    world = World()
-    closure = datetime.now(timezone.utc) + timedelta(days=10)
-    fake_s3.install(monkeypatch)
-    try:
-        await seed(factory, world, job_purge_due_at=closure)
-        recording_id = await _stored_recording(factory, world, monkeypatch)
-        row = await _read(
-            factory,
-            "SELECT media_purge_due_at FROM video_recordings WHERE id = :r",
-            r=str(recording_id),
-        )
-        assert row["media_purge_due_at"] == closure
-    finally:
-        await cleanup(factory, world)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_a_closure_after_the_stamp_still_wins_at_sweep_time(monkeypatch) -> None:
-    """The recording was stamped for ninety days while the job was open; the
-    job then closed and its purge date passed. The sweep reads the LEAST of
-    the two, so the recording is due now rather than in ninety days."""
+async def test_closing_the_job_makes_its_recording_due_at_once(monkeypatch) -> None:
+    """Closure, not the end of the thirty days (V-30). An open job's recording
+    is never due."""
     from app.core.db import superadmin_scope
     from app.services import assessment_media_retention as media_retention
 
@@ -215,8 +142,8 @@ async def test_a_closure_after_the_stamp_still_wins_at_sweep_time(monkeypatch) -
             async with s.begin():
                 async with superadmin_scope(s):
                     await s.execute(
-                        text("UPDATE jobs SET closed_at = now() - interval '31 days', "
-                             "assessment_purge_due_at = now() - interval '1 minute' "
+                        text("UPDATE jobs SET closed_at = now() - interval '1 minute', "
+                             "assessment_purge_due_at = now() + interval '30 days' "
                              "WHERE id = :j"),
                         {"j": str(world.job_id)},
                     )
@@ -419,12 +346,7 @@ def test_the_lifecycle_backstop_matches_the_database_policy() -> None:
     """The DATABASE purges on time; the lifecycle rule catches a sweep that
     did not run. The compressed object is written after the session ended,
     so a rule of the same length can only fire after the stored date."""
-    from app.core.config import Settings
-
     source = _module()
-    assert int(_variable_default("assessment_media_retention_days")) == (
-        Settings.model_fields["assessment_media_retention_days"].default
-    )
     assert int(_variable_default("assessment_raw_backstop_days")) == 7
     assert int(_variable_default("voice_answer_backstop_days")) == 1
     for rule_id, variable in (
@@ -496,7 +418,7 @@ def test_every_environment_gives_the_task_worker_the_grant_and_the_key(
 
 def test_speech_to_text_is_granted_to_the_worker_that_calls_it() -> None:
     """The video-interview transcription on the ECS agent is deleted; spoken
-    answers are transcribed by a Route.LAMBDA task, so the grant and the
+    answers are transcribed by a worker-function task, so the grant and the
     three settings moved to the task worker."""
     source = (REPO / "infra" / "legacy" / "environments" / "pilot" / "main.tf").read_text(
         encoding="utf-8"

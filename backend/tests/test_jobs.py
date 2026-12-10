@@ -883,52 +883,33 @@ async def test_save_jd_markdown_works_after_publish_and_rederives_sections(
 
 # ── Upload Candidate Data Bank ───────────────────────────────────────────────
 
-class _StubUpload:
-    """Minimal UploadFile stand-in: filename plus a rewindable body."""
-
-    def __init__(self, filename: str, data: bytes = b"%PDF-1.4 body") -> None:
-        self.filename = filename
-        self.content_type = "application/pdf"
-        self._data = data
-
-    async def read(self, size: int = -1) -> bytes:
-        return self._data
-
-    async def seek(self, offset: int) -> None:
-        return None
+_UPLOADS: dict = {}
 
 
-def _stub_databank_deps(monkeypatch, failing: set | None = None) -> dict:
+def _upload_ids(*names: str) -> list[uuid.UUID]:
+    """Resumes already uploaded straight to storage (rebuild phase 3, task
+    3.7). `broken*` names carry bytes that are not a PDF, so their arrival
+    check refuses them."""
+    uploads = _UPLOADS["fake"]
+    return [
+        uuid.UUID(uploads.add(
+            "sourced-resume",
+            b"MZ not a pdf" if name.startswith("broken") else b"%PDF-1.4 body " + name.encode(),
+            name,
+            "application/pdf",
+        ))
+        for name in names
+    ]
+
+
+def _stub_databank_deps(monkeypatch) -> dict:
     """Stub storage, identity extraction, audit and Celery for bulk upload."""
-    from fastapi import HTTPException as _HTTPException
-
     from app.services import resume_parsing, resume_storage
 
-    failing = failing or set()
     calls: dict = {"tasks": []}
 
     async def _fake_audit(session, **kwargs):
         calls["audit"] = kwargs
-
-    async def _read_validated(upload):
-        if upload.filename in failing:
-            raise _HTTPException(
-                status_code=422,
-                detail={"message": "The selected file is not a valid PDF."},
-            )
-        return await upload.read(), upload.filename, "application/pdf"
-
-    async def _store(upload):
-        return SimpleNamespace(
-            public_id=f"pickready/resumes/{upload.filename}",
-            secure_url=f"https://cdn.example/{upload.filename}",
-            original_filename=upload.filename,
-            mime_type="application/pdf",
-            size_bytes=12,
-            uploaded_at=datetime.now(timezone.utc),
-            sha256=upload.filename,
-            metadata={},
-        )
 
     def _identity(data, filename):
         # "anon-*.pdf" carries no email, which forces the placeholder path.
@@ -939,8 +920,10 @@ def _stub_databank_deps(monkeypatch, failing: set | None = None) -> dict:
                 "phone": "+919000000000"}
 
     monkeypatch.setattr(jobs_api, "audit", _fake_audit)
-    monkeypatch.setattr(resume_storage, "read_validated_resume", _read_validated)
-    monkeypatch.setattr(resume_storage, "store_resume", _store)
+    from tests import fake_s3
+    from tests.direct_upload_fixtures import FakeUploads
+
+    _UPLOADS["fake"] = FakeUploads(store=fake_s3.install(monkeypatch)).install(monkeypatch)
     monkeypatch.setattr(resume_storage, "apply_resume_asset", lambda p, a: None)
     monkeypatch.setattr(resume_parsing, "extract_contact_identity", _identity)
     # The upload hands each parse to `dispatch_after_commit`, so a rolled-back
@@ -989,10 +972,10 @@ async def test_databank_accepts_twenty_five_files(monkeypatch) -> None:
     job = _draft_job(user, status=JobStatus.ratified,
                      ratified_at=datetime.now(timezone.utc))
     session = _DatabankSession(job)
-    files = [_StubUpload(f"cand{i}.pdf") for i in range(25)]
+    upload_ids = _upload_ids(*(f"cand{i}.pdf" for i in range(25)))
 
     out = await jobs_api.upload_databank_candidates(
-        job.id, files=files, user=user, session=session
+        job.id, upload_ids=upload_ids, user=user, session=session
     )
     assert out.received == 25 and out.created == 25 and out.failed == 0
     assert all(r.ok for r in out.results)
@@ -1017,11 +1000,11 @@ async def test_databank_rejects_a_twenty_sixth_file(monkeypatch) -> None:
     user = _user()
     job = _draft_job(user, status=JobStatus.ratified,
                      ratified_at=datetime.now(timezone.utc))
-    files = [_StubUpload(f"cand{i}.pdf") for i in range(26)]
+    upload_ids = _upload_ids(*(f"cand{i}.pdf" for i in range(26)))
 
     with pytest.raises(Exception) as ei:
         await jobs_api.upload_databank_candidates(
-            job.id, files=files, user=user, session=_DatabankSession(job)
+            job.id, upload_ids=upload_ids, user=user, session=_DatabankSession(job)
         )
     assert getattr(ei.value, "status_code", None) == 400
     assert "25" in str(getattr(ei.value, "detail", ""))
@@ -1031,18 +1014,19 @@ async def test_databank_rejects_a_twenty_sixth_file(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_databank_partial_failure_keeps_the_good_files(monkeypatch) -> None:
-    calls = _stub_databank_deps(monkeypatch, failing={"broken.pdf"})
+    calls = _stub_databank_deps(monkeypatch)
     user = _user()
     job = _draft_job(user, status=JobStatus.ratified,
                      ratified_at=datetime.now(timezone.utc))
-    files = [_StubUpload("alice.pdf"), _StubUpload("broken.pdf"), _StubUpload("bob.pdf")]
+    upload_ids = _upload_ids("alice.pdf", "broken.pdf", "bob.pdf")
 
     out = await jobs_api.upload_databank_candidates(
-        job.id, files=files, user=user, session=_DatabankSession(job)
+        job.id, upload_ids=upload_ids, user=user, session=_DatabankSession(job)
     )
     assert out.received == 3 and out.created == 2 and out.failed == 1
+    # Results come back in upload order; the browser names each by its file.
     bad = [r for r in out.results if not r.ok]
-    assert len(bad) == 1 and bad[0].filename == "broken.pdf"
+    assert len(bad) == 1 and out.results[1] is bad[0]
     assert bad[0].error and "PDF" in bad[0].error
     # The other two still went through, one parse task each.
     assert len([t for t in calls["tasks"] if t[0] == "pickready.parse_resume"]) == 2
@@ -1059,7 +1043,7 @@ async def test_databank_generates_a_placeholder_identity_without_an_email(
     session = _DatabankSession(job)
 
     out = await jobs_api.upload_databank_candidates(
-        job.id, files=[_StubUpload("anon1.pdf")], user=user, session=session
+        job.id, upload_ids=_upload_ids("anon1.pdf"), user=user, session=session
     )
     result = out.results[0]
     assert result.ok is True

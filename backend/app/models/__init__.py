@@ -55,7 +55,7 @@ from app.models.deletion import CandidateDeletionRequest
 from app.models.support import SupportMessage, SupportThread
 from app.models.bgv import BGVInquiry, BGVShareConsent
 from app.models.bgv_documents import BGVContactCorrection, CandidateBGVDocument
-from app.models.bgv_verification import BGVVerification
+from app.models.bgv_verification import BGVRun, BGVVerification
 from app.models.conversation import (
     Conversation,
     ConversationAttachment,
@@ -65,6 +65,12 @@ from app.models.conversation import (
 from app.models.employment import CandidateEmployment
 from app.models.dual_mode import AssessmentConsent, VideoRecording, VideoRecordingSegment
 from app.models.voice import VoiceAnswer
+from app.models.vhint import (
+    JobVHintSettings,
+    JobVHintSettingsChange,
+    VHintAnalysis,
+    VHintDecision,
+)
 from app.models.project import CandidateProject
 from app.models.background_job import BackgroundJob
 from app.models.leadership import (
@@ -274,6 +280,7 @@ __all__ = [
     "User",
     "UserStatus",
     "CandidateEmployment",
+    "BGVRun",
     "BGVVerification",
     "CandidateBGVDocument",
     "Conversation",
@@ -281,4 +288,8 @@ __all__ = [
     "ConversationMessage",
     "ConversationAttachment",
     "VoiceAnswer",
+    "JobVHintSettings",
+    "JobVHintSettingsChange",
+    "VHintAnalysis",
+    "VHintDecision",
 ]

@@ -22,7 +22,7 @@ export const APP_URL = "https://app.vivekium.com";
  */
 export function productOrigin(): string {
   if (typeof window === "undefined") return "";
-  return window.location.host === new URL(SITE_URL).host ? APP_URL : "";
+  return window.location.origin === SITE_URL ? APP_URL : "";
 }
 
 /** The product name, as it appears in a title, a share card and a schema. */

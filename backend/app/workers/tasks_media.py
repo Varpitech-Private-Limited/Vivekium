@@ -4,9 +4,9 @@ Carved out of `workers/tasks.py` on 2026-09-24 (PLAN-p3 WP0) and rebuilt in
 the same release (PLAN-p3 WP5). `workers/tasks.py` imports this module so
 importing the registry still registers every task.
 
-    pickready.process_assessment_video        Route.ECS, one recording
-    pickready.reconcile_assessment_recordings Route.LAMBDA, hourly repair
-    pickready.purge_assessment_media          Route.LAMBDA, hourly retention
+    pickready.process_assessment_video        bulk, a Fargate task per recording
+    pickready.reconcile_assessment_recordings data-duties, repair
+    pickready.purge_assessment_media          data-duties, retention
 
 The processing task keeps its name for queued-message compatibility although
 the video-interview half it used to carry is deleted.
@@ -17,7 +17,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 from app.workers.runtime import (
     worker_session as _worker_session,
     _run,
@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 @task(
     name="pickready.purge_assessment_media",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -82,7 +82,7 @@ def purge_assessment_media():
 
 @task(
     name="pickready.reconcile_assessment_recordings",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -176,7 +176,7 @@ def reconcile_assessment_recordings():
                     continue
                 try:
                     outcome = await video_recordings.finalize_recording(
-                        session, recording, from_store=True
+                        session, recording
                     )
                     await session.commit()
                 except object_storage.ObjectStorageError as exc:
@@ -256,7 +256,8 @@ def reconcile_assessment_recordings():
 
 @task(
     name="pickready.process_assessment_video",
-    route=Route.ECS,
+    queue=Queue.BULK,
+    container=True,
     rls="bypass",
     rls_reason=(
         "one tenant's work, not yet proven under tenant_worker_session (PLAN-p7 3.3 "
@@ -268,7 +269,7 @@ def reconcile_assessment_recordings():
 def process_assessment_video(recording_id: str):
     """The session recording pipeline: assemble, compress, store, delete raw.
 
-    Route.ECS because this is work measured in minutes: downloading a two-hour
+    A container (`container=True`) because this is work measured in minutes: downloading a two-hour
     recording's segments and one ffmpeg transcode legitimately outrun Lambda's
     ceiling.
 

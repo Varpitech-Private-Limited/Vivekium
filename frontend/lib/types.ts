@@ -235,7 +235,7 @@ export interface StaffMember {
   invite_sent_at?: string | null;
   invite_expires_at?: string | null;
   invite_link?: string | null;
-  email_dispatch?: "queued" | "not_configured" | null;
+  email_dispatch?: "queued" | null;
 }
 
 /**
@@ -525,7 +525,7 @@ export interface ApplicationStatusResponse {
 export const RATING_GRADES = [
   "Highly Matching",
   "Matching",
-  "Moderately Matching",
+  "Partly Matching",
   "Not Matching",
 ] as const;
 export type RatingGrade = (typeof RATING_GRADES)[number];
@@ -1437,6 +1437,8 @@ export interface AssessmentConsentTerms {
   /** The Stage B per-item catalogue, rendered verbatim on the screen;
    *  acceptance stamps each item individually server-side. */
   items?: ConsentCatalogueItem[];
+  /** The separate download tick (V-13), never one of the items. */
+  report_download_text?: string;
 }
 
 /** GET and POST /assessments/conversations/links/{id}/consent: whether this

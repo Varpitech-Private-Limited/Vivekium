@@ -27,7 +27,7 @@ from app.services import calibration, rating, team_review
         # Agreement, in every combination the mapping calls agreement.
         (team_review.VERDICT_PASS, rating.GRADE_HIGHLY, None),
         (team_review.VERDICT_PASS, rating.GRADE_MATCHING, None),
-        (team_review.VERDICT_HOLD, rating.GRADE_MODERATELY, None),
+        (team_review.VERDICT_HOLD, rating.GRADE_PARTLY, None),
         (team_review.VERDICT_REJECT, rating.GRADE_NOT, None),
         # The human is harsher than the machine.
         (team_review.VERDICT_REJECT, rating.GRADE_HIGHLY, calibration.ASSESSMENT_TOO_HIGH),

@@ -3,8 +3,10 @@
 THE SANCTIONED MEDIA PACKAGE, AGAIN. Assessment media is written by
 `services/video/` and nowhere else (`tests/test_proctoring_no_media.py`), and a
 spoken answer is assessment media for the minutes between upload and
-transcript. It goes through `video/storage.put`, which encrypts at rest, at a
-key under `voice-answers/`, and it is DELETED, HEAD-confirmed, once the
+transcript. The browser PUTs it straight to storage on a link
+`video/storage.presigned_put` signs for its exact size and type, encrypted at
+rest, at a key under `voice-answers/` (rebuild phase 3, task 3.7), and it is
+DELETED, HEAD-confirmed, once the
 transcript exists (Appendix B: "Store transcript text only").
 
 No key and no bucket crosses an API boundary: the routes answer with the
@@ -60,16 +62,19 @@ def extension_for(content_type: str | None) -> str:
     return extension
 
 
-def validate_audio(data: bytes, content_type: str | None) -> str:
+def validate_declared(content_type: str | None, size_bytes: int) -> str:
     """Refuse an empty, oversized or unsupported recording; return its format.
 
-    Refused above the ceiling, never truncated: a truncated recording would be
-    transcribed into an answer the candidate did not finish giving.
+    Checked before the upload link is signed; the link is signed for exactly
+    this size and type, so the store refuses any other body (rebuild phase 3,
+    task 3.7). Refused above the ceiling, never truncated: a truncated
+    recording would be transcribed into an answer the candidate did not
+    finish giving.
     """
     extension = extension_for(content_type)
-    if not data:
+    if size_bytes <= 0:
         raise VoiceUploadRefused(EMPTY_DETAIL)
-    if len(data) > int(get_settings().assessment_voice_max_bytes):
+    if size_bytes > int(get_settings().assessment_voice_max_bytes):
         raise VoiceUploadRefused(TOO_LARGE_DETAIL)
     return extension
 
@@ -83,9 +88,17 @@ def transcript_key(conversation_id: uuid.UUID, voice_id: uuid.UUID) -> str:
     return f"{VOICE_PREFIX}/{conversation_id}/{voice_id}.transcript.json"
 
 
-def store_audio(*, key: str, data: bytes, content_type: str) -> int:
-    """Store the recording, encrypted at rest. Sync; call from a thread."""
-    return storage.put(key=key, data=data, content_type=media_type(content_type))
+def upload_link(*, key: str, content_type: str, size_bytes: int) -> tuple[str, dict[str, str]]:
+    """A link the browser PUTs the recording to, encrypted at rest. Sync; call
+    from a thread."""
+    return storage.presigned_put(
+        key=key, content_type=media_type(content_type), size_bytes=size_bytes
+    )
+
+
+def stored_size(key: str) -> int | None:
+    """The recording's size in the store, or None when it has not arrived."""
+    return storage.head_size(key)
 
 
 def delete_verified(key: str) -> bool:

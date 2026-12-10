@@ -161,7 +161,7 @@ def test_the_aggregate_agrees_with_the_result_about_a_failed_must_have() -> None
     skills = (mf.unanswered("Kafka"), mf.skill("Ownership", "behavioural", 90))
     aggregate = aggregation.aggregate([], skill_grades=skills)
     assert aggregate.must_have_failed is _result(skills=skills).must_have_failed is True
-    assert aggregate.overall_grade in (rating.GRADE_MODERATELY, rating.GRADE_NOT)
+    assert aggregate.overall_grade in (rating.GRADE_PARTLY, rating.GRADE_NOT)
 
 
 # ── G1 is stated once, in the gates module ───────────────────────────────────

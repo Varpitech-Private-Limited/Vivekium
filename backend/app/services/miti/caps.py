@@ -50,8 +50,8 @@ THE CEILING IS 71, NOT 74, AND IT IS READ FROM THE RUNBOOK
 ------------------------------------------------------------
 "Cannot exceed 'Consider with reservations'" resolves through
 `runbook_data/bands.yaml`'s section 10.8 table to the top of that band, which
-is 71. The product's `rating.MODERATELY_CEILING` is 74, because
-"Moderately Matching" (60 to 74 on a four-grade scale) and "Consider with
+is 71. The product's `rating.PARTLY_CEILING` is 74, because
+"Partly Matching" (60 to 74 on a four-grade scale) and "Consider with
 reservations" (60 to 71 on the Runbook's six-band scale) are the same POSITION
 on two different scales, not the same number. Both mean "genuine candidate,
 material gap stated". The Runbook is the authority on the number, so the number
@@ -232,7 +232,7 @@ class BandCap:
 def must_have_ceiling() -> int:
     """THE one Must-have cap number: the top of "Consider with reservations".
 
-    A failed Must-have caps a candidate at this score, and it grades Moderately
+    A failed Must-have caps a candidate at this score, and it grades Partly
     Matching on `services/rating`'s four-word scale. Every reader of the rule
     calls this function (Miti's aggregation here, and the post-assessment
     ranking blend), because two numbers for one rule is exactly how

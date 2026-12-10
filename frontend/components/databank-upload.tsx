@@ -8,13 +8,14 @@
 // like anyone who applied: same parsing, same embedding, same matching, same
 // assessment. The tag is provenance, not a different code path.
 //
-// Parsing happens in Celery, never in the request, so this returns as soon as
+// Parsing is dispatched, never run in the request, so this returns as soon as
 // the files are stored and the ratings fill in afterwards.
 
 import * as React from "react";
 import { Loader2, Upload } from "lucide-react";
 
 import { apiFetch } from "@/lib/api";
+import { uploadDirect } from "@/lib/direct-upload";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
@@ -62,12 +63,33 @@ export function DatabankUpload({
       return;
     }
 
-    const body = new FormData();
-    Array.from(files).forEach((file) => body.append("files", file));
-
     setBusy(true);
     setFailures([]);
     try {
+      // Each resume goes straight to storage and is checked on arrival (task
+      // 3.7). A file the checks refuse is listed with its reason; the others
+      // still go through, as one unreadable PDF never discarded the rest.
+      const refused: UploadResult[] = [];
+      const accepted: string[] = [];
+      const body = new FormData();
+      for (const file of Array.from(files)) {
+        try {
+          const uploadId = await uploadDirect("sourced-resume", file);
+          accepted.push(file.name);
+          body.append("upload_ids", uploadId);
+        } catch (failure) {
+          refused.push({ filename: file.name, ok: false, error: apiErrorMessage(failure) });
+        }
+      }
+      if (accepted.length === 0) {
+        setFailures(refused);
+        toast({
+          title: `0 of ${files.length} added to the databank`,
+          description: `${refused.length} could not be read. See the list below.`,
+          variant: "destructive",
+        });
+        return;
+      }
       // A multipart upload cannot go through the JSON helper, so this uses
       // `apiFetch`, which is the same call with the silent refresh attached.
       // A bare `fetch` here answered 401 to any recruiter whose access cookie
@@ -90,13 +112,18 @@ export function DatabankUpload({
       }
       const data: UploadResponse = await res.json();
       // Partial success is expected and fine: one unreadable PDF must not
-      // discard the other twenty-four.
-      setFailures(data.results?.filter((r) => !r.ok) ?? []);
+      // discard the other twenty-four. The server answers in upload order and
+      // the browser knows each file's name.
+      const serverFailures = (data.results ?? [])
+        .map((result, index) => ({ ...result, filename: accepted[index] ?? result.filename }))
+        .filter((r) => !r.ok);
+      const failed = refused.length + data.failed;
+      setFailures([...refused, ...serverFailures]);
       toast({
-        title: `${data.created} of ${data.received} added to the databank`,
+        title: `${data.created} of ${files.length} added to the databank`,
         description:
-          data.failed > 0
-            ? `${data.failed} could not be read. See the list below.`
+          failed > 0
+            ? `${failed} could not be read. See the list below.`
             : "Parsing and matching are running now. Ratings appear shortly.",
         variant: data.created === 0 ? "destructive" : undefined,
       });

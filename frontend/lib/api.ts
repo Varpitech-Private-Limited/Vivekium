@@ -1,26 +1,17 @@
 // Typed fetch wrapper for the ReadyPick backend.
 // Routes must match docs/API_CONTRACT.md verbatim.
-import { ACTIVITY_HEADER, activityHeaders } from "./user-activity";
+import { activityHeaders } from "./user-activity";
 import { apiErrorMessage } from "./validation-errors";
 import { productOrigin } from "./site";
 
 /**
  * Where the browser sends API calls.
  *
- * SAME-ORIGIN BY DEFAULT. The browser talks only to the Next.js server, which
- * forwards /api/* to the backend (see the rewrite in next.config.js, driven by
- * the runtime BACKEND_INTERNAL_URL). That matters for more than tidiness:
- *
- *   1. Auth cookies stay same-site, so COOKIE_SAMESITE can remain "strict".
- *      On separate load-balancer hosts the two services can land on domains on the
- *      Public Suffix List, so a split origin is CROSS-site and every auth
- *      cookie is silently dropped by the browser.
- *   2. Nothing about the backend's address is baked into the bundle, so one
- *      frontend image is valid in every environment. A NEXT_PUBLIC_ value is
- *      inlined at BUILD time and would pin the image to one backend URL.
- *
- * An absolute NEXT_PUBLIC_API_URL still overrides this for a deliberate
- * split-origin deployment, which then also requires COOKIE_SAMESITE=none.
+ * SAME-ORIGIN, with one exception (V-51): a page on the business site
+ * (vivekium.com, which holds the sign-in form) calls the API on the product
+ * host with credentials, because the session cookies live there and only
+ * there. On the product host and on a laptop the browser talks to its own
+ * origin, so no backend address is baked into the bundle.
  */
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
 
@@ -32,6 +23,13 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
 const API_ORIGIN = /^https?:\/\//i.test(API_BASE)
   ? new URL(API_BASE).origin
   : "";
+
+/** The base to prepend to `path`, seen from the page running now. */
+export function apiBaseFor(path: string): string {
+  const product = productOrigin();
+  if (path.startsWith("/api/")) return product || API_ORIGIN;
+  return product ? `${product}/api/v1` : API_BASE;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -294,64 +292,4 @@ export async function apiFetch(
     res = await send();
   }
   return res;
-}
-
-/**
- * Multipart upload with byte-level progress. Cookies remain the auth source.
- *
- * XHR rather than fetch only because fetch cannot report upload progress, and a
- * resume upload is the one place a user genuinely wants a percentage. It gets
- * the same refresh-once-retry-once as `api()` and `apiFetch()`: this is the
- * path a candidate's resume and a recruiter's databank files travel, and both
- * kick off AI parsing, so a 401 here reads to the user as "the AI is broken".
- */
-export function apiUploadWithProgress<T>(
-  path: string,
-  formData: FormData,
-  onProgress: (percent: number) => void,
-  method: "POST" | "PUT" = "POST",
-): Promise<T> {
-  const base = apiBaseFor(path);
-
-  const send = (): Promise<T> =>
-    new Promise((resolve, reject) => {
-      const request = new XMLHttpRequest();
-      request.open(method, `${base}${path}`);
-      request.withCredentials = true;
-      const activity = activityHeaders()[ACTIVITY_HEADER];
-      if (activity) request.setRequestHeader(ACTIVITY_HEADER, activity);
-      request.upload.onprogress = (event) => {
-        if (event.lengthComputable) {
-          onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
-        }
-      };
-      request.onerror = () => reject(new ApiError(0, null, "Network error. Check your connection and retry."));
-      request.onabort = () => reject(new ApiError(0, null, "Upload cancelled. Please retry."));
-      request.onload = () => {
-        let payload: unknown = null;
-        try {
-          payload = request.responseText ? JSON.parse(request.responseText) : undefined;
-        } catch {
-          payload = null;
-        }
-        if (request.status < 200 || request.status >= 300) {
-          const error = new ApiError(request.status, payload);
-          error.message = apiErrorMessage(error);
-          reject(error);
-          return;
-        }
-        onProgress(100);
-        resolve(payload as T);
-      };
-      request.send(formData);
-    });
-
-  return send().catch(async (error) => {
-    if (!(error instanceof ApiError) || error.status !== 401) throw error;
-    if (!(await tryRefresh())) throw error;
-    // The bytes are re-sent, so the progress bar restarts from zero rather
-    // than resuming. Honest, and preferable to a silent stall at 99%.
-    onProgress(0);
-    return send();
-  });
 }

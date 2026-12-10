@@ -9,15 +9,25 @@ import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { apiPost, apiGet, apiUpload } = vi.hoisted(() => ({
+const { apiPost, apiGet, confirmAudio, putToStorage } = vi.hoisted(() => ({
   apiPost: vi.fn(),
   apiGet: vi.fn(),
-  apiUpload: vi.fn(),
+  confirmAudio: vi.fn(),
+  putToStorage: vi.fn(),
 }));
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  return { ...actual, apiPost, apiGet, apiUpload };
+  return { ...actual, apiGet, apiPost: routedPost };
 });
+// A spoken answer goes straight to storage (rebuild phase 3, task 3.7): the
+// link is signed, the bytes are PUT, then `/audio` says they arrived.
+// `confirmAudio` stands for that last call; `apiPost` sees everything else.
+function routedPost(path: string, body?: unknown) {
+  if (path.endsWith("/upload-link")) return Promise.resolve({ url: "https://storage.test/put", headers: {} });
+  if (path.endsWith("/audio")) return confirmAudio(path, body);
+  return body === undefined ? apiPost(path) : apiPost(path, body);
+}
+vi.mock("@/lib/direct-upload", () => ({ putToStorage }));
 
 import {
   TIMER_WAITED,
@@ -82,14 +92,16 @@ function mount(fake: VoiceMedia, handle?: React.Ref<VoiceAnswerHandle>) {
 beforeEach(() => {
   apiPost.mockReset();
   apiGet.mockReset();
-  apiUpload.mockReset();
+  confirmAudio.mockReset();
+  putToStorage.mockReset();
+  putToStorage.mockResolvedValue(undefined);
   apiPost.mockImplementation(async (path: string) => {
     if (path === `${BASE}/begin`) {
       return { id: "v-1", status: "recording", transcript: null, max_seconds: 2 };
     }
     throw new Error(`unexpected POST ${path}`);
   });
-  apiUpload.mockResolvedValue({ id: "v-1", status: "uploaded", transcript: null, max_seconds: 2 });
+  confirmAudio.mockResolvedValue({ id: "v-1", status: "uploaded", transcript: null, max_seconds: 2 });
   apiGet.mockResolvedValue({
     id: "v-1",
     status: "transcribed",
@@ -116,7 +128,7 @@ describe("VoiceAnswer", () => {
     // The limit shown is the server's, not a number this control holds.
     expect(screen.getByTestId("voice-recording").textContent).toContain("of 0:02");
     await waitFor(() => expect(fake.recorder.stop).toHaveBeenCalledTimes(1), { timeout: 4000 });
-    await waitFor(() => expect(apiUpload).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(confirmAudio).toHaveBeenCalledTimes(1));
     expect(fake.track.stop).toHaveBeenCalled();
     await waitFor(() => expect(onTranscribed).toHaveBeenCalledWith("v-1", "Spoken words.", false), {
       timeout: 4000,
@@ -169,7 +181,7 @@ describe("VoiceAnswer", () => {
   });
 
   it("does not claim a held pause when the upload never arrived", async () => {
-    apiUpload.mockRejectedValue(new Error("offline"));
+    putToStorage.mockRejectedValue(new Error("offline"));
     const fake = media();
     const { phases, onTranscribed } = mount(fake);
     fireEvent.click(screen.getByRole("button", { name: "Answer by speaking" }));

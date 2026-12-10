@@ -2,8 +2,8 @@
 
 WHY THIS EXISTS
 -----------------
-`pickready.run_matching` is Route.ECS: every dispatch is its own Fargate
-container, so in-process coalescing cannot see a duplicate. The trigger is a
+`pickready.run_matching` is bulk-queue work: every dispatch is its own message
+and worker instance, so in-process coalescing cannot see a duplicate. The trigger is a
 button any staff member with `trigger_matching` can press, plus four pipeline
 call sites, and nothing refused the second press: two concurrent runs embedded
 the same resumes, spent the model chain twice, and raced writes to the same

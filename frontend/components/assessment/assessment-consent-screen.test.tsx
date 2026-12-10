@@ -116,7 +116,7 @@ describe("assessment consent screen", () => {
     fireEvent.click(boxes[2]);
     expect(acceptButton().disabled).toBe(false);
     fireEvent.click(acceptButton());
-    expect(onAccept).toHaveBeenCalledWith(ITEMS.map((item) => item.key));
+    expect(onAccept).toHaveBeenCalledWith(ITEMS.map((item) => item.key), false);
   });
 
   it("un-ticking an item withdraws the agreement again", () => {

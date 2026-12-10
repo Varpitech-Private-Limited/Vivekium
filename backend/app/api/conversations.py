@@ -33,11 +33,9 @@ from datetime import datetime
 from fastapi import (
     APIRouter,
     Depends,
-    File,
     Form,
     HTTPException,
     Query,
-    UploadFile,
     status,
 )
 from fastapi.concurrency import run_in_threadpool
@@ -62,31 +60,10 @@ from app.models.conversation import (
     PARTY_RECRUITER,
 )
 from app.services import capabilities as caps
-from app.services import candidate_identity, conversations, object_storage
+from app.services import candidate_identity, conversations, direct_uploads, object_storage
 from app.workers.dispatch import dispatch_after_commit
 
 router = APIRouter()
-
-#: Attachment ceiling. Bounded because an upload endpoint without one is a
-#: storage bill somebody else controls.
-MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
-
-#: What may be attached. An ALLOWLIST, because a denylist is a list of the
-#: formats somebody already thought of. Same argument `resume_storage` and
-#: `document_storage` each make for their own narrower lists.
-ALLOWED_ATTACHMENT_TYPES = frozenset(
-    {
-        "application/pdf",
-        "image/png",
-        "image/jpeg",
-        "image/webp",
-        "text/plain",
-        "text/csv",
-        "application/msword",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    }
-)
 
 #: Long enough to click, short enough that a copied link is not a lasting grant.
 ATTACHMENT_URL_TTL_SECONDS = 300
@@ -523,7 +500,7 @@ async def mark_read(
 async def upload_attachment(
     conversation_id: uuid.UUID,
     caption: str = Form(default=""),
-    file: UploadFile = File(...),
+    upload_id: uuid.UUID = Form(...),
     user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> MessageOut:
@@ -542,44 +519,11 @@ async def upload_attachment(
         session, conversation_id=conversation_id, tenant_id=user.tenant_id
     )
 
-    content_type = (file.content_type or "").split(";")[0].strip().lower()
-    if content_type not in ALLOWED_ATTACHMENT_TYPES:
-        raise HTTPException(
-            status_code=415,
-            detail=f"{content_type or 'That file type'} cannot be attached here.",
-        )
-    # Read ONE byte past the ceiling so an oversized file is refused rather than
-    # silently truncated to the limit and stored as a corrupt document.
-    payload = await file.read(MAX_ATTACHMENT_BYTES + 1)
-    if len(payload) > MAX_ATTACHMENT_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=(
-                "Attachments are limited to "
-                f"{MAX_ATTACHMENT_BYTES // (1024 * 1024)}MB."
-            ),
-        )
-    if not payload:
-        raise HTTPException(status_code=422, detail="That file is empty.")
-
-    filename = (file.filename or "attachment")[:300]
-    digest = hashlib.sha256(payload).hexdigest()
-    key = f"conversations/{user.tenant_id}/{digest}"
-    try:
-        # boto3 is synchronous and the threadpool hop belongs at the call site,
-        # not hidden inside `object_storage` (that module's own rule).
-        await run_in_threadpool(
-            object_storage.put_if_absent,
-            key=key,
-            data=payload,
-            content_type=content_type,
-            metadata={"conversation": str(conversation_id)},
-        )
-    except object_storage.ObjectStorageError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="The file could not be stored. Try again.",
-        ) from exc
+    # Uploaded straight to storage, checked on arrival (task 3.7), and moved
+    # to `conversations/<tenant>/<sha256>` by the claim.
+    stored = await direct_uploads.claim(upload_id, kind="chat-attachment", user=user)
+    filename = stored.filename
+    digest = stored.sha256
 
     attachment_id = uuid.uuid4()
     message_body = (caption or "").strip() or f"Sent a file: {filename}"
@@ -612,10 +556,10 @@ async def upload_attachment(
             "id": str(attachment_id),
             "mid": str(message["id"]),
             "tid": str(user.tenant_id),
-            "key": key,
+            "key": stored.key,
             "name": filename,
-            "ctype": content_type,
-            "size": len(payload),
+            "ctype": stored.mime_type,
+            "size": stored.size_bytes,
         },
     )
     names = await _author_names(session, [message])

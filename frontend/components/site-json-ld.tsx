@@ -5,7 +5,7 @@ import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
  * Site-level structured data: who publishes this site, and what the site is.
  *
  * TWO NODES, ONE GRAPH. `Organization` describes ReadyPick and `WebSite`
- * describes readypick.ai. They are emitted together in an `@graph` so the
+ * describes vivekium.com. They are emitted together in an `@graph` so the
  * WebSite can name its publisher by `@id` rather than repeating the
  * organisation inline, which is what stops a consumer reading two different
  * organisations off one page.

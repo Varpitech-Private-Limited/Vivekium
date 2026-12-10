@@ -35,7 +35,7 @@ A MODEL FAILURE IS "NOT ASSESSED", NEVER A SCORE
 -------------------------------------------------
 The hash fallback that stood in the old item scorer (45 to 94) is DELETED. A
 provider outage used to produce a plausible grade: measured over 20,000 seeds,
-70% of hashed inputs graded Moderately Matching or better. Now a failed
+70% of hashed inputs graded Partly Matching or better. Now a failed
 evaluation is `not_assessed` with the failure's CLASS NAME recorded, the skill
 carries no score, and a person is told. `unanswered` is kept strictly apart: it
 is a fact about the candidate (asked, gave nothing gradeable), and an

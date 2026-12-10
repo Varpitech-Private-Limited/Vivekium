@@ -17,7 +17,7 @@
  * which a real click would also do.
  *
  * `lib/api.ts` adds the header to every request path it owns (`api`,
- * `apiFetch`, `apiUploadWithProgress`, and the refresh), and
+ * `apiFetch`, and the refresh), and
  * `lib/auth-context.tsx` installs the listeners once.
  */
 

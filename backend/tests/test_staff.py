@@ -273,7 +273,7 @@ def test_link_points_at_the_join_page() -> None:
 
 
 def test_link_tolerates_a_trailing_slash_on_the_base_url() -> None:
-    # The host was `picready.com` here until 2026-08-29, missing the `k`. Only
+    # The host was a misspelt domain here until 2026-08-29, missing the `k`. Only
     # a fixture, so it never shipped, but a misspelling in a test is where a
     # misspelling in a config default gets copied from.
     # The canonical public host is

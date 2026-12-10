@@ -8,8 +8,7 @@ import { SITE_URL } from "@/lib/site";
  * That host is `SITE_URL` in `lib/site.ts`, which this file, the sitemap, the
  * root layout's `metadataBase` and the site-level structured data all read.
  *
- * The canonical domain is readypick.ai (RBAC section 15). Neither picready.com
- * nor pickready.app is the product's address, and both have appeared in this
+ * The canonical domain is vivekium.com (register I-35). Older product domains have appeared in this
  * tree before.
  *
  * WHAT IS ALLOWED: the marketing and legal surface, plus the public employer

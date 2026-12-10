@@ -143,7 +143,7 @@ def test_the_applicant_label_follows_the_pipeline_status(status, source_type, la
 
 def test_the_pre_grade_word_is_the_resume_check_alone() -> None:
     assert projection.pre_grade_word("scored", 91.0) == "Highly Matching"
-    assert projection.pre_grade_word("legacy", 61.0) == "Moderately Matching"
+    assert projection.pre_grade_word("legacy", 61.0) == "Partly Matching"
     assert projection.pre_grade_word("not_assessed", 91.0) is None
     assert projection.pre_grade_word("pending", None) is None
 

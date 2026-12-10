@@ -416,8 +416,8 @@ async def run_matching(
 
     # ── ONE RUN PER JOB, ACROSS PROCESSES (services/locks). Taken BEFORE the
     #    first vendor call, because a duplicate refused after the JD embedding
-    #    has already been paid for is a report, not a guard. Route.ECS gives
-    #    every dispatch its own container, so in-process coalescing cannot see
+    #    has already been paid for is a report, not a guard. Every dispatch
+    #    is its own queue message and worker instance, so in-process coalescing cannot see
     #    this duplicate, and the task's own transaction holds until the final
     #    commit, so the xact-scoped lock covers the whole run with no unlock
     #    to forget. The second caller RETURNS: the first run is doing exactly

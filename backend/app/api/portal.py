@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Any, AsyncIterator
 
 from fastapi import (
-    Query, APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status,
+    Query, APIRouter, Depends, Form, HTTPException, Response, status,
 )
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
@@ -85,7 +85,12 @@ from app.services import job_relevance
 from app.services import telemetry_events
 from app.services.audit import audit
 from app.workers.dispatch import dispatch_after_commit
-from app.services.resume_storage import apply_resume_asset, copy_resume_metadata, store_resume
+from app.services import direct_uploads
+from app.services.resume_storage import (
+    apply_resume_asset,
+    asset_from_upload,
+    copy_resume_metadata,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1048,7 +1053,7 @@ async def delete_my_profile(
     that decides it:
 
       * It is a handful of statements and one Redis scan. The task that wraps
-        it is `Route.LAMBDA` precisely because it is seconds of work, and rule
+        it runs in a worker function precisely because it is seconds of work, and rule
         4 is about work measured in minutes.
       * A dispatch would return 200 to somebody whose data still exists. The
         answer to "is my data gone" must not be "it has been scheduled".
@@ -1244,9 +1249,17 @@ async def delete_my_profile(
     )
 
 
+async def _claim_resume(upload_id: uuid.UUID, user: CurrentUser):
+    """The candidate's resume, uploaded straight to storage and checked on
+    arrival (rebuild phase 3, task 3.7)."""
+    return asset_from_upload(
+        await direct_uploads.claim(upload_id, kind="resume", user=user)
+    )
+
+
 @router.put("/me/resume", response_model=StoredResumeOut)
 async def replace_main_resume(
-    resume: UploadFile = File(...),
+    resume_upload_id: uuid.UUID = Form(...),
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db),
 ) -> StoredResumeOut:
@@ -1257,7 +1270,7 @@ async def replace_main_resume(
     immutable snapshot. Only `candidates.main_profile_id` moves.
     """
     candidate = await candidate_identity.require_candidate(session, user.user_id)
-    asset = await store_resume(resume)
+    asset = await _claim_resume(resume_upload_id, user)
     main = Profile(
         candidate_id=candidate.id,
         aspects_json=candidate.profile_form_json or {},
@@ -1439,7 +1452,7 @@ async def add_project(
     name: str = Form(...),
     description: str = Form(...),
     repository_url: str | None = Form(default=None),
-    files: list[UploadFile] = File(default=[]),
+    file_upload_ids: list[uuid.UUID] = Form(default=[]),
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db),
 ) -> ProjectOut:
@@ -1484,13 +1497,18 @@ async def add_project(
             raise HTTPException(status_code=422, detail=exc.reason) from exc
         repo_url = ref.url
 
-    uploads = [f for f in files if f is not None and f.filename]
-    if not uploads and not repo_url:
+    if not file_upload_ids and not repo_url:
         raise HTTPException(
             status_code=422,
             detail="Add at least one file or a public repository link.",
         )
-    validated = await project_intake.read_validated_files(uploads, limits)
+    # Each file went straight to storage and passed its own checks on arrival
+    # (task 3.7); the count and total are checked over the set here.
+    project_intake.check_file_count(len(file_upload_ids), limits)
+    validated = await direct_uploads.claim_many(
+        file_upload_ids, kind="project-file", user=user,
+        check_sizes=lambda sizes: project_intake.check_total_size(sizes, limits),
+    )
 
     if validated and repo_url:
         kind = "mixed"
@@ -1509,14 +1527,10 @@ async def add_project(
         status_detail="Received. Your project is queued for analysis.",
         files_json=project_intake.file_metadata(validated),
     )
+    if validated:
+        project.intake_objects_json = project_intake.intake_objects(validated)
     session.add(project)
     await session.flush()
-
-    if validated:
-        project.intake_objects_json = await project_intake.stage_intake(
-            str(project.id), validated
-        )
-        await session.flush()
 
     # After the commit: the pipeline reads the staged row, which must be
     # visible first. A failed invoke is logged by the commit hook and never
@@ -1692,7 +1706,7 @@ def _application_source(posted: str | None) -> str:
 async def apply_to_job(
     job_id: uuid.UUID,
     *,
-    resume: UploadFile | None = File(default=None),
+    resume_upload_id: uuid.UUID | None = Form(default=None),
     reuse_previous: bool = Form(default=False),
     # The six mandatory validation fields (spec §7), posted as one JSON object.
     validation: str = Form(default="{}"),
@@ -1844,8 +1858,8 @@ async def apply_to_job(
     # Resolve the resume: a fresh upload wins; otherwise use the main resume.
     resume_reused = False
     previous_profile: Profile | None = None
-    if resume is not None and resume.filename:
-        asset = await store_resume(resume)
+    if resume_upload_id is not None:
+        asset = await _claim_resume(resume_upload_id, user)
     elif reuse_previous:
         previous_profile = await _main_resume_profile(session, candidate)
         if previous_profile is None:
@@ -2224,7 +2238,7 @@ async def my_applications(
 @router.patch("/applications/{link_id}", response_model=ApplyOut)
 async def edit_application(
     link_id: uuid.UUID,
-    resume: UploadFile | None = File(default=None),
+    resume_upload_id: uuid.UUID | None = Form(default=None),
     refresh_profile_form: bool = Form(default=False),
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db),
@@ -2269,7 +2283,7 @@ async def edit_application(
             ),
         )
 
-    if resume is None and not refresh_profile_form:
+    if resume_upload_id is None and not refresh_profile_form:
         raise HTTPException(
             status_code=422,
             detail="Attach a new resume or set refresh_profile_form=true",
@@ -2282,11 +2296,11 @@ async def edit_application(
         )
 
     resume_replaced = False
-    if resume is not None and resume.filename:
+    if resume_upload_id is not None:
         # Overwrite the snapshot in place rather than minting a new Profile:
         # this IS the same application, and a second profile would leave the
         # recruiter looking at whichever one their query happened to join.
-        apply_resume_asset(profile, await store_resume(resume))
+        apply_resume_asset(profile, await _claim_resume(resume_upload_id, user))
         profile.resume_text = None          # re-extracted by the parse task
         profile.embedding = None            # re-embedded from the new text
         resume_replaced = True

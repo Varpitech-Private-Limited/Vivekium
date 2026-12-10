@@ -7,8 +7,10 @@ locals {
   region    = data.aws_region.current.region
   account   = data.aws_caller_identity.current.account_id
 
-  # The worker serves every queue, and an SQS event source refuses a function
-  # whose timeout exceeds the queue visibility timeout; 120 s is the smallest.
+  # Two workers run one handler (task 3.5). An SQS event source refuses a
+  # function whose timeout exceeds its queue's visibility timeout, so `worker`
+  # (120 s) takes the queues a person waits on and `worker-long` (900 s, the
+  # Lambda ceiling) the long ones; `consumer` below says which takes which.
   # `command` is the backend image's entrypoint role (backend/docker-entrypoint.sh);
   # null keeps the image's own CMD. AWS_LWA_PORT is what starts the Lambda Web
   # Adapter in the backend image (backend/lambda-adapter-gate.sh), so only the
@@ -22,6 +24,20 @@ locals {
     worker = {
       command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 120, memory = 1024
       env     = { REQUIRE_JWT_SECRET = "true" }
+    }
+    # Also starts the video task from its bulk message (backend/app/workers/container.py).
+    worker-long = {
+      command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 900, memory = 1024
+      env = {
+        REQUIRE_JWT_SECRET = "true"
+        MEDIA_TASK = jsonencode({
+          cluster         = var.media_task.cluster_arn
+          task_definition = var.media_task.task_definition_arn
+          container       = var.media_task.container_name
+          subnets         = var.subnet_ids
+          security_groups = [var.media_task.security_group_id]
+        })
+      }
     }
     # Run by the release before `live` moves (task 3.9); the only reader of the master secret.
     migrate = {
@@ -45,6 +61,16 @@ locals {
     QUEUE_URLS              = jsonencode({ for key, q in var.queues : key => q.url })
     PARAMETER_PATH          = var.parameter_path
   })
+
+  # Queue key to the worker that consumes it. Every queue in var.queues must
+  # be named here, or the plan fails on the lookup.
+  consumer = {
+    waiting-person = "worker"
+    mail           = "worker"
+    scoring        = "worker-long"
+    bulk           = "worker-long"
+    data-duties    = "worker-long"
+  }
 
   url_domain = { for key, url in aws_lambda_function_url.this : key => trimsuffix(trimprefix(url.function_url, "https://"), "/") }
 }
@@ -127,10 +153,13 @@ resource "aws_lambda_function_url" "this" {
   authorization_type = "AWS_IAM"
 }
 
+# One message per invocation, so a task has the whole function timeout; the
+# handler still reports partial batch failures, so a larger batch stays safe.
 resource "aws_lambda_event_source_mapping" "worker" {
   for_each                = var.queues
   event_source_arn        = each.value.arn
-  function_name           = aws_lambda_alias.live["worker"].arn
+  function_name           = aws_lambda_alias.live[local.consumer[each.key]].arn
+  batch_size              = 1
   function_response_types = ["ReportBatchItemFailures"]
 
   scaling_config {

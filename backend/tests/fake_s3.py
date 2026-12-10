@@ -1,6 +1,7 @@
 """An in-memory S3 client for the session-recording tests.
 
-It implements exactly the calls `services/video/storage` makes, with the
+It implements exactly the calls `services/video/storage` and
+`services/direct_uploads` make, with the
 behaviour those calls rely on and nothing more:
 
   * a multipart upload holds parts until it is COMPLETED (one object whose
@@ -17,7 +18,7 @@ behaviour those calls rely on and nothing more:
     not read), which a strict HEAD must never read as "gone".
 
 `install(monkeypatch)` points `object_storage.client()` at one instance and
-sets the bucket and KMS key settings the storage module refuses to run
+sets the bucket settings the storage module refuses to run
 without. The real module attribute is patched, never `sys.modules`
 (claude.md, the Miti harness lesson).
 """
@@ -30,7 +31,6 @@ from typing import Any
 from botocore.exceptions import ClientError
 
 MIN_PART = 5 * 1024 * 1024
-KMS_KEY_ARN = "arn:aws:kms:xx-test-1:000000000000:key/test-key"
 
 
 def _error(code: str, operation: str) -> ClientError:
@@ -46,6 +46,7 @@ class FakeS3:
         self.deny: set[str] = set()
         self.deny_head: set[str] = set()
         self.fail_complete: set[str] = set()
+        self.signed: list[dict[str, Any]] = []
         self._ids = itertools.count(1)
 
     # ── guards ───────────────────────────────────────────────────────────
@@ -84,6 +85,30 @@ class FakeS3:
         if Key not in self.objects:
             raise _error("404", "HeadObject")
         return {"ContentLength": len(self.objects[Key])}
+
+    def get_object(self, *, Bucket, Key) -> dict:
+        import io
+
+        self._check(Key, "GetObject")
+        if Key not in self.objects:
+            raise _error("NoSuchKey", "GetObject")
+        return {"Body": io.BytesIO(self.objects[Key])}
+
+    def copy_object(self, *, Bucket, Key, CopySource, **kwargs) -> dict:
+        self._check(Key, "CopyObject")
+        source = CopySource["Key"]
+        if source not in self.objects:
+            raise _error("NoSuchKey", "CopyObject")
+        self.writes.append({"op": "CopyObject", "key": Key, "source": source, **kwargs})
+        self.objects[Key] = self.objects[source]
+        return {}
+
+    # ── signed links (rebuild phase 3, task 3.7) ─────────────────────────
+    def generate_presigned_url(self, operation, Params, ExpiresIn) -> str:
+        """Records what was signed. A test plays the browser by writing the
+        bytes itself (`objects[...]`, or `upload_part`)."""
+        self.signed.append({"op": operation, "expires": ExpiresIn, **Params})
+        return f"https://signed.test/{operation}/{Params['Key']}"
 
     def delete_object(self, *, Bucket, Key) -> dict:
         self._check(Key, "DeleteObject")
@@ -146,5 +171,4 @@ def install(monkeypatch, store: FakeS3 | None = None) -> FakeS3:
     monkeypatch.setattr(object_storage, "client", lambda: store)
     settings = get_settings()
     monkeypatch.setattr(settings, "s3_bucket", "readypick-test-private")
-    monkeypatch.setattr(settings, "s3_kms_key_id", KMS_KEY_ARN)
     return store

@@ -59,7 +59,7 @@ export default function OpengraphImage() {
         >
           {/* The product name, split where the site wordmark splits it
               (`components/brand/logo.tsx`). The card spelled the previous
-              name, so every share of readypick.ai carried it. */}
+              name, so every share of vivekium.com carried it. */}
           <span>Vivekium</span>
         </div>
         <div
@@ -82,7 +82,7 @@ export default function OpengraphImage() {
             color: TEAL,
           }}
         >
-          readypick.ai
+          vivekium.com
         </div>
       </div>
     ),

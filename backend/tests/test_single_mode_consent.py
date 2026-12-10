@@ -32,11 +32,10 @@ async def candidate():
 def test_the_consent_text_states_what_the_session_collects_and_keeps() -> None:
     settings = get_settings()
     text = settings.assessment_consent_text
-    assert settings.assessment_consent_version == "2026-09-24"
+    assert settings.assessment_consent_version == "2026-12-11"
     for required in (
         "record the whole session",
-        "90 days after your session",
-        "30 days after the job closes",
+        "deleted when the job closes",
         "only the text is kept",
         "pasting are blocked",
     ):
@@ -67,7 +66,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         body = shown.json()
         assert body["consented"] is False
         assert body["consent"]["text"] == get_settings().assessment_consent_text
-        assert body["consent"]["consent_version"] == "2026-09-24"
+        assert body["consent"]["consent_version"] == "2026-12-11"
         assert "mode" not in body and "modes" not in body
         assert keys == [
             item["key"]
@@ -87,7 +86,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
             c=str(world.conversation),
         )
         assert [(row.assessment_mode, row.consent_version) for row in consents] == [
-            ("conversational", "2026-09-24")
+            ("conversational", "2026-12-11")
         ]
         row = await cw.conversation_row(factory, world)
         assert row.mode == "conversational"

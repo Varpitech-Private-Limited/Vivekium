@@ -19,7 +19,7 @@ const badgeVariants = cva(
         muted: "border-transparent bg-muted text-muted-foreground",
 
         /* The four-grade rating ramp (spec §10.2): Highly Matching /
-           Matching / Moderately Matching / Not Matching. `rating4` is retained
+           Matching / Partly Matching / Not Matching. `rating4` is retained
            as a ramp step because other surfaces (tiers, team-review chips)
            still key off five steps; no GRADE maps to it.
            A rating chip carries a WORD ONLY, never a number or a percentage. */
@@ -40,13 +40,13 @@ const badgeVariants = cva(
 export type RatingWord =
   | "Highly Matching"
   | "Matching"
-  | "Moderately Matching"
+  | "Partly Matching"
   | "Not Matching";
 
 const RATING_VARIANT: Record<RatingWord, BadgeVariant> = {
   "Highly Matching": "rating1",
   Matching: "rating2",
-  "Moderately Matching": "rating3",
+  "Partly Matching": "rating3",
   "Not Matching": "rating5",
 };
 

@@ -193,7 +193,7 @@
                 "enum": [
                   "Highly Matching",
                   "Matching",
-                  "Moderately Matching",
+                  "Partly Matching",
                   "Not Matching"
                 ],
                 "title": "Required Level",

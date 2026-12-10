@@ -50,7 +50,7 @@ function setup(overrides: Partial<JobSetupStatus> = {}): JobSetupStatus {
 const JOB = {
   id: "job-1",
   title: "Backend Engineer",
-  public_application_url: "https://readypick.ai/apply/job-1",
+  public_application_url: "https://app.vivekium.com/apply/job-1",
 } as unknown as Job;
 
 afterEach(cleanup);
@@ -112,7 +112,7 @@ describe("JobPublishCard", () => {
     expect(await screen.findByText("This job is published.")).toBeTruthy();
     expect(
       (screen.getByLabelText("Application link") as HTMLInputElement).value
-    ).toBe("https://readypick.ai/apply/job-1");
+    ).toBe("https://app.vivekium.com/apply/job-1");
   });
 
   it("shows a publish refusal in the server's words", async () => {

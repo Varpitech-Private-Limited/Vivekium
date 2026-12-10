@@ -57,7 +57,7 @@ from app.services import (
     job_assessment_retention,
     ppi_interview,
     prism_view,
-    retention_consent,
+    report_access,
 )
 from app.services.assessment_formats import rendering as format_rendering
 from app.services.assessment_formats import scoring as format_scoring
@@ -103,6 +103,16 @@ async def _application_in_tenant(
 ) -> JobCandidateLink:
     """The application, or 404, then the closure gate (410). Cross-tenant reads
     answer 404, never 403."""
+    link = await _application_in_scope(session, user, link_id, not_found=not_found)
+    await _require_assessment_records_readable(session, user, link)
+    return link
+
+
+async def _application_in_scope(
+    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID, *, not_found: str
+) -> JobCandidateLink:
+    """The application, or 404: the tenant and department checks, no closure
+    gate. The PDF route applies its own (V-21)."""
     link = await session.get(JobCandidateLink, link_id)
     if link is None or link.tenant_id != user.tenant_id:
         raise HTTPException(status_code=404, detail=not_found)
@@ -112,7 +122,6 @@ async def _application_in_tenant(
     await department_access.require_link_in_scope(
         session, user, link.id, detail=not_found
     )
-    await _require_assessment_records_readable(session, user, link)
     return link
 
 
@@ -160,17 +169,15 @@ async def download_report_pdf(
     """
     from app.services.siddhi import delivery  # noqa: PLC0415
 
-    link = await _application_in_tenant(session, user, link_id, not_found="Report not found")
-    report = await _report_for(session, link)
+    link = await _application_in_scope(session, user, link_id, not_found="Report not found")
+    # V-13 and V-21: an application with the download tick follows its own
+    # window, which stays open for the 30 days after closure. One without it
+    # keeps the closure withholding and the earlier consent rule.
+    if not await report_access.governs(session, link.id):
+        await _require_assessment_records_readable(session, user, link)
     candidate = await session.get(Candidate, link.candidate_id)
-    # The candidate decides whether their assessment is retained beyond this
-    # job (Consent & Privacy spec, 2026-09-05): Download enabled only on an
-    # explicit Yes; No and never-asked both stay view-only.
-    if not retention_consent.assessment_download_allowed(candidate):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="The candidate consented to view-only access for this assessment.",
-        )
+    await report_access.require_download(session, link.id, candidate)
+    report = await _report_for(session, link)
     try:
         clearance = await delivery.gate_delivery(session, report)
     except delivery.DeliveryBlocked:

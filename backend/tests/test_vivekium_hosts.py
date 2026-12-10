@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from app.core import config, origin_check, security
 from app.core.config import Settings
 from app.core.origin_check import OriginCheckMiddleware, origin_refused
-from tests.removal_sweep import REPO, sweep
+from tests.removal_sweep import DEFAULT_ROOTS, REPO, sweep
 
 APP = "https://app.vivekium.com"
 SITE = "https://vivekium.com"
@@ -98,7 +98,8 @@ def test_production_sets_the_business_site_as_the_cors_origin():
 # ── Sweeps ───────────────────────────────────────────────────────────────────
 
 # Assembled so this file does not match itself.
-OLD_DOMAIN = re.compile(r"readypick" + r"\.ai", re.IGNORECASE)
+OLD_DOMAIN = re.compile(r"readypick" + r"\.ai|pickready" + r"\.app|picready" + r"\.com", re.IGNORECASE)
+FRONTEND_ROOT_FILES = tuple(REPO / "frontend" / n for n in ("proxy.ts", "next.config.js", ".env.local.example"))
 REMOVED_COOKIE_SETTINGS = re.compile(r"\b(?:COOKIE_|cookie_)(?:SAMESITE|DOMAIN|samesite|domain)\b")
 
 EXEMPT = (
@@ -109,7 +110,7 @@ EXEMPT = (
 
 
 def test_the_old_domain_is_gone():
-    hits = sweep(OLD_DOMAIN, exempt=EXEMPT)
+    hits = sweep(OLD_DOMAIN, exempt=EXEMPT, roots=(*DEFAULT_ROOTS, *FRONTEND_ROOT_FILES))
     assert hits == [], "the old product domain is back; use vivekium.com:\n" + "\n".join(hits)
 
 
