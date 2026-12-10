@@ -1,37 +1,25 @@
 """Resume storage + candidate self-upload guarantees.
 
 Two layers, matching the repo's convention (see test_seed / test_rls):
-- DB-free unit tests on `store_resume` / `read_validated_resume` with GCS
-  fully mocked (no real network) — always run.
+- DB-free unit tests on `declare_upload` / `check_upload` (rebuild phase 3,
+  task 3.7) and the seed script's `store_resume_bytes`, no network; always run.
 - One live integration test proving a candidate `apply` creates a FRESH Profile
   every time (claude.md rule 6). It SKIPS cleanly when no database is reachable
   and runs for real inside the backend container.
 """
 from __future__ import annotations
 
-import io
 import uuid
 from datetime import datetime, timezone
 
 import pytest
-from starlette.datastructures import Headers, UploadFile
 
 from app.api import candidates as cand_mod
 from app.services import object_storage, resume_storage
-from app.services.resume_storage import ResumeAsset
 from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION
+from tests.direct_upload_fixtures import FakeUploads
 
-
-def _upload(
-    data: bytes = b"%PDF-1.4 minimal resume bytes",
-    filename: str = "cv.pdf",
-    content_type: str = "application/pdf",
-) -> UploadFile:
-    return UploadFile(
-        file=io.BytesIO(data),
-        filename=filename,
-        headers=Headers({"content-type": content_type}),
-    )
+PDF = b"%PDF-1.4 minimal resume bytes"
 
 
 class _FakeSettings:
@@ -41,22 +29,9 @@ class _FakeSettings:
         self.s3_endpoint_url = ""
 
 
-def _asset() -> ResumeAsset:
-    return ResumeAsset(
-        public_id="resumes/test",
-        secure_url="s3://test-private/resumes/test",
-        original_filename="cv.pdf",
-        mime_type="application/pdf",
-        size_bytes=24,
-        uploaded_at=datetime.now(timezone.utc),
-        sha256="a" * 64,
-        metadata={"resource_type": "raw"},
-    )
+# ── store_resume_bytes (the seed script's path): URL on success, 503 when not ──
 
-
-# ── store_resume: URL on success, None when unconfigured ─────────────────────
-
-async def test_store_resume_returns_metadata_on_success(monkeypatch) -> None:
+async def test_store_resume_bytes_returns_metadata_on_success(monkeypatch) -> None:
     monkeypatch.setattr(resume_storage, "get_settings",
                         lambda: _FakeSettings("test-private"))
     monkeypatch.setattr(object_storage, "get_settings",
@@ -72,65 +47,51 @@ async def test_store_resume_returns_metadata_on_success(monkeypatch) -> None:
         },
     )
 
-    asset = await cand_mod.store_resume(_upload())
+    asset = await resume_storage.store_resume_bytes(PDF, "cv.pdf")
     assert asset.secure_url.startswith("s3://test-private/resumes/")
     assert asset.original_filename == "cv.pdf"
 
 
-async def test_store_resume_rejects_unconfigured_storage(monkeypatch) -> None:
+async def test_store_resume_bytes_rejects_unconfigured_storage(monkeypatch) -> None:
     monkeypatch.setattr(resume_storage, "get_settings", lambda: _FakeSettings(""))
     monkeypatch.setattr(object_storage, "get_settings", lambda: _FakeSettings(""))
     object_storage.reset_client()
     with pytest.raises(cand_mod.HTTPException) as exc:
-        await cand_mod.store_resume(_upload())
+        await resume_storage.store_resume_bytes(PDF, "cv.pdf")
     assert exc.value.status_code == 503
 
 
-async def test_store_resume_reports_gcs_failure(monkeypatch) -> None:
-    monkeypatch.setattr(resume_storage, "get_settings",
-                        lambda: _FakeSettings("test-private"))
+# ── Validation: before the link (declare) and on arrival (check) ─────────────
 
-    def boom(*args, **kwargs):
-        raise cand_mod.HTTPException(status_code=503, detail="gcs down")
-
-    monkeypatch.setattr(resume_storage, "_upload_or_get_existing", boom)
-    # Storage failure must not propagate — the upload flow degrades to no URL.
-    with pytest.raises(cand_mod.HTTPException) as exc:
-        await cand_mod.store_resume(_upload())
-    assert exc.value.status_code == 503
-
-
-# ── Validation: type / size / empty ──────────────────────────────────────────
-
-async def test_upload_rejects_oversized_file() -> None:
-    big = b"x" * (resume_storage.MAX_RESUME_BYTES + 1)
-    with pytest.raises(cand_mod.HTTPException) as exc:
-        await resume_storage.read_validated_resume(_upload(data=big, filename="huge.pdf"))
-    assert exc.value.status_code == 413
-
-
-async def test_upload_rejects_wrong_type() -> None:
-    with pytest.raises(cand_mod.HTTPException) as exc:
-        await resume_storage.read_validated_resume(
-            _upload(data=b"hello", filename="notes.txt", content_type="text/plain")
+def test_upload_rejects_oversized_file() -> None:
+    with pytest.raises(cand_mod.HTTPException) as declared:
+        resume_storage.declare_upload(
+            "huge.pdf", "application/pdf", resume_storage.MAX_RESUME_BYTES + 1
         )
-    assert exc.value.status_code == 422
+    assert declared.value.status_code == 413
+    big = b"%PDF-" + b"x" * resume_storage.MAX_RESUME_BYTES
+    with pytest.raises(cand_mod.HTTPException) as arrived:
+        resume_storage.check_upload(big, "huge.pdf")
+    assert arrived.value.status_code == 413
 
 
-async def test_upload_rejects_empty_file() -> None:
+def test_upload_rejects_wrong_type() -> None:
     with pytest.raises(cand_mod.HTTPException) as exc:
-        await resume_storage.read_validated_resume(_upload(data=b"", filename="cv.pdf"))
+        resume_storage.declare_upload("notes.txt", "text/plain", 5)
     assert exc.value.status_code == 422
 
 
-async def test_upload_accepts_docx_by_extension() -> None:
-    # Some browsers send application/octet-stream for .docx — extension wins.
-    data, filename, mime_type = await resume_storage.read_validated_resume(
-        _upload(data=b"PK\x03\x04 docx", filename="resume.docx",
-                content_type="application/octet-stream")
-    )
-    assert data == b"PK\x03\x04 docx"
+def test_upload_rejects_empty_file() -> None:
+    with pytest.raises(cand_mod.HTTPException) as exc:
+        resume_storage.check_upload(b"", "cv.pdf")
+    assert exc.value.status_code == 422
+
+
+def test_upload_accepts_docx_by_extension() -> None:
+    # Some browsers send application/octet-stream for .docx; extension wins.
+    filename = resume_storage.declare_upload("resume.docx", "application/octet-stream", 12)
     assert filename == "resume.docx"
+    mime_type = resume_storage.check_upload(b"PK\x03\x04 docx", filename)
     assert mime_type.endswith("wordprocessingml.document")
 
 
@@ -181,12 +142,8 @@ async def test_apply_creates_a_fresh_profile_each_time(monkeypatch) -> None:
 
     engine, factory = await _factory_or_skip()
 
-    # Never touch Cloudinary or Celery from the test.
-    async def fake_store(_resume):
-        return _asset()
-
-    monkeypatch.setattr(cand_mod, "store_resume", fake_store)
-    monkeypatch.setattr(portal_mod, "store_resume", fake_store)
+    # Never touch the object store from the test: uploads already checked.
+    uploads = FakeUploads().install(monkeypatch)
 
     tenant_id = uuid.uuid4()
     user_id = uuid.uuid4()
@@ -227,7 +184,9 @@ async def test_apply_creates_a_fresh_profile_each_time(monkeypatch) -> None:
                     async with superadmin_scope(s):
                         # Keyword-only after job_id (api/portal.apply_to_job).
                         out = await portal_mod.apply_to_job(
-                            jid, resume=_upload(), reuse_previous=False,
+                            jid,
+                            resume_upload_id=uuid.UUID(uploads.add("resume", PDF, "cv.pdf")),
+                            reuse_previous=False,
                             application_source="direct",
                             user=user, session=s, validation=_VALIDATION,
                         )

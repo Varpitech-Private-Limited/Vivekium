@@ -7,13 +7,13 @@ whole rupees excluding GST. Global table (no tenant column, no RLS); the
 application may only read it, so a price changes only through a migration.
 
 Revision ID: 0140_credits_billing_plans
-Revises: 0140_vhint_core_data_model
+Revises: 0141_vhint_trust_consent_bgv
 """
 from alembic import op
 import sqlalchemy as sa
 
 revision = "0140_credits_billing_plans"
-down_revision = "0140_vhint_core_data_model"
+down_revision = "0141_vhint_trust_consent_bgv"
 branch_labels = None
 depends_on = None
 

@@ -1,0 +1,226 @@
+"""The access panel and the BGV section of a V-HINT Analysis, and the
+candidate's side of the download consent (V-12, V-13; Phase 4 steps 5 and 6).
+
+Employer routes need `view_review_screen`, the capability that reads and
+downloads the report, and answer 404 across tenants and departments. The
+panel shows no report content, only the choice, the dates and the words, so
+it stays readable while a closed job's download window runs (V-21).
+
+Candidate routes act on the signed-in candidate's own application only.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import (
+    CurrentUser,
+    get_candidate_db,
+    get_current_candidate,
+    get_tenant_db,
+    require_capability,
+)
+from app.models.candidate import JobCandidateLink
+from app.models.job import Job
+from app.services import (
+    audit,
+    bgv_runs,
+    candidate_identity,
+    department_access,
+    job_assessment_retention,
+    report_access,
+)
+from app.services import capabilities as caps
+
+router = APIRouter()
+
+ACTION_REQUESTED = "report_access.requested"
+ACTION_WITHDRAWN = "report_access.withdrawn"
+ACTION_ANSWERED = "report_access.request_answered"
+
+
+class AccessRequestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    #: The undertaking tick (spec section 11). Required to be true.
+    undertaking: bool = False
+
+
+class RequestAnswerIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    accept: bool
+
+
+async def _employer_link(
+    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID
+) -> JobCandidateLink:
+    link = await session.get(JobCandidateLink, link_id)
+    if link is None or link.tenant_id != user.tenant_id:
+        raise HTTPException(status_code=404, detail="Application not found")
+    await department_access.require_link_in_scope(
+        session, user, link.id, detail="Application not found"
+    )
+    return link
+
+
+async def _candidate_link(
+    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID
+) -> tuple[JobCandidateLink, uuid.UUID]:
+    candidate_id = await candidate_identity.resolve_candidate_id(session, user.user_id)
+    link = await session.get(JobCandidateLink, link_id)
+    if candidate_id is None or link is None or link.candidate_id != candidate_id:
+        raise HTTPException(status_code=404, detail="Application not found")
+    return link, candidate_id
+
+
+async def _panel(session: AsyncSession, link_id: uuid.UUID) -> dict:
+    row = await report_access.consent_row(session, link_id)
+    facts = await report_access.load_facts(session, link_id, row)
+    return report_access.panel(facts, datetime.now(timezone.utc))
+
+
+async def _employer_view(
+    session: AsyncSession, user: CurrentUser, link: JobCandidateLink
+) -> dict:
+    """The panel stays readable through the download window (V-21). The BGV
+    section is report content, so the closure gate withholds it."""
+    job = await session.get(Job, link.job_id)
+    try:
+        await job_assessment_retention.require_readable(session, user, job)
+        section = await bgv_runs.section(session, link.id)
+    except HTTPException as refused:
+        if refused.status_code != 410:
+            raise
+        section = None
+    return {**await _panel(session, link.id), "bgv": section}
+
+
+@router.get("/links/{link_id}")
+async def access_panel(
+    link_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> dict:
+    """The access panel and the BGV section, in words and dates."""
+    link = await _employer_link(session, user, link_id)
+    return await _employer_view(session, user, link)
+
+
+@router.post("/links/{link_id}/request")
+async def request_download(
+    link_id: uuid.UUID,
+    body: AccessRequestIn,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> dict:
+    """Ask a candidate who did not consent, or withdrew, to allow download,
+    with the undertaking ticked. One request per choice; silence is a decline."""
+    link = await _employer_link(session, user, link_id)
+    await report_access.send_request(
+        session,
+        link_id=link.id,
+        tenant_id=user.tenant_id,
+        user_id=user.user_id,
+        undertaking=body.undertaking,
+    )
+    await audit.record_action(
+        session,
+        action=ACTION_REQUESTED,
+        actor_user_id=user.user_id,
+        actor_role=getattr(user.role, "value", user.role),
+        tenant_id=user.tenant_id,
+        resource_type="job_candidate_link",
+        resource_id=link.id,
+        job_id=link.job_id,
+        application_id=link.id,
+        candidate_id=link.candidate_id,
+        metadata={"undertaking": True},
+    )
+    return await _employer_view(session, user, link)
+
+
+@router.get("/me/links/{link_id}")
+async def my_access(
+    link_id: uuid.UUID,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> dict:
+    """The candidate's own choice, any employer request waiting for an answer,
+    and the previous HRs still to reply (the follow-up prompt, V-12)."""
+    link, _candidate = await _candidate_link(session, user, link_id)
+    row = await report_access.consent_row(session, link.id)
+    follow_ups = await bgv_runs.follow_ups(session, link.id)
+    return {
+        "report_download": report_access.CONSENT_WORDS.get(
+            (row.report_download if row else None) or ""
+        ),
+        "tick_text": report_access.TICK_TEXT,
+        "can_withdraw": row is not None
+        and (
+            row.report_download == report_access.CONSENTED
+            or row.access_request_status == report_access.REQUEST_ACCEPTED
+        ),
+        "employer_request": report_access.REQUEST_WORDS.get(
+            (row.access_request_status if row else None) or ""
+        ),
+        "undertaking": report_access.UNDERTAKING_TEXT,
+        "bgv_follow_up": {
+            "prompt": bgv_runs.FOLLOW_UP_TEXT if follow_ups else None,
+            "employers": follow_ups,
+        },
+    }
+
+
+@router.post("/me/links/{link_id}/withdraw")
+async def withdraw(
+    link_id: uuid.UUID,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> dict:
+    """Withdraw download consent. Takes effect at once."""
+    link, candidate_id = await _candidate_link(session, user, link_id)
+    await report_access.withdraw(session, link_id=link.id, candidate_id=candidate_id)
+    await audit.record_action(
+        session,
+        action=ACTION_WITHDRAWN,
+        actor_user_id=user.user_id,
+        actor_role="candidate",
+        tenant_id=link.tenant_id,
+        resource_type="job_candidate_link",
+        resource_id=link.id,
+        job_id=link.job_id,
+        application_id=link.id,
+        candidate_id=candidate_id,
+    )
+    return await my_access(link_id, user, session)
+
+
+@router.post("/me/links/{link_id}/request")
+async def answer_request(
+    link_id: uuid.UUID,
+    body: RequestAnswerIn,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> dict:
+    """Accept or decline the employer's download request."""
+    link, candidate_id = await _candidate_link(session, user, link_id)
+    await report_access.answer_request(
+        session, link_id=link.id, candidate_id=candidate_id, accept=body.accept
+    )
+    await audit.record_action(
+        session,
+        action=ACTION_ANSWERED,
+        actor_user_id=user.user_id,
+        actor_role="candidate",
+        tenant_id=link.tenant_id,
+        resource_type="job_candidate_link",
+        resource_id=link.id,
+        job_id=link.job_id,
+        application_id=link.id,
+        candidate_id=candidate_id,
+        metadata={"accepted": body.accept},
+    )
+    return await my_access(link_id, user, session)

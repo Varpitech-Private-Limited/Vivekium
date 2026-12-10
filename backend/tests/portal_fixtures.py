@@ -12,7 +12,6 @@ cleanup that removes what the test made.
 """
 from __future__ import annotations
 
-import io
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -33,7 +32,7 @@ def engine_and_factory():
 
 
 def fake_asset(label: str = "cv") -> ResumeAsset:
-    """What `store_resume` would have returned, without the object store."""
+    """What a claimed resume upload becomes, without the object store."""
     return ResumeAsset(
         public_id=f"pickready/resumes/{uuid.uuid4().hex}",
         secure_url=f"https://res.cloudinary.test/raw/upload/{label}.pdf",
@@ -44,11 +43,6 @@ def fake_asset(label: str = "cv") -> ResumeAsset:
         sha256=uuid.uuid4().hex * 2,
         metadata={"resource_type": "raw"},
     )
-
-
-def resume_file() -> tuple[str, io.BytesIO, str]:
-    """A multipart file tuple for `files={"resume": ...}`."""
-    return ("cv.pdf", io.BytesIO(b"%PDF-1.4 minimal resume bytes"), "application/pdf")
 
 
 @dataclass

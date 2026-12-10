@@ -10,6 +10,7 @@ import * as React from "react";
 import { Loader2, Save } from "lucide-react";
 
 import { api } from "@/lib/api";
+import { uploadDirect } from "@/lib/direct-upload";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { ResumeFileInput } from "@/components/resume-file-input";
@@ -54,7 +55,7 @@ export function ApplicationEditModal({
     setSaving(true);
     try {
       const form = new FormData();
-      if (resume) form.append("resume", resume);
+      if (resume) form.append("resume_upload_id", await uploadDirect("resume", resume));
       form.append("refresh_profile_form", String(refreshForm));
       await api(`/portal/applications/${linkId}`, {
         method: "PATCH",

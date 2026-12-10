@@ -272,7 +272,7 @@ def test_the_retention_query_reads_both_stored_dates_and_skips_deleted_rows() ->
     source = (
         APP / "services" / "assessment_media_retention.py"
     ).read_text(encoding="utf-8")
-    assert "VideoRecording.media_purge_due_at, Job.assessment_purge_due_at" in source
+    assert "VideoRecording.media_purge_due_at, Job.closed_at" in source
     assert "func.least(" in source
     assert "VideoRecording.media_deleted_at.is_(None)" in source
     assert "retention_days" not in source[source.index("async def due_recordings"):]

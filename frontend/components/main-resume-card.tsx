@@ -11,7 +11,8 @@ import * as React from "react";
 import { FileText, FileUp, Upload } from "lucide-react";
 import { EmptyState } from "@/components/page-primitives";
 
-import { apiGet, apiUploadWithProgress } from "@/lib/api";
+import { api, apiGet } from "@/lib/api";
+import { uploadDirect } from "@/lib/direct-upload";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -60,14 +61,13 @@ export function MainResumeCard({
     setProgress(0);
     setError(null);
     try {
+      // Straight to storage, checked on arrival (task 3.7); the save names it.
       const form = new FormData();
-      form.append("resume", file);
-      const saved = await apiUploadWithProgress<StoredResume>(
-        "/portal/me/resume",
-        form,
-        setProgress,
-        "PUT"
-      );
+      form.append("resume_upload_id", await uploadDirect("resume", file, setProgress));
+      const saved = await api<StoredResume>("/portal/me/resume", {
+        method: "PUT",
+        formData: form,
+      });
       setStored(saved);
       onChange?.(saved);
       setFile(null);

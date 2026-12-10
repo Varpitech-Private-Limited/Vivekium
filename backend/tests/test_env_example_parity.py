@@ -115,7 +115,7 @@ INTERNAL_ONLY: dict[str, frozenset[str]] = {
     # Windows promised to candidates. Each moves with an owner decision in a
     # reviewed change, never as a deployment's private setting.
     "retention and consent windows promised to candidates": frozenset({
-        "ASSESSMENT_MEDIA_RETENTION_DAYS", "PROCTORING_EVENT_RETENTION_DAYS",
+        "PROCTORING_EVENT_RETENTION_DAYS",
         "CONSENT_GRACE_DAYS", "CONSENT_INACTIVITY_MONTHS", "CONSENT_RENEWAL_MONTHS",
         "VERIFICATION_LINK_TTL_DAYS",
     }),

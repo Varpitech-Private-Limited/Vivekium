@@ -76,6 +76,9 @@ Each task is one pull request with its tests, merged through the gates and relea
 - **3.5, the video task is started by `worker-long`.** It holds `ecs:RunTask` on the media task definition and `iam:PassRole` on its two roles (to ECS only); the SQS message id is the `clientToken`. A capacity refusal writes `capacity_blocked` on the ledger and fails the message, so SQS offers it again. The trigger and inbound-email zips moved to `infra/legacy/lambda/`, packaged only by the pilot Terraform until it retires; 3.10 builds the new inbound-mail receiver.
 - **3.5, the ledger's `route` column stays** (`lambda` or `ecs`, from `TaskSpec.placement`), so no migration; it still sets the start grace.
 - **3.5, scoring alarms ported.** The PRISM-withheld and Not-assessed log alarms now exist in `infra/modules/observability/scoring.tf`, on the log group of the scoring queue's worker.
+- **3.7, upload, check, claim.** The browser declares a file (`POST /api/v1/uploads/<kind>`), PUTs it to `incoming/<upload id>`, polls `GET /api/v1/uploads/<id>`, then names the id in the request that uses it (`services/direct_uploads`). The object-created event reaches the `waiting-person` queue through EventBridge. A laptop has no such event: against a real bucket an upload stays pending.
+- **3.7, one exemption.** The proctoring audio chunk (at most 2 MB) is still posted to the API, because it is analysed and never stored. Phase 5 replaces it.
+- **3.7, encryption.** Writes ask for SSE-S3, which is how the production buckets encrypt; `S3_KMS_KEY_ID` is gone. The content security policy allows `connect-src` to storage in `ap-south-1`.
 
 ## Checks for the phase
 

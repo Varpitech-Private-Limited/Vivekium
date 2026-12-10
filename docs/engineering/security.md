@@ -31,7 +31,7 @@ Decisions A-01 to A-13 and A-24 in [../decisions/REGISTER.md](../decisions/REGIS
 - No protected-attribute inference, ever. A disqualifier is matched on word boundaries and includes numeric age bars.
 - Embeddings are personal data at rest. `pickready.cascade_erasure` reaches vectors and caches; Delete My Profile deletes the Firebase identity in the same transaction (503 and nothing deleted on failure).
 - The HR contact address on an employment record reaches only the recruiter running that verification.
-- No bucket name or object key crosses an API boundary. Every bucket write names this environment's KMS key (`object_storage.sse_arguments` is the one place the header is built). A recording is read only through a short-lived presigned URL, by the job's hiring team.
+- No bucket name or object key crosses an API boundary. Every bucket write asks for SSE-S3 (`object_storage.sse_arguments` is the one place the header is built). A browser uploads only on a short-lived link signed for one object of one size and type, and nothing uses the file until the arrival check passes (`services/direct_uploads`). A recording is read only through a short-lived presigned URL, by the job's hiring team.
 - A support message carries no candidate identifier, score, grade or evaluation detail (`test_support_candidate_boundary.py`).
 - A secret container is not a configured secret. Never write credentials, tokens or a live secret value into any document, comment or log. `.env` and `secrets/` are never committed.
 

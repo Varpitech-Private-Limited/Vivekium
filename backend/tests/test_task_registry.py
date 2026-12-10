@@ -212,6 +212,7 @@ EXPECTED_QUEUE = {
     "pickready.draft_job_skills": Queue.WAITING_PERSON,
     "pickready.draft_leadership": Queue.WAITING_PERSON,
     "pickready.transcribe_voice_answer": Queue.WAITING_PERSON,
+    "pickready.verify_direct_upload": Queue.WAITING_PERSON,
     "pickready.run_functional_assessment": Queue.SCORING,
     "pickready.generate_proctoring_report": Queue.SCORING,
     "pickready.generate_vhint_analysis": Queue.SCORING,
@@ -235,6 +236,7 @@ EXPECTED_QUEUE = {
     "pickready.send_credit_invoice_email": Queue.MAIL,
     "pickready.cascade_erasure": Queue.DATA_DUTIES,
     "pickready.bgv_auto_maintenance": Queue.DATA_DUTIES,
+    "pickready.start_bgv_runs": Queue.DATA_DUTIES,
     "pickready.verify_code_execution_sandbox": Queue.DATA_DUTIES,
 }
 

@@ -56,7 +56,7 @@ from app.models.deletion import CandidateDeletionRequest
 from app.models.support import SupportMessage, SupportThread
 from app.models.bgv import BGVInquiry, BGVShareConsent
 from app.models.bgv_documents import BGVContactCorrection, CandidateBGVDocument
-from app.models.bgv_verification import BGVVerification
+from app.models.bgv_verification import BGVRun, BGVVerification
 from app.models.conversation import (
     Conversation,
     ConversationAttachment,
@@ -282,6 +282,7 @@ __all__ = [
     "User",
     "UserStatus",
     "CandidateEmployment",
+    "BGVRun",
     "BGVVerification",
     "CandidateBGVDocument",
     "Conversation",

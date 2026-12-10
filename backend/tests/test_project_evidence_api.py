@@ -7,26 +7,26 @@ own world. Skips when no database is reachable.
 """
 from __future__ import annotations
 
-import io
 import uuid
-from datetime import datetime, timezone
 
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select, text
-from starlette.datastructures import Headers, UploadFile
+
+from tests.direct_upload_fixtures import FakeUploads
+
+
+_UPLOADS = FakeUploads()
 
 
 def _upload(
     data: bytes = b"import flask\n",
     filename: str = "app.py",
     content_type: str = "text/x-python",
-) -> UploadFile:
-    return UploadFile(
-        file=io.BytesIO(data),
-        filename=filename,
-        headers=Headers({"content-type": content_type}),
-    )
+) -> uuid.UUID:
+    """A project file already uploaded straight to storage and checked on
+    arrival (rebuild phase 3, task 3.7)."""
+    return uuid.UUID(_UPLOADS.add("project-file", data, filename, content_type))
 
 
 async def _factory_or_skip():
@@ -105,15 +105,8 @@ def _user(fx: _Fixture):
 
 def _fake_staging(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.api import portal as portal_mod
-    from app.services.projects import intake as project_intake
 
-    async def fake_stage(project_id: str, validated):
-        return [
-            {"key": f"project-intake/{project_id}/{i:03d}-test", "filename": name}
-            for i, (name, _ctype, _data) in enumerate(validated)
-        ]
-
-    monkeypatch.setattr(project_intake, "stage_intake", fake_stage)
+    _UPLOADS.install(monkeypatch)
     monkeypatch.setattr(portal_mod, "dispatch_after_commit", lambda *a, **k: None)
 
 
@@ -139,7 +132,7 @@ async def test_add_list_and_delete_a_project(monkeypatch) -> None:
                         description="A Django garage management system with "
                         "vehicle history and inventory tracking.",
                         repository_url="https://github.com/example/garage",
-                        files=[_upload()],
+                        file_upload_ids=[_upload()],
                         user=user,
                         session=s,
                     )
@@ -198,7 +191,7 @@ async def test_the_description_word_limit_is_enforced_at_the_endpoint(
                             name="Too Wordy",
                             description=long_description,
                             repository_url="https://github.com/example/x",
-                            files=[],
+                            file_upload_ids=[],
                             user=user,
                             session=s,
                         )
@@ -228,7 +221,7 @@ async def test_a_submission_with_neither_files_nor_repository_is_refused(
                             name="Empty",
                             description="Nothing attached.",
                             repository_url=None,
-                            files=[],
+                            file_upload_ids=[],
                             user=user,
                             session=s,
                         )
@@ -279,7 +272,7 @@ async def test_a_crafted_repository_url_is_refused_at_submission(monkeypatch) ->
                             name="Sneaky",
                             description="Repository with embedded credentials.",
                             repository_url="https://user:token@github.com/a/b",
-                            files=[],
+                            file_upload_ids=[],
                             user=user,
                             session=s,
                         )
@@ -316,7 +309,7 @@ async def test_the_project_ceiling_is_enforced(monkeypatch) -> None:
                         name="First",
                         description="The first project.",
                         repository_url="https://github.com/example/one",
-                        files=[],
+                        file_upload_ids=[],
                         user=user,
                         session=s,
                     )
@@ -328,7 +321,7 @@ async def test_the_project_ceiling_is_enforced(monkeypatch) -> None:
                             name="Second",
                             description="One too many.",
                             repository_url="https://github.com/example/two",
-                            files=[],
+                            file_upload_ids=[],
                             user=user,
                             session=s,
                         )

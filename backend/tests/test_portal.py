@@ -13,27 +13,14 @@ The suite SKIPS cleanly when no database is reachable and runs for real inside
 the backend container (same convention as test_resume_upload.py)."""
 from __future__ import annotations
 
-import io
 import uuid
 from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import select, text
-from starlette.datastructures import Headers, UploadFile
 from app.services.resume_storage import ResumeAsset
 from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION
-
-
-def _upload(
-    data: bytes = b"%PDF-1.4 minimal resume bytes",
-    filename: str = "cv.pdf",
-    content_type: str = "application/pdf",
-) -> UploadFile:
-    return UploadFile(
-        file=io.BytesIO(data),
-        filename=filename,
-        headers=Headers({"content-type": content_type}),
-    )
+from tests.direct_upload_fixtures import FakeUploads
 
 
 def _asset(url: str) -> ResumeAsset:
@@ -129,16 +116,14 @@ def _user(fx: _Fixture):
 
 async def test_open_apply_with_no_prior_contact_succeeds(monkeypatch) -> None:
     """The core PRD v1.0 reversal: no outreach needed to apply."""
-    from app.api import candidates as cand_mod
     from app.api import portal as portal_mod
     from app.core.db import superadmin_scope
     from app.models import JobCandidateLink, Profile
 
-    async def fake_store(_resume):
+    async def fake_store(_upload_id, _user):
         return _asset("https://res.cloudinary.com/x/raw/upload/fresh.pdf")
 
-    monkeypatch.setattr(cand_mod, "store_resume", fake_store)
-    monkeypatch.setattr(portal_mod, "store_resume", fake_store)
+    monkeypatch.setattr(portal_mod, "_claim_resume", fake_store)
 
     engine, factory = await _factory_or_skip()
     fx = _Fixture()
@@ -149,7 +134,7 @@ async def test_open_apply_with_no_prior_contact_succeeds(monkeypatch) -> None:
             async with s.begin():
                 async with superadmin_scope(s):
                     out = await portal_mod.apply_to_job(
-                        fx.jobs[0], resume=_upload(), reuse_previous=False,
+                        fx.jobs[0], resume_upload_id=uuid.uuid4(), reuse_previous=False,
                         application_source="direct",
                         user=user, session=s, validation=_VALIDATION,
                     )
@@ -182,20 +167,18 @@ async def test_open_apply_with_no_prior_contact_succeeds(monkeypatch) -> None:
 
 
 async def test_reuse_previous_copies_last_resume(monkeypatch) -> None:
-    from app.api import candidates as cand_mod
     from app.api import portal as portal_mod
     from app.core.db import superadmin_scope
     from app.models import Profile
 
     uploads: list[str] = []
 
-    async def fake_store(_resume):
+    async def fake_store(_upload_id, _user):
         url = f"https://res.cloudinary.com/x/raw/upload/{uuid.uuid4().hex}.pdf"
         uploads.append(url)
         return _asset(url)
 
-    monkeypatch.setattr(cand_mod, "store_resume", fake_store)
-    monkeypatch.setattr(portal_mod, "store_resume", fake_store)
+    monkeypatch.setattr(portal_mod, "_claim_resume", fake_store)
 
     engine, factory = await _factory_or_skip()
     fx = _Fixture()
@@ -208,7 +191,7 @@ async def test_reuse_previous_copies_last_resume(monkeypatch) -> None:
             async with s.begin():
                 async with superadmin_scope(s):
                     first = await portal_mod.apply_to_job(
-                        fx.jobs[0], resume=_upload(), reuse_previous=False,
+                        fx.jobs[0], resume_upload_id=uuid.uuid4(), reuse_previous=False,
                         application_source="direct",
                         user=user, session=s, validation=_VALIDATION,
                     )
@@ -219,7 +202,7 @@ async def test_reuse_previous_copies_last_resume(monkeypatch) -> None:
             async with s.begin():
                 async with superadmin_scope(s):
                     second = await portal_mod.apply_to_job(
-                        fx.jobs[1], resume=None, reuse_previous=True,
+                        fx.jobs[1], resume_upload_id=None, reuse_previous=True,
                         application_source="direct",
                         user=user, session=s, validation=_VALIDATION,
                     )
@@ -240,16 +223,14 @@ async def test_reuse_previous_copies_last_resume(monkeypatch) -> None:
 
 
 async def test_fresh_upload_creates_a_new_profile(monkeypatch) -> None:
-    from app.api import candidates as cand_mod
     from app.api import portal as portal_mod
     from app.core.db import superadmin_scope
     from app.models import Profile
 
-    async def fake_store(_resume):
+    async def fake_store(_upload_id, _user):
         return _asset(f"https://res.cloudinary.com/x/raw/upload/{uuid.uuid4().hex}.pdf")
 
-    monkeypatch.setattr(cand_mod, "store_resume", fake_store)
-    monkeypatch.setattr(portal_mod, "store_resume", fake_store)
+    monkeypatch.setattr(portal_mod, "_claim_resume", fake_store)
 
     engine, factory = await _factory_or_skip()
     fx = _Fixture()
@@ -262,7 +243,7 @@ async def test_fresh_upload_creates_a_new_profile(monkeypatch) -> None:
                 async with s.begin():
                     async with superadmin_scope(s):
                         out = await portal_mod.apply_to_job(
-                            jid, resume=_upload(), reuse_previous=False,
+                            jid, resume_upload_id=uuid.uuid4(), reuse_previous=False,
                             application_source="direct",
                             user=user, session=s, validation=_VALIDATION,
                         )
@@ -296,7 +277,7 @@ async def test_reuse_without_any_previous_resume_is_422(monkeypatch) -> None:
                 async with s.begin():
                     async with superadmin_scope(s):
                         await portal_mod.apply_to_job(
-                            fx.jobs[0], resume=None, reuse_previous=True,
+                            fx.jobs[0], resume_upload_id=None, reuse_previous=True,
                             application_source="direct",
                             user=user, session=s, validation=_VALIDATION,
                         )
@@ -307,7 +288,8 @@ async def test_reuse_without_any_previous_resume_is_422(monkeypatch) -> None:
 
 
 async def test_apply_rejects_bad_resume_file(monkeypatch) -> None:
-    """Validation still bites on a real upload (no store_resume stub here)."""
+    """Validation still bites: the arrival checks refuse a file that is not a
+    resume, and the apply that names it is refused with that sentence."""
     from app.api import portal as portal_mod
     from app.core.db import superadmin_scope
 
@@ -316,13 +298,15 @@ async def test_apply_rejects_bad_resume_file(monkeypatch) -> None:
     try:
         await _seed(factory, fx)
         user = _user(fx)
-        bad = _upload(data=b"hello", filename="notes.txt", content_type="text/plain")
+        bad = uuid.UUID(
+            FakeUploads().install(monkeypatch).add("resume", b"hello", "cv.pdf", "application/pdf")
+        )
         with pytest.raises(portal_mod.HTTPException) as exc:
             async with factory() as s:
                 async with s.begin():
                     async with superadmin_scope(s):
                         await portal_mod.apply_to_job(
-                            fx.jobs[0], resume=bad, reuse_previous=False,
+                            fx.jobs[0], resume_upload_id=bad, reuse_previous=False,
                             application_source="direct",
                             user=user, session=s, validation=_VALIDATION,
                         )
@@ -338,10 +322,10 @@ async def test_apply_context_reports_stored_resume_and_duplicate(monkeypatch) ->
     from app.api import portal as portal_mod
     from app.core.db import superadmin_scope
 
-    async def fake_store(_resume):
+    async def fake_store(_upload_id, _user):
         return _asset("https://res.cloudinary.test/ctx.pdf")
 
-    monkeypatch.setattr(portal_mod, "store_resume", fake_store)
+    monkeypatch.setattr(portal_mod, "_claim_resume", fake_store)
 
     engine, factory = await _factory_or_skip()
     fx = _Fixture()
@@ -364,7 +348,7 @@ async def test_apply_context_reports_stored_resume_and_duplicate(monkeypatch) ->
             async with s.begin():
                 async with superadmin_scope(s):
                     applied = await portal_mod.apply_to_job(
-                        fx.jobs[0], resume=_upload(), reuse_previous=False,
+                        fx.jobs[0], resume_upload_id=uuid.uuid4(), reuse_previous=False,
                         application_source="direct",
                         user=user, session=s, validation=_VALIDATION,
                     )
@@ -476,17 +460,15 @@ async def test_applying_to_a_ready_job_creates_no_assessment(monkeypatch) -> Non
     """
     from sqlalchemy import update as sa_update
 
-    from app.api import candidates as cand_mod
     from app.api import portal as portal_mod
     from app.core.db import superadmin_scope
     from app.models import Job
     from app.workers import dispatch as dispatch_mod
 
-    async def fake_store(_resume):
+    async def fake_store(_upload_id, _user):
         return _asset("https://res.cloudinary.com/x/raw/upload/ready.pdf")
 
-    monkeypatch.setattr(cand_mod, "store_resume", fake_store)
-    monkeypatch.setattr(portal_mod, "store_resume", fake_store)
+    monkeypatch.setattr(portal_mod, "_claim_resume", fake_store)
 
     engine, factory = await _factory_or_skip()
     fx = _Fixture()
@@ -505,7 +487,7 @@ async def test_applying_to_a_ready_job_creates_no_assessment(monkeypatch) -> Non
             async with s.begin():
                 async with superadmin_scope(s):
                     out = await portal_mod.apply_to_job(
-                        fx.jobs[0], resume=_upload(), reuse_previous=False,
+                        fx.jobs[0], resume_upload_id=uuid.uuid4(), reuse_previous=False,
                         application_source="direct",
                         user=user, session=s, validation=_VALIDATION,
                     )
@@ -557,7 +539,7 @@ async def test_a_refused_application_dispatches_nothing(monkeypatch) -> None:
                 async with s.begin():
                     async with superadmin_scope(s):
                         await portal_mod.apply_to_job(
-                            fx.jobs[0], resume=None, reuse_previous=True,
+                            fx.jobs[0], resume_upload_id=None, reuse_previous=True,
                             application_source="direct",
                             user=user, session=s, validation=_VALIDATION,
                         )

@@ -42,14 +42,11 @@ it holds for `video_recordings`. A segment whose multipart upload is still
 open carries its upload id, and the deletion aborts the upload before it
 HEADs the key, so no billed part outlives a purge.
 
-RETENTION IS A STORED DATE, NOT A WINDOW OVER A TIMESTAMP (owner decision D4)
-------------------------------------------------------------------------------
-`due_recordings` asks for recordings whose EARLIER of two stored dates has
-passed: the recording's own `media_purge_due_at` (the session end plus the
-retention setting, stamped once at finalize) and its job's
-`assessment_purge_due_at` (the closure purge). Nothing is computed from a
-module constant at sweep time, so neither a settings change nor a late sweep
-can move a deadline a candidate was promised.
+REMOVED AT JOB CLOSURE (V-30)
+-----------------------------
+A session recording goes when its job closes, not thirty days later and not by
+its age. `due_recordings` also honours a `media_purge_due_at` stamped before
+V-30, so no candidate's earlier deadline moved later.
 
 THIS MODULE SCORES NOTHING AND IMPORTS NO SCORER. It also imports nothing from
 `services/proctoring`: a proctored-session recording is deleted because of its
@@ -340,12 +337,12 @@ async def delete_media_for_recording(
 async def due_recordings(
     session: AsyncSession, *, now: datetime | None = None, limit: int = 200
 ) -> list[VideoRecording]:
-    """Recordings whose media is due for deletion under owner decision D4.
+    """Recordings whose media is due for deletion (V-30).
 
-    Due means the EARLIER of the recording's stored `media_purge_due_at` and
-    its job's stored `assessment_purge_due_at` has passed. `LEAST` ignores a
-    NULL, so an open job contributes nothing and a recording not yet
-    finalized is due only if its job's closure purge is. Reads the TABLE,
+    Due means the job has closed. A recording stamped with
+    `media_purge_due_at` before V-30 (the 90-day promise its candidate was
+    given) is also due at that date, whichever is earlier; nothing stamps one
+    now. `LEAST` ignores a NULL. Reads the TABLE,
     never a module constant, and `media_deleted_at IS NULL` is what makes the
     sweep converge: a recording whose objects are gone is never enumerated
     again. Bounded per pass so one hour's backlog cannot hold a worker past
@@ -355,9 +352,7 @@ async def due_recordings(
     from app.models.job import Job  # noqa: PLC0415
 
     moment = now or datetime.now(timezone.utc)
-    effective_due = func.least(
-        VideoRecording.media_purge_due_at, Job.assessment_purge_due_at
-    )
+    effective_due = func.least(VideoRecording.media_purge_due_at, Job.closed_at)
     return list(
         (
             await session.execute(

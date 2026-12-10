@@ -53,8 +53,9 @@ export function AssessmentConsentScreen({
   terms: AssessmentConsentTerms;
   busy: boolean;
   error: string | null;
-  onAccept: (consentKeys: string[]) => void;
+  onAccept: (consentKeys: string[], reportDownload: boolean) => void;
 }) {
+  const [download, setDownload] = React.useState(false);
   const items = React.useMemo(() => terms.items ?? [], [terms.items]);
   const [ticked, setTicked] = React.useState<Record<string, boolean>>({});
 
@@ -103,6 +104,24 @@ export function AssessmentConsentScreen({
             Each item you tick is recorded separately, with the time you agreed and the wording you
             were shown. The assessment cannot begin until all of them are agreed to.
           </p>
+          {terms.report_download_text ? (
+            // One separate tick, optional, never bundled (V-13).
+            <label className="flex cursor-pointer gap-3 rounded-md border border-border p-4 text-sm leading-6">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 shrink-0"
+                checked={download}
+                disabled={busy}
+                onChange={(event) => setDownload(event.target.checked)}
+              />
+              <span>
+                {terms.report_download_text}
+                <span className="block font-medium">
+                  Optional. You can take the assessment without ticking this, and withdraw it later.
+                </span>
+              </span>
+            </label>
+          ) : null}
           <p className="text-sm">{CONSENT_NEXT}</p>
           {error ? (
             <p role="alert" className="text-sm font-medium">
@@ -113,7 +132,7 @@ export function AssessmentConsentScreen({
             <Button
               size="lg"
               disabled={busy || !allTicked}
-              onClick={() => onAccept(ticks)}
+              onClick={() => onAccept(ticks, download)}
             >
               {CONSENT_ACTION}
             </Button>

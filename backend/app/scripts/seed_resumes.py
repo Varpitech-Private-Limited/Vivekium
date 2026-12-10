@@ -39,16 +39,18 @@ import logging
 import os
 import re
 import uuid
-import io
 from pathlib import Path
 
-from starlette.datastructures import Headers, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models import Candidate, Profile
-from app.services.resume_storage import apply_resume_asset, profile_has_resume, store_resume
+from app.services.resume_storage import (
+    apply_resume_asset,
+    profile_has_resume,
+    store_resume_bytes,
+)
 from app.workers.dispatch import dispatch
 
 log = logging.getLogger(__name__)
@@ -207,14 +209,8 @@ async def seed_resume_corpus(
             log.warning("seed_resumes: cannot read %s: %s", path.name, exc)
             continue
 
-        mime_type = (
-            "application/pdf" if path.suffix.lower() == ".pdf"
-            else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        )
-        upload = UploadFile(file=io.BytesIO(data), filename=path.name,
-                            headers=Headers({"content-type": mime_type}))
         try:
-            asset = await store_resume(upload)
+            asset = await store_resume_bytes(data, path.name)
         except Exception as exc:
             log.error("seed_resumes: private storage upload failed for %s: %s", path.name, exc)
             continue

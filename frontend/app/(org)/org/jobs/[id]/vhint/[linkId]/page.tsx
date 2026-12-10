@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { ErrorState, LoadingRows } from "@/components/page-primitives";
+import { ReportAccessPanel } from "@/components/report-access-panel";
 import { VHintReportView } from "@/components/vhint/report";
 import type { VHintReport } from "@/components/vhint/types";
 import { api } from "@/lib/api";
@@ -45,6 +46,10 @@ export default function VHintReportPage() {
       ) : (
         <LoadingRows />
       )}
+      {/* Access, and the BGV section as the report's last part (V-12). */}
+      <div className="mt-6">
+        <ReportAccessPanel linkId={linkId} />
+      </div>
     </div>
   );
 }

@@ -31,7 +31,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -72,6 +72,8 @@ from app.schemas.assessment_conversation import (
     InvitationResolveOut,
     TurnOut,
     VoiceAnswerOut,
+    VoiceUploadLinkIn,
+    VoiceUploadLinkOut,
     VoiceBeginIn,
 )
 from app.schemas.assessments import QuestionOut
@@ -943,25 +945,11 @@ async def begin_voice_answer(
     return _voice_out(row)
 
 
-@router.post(
-    "/conversations/{conversation_id}/voice/{voice_id}/audio",
-    response_model=VoiceAnswerOut,
-    dependencies=[Depends(rate_limit("assessment_voice", limit=10, window=60))],
-)
-async def upload_voice_audio(
-    conversation_id: uuid.UUID,
-    voice_id: uuid.UUID,
-    file: UploadFile = File(...),
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
-) -> VoiceAnswerOut | JSONResponse:
-    """The recording of one spoken answer.
-
-    Read with a ceiling one byte above `assessment_voice_max_bytes`, so an
-    oversized upload is refused without ever being held whole. Stored
-    encrypted under `voice-answers/`, the clock is PAUSED while Transcribe
-    runs, and the transcription is dispatched after the commit.
-    """
+async def _recording_voice_row(
+    session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID, voice_id: uuid.UUID
+) -> tuple[AssessmentConversation, VoiceAnswer] | VoiceAnswerOut | JSONResponse:
+    """The spoken answer still waiting for its audio, or the answer to give
+    instead (the turn's own response, or the row's status)."""
     opened = await _open_voice_turn(session, user, conversation_id, None)
     if isinstance(opened, JSONResponse):
         return opened
@@ -974,18 +962,76 @@ async def upload_voice_audio(
         return _voice_out(row)
     if clock.expired:
         raise HTTPException(status_code=409, detail=turns.TURN_EXPIRED_DETAIL)
-    ceiling = int(get_settings().assessment_voice_max_bytes)
-    data = await file.read(ceiling + 1)
+    return conversation, row
+
+
+@router.post(
+    "/conversations/{conversation_id}/voice/{voice_id}/upload-link",
+    response_model=VoiceUploadLinkOut,
+    dependencies=[Depends(rate_limit("assessment_voice", limit=10, window=60))],
+)
+async def voice_upload_link(
+    conversation_id: uuid.UUID,
+    voice_id: uuid.UUID,
+    body: VoiceUploadLinkIn,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> VoiceUploadLinkOut | JSONResponse:
+    """A link for the recording of one spoken answer (rebuild phase 3, task
+    3.7): signed for exactly its size and type, at most
+    `assessment_voice_max_bytes`. The browser PUTs the audio to storage and
+    then posts `/audio`."""
+    found = await _recording_voice_row(session, user, conversation_id, voice_id)
+    if isinstance(found, JSONResponse):
+        return found
+    if not isinstance(found, tuple):
+        raise HTTPException(status_code=409, detail="This recording has already been sent.")
+    conversation, row = found
     try:
-        extension = voice.validate_audio(data, file.content_type)
+        extension = voice.validate_declared(body.content_type, body.size_bytes)
     except voice.VoiceUploadRefused as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    key = voice.audio_key(conversation.id, row.id, extension)
+    row.s3_key = voice.audio_key(conversation.id, row.id, extension)
+    row.content_type = voice.media_type(body.content_type)
+    try:
+        url, headers = await run_in_threadpool(
+            voice.upload_link,
+            key=row.s3_key, content_type=row.content_type, size_bytes=body.size_bytes,
+        )
+    except object_storage.ObjectStorageError as exc:
+        raise HTTPException(
+            status_code=503, detail="The recording cannot be sent right now. Please type your answer."
+        ) from exc
+    await session.flush()
+    return VoiceUploadLinkOut(url=url, headers=headers)
+
+
+@router.post(
+    "/conversations/{conversation_id}/voice/{voice_id}/audio",
+    response_model=VoiceAnswerOut,
+    dependencies=[Depends(rate_limit("assessment_voice", limit=10, window=60))],
+)
+async def upload_voice_audio(
+    conversation_id: uuid.UUID,
+    voice_id: uuid.UUID,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> VoiceAnswerOut | JSONResponse:
+    """The recording of one spoken answer has been sent to storage.
+
+    The object's size is read from the store (it was signed for an exact size
+    at most `assessment_voice_max_bytes`). The clock is PAUSED while
+    Transcribe runs, and the transcription is dispatched after the commit.
+    """
+    found = await _recording_voice_row(session, user, conversation_id, voice_id)
+    if not isinstance(found, tuple):
+        return found
+    _conversation, row = found
+    if not row.s3_key:
+        raise HTTPException(status_code=409, detail="Request an upload link for the recording first.")
     now = datetime.now(timezone.utc)
     try:
-        size = await run_in_threadpool(
-            voice.store_audio, key=key, data=data, content_type=file.content_type or ""
-        )
+        size = await run_in_threadpool(voice.stored_size, row.s3_key)
     except object_storage.ObjectStorageError as exc:
         # Nothing to transcribe, so this answer is typed. A FAILED row is the
         # honest record; there is no pause to hold, because nothing is running.
@@ -993,13 +1039,15 @@ async def upload_voice_audio(
             "assessment_voice.store_failed voice_id=%s error=%s", row.id, type(exc).__name__
         )
         row.status = VOICE_FAILED
-        row.failure_reason = f"The recording could not be stored: {type(exc).__name__}"
+        row.failure_reason = f"The recording could not be read from storage: {type(exc).__name__}"
         row.failed_at = now
         await session.flush()
         return _voice_out(row)
+    if not size:
+        raise HTTPException(
+            status_code=409, detail="The recording has not arrived yet. Please try again."
+        )
     row.status = VOICE_UPLOADED
-    row.s3_key = key
-    row.content_type = voice.media_type(file.content_type)
     row.size_bytes = size
     row.uploaded_at = now
     await turns.open_transcription_pause(session, row, now=now)
@@ -1067,10 +1115,14 @@ async def acknowledge_voice_failure(
 # There is one assessment mode and one consent text.
 
 
-def _consent_state(consented: bool) -> ConsentStateOut:
+def _consent_state(consent: object | None) -> ConsentStateOut:
+    from app.services import report_access  # noqa: PLC0415
+
     terms = assessment_consent.terms_for()
+    choice = getattr(consent, "report_download", None)
     return ConsentStateOut(
-        consented=consented,
+        consented=consent is not None,
+        report_download=report_access.CONSENT_WORDS.get(choice or ""),
         consent=ConsentTermsOut(
             text=terms.text,
             consent_version=terms.consent_version,
@@ -1079,6 +1131,7 @@ def _consent_state(consented: bool) -> ConsentStateOut:
             # Stage B items (vivekium feature 6), served so the screen never
             # authors consent copy of its own.
             items=consent_catalog.stage_payload(consent_catalog.STAGE_ASSESSMENT),
+            report_download_text=report_access.TICK_TEXT,
         ),
     )
 
@@ -1094,7 +1147,7 @@ async def get_assessment_consent(
     the client renders what it is given and holds no copy of its own)."""
     _link, _job, conversation = await _candidate_conversation(session, user, link_id)
     consent = await assessment_consent.find_consent(session, conversation.id)
-    return _consent_state(consent is not None)
+    return _consent_state(consent)
 
 
 @router.post("/conversations/links/{link_id}/consent", response_model=ConsentStateOut)
@@ -1108,10 +1161,11 @@ async def accept_assessment_consent(
     a decline stores nothing. Idempotent per session. Every Stage B item must
     be ticked (vivekium feature 6)."""
     link, _job, conversation = await _candidate_conversation(session, user, link_id)
-    await assessment_consent.record_consent(
+    consent = await assessment_consent.record_consent(
         session,
         conversation,
         candidate_id=link.candidate_id,
         consent_keys=body.consent_keys,
+        report_download=body.report_download,
     )
-    return _consent_state(True)
+    return _consent_state(consent)

@@ -510,15 +510,6 @@ class Settings(BaseSettings):
     #: Localstack / MinIO only. None in every real environment, where boto3
     #: resolves the real regional endpoint.
     s3_endpoint_url: str = ""
-    #: The KMS key assessment media is encrypted under (Terraform output
-    #: `aws_kms_key.this.arn`, exported as S3_KMS_KEY_ID). The bucket policy in
-    #: `infra/legacy/modules/s3` DENIES any PutObject whose
-    #: `x-amz-server-side-encryption` header is not `aws:kms`, and a request
-    #: that names `aws:kms` without a key id is encrypted under the AWS-managed
-    #: `aws/s3` key rather than this environment's key. So `video/storage`
-    #: sends both, and REFUSES to write media while this is empty rather than
-    #: writing it under the wrong key or being denied one part at a time.
-    s3_kms_key_id: str = ""
     resume_signed_url_ttl_seconds: int = 300
 
     # ── Proctoring (proctoring-spec-doc.md) ─────────────────────────────────
@@ -914,12 +905,12 @@ class Settings(BaseSettings):
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted. The default is complete and
     # honest, in plain language, with no em dash.
-    assessment_consent_version: str = "2026-09-24"
+    assessment_consent_version: str = "2026-12-11"
     assessment_privacy_policy_version: str = "2026-09-05"
     assessment_terms_version: str = "2026-09-05"
     #: ONE text since 2026-09-24: there is one assessment mode (Appendix B
     #: section 1). It states every collection the session makes, the
-    #: retention both clocks impose (D4), the transcription of spoken answers
+    #: removal of the recording at job closure (V-30), the transcription of spoken answers
     #: with only the text kept, and the paste rule, because a candidate must be
     #: told the rules before they start. No storage vendor is named
     #: (claude.md 2026-07-26); the transcription service is, because it is a
@@ -929,8 +920,7 @@ class Settings(BaseSettings):
         "following. Your camera and microphone record the whole session, audio "
         "and video, while you answer. The recording is compressed and stored "
         "securely, and only the hiring team for this role can view it. It is "
-        "deleted 90 days after your session, or 30 days after the job closes if "
-        "that comes first. If you choose to speak an answer, your speech is "
+        "deleted when the job closes. If you choose to speak an answer, your speech is "
         "converted to text by an automated speech-to-text service (Amazon "
         "Transcribe); only the text is kept, and that text is your final answer. "
         "Vivekium collects what you submit during the assessment: your written "
@@ -1023,15 +1013,6 @@ class Settings(BaseSettings):
     #: cover the click and a slow connection's head start.
     video_preview_url_ttl_seconds: int = 3 * 3600
     video_download_url_ttl_seconds: int = 900
-    #: Owner decision D4, the session half: a recording is purged this many
-    #: days after its session ended, or at the job-closure purge, whichever
-    #: comes first. The value is STAMPED onto each recording as
-    #: `media_purge_due_at` when it is finalized, so changing it here moves
-    #: no deadline a candidate was already given. Must be positive: zero used
-    #: to mean "no time-based purge", and D4 replaced that policy.
-    #: `infra/legacy/modules/s3` carries the same number as the backstop lifecycle
-    #: rule, and `tests/test_media_retention_d4.py` compares the two.
-    assessment_media_retention_days: int = 90
 
     # ── Project Evidence Intelligence limits ────────────────────────────────
     #
@@ -1330,11 +1311,6 @@ class Settings(BaseSettings):
         5 MiB floor would make every multipart upload fail at completion,
         one candidate at a time, instead of at boot.
         """
-        if self.assessment_media_retention_days <= 0:
-            raise ValueError(
-                "ASSESSMENT_MEDIA_RETENTION_DAYS must be positive (owner "
-                "decision D4 keeps a session recording for 90 days)."
-            )
         if self.video_part_max_bytes < S3_MIN_PART_BYTES:
             raise ValueError(
                 "VIDEO_PART_MAX_BYTES must be at least 5 MiB, the smallest "

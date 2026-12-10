@@ -1422,6 +1422,8 @@ export interface AssessmentConsentTerms {
   /** The Stage B per-item catalogue, rendered verbatim on the screen;
    *  acceptance stamps each item individually server-side. */
   items?: ConsentCatalogueItem[];
+  /** The separate download tick (V-13), never one of the items. */
+  report_download_text?: string;
 }
 
 /** GET and POST /assessments/conversations/links/{id}/consent: whether this

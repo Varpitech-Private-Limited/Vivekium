@@ -1,6 +1,6 @@
 // Typed fetch wrapper for the ReadyPick backend.
 // Routes must match docs/API_CONTRACT.md verbatim.
-import { ACTIVITY_HEADER, activityHeaders } from "./user-activity";
+import { activityHeaders } from "./user-activity";
 import { apiErrorMessage } from "./validation-errors";
 
 /**
@@ -293,64 +293,4 @@ export async function apiFetch(
     res = await send();
   }
   return res;
-}
-
-/**
- * Multipart upload with byte-level progress. Cookies remain the auth source.
- *
- * XHR rather than fetch only because fetch cannot report upload progress, and a
- * resume upload is the one place a user genuinely wants a percentage. It gets
- * the same refresh-once-retry-once as `api()` and `apiFetch()`: this is the
- * path a candidate's resume and a recruiter's databank files travel, and both
- * kick off AI parsing, so a 401 here reads to the user as "the AI is broken".
- */
-export function apiUploadWithProgress<T>(
-  path: string,
-  formData: FormData,
-  onProgress: (percent: number) => void,
-  method: "POST" | "PUT" = "POST",
-): Promise<T> {
-  const base = path.startsWith("/api/") ? API_ORIGIN : API_BASE;
-
-  const send = (): Promise<T> =>
-    new Promise((resolve, reject) => {
-      const request = new XMLHttpRequest();
-      request.open(method, `${base}${path}`);
-      request.withCredentials = true;
-      const activity = activityHeaders()[ACTIVITY_HEADER];
-      if (activity) request.setRequestHeader(ACTIVITY_HEADER, activity);
-      request.upload.onprogress = (event) => {
-        if (event.lengthComputable) {
-          onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
-        }
-      };
-      request.onerror = () => reject(new ApiError(0, null, "Network error. Check your connection and retry."));
-      request.onabort = () => reject(new ApiError(0, null, "Upload cancelled. Please retry."));
-      request.onload = () => {
-        let payload: unknown = null;
-        try {
-          payload = request.responseText ? JSON.parse(request.responseText) : undefined;
-        } catch {
-          payload = null;
-        }
-        if (request.status < 200 || request.status >= 300) {
-          const error = new ApiError(request.status, payload);
-          error.message = apiErrorMessage(error);
-          reject(error);
-          return;
-        }
-        onProgress(100);
-        resolve(payload as T);
-      };
-      request.send(formData);
-    });
-
-  return send().catch(async (error) => {
-    if (!(error instanceof ApiError) || error.status !== 401) throw error;
-    if (!(await tryRefresh())) throw error;
-    // The bytes are re-sent, so the progress bar restarts from zero rather
-    // than resuming. Honest, and preferable to a silent stall at 99%.
-    onProgress(0);
-    return send();
-  });
 }

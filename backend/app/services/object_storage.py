@@ -143,6 +143,15 @@ def client() -> Any:
                         connect_timeout=5,
                         read_timeout=20,
                         retries={"max_attempts": 2, "mode": "standard"},
+                        # Signed upload links go to a browser, which cannot
+                        # follow the global endpoint's redirect on a PUT: the
+                        # bucket's own regional host. Path style where a local
+                        # endpoint (MinIO) is named.
+                        s3={
+                            "addressing_style": (
+                                "path" if settings.s3_endpoint_url else "virtual"
+                            )
+                        },
                     ),
                     region_name=settings.aws_region or None,
                     # `endpoint_url` exists for localstack and for the test
@@ -195,29 +204,10 @@ def _head(key: str) -> dict[str, Any] | None:
 
 
 def sse_arguments() -> dict[str, str]:
-    """The server-side encryption arguments EVERY write to the bucket carries.
-
-    `aws:kms` under this environment's own key, named explicitly: the bucket
-    policy (`infra/legacy/modules/s3`) refuses a PutObject that names any other
-    encryption, another key, or `aws:kms` with no key id (which S3 would
-    encrypt under the AWS-managed `aws/s3` key instead). This module sent
-    `AES256` until the stage 3 final sweeps, so on pilot every resume,
-    compliance, project and attachment upload was refused by the first of
-    those statements; the media transport (`services/video/storage`) had
-    already moved and now reads this function rather than its own copy.
-
-    REFUSES when `s3_kms_key_id` is empty rather than writing under the wrong
-    key, the same refusal an absent bucket gets.
-    """
-    key_id = (get_settings().s3_kms_key_id or "").strip()
-    if not key_id:
-        raise ObjectStorageNotConfigured(
-            "S3_KMS_KEY_ID is not set. The bucket policy accepts only "
-            "aws:kms uploads, and without the key id the object would be "
-            "encrypted under the AWS-managed key instead of this "
-            "environment's own."
-        )
-    return {"ServerSideEncryption": "aws:kms", "SSEKMSKeyId": key_id}
+    """The server-side encryption argument EVERY write to the bucket carries:
+    SSE-S3, which is how `infra/modules/storage` encrypts (no customer-managed
+    key, because a key costs money while idle)."""
+    return {"ServerSideEncryption": "AES256"}
 
 
 def put_if_absent(
@@ -235,8 +225,6 @@ def put_if_absent(
     from botocore.exceptions import ClientError  # noqa: PLC0415
 
     bucket = _bucket_name()
-    # Before any network call, so an unconfigured key refuses the write
-    # instead of spending a HEAD first.
     sse = sse_arguments()
     existing = _head(key)
     if existing is None:
@@ -247,12 +235,9 @@ def put_if_absent(
                 Body=data,
                 ContentType=content_type,
                 Metadata=metadata,
-                # REQUIRED, not belt-and-braces: the bucket policy denies any
-                # other encryption header (`sse_arguments`). Written as two
-                # keywords rather than a splat, because
-                # `test_proctoring_no_media` reads them off the call.
+                # Written as a keyword rather than a splat, because
+                # `test_proctoring_no_media` reads it off the call.
                 ServerSideEncryption=sse["ServerSideEncryption"],
-                SSEKMSKeyId=sse["SSEKMSKeyId"],
                 # The precondition. Without it two concurrent uploads of
                 # identical bytes both write, which is harmless for the DATA
                 # (same bytes, same key) and wasteful for the transfer.
@@ -275,7 +260,6 @@ def put_if_absent(
                 ContentType=content_type,
                 Metadata=metadata,
                 ServerSideEncryption=sse["ServerSideEncryption"],
-                SSEKMSKeyId=sse["SSEKMSKeyId"],
             )
         existing = _head(key)
 
@@ -356,11 +340,86 @@ def presigned_get_url(key: str, *, ttl_seconds: int, filename: str | None = None
     renders, which is the S3 equivalent of the delivery-path attachment flag the
     previous provider used.
     """
-    params: dict[str, Any] = {"Bucket": _bucket_name(), "Key": key}
+    # V-49: a viewing copy ends with the browser session, so the browser is
+    # told never to keep one on disk.
+    params: dict[str, Any] = {
+        "Bucket": _bucket_name(),
+        "Key": key,
+        "ResponseCacheControl": "no-store",
+    }
     if filename:
         # The header is quoted because a filename can contain a space, and an
         # unquoted one truncates at the first one.
         params["ResponseContentDisposition"] = f'attachment; filename="{filename}"'
     return client().generate_presigned_url(
         "get_object", Params=params, ExpiresIn=int(ttl_seconds)
+    )
+
+
+def presigned_put(
+    key: str, *, content_type: str, size_bytes: int, ttl_seconds: int
+) -> tuple[str, dict[str, str]]:
+    """A short-lived link a browser PUTs one file to, and the headers it must send.
+
+    The content type, the exact length and the encryption argument are all
+    signed, so S3 refuses a body of any other size or type, and a link cannot
+    be reused for a bigger file (rebuild phase 3, task 3.7). Like
+    `presigned_get_url` it takes a TTL and has no default.
+    """
+    sse = sse_arguments()
+    url = client().generate_presigned_url(
+        "put_object",
+        Params={
+            "Bucket": _bucket_name(),
+            "Key": key,
+            "ContentType": content_type,
+            "ContentLength": int(size_bytes),
+            "ServerSideEncryption": sse["ServerSideEncryption"],
+        },
+        ExpiresIn=int(ttl_seconds),
+    )
+    headers = {
+        "Content-Type": content_type,
+        "x-amz-server-side-encryption": sse["ServerSideEncryption"],
+    }
+    return url, headers
+
+
+def copy_if_absent(
+    *, source_key: str, key: str, content_type: str, metadata: dict[str, str]
+) -> StoredObject:
+    """Copy `source_key` to `key` inside the bucket unless `key` already exists.
+
+    The server-side twin of `put_if_absent`, for bytes a browser uploaded
+    straight to storage: the checked upload moves to its durable key without
+    passing through this process.
+    """
+    from botocore.exceptions import ClientError  # noqa: PLC0415
+
+    bucket = _bucket_name()
+    sse = sse_arguments()
+    existing = _head(key)
+    if existing is None:
+        try:
+            client().copy_object(
+                Bucket=bucket,
+                Key=key,
+                CopySource={"Bucket": bucket, "Key": source_key},
+                ContentType=content_type,
+                Metadata=metadata,
+                MetadataDirective="REPLACE",
+                ServerSideEncryption=sse["ServerSideEncryption"],
+            )
+        except ClientError as exc:
+            code = str(exc.response.get("Error", {}).get("Code", ""))
+            raise ObjectStorageError(f"Object store COPY failed: {code}") from exc
+        existing = _head(key)
+    if existing is None:
+        raise ObjectStorageError("The object was not readable after it was copied.")
+    return StoredObject(
+        key=key,
+        uri=f"{S3_SCHEME}{bucket}/{key}",
+        size_bytes=int(existing.get("ContentLength") or 0),
+        created_at=_as_utc(existing.get("LastModified")),
+        etag=str(existing.get("ETag") or "").strip('"'),
     )

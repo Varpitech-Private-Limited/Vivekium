@@ -1,6 +1,6 @@
 # Phase 4: V-HINT Analysis, landing page and legal pages (plan)
 
-**Status:** steps 1 to 4 and 12 are built in code, not deployed, with these parts of them still owed: KPI or KRA attachment (step 2), proofs and the per-grade sample comparison (step 3, V-42). Step 8 (plans and credits) and step 9 (landing page) are built. Every other step is decided, pending. Build, test and deploy happen in that order (build-before-deploy rule).
+**Status:** steps 1 to 8 and 12 are built in code, not deployed, with these parts still owed: KPI or KRA attachment (step 2), proofs and the per-grade sample comparison (step 3, V-42), and the lawyer's check of the consent and undertaking wording (step 5). Step 9 (landing page) is built. Every other step is decided, pending. Build, test and deploy happen in that order (build-before-deploy rule).
 **Owners of the decisions:** [../../decisions/REGISTER.md](../../decisions/REGISTER.md) rows V-01 to V-15 (7 December), V-16 to V-51 (9 December), C-11 and L-01 to L-02. **Open questions:** none. [../../decisions/OPEN.md](../../decisions/OPEN.md) holds technical debt only.
 
 ## 1. What this phase delivers

@@ -1,6 +1,6 @@
 # V-HINT Analysis
 
-**Status:** partly built, not deployed. In code: the data model, job settings with the one-way lock, generation, the report page and the candidate list (plan steps 1 to 4 and 12; routes under `/api/v2/vhint`). Decided, pending: consent, access and download (section 11), the BGV section (section 12), removal, the KPI or KRA attachment (section 6), proofs (section 7), the ESI fact (section 9), the PDF (section 14) and the banned-word lint over generated text. The report written before this structure still exists and is what the analysis is generated from.
+**Status:** partly built, not deployed. In code: the data model, job settings with the one-way lock, generation, the report page and the candidate list (plan steps 1 to 4 and 12; routes under `/api/v2/vhint`), and consent, access, download, removal and the BGV section (sections 11 and 12; routes under `/api/v2/report-access`, shown below the report on screen). Decided, pending: the KPI or KRA attachment (section 6), proofs (section 7), the ESI fact (section 9), the PDF (section 14, so a download is still the earlier report PDF without the BGV section) and the banned-word lint over generated text. The report written before this structure still exists and is what the analysis is generated from.
 **Source:** the owner's V-HINT Analysis developer specification dated 7 December 2026 (accepted with its open items marked, V-42), with the V-HINT Analysis sample page and the landing page guidelines of the same date. The decisions are recorded as V-01 to V-51 in [../decisions/REGISTER.md](../decisions/REGISTER.md). V-16 to V-51 are the owner's answers of 9 December 2026 and override this document where they differ. [../decisions/OPEN.md](../decisions/OPEN.md) holds technical debt only.
 **Precedence:** the later dated owner statement wins. This page restates the owner's decisions so a builder does not need the attachments.
 
@@ -199,7 +199,7 @@ The lawyer checks the final wording against the Digital Personal Data Protection
 Rules:
 - All previous employers are included, with no limit of two (the Nov 2026 privacy draft says two; portable BGV is not used, V-20).
 - The current employer is contacted only after the candidate's explicit consent.
-- Each response sends a notice to the employer's HR. Responses arriving close together are combined into one notice; the window is for the Tech Lead to propose (for example 30 minutes).
+- Each response sends a notice to the employer's HR. Responses arriving within 30 minutes of each other are combined into one notice.
 - A late response (after day 7) is added with its date, and a notice is sent.
 - A pending item shows "Awaiting response". The words "not responded" are never used.
 - If the job closes, pending requests stop and show "Stopped at job closure".
