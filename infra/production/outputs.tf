@@ -9,7 +9,7 @@ output "zone_id" {
 
 output "functions" {
   description = "Per function: name, ARN, the version this apply published, and the live alias. The release moves live to these versions."
-  value       = module.functions.functions
+  value       = merge(module.functions.functions, { webhooks = module.webhooks.function })
 }
 
 output "distribution_id" {

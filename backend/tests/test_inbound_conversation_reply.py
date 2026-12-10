@@ -26,16 +26,14 @@ from typing import Iterator
 
 import pytest
 import sqlalchemy as sa
-from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.api.deps import get_public_db
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
-from app.main import app
 from app.models.conversation import KIND_BGV, PARTY_CANDIDATE, PARTY_EMPLOYER_HR
 from app.services import conversations
+from tests.webhook_delivery import Relay
 
 INBOUND = "/api/v1/verification/inbound-email"
 DOMAIN = "reply.readypick.test"
@@ -195,23 +193,10 @@ def thread(monkeypatch: pytest.MonkeyPatch) -> Iterator[Thread]:
 
 
 @pytest.fixture
-def client(thread: Thread) -> Iterator[TestClient]:
-    sessions = _sessions()
-
-    async def _public_db():
-        async with sessions() as session:
-            async with session.begin():
-                async with superadmin_scope(session):
-                    yield session
-
-    previous = dict(app.dependency_overrides)
-    app.dependency_overrides[get_public_db] = _public_db
-    try:
-        with TestClient(app) as http:
-            yield http
-    finally:
-        app.dependency_overrides.clear()
-        app.dependency_overrides.update(previous)
+def client(thread: Thread) -> Relay:
+    # The receiver checks the relay secret and queues; the relay then runs
+    # the queued task on the real worker path, against this database.
+    return Relay()
 
 
 def _messages(conversation_id: uuid.UUID) -> list[dict]:
@@ -270,7 +255,7 @@ def test_the_reply_address_carries_the_threads_own_token(thread: Thread) -> None
 
 
 def test_a_reply_lands_in_the_thread_its_address_names(
-    client: TestClient, thread: Thread
+    client: Relay, thread: Thread
 ) -> None:
     response = client.post(
         INBOUND,
@@ -296,7 +281,7 @@ def test_a_reply_lands_in_the_thread_its_address_names(
 
 
 def test_the_same_reply_delivered_twice_is_one_message(
-    client: TestClient, thread: Thread
+    client: Relay, thread: Thread
 ) -> None:
     """SNS delivers at least once, so a redelivery is the DEFAULT behaviour
     unless something prevents it. The Message-ID is what prevents it."""
@@ -312,7 +297,7 @@ def test_the_same_reply_delivered_twice_is_one_message(
 
 
 def test_a_token_on_the_cc_line_still_routes(
-    client: TestClient, thread: Thread
+    client: Relay, thread: Thread
 ) -> None:
     """A reply-all puts the thread address on Cc rather than To, and a handler
     that only read To would drop exactly the replies a recruiter was copied
@@ -332,7 +317,7 @@ def test_a_token_on_the_cc_line_still_routes(
 
 
 def test_an_empty_reply_is_recorded_rather_than_dropped(
-    client: TestClient, thread: Thread
+    client: Relay, thread: Thread
 ) -> None:
     """An attachment with no words is a real reply. "The employer has answered"
     is the fact the recruiter is waiting for, so it is written down."""
@@ -350,7 +335,7 @@ def test_an_empty_reply_is_recorded_rather_than_dropped(
 
 
 def test_a_token_nobody_holds_matches_nothing_and_writes_nothing(
-    client: TestClient, thread: Thread
+    client: Relay, thread: Thread
 ) -> None:
     stranger = conversations.reply_address(conversations.mint_thread_token())
     response = client.post(
@@ -368,7 +353,7 @@ def test_a_token_nobody_holds_matches_nothing_and_writes_nothing(
 
 
 def test_a_reply_stamps_responded_at_and_decides_absolutely_nothing(
-    client: TestClient, thread: Thread
+    client: Relay, thread: Thread
 ) -> None:
     """The assertion that keeps a hiring decision out of a mail parser.
 
@@ -411,7 +396,7 @@ def test_with_no_inbound_domain_there_is_no_reply_address(
 # read from the thread's KIND: posting a candidate's reply as `employer_hr`,
 # which is what the router did for every thread, would have told the recruiter
 # a former employer had written. Inert in pilot, where no inbound domain is
-# configured; see `api/verification._match_conversation_reply`.
+# configured; see `services/inbound_mail._match_conversation_reply`.
 
 
 def _candidate_thread(thread: Thread) -> tuple[uuid.UUID, str]:
@@ -444,7 +429,7 @@ GMAIL_REPLY = (
 
 
 def test_a_candidates_reply_is_the_candidates_with_the_quote_removed(
-    client: TestClient, thread: Thread
+    client: Relay, thread: Thread
 ) -> None:
     conversation, token = _candidate_thread(thread)
     response = client.post(
@@ -471,7 +456,7 @@ def test_a_candidates_reply_is_the_candidates_with_the_quote_removed(
     assert _messages(thread.conversation) == []
 
 
-def test_a_bgv_reply_keeps_its_whole_text(client: TestClient, thread: Thread) -> None:
+def test_a_bgv_reply_keeps_its_whole_text(client: Relay, thread: Thread) -> None:
     """An employer's reply is evidence for a verification decision, so its
     quoted history is kept exactly as it arrived."""
     client.post(
@@ -489,7 +474,7 @@ def test_a_bgv_reply_keeps_its_whole_text(client: TestClient, thread: Thread) ->
 
 
 def test_an_empty_candidate_reply_says_who_replied(
-    client: TestClient, thread: Thread
+    client: Relay, thread: Thread
 ) -> None:
     conversation, token = _candidate_thread(thread)
     client.post(

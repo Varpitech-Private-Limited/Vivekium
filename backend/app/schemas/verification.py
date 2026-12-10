@@ -1,8 +1,5 @@
-"""The inbound-email webhook's schemas (API_CONTRACT.md `/verification`).
-
-The outreach request and response went with the retired outreach route
-(Phase 6); only the inbound relay's payload and answer remain.
-"""
+"""The inbound-mail relay's payload, checked by the webhook receiver
+(`workers/entrypoints/webhooks`) and routed by `services/inbound_mail`."""
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -20,8 +17,3 @@ class InboundEmailIn(BaseModel):
     #: reply IDEMPOTENT: SNS delivers at least once and a redelivery must not
     #: post the employer's answer into the thread twice.
     message_id: str | None = Field(default=None, alias="messageId")
-
-
-class InboundEmailOut(BaseModel):
-    received: bool = True
-    matched: bool = False

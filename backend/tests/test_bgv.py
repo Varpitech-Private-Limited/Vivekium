@@ -265,7 +265,7 @@ def test_the_webhook_regex_matches_a_real_reply_token() -> None:
     including for a token at the generator's actual length."""
     import secrets
 
-    from app.api.verification import _BGV_TOKEN_IN_BODY
+    from app.services.inbound_mail import _BGV_TOKEN_IN_BODY
 
     token = secrets.token_urlsafe(24)
     reply = f"Confirmed as requested.\n\n> Reference: BGV-{token}\n> sent earlier"
@@ -281,7 +281,7 @@ def test_no_em_dash_in_the_bgv_surfaces() -> None:
     import inspect
     from pathlib import Path
 
-    from app.api import verification as verification_api
+    from app.services import inbound_mail as verification_api
 
     dash = chr(8212)
     for source in (

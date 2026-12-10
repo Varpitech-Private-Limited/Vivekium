@@ -68,12 +68,9 @@ OPERATOR_SURFACE: dict[tuple[str, str], str] = {
 }
 
 #: (method, path) -> the external caller.
-EXTERNAL_CALLERS: dict[tuple[str, str], str] = {
-    ("POST", f"{V1}/billing/webhook/razorpay"): (
-        "Razorpay's signed webhook delivery, configured in the Razorpay "
-        "dashboard against this exact path; a browser never calls it."
-    ),
-}
+#: Razorpay's webhook path is served by the webhook receiver function since
+#: task 3.10, not by the api, so it is not listed here.
+EXTERNAL_CALLERS: dict[tuple[str, str], str] = {}
 
 _HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 

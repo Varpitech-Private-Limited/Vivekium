@@ -669,11 +669,8 @@ _PUBLIC_BY_DESIGN: dict[str, str] = {
     ),
     # Signature-verified inbound webhooks. They cannot carry a session because
     # the caller is a vendor, and each verifies a signature before it acts.
-    "/api/v1/billing/webhook/razorpay": (
-        "verifies X-Razorpay-Signature against RAZORPAY_WEBHOOK_SECRET, which "
-        "is held by no other service."
-    ),
-    "/api/v1/verification/inbound-email": "the inbound-email parser's webhook.",
+    # (Razorpay and the inbound-mail relay land on the webhook receiver
+    # function, not on the api, since task 3.10.)
     "/api/v1/email-senders/events/ses": (
         "SES delivery/bounce/complaint notifications over SNS (2026-09-05 "
         "spec, Corporate Email System section 8). The handler verifies the "
