@@ -1,31 +1,25 @@
-# Overnight progress, 2026-12-09 (live log)
+# Run progress, 2026-12-10 (live log)
 
-**Status:** live log of the overnight run under register I-54. Replaced by `OVERNIGHT_REPORT.md` in the morning.
+**Status:** live log of the run under register I-57 (owner away from 2026-12-10 09:00 IST). `OVERNIGHT_REPORT.md` is rewritten when the run ends.
 
-**Heartbeat:** 2026-12-10 01:45 IST. Run finished: see `OVERNIGHT_REPORT.md`.
+**Heartbeat:** 2026-12-10 09:05 IST
 
 ## Done
 
-- I-54 recorded. Secrets loaded into Parameter Store (names only). Bootstrap boundary change applied.
-- Live vendor run: `gpt-6-terra` answers 404 and is not in the key's model list; `gpt-6.1-terra` and `gpt-6-luna` are. Reasoning moved to `gpt-6.1-terra` (I-55). All paths PASS (`VERIFICATION_RESULTS.md`).
-- PR #62 merged (DNS record, cost monitor import). Release run 48190217913 approved 05:20.
-- PR #66 open: Wave 0 documents and the tested gpt-6 rename.
-- PR #59 (3.1) updated with `main`, pushed. PR #67 (3.3, 3.9, 3.11, owner seed) stacked on #59.
-- PR #59 (3.1) merged 05:41 by the owner's account; its release 48193740692 is queued behind the first.
-- PR #63 (3.4c), #64 (3.4d), #65 (3.4b) green. #68 (3.8 schedules) green; one-time schedules wired into the functions' environment (test added).
-- Conflicts with `main` resolved on #66 and #67.
+- Name servers moved to Route 53 (I-56). Registry lists the four AWS name servers; five Google MX answer on 8.8.8.8 and 1.1.1.1; `vivekium.com`, `www`, `app`, `demo` answer HTTPS 200 with a valid certificate (placeholder page). Evidence: `DNS_DELEGATION_2026-12-10.md`.
+- CloudFront `E25ORPO5F6LPS5` (`d1xlnyc0p5i2q5.cloudfront.net`) holds the four names, moved from the suspended account with TXT proof.
+- Causes of release 48399133337's failed smoke test found: NAT never set up forwarding (dnf hung on 412 MB); SSM grant missing the trailing-slash path. Both patched by hand, api health answered 200; permanent fix in PR #77. Temporary NAT debug role removed.
 
 ## Doing
 
-- Release 48190217913 applying (first full apply on `646145579297`, placeholder image).
-- #65 brought up to date with `main`; merges when CI passes, then #64, #63 (main must be current to merge).
-- Subagent: landing page (Wave 2), CI queued.
+- PR #77: merge, release, verify the served digest.
 
 ## Next
 
-1. Release results; verify the served digest and health on CloudFront.
-2. Merge #66, #67, #65, #64, #63, #68; then 3.5, 3.7, 3.10; Waves 2 to 5.
+1. Merge #66, #65, #64, #63, #67, #68, one release each, verify digests.
+2. Resume 3.5, 3.7 and landing-page agents after the usage limit resets (10:10 IST); then 3.10.
+3. Wave 1 acceptance on `app.vivekium.com`; then Waves 2 to 5.
 
 ## Blockers
 
-- None from AWS yet.
+- None.
