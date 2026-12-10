@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 
 import { Logo } from "@/components/brand";
@@ -15,23 +15,23 @@ import {
 } from "@/components/ui/motion-navigation-menu";
 import { cn } from "@/lib/utils";
 
+/** Anchors into the one landing page (LANDING_PAGE.md section 4). */
 const NAV = [
-  { href: "/why", label: "Why" },
-  { href: "/report", label: "The Report" },
-  { href: "/company", label: "Company" },
-  { href: "/investment", label: "Investment" },
+  { href: "/#why", label: "Why" },
+  { href: "/#report", label: "V-HINT Analysis" },
+  { href: "/#company", label: "Company" },
+  { href: "/#investment", label: "Investment" },
 ];
 
 /**
  * Public site header: the four section links, Log in and Book Demo, in a bar
  * that spans the page from edge to edge and gains its surface once the page has
- * scrolled.
+ * scrolled. Every link is an anchor into `/`, so it works from any public page.
  */
 export function SiteHeader() {
   const [scrolled, setScrolled] = React.useState(false);
   const [open, setOpen] = React.useState(false);
   const pathname = usePathname();
-  const router = useRouter();
 
   React.useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -41,13 +41,6 @@ export function SiteHeader() {
   }, []);
 
   React.useEffect(() => setOpen(false), [pathname]);
-
-  /** The menu renders a plain anchor; a plain click stays a client navigation. */
-  const follow = (href: string) => (event: React.MouseEvent) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-    event.preventDefault();
-    router.push(href);
-  };
 
   return (
     <header
@@ -71,9 +64,7 @@ export function SiteHeader() {
               <MotionNavigationMenuItem key={item.href}>
                 <MotionNavigationMenuLink
                   href={item.href}
-                  onClick={follow(item.href)}
-                  aria-current={pathname === item.href ? "page" : undefined}
-                  className="flex h-9 flex-row items-center rounded-lg px-4 font-medium text-ink aria-[current=page]:underline aria-[current=page]:decoration-teal-600 aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
+                  className="flex h-9 flex-row items-center rounded-lg px-4 font-medium text-ink"
                 >
                   {item.label}
                 </MotionNavigationMenuLink>
@@ -84,10 +75,10 @@ export function SiteHeader() {
 
         <div className="hidden items-center gap-2 md:flex">
           <Button asChild variant="ghost" size="sm">
-            <Link href="/login">Log in</Link>
+            <Link href="/#login">Log in</Link>
           </Button>
           <Button asChild size="sm" className="rounded-lg">
-            <Link href="/demo">Book Demo</Link>
+            <Link href="/#demo">Book Demo</Link>
           </Button>
         </div>
 
@@ -115,8 +106,7 @@ export function SiteHeader() {
                 key={item.href}
                 href={item.href}
                 onClick={() => setOpen(false)}
-                aria-current={pathname === item.href ? "page" : undefined}
-                className="rounded-xl px-3 py-3 text-base font-medium hover:bg-secondary aria-[current=page]:bg-secondary"
+                className="rounded-xl px-3 py-3 text-base font-medium hover:bg-secondary"
               >
                 {item.label}
               </Link>
@@ -124,10 +114,10 @@ export function SiteHeader() {
           </nav>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <Button asChild variant="outline">
-              <Link href="/login">Log in</Link>
+              <Link href="/#login">Log in</Link>
             </Button>
             <Button asChild>
-              <Link href="/demo">Book Demo</Link>
+              <Link href="/#demo">Book Demo</Link>
             </Button>
           </div>
         </div>

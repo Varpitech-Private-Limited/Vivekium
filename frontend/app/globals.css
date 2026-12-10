@@ -602,6 +602,41 @@
     --border-token: 0 0% 22%;
     background: hsl(0 0% 3%);
   }
+
+  /* --- landing dark bands: the footer's ink field, with a card surface ----
+     The landing page alternates light and dark bands (LANDING_PAGE.md
+     section 4). A dark band re-points the same tokens as the footer, so
+     everything inside it reads `text-ink`, `bg-surface` and `border-border`
+     as usual. Navy in light, near black in dark (V-35). */
+  .band-dark {
+    --ink: 37.5 100% 98.43%;
+    --muted-ink: 38 28% 84%;
+    --border-token: 217 32% 34%;
+    --surface: 220 42% 16%;
+    --band: 220 52% 11%;
+    --foreground: var(--ink);
+    --muted-foreground: var(--muted-ink);
+    --border: var(--border-token);
+    --teal-600: 170 60% 52%;
+    --teal-700: 170 60% 62%;
+    --ring: 37.5 100% 98.43%;
+    background: hsl(var(--band));
+    color: hsl(var(--ink));
+  }
+  .dark .band-dark {
+    --muted-ink: 0 0% 100%;
+    --border-token: 0 0% 22%;
+    --surface: 0 0% 11%;
+    --band: 0 0% 6%;
+  }
+  /* The one solid action inside a dark band: cream on navy, white on black. */
+  .band-cta {
+    background: hsl(var(--ink));
+    color: hsl(var(--band));
+  }
+  .band-cta:hover {
+    background: hsl(var(--ink) / 0.9);
+  }
 }
 
 /* --- press and lift: every button in the product, no primitive edited -----
