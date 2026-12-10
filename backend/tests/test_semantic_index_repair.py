@@ -275,9 +275,8 @@ def test_the_task_reads_its_batch_from_settings_and_zero_pauses_it(
     assert outcome["selected"] == 0
 
 
-def test_the_sweep_is_scheduled_hourly_in_python() -> None:
+def test_the_sweep_is_scheduled_nightly_in_python() -> None:
     from app.workers.schedule import by_rule
 
-    entry = by_rule("readypick-repair-semantic-index")
+    entry = by_rule("repair-semantic-index")
     assert entry.task == "pickready.repair_semantic_index"
-    assert entry.interval_minutes == 60

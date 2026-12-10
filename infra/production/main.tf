@@ -79,12 +79,12 @@ module "functions" {
   # Without these the backend boots as `development`: interactive docs open and
   # development defaults on a public domain. Secrets are SecureString parameters
   # under parameter_path, typed by the owner and read at cold start (task 3.2).
-  environment = {
+  environment = merge(module.schedules.function_environment, {
     ENVIRONMENT  = "production"
     FRONTEND_URL = local.app_origin
     # The provider sign-in (register I-35); the migrate function seeds its row.
     OWNER_EMAIL = "manjunath@${var.domain}"
-  }
+  })
   parameter_path         = "/vivekium/production/"
   vpc_id                 = module.network.vpc_id
   subnet_ids             = module.network.private_subnet_ids
@@ -140,6 +140,9 @@ module "schedules" {
   name_prefix              = local.name_prefix
   permissions_boundary_arn = local.workload_boundary_arn
   target_queue_arn         = module.queues.queues["data-duties"].arn
+  # The functions module names each role vivekium-wl-<function name>; reading
+  # the name from its output also orders the grant after the role exists.
+  client_role_names = [for k in ["api", "worker"] : "vivekium-wl-${module.functions.functions[k].name}"]
 }
 
 # The apex-and-www certificate is replaced by the edge module's certificate for

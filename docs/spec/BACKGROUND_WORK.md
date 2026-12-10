@@ -2,7 +2,7 @@
 
 **Status:** current. **Reviewed:** 2026-11-01. How background work is dispatched, routed, retried and scheduled, and what a person needs to know before adding a task, adding a sweep, or debugging one that did not run. Rules in short form: [../engineering/backend.md](../engineering/backend.md).
 
-**Decided, pending (2026-11-30):** SQS queues replace direct function invocation and container launches; frequent sweeps become when-due and nightly jobs; only video processing keeps a container. [Groups 3 and 4](../architecture/CLOUD_WORKLOADS.md).
+**Decided, pending (2026-11-30):** SQS queues replace direct function invocation and container launches; only video processing keeps a container. Frequent sweeps became nightly and one-time schedules in code (rebuild task 3.8, section 7), not yet released. [Groups 3 and 4](../architecture/CLOUD_WORKLOADS.md).
 
 ## 1. Shape
 
@@ -89,14 +89,19 @@ All converge on `runtime.run_task`: one implementation of "resolve a name, open 
 
 ## 7. The schedule
 
-`app/workers/schedule.py` is the source of truth. Each environment mirrors it as EventBridge Scheduler rules, and `backend/tests/test_schedule_parity.py` reads both and fails on drift. A schedule invokes `readypick-task-worker` with the same payload a dispatch sends; giving the scheduler its own entry point would let it fire something the registry does not have.
+`app/workers/schedule.py` is the source of truth (rebuild task 3.8, CLOUD_WORKLOADS group 4). Two shapes, both sending the dispatch payload to the data-duties queue; giving the scheduler its own entry point would let it fire something the registry does not have:
+
+- **Nightly.** Every sweep in `SCHEDULE` runs once a night at 02:00 India time. `infra/modules/schedules` has one rule per entry, and `backend/tests/test_schedule_parity.py` reads both, fails on drift, and refuses any rule more frequent than nightly.
+- **One-time.** Work due at a known moment calls `schedule_once_after_commit(session, task, at)`. After the commit it creates an EventBridge Scheduler one-time schedule in the module's group, firing one minute after `at` and deleted after it fires. Set today when a skills draft lands (`remind_unsaved_skills`), a device pause opens (`reconcile_proctoring_sessions`) and a recording opens (`reconcile_assessment_recordings`). Under `local` it is a timer thread; under `record` it is remembered for tests. A failure after the commit is logged at ERROR; the nightly rule is the check behind it.
+
+The legacy pilot environment (`infra/legacy`) still runs the earlier `rate()` rules until it is retired.
 
 The two halves fail differently:
 
-- A rule in Terraform with no entry in Python costs one CloudWatch error every interval, for ever, with nobody reading it.
+- A rule in Terraform with no entry in Python fires a task the registry may not have, every night, with nobody reading it.
 - **An entry in Python with no rule in Terraform is a sweep that never runs**, and that one is silent by construction: a reconciliation sweep does nothing when there is nothing to repair, so "not running" and "nothing to do" produce the same empty log.
 
-**The sweeps do not run locally.** A laptop has no EventBridge Scheduler: `reconcile_job_setup`, the credit reconciler and the proctoring sweeps do not fire under `infra/docker-compose.yml`. Run one by hand:
+**The nightly sweeps do not run locally.** A laptop has no EventBridge Scheduler: `reconcile_job_setup`, the credit reconciler and the proctoring sweeps do not fire nightly under `infra/docker-compose.yml`. Run one by hand:
 
 ```bash
 docker compose -f infra/docker-compose.yml exec backend \

@@ -258,8 +258,7 @@ def test_the_purge_task_and_its_schedule_entry_both_exist() -> None:
     entry = next(
         item for item in SCHEDULE if item.task == "pickready.purge_assessment_media"
     )
-    assert entry.rule == "readypick-purge-assessment-media"
-    assert entry.interval_minutes == 60
+    assert entry.rule == "purge-assessment-media"
     tasks = (APP / "workers" / "tasks_media.py").read_text(encoding="utf-8")
     assert 'name="pickready.purge_assessment_media"' in tasks
 
