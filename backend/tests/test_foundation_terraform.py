@@ -165,4 +165,30 @@ def test_nat_leaves_ap_south_1a_and_domain_names_are_optional():
     assert "aliases             = var.attach_domain_names ? var.domain_names : []" in edge
     variables = (PRODUCTION / "variables.tf").read_text(encoding="utf-8")
     block = variables.split('variable "attach_domain_names" {', 1)[1].split("\n}", 1)[0]
-    assert "default     = false" in block
+    assert "default     = true" in block
+
+
+def test_the_hosts_are_cloudfront_aliases_not_squarespace_copies():
+    """2026-12-10: the owner delegated the domain; a release must not restore Squarespace."""
+    dns = (PRODUCTION / "dns.tf").read_text(encoding="utf-8")
+    assert "ext-sq.squarespace.com" not in dns and "198.185.159" not in dns
+    assert dns.count("destroy = false") == 2
+    main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
+    assert "create_alias_records        = true" in main
+
+
+def test_the_nat_swaps_before_installing_and_a_new_script_means_a_new_instance():
+    """2026-12-10: dnf hung on 412 MB and the instance never forwarded."""
+    script = (REPO / "infra" / "modules" / "nat" / "user_data.sh.tftpl").read_text(encoding="utf-8")
+    assert script.index("swapon /swapfile") < script.index("dnf install")
+    assert '[ "$installed" = 1 ]' in script
+    nat = (REPO / "infra" / "modules" / "nat" / "main.tf").read_text(encoding="utf-8")
+    assert "user_data_replace_on_change = true" in nat
+
+
+def test_the_parameter_path_is_granted_as_the_loader_asks_for_it():
+    """The loader calls GetParametersByPath with the trailing slash."""
+    iam = (REPO / "infra" / "modules" / "functions" / "iam.tf").read_text(encoding="utf-8")
+    assert 'parameter${var.parameter_path}",' in iam
+    main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
+    assert re.search(r'parameter_path\s+= "/vivekium/production/"', main)

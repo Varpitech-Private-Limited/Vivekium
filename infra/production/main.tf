@@ -114,7 +114,7 @@ module "edge" {
   name_prefix                 = local.name_prefix
   domain_names                = local.domain_names
   zone_id                     = aws_route53_zone.this.zone_id
-  create_alias_records        = false
+  create_alias_records        = true
   attach_domain_names         = var.attach_domain_names
   api_function_url_domain     = module.functions.api_function_url_domain
   web_function_url_domain     = module.functions.web_function_url_domain

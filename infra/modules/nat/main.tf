@@ -44,6 +44,8 @@ resource "aws_instance" "this" {
   monitoring                  = false
 
   user_data = templatefile("${path.module}/user_data.sh.tftpl", { vpc_cidr = var.vpc_cidr })
+  # cloud-init runs the script once per instance, so a changed script needs a new instance.
+  user_data_replace_on_change = true
 
   metadata_options {
     http_endpoint               = "enabled"
