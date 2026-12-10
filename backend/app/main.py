@@ -44,6 +44,7 @@ from app.api import (
     provider,
     support,
     telemetry,
+    uploads,
     verification,
     vhint,
     videos,
@@ -279,6 +280,8 @@ app.include_router(
 # spec, sections 15-19): metadata plus the audited preview/download URLs.
 # Mounted at one path only, new in this release with no v1/v2 split to honour.
 app.include_router(videos.router, prefix=f"{API_PREFIX}/videos", tags=["videos"])
+# Signed upload links (rebuild phase 3, task 3.7): files go straight to storage.
+app.include_router(uploads.router, prefix=f"{API_PREFIX}/uploads", tags=["uploads"])
 # The PRISM Report, its PDF, its citations and the recruiter's transcript
 # (PLAN-p5 WP5-F). Moved out of `api/assessments.py`, which is gone, under the
 # SAME prefix, so every URL a report link in an inbox carries is unchanged.

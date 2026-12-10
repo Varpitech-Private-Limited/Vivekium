@@ -10,24 +10,14 @@ real inside the backend container.
 """
 from __future__ import annotations
 
-import io
 import uuid
 from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import select, text
-from starlette.datastructures import Headers, UploadFile
 
 from app.services.resume_storage import ResumeAsset
 from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION
-
-
-def _upload(filename: str = "cv.pdf") -> UploadFile:
-    return UploadFile(
-        file=io.BytesIO(b"%PDF-1.4 minimal resume bytes"),
-        filename=filename,
-        headers=Headers({"content-type": "application/pdf"}),
-    )
 
 
 def _asset(url: str) -> ResumeAsset:
@@ -231,10 +221,10 @@ async def test_apply_snapshots_the_profile_form_onto_the_application(monkeypatch
     from app.services import consent_catalog
     from app.models import Candidate, Profile
 
-    async def fake_store(_resume):
+    async def fake_store(_upload_id, _user):
         return _asset("https://res.cloudinary.com/x/raw/upload/snapshot.pdf")
 
-    monkeypatch.setattr(portal_mod, "store_resume", fake_store)
+    monkeypatch.setattr(portal_mod, "_claim_resume", fake_store)
 
     engine, factory = await _factory_or_skip()
     fx = _Fixture()
@@ -253,7 +243,7 @@ async def test_apply_snapshots_the_profile_form_onto_the_application(monkeypatch
                         user=user, session=s,
                     )
                     out = await portal_mod.apply_to_job(
-                        fx.jobs[0], resume=_upload(), reuse_previous=False,
+                        fx.jobs[0], resume_upload_id=uuid.uuid4(), reuse_previous=False,
                         application_source="direct",
                         user=user, session=s, validation=_VALIDATION,
                     )
@@ -286,7 +276,6 @@ async def test_main_resume_replaces_without_rewriting_past_applications(monkeypa
     """Replacing the main resume must not mutate an already-submitted one."""
     from app.api import portal as portal_mod
     from app.core.db import superadmin_scope
-    from app.services import consent_catalog
     from app.models import Candidate, Profile
 
     urls = iter([
@@ -294,10 +283,10 @@ async def test_main_resume_replaces_without_rewriting_past_applications(monkeypa
         "https://res.cloudinary.com/x/raw/upload/second.pdf",
     ])
 
-    async def fake_store(_resume):
+    async def fake_store(_upload_id, _user):
         return _asset(next(urls))
 
-    monkeypatch.setattr(portal_mod, "store_resume", fake_store)
+    monkeypatch.setattr(portal_mod, "_claim_resume", fake_store)
 
     engine, factory = await _factory_or_skip()
     fx = _Fixture()
@@ -309,12 +298,12 @@ async def test_main_resume_replaces_without_rewriting_past_applications(monkeypa
             async with s.begin():
                 async with superadmin_scope(s):
                     applied = await portal_mod.apply_to_job(
-                        fx.jobs[0], resume=_upload(), reuse_previous=False,
+                        fx.jobs[0], resume_upload_id=uuid.uuid4(), reuse_previous=False,
                         application_source="direct",
                         user=user, session=s, validation=_VALIDATION,
                     )
                     replaced = await portal_mod.replace_main_resume(
-                        _upload(), user=user, session=s
+                        uuid.uuid4(), user=user, session=s
                     )
         assert replaced.has_resume is True
 
@@ -341,7 +330,7 @@ async def test_main_resume_replaces_without_rewriting_past_applications(monkeypa
             async with s.begin():
                 async with superadmin_scope(s):
                     again = await portal_mod.apply_to_job(
-                        fx.jobs[1], resume=None, reuse_previous=True,
+                        fx.jobs[1], resume_upload_id=None, reuse_previous=True,
                         application_source="direct",
                         user=user, session=s, validation=_VALIDATION,
                     )
@@ -359,7 +348,6 @@ async def test_job_board_search_bypasses_relevance_filtering() -> None:
     """Search must find a role by name whether or not the profile says it fits."""
     from app.api import portal as portal_mod
     from app.core.db import superadmin_scope
-    from app.services import consent_catalog
 
     engine, factory = await _factory_or_skip()
     fx = _Fixture()

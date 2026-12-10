@@ -12,7 +12,8 @@ import * as React from "react";
 import { useVisibleInterval } from "@/lib/visible-poll";
 import { FolderGit2, Loader2, Plus, Trash2, Upload } from "lucide-react";
 
-import { apiDelete, apiGet, apiPost, apiUploadWithProgress } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiUpload } from "@/lib/api";
+import { uploadDirect } from "@/lib/direct-upload";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -200,12 +201,15 @@ export function ProjectsSection() {
       form.append("name", name.trim());
       form.append("description", description.trim());
       if (repoUrl.trim()) form.append("repository_url", repoUrl.trim());
-      for (const file of files) form.append("files", file);
-      await apiUploadWithProgress<Project>(
-        "/portal/me/projects",
-        form,
-        setProgress
-      );
+      // Each file goes straight to storage and is checked on arrival (task
+      // 3.7); the project names the uploads. Progress runs across the set.
+      for (const [index, file] of files.entries()) {
+        const uploadId = await uploadDirect("project-file", file, (percent) =>
+          setProgress(Math.round(((index + percent / 100) / files.length) * 100))
+        );
+        form.append("file_upload_ids", uploadId);
+      }
+      await apiUpload<Project>("/portal/me/projects", form);
       toast({
         title: "Project added",
         description:

@@ -26,7 +26,6 @@ from tests.portal_fixtures import (
     drop_employer,
     engine_and_factory,
     fake_asset,
-    resume_file,
     row,
     scalar,
     seed_employer,
@@ -63,8 +62,11 @@ def _apply(candidate, job_id):
     with TestClient(app, cookies=candidate.cookies()) as http:
         return http.post(
             f"/api/v1/portal/jobs/{job_id}/apply",
-            data={"validation": VALIDATION_PAYLOAD, "application_source": "direct"},
-            files={"resume": resume_file()},
+            data={
+                "validation": VALIDATION_PAYLOAD,
+                "application_source": "direct",
+                "resume_upload_id": str(uuid.uuid4()),
+            },
             headers=candidate.headers(activity=True),
         )
 
@@ -73,10 +75,10 @@ def _apply(candidate, job_id):
 async def setting(monkeypatch):
     from app.api import portal as portal_mod
 
-    async def fake_store(_resume):
+    async def fake_store(_upload_id, _user):
         return fake_asset("rehome")
 
-    monkeypatch.setattr(portal_mod, "store_resume", fake_store)
+    monkeypatch.setattr(portal_mod, "_claim_resume", fake_store)
     engine, factory = engine_and_factory()
     employer = await seed_employer(factory)
     sessions = []
