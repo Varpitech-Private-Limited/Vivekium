@@ -1,21 +1,11 @@
 #!/usr/bin/env python
 """Exercise every vendor code path exactly once against the real endpoints.
 
-    THIS COMMAND HAS NEVER BEEN RUN.
-
-There is no `OPENAI_GPT_TERRA`, no `OPENAI_GPT_LUNA` and no
-`VOYAGE_CONTEXT_4` in this phase, so nothing in this repository has been
-executed against a live provider. This script exists so that the moment a key
-arrives, the gap between "the code parses the shape we believe the vendor
-sends" and "the vendor sends that shape" closes in one command with a printed
-table, rather than by degrees over a production incident.
-
-IT HAS ONE MORE THING TO SETTLE THAN IT USED TO. `gpt-5.6-terra` and
-`gpt-5.6-luna` are the product owner's strings and have never been resolved
-against a models endpoint, so this command is also the first thing that would
-discover a wrong id. That arrives as a 404 or a 403 on the path concerned
-rather than as a shape disagreement, and the table reports it as a FAIL with
-the status in the detail column.
+Last run 2026-12-09 with the production keys: every success path passed on
+`gpt-6.1-terra`, `gpt-6-luna` and `voyage-4` (register I-55;
+docs/verification/VERIFICATION_RESULTS.md). A wrong model id arrives as a 404
+or a 403 on the path concerned, and the table reports it as a FAIL with the
+status in the detail column; that is how `gpt-6-terra` was found not to exist.
 
 WHAT IT DOES (spec-doc6 §12.1)
 ------------------------------
@@ -53,7 +43,7 @@ eventually runs in CI, and then the suite can fail because a vendor is down.
 
 WHAT IT WRITES
 --------------
-`VERIFICATION_RESULTS.md` at the repository root, with the table, the exact
+`docs/verification/VERIFICATION_RESULTS.md`, with the table, the exact
 model ids, the UTC timestamp, and the git SHA it ran against. That file does
 not exist in this repository, and its absence is the honest record that this
 command has not been run. `VERIFICATION_PENDING.md` lists the rows it would
@@ -89,16 +79,16 @@ from app.services import embeddings, llm_router  # noqa: E402
 from app.services.reliability import vendor_contract  # noqa: E402
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-RESULTS_PATH = REPO_ROOT / "VERIFICATION_RESULTS.md"
+RESULTS_PATH = REPO_ROOT / "docs" / "verification" / "VERIFICATION_RESULTS.md"
 
 #: The banner every mode prints, including `--help`. spec-doc6 §12.1 asks for a
 #: command that makes its own unrun state obvious at a glance, and a line at the
 #: top of `--help` is the only place a reader is guaranteed to look.
 NEVER_RUN_BANNER = (
-    "EXECUTED 2026-08-31 against the live vendors. Every path in the table "
-    "below was proven by a real request on that date: gpt-5.6-terra and "
-    "gpt-5.6-luna both answered, and voyage-4 returned 1024-wide vectors. "
-    "VERIFICATION_RESULTS.md carries the run. Re-run this command after any "
+    "EXECUTED 2026-12-09 against the live vendors. Every path in the table "
+    "below was proven by a real request on that date: gpt-6.1-terra and "
+    "gpt-6-luna both answered, and voyage-4 returned 1024-wide vectors. "
+    "docs/verification/VERIFICATION_RESULTS.md carries the run. Re-run this command after any "
     "change to the transport, the model ids or the credentials, because a "
     "result is only ever a statement about the code that produced it."
 )
@@ -295,7 +285,7 @@ async def _run_reasoning(outcome: Outcome) -> None:
 async def _run_extraction(outcome: Outcome) -> None:
     started = time.monotonic()
     text = await llm_router.invoke_llm(
-        "rerank", EXTRACTION_MESSAGES, response_format_json=True
+        "extraction", EXTRACTION_MESSAGES, response_format_json=True
     )
     outcome.elapsed_ms = (time.monotonic() - started) * 1000
     decoded = json.loads(text)
@@ -346,7 +336,7 @@ async def _run_credential_failure(outcome: Outcome) -> None:
                 messages=[{"role": "user", "content": "verification probe"}],
                 json_mode=False,
                 max_tokens=16,
-                temperature=llm_providers.temperature_for("rerank"),
+                temperature=llm_providers.temperature_for("extraction"),
             ),
         )
     outcome.elapsed_ms = (time.monotonic() - started) * 1000
@@ -400,7 +390,7 @@ async def _run_rate_limit(outcome: Outcome) -> None:
     started = time.monotonic()
     try:
         await llm_router.invoke_llm(
-            "rerank", EXTRACTION_MESSAGES, response_format_json=True
+            "extraction", EXTRACTION_MESSAGES, response_format_json=True
         )
     except llm_router.LLMUnavailableError as exc:
         outcome.elapsed_ms = (time.monotonic() - started) * 1000

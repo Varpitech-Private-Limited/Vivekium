@@ -8,8 +8,8 @@ table, what order `prompt_cache` writes fields in, and whether
 `RequestTrace.add_cost` has a caller.
 
 NOTHING HERE IS EVIDENCE ABOUT THE VENDOR. Whether the configured endpoint
-reports `usage.prompt_tokens_details.cached_tokens` for `gpt-5.6-terra` or
-`gpt-5.6-luna` at all, and whether reordering a prompt actually produces a
+reports `usage.prompt_tokens_details.cached_tokens` for `gpt-6.1-terra` or
+`gpt-6-luna` at all, and whether reordering a prompt actually produces a
 cache hit on it, are UNPROVEN: neither model id has been sent a request from
 this repository, and `docs/verification/VERIFICATION_PENDING.md` carries the
 row. The fixtures below are shapes this code must handle, not transcripts of a

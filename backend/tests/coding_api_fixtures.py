@@ -76,20 +76,18 @@ async def sign_in(factory, candidate_id: uuid.UUID) -> uuid.UUID:
 
 @pytest.fixture(autouse=True)
 async def _fresh_rate_windows() -> AsyncIterator[None]:
-    """Empty the coding routes' Redis windows around every test.
+    """Empty the coding routes' rate-limit windows around every test.
 
     A test client carries no session cookie, so the limiter keys these
-    requests by address and every test shares one window; left alone, one
-    test's presses would spend the next test's allowance."""
-    from app.core import cache
+    requests by address (`127.0.0.1`, httpx's `ASGITransport` default) and
+    every test shares one window; left alone, one test's presses would spend
+    the next test's allowance. Each caller's windows are one partition of the
+    short-lived store."""
+    from app.core import kv
 
     async def _clear() -> None:
-        client = cache._redis()  # noqa: SLF001 - the limiter's own client
-        if client is None:
-            return
         for bucket in ("coding_run", "coding_run_poll", "coding_submission_state"):
-            async for key in client.scan_iter(match=f"ratelimit:{bucket}:*"):
-                await client.delete(key)
+            await kv.delete_prefix(f"ratelimit:{bucket}:ip:127.0.0.1", "")
 
     await _clear()
     yield

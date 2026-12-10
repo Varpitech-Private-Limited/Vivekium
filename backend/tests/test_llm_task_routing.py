@@ -69,8 +69,8 @@ def test_the_two_permitted_ids_are_the_ones_the_owner_named() -> None:
     What this test does prove is that the string in the config is the string the
     owner gave, which is the half that can be checked here.
     """
-    assert llm_providers.MODEL_TERRA == "gpt-5.6-terra"
-    assert llm_providers.MODEL_LUNA == "gpt-5.6-luna"
+    assert llm_providers.MODEL_TERRA == "gpt-6.1-terra"
+    assert llm_providers.MODEL_LUNA == "gpt-6-luna"
     assert llm_providers.EMBEDDING_MODEL == "voyage-4"
 
 
@@ -221,7 +221,7 @@ def test_the_aggregator_has_no_task_type() -> None:
 #: this file. A `claude-` id in executable source is now a failure, which is the
 #: correct meaning of "Anthropic is removed rather than kept as a fallback".
 _FORBIDDEN_MODEL_PATTERNS = [
-    re.compile(r"\bgpt-(?!5\.6-terra\b|5\.6-luna\b)[a-z0-9.\-]+", re.I),
+    re.compile(r"\bgpt-(?!6\.1-terra\b|6-luna\b)[a-z0-9.\-]+", re.I),
     re.compile(r"\bclaude-[a-z0-9.\-]+", re.I),
     re.compile(r"\bllama-[0-9]", re.I),
     re.compile(r"\bgemini-[a-z0-9.\-]+", re.I),
@@ -252,7 +252,7 @@ def test_the_grep_would_catch_a_third_model() -> None:
 
     for stray in (
         "gpt-4o",
-        "gpt-5.6-sol",
+        "gpt-6-sol",
         "gpt-5.7-terra",
         "claude-sonnet-5",
         "claude-haiku-4-5-20251001",

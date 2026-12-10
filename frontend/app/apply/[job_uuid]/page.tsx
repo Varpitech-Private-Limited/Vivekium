@@ -32,6 +32,7 @@ import { AlertCircle, Clock, Loader2 } from "lucide-react";
 import { ApiError, apiGet } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { useAuth } from "@/lib/auth-context";
+import { useWakeOnIntent } from "@/lib/wake-on-intent";
 import { ApplyAuth } from "@/components/apply-auth";
 import { ApplyForm } from "@/components/apply-form";
 import { Button } from "@/components/ui/button";
@@ -194,6 +195,7 @@ function JdBlock({ title, value }: { title: string; value: unknown }) {
 
 export default function PublicApplyPage() {
   const params = useParams<{ job_uuid: string }>();
+  useWakeOnIntent();
   const jobUuid = params.job_uuid;
   const { user, loading: authLoading, refresh } = useAuth();
 

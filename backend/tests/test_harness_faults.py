@@ -53,7 +53,7 @@ from app.services.reliability import vendor_contract
 from app.workers import dispatch, registry
 from harness import faults
 from harness.doubles import clock as clock_module
-from harness.doubles.redis import InMemoryRedis, RedisDoubleError
+from harness.doubles.redis import InMemoryRedis
 from harness.doubles.vendor import FixtureMissing, load_fixture
 from harness.doubles.code_execution import (
     CODE_EXECUTION_FAULT_KINDS,
@@ -703,108 +703,43 @@ def test_something_that_is_not_a_fault_at_all_is_refused() -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_redis_double_refuses_a_lua_script_it_was_not_taught() -> None:
-    """Guessing is the one thing it must not do.
-
-    A session store that answers a rotation with the wrong token is exactly the
-    failure the rotation grace window exists to prevent, and it would surface as
-    an intermittent logout nobody can reproduce.
-    """
-    double = InMemoryRedis()
-    with pytest.raises(RedisDoubleError) as caught:
-        await double.eval("return redis.call('GET', KEYS[1])", 1, "k")
-    assert "auth_sessions" in str(caught.value)
-
-
-@pytest.mark.asyncio
-async def test_the_double_runs_the_products_own_session_scripts(monkeypatch) -> None:
-    """`auth_sessions` driven end to end against the double.
-
-    The scripts are recognised by their exact text, so this also pins the
-    emulation to the product's current Lua: an edit to either script makes the
-    double refuse, and this test fails naming it rather than the emulation
-    silently outliving the script it was derived from.
-    """
-    from app.services import auth_sessions
-
-    double = InMemoryRedis()
-    monkeypatch.setattr(cache, "_redis", lambda: double)
-
-    user = uuid.uuid4()
-    sid = auth_sessions.new_id()
-    await auth_sessions.create(sid, user, "jti-1", "token-1")
-
-    assert await auth_sessions.validate(sid, user, touch=True) is True
-    assert await auth_sessions.validate(sid, user, touch=False) is True
-    assert await auth_sessions.validate(sid, uuid.uuid4(), touch=True) is False
-    assert await auth_sessions.validate(sid, uuid.uuid4(), touch=False) is False
-
-    rotated = await auth_sessions.rotate(
-        sid, user, "jti-1", "jti-2", "token-2", touch=True
-    )
-    assert rotated == "token-2"
-
-    # A racing tab presenting the PRIOR jti inside the grace window is handed
-    # the winner's token rather than being logged out.
-    assert await auth_sessions.rotate(
-        sid, user, "jti-1", "jti-3", "token-3", touch=False
-    ) == "token-2"
-    # A jti that was never current and is not the graced one gets nothing.
-    assert await auth_sessions.rotate(
-        sid, user, "jti-9", "jti-4", "token-4", touch=False
-    ) is None
-
-    await auth_sessions.revoke_all(user)
-    assert await auth_sessions.validate(sid, user, touch=False) is False
-
-
-@pytest.mark.asyncio
-async def test_the_double_drives_the_real_fixed_window_rate_limiter(
-    monkeypatch,
-) -> None:
-    """`rate_limit` against the double, including the expiry it depends on.
+async def test_the_double_keeps_a_fixed_window_counter_fixed() -> None:
+    """INCR against the double, including the expiry a fixed window depends on.
 
     INCRBY creating a missing key at zero and NOT resetting an existing TTL are
-    both load bearing here: a double that re-armed the deadline on every
-    increment would make a window that never closes look correct.
+    both load bearing: a double that re-armed the deadline on every increment
+    would make a window that never closes look correct. (The rate limiter this
+    used to drive is on DynamoDB since task 3.4(c); `test_rate_limit.py` covers
+    its window there.)
     """
-    from app.services import rate_limit
-
     clock = clock_module.Clock()
     double = InMemoryRedis(clock)
-    monkeypatch.setattr(cache, "_redis", lambda: double)
+    key = f"harness:{uuid.uuid4()}"
 
-    bucket = f"harness:{uuid.uuid4()}"
-    for _ in range(3):
-        assert (await rate_limit.check(bucket, "ip:1.2.3.4", limit=3, window=60)).allowed
-    assert not (
-        await rate_limit.check(bucket, "ip:1.2.3.4", limit=3, window=60)
-    ).allowed
+    assert await double.incr(key) == 1
+    assert await double.expire(key, 60)
+    clock.advance(30)
+    assert await double.incr(key) == 2
+    assert await double.ttl(key) == 30, "an increment must not re-arm the window"
 
-    clock.advance(61)
-    assert (await rate_limit.check(bucket, "ip:1.2.3.4", limit=3, window=60)).allowed
+    clock.advance(31)
+    assert await double.incr(key) == 1, "an expired window starts again at one"
 
 
 @pytest.mark.asyncio
-async def test_redis_down_makes_the_session_store_refuse_rather_than_fail_open(
-    monkeypatch,
-) -> None:
-    """The degradation each caller declared, under one fault.
+async def test_redis_down_changes_no_decision_the_product_makes() -> None:
+    """Since task 3.4 nothing the product decides with lives in Redis: under
+    the fault the client is gone, and the rate limiter, now on DynamoDB, still
+    counts and still refuses the second request in its window."""
+    from app.services import rate_limit
 
-    The session store answers 503, because an unavailable session store that
-    fell open would turn revocation into an allow. (The cache, which degrades
-    to a miss, is on DynamoDB since task 3.4(a) and outside this fault.)
-    """
-    from fastapi import HTTPException
-
-    from app.services import auth_sessions
-
+    key = f"harness:{uuid.uuid4()}"
     with faults.redis_down():
         assert cache._redis() is None  # noqa: SLF001
-
-        with pytest.raises(HTTPException) as caught:
-            await auth_sessions.validate("sid", uuid.uuid4(), touch=True)
-    assert caught.value.status_code == 503
+        first = await rate_limit.check(key, "ip:1.2.3.4", limit=1, window=60)
+        second = await rate_limit.check(key, "ip:1.2.3.4", limit=1, window=60)
+    assert first.allowed
+    assert not second.allowed
 
 
 @pytest.mark.asyncio
@@ -856,8 +791,6 @@ async def test_the_double_and_a_real_redis_agree_on_the_commands_the_product_use
 
     double = InMemoryRedis()
     prefix = f"harness:parity:{uuid.uuid4()}"
-    hash_key = f"{prefix}:h"
-    set_key = f"{prefix}:s"
     counter = f"{prefix}:c"
     string = f"{prefix}:v"
 
@@ -879,13 +812,6 @@ async def test_the_double_and_a_real_redis_agree_on_the_commands_the_product_use
             ("get", (counter,), {}),
             ("expire", (counter, 60), {}),
             ("exists", (counter,), {}),
-            ("hset", (hash_key,), {"mapping": {"user": "u1", "jti": "j1"}}),
-            ("hget", (hash_key, "user"), {}),
-            ("hget", (hash_key, "absent"), {}),
-            ("sadd", (set_key, "a", "b"), {}),
-            ("smembers", (set_key,), {}),
-            ("srem", (set_key, "a"), {}),
-            ("smembers", (set_key,), {}),
             ("delete", (string,), {}),
             ("get", (string,), {}),
             ("exists", (string,), {}),
@@ -907,5 +833,5 @@ async def test_the_double_and_a_real_redis_agree_on_the_commands_the_product_use
             f"{prefix}:never-written"
         )
     finally:
-        await client.delete(hash_key, set_key, counter, string)
+        await client.delete(counter, string)
         await client.aclose()

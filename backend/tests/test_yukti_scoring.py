@@ -87,7 +87,7 @@ def _judgement(
 def _outcome(judgement, validation=NO_VALIDATION, ctx=None):
     ctx = ctx or _ctx()
     return scoring.outcome_from_judgement(
-        ctx, _candidate(), judgement, validation, model_id="gpt-5.6-terra", prompt_version="1+abc"
+        ctx, _candidate(), judgement, validation, model_id="gpt-6.1-terra", prompt_version="1+abc"
     )
 
 
@@ -261,7 +261,7 @@ def test_provenance_carries_presence_and_never_a_part_score() -> None:
     }
     assert provenance["validation_parts"] == {"ctc": "Within range"}
     assert provenance["contract_digest"] == "d" * 64
-    assert provenance["model_id"] == "gpt-5.6-terra"
+    assert provenance["model_id"] == "gpt-6.1-terra"
     assert provenance["resume_compensation_redacted"] is True
     assert provenance["degraded"] is False
 

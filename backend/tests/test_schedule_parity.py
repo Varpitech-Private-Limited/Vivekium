@@ -1,155 +1,254 @@
-"""The Python schedule and the Terraform schedule must agree.
+"""The Python schedule and `infra/modules/schedules` must agree.
 
 WHY THIS TEST EXISTS
 --------------------
-`app/workers/schedule.py` is the source of truth for the periodic sweeps, and
-each environment root mirrors it as EventBridge Scheduler rules. Two copies of
-one fact stay honest only when something compares them, which is the discipline
-`test_runbook_parity.py` already applies to the hiring weights.
+`app/workers/schedule.py` is the source of truth for the nightly sweeps, and
+`infra/modules/schedules` mirrors it as EventBridge Scheduler rules. Two copies
+of one fact stay honest only when something compares them. The two halves fail
+differently and both matter:
 
-The failure this prevents is specific and this codebase has paid for it once
-already: a beat entry fired `pickready.probe_llm_models` every hour for a whole
-release after the module it imported was deleted, and nothing in the suite
-touched it because nothing in the suite ever called it. Half of that is caught
-by `test_task_registry.py`, which asserts every scheduled entry names a task
-the registry has. The other half is here: an entry that exists in one place and
-not the other.
+  A rule in Terraform with no entry in Python fires a task name the
+  application may not have, every night, for ever, with nobody reading it.
 
-The two halves fail differently and both matter.
+  An entry in Python with no rule in Terraform is a sweep that NEVER RUNS, and
+  that one is silent by construction: a reconciliation sweep with nothing to
+  repair and one that never ran produce the same empty log.
 
-  A rule in Terraform with no entry in Python is a rule that fires a task name
-  the application may not have. It costs one CloudWatch error every interval,
-  for ever, with nobody reading it.
+It also pins the cost rule of CLOUD_WORKLOADS group 4: nothing runs more often
+than nightly, because a 5 or 15 minute sweep keeps the database awake for ever.
+Work that is due at a known moment uses a one-time schedule instead, and the
+tests at the bottom pin what `schedule_once` sends.
 
-  An entry in Python with no rule in Terraform is a sweep that NEVER RUNS. That
-  one is silent by construction: the reconciliation sweeps do nothing when
-  there is nothing to repair, so "not running" and "nothing to do" produce the
-  same empty log.
-
-WHY IT PARSES THE TERRAFORM RATHER THAN A PLAN
------------------------------------------------
-A plan needs an AWS account. This assertion has to hold in CI with no
-credentials at all, the same argument `test_deploy_secret_hygiene.py` makes for
-reading `service_secrets` out of source.
+It parses the Terraform rather than a plan: a plan needs an AWS account, and
+this has to hold in CI with no credentials at all.
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
-from app.workers.schedule import SCHEDULE
+from app.core.config import Settings
+from app.workers import dispatch, schedule
+from app.workers.schedule import NIGHTLY_EXPRESSION, NIGHTLY_TIMEZONE, SCHEDULE
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-#: Discovered, not listed, so an environment added without a schedule block is
-#: still checked. DOT-PREFIXED DIRECTORIES ARE SKIPPED: `infra/legacy/plan-offline.sh`
-#: copies each environment to a `.<env>-offline-plan` sibling (the module paths
-#: are relative, so the copy has to sit at the same depth) and removes it on
-#: exit. One left behind by an interrupted run is a scratch directory, not an
-#: environment, and picking it up makes this suite fail for a reason that has
-#: nothing to do with the schedule.
-ENVIRONMENTS = sorted(
-    path
-    for path in (ROOT / "infra" / "legacy" / "environments").iterdir()
-    if path.is_dir() and not path.name.startswith(".")
+REPO = pathlib.Path(__file__).resolve().parents[2]
+MODULE = REPO / "infra" / "modules" / "schedules"
+FUNCTIONS = REPO / "infra" / "modules" / "functions"
+
+
+def _source(folder: pathlib.Path) -> str:
+    return "\n".join(path.read_text(encoding="utf-8") for path in sorted(folder.glob("*.tf")))
+
+
+def _terraform_nightly() -> set[str]:
+    match = re.search(r"nightly\s*=\s*toset\(\[(.*?)\]\)", _source(MODULE), re.S)
+    assert match, "infra/modules/schedules: the `nightly` task list moved or changed shape"
+    return set(re.findall(r'"([\w.]+)"', match.group(1)))
+
+
+def test_every_nightly_sweep_has_its_rule_and_every_rule_its_sweep() -> None:
+    terraform = _terraform_nightly()
+    python = {entry.task for entry in SCHEDULE}
+    assert terraform, "no tasks parsed: a parser that matches nothing passes by vacuum"
+
+    missing_in_terraform = sorted(python - terraform)
+    assert not missing_in_terraform, (
+        f"infra/modules/schedules has no rule for {missing_in_terraform}. Those "
+        "sweeps would never run."
+    )
+    missing_in_python = sorted(terraform - python)
+    assert not missing_in_python, (
+        f"infra/modules/schedules schedules {missing_in_python}, which "
+        "app/workers/schedule.py does not declare."
+    )
+    assert len(SCHEDULE) == len(python), "a task is scheduled twice"
+
+
+def test_nothing_runs_more_often_than_nightly() -> None:
+    source = _source(MODULE)
+    assert "rate(" not in source, "a rate() rule is a sweep that keeps the database awake"
+    expressions = re.findall(r'schedule_expression\s*=\s*"([^"]+)"', source)
+    assert expressions == [NIGHTLY_EXPRESSION], expressions
+    zones = re.findall(r'schedule_expression_timezone\s*=\s*"([^"]+)"', source)
+    assert zones == [NIGHTLY_TIMEZONE], zones
+    assert re.fullmatch(r"cron\(0 \d+ \* \* \? \*\)", NIGHTLY_EXPRESSION), (
+        f"{NIGHTLY_EXPRESSION} is not once a day"
+    )
+
+
+def test_the_rule_names_are_derived_the_same_way_on_both_sides() -> None:
+    assert 'replace(trimprefix(each.key, "pickready."), "_", "-")' in _source(MODULE)
+    rules = [entry.rule for entry in SCHEDULE]
+    assert len(set(rules)) == len(rules)
+    for rule in rules:
+        assert re.fullmatch(r"[a-z0-9-]{1,64}", rule), rule
+
+
+def test_every_scheduled_sweep_carries_a_reason() -> None:
+    """A sweep nobody can justify is a sweep nobody will delete."""
+    for entry in SCHEDULE:
+        assert len(entry.why.split()) >= 8, f"{entry.rule} has no real reason recorded"
+
+
+_DELETED_JOBS = re.compile(
+    r"probe_code_execution|reconcile_coding_submissions"
+    r"|CODING_SUBMISSION_REDISPATCH_MINUTES|CODING_REVIEW_RETRY_MINUTES|CODING_PROBE_DEADLINE_SECONDS",
+    re.IGNORECASE,
 )
 
-#: One `"<rule name>" = { task = "...", rate_expression = "..." }` entry.
-_ENTRY = re.compile(
-    r'"(?P<rule>[\w-]+)"\s*=\s*\{\s*'
-    r'task\s*=\s*"(?P<task>[\w.]+)"\s*'
-    r'rate_expression\s*=\s*"(?P<rate>[^"]+)"\s*'
-    r"\}",
-    re.MULTILINE,
-)
+
+def test_the_code_execution_jobs_are_gone() -> None:
+    """S-20: no sandbox in the new stack, so nothing probes or reconciles it."""
+    from app.workers.registry import UnknownTask, resolve
+    from tests.removal_sweep import REPO as SWEPT_REPO, sweep
+
+    for name in ("pickready.probe_code_execution", "pickready.reconcile_coding_submissions"):
+        with pytest.raises(UnknownTask):
+            resolve(name)
+    hits = sweep(
+        _DELETED_JOBS,
+        exempt=(
+            # The old Terraform still mirrors the old schedule; it retires with it.
+            SWEPT_REPO / "infra" / "legacy",
+            # This file names what it sweeps for.
+            pathlib.Path(__file__),
+        ),
+    )
+    assert not hits, hits
 
 
-def _terraform_schedule(environment: pathlib.Path) -> dict[str, tuple[str, str]]:
-    """The `schedules` map from one environment's `module "scheduler"` block."""
-    source = (environment / "main.tf").read_text(encoding="utf-8")
-    start = source.index('module "scheduler"')
-    block = source[start:]
-    block = block[block.index("schedules = {") :]
-    return {
-        match.group("rule"): (match.group("task"), match.group("rate"))
-        for match in _ENTRY.finditer(block)
+def test_the_client_role_names_match_the_functions_module() -> None:
+    """infra/production grants `vivekium-wl-<function name>`; that is only the
+    role's name while the functions module names both the same way."""
+    source = _source(FUNCTIONS)
+    assert 'function_name = "${var.name_prefix}-${each.key}"' in source
+    assert 'name                 = substr("vivekium-wl-${var.name_prefix}-${each.key}", 0, 64)' in source
+    production = (REPO / "infra" / "production" / "main.tf").read_text(encoding="utf-8")
+    assert '"vivekium-wl-${module.functions.functions[k].name}"' in production
+
+
+def test_the_functions_receive_the_schedule_environment() -> None:
+    """Without it every one-time schedule is refused and only the nightly check runs."""
+    production = (REPO / "infra" / "production" / "main.tf").read_text(encoding="utf-8")
+    functions_call = production.split('module "functions" {', 1)[1].split("\n}", 1)[0]
+    assert "module.schedules.function_environment" in functions_call
+
+def test_the_function_environment_names_real_settings() -> None:
+    outputs = (MODULE / "outputs.tf").read_text(encoding="utf-8")
+    block = outputs[outputs.index('output "function_environment"') :]
+    names = set(re.findall(r"^\s*([A-Z_]+)\s*=", block, re.M))
+    assert names == {"SCHEDULE_GROUP_NAME", "SCHEDULER_ROLE_ARN", "SCHEDULE_TARGET_ARN"}
+    example = (REPO / ".env.example").read_text(encoding="utf-8")
+    for name in names:
+        assert name.lower() in Settings.model_fields, name
+        assert f"\n{name}=" in example, f"{name} is not in .env.example"
+
+
+# -- schedule_once ----------------------------------------------------------
+
+
+class _FakeScheduler:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    def create_schedule(self, **kwargs) -> dict:
+        self.calls.append(kwargs)
+        return {"ScheduleArn": "arn"}
+
+
+def _aws(monkeypatch, **settings) -> _FakeScheduler:
+    fake = _FakeScheduler()
+    monkeypatch.setattr(dispatch, "backend", lambda: dispatch.BACKEND_AWS)
+    monkeypatch.setattr(schedule, "_scheduler_client", lambda: fake)
+    values = {
+        "schedule_group_name": "vivekium",
+        "scheduler_role_arn": "arn:aws:iam::111122223333:role/vivekium-wl-vivekium-scheduler",
+        "schedule_target_arn": "arn:aws:sqs:ap-south-1:111122223333:vivekium-data-duties",
+        "aws_region": "ap-south-1",
+    }
+    values.update(settings)
+    monkeypatch.setattr(schedule, "get_settings", lambda: SimpleNamespace(**values))
+    return fake
+
+
+def test_a_one_time_schedule_sends_the_sweep_payload_and_deletes_itself(monkeypatch) -> None:
+    fake = _aws(monkeypatch)
+    at = datetime.now(timezone.utc) + timedelta(hours=48)
+    name = schedule.schedule_once("pickready.remind_unsaved_skills", at)
+
+    (call,) = fake.calls
+    assert call["Name"] == name and len(name) <= 64
+    assert name.startswith("remind-unsaved-skills-")
+    assert call["GroupName"] == "vivekium"
+    assert call["ActionAfterCompletion"] == "DELETE"
+    assert call["ScheduleExpressionTimezone"] == "UTC"
+    due = (at + schedule.ONE_TIME_MARGIN).strftime("%Y-%m-%dT%H:%M:%S")
+    assert call["ScheduleExpression"] == f"at({due})"
+    target = call["Target"]
+    assert target["Arn"].endswith(":vivekium-data-duties")
+    assert target["RoleArn"].endswith(":role/vivekium-wl-vivekium-scheduler")
+    assert json.loads(target["Input"]) == {
+        "run_id": "",
+        "task": "pickready.remind_unsaved_skills",
+        "args": [],
+        "kwargs": {},
+        "dispatch_attempt": 0,
     }
 
 
-def _python_schedule() -> dict[str, tuple[str, str]]:
-    return {entry.rule: (entry.task, entry.rate_expression) for entry in SCHEDULE}
+def test_a_moment_already_past_is_scheduled_for_now(monkeypatch) -> None:
+    fake = _aws(monkeypatch)
+    before = datetime.now(timezone.utc)
+    schedule.schedule_once("pickready.reconcile_proctoring_sessions", before - timedelta(days=1))
+    expression = fake.calls[0]["ScheduleExpression"]
+    due = datetime.strptime(expression, "at(%Y-%m-%dT%H:%M:%S)").replace(tzinfo=timezone.utc)
+    assert before.replace(microsecond=0) + schedule.ONE_TIME_MARGIN <= due
+    assert due <= datetime.now(timezone.utc) + schedule.ONE_TIME_MARGIN
 
 
-def test_the_environments_are_discovered_rather_than_listed() -> None:
-    """A guard on the guard.
-
-    Every assertion below is parametrised over what is on disk, so an
-    environment added without a schedule block would simply not be checked if
-    this list came back empty or short.
-    """
-    names = {path.name for path in ENVIRONMENTS}
-    assert {"pilot", "staging", "production"} <= names, names
+def test_missing_configuration_refuses_rather_than_dropping_the_schedule(monkeypatch) -> None:
+    fake = _aws(monkeypatch, scheduler_role_arn="")
+    with pytest.raises(schedule.ScheduleError, match="scheduler_role_arn"):
+        schedule.schedule_once("pickready.reconcile_assessment_recordings", datetime.now(timezone.utc))
+    assert not fake.calls
 
 
-@pytest.mark.parametrize("environment", ENVIRONMENTS, ids=lambda p: p.name)
-def test_every_terraform_rule_matches_the_python_schedule(
-    environment: pathlib.Path,
-) -> None:
-    terraform = _terraform_schedule(environment)
-    python = _python_schedule()
+def test_a_refused_create_is_raised_as_a_schedule_error(monkeypatch) -> None:
+    fake = _aws(monkeypatch)
 
-    assert terraform, (
-        f"{environment.name}: no schedules parsed out of its scheduler module. "
-        "Either the block moved or the entry shape changed, and a parser that "
-        "silently matches nothing would let every assertion below pass by vacuum."
-    )
+    def refuse(**_kwargs):
+        raise RuntimeError("throttled")
 
-    missing_in_terraform = sorted(set(python) - set(terraform))
-    assert not missing_in_terraform, (
-        f"{environment.name} has no rule for {missing_in_terraform}. Those "
-        "sweeps would never run, and a reconciliation sweep that never runs is "
-        "indistinguishable from one with nothing to repair."
-    )
-
-    missing_in_python = sorted(set(terraform) - set(python))
-    assert not missing_in_python, (
-        f"{environment.name} schedules {missing_in_python}, which "
-        "app/workers/schedule.py does not declare. A rule naming a task the "
-        "registry may not have costs one error every interval, for ever."
-    )
-
-    for rule, (task, rate) in python.items():
-        assert terraform[rule] == (task, rate), (
-            f"{environment.name}: rule {rule!r} is {terraform[rule]} in "
-            f"Terraform and {(task, rate)} in Python."
-        )
+    fake.create_schedule = refuse
+    with pytest.raises(schedule.ScheduleError, match="RuntimeError"):
+        schedule.schedule_once("pickready.remind_unsaved_skills", datetime.now(timezone.utc))
 
 
-def test_the_rate_expressions_are_well_formed() -> None:
-    """`rate(N unit)` with the unit agreeing with N.
+def test_an_unknown_task_is_refused_before_anything_is_created(monkeypatch) -> None:
+    from app.workers.registry import UnknownTask
 
-    AWS refuses `rate(1 minutes)` and `rate(5 minute)`, and the error arrives at
-    apply time naming the expression rather than the entry that built it.
-    """
-    for entry in SCHEDULE:
-        match = re.fullmatch(r"rate\((\d+) (minute|minutes|hour|hours)\)", entry.rate_expression)
-        assert match, f"{entry.rule}: {entry.rate_expression!r} is not a rate expression"
-        count = int(match.group(1))
-        plural = match.group(2).endswith("s")
-        assert plural == (count != 1), (
-            f"{entry.rule}: {entry.rate_expression!r} mixes a count and a unit "
-            "AWS will refuse at apply time"
-        )
+    fake = _aws(monkeypatch)
+    with pytest.raises(UnknownTask):
+        schedule.schedule_once("pickready.no_such_task", datetime.now(timezone.utc))
+    assert not fake.calls
 
 
-def test_every_scheduled_rule_carries_a_reason() -> None:
-    """`why` is not decoration.
+def test_the_record_backend_remembers_the_due_moment(monkeypatch) -> None:
+    monkeypatch.setattr(dispatch, "backend", lambda: dispatch.BACKEND_RECORD)
+    schedule.clear_recorded()
+    at = datetime.now(timezone.utc) + timedelta(minutes=2)
+    schedule.schedule_once("pickready.reconcile_proctoring_sessions", at)
+    (entry,) = schedule.recorded()
+    assert entry.task == "pickready.reconcile_proctoring_sessions"
+    assert entry.at == at + schedule.ONE_TIME_MARGIN
+    schedule.clear_recorded()
 
-    A sweep nobody can justify is a sweep nobody will delete when it stops
-    being needed, and the schedule is the one place in this product where the
-    cost of an entry is invisible: it runs for ever and does nothing visible
-    when there is nothing to repair.
-    """
-    for entry in SCHEDULE:
-        assert len(entry.why.split()) >= 8, f"{entry.rule} has no real reason recorded"
+
+@pytest.mark.parametrize("entry", SCHEDULE, ids=lambda e: e.rule)
+def test_every_sweep_name_fits_a_one_time_schedule_name(entry) -> None:
+    assert len(f"{entry.rule}-{'0' * 32}") <= 64

@@ -6,7 +6,7 @@ The first draft of the W7.2 probe put these ids in `app/scripts/`, and
 `tests/test_llm_task_routing.py::test_no_other_model_id_appears_in_executable_code`
 failed it immediately. That test is right and the placement was wrong.
 
-`MODEL_FOR_TASK` is a closed mapping onto `gpt-5.6-terra` and `gpt-5.6-luna`,
+`MODEL_FOR_TASK` is a closed mapping onto `gpt-6.1-terra` and `gpt-6-luna`,
 and the value of that closure is that a candidate's GRADE cannot be produced by
 an unreviewed model. `app/evaluation/` is the ONE exempt prefix, and the
 exemption is not a convenience: `tests/test_judge_isolation.py` proves by AST

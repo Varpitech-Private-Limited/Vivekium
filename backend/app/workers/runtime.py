@@ -477,7 +477,7 @@ def _execute(spec, name, run_id, args, kwargs, cap, remaining_seconds, tracked):
         elapsed = time.monotonic() - attempt_started
         payload = result if isinstance(result, dict) else {"result": result}
         if tracked:
-            # The ledger first: it is the terminal truth, Redis only a cache.
+            # The ledger first: it is the terminal truth, the store only a cache.
             _ledger(jobs.complete, run_id)
         if run_id:
             _run(status.write(run_id, status.STATE_SUCCESS, payload))

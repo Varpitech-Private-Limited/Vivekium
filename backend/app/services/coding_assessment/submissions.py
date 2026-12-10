@@ -21,8 +21,8 @@ THE ORDER IS THE DESIGN
    batch, and the first runtime error message among them is kept, because a
    public input cannot carry the answer key.
 4. REVIEW. The code-quality review (`review.review_code_quality`) runs once
-   execution is complete. A failed review is `review_status='failed'` and the
-   sweep asks again; it is never replaced by a template.
+   execution is complete. A failed review is `review_status='failed'`; it is
+   never replaced by a template.
 5. FILE AND HAND OVER. The answer is filed in the evidence ledger through
    `assessment_pipeline.evidence.record_answer_evidence`, the one ledger
    writer. When the conversation is complete, nothing on it is still open and
@@ -152,7 +152,7 @@ STATE_WORD_CHECKED = "Checked"
 
 #: One resubmission per invocation after a lost ticket. A second loss inside
 #: the same invocation means the host is being replaced under us; the task's
-#: retry loop and the sweep take it from there.
+#: retry loop takes it from there.
 _RESUBMITS_PER_INVOCATION = 1
 
 

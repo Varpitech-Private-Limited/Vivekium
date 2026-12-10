@@ -1,6 +1,6 @@
 # Cloud workload placement
 
-**Status:** decided, pending (register I-39). **Reviewed:** 2026-11-30 (read against `backend/app`, `frontend/`, `workers/schedule.py` and vendor documentation). Built in code so far: the two polling rows of group 1 (rebuild task 3.6, not yet released); the rest is not built or deployed. Direction: [register](../decisions/REGISTER.md) I-30 to I-38: **serverless first, a few on-demand containers, no conventional always-on servers, idle cost as close to zero as possible.** Delivery is [DEVOPS_DELIVERY.md](DEVOPS_DELIVERY.md).
+**Status:** decided, pending (register I-39). **Reviewed:** 2026-11-30 (read against `backend/app`, `frontend/`, `workers/schedule.py` and vendor documentation). Built in code so far: the two polling rows of group 1 (rebuild task 3.6) and the group 4 schedules (rebuild task 3.8), neither yet released; the rest is not built or deployed. Direction: [register](../decisions/REGISTER.md) I-30 to I-38: **serverless first, a few on-demand containers, no conventional always-on servers, idle cost as close to zero as possible.** Delivery is [DEVOPS_DELIVERY.md](DEVOPS_DELIVERY.md).
 
 Evidence marks: **M** measured here, **D** vendor documentation, **C** read from code, **E** estimate, **R** recalled price, not re-read. Prices are US East list prices; no Mumbai price was obtained.
 
@@ -68,10 +68,10 @@ A 5 or 15 minute job keeps the database awake for ever. The replacement is: queu
 | Today | Jobs | Becomes |
 |---|---|---|
 | Every 5 min | `sweep_background_jobs` | Queue redrive and dead-letter alarm; a nightly check |
-| Every 5 min | `refresh_dashboard_views` | Queued after a change, at most once per few minutes while there is activity |
+| Every 5 min | `refresh_dashboard_views` | Nightly. No screen reads `dashboard_job_metrics` (the dashboard reads the live tables), so a refresh queued after every change would serve nobody |
 | Every 5 min, 15 min | `probe_code_execution`, `reconcile_coding_submissions` | Deleted (no sandbox, S-20) |
-| Every 15 min | `reconcile_job_setup`, `reconcile_queued_emails` | Delayed check queued with the work; nightly check |
-| Hourly, time-bound | `remind_unsaved_skills`, `reconcile_proctoring_sessions`, `reconcile_assessment_recordings`, `release_held_assessments` | One-time schedule at the due moment (or the credit purchase event); nightly check |
+| Every 15 min | `reconcile_job_setup`, `reconcile_queued_emails` | Delayed check queued with the work (needs the queue dispatch of rebuild task 3.5, not built); nightly check |
+| Hourly, time-bound | `remind_unsaved_skills`, `reconcile_proctoring_sessions`, `reconcile_assessment_recordings`, `release_held_assessments` | One-time schedule at the due moment: draft landed plus the reminder hours, device pause plus its grace, recording start plus its maximum length and orphan grace; `release_held_assessments` keeps the credit purchase event. Nightly check for all four |
 | Hourly, housekeeping | `reconcile_assessment_credits`, `reconcile_project_intake`, `purge_assessment_media`, `purge_closed_job_assessments`, `reconcile_candidate_erasures`, `reconcile_context_index`, `repair_semantic_index`, `purge_proctoring_events` | Nightly |
 | Daily | `sweep_consent_lifecycle`, `sweep_bgv_reminders`, `expire_credit_lots` | Nightly |
 
@@ -84,11 +84,11 @@ Trade-off: a silently lost task is found within a day instead of an hour. Dead-l
 | Video upload | Browser to S3 in parts; the API only signs | Today each candidate pushes about 448 kbit/s through the API | S3 scales | Removes the heaviest backend load |
 | Video processing (`process_assessment_video`) | **On-demand container (Fargate, ARM)**, started by a queue message, only if measurement justifies re-encoding | A long recording is CPU work for many minutes | About 1 minute to start (E); nobody waits | See below |
 | Watching a video | Browser from a signed link (V-31) | No server decoding | Plays as it loads | Download traffic only |
-| Voice to text | Browser streams directly to Transcribe with a signed link | Replaces upload, queue, batch job and polling; words appear as spoken | No server compute | Streaming about 0.01 USD a minute (D, US East). Browser must send PCM audio. Default limit 25 streams at once: request more (D). Mumbai and `en-IN` supported (D) |
+| Voice to text | Decided 2026-12-08 (A-33), not built: Whisper small on our own compute, one transcription per answer after upload | Amazon Transcribe is not used; the audio is deleted after the transcript is kept | Compute only; the host is chosen by measurement | Cost to be measured on the chosen host (on CPU, Whisper small ran at about 1 times real time on the test PC) |
 | Project parsing (ZIP, GitHub) | Own function, more disk and memory, least permissions | Candidate waits at upload (S-30); each run is isolated, which suits untrusted files | Cold start seconds (E); 100 MB projects fit | Large repositories need strict size caps |
 | Resume reading, report PDF | Bulk queue; PDF inside the API | Short | Fine | none |
-| Models and embeddings | Bedrock calls from the functions above | Not a compute workload | Quota is the limit | New database starts empty, so nothing is re-embedded at launch |
-| Reranking (A-27) | Own function with a small open-source model | Called only from scoring and question writing (C), never while a candidate waits for a reply | A cold start of seconds does not matter | Alternative: the Bedrock Cohere model in Tokyo, no code to host, about 2 USD per 1,000 queries (D, region not stated), data leaves India |
+| Models and embeddings | OpenAI and Voyage API calls from the functions above (A-32) | Not a compute workload | Rate limits are the limit | New database starts empty, so nothing is re-embedded at launch |
+| Reranking (A-32) | Voyage rerank model over its API; nothing to host | Called only from scoring and question writing (C), never while a candidate waits for a reply | Network call; no cold start | Not chosen: own function with a small open-source model. Data leaves India in either case (V-44) |
 | Database migrations | Function run by the release pipeline | Short on a young database | Seconds | Container only if one ever nears 30 minutes |
 | Rare bulk jobs (full re-embed, repair) | The same container definition as video | Long and rare | Minutes | Pay only when run |
 
@@ -124,7 +124,7 @@ The speaker analysis service (P-32); the code sandbox and its tasks `execute_cod
 
 ## 9. Before building: requests and checks
 
-Raise Lambda concurrency, Bedrock model quotas and Transcribe streams; leave the SES sandbox (200 messages a day until approved, D); measure function cold start in Mumbai; load-test 100 concurrent users and 25 concurrent assessments (an engineering assumption); confirm Mumbai prices.
+Raise Lambda concurrency and the OpenAI and Voyage rate limits (Transcribe streams are not needed once Whisper replaces Transcribe, A-33); leave the SES sandbox (200 messages a day until approved, D); measure function cold start in Mumbai; load-test 100 concurrent users and 25 concurrent assessments (an engineering assumption); confirm Mumbai prices.
 
 ## 10. Choices approved by the owner
 

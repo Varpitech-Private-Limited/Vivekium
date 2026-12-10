@@ -1,12 +1,12 @@
 # CLAUDE.md
 
-Vivekium (formerly ReadyPick; Varpitech LLP) is a multi-tenant recruitment platform: Next.js frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvector under row-level security, work dispatched to AWS Lambda and Fargate (no Celery). A candidate applies, is ranked against saved Skills, sits one proctored, server-timed assessment, and yields an immutable PRISM Report graded in words, never numbers.
+Vivekium (formerly ReadyPick; Varpitech Private Limited) is a multi-tenant recruitment platform: Next.js frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvector under row-level security, work dispatched to AWS Lambda and Fargate (no Celery). A candidate applies, is ranked against saved Skills, sits one proctored, server-timed assessment, and yields an immutable V-HINT Analysis graded in words, never numbers.
 
 This file is short on purpose. It holds only what you cannot infer from the code. Everything else is one link away: [docs/README.md](docs/README.md) is the index. `AGENTS.md` carries the same essentials for Codex.
 
 ## Rebuild decided 2026-11-30 (not built)
 
-A from-scratch serverless AWS deployment, Bedrock models behind a model layer and new assessment rules are approved. Where this file or older documents conflict with [the register](docs/decisions/REGISTER.md) rows of 2026-11-29 and 2026-11-30, the register wins for new work. Start from [docs/engineering/rebuild-prompt.md](docs/engineering/rebuild-prompt.md).
+A from-scratch serverless AWS deployment, OpenAI models and Voyage embeddings behind a model layer (A-32, 2026-12-08) and new assessment rules are approved. Where this file or older documents conflict with [the register](docs/decisions/REGISTER.md) rows of 2026-11-29 to 2026-12-08, the register wins for new work. Start from [docs/engineering/rebuild-prompt.md](docs/engineering/rebuild-prompt.md).
 
 ## Documentation discipline
 

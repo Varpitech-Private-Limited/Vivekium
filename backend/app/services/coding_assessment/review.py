@@ -28,8 +28,8 @@ citation verbatim from the code, and no number in the reasoning a recruiter
 reads. A rejection is fed back as the next instruction.
 
 A FAILED REVIEW IS A STATE, NEVER A TEMPLATE. Degraded returns None; the
-submission records `review_status='failed'` and the fifteen-minute sweep asks
-again. Nothing here writes a default review, and `model_id` and
+submission records `review_status='failed'` and stays failed; scoring reads
+it once the coding wait is over. Nothing here writes a default review, and `model_id` and
 `prompt_version` are returned only for a review a model actually wrote.
 """
 from __future__ import annotations

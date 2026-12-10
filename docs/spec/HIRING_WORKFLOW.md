@@ -9,13 +9,13 @@ Where this document describes something that already had a name in the codebase,
 | The workflow calls it | The product calls it | Why they are the same thing |
 |---|---|---|
 | Company Hiring Requirements | **Company Profile** (`companies.about_company`, `work_life`, `benefits_text`) | A company-level statement of what this organisation is, editable afterwards and read by every job this client posts. Every new job snapshots it at creation. |
-| Executive Profile | **PRISM Report** (`services/siddhi/`) | The consolidated, decision-oriented view of one candidate, produced once their assessment completes. It is immutable and has a fixed section order. |
-| Pre-Assessment Report | **AI Match** (Yukti, `services/yukti/`) | The resume-stage reading against the job's saved Skills, before any assessment; its frozen snapshot is the first section of the PRISM Report. |
+| Executive Profile | **V-HINT Analysis** (`services/siddhi/`) | The consolidated, decision-oriented view of one candidate, produced once their assessment completes. It is immutable and has a fixed section order. |
+| Pre-Assessment Report | **AI Match** (Yukti, `services/yukti/`) | The resume-stage reading against the job's saved Skills, before any assessment; its frozen snapshot is the first section of the V-HINT Analysis. |
 
 **No fourth artifact was created for any of them.** One implementation per
 concept: a second free-text "hiring requirements" box beside the Company
 Profile would immediately disagree with it about which one a job is derived
-from, and a second consolidated candidate document beside the PRISM Report
+from, and a second consolidated candidate document beside the V-HINT Analysis
 would force a choice about which one a recruiter is looking at.
 
 ---
@@ -54,7 +54,7 @@ would force a choice about which one a recruiter is looking at.
                        Assessment
                             |
                             v
-                      PRISM Report
+                      V-HINT Analysis
                             |
                             v
                      Final ranking
@@ -265,7 +265,7 @@ page nobody opens again.
 
 ## 5. What this document deliberately does not add
 
-- **No "Executive Profile" table.** The PRISM Report is that artifact and it is
+- **No "Executive Profile" table.** The V-HINT Analysis is that artifact and it is
   already immutable with a fixed section order. A second one would force a
   choice about which document a recruiter is reading.
 - **No second Company Hiring Requirements field.** The Company Profile is it,

@@ -15,7 +15,7 @@ The agent writes, tests, proposes, observes and prepares. The pipeline changes p
 | Agent on the owner's machine, AWS | Access key and secret of the new account's IAM administrator user | Full |
 | Agent on the owner's machine, GitHub | The existing logins `SaravanKumarMK` and `manjuchro`; no new account | Full, including administration |
 | GitHub pipelines | OIDC roles; no AWS key stored in GitHub | Plan: read. Release: apply, only from the `production` environment |
-| Review bot in CI | OIDC role | One model on Bedrock |
+| Review bot in CI | OIDC role | One model from OpenAI (A-32) |
 | Running functions | One role each | Only what that function needs |
 | Vendor keys (Firebase, Razorpay, Tavily) | Typed by the owner straight into AWS | Read by the functions that use them |
 
@@ -65,4 +65,4 @@ Gates run only for what changed, in parallel.
 
 ## 7. Only a person can do these
 
-Create the AWS account, administrator user, keys and payment method; set MFA; accept terms and model-access forms; change name servers at Squarespace; Google Workspace administration; payment provider verification; type vendor secrets; approve releases and irreversible deletions.
+Create the AWS account, administrator user, keys and payment method; set MFA; accept terms and model-access forms; add DNS records at Squarespace (I-53); Google Workspace administration; payment provider verification; type vendor secrets; approve releases and irreversible deletions.

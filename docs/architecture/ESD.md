@@ -3,7 +3,7 @@
 **Status:** current. **Reviewed:** 2026-10-14 against the decision register, the specs it links and the module, table and test names it cites (names were checked to exist; behaviour is described from the specs and prior records, not re-run). **Updated:** 2026-10-30 (A-24). Sections that rest on an owner decision not yet built say so.
 **Authority:** the latest dated owner decisions ([../decisions/REGISTER.md](../decisions/REGISTER.md)) and the specifications in [../spec/](../spec/); code, migrations and tests are the evidence of what exists. Removed designs are in [../history/](../history/).
 
-**Decided, pending (2026-11-30):** a rebuild replaces much of this page: serverless AWS in Mumbai, Bedrock models behind a model layer, new assessment and proctoring rules. See [workload placement](CLOUD_WORKLOADS.md), [AI design](AI_DESIGN.md) and the [register](../decisions/REGISTER.md).
+**Decided, pending (2026-11-30):** a rebuild replaces much of this page: serverless AWS in Mumbai, OpenAI models and Voyage embeddings behind a model layer (A-32), new assessment and proctoring rules. See [workload placement](CLOUD_WORKLOADS.md), [AI design](AI_DESIGN.md) and the [register](../decisions/REGISTER.md).
 
 ## 1. Purpose
 
@@ -57,8 +57,8 @@ Four authenticated workspaces (Provider, Company, Candidate, Business Developmen
 | API | Python 3.12, FastAPI, Pydantic v2, Gunicorn with Uvicorn workers |
 | Persistence | SQLAlchemy async, asyncpg, Alembic; PostgreSQL 16 with pgvector (1024-dimension vectors) |
 | Background work | `app/workers/dispatch` to AWS Lambda (seconds) and on-demand Fargate (minutes); no Celery. EventBridge Scheduler for sweeps |
-| Cache and state | DynamoDB on demand (`core/kv.py`, table `vivekium-state`): tenant-keyed caches. Redis 7 (`noeviction`) until rebuild task 3.4 moves the rest: rate limits, run status, auth sessions, proctoring counters |
-| Models | OpenAI `gpt-5.6-terra` (judge and write), `gpt-5.6-luna` (extract and classify), Voyage `voyage-4` (every embedding) plus a Voyage rerank model; closed mapping, no fallback chain |
+| Cache and state | DynamoDB on demand (`core/kv.py`, table `vivekium-state`): tenant-keyed caches, auth sessions, context tokens, security codes, rate limits, the web-search breaker, proctoring state and run status (rebuild task 3.4). Redis 7 remains only for the health check's ping until it is retired |
+| Models | OpenAI `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), Voyage `voyage-4` (every embedding) plus a Voyage rerank model; closed mapping, no fallback chain |
 | Identity | Firebase Authentication (Google, email and password) plus application-issued JWT sessions |
 | Files | Private S3, content-addressed, KMS-encrypted |
 | Payments | Razorpay subscriptions (monthly plans) and Orders (Starter top-up), webhooks deduplicated; per-credit pricing replaces the plans (C-10, decided, not built) |
@@ -97,7 +97,7 @@ Notable `backend/app/services/` packages: `hiring/` (Sutra, gates, runbook_data)
 
 Migrations: linear chain, head `0137_public_demo`; additive and guarded; run as a one-off job before traffic moves, never from every replica.
 
-- **Identity and tenancy:** users and Firebase mapping, tenants (`tenants.status`: onboarding, active, prospect, archived), company profiles and departments, roles, capabilities and per-user overrides, staff invitations, sessions in Redis, append-only `audit_log`.
+- **Identity and tenancy:** users and Firebase mapping, tenants (`tenants.status`: onboarding, active, prospect, archived), company profiles and departments, roles, capabilities and per-user overrides, staff invitations, sessions on the short-lived store (`core/kv.py`), append-only `audit_log`.
 - **Job setup and contract:** `jobs`, `job_competencies` (the Skills store: bucket, priority, hidden evidence line, `authored_by`), `job_swot_analyses`, `job_skill_snapshots` (insert-only contract), `job_leadership_contexts`, `job_assignments`.
 - **Candidates and applications:** candidates, reusable profile form, resumes, `job_candidate_links` (source, validation fields, pipeline status mirror, Yukti columns), `pipeline_status` history, interview rounds, team reviews, `candidate_updates`, conversations and messages, `candidate_projects` (derived evidence only).
 - **Assessment:** `assessment_conversations` (the invitation), `candidate_questions`, `assessment_answers`, `assessment_pauses`, `voice_answers`, `video_recordings`, proctoring sessions and events, the evidence ledger (`evidence_items`, claims and links), `evaluations`, `functional_skills_reports` and `report_dimensions` (insert-only), review dispositions, `context_chunks` (retrieval index with provenance).
@@ -110,7 +110,7 @@ Migrations: linear chain, head `0137_public_demo`; additive and guarded; run as 
 
 The browser signs in with Firebase (Google, or email and password) and sends the ID token to `/api/v1/auth/firebase/session`. No challenge is drawn and no proof is checked (A-24). The field `captcha_purpose` is only the portal filter (candidate, org, owner, bd). `captcha_proof` may still be sent by an old client and is not read. The API verifies the token, resolves the account's workspace from its own record (the sign-in form never asks; a chooser appears only when one identity holds several memberships) and issues application sessions with distinct JWT audiences for provider owner, company and candidate; BD sessions use the owner audience with no tenant context. Google never signs in a company role. The CAPTCHA removal is deployed on `readypick-pilot-api:56` and `readypick-pilot-frontend:46`.
 
-Cookies (access, refresh, session hint) are httpOnly, Secure on HTTPS, SameSite=Strict, with no Max-Age, so a session ends with the browser. The access JWT lives 15 minutes; a Redis session record enforces 30 minutes idle, moved only by real user activity. Refresh rotation is atomic; logout or password change revokes the server record; a cookie with no session id is refused. Firebase identity is held only in memory. Password reset and change are server-side behind a security code and a single-use ticket. `tenants` and `users` have forced RLS; login, refresh and workspace resolution use the documented identity-resolution bypass. Candidate identity: one person, one record, resolved by `candidates.user_id`. Rules: [../engineering/security.md](../engineering/security.md).
+Cookies (access, refresh, session hint) are httpOnly, Secure on HTTPS, SameSite=Strict, with no Max-Age, so a session ends with the browser. The access JWT lives 15 minutes; a session record on the short-lived store enforces 30 minutes idle, moved only by real user activity. Refresh rotation is atomic (one compare-and-set); logout or password change revokes the server record; a cookie with no session id is refused. Firebase identity is held only in memory. Password reset and change are server-side behind a security code and a single-use ticket. `tenants` and `users` have forced RLS; login, refresh and workspace resolution use the documented identity-resolution bypass. Candidate identity: one person, one record, resolved by `candidates.user_id`. Rules: [../engineering/security.md](../engineering/security.md).
 
 ## 8. Authorization and database isolation
 
@@ -186,7 +186,7 @@ Routes are grouped by domain (authentication, companies and staff, jobs, job set
 
 ## 19. Background processing and schedules
 
-Every task is `@task(name, route, rls)`; `Route.LAMBDA` for seconds, `Route.ECS` for minutes (scoring, question generation, recording processing). Requests dispatch with `dispatch_after_commit`. Retries live in `runtime.run_task` only. Sweeps run from EventBridge Scheduler and are mirrored in `workers/schedule.py` (a parity test compares them). Spec: [../spec/BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
+Every task is `@task(name, route, rls)`; `Route.LAMBDA` for seconds, `Route.ECS` for minutes (scoring, question generation, recording processing). Requests dispatch with `dispatch_after_commit`. Retries live in `runtime.run_task` only. Sweeps run nightly from EventBridge Scheduler (`infra/modules/schedules`, mirrored in `workers/schedule.py`; a parity test compares them), and work due at a known moment gets a one-time schedule created by the code. Spec: [../spec/BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
 
 ## 20. Caching, pagination and performance
 

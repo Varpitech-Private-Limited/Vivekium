@@ -1,29 +1,21 @@
-"""Six-digit security codes and their tickets, against the real Redis.
+"""Six-digit security codes and their tickets, against the real store (DynamoDB Local).
 
 Registration and password security only (auth spec 2.7); never a login code.
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import time
 import uuid
 
 import pytest
-from redis.exceptions import RedisError
 
-from app.core import cache
+from app.core import kv
 from app.core.config import get_settings
 from app.services import security_codes
 
-
-
-async def _redis_or_skip() -> None:
-    client = cache._redis()  # noqa: SLF001
-    if client is None:
-        pytest.skip("no Redis client could be built for REDIS_URL")
-    try:
-        await client.ping()
-    except (RedisError, OSError):
-        pytest.skip("no Redis reachable at REDIS_URL")
+pytestmark = pytest.mark.usefixtures("state_table")
 
 
 def _subject() -> str:
@@ -31,7 +23,7 @@ def _subject() -> str:
 
 
 async def _clear_cooldown(purpose: str, subject: str) -> None:
-    await cache._redis().delete(security_codes._cooldown_key(purpose, subject))  # noqa: SLF001
+    await kv.delete(security_codes._cooldown_key(purpose, subject))  # noqa: SLF001
 
 
 def _wrong(code: str) -> str:
@@ -39,7 +31,6 @@ def _wrong(code: str) -> str:
 
 
 async def test_a_code_is_six_digits_and_right_exactly_once() -> None:
-    await _redis_or_skip()
     subject = _subject()
     code = await security_codes.issue_code("password_reset", subject)
     assert len(code) == 6 and code.isdigit()
@@ -48,29 +39,28 @@ async def test_a_code_is_six_digits_and_right_exactly_once() -> None:
     assert await security_codes.check_code("password_reset", subject, code) is False
 
 
-async def test_redis_holds_an_hmac_never_the_code_or_the_address() -> None:
-    await _redis_or_skip()
+async def test_the_store_holds_an_hmac_never_the_code_or_the_address() -> None:
     subject = _subject()
     code = await security_codes.issue_code("company_register", subject)
     key = security_codes._key("company_register", subject)  # noqa: SLF001
-    stored = await cache._redis().hgetall(key)  # noqa: SLF001
-    assert code not in "".join(stored.values())
+    raw = await kv.get(key)
+    stored = json.loads(raw)
+    assert code not in raw and subject.lower() not in raw
     assert subject.lower() not in key
-    assert 0 < await cache._redis().ttl(key) <= get_settings().security_code_ttl_seconds  # noqa: SLF001
+    left = stored["expires_at"] - int(time.time())
+    assert 0 < left <= get_settings().security_code_ttl_seconds
 
 
 async def test_a_wrong_code_is_refused_and_counted() -> None:
-    await _redis_or_skip()
     subject = _subject()
     code = await security_codes.issue_code("password_change", subject)
     assert await security_codes.check_code("password_change", subject, _wrong(code)) is False
-    stored = await cache._redis().hgetall(security_codes._key("password_change", subject))  # noqa: SLF001
-    assert stored["attempts"] == "1"
+    stored = json.loads(await kv.get(security_codes._key("password_change", subject)))  # noqa: SLF001
+    assert stored["attempts"] == 1
     assert await security_codes.check_code("password_change", subject, code) is True
 
 
 async def test_the_attempt_limit_spends_the_code() -> None:
-    await _redis_or_skip()
     subject = _subject()
     code = await security_codes.issue_code("password_change", subject)
     for _ in range(get_settings().security_code_max_attempts):
@@ -79,16 +69,16 @@ async def test_the_attempt_limit_spends_the_code() -> None:
 
 
 async def test_an_expired_code_is_refused() -> None:
-    await _redis_or_skip()
     subject = _subject()
     code = await security_codes.issue_code("password_reset", subject)
     key = security_codes._key("password_reset", subject)  # noqa: SLF001
-    await cache._redis().hset(key, "expires_at", str(int(time.time()) - 1))  # noqa: SLF001
+    # The item is still live; the expiry the code carries has passed.
+    stored = json.loads(await kv.get(key))
+    await kv.set(key, json.dumps({**stored, "expires_at": int(time.time()) - 1}), 60)
     assert await security_codes.check_code("password_reset", subject, code) is False
 
 
 async def test_a_resend_is_held_back_by_the_cooldown() -> None:
-    await _redis_or_skip()
     subject = _subject()
     await security_codes.issue_code("company_register", subject)
     with pytest.raises(security_codes.CodeCooldown) as exc:
@@ -99,7 +89,6 @@ async def test_a_resend_is_held_back_by_the_cooldown() -> None:
 
 
 async def test_a_new_code_replaces_the_old_one() -> None:
-    await _redis_or_skip()
     subject = _subject()
     first = await security_codes.issue_code("company_register", subject)
     await _clear_cooldown("company_register", subject)
@@ -111,7 +100,6 @@ async def test_a_new_code_replaces_the_old_one() -> None:
 
 
 async def test_a_code_is_bound_to_its_purpose_and_subject() -> None:
-    await _redis_or_skip()
     subject = _subject()
     code = await security_codes.issue_code("password_reset", subject)
     assert await security_codes.check_code("password_change", subject, code) is False
@@ -120,7 +108,6 @@ async def test_a_code_is_bound_to_its_purpose_and_subject() -> None:
 
 
 async def test_malformed_input_is_simply_wrong() -> None:
-    await _redis_or_skip()
     subject = _subject()
     await security_codes.issue_code("password_reset", subject)
     for entered in ("", "12345", "1234567", "abcdef"):
@@ -134,7 +121,10 @@ async def test_only_the_three_purposes_exist() -> None:
 
 
 async def test_no_store_means_no_code(monkeypatch) -> None:
-    monkeypatch.setattr(cache, "_redis", lambda: None)
+    def unavailable():
+        raise kv.KvUnavailable("TABLE_NAME is not set")
+
+    monkeypatch.setattr(kv, "_table", unavailable)
     with pytest.raises(security_codes.SecurityCodesUnavailable) as exc:
         await security_codes.issue_code("password_reset", _subject())
     assert exc.value.status_code == 503
@@ -143,7 +133,6 @@ async def test_no_store_means_no_code(monkeypatch) -> None:
 
 
 async def test_a_ticket_is_single_use_and_names_its_subject() -> None:
-    await _redis_or_skip()
     subject = _subject()
     ticket = await security_codes.mint_ticket("password_reset", subject)
     assert await security_codes.redeem_ticket("password_change", ticket) is None
@@ -151,3 +140,34 @@ async def test_a_ticket_is_single_use_and_names_its_subject() -> None:
     assert await security_codes.redeem_ticket("password_reset", ticket) == subject.lower()
     assert await security_codes.redeem_ticket("password_reset", ticket) is None
     assert await security_codes.redeem_ticket("password_reset", "") is None
+
+
+async def test_concurrent_right_answers_have_exactly_one_winner() -> None:
+    """The same right code entered five times at once is accepted exactly once."""
+    subject = _subject()
+    code = await security_codes.issue_code("password_reset", subject)
+    results = await asyncio.gather(
+        *(security_codes.check_code("password_reset", subject, code) for _ in range(5))
+    )
+    assert results.count(True) == 1
+
+
+async def test_concurrent_wrong_answers_are_each_counted() -> None:
+    """Racing wrong guesses cannot share one count and so outrun the limit."""
+    subject = _subject()
+    code = await security_codes.issue_code("password_change", subject)
+    await asyncio.gather(
+        *(security_codes.check_code("password_change", subject, _wrong(code)) for _ in range(3))
+    )
+    stored = json.loads(await kv.get(security_codes._key("password_change", subject)))  # noqa: SLF001
+    assert stored["attempts"] == 3
+
+
+async def test_concurrent_redemptions_of_one_ticket_have_exactly_one_winner() -> None:
+    subject = _subject()
+    ticket = await security_codes.mint_ticket("password_reset", subject)
+    results = await asyncio.gather(
+        *(security_codes.redeem_ticket("password_reset", ticket) for _ in range(10))
+    )
+    assert results.count(subject.lower()) == 1
+    assert results.count(None) == 9

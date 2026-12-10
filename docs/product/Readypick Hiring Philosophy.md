@@ -167,7 +167,7 @@ A lower layer may **tune** a higher layer within declared bounds. A lower layer 
 
 # PART 0 — EXECUTIVE SUMMARY
 
-*(This part replaces what was previously scoped as a "Prism Report." It is written to be read standalone by an executive audience in twelve minutes, and to be handed to a prospective client without further editing.)*
+*(This part replaces what was previously scoped as a "V-HINT Analysis." It is written to be read standalone by an executive audience in twelve minutes, and to be handed to a prospective client without further editing.)*
 
 ## 0.1 The single sentence
 

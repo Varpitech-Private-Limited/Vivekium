@@ -47,6 +47,7 @@ from app.models.dual_mode import (
     VideoRecordingSegment,
 )
 from app.services.video import keys, lifecycle, storage
+from app.workers.schedule import schedule_once_after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +154,17 @@ async def create_recording(
     await session.flush()
     recording.s3_compressed_key = keys.compressed_key(conversation.id, recording.id)
     await session.flush()
+    # By then no live session can still be recording, so an orphan or a lost
+    # processing hand-off is past its grace (`orphaned_recordings`). The
+    # nightly rule is the check behind it.
+    settings = get_settings()
+    schedule_once_after_commit(
+        session,
+        "pickready.reconcile_assessment_recordings",
+        recording.started_at
+        + timedelta(seconds=settings.video_max_duration_seconds)
+        + timedelta(minutes=settings.video_orphan_grace_minutes),
+    )
     return recording
 
 

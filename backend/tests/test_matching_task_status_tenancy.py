@@ -3,7 +3,7 @@
 THE DEFECT THIS PINS
 --------------------
 `GET /matching/tasks/{task_id}` had no tenant check at all. The run-status
-record lives in Redis keyed by the task id alone (`workers/status`), so a user
+record lived in Redis (now `core/kv.py`) keyed by the task id alone (`workers/status`), so a user
 of ANY tenant holding `trigger_matching` could read any other tenant's run by
 its id, and nothing recorded which job a task belonged to. The replacement,
 `GET /matching/jobs/{job_id}/tasks/{task_id}`, resolves the job through the RLS

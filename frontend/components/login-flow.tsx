@@ -29,6 +29,7 @@ import { Label } from "@/components/ui/label";
 import { GoogleMark } from "@/components/google-mark";
 import { ForgotPassword } from "@/components/forgot-password";
 import { PortalSwitch } from "@/components/portal-switch";
+import { useWakeOnIntent } from "@/lib/wake-on-intent";
 
 /**
  * Which sign-in page this is. The surface is the portal: a candidate page
@@ -95,6 +96,7 @@ export function LoginFlow({
 }) {
   const router = useRouter();
   const { setSession } = useAuth();
+  useWakeOnIntent();
   const purpose = PURPOSE[surface];
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");

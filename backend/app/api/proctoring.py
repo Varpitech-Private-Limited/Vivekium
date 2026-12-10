@@ -16,7 +16,7 @@ event takes, whether a warning is issued, whether the session ends) lives in
 `services/proctoring/ingestion.py`; every threshold in `config.py`. A route
 here loads rows, checks ownership, hands off and maps three exceptions to
 status codes: an ended session is 409, an over-limit browser is 429, an
-unreachable Redis is 503. The last one is deliberate: a proctoring decision
+unreachable state store is 503. The last one is deliberate: a proctoring decision
 that could not be made must never read as "nothing happened".
 """
 from __future__ import annotations

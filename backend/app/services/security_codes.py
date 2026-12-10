@@ -12,13 +12,14 @@ shares none of its names, and user-facing copy calls this a "security code".
 
 WHAT IS STORED AND WHAT NEVER IS
 --------------------------------
-Redis holds `security_code:{purpose}:{subject digest}` with the HMAC of the
-code (keyed with the application secret and bound to the purpose and subject),
-the attempt count and the expiry. The plaintext exists in two places for its
-whole life: the return value of `issue_code`, which the caller hands straight
-to the platform security email, and the mailbox it lands in. It is never
-persisted, logged or audited. The subject (an email address or a user id) is
-hashed into the key, so a Redis dump does not list who asked for a code.
+The short-lived store (`core/kv.py`) holds `security_code:{purpose}:{subject
+digest}` with a JSON value: the HMAC of the code (keyed with the application
+secret and bound to the purpose and subject), the attempt count and the
+expiry. The plaintext exists in two places for its whole life: the return
+value of `issue_code`, which the caller hands straight to the platform
+security email, and the mailbox it lands in. It is never persisted, logged or
+audited. The subject (an email address or a user id) is hashed into the key,
+so a table export does not list who asked for a code.
 
 THE RULES, ALL FROM SETTINGS
 ----------------------------
@@ -26,25 +27,32 @@ A code lives `SECURITY_CODE_TTL_SECONDS` (600), survives
 `SECURITY_CODE_MAX_ATTEMPTS` (5) wrong entries, and a second one may be asked
 for only after `SECURITY_CODE_RESEND_SECONDS` (60). A new code REPLACES the
 previous one, so "which of the two codes counts" never has two answers. Every
-attempt is COUNTED BEFORE the comparison. A right code is consumed.
+attempt is COUNTED BEFORE the comparison, with a compare-and-set on the
+stored value, so concurrent attempts cannot share one count. A right code is
+consumed by one get-and-delete, so two concurrent right answers have exactly
+one winner.
 
-FAILS CLOSED: a Redis that cannot answer raises
+FAILS CLOSED: a store that cannot answer raises
 `SecurityCodesUnavailable` (503), never a verdict.
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import secrets
 import time
+from typing import Awaitable, TypeVar
 
 from fastapi import HTTPException, status
 
-from app.core import cache
+from app.core import kv
 from app.core.config import get_settings
 
 log = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 __all__ = [
     "CODE_LENGTH",
@@ -84,7 +92,7 @@ class CodeCooldown(HTTPException):
 
 
 class SecurityCodesUnavailable(HTTPException):
-    """Redis could not answer; no code was issued and no code was judged."""
+    """The store could not answer; no code was issued and no code was judged."""
 
     def __init__(self) -> None:
         super().__init__(
@@ -92,20 +100,15 @@ class SecurityCodesUnavailable(HTTPException):
         )
 
 
-def _client():
-    client = cache._redis()  # noqa: SLF001 - the shared loop-aware client and test seam
-    if client is None:
-        log.error("security_codes.store_unavailable op=client")
-        raise SecurityCodesUnavailable()
-    return client
+#: Bound on re-reads after a lost compare-and-set while counting an attempt.
+#: Each loss is another attempt on the SAME code landing in between.
+_CAS_ATTEMPTS = 8
 
 
-async def _call(operation: str, factory):
+async def _call(operation: str, pending: Awaitable[T]) -> T:
     try:
-        return await factory()
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001 - any store failure fails CLOSED
+        return await pending
+    except kv.KvUnavailable as exc:  # any store failure fails CLOSED
         log.error(
             "security_codes.store_unavailable op=%s err=%s", operation, type(exc).__name__
         )
@@ -146,7 +149,7 @@ async def issue_code(purpose: str, subject: str) -> str:
     """Mint a code for (purpose, subject) and return the PLAINTEXT, once.
 
     Raises `CodeCooldown` (429) inside the resend window, which is asked
-    FIRST and atomically (SET NX EX), so two racing requests cannot both
+    FIRST and atomically (set-if-absent), so two racing requests cannot both
     mint. The caller sends the code with `pickready.send_security_email`
     and never logs it.
     """
@@ -154,35 +157,28 @@ async def issue_code(purpose: str, subject: str) -> str:
     if not _subject(subject):
         raise ValueError("a security code needs a subject")
     settings = get_settings()
-    client = _client()
+    resend = settings.security_code_resend_seconds
     cooldown = _cooldown_key(purpose, subject)
+    # The value is the window's end, so a refusal can say how long is left.
     accepted = await _call(
         "issue.cooldown",
-        lambda: client.set(cooldown, "1", nx=True, ex=settings.security_code_resend_seconds),
+        kv.set_if_absent(cooldown, str(int(time.time()) + resend), resend),
     )
     if not accepted:
-        ttl = await _call("issue.cooldown_ttl", lambda: client.ttl(cooldown))
-        raise CodeCooldown(ttl if ttl and ttl > 0 else settings.security_code_resend_seconds)
+        held = await _call("issue.cooldown_ttl", kv.get(cooldown))
+        left = int(held) - int(time.time()) if held else 0
+        raise CodeCooldown(left if left > 0 else resend)
 
     # Uniform over the whole six-digit space, leading zeros included.
     code = f"{secrets.randbelow(10 ** CODE_LENGTH):0{CODE_LENGTH}d}"
-    key = _key(purpose, subject)
-
-    async def _write():
-        pipe = client.pipeline(transaction=True)
-        pipe.delete(key)
-        pipe.hset(
-            key,
-            mapping={
-                "mac": _mac(purpose, subject, code),
-                "attempts": "0",
-                "expires_at": str(int(time.time()) + settings.security_code_ttl_seconds),
-            },
-        )
-        pipe.expire(key, settings.security_code_ttl_seconds)
-        return await pipe.execute()
-
-    await _call("issue.write", _write)
+    ttl = settings.security_code_ttl_seconds
+    record = {
+        "mac": _mac(purpose, subject, code),
+        "attempts": 0,
+        "expires_at": int(time.time()) + ttl,
+    }
+    # A plain write REPLACES any earlier code for this purpose and subject.
+    await _call("issue.write", kv.set(_key(purpose, subject), json.dumps(record), ttl))
     return code
 
 
@@ -198,25 +194,33 @@ async def check_code(purpose: str, subject: str, code: str) -> bool:
     entered = "".join((code or "").split())
     if not entered.isdigit() or len(entered) != CODE_LENGTH or not _subject(subject):
         return False
-    settings = get_settings()
-    client = _client()
+    limit = get_settings().security_code_max_attempts
     key = _key(purpose, subject)
-    stored = await _call("check.read", lambda: client.hgetall(key))
-    if not stored:
+    for _ in range(_CAS_ATTEMPTS):
+        raw = await _call("check.read", kv.get(key))
+        if raw is None:
+            return False
+        stored = json.loads(raw)
+        remaining = int(stored["expires_at"]) - int(time.time())
+        if remaining <= 0:
+            await _call("check.expired_delete", kv.delete(key))
+            return False
+        attempts = int(stored["attempts"]) + 1
+        if attempts > limit:
+            await _call("check.exhausted_delete", kv.delete(key))
+            return False
+        counted = json.dumps({**stored, "attempts": attempts})
+        if await _call("check.count", kv.compare_and_set(key, raw, counted, remaining)):
+            break
+    else:
+        log.error("security_codes.store_unavailable op=check.count err=contention")
+        raise SecurityCodesUnavailable()
+    if not hmac.compare_digest(stored["mac"], _mac(purpose, subject, entered)):
+        if attempts >= limit:
+            await _call("check.last_delete", kv.delete(key))
         return False
-    if int(stored.get("expires_at", "0")) < int(time.time()):
-        await _call("check.expired_delete", lambda: client.delete(key))
-        return False
-    attempts = int(await _call("check.count", lambda: client.hincrby(key, "attempts", 1)))
-    if attempts > settings.security_code_max_attempts:
-        await _call("check.exhausted_delete", lambda: client.delete(key))
-        return False
-    if not hmac.compare_digest(stored.get("mac", ""), _mac(purpose, subject, entered)):
-        if attempts >= settings.security_code_max_attempts:
-            await _call("check.last_delete", lambda: client.delete(key))
-        return False
-    # Consumed: only the request whose delete removed the row wins.
-    return bool(await _call("check.consume", lambda: client.delete(key)))
+    # Consumed: only the request whose get-and-delete removed the item wins.
+    return await _call("check.consume", kv.get_and_delete(key)) is not None
 
 
 # ── Tickets: what a verified code is exchanged for ──────────────────────────
@@ -241,12 +245,9 @@ async def mint_ticket(purpose: str, subject: str) -> str:
     """A single-use token proving `subject` passed the code step of `purpose`."""
     _check_purpose(purpose)
     token = secrets.token_urlsafe(32)
-    client = _client()
     await _call(
         "ticket.mint",
-        lambda: client.set(
-            _ticket_key(purpose, token), _subject(subject), ex=TICKET_TTL_SECONDS
-        ),
+        kv.set(_ticket_key(purpose, token), _subject(subject), TICKET_TTL_SECONDS),
     )
     return token
 
@@ -257,5 +258,4 @@ async def redeem_ticket(purpose: str, token: str) -> str | None:
     _check_purpose(purpose)
     if not token or len(token) > 128:
         return None
-    client = _client()
-    return await _call("ticket.redeem", lambda: client.getdel(_ticket_key(purpose, token)))
+    return await _call("ticket.redeem", kv.get_and_delete(_ticket_key(purpose, token)))

@@ -1,6 +1,6 @@
 # Vivekium
 
-Multi-tenant recruitment and hiring-intelligence platform for Varpitech LLP. Candidates apply, are ranked against the role, sit one proctored, server-timed AI assessment, and come out the other side as a **PRISM Report** a recruiter can act on, graded in words and never in numbers.
+Multi-tenant recruitment and hiring-intelligence platform for Varpitech Private Limited. Candidates apply, are ranked against the role, sit one proctored, server-timed AI assessment, and come out the other side as a **V-HINT Analysis** a recruiter can act on, graded in words and never in numbers.
 
 Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvector under row-level security, AWS Lambda and on-demand Fargate for every slow path, fully containerised, deployed to AWS.
 
@@ -25,7 +25,7 @@ Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvecto
 
 **The assessment.** One proctored conversation per candidate: one question per skill (never fewer than the grade's floor), mostly prose, with multiple choice, fill-in-the-blank and, for coding roles, a code question. The server keeps the time, every item is asked in a fixed order, a spoken answer is transcribed and kept as text only. Miti grades every skill from the answers and is the sole grading authority.
 
-**The output.** A PRISM Report (*Evidence-Based Role Intelligence & Suitability Mapping*) with a fixed section order, three number-free radar charts, and a citation chokepoint that withholds an uncited statement and routes the report to a person. It is insert-only in the database. Grades are four words only: Highly Matching, Matching, Moderately Matching, Not Matching. No number reaches a client, with no exception.
+**The output.** A V-HINT Analysis (*Evidence-Based Role Intelligence & Suitability Mapping*) with a fixed section order, number-free charts (the kite chart, meters and tiles), and a citation chokepoint that withholds an uncited statement and routes the report to a person. It is insert-only in the database. Grades are words only (decided, pending build, V-17 and V-18): the overall phrase is Highly Matching, Matching, Partly Matching or Not Matching, and each parameter is Very High, High, Medium or Low. No number reaches a client, with no exception.
 
 **Project Evidence Intelligence.** Candidates may submit projects (files or a public repository). The platform derives structured evidence and deletes the originals.
 
@@ -39,7 +39,7 @@ Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvecto
 | Backend | FastAPI, Python 3.12, Pydantic v2, async SQLAlchemy |
 | Database | PostgreSQL 16 + pgvector, row-level security per tenant |
 | Shared state | Redis 7: rate limiting, auth sessions, the proctoring counter, background run status, caches |
-| AI | One vendor, three endpoints: `gpt-5.6-terra` (judge and write), `gpt-5.6-luna` (extract and classify), `voyage-4` (embeddings), routed through `services/llm_router` with per-task timeouts, budgets and a circuit breaker |
+| AI | One vendor, three endpoints: `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), `voyage-4` (embeddings), routed through `services/llm_router` with per-task timeouts, budgets and a circuit breaker |
 | Auth | Firebase Authentication (Google or email and password) plus session cookies backed by a Redis session record |
 | Payments | Razorpay: monthly plans and a Starter top-up today (per-credit pricing is decided, not built) |
 | Email | Amazon SES or SMTP today, one transport per deployment, with corporate senders per tenant (SES only is decided, not built; `noreply@` for security codes, `contact@` for other platform mail) |

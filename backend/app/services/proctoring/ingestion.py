@@ -9,7 +9,7 @@ THREE THINGS THE BROWSER IS NOT TRUSTED WITH
    microphone loss shorter than the glitch window is an interruption, not a
    pause. A browser cannot escalate by naming a graver identifier.
 2. THE COUNT. The warning number comes from `state.increment_warning`, an
-   atomic Redis INCR, and is mirrored onto the row afterwards. The browser
+   atomic store increment (`kv.add`), and is mirrored onto the row afterwards. The browser
    never sends a count and would not be believed if it did. The same holds for
    the pause count, which is the number of pause rows (`device_pause.py`).
 3. THE VERDICT. Whether the third warning ends the assessment is the
@@ -88,6 +88,7 @@ from app.schemas.proctoring import (
 from app.services.assessment_conversation import pauses
 from app.services.proctoring import catalog, device_pause, identity, phrasing, state
 from app.services.proctoring.config import ProctoringConfig, get_config
+from app.workers.schedule import schedule_once_after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -537,6 +538,14 @@ async def _pause(
     if decision is device_pause.Decision.SESSION_ENDED:
         run.termination = termination_out(run.ps)
         return
+    if decision is device_pause.Decision.PAUSED and not completed_loss:
+        # A candidate who closes the tab while paused sends nothing more, so
+        # the sweep ends the session when the grace runs out (`enforce_pause`).
+        schedule_once_after_commit(
+            run.session,
+            "pickready.reconcile_proctoring_sessions",
+            run.now + timedelta(seconds=run.config.device_grace_seconds),
+        )
     note = {
         device_pause.Decision.PAUSED: NOTE_PAUSE_OPENED,
         device_pause.Decision.ALREADY_PAUSED: NOTE_ALREADY_PAUSED,
@@ -832,7 +841,7 @@ async def _loud(
 async def _identity_check(run: _Run, meta: dict[str, Any]) -> None:
     """Section 3.3: two consecutive mismatches confirm an identity mismatch.
 
-    The run is counted in Redis so it survives the browser's batching, and it
+    The run is counted in the store so it survives the browser's batching, and it
     is reset by a heartbeat that reports a match (`heartbeat`) or by a check
     whose reported distance is inside the threshold.
     """

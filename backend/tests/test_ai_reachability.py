@@ -104,8 +104,8 @@ LIVE: dict[str, str] = {
     ),
     "app.services.coding_assessment": (
         "Phase 4 WP-4B2. workers/coding_tasks.py registers "
-        "pickready.execute_coding_submission, pickready.reconcile_coding_submissions, "
-        "pickready.probe_code_execution and pickready.verify_code_execution_sandbox, "
+        "pickready.execute_coding_submission and "
+        "pickready.verify_code_execution_sandbox, "
         "which call submissions, sweeps and review."
     ),
     "app.services.code_execution": (
@@ -385,13 +385,10 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
         "the reconcile sweep sees a document that HAS chunks and moves on."
     ),
     # Phase 4 WP-4B2: the coding tasks. Without the first, a final coding
-    # answer is stored and never executed; without the others, a lost
-    # dispatch is never repaired and a sandbox outage pages nobody.
+    # answer is stored and never executed; without the second, the sandbox is
+    # switched on unverified.
     ("app/services/coding_assessment/submissions.py", "execute_submission"): (
         "app/workers/coding_tasks.py, pickready.execute_coding_submission."
-    ),
-    ("app/services/coding_assessment/sweeps.py", "probe"): (
-        "app/workers/coding_tasks.py, pickready.probe_code_execution."
     ),
     ("app/services/coding_assessment/sweeps.py", "verify_sandbox"): (
         "app/workers/coding_tasks.py, pickready.verify_code_execution_sandbox."

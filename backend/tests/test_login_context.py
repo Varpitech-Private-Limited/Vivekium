@@ -11,21 +11,21 @@ in the direction that would catch the old code:
   Mutation check: restore the pending gate and
   `test_a_client_with_no_verified_phone_is_signed_in_not_stranded` fails.
 * The single-use flag used to fall back to per-process memory when Redis
-  failed, which made a token replayable across API tasks. Mutation check:
-  restore a memory fallback and `test_redis_unavailable_refuses_rather_than_replaying`
-  fails.
+  failed, which made a token replayable across API tasks. It is now on the
+  short-lived store (`core/kv.py`). Mutation check: restore a memory fallback
+  and `test_store_unavailable_refuses_rather_than_replaying` fails.
 """
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.core import cache, security
+from app.core import kv, security
 from app.core.config import get_settings
 from app.models.enums import Role, UserStatus
 from app.models.tenant import Tenant
@@ -170,18 +170,15 @@ async def _db_or_skip():
     return engine
 
 
-async def _redis_or_skip() -> None:
-    client = cache._redis()  # noqa: SLF001
-    if client is None:
-        pytest.skip("no Redis client could be built for REDIS_URL")
-    try:
-        await client.ping()
-    except (RedisError, OSError):
-        pytest.skip("no Redis reachable at REDIS_URL")
+def _store_unavailable(monkeypatch) -> None:
+    def unavailable():
+        raise kv.KvUnavailable("TABLE_NAME is not set")
+
+    monkeypatch.setattr(kv, "_table", unavailable)
 
 
 @pytest.fixture
-async def world():
+async def world(state_table):
     """Two workspaces for one email: an invited client with NO verified phone
     in tenant A, and a recruiter in tenant B. Removed afterwards."""
     engine = await _db_or_skip()
@@ -214,7 +211,6 @@ async def world():
 
 
 async def test_a_client_with_no_verified_phone_is_signed_in_not_stranded(world) -> None:
-    await _redis_or_skip()
     factory, client_id, _recruiter_id, token = world
     async with factory() as session:
         result = await login_context.select_context(
@@ -233,9 +229,8 @@ async def test_a_client_with_no_verified_phone_is_signed_in_not_stranded(world) 
 
 
 async def test_a_context_token_is_single_use_across_processes(world) -> None:
-    """The flag lives in Redis, so a second API task cannot replay the token.
+    """The flag lives in the store, so a second API task cannot replay the token.
     A fresh client between the two calls stands in for the second process."""
-    await _redis_or_skip()
     factory, _client_id, recruiter_id, token = world
     async with factory() as session:
         await login_context.select_context(
@@ -243,7 +238,7 @@ async def test_a_context_token_is_single_use_across_processes(world) -> None:
         )
         await session.commit()
 
-    cache._CLIENT.reset_for_tests()  # noqa: SLF001 - a different process's client
+    kv._client.cache_clear()  # noqa: SLF001 - a different process's client
     async with factory() as session:
         with pytest.raises(ContextTokenConsumed):
             await login_context.select_context(
@@ -252,7 +247,6 @@ async def test_a_context_token_is_single_use_across_processes(world) -> None:
 
 
 async def test_a_mismatched_pick_does_not_burn_the_token(world) -> None:
-    await _redis_or_skip()
     factory, _client_id, recruiter_id, token = world
     async with factory() as session:
         with pytest.raises(ContextUserMismatch):
@@ -266,9 +260,9 @@ async def test_a_mismatched_pick_does_not_burn_the_token(world) -> None:
     assert result.user.id == recruiter_id
 
 
-async def test_redis_unavailable_refuses_rather_than_replaying(world, monkeypatch) -> None:
+async def test_store_unavailable_refuses_rather_than_replaying(world, monkeypatch) -> None:
     factory, client_id, _recruiter_id, token = world
-    monkeypatch.setattr(cache, "_redis", lambda: None)
+    _store_unavailable(monkeypatch)
     async with factory() as session:
         with pytest.raises(ContextStoreUnavailable):
             await login_context.select_context(
@@ -289,7 +283,7 @@ async def test_the_route_answers_503_and_sets_no_cookie(world, monkeypatch) -> N
     from app.schemas.auth import SelectContextIn
 
     factory, client_id, _recruiter_id, token = world
-    monkeypatch.setattr(cache, "_redis", lambda: None)
+    _store_unavailable(monkeypatch)
     response = Response()
     async with factory() as session:
         with pytest.raises(HTTPException) as excinfo:
@@ -301,17 +295,28 @@ async def test_the_route_answers_503_and_sets_no_cookie(world, monkeypatch) -> N
     assert not [k for k, _v in response.raw_headers if k == b"set-cookie"]
 
 
-async def test_a_redis_error_mid_call_also_refuses(world, monkeypatch) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+async def test_a_store_error_mid_call_also_refuses(world, monkeypatch) -> None:
+    from botocore.exceptions import EndpointConnectionError
 
     class _Broken:
-        async def set(self, *_args, **_kwargs):
-            raise RedisConnectionError("down")
+        def put_item(self, **_kwargs):
+            raise EndpointConnectionError(endpoint_url="http://store.invalid")
 
     factory, _client_id, recruiter_id, token = world
-    monkeypatch.setattr(cache, "_redis", lambda: _Broken())
+    monkeypatch.setattr(kv, "_client", lambda: _Broken())
     async with factory() as session:
         with pytest.raises(ContextStoreUnavailable):
             await login_context.select_context(
                 session, context_token=token, user_id=recruiter_id
             )
+
+
+async def test_concurrent_exchanges_of_one_token_have_exactly_one_winner(state_table) -> None:
+    """Ten selections of one context token racing: one consumes it, nine are refused."""
+    jti = f"race-{uuid.uuid4().hex}"
+    results = await asyncio.gather(
+        *(login_context._consume_once(jti) for _ in range(10)),  # noqa: SLF001
+        return_exceptions=True,
+    )
+    assert results.count(None) == 1
+    assert all(isinstance(r, ContextTokenConsumed) for r in results if r is not None)
