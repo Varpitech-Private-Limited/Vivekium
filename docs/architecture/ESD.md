@@ -57,7 +57,7 @@ Four authenticated workspaces (Provider, Company, Candidate, Business Developmen
 | API | Python 3.12, FastAPI, Pydantic v2, Gunicorn with Uvicorn workers |
 | Persistence | SQLAlchemy async, asyncpg, Alembic; PostgreSQL 16 with pgvector (1024-dimension vectors) |
 | Background work | `app/workers/dispatch` to AWS Lambda (seconds) and on-demand Fargate (minutes); no Celery. EventBridge Scheduler for sweeps |
-| Cache and state | DynamoDB on demand (`core/kv.py`, table `vivekium-state`): tenant-keyed caches, auth sessions, context tokens, security codes. Redis 7 (`noeviction`) until rebuild task 3.4 moves the rest: rate limits, run status, proctoring counters |
+| Cache and state | DynamoDB on demand (`core/kv.py`, table `vivekium-state`): tenant-keyed caches, auth sessions, context tokens, security codes, proctoring state and run status. Redis 7 (`noeviction`) until rebuild task 3.4 moves the rest: rate limits |
 | Models | OpenAI `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), Voyage `voyage-4` (every embedding) plus a Voyage rerank model; closed mapping, no fallback chain |
 | Identity | Firebase Authentication (Google, email and password) plus application-issued JWT sessions |
 | Files | Private S3, content-addressed, KMS-encrypted |

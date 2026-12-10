@@ -5,9 +5,9 @@
      policy branching at the third warning. Report appears correctly in the
      Executive Profile."
 
-These run against the real database and the real Redis, because the three
+These run against the real database and the real short-lived store (DynamoDB Local), because the three
 things they are about are only true there: the warning counter is an atomic
-INCR, the rows carry CHECK constraints the ORM cannot see, and the gate the
+update, the rows carry CHECK constraints the ORM cannot see, and the gate the
 assessment API calls reads a committed row. A fake for any of those would
 test the fake.
 
@@ -216,7 +216,7 @@ async def test_a_logged_event_is_stored_and_warns_nobody() -> None:
 
 @pytest.mark.asyncio
 async def test_the_first_warning_is_issued_and_mirrored_onto_the_row() -> None:
-    """The counter is authoritative in Redis; the row is the mirror a report
+    """The counter is authoritative in the store; the row is the mirror a report
     is generated from. They must agree after every batch."""
     engine, factory = await _factory_or_skip()
     fx = _Fx()
@@ -770,7 +770,7 @@ async def test_after_the_limit_later_events_are_recorded_without_warning() -> No
 
 
 @pytest.mark.asyncio
-async def test_the_counter_survives_a_redis_restart_through_the_row_mirror() -> None:
+async def test_the_counter_survives_a_lost_store_record_through_the_row_mirror() -> None:
     """The row is the mirror, and re-seeding from it is what stops a candidate
     getting three fresh warnings because a cache blinked."""
     engine, factory = await _factory_or_skip()

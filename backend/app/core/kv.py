@@ -174,12 +174,22 @@ async def get_and_delete(pk: str, sk: str = NO_SUB) -> str | None:
     return _live_value(out.get("Attributes"))
 
 
-async def add(pk: str, amount: int, ttl: int, sk: str = NO_SUB) -> int:
+async def count(pk: str, sk: str = NO_SUB) -> int:
+    """A counter's total, or 0 when it is absent or expired. Never writes."""
+    out = await _call("get_item", Key=_key(pk, sk), ConsistentRead=True)
+    item = out.get("Item")
+    if not item or int(item["expires_at"]["N"]) <= _now() or "n" not in item:
+        return 0
+    return int(item["n"]["N"])
+
+
+async def add(pk: str, amount: int, ttl: int, sk: str = NO_SUB, start: int = 0) -> int:
     """Add to a counter atomically and return the new total.
 
-    A missing or expired counter starts again at `amount` and expires `ttl`
-    seconds from now; a live one keeps its expiry (a fixed window, which is
-    what a rate limit or a warning count needs).
+    A missing or expired counter starts again at `start + amount` and expires
+    `ttl` seconds from now; a live one keeps its expiry (a fixed window, which
+    is what a rate limit or a warning count needs). So `add(pk, 0, ttl,
+    start=n)` is "seed at n unless a live counter exists", in one call.
     """
     for _ in range(_ADD_ATTEMPTS):
         try:
@@ -192,12 +202,14 @@ async def add(pk: str, amount: int, ttl: int, sk: str = NO_SUB) -> int:
                     ":amount": {"N": str(amount)},
                     ":now": {"N": str(_now())},
                 },
-                ReturnValues="UPDATED_NEW",
+                # ALL_NEW, not UPDATED_NEW: an add of zero (the seed) changes
+                # nothing, and UPDATED_NEW may then omit `n`.
+                ReturnValues="ALL_NEW",
             )
             return int(out["Attributes"]["n"]["N"])
         except _ConditionFailed:
-            if await _put(pk, sk, {"n": {"N": str(amount)}}, ttl, _ABSENT):
-                return amount
+            if await _put(pk, sk, {"n": {"N": str(start + amount)}}, ttl, _ABSENT):
+                return start + amount
             # Another first writer won the put; its counter is live, so add again.
     raise KvUnavailable(f"add: no settled counter after {_ADD_ATTEMPTS} attempts")
 
@@ -230,6 +242,43 @@ def _delete_prefix_sync(pk: str, prefix: str) -> int:
         start = page.get("LastEvaluatedKey")
         if not start:
             return deleted
+
+
+def ensure_local_table() -> str:
+    """Create the table on DynamoDB Local, shaped as Terraform shapes
+    `vivekium-state` (infra/modules/tables), when it is absent. Returns its name.
+
+    For the test suite and the harness only. It refuses without
+    `DYNAMODB_ENDPOINT_URL`: in AWS the table is Terraform's, never the app's.
+    """
+    endpoint = get_settings().dynamodb_endpoint_url
+    if not endpoint:
+        raise KvUnavailable("no DYNAMODB_ENDPOINT_URL; only a local table is created here")
+    name = _table()
+    try:
+        client = _client()
+        if name not in client.list_tables()["TableNames"]:
+            client.create_table(
+                TableName=name,
+                AttributeDefinitions=[
+                    {"AttributeName": "pk", "AttributeType": "S"},
+                    {"AttributeName": "sk", "AttributeType": "S"},
+                ],
+                KeySchema=[
+                    {"AttributeName": "pk", "KeyType": "HASH"},
+                    {"AttributeName": "sk", "KeyType": "RANGE"},
+                ],
+                BillingMode="PAY_PER_REQUEST",
+            )
+            client.get_waiter("table_exists").wait(TableName=name)
+    except ClientError as exc:
+        code = exc.response["Error"]["Code"]
+        if code != "ResourceInUseException":  # another process is creating it
+            raise KvUnavailable(f"ensure_local_table: {code}") from exc
+        _client().get_waiter("table_exists").wait(TableName=name)
+    except BotoCoreError as exc:
+        raise KvUnavailable(f"ensure_local_table at {endpoint}: {type(exc).__name__}") from exc
+    return name
 
 
 async def delete_prefix(pk: str, prefix: str) -> int:

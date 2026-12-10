@@ -15,7 +15,10 @@ to and start clean on a new one.
 breaker did not, and both swallowed the resulting failures, so on a warm worker
 the matching run's stage list and the outreach delivery state silently read
 PENDING for ever. Three copies of "a client for this loop" is how two of them
-came to be wrong, so this is the ONE implementation and all three use it.
+came to be wrong, so this is the ONE implementation. Its users today are
+`core/cache._redis` (sessions, rate limits) and the web-search breaker;
+`workers/status` and `proctoring/state` moved to `core/kv.py` (DynamoDB) in
+rebuild phase 3, task 3.4(d).
 
 WHAT A BUILD FAILURE COSTS
 --------------------------
@@ -25,8 +28,8 @@ is LOGGED AT WARNING and latched FOR THAT LOOP: the rest of this loop's work
 costs nothing more, and the next loop (the next worker invocation, the next
 test) tries again rather than inheriting an outage that may have ended. The
 caller decides what `None` means, and each caller already documents that: the
-cache degrades to a miss, the run-status record reads PENDING, the web-search
-breaker fails open.
+session store refuses, the rate limit fails open, the web-search breaker fails
+open.
 """
 from __future__ import annotations
 

@@ -270,6 +270,14 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://pickready:pickready@localhost:5432/pickready
       REDIS_URL: redis://localhost:6379/0
       JWT_SECRET: ci-only-not-a-real-secret-value
+      # The short-lived store (core/kv.py) on the dynamodb service above. The
+      # harness runs outside pytest, so `tests/conftest.py` sets none of this;
+      # `harness/runner._prepare` creates the table. DynamoDB Local accepts any
+      # letters-and-digits credentials; these protect nothing.
+      TABLE_NAME: vivekium-state-test
+      DYNAMODB_ENDPOINT_URL: http://localhost:8101
+      AWS_ACCESS_KEY_ID: dynamodblocal
+      AWS_SECRET_ACCESS_KEY: dynamodblocal
 
       # HARNESS.md section 1, the second structural guarantee. `record` accepts
       # a dispatch, runs nothing and remembers it, and `dispatch.backend()`
@@ -503,6 +511,14 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://pickready:pickready@localhost:5432/pickready
       REDIS_URL: redis://localhost:6379/0
       JWT_SECRET: ci-only-not-a-real-secret-value
+      # The short-lived store (core/kv.py) on the dynamodb service above. The
+      # harness runs outside pytest, so `tests/conftest.py` sets none of this;
+      # `harness/runner._prepare` creates the table. DynamoDB Local accepts any
+      # letters-and-digits credentials; these protect nothing.
+      TABLE_NAME: vivekium-state-test
+      DYNAMODB_ENDPOINT_URL: http://localhost:8101
+      AWS_ACCESS_KEY_ID: dynamodblocal
+      AWS_SECRET_ACCESS_KEY: dynamodblocal
       # `record`, as in `harness`: the journey runs each dispatched task BY
       # NAME through `runtime.run_task` and asserts what was asked for, so a
       # backend that ran work on its own would run it twice.

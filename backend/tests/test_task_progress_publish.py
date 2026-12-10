@@ -7,7 +7,7 @@ coroutine was never awaited (the `RuntimeWarning` in every run), and the job
 page saw only the terminal payload. Found by the golden journey.
 
 Both cases are judged the way the job page judges them: by reading the
-run-status record through `status.read`, against the real Redis, BEFORE the
+run-status record through `status.read`, against the real store (DynamoDB Local), BEFORE the
 run has finished.
 """
 from __future__ import annotations
