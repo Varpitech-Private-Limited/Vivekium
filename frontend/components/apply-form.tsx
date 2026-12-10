@@ -25,7 +25,8 @@ import * as React from "react";
 import Link from "next/link";
 import { CheckCircle2, Loader2 } from "lucide-react";
 
-import { ApiError, apiGet, apiUploadWithProgress } from "@/lib/api";
+import { ApiError, apiGet, apiUpload } from "@/lib/api";
+import { uploadDirect } from "@/lib/direct-upload";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import {
   ApplicationValidationForm,
@@ -211,15 +212,12 @@ export function ApplyForm({
       if (resumeMode === "reuse") {
         form.append("reuse_previous", "true");
       } else if (resume) {
-        form.append("resume", resume);
+        // Straight to storage, checked on arrival (task 3.7); the apply names it.
+        form.append("resume_upload_id", await uploadDirect("resume", resume, setProgress));
       }
       form.append("validation", JSON.stringify(validation));
       form.append("application_source", source);
-      const result = await apiUploadWithProgress<ApplyResult>(
-        `/portal/jobs/${jobId}/apply`,
-        form,
-        setProgress,
-      );
+      const result = await apiUpload<ApplyResult>(`/portal/jobs/${jobId}/apply`, form);
       setSubmitted(result);
       onSubmitted?.(result);
     } catch (failure) {

@@ -50,7 +50,10 @@ class MemoryKv:
 
 
 class FakeUploads:
-    def __init__(self) -> None:
+    def __init__(self, store: Any = None) -> None:
+        #: A `fake_s3.FakeS3`, for a route that reads the bytes back after the
+        #: claim (the data bank reads each resume's contact details).
+        self.store = store
         self.uploads: dict[str, tuple[str, Any]] = {}
         self.claimed: list[str] = []
 
@@ -73,6 +76,8 @@ class FakeUploads:
             return upload_id
         record = {"id": upload_id, "sha256": sha256, "tenant_id": str(tenant_id or "")}
         key = direct_uploads.KINDS[kind].durable_key(record)
+        if self.store is not None:
+            self.store.objects[key] = data
         self.uploads[upload_id] = (
             kind,
             direct_uploads.VerifiedUpload(

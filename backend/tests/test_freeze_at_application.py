@@ -59,7 +59,6 @@ from tests.portal_fixtures import (
     drop_employer,
     engine_and_factory,
     fake_asset,
-    resume_file,
     row,
     scalar,
     seed_employer,
@@ -83,10 +82,10 @@ async def world(monkeypatch):
     candidates (each cleaned up)."""
     from app.api import portal as portal_mod
 
-    async def fake_store(_resume):
+    async def fake_store(_upload_id, _user):
         return fake_asset("freeze")
 
-    monkeypatch.setattr(portal_mod, "store_resume", fake_store)
+    monkeypatch.setattr(portal_mod, "_claim_resume", fake_store)
     engine, factory = engine_and_factory()
     employer = await seed_employer(factory, jobs=1)
     sessions: list = []
@@ -136,8 +135,11 @@ def _apply(candidate, job_id, *, raise_server_exceptions: bool = True):
     ) as http:
         return http.post(
             f"/api/v1/portal/jobs/{job_id}/apply",
-            data={"validation": VALIDATION_PAYLOAD, "reuse_previous": "false"},
-            files={"resume": resume_file()},
+            data={
+                "validation": VALIDATION_PAYLOAD,
+                "reuse_previous": "false",
+                "resume_upload_id": str(uuid.uuid4()),
+            },
             headers=candidate.headers(activity=True),
         )
 
@@ -362,13 +364,11 @@ async def test_the_sourcing_door_and_an_invitation_never_freeze(world) -> None:
 async def test_the_recruiter_upload_routes_never_freeze(monkeypatch) -> None:
     """The single sourced upload and the databank bulk upload, over HTTP on a
     job whose skills are saved: links at `sourced`, no snapshot."""
-    from app.services import resume_storage
     from tests import job_setup_api_fixtures as fxapi
     from tests import skills_fixtures as fx
-    from tests.test_sourced_links import PDF, _stored
+    from tests.test_sourced_links import PDF, install_uploads, sourced
 
-    monkeypatch.setattr(resume_storage, "_upload_or_get_existing", _stored)
-    monkeypatch.setattr(resume_storage, "_object_uri", lambda name: f"s3://test-private/{name}")
+    uploads = install_uploads(monkeypatch)
     w = await fx.seed(
         saved=True,
         skills=[
@@ -386,12 +386,15 @@ async def test_the_recruiter_upload_routes_never_freeze(monkeypatch) -> None:
         async with fxapi.api(w) as api:
             single = await api.http.post(
                 f"/api/v1/candidates/jobs/{w.job}/upload-resume",
-                data={"email": f"{uuid.uuid4().hex[:10]}@found.test", "full_name": "Found"},
-                files={"file": ("cv.pdf", PDF, "application/pdf")},
+                data={
+                    "email": f"{uuid.uuid4().hex[:10]}@found.test",
+                    "full_name": "Found",
+                    "resume_upload_id": sourced(uploads),
+                },
             )
             bulk = await api.http.post(
                 f"/api/v1/jobs/{w.job}/candidates/databank",
-                files=[("files", ("one.pdf", PDF + b"one", "application/pdf"))],
+                data={"upload_ids": [sourced(uploads, PDF + b"one", "one.pdf")]},
             )
         assert single.status_code == 201, single.text
         assert bulk.status_code == 201, bulk.text

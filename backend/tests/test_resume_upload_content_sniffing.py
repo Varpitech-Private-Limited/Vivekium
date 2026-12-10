@@ -95,7 +95,7 @@ def test_a_file_named_pdf_whose_bytes_are_not_a_pdf_is_refused(
     only the payload.
     """
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(_upload(data, f"{label}.pdf", PDF_MIME)))
+        _run(_both_stages(_upload(data, f"{label}.pdf", PDF_MIME)))
     assert refused.value.status_code == 422
     # The candidate is told what is wrong with their file, not "Request failed".
     assert "PDF" in refused.value.detail["message"]
@@ -121,7 +121,7 @@ def test_a_file_named_docx_whose_bytes_are_not_a_zip_is_refused(
 ) -> None:
     """A .docx is a ZIP container, so its first two bytes are always PK."""
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(_upload(data, f"{label}.docx", DOCX_MIME)))
+        _run(_both_stages(_upload(data, f"{label}.docx", DOCX_MIME)))
     assert refused.value.status_code == 422
     assert "DOCX" in refused.value.detail["message"]
 
@@ -134,7 +134,7 @@ def test_a_single_byte_file_does_not_crash_the_signature_check() -> None:
     probe with a stack trace instead of a refusal.
     """
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(_upload(b"P", "tiny.docx", DOCX_MIME)))
+        _run(_both_stages(_upload(b"P", "tiny.docx", DOCX_MIME)))
     assert refused.value.status_code == 422
 
 
@@ -155,7 +155,7 @@ def test_a_real_pdf_is_accepted_and_its_mime_type_is_ours_not_theirs() -> None:
     get a stored object that a browser renders as a page.
     """
     data, filename, mime_type = _run(
-        read_validated_resume(
+        _both_stages(
             _upload(PDF_MAGIC + b"%%EOF", "Priya_Raman_CV.pdf", PDF_MIME)
         )
     )
@@ -166,7 +166,7 @@ def test_a_real_pdf_is_accepted_and_its_mime_type_is_ours_not_theirs() -> None:
 
 def test_a_real_docx_is_accepted() -> None:
     data, filename, mime_type = _run(
-        read_validated_resume(
+        _both_stages(
             _upload(DOCX_MAGIC + b"[Content_Types].xml", "cv.docx", DOCX_MIME)
         )
     )
@@ -185,7 +185,7 @@ def test_the_stored_mime_type_is_derived_and_never_the_clients_header() -> None:
     resume bucket into a place to host a chosen content type.
     """
     _, _, mime_type = _run(
-        read_validated_resume(
+        _both_stages(
             _upload(DOCX_MAGIC, "cv.docx", "application/octet-stream")
         )
     )
@@ -197,7 +197,7 @@ def test_an_uppercase_extension_is_accepted_on_a_real_pdf() -> None:
     extension is lowercased before the allowlist is consulted, and this is the
     regression that a hand-rolled `endswith('.pdf')` would reintroduce."""
     _, filename, mime_type = _run(
-        read_validated_resume(_upload(PDF_MAGIC, "CV.PDF", PDF_MIME))
+        _both_stages(_upload(PDF_MAGIC, "CV.PDF", PDF_MIME))
     )
     # The stored filename keeps the candidate's own capitalisation.
     assert filename == "CV.PDF"
@@ -216,7 +216,7 @@ def test_a_traversal_filename_is_reduced_to_its_basename() -> None:
     would make the test pass or fail by platform rather than by behaviour.
     """
     _, filename, _ = _run(
-        read_validated_resume(
+        _both_stages(
             _upload(PDF_MAGIC, "../../../etc/passwd.pdf", PDF_MIME)
         )
     )
@@ -228,7 +228,7 @@ def test_a_filename_that_is_only_a_path_is_refused_rather_than_stored_empty() ->
     """`basename("../")` is the empty string. Stored, it would be an object
     with a blank download name; refused, the candidate is told to rename."""
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(_upload(PDF_MAGIC, "some/dir/", PDF_MIME)))
+        _run(_both_stages(_upload(PDF_MAGIC, "some/dir/", PDF_MIME)))
     assert refused.value.status_code == 422
 
 
@@ -237,7 +237,7 @@ def test_an_absurdly_long_filename_is_refused() -> None:
     ever written to. Storing a longer one fails at the far end of a background
     task, where nobody is watching."""
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(_upload(PDF_MAGIC, "a" * 300 + ".pdf", PDF_MIME)))
+        _run(_both_stages(_upload(PDF_MAGIC, "a" * 300 + ".pdf", PDF_MIME)))
     assert refused.value.status_code == 422
 
 
@@ -253,7 +253,7 @@ def test_an_oversized_file_is_refused_with_413_and_not_with_a_format_error() -> 
     """
     oversized = PDF_MAGIC + b"x" * MAX_RESUME_BYTES
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(_upload(oversized, "big.pdf", PDF_MIME)))
+        _run(_both_stages(_upload(oversized, "big.pdf", PDF_MIME)))
     assert refused.value.status_code == 413
 
 
@@ -266,7 +266,7 @@ def test_an_oversized_file_is_refused_before_any_link_is_signed() -> None:
     assert refused.value.status_code == 413
 
 
-def read_validated_resume(upload: tuple[bytes, str, str]) -> tuple[bytes, str, str]:
+def _both_stages(upload: tuple[bytes, str, str]) -> tuple[bytes, str, str]:
     """Both stages a direct upload passes: the declaration before the link is
     signed, and the bytes on arrival."""
     data, filename, content_type = upload

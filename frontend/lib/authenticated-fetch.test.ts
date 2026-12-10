@@ -101,14 +101,4 @@ describe("authenticated fetch", () => {
     // Retrying regardless just doubles the 401s and the wait.
     expect(source).toMatch(/res\.status === 401 && \(await tryRefresh\(\)\)/);
   });
-
-  it("retries a progress upload after a refresh", () => {
-    const source = readFileSync(join(ROOT, "lib", "api.ts"), "utf8");
-    // The XHR path cannot share `apiFetch` (fetch reports no upload progress),
-    // so it carries its own copy and this asserts the copy exists. It is the
-    // path a candidate's resume travels.
-    const upload = source.slice(source.indexOf("export function apiUploadWithProgress"));
-    expect(upload).toContain("await tryRefresh()");
-    expect(upload).toMatch(/error\.status !== 401/);
-  });
 });
