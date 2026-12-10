@@ -9,7 +9,7 @@ critic checks all three:
 
   Asking about the wrong thing. A probe attached to a criterion the candidate
   cleared is interview time spent confirming what the report already said.
-  Gaps are Moderately Matching or Not Matching, and `gap_analysis` decides that;
+  Gaps are Partly Matching or Not Matching, and `gap_analysis` decides that;
   this critic checks the probe was written for one.
 
   Asking it ungrounded. "Tell me about your experience with distributed
@@ -208,7 +208,7 @@ def verify_group(
                 "probe_on_a_non_gap",
                 f"{category}.{item.get('name') or 'item'}",
                 f"{item.get('name')!r} graded {grade}, which is not a gap",
-                "write probes only for criteria graded Moderately Matching or "
+                "write probes only for criteria graded Partly Matching or "
                 "Not Matching",
             )
         )
@@ -238,13 +238,13 @@ def verify_group(
 
 
 def verify_ordering(items: Sequence[dict[str, Any]]) -> base.Verdict:
-    """Not Matching must be read before Moderately Matching, within a group.
+    """Not Matching must be read before Partly Matching, within a group.
 
     The section is a priority list for somebody with a fixed hour of interview
     time. Ordered wrongly it is still accurate and no longer a priority list,
     which is a failure that looks exactly like success.
     """
-    order = {rating.GRADE_NOT: 0, rating.GRADE_MODERATELY: 1}
+    order = {rating.GRADE_NOT: 0, rating.GRADE_PARTLY: 1}
     ranks = [
         order.get(str(rating.grade_for_percent(item.get("score"))), 2)
         for item in items
@@ -257,9 +257,9 @@ def verify_ordering(items: Sequence[dict[str, Any]]) -> base.Verdict:
             base.medium(
                 "gap_order",
                 "gap_items",
-                "Moderately Matching items are listed before Not Matching ones",
+                "Partly Matching items are listed before Not Matching ones",
                 f"list every {rating.GRADE_NOT} item before any "
-                f"{rating.GRADE_MODERATELY} item",
+                f"{rating.GRADE_PARTLY} item",
             )
         ],
     )

@@ -356,7 +356,7 @@ async def test_validation_node_is_explicit_when_nothing_was_collected() -> None:
 def test_rating_labels_follow_the_four_grade_table() -> None:
     assert rating_label(90) == "Highly Matching"
     assert rating_label(75) == "Matching"
-    assert rating_label(60) == "Moderately Matching"
+    assert rating_label(60) == "Partly Matching"
     assert rating_label(59) == "Not Matching"
     assert rating_label(0) == "Not Matching"
 
@@ -491,8 +491,8 @@ def test_the_cap_holds_the_overall_grade_down_but_never_raises_it() -> None:
 
     assert not hasattr(rating, "cap_to_moderately")
     fired = [caps.BandCap("c", "cite", "Kafka", "why", 71)]
-    assert rating.grade_for_percent(caps.apply(97, fired)) == rating.GRADE_MODERATELY
-    assert rating.grade_for_percent(caps.apply(76, fired)) == rating.GRADE_MODERATELY
+    assert rating.grade_for_percent(caps.apply(97, fired)) == rating.GRADE_PARTLY
+    assert rating.grade_for_percent(caps.apply(76, fired)) == rating.GRADE_PARTLY
     # Already below the cap: untouched.
     assert caps.apply(30, fired) == 30
     assert rating.grade_for_percent(caps.apply(30, fired)) == rating.GRADE_NOT
@@ -531,7 +531,7 @@ def test_a_not_matching_must_have_earns_more_than_one_probe() -> None:
         ppi.CATEGORY_MUST_HAVE, rating.GRADE_NOT
     ) > 1
     assert gap_analysis.probe_count_for(
-        ppi.CATEGORY_MUST_HAVE, rating.GRADE_MODERATELY
+        ppi.CATEGORY_MUST_HAVE, rating.GRADE_PARTLY
     ) == 1
     assert gap_analysis.probe_count_for(
         ppi.CATEGORY_BEHAVIOURAL, rating.GRADE_NOT
@@ -577,7 +577,7 @@ async def test_the_cap_is_stated_on_the_must_have_group(monkeypatch) -> None:
     assert section["must_have_cap_applied"] is True
     must_have = section["groups"][0]
     assert must_have["category"] == ppi.CATEGORY_MUST_HAVE
-    assert "Moderately Matching" in must_have["cap_statement"]
+    assert "Partly Matching" in must_have["cap_statement"]
     assert "Kafka" in must_have["cap_statement"]
 
 

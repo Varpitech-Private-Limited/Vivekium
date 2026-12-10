@@ -51,7 +51,7 @@ from tests import miti_fixtures as mf
 _SCORE_FOR_GRADE = {
     rating.GRADE_HIGHLY: 95,
     rating.GRADE_MATCHING: 80,
-    rating.GRADE_MODERATELY: 65,
+    rating.GRADE_PARTLY: 65,
     rating.GRADE_NOT: 40,
 }
 
@@ -93,20 +93,20 @@ def test_the_ceiling_is_read_from_the_runbook_and_is_seventy_one() -> None:
 
     "Consider with reservations" tops out at 71 in section 10.8, and "cannot be
     Ready to Pick" resolves to the same place because Ready to Pick begins at
-    72. The product's own `rating.MODERATELY_CEILING` is 74, which is the top
-    of "Moderately Matching" on a four-grade scale. THE TWO ARE THE SAME BAND
+    72. The product's own `rating.PARTLY_CEILING` is 74, which is the top
+    of "Partly Matching" on a four-grade scale. THE TWO ARE THE SAME BAND
     AND DIFFERENT NUMBERS, so the assertion is on both: the number the Runbook
     states, and the label it lands in on the scale a client reads.
     """
     ceiling = caps.band_ceiling(caps.BAND_CONSIDER_WITH_RESERVATIONS)
     assert ceiling == 71
     assert caps._ceiling_below(caps.BAND_READY_TO_PICK) == 71
-    assert rating.grade_for_percent(ceiling) == rating.GRADE_MODERATELY
+    assert rating.grade_for_percent(ceiling) == rating.GRADE_PARTLY
     # The product's number is three points higher, and is NOT what the Runbook
     # states. Asserted so that anybody who "fixes" one to match the other has
     # to decide which document they are following.
-    assert rating.MODERATELY_CEILING == 74
-    assert ceiling < rating.MODERATELY_CEILING
+    assert rating.PARTLY_CEILING == 74
+    assert ceiling < rating.PARTLY_CEILING
 
 
 def test_an_unknown_band_or_effect_raises_rather_than_defaulting() -> None:
@@ -159,7 +159,7 @@ def test_a_fabricated_must_have_on_one_e0_bullet_is_capped_by_section_14_1() -> 
         must_have_evidence={name: _evidence(evidence_tiers.E0, groups=1)},
     )
 
-    assert capped.overall_grade == rating.GRADE_MODERATELY
+    assert capped.overall_grade == rating.GRADE_PARTLY
     assert capped.delivered_score == 71
     assert capped.unassessed_must_haves == [name]
     assert [cap.control for cap in capped.applied_caps] == [
@@ -330,7 +330,7 @@ def test_must_have_ceiling_is_the_one_cap_number() -> None:
     assert [(cap.subject, cap.ceiling) for cap in breached] == [
         (name, caps.must_have_ceiling())
     ]
-    assert caps.competency_threshold_caps(grades={name: rating.GRADE_MODERATELY}) == []
+    assert caps.competency_threshold_caps(grades={name: rating.GRADE_PARTLY}) == []
 
 
 # -- THE REGRESSION THAT WAS FOUND ONCE ------------------------------------
@@ -362,7 +362,7 @@ def test_the_category_comes_from_the_skill_and_never_from_the_dimension() -> Non
     assert out.category_grades[aggregation.CATEGORY_MUST_HAVE] != ""
     assert out.category_scores[aggregation.CATEGORY_MUST_HAVE] > 0
     assert caps.CONTROL_COMPETENCY_THRESHOLD in {cap.control for cap in out.applied_caps}
-    assert out.overall_grade == rating.GRADE_MODERATELY
+    assert out.overall_grade == rating.GRADE_PARTLY
 
 
 # -- PROPERTIES -------------------------------------------------------------
@@ -434,7 +434,7 @@ def test_a_failing_must_have_can_never_exceed_the_cap(grades, band) -> None:
     if any(grade == rating.GRADE_NOT for grade in grades.values()):
         ceiling = caps.band_ceiling(caps.BAND_CONSIDER_WITH_RESERVATIONS)
         assert out.delivered_score <= ceiling
-        assert out.overall_grade in (rating.GRADE_MODERATELY, rating.GRADE_NOT)
+        assert out.overall_grade in (rating.GRADE_PARTLY, rating.GRADE_NOT)
 
 
 # SAME SETTINGS AS THE PROPERTY TEST ABOVE, and for the same measured reason.

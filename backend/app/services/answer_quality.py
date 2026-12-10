@@ -12,7 +12,7 @@ hallucinating. It was arithmetic:
   The caller then falls back to `_stable_score`, which hashes its seed into
   45..94. The grade therefore comes from a digest of the answer's own bytes and
   not from anything the answer says. Measured over 20,000 seeds against the
-  90/75/60 cut-points: 69.6% grade Moderately Matching or better and 10.1%
+  90/75/60 cut-points: 69.6% grade Partly Matching or better and 10.1%
   grade Highly Matching. A failing grade IS reachable (45..59, about three in
   ten) -- the defect is not that gibberish cannot fail, it is that whether it
   fails is decided by a hash.

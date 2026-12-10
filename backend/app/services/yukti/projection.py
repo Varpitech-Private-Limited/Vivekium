@@ -62,7 +62,7 @@ LINE_LAST_ATTEMPT_FAILED = (
     "The latest AI check could not be completed, so this is the previous result."
 )
 LINE_CAPPED = (
-    "Held at Moderately Matching or below: a Must-have skill was not "
+    "Held at Partly Matching or below: a Must-have skill was not "
     "demonstrated in the assessment."
 )
 LINE_ASSESSMENT_ALONE = (

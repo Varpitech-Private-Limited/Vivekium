@@ -38,7 +38,7 @@ Those thresholds live in `base.py` and are deliberately not restated here.
 
 THE HARD CAP IS CHECKED, NOT REQUESTED
 ---------------------------------------
-Any Must-have graded Not Matching caps Overall at Moderately Matching, with no
+Any Must-have graded Not Matching caps Overall at Partly Matching, with no
 override. `rating.cap_to_moderately` is the arithmetic half; `miti_gate` is the
 half that catches a scoring state where it was not applied. Asking a model to
 confirm its own cap was applied is asking the thing that got it wrong.
@@ -354,7 +354,7 @@ def miti_gate(scoring: Mapping[str, Any]) -> verification.Verdict:
     `evidence_count`, `overall_grade`, and `contradictions` with `resolved`.
 
     THE HARD CAP IS THE REASON THIS GATE EXISTS. It is checked arithmetically:
-    if any Must-have grades Not Matching, Overall may not rank above Moderately
+    if any Must-have grades Not Matching, Overall may not rank above Partly
     Matching, and there is no override. Asking a model whether it applied its
     own cap is asking the component that got it wrong.
     """
@@ -401,14 +401,14 @@ def miti_gate(scoring: Mapping[str, Any]) -> verification.Verdict:
 
     overall = str(scoring.get("overall_grade", "")).strip()
     if must_have_failed and overall:
-        if _grade_rank(overall) < _grade_rank(rating.GRADE_MODERATELY):
+        if _grade_rank(overall) < _grade_rank(rating.GRADE_PARTLY):
             findings.append(
                 verification.high(
                     "hard_cap_not_applied",
                     "scoring.overall_grade",
                     f"{must_have_failed} graded {rating.GRADE_NOT} while Overall reads "
                     f"{overall}",
-                    "Cap the Overall grade at Moderately Matching; a failed Must-have "
+                    "Cap the Overall grade at Partly Matching; a failed Must-have "
                     "admits no override.",
                 )
             )

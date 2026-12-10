@@ -1250,7 +1250,7 @@ async def collect_schema_findings(session: AsyncSession) -> tuple[EdgeCase, ...]
                 "The CHECK on `candidate_team_reviews.rating` accepts "
                 "very_high, high, medium, low and developing. The product has "
                 "had ONE four-grade scale since 2026-07-30 (Highly Matching, "
-                "Matching, Moderately Matching, Not Matching) and "
+                "Matching, Partly Matching, Not Matching) and "
                 "`services/rating.py` is its single source. A reviewer "
                 "submitting the current vocabulary is refused by the database. "
                 "NOT CHANGED BY THIS RESET: it is a data-vocabulary migration "

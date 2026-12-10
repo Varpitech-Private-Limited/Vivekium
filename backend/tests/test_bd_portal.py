@@ -701,7 +701,7 @@ def test_the_customer_segment_needs_no_network_call() -> None:
 def test_the_customer_segment_labels_are_words_not_scores() -> None:
     assert bd_leads._confidence(0.95) == "Highly Matching"
     assert bd_leads._confidence(0.88) == "Matching"
-    assert bd_leads._confidence(0.83) == "Moderately Matching"
+    assert bd_leads._confidence(0.83) == "Partly Matching"
     assert bd_leads._confidence(0.2) == "Not Matching"
 
 

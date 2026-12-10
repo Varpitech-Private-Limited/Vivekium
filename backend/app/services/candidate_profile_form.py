@@ -212,6 +212,8 @@ FORM_SECTIONS: list[FormSection] = [
                       options=("Available", "Not Available")),
             FormField("doc_pay_slip", "Most Recent Pay Slip", "radio", display_no=35,
                       options=_AVAILABLE_FOR_VERIFICATION),
+            FormField("doc_pan", "Do you have a PAN card?", "radio", display_no=36,
+                      hint="Yes or No only. Never enter the number.", options=_YES_NO),
             FormField("doc_academic_certificates", "Original Academic Certificates (All levels)", "radio",
                       display_no=37, options=_AVAILABLE_FOR_VERIFICATION),
             FormField("resignation_acceptance",
