@@ -11,7 +11,7 @@ deployment runs.
 ASSUMPTION (spec section 6): the spec's FastAPI -> SQS -> worker -> SES chain
 maps onto the EXISTING dispatch system. Email jobs already leave the request
 handler through `dispatch("pickready.send_email" / "pickready.send_lifecycle_email")`
-to Route.LAMBDA, which is this platform's durable async stage; standing up a
+to the mail queue, which is this platform's durable async stage; standing up a
 second queue for the same property would be two implementations of one
 concept. This module is only the last hop, worker -> SES.
 

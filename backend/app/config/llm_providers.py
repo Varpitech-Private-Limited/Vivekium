@@ -434,15 +434,15 @@ TASK_TIMEOUTS: dict[str, float] = {
     "behavioral_assessment": 60.0,
     "dimension_evaluation": 60.0,
     "triangulation": 60.0,
-    # Background (the matching run on Route.ECS, the per-profile rescore on
-    # Route.LAMBDA). Up to five resumes in and one structured reading each
+    # Background (the matching run on the bulk queue, the per-profile rescore
+    # too). Up to five resumes in and one structured reading each
     # out, on the reasoning tier: the output is the largest of any judging
     # task, so the per-attempt cap matches report_synthesis rather than the
     # single-verdict evaluators.
     "yukti_matching": 120.0,
     "report_synthesis": 120.0,
     "extraction": 60.0,
-    # Background, on Route.LAMBDA at index time. One short paragraph out, one
+    # Background, on the bulk queue at index time. One short paragraph out, one
     # document plus one chunk in. Nobody is waiting on it.
     "context_prefix": 30.0,
     # Background: one structured extraction over one email reply.

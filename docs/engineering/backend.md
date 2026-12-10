@@ -4,7 +4,7 @@
 **Scope:** `backend/app/` (FastAPI, async SQLAlchemy, asyncpg, Pydantic v2). Loaded on demand by `.claude/rules/backend.md`.
 Product behaviour lives in [../spec/](../spec/); decisions in [../decisions/REGISTER.md](../decisions/REGISTER.md).
 
-**Decided, pending (2026-11-30):** background work moves to SQS queues and functions, with one database connection per function. [Placement](../architecture/CLOUD_WORKLOADS.md), [reliability](../architecture/RELIABILITY_PERFORMANCE.md).
+**Built in code, not released (rebuild 3.5):** background work goes through five SQS queues consumed by two worker functions, with one database connection per function. [Placement](../architecture/CLOUD_WORKLOADS.md), [reliability](../architecture/RELIABILITY_PERFORMANCE.md).
 
 ## Requests and routes
 
@@ -17,8 +17,8 @@ Product behaviour lives in [../spec/](../spec/); decisions in [../decisions/REGI
 ## Slow work
 
 - Slow work is dispatched, never run in a handler. The one recorded exception is Save Skills' single bounded Sutra call (`skills.save`).
-- A task about a row the request writes uses `dispatch_after_commit(session, "pickready.x", args=[...])`. Never call it and then raise. A callback registered inside a SAVEPOINT that later rolls back still fires, so register after the savepoint. A `DispatchError` after commit is logged, never raised out of `commit()`; each site names the sweep that repairs a lost invoke. `BackgroundTasks` is not "after the commit".
-- No Celery. `@task(name=..., route=..., rls=...)` in `workers/registry.py`: `Route.LAMBDA` for seconds, `Route.ECS` for minutes. `rls="tenant"` needs a real-Postgres read-back test; `rls="bypass"` needs `rls_reason` in words. `tenant_worker_session` scopes by asyncpg startup parameters on a private engine: do not copy it into a shared pool.
+- A task about a row the request writes uses `dispatch_after_commit(session, "pickready.x", args=[...])`. Never call it and then raise. A callback registered inside a SAVEPOINT that later rolls back still fires, so register after the savepoint. A `DispatchError` after commit is logged, never raised out of `commit()`; each site names the sweep that repairs a lost send. `BackgroundTasks` is not "after the commit".
+- No Celery. `@task(name=..., queue=Queue.X, rls=...)` in `workers/registry.py`: one of `waiting-person`, `scoring`, `bulk`, `mail`, `data-duties` ([BACKGROUND_WORK section 3](../spec/BACKGROUND_WORK.md)); a new task is added to the pinned table in `tests/test_task_registry.py`, and a scheduled sweep waits in `data-duties`. `container=True` is for video processing only. `dispatch` sends one SQS message (`QUEUE_URLS`); there is no invoke path. `rls="tenant"` needs a real-Postgres read-back test; `rls="bypass"` needs `rls_reason` in words. `tenant_worker_session` scopes by asyncpg startup parameters on a private engine: do not copy it into a shared pool.
 - A new task lives in `workers/tasks.py` or a `tasks_*.py` module (registered by the import at the bottom of `tasks.py`). A helper imported by name is patched by name in every module that bound it.
 - Timed work is nightly or one-time, never a 5 or 15 minute rate (CLOUD_WORKLOADS group 4). A nightly sweep is added to `SCHEDULE` in `workers/schedule.py` and to the `nightly` list in `infra/modules/schedules`; `test_schedule_parity.py` compares them, and one without the other never runs. Work due at a known moment calls `schedule_once_after_commit(session, task, at)`, which creates an EventBridge Scheduler one-time schedule to the data-duties queue; the nightly rule for the same sweep is the check behind it.
 - Retries live in `runtime.run_task` only (platform retry is zero). The loop predicts: it refuses an attempt that cannot finish in the remaining budget. A final failure is re-raised so the alarm fires. Every boto3 client has explicit connect and read timeouts and a bounded retry count; an unreachable endpoint that hangs defeats every `try/except`.

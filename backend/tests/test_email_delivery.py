@@ -560,34 +560,39 @@ def _delivery_specs():
     ]
 
 
-def test_every_outbound_delivery_task_runs_per_invocation() -> None:
+def test_every_outbound_delivery_task_waits_in_the_mail_queue() -> None:
     """Delivery must never sit behind an LLM chain that legitimately takes
     minutes. Scanned from the registry rather than a hand-kept list, because a
     hand-kept list is exactly what drifts."""
-    from app.workers.registry import Route
+    from app.workers.registry import Queue
 
     delivery = _delivery_specs()
     assert delivery, "registry scan matched no delivery tasks"
+    # A security code is read by the person who asked for it while they wait,
+    # so it rides the waiting-person queue (CLOUD_WORKLOADS group 3).
+    waited_on = {"pickready.send_security_email"}
     misrouted = sorted(
-        spec.name for spec in delivery if spec.route is not Route.LAMBDA
+        spec.name
+        for spec in delivery
+        if spec.queue is not (Queue.WAITING_PERSON if spec.name in waited_on else Queue.MAIL)
     )
     assert not misrouted, (
-        f"delivery task(s) {misrouted} are routed to on-demand compute; an "
-        "invitation there waits on a container start it does not need"
+        f"delivery task(s) {misrouted} wait outside the mail queue, behind "
+        "work that is not delivery"
     )
 
 
 def test_no_long_running_task_shares_the_delivery_route() -> None:
-    """The other half of the split: the work that wedged the pool must be on
-    the on-demand route, so it has nowhere to starve delivery from."""
-    from app.workers.registry import Route, resolve
+    """The other half of the split: the work that wedged the pool must wait
+    in another queue, so it has nowhere to starve delivery from."""
+    from app.workers.registry import Queue, resolve
 
     for name in (
         "pickready.generate_candidate_questions",
         "pickready.run_functional_assessment",
         "pickready.run_matching",
     ):
-        assert resolve(name).route is Route.ECS, (
+        assert resolve(name).queue is not Queue.MAIL, (
             f"{name} runs minutes of model work and must not share a "
             "short-work function with delivery"
         )
@@ -640,7 +645,7 @@ def test_the_retry_loop_refuses_an_attempt_that_cannot_finish() -> None:
     may already have accepted the message, and the next attempt sends it twice.
     """
     from app.workers import runtime
-    from app.workers.registry import Route, TaskSpec
+    from app.workers.registry import Queue, TaskSpec
 
     attempts = []
 
@@ -651,7 +656,7 @@ def test_the_retry_loop_refuses_an_attempt_that_cannot_finish() -> None:
     spec = TaskSpec(
         name="test.backoff",
         fn=_always_fails,
-        route=Route.LAMBDA,
+        queue=Queue.MAIL,
         max_attempts=5,
         max_attempts_setting=None,
         backoff_seconds=60.0,
@@ -695,7 +700,7 @@ def test_the_dispatch_client_bounds_every_call() -> None:
 
     dispatch_mod.reset_client()
     try:
-        config = dispatch_mod._lambda_client().meta.config
+        config = dispatch_mod._sqs_client().meta.config
     finally:
         dispatch_mod.reset_client()
     assert config.connect_timeout and config.connect_timeout <= 10, (

@@ -110,7 +110,7 @@ Prose turns only, offered only where `transcribe_enabled`. The capture is a
 `voice_answers` row (one in flight per turn), the audio is stored through
 `services/video/voice.py` under `voice-answers/` and refused above
 `assessment_voice_max_bytes` (never truncated; `assessment_voice_max_seconds`
-180). `pickready.transcribe_voice_answer` (Route.LAMBDA) runs after commit
+180). `pickready.transcribe_voice_answer` (waiting-person queue) runs after commit
 with a `transcription` pause capped at the Transcribe budget
 (`assessment_voice_transcribe_timeout_seconds`). A failure is a state: the
 clock stays stopped for `assessment_voice_failure_pause_seconds` or until
@@ -123,7 +123,7 @@ recording and Transcribe's output, and a failed delete is counted and retried.
 ## 6. Scoring: one way, four stages
 
 `functional_assessment.run_assessment` (the persisted task name
-`pickready.run_functional_assessment`, Route.ECS) is only the orchestrator. It
+`pickready.run_functional_assessment`, scoring queue) is only the orchestrator. It
 takes `locks.SCORING` for the application, RETURNS on an existing report,
 then asks `coding_assessment.submissions.scoring_hold`, then the credit
 check, then:

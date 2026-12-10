@@ -2,7 +2,7 @@
 
 One row per dispatch. It is two things at once, deliberately: the OUTBOX (the
 row is written in the same transaction as the work that asked for the task, so
-a lost invoke leaves a `queued` row a sweep re-drives) and the JOB STATUS (the
+a lost send leaves a `queued` row a sweep re-drives) and the JOB STATUS (the
 one place a screen asks "is this running, blocked, failed or done"). Redis is a
 cache of progress detail and is never consulted for terminal truth.
 
@@ -12,11 +12,11 @@ the task that moves them, which none of them can: whether a worker was ever
 started, when it last proved it was alive, and why it failed.
 
 STATES (`workers/jobs` owns the transitions)
-    queued           written, the invoke has not been confirmed accepted
-    accepted         the platform accepted the invoke (Lambda 202). Acceptance
+    queued           written, the message has not been confirmed sent
+    accepted         SQS accepted a re-driven message. Acceptance
                      only: it says nothing about a worker having started
-    capacity_blocked RunTask was refused for lack of vCPU quota or memory;
-                     retried with backoff, never reported as running
+    capacity_blocked the worker's RunTask was refused for lack of vCPU quota or
+                     memory; retried with backoff, never reported as running
     running          a worker claimed it and is heartbeating
     waiting_external a worker is waiting on a provider (for example Transcribe)
     retrying         a lost worker is being re-driven
@@ -115,6 +115,8 @@ class BackgroundJob(Base):
     resource_type: Mapped[str | None] = mapped_column(String(64))
     resource_id: Mapped[str | None] = mapped_column(String(64))
     kind: Mapped[str] = mapped_column(String(120), nullable=False)
+    #: Where the body runs: `ecs` for the one container task, `lambda` for the
+    #: rest (`TaskSpec.placement`).
     route: Mapped[str] = mapped_column(String(8), nullable=False)
     state: Mapped[str] = mapped_column(
         String(24), nullable=False, server_default=STATE_QUEUED
@@ -138,7 +140,7 @@ class BackgroundJob(Base):
     attempts: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0")
     )
-    #: Times the sweep re-drove the invoke.
+    #: Times the sweep re-sent the message.
     dispatch_attempts: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0")
     )
