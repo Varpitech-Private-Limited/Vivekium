@@ -168,7 +168,7 @@ async def my_access(
         ),
         "undertaking": report_access.UNDERTAKING_TEXT,
         "bgv_follow_up": {
-            "prompt": bgv_runs.FOLLOW_UP_PROMPT if follow_ups else None,
+            "prompt": bgv_runs.FOLLOW_UP_TEXT if follow_ups else None,
             "employers": follow_ups,
         },
     }

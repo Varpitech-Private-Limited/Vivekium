@@ -79,7 +79,7 @@ EMPLOYER_UNREACHABLE = "Contact could not be reached"
 #: What each request asks the previous employer to confirm.
 ASKED: tuple[str, ...] = ("Experience", "Pay")
 
-FOLLOW_UP_PROMPT = (
+FOLLOW_UP_TEXT = (
     "Your previous employers have been asked to confirm your experience and "
     "pay for this job. A short note to the HR contact below can help them "
     "reply in time."

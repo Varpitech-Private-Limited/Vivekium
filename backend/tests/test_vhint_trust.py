@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi import HTTPException
@@ -124,14 +124,14 @@ async def test_a_run_through_its_days_then_removed_with_the_job() -> None:
         async with factory() as s:
             async with s.begin():
                 async with superadmin_scope(s):
-                    for name, start in (("Alpha", "2019-01-01"), ("Beta", "2021-01-01")):
+                    for name, start in (("Alpha", date(2019, 1, 1)), ("Beta", date(2021, 1, 1))):
                         await s.execute(
                             text(
                                 "INSERT INTO candidate_employments (id, candidate_id, "
                                 "employer_name, designation, started_on, ended_on, "
                                 "hr_name, hr_email, created_at) VALUES "
                                 "(gen_random_uuid(), :c, :n, 'Engineer', "
-                                "CAST(:s AS date), DATE '2022-01-01', 'HR', :e, now())"
+                                ":s, DATE '2022-01-01', 'HR', :e, now())"
                             ),
                             {"c": str(world.cand_id), "n": name, "s": start,
                              "e": f"hr@{name.lower()}.test"},
