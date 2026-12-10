@@ -126,13 +126,12 @@ data "aws_iam_policy_document" "worker" {
     resources = local.queue_arns
   }
 
+  # sesv2 SendEmail (raw content included) is authorised as ses:SendEmail on
+  # the From identity and the configuration set; the platform domain only.
   statement {
-    sid     = "SendMail"
-    actions = ["ses:SendEmail", "ses:SendRawEmail"]
-    resources = [
-      "arn:${local.partition}:ses:${local.region}:${local.account}:identity/*",
-      "arn:${local.partition}:ses:${local.region}:${local.account}:configuration-set/*",
-    ]
+    sid       = "SendMail"
+    actions   = ["ses:SendEmail"]
+    resources = var.mail_resource_arns
   }
 }
 
