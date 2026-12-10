@@ -1324,7 +1324,7 @@ def run_functional_assessment(link_id: str):
 
 @task(
     name="pickready.generate_vhint_analysis",
-    route=Route.ECS,
+    queue=Queue.SCORING,
     rls="tenant",
     max_attempts=2,
     backoff_seconds=5.0,
@@ -1351,7 +1351,7 @@ def generate_vhint_analysis(link_id: str):
 
 @task(
     name="pickready.suggest_vhint_outcomes",
-    route=Route.LAMBDA,
+    queue=Queue.WAITING_PERSON,
     rls="tenant",
     max_attempts=2,
     backoff_seconds=5.0,

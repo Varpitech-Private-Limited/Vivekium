@@ -18,7 +18,7 @@ from app.services.agent_loop import Defect
 from app.services.siddhi import numbers
 from app.services.vhint import spec
 
-EM_DASH = "—"
+EM_DASH = chr(8212)
 _WORD = re.compile(r"\S+")
 #: V-14 guardrails a generated sentence can break on its own ("first" and
 #: "only" are left to the release lint: they are ordinary words in a remark).

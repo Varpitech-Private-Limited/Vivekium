@@ -35,7 +35,7 @@ export default function VHintReportPage() {
           report={report}
           onDecide={async (decision, reason) => {
             setReport(
-              await api<VHintReport>(`${url}/decision`, {
+              await api<VHintReport>(`${url}/manager-decision`, {
                 method: "POST",
                 body: { decision, reason: reason || null },
               })

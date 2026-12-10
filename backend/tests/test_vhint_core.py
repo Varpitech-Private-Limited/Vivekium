@@ -229,7 +229,7 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
         _no_numbers(listed)
         assert listed[0]["phrase"] == body["overall"]["phrase"]
 
-        url = f"/api/v2/vhint/links/{link}/decision"
+        url = f"/api/v2/vhint/links/{link}/manager-decision"
         against = await api.http.post(url, json={"decision": "Do not proceed"})
         assert against.status_code == 422
         decided = await api.http.post(
@@ -247,7 +247,7 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
         api.user = replace(api.user, user_id=head, role=Role.functional_head)
         assert (await api.http.get(report_url)).status_code == 404
         assert (await api.http.get(list_url)).status_code == 404
-        refused = await api.http.post(f"{report_url}/decision", json=decision)
+        refused = await api.http.post(f"{report_url}/manager-decision", json=decision)
         assert refused.status_code in (403, 404), refused.text
         await fx.run_as(
             w,
@@ -262,7 +262,7 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
         api.acting_as("client", Role.client)
         assert (await api.http.get(report_url)).status_code == 410
         assert (await api.http.get(list_url)).status_code == 410
-        gone = await api.http.post(f"{report_url}/decision", json=decision)
+        gone = await api.http.post(f"{report_url}/manager-decision", json=decision)
         assert gone.status_code == 410, gone.text
 
     with pytest.raises(DBAPIError):

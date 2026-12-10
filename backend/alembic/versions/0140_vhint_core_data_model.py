@@ -1,7 +1,7 @@
 """V-HINT Analysis data model (Phase 4 plan step 1).
 
 Revision ID: 0140_vhint_core_data_model
-Revises: 0139_iam_app_user
+Revises: 0140_mail_from_identity
 
 Spec: docs/spec/V_HINT_ANALYSIS.md, register rows V-04, V-06, V-08, V-28,
 V-38. Four tables, every one tenant-scoped under forced RLS:
@@ -38,7 +38,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 revision = "0140_vhint_core_data_model"
-down_revision = "0139_iam_app_user"
+down_revision = "0140_mail_from_identity"
 branch_labels = None
 depends_on = None
 

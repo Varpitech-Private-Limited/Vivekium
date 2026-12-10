@@ -253,7 +253,7 @@ async def get_analysis(
     return await _report_out(session, user, link, await _latest(session, link))
 
 
-@router.post("/links/{link_id}/decision")
+@router.post("/links/{link_id}/manager-decision")
 async def record_decision(
     link_id: uuid.UUID,
     body: DecisionIn,
