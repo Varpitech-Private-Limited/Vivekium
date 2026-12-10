@@ -47,7 +47,7 @@ data "aws_iam_policy_document" "base" {
   }
 }
 
-# api and worker: database, table, files, models, queue sends. web touches none of it.
+# api and worker: database, table, files, models, queue sends. web and migrate touch none of it.
 data "aws_iam_policy_document" "data" {
   statement {
     sid       = "OwnParameters"
@@ -131,9 +131,15 @@ data "aws_iam_policy_document" "worker" {
   }
 }
 
-# shortcut: the api reads the master secret until phase 3 task 3.3 adds an
-# application database user with IAM auth and drops this.
-data "aws_iam_policy_document" "api_database_secret" {
+# migrate only: the master secret, to run DDL. The applications sign in as the
+# IAM user `vivekium_app` (DatabaseIamAuth above) and never see a password.
+data "aws_iam_policy_document" "migrate" {
+  statement {
+    sid       = "OwnParameters"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${trimsuffix(var.parameter_path, "/")}"]
+  }
+
   statement {
     sid       = "DatabaseSecret"
     actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
@@ -145,9 +151,9 @@ data "aws_iam_policy_document" "combined" {
   for_each = local.functions
   source_policy_documents = compact([
     data.aws_iam_policy_document.base[each.key].json,
-    each.key == "web" ? "" : data.aws_iam_policy_document.data.json,
+    contains(["api", "worker"], each.key) ? data.aws_iam_policy_document.data.json : "",
     each.key == "worker" ? data.aws_iam_policy_document.worker.json : "",
-    each.key == "api" ? data.aws_iam_policy_document.api_database_secret.json : "",
+    each.key == "migrate" ? data.aws_iam_policy_document.migrate.json : "",
   ])
 }
 

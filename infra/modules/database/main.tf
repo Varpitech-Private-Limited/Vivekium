@@ -26,6 +26,24 @@ resource "aws_cloudwatch_log_group" "postgresql" {
   retention_in_days = 30
 }
 
+# A warm function keeps its one connection open; the server closes it after
+# 5 idle minutes so the cluster can pause (task 3.3). The pool pings and
+# reconnects on the next request.
+resource "aws_rds_cluster_parameter_group" "this" {
+  name   = "${var.name_prefix}-cluster"
+  family = "aurora-postgresql${split(".", var.engine_version)[0]}"
+
+  parameter {
+    name  = "idle_session_timeout"
+    value = "300000"
+  }
+
+  parameter {
+    name  = "idle_in_transaction_session_timeout"
+    value = "60000"
+  }
+}
+
 resource "aws_rds_cluster" "this" {
   # checkov:skip=CKV_AWS_327: no customer-managed KMS keys (idle cost); storage is encrypted with the AWS-managed key
   # checkov:skip=CKV2_AWS_8: Aurora's own continuous backups (7 days, point-in-time restore) are the backup; AWS Backup would duplicate them
@@ -47,6 +65,7 @@ resource "aws_rds_cluster" "this" {
   final_snapshot_identifier           = var.deletion_protection ? "${var.name_prefix}-final" : null
   db_subnet_group_name                = aws_db_subnet_group.this.name
   vpc_security_group_ids              = [aws_security_group.this.id]
+  db_cluster_parameter_group_name     = aws_rds_cluster_parameter_group.this.name
   enabled_cloudwatch_logs_exports     = ["postgresql"]
 
   serverlessv2_scaling_configuration {

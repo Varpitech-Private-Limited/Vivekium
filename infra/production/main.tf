@@ -75,13 +75,15 @@ module "functions" {
   source                   = "../modules/functions"
   name_prefix              = local.name_prefix
   permissions_boundary_arn = local.workload_boundary_arn
-  images                   = { api = local.python_image, worker = local.python_image, web = local.node_image }
+  images                   = { api = local.python_image, worker = local.python_image, migrate = local.python_image, web = local.node_image }
   # Without these the backend boots as `development`: interactive docs open and
   # development defaults on a public domain. Secrets are SecureString parameters
   # under parameter_path, typed by the owner and read at cold start (task 3.2).
   environment = {
     ENVIRONMENT  = "production"
     FRONTEND_URL = local.app_origin
+    # The provider sign-in (register I-35); the migrate function seeds its row.
+    OWNER_EMAIL = "manjunath@${var.domain}"
   }
   parameter_path         = "/vivekium/production/"
   vpc_id                 = module.network.vpc_id
