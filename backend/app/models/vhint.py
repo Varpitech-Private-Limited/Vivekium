@@ -1,0 +1,121 @@
+"""V-HINT Analysis tables (migration 0140_vhint_core_data_model).
+
+The CHECK constraints, the one-way lock trigger and the insert-only triggers
+live in the migration; these mappings mirror its columns.
+"""
+import uuid
+from datetime import datetime
+
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
+
+
+def _tenant() -> Mapped[uuid.UUID]:
+    return mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+
+
+def _job() -> Mapped[uuid.UUID]:
+    return mapped_column(
+        UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+
+
+class JobVHintSettings(Base, UUIDPKMixin, CreatedAtMixin):
+    """One row per job: grade, five outcomes, fact requirements, the lock."""
+
+    __tablename__ = "job_vhint_settings"
+
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    job_grade: Mapped[str | None] = mapped_column(String(16))
+    #: [{"id": "o1", "text": str, "source": "ai | edited | kpi"}], five at lock.
+    outcomes_json: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    #: Annual rupees. Compensation: never sent to a model (A-09); compared in
+    #: code by `vhint.facts`.
+    pay_min_inr: Mapped[int | None] = mapped_column(BigInteger)
+    pay_max_inr: Mapped[int | None] = mapped_column(BigInteger)
+    joining_window_days: Mapped[int | None] = mapped_column(Integer)
+    work_mode: Mapped[str | None] = mapped_column(String(24))
+    work_location: Mapped[str | None] = mapped_column(Text)
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    locked_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class JobVHintSettingsChange(Base, UUIDPKMixin, CreatedAtMixin):
+    """INSERT-ONLY: a change to locked settings, with its reason."""
+
+    __tablename__ = "job_vhint_settings_changes"
+
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    job_id: Mapped[uuid.UUID] = _job()
+    from_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    to_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    changed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    before_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    after_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
+
+
+class VHintAnalysis(Base, UUIDPKMixin, CreatedAtMixin):
+    """INSERT-ONLY: one V-HINT Analysis per application per settings version.
+
+    `content_json` is the spec section 13 shape, words only. Internal scores
+    stay in `report_dimensions` and never enter this row.
+    """
+
+    __tablename__ = "vhint_analyses"
+
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    job_id: Mapped[uuid.UUID] = _job()
+    job_candidate_link_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("job_candidate_links.id", ondelete="CASCADE"), nullable=False
+    )
+    source_report_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("functional_skills_reports.id", ondelete="CASCADE")
+    )
+    report_version: Mapped[str] = mapped_column(String(8), nullable=False, default="3.0", server_default="3.0")
+    settings_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    overall_phrase: Mapped[str] = mapped_column(String(24), nullable=False)
+    recommendation: Mapped[str] = mapped_column(String(32), nullable=False)
+    content_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    model_id: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(Text)
+
+
+class VHintDecision(Base, UUIDPKMixin, CreatedAtMixin):
+    """INSERT-ONLY: the hiring manager's decision log (spec section 10)."""
+
+    __tablename__ = "vhint_decisions"
+
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    job_id: Mapped[uuid.UUID] = _job()
+    job_candidate_link_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("job_candidate_links.id", ondelete="CASCADE"), nullable=False
+    )
+    analysis_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("vhint_analyses.id", ondelete="CASCADE"), nullable=False
+    )
+    report_version: Mapped[str] = mapped_column(String(8), nullable=False)
+    recommendation: Mapped[str] = mapped_column(String(32), nullable=False)
+    decision: Mapped[str] = mapped_column(String(40), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )

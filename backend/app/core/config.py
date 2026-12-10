@@ -510,15 +510,6 @@ class Settings(BaseSettings):
     #: Localstack / MinIO only. None in every real environment, where boto3
     #: resolves the real regional endpoint.
     s3_endpoint_url: str = ""
-    #: The KMS key assessment media is encrypted under (Terraform output
-    #: `aws_kms_key.this.arn`, exported as S3_KMS_KEY_ID). The bucket policy in
-    #: `infra/legacy/modules/s3` DENIES any PutObject whose
-    #: `x-amz-server-side-encryption` header is not `aws:kms`, and a request
-    #: that names `aws:kms` without a key id is encrypted under the AWS-managed
-    #: `aws/s3` key rather than this environment's key. So `video/storage`
-    #: sends both, and REFUSES to write media while this is empty rather than
-    #: writing it under the wrong key or being denied one part at a time.
-    s3_kms_key_id: str = ""
     resume_signed_url_ttl_seconds: int = 300
 
     # ── Proctoring (proctoring-spec-doc.md) ─────────────────────────────────

@@ -186,7 +186,7 @@ def test_one_key_orders_assessed_and_unassessed_together_and_the_cap_binds(
     strong = add_link(tenant_a, name="Strong resume", yukti_status="scored", pre=95.0,
                       provenance=_provenance(tenant_a), created_days_ago=5)
     # 0.7 x 80 + 0.3 x 95 = 84.5 before the cap; a failed Must-have holds it
-    # at the ceiling, which grades Moderately Matching.
+    # at the ceiling, which grades Partly Matching.
     capped = add_link(tenant_a, name="Failed must-have", yukti_status="scored",
                       pre=95.0, provenance=_provenance(tenant_a), overall=80,
                       must_have_failed=True, created_days_ago=4)
@@ -207,9 +207,9 @@ def test_one_key_orders_assessed_and_unassessed_together_and_the_cap_binds(
 
     assert _row(page, strong)["ai_match_label"] == "Highly Matching"
     capped_row = _row(page, capped)
-    assert capped_row["ai_match_label"] == "Moderately Matching"
+    assert capped_row["ai_match_label"] == "Partly Matching"
     assert (
-        "Held at Moderately Matching or below: a Must-have skill was not "
+        "Held at Partly Matching or below: a Must-have skill was not "
         "demonstrated in the assessment." in capped_row["provenance"]
     )
     assert "Tatva Assessment: mostly decides this grade." in capped_row["provenance"]

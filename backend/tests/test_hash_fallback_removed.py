@@ -3,7 +3,7 @@
 `functional_assessment._stable_score` hashed a seed into 45..94 whenever the
 rubric scorer could not answer, and the report carried a plausible grade
 written by a hash: measured over 20,000 seeds, 70% of hashed inputs graded
-Moderately Matching or better. Miti's item stage replaced it, and a failed
+Partly Matching or better. Miti's item stage replaced it, and a failed
 evaluation is now `not_assessed` with no score at all.
 
 This sweep keeps it gone. It reads the AST, not the prose: docstrings and

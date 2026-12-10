@@ -27,18 +27,28 @@ import type {
   TurnClock,
 } from "@/lib/assessment/contracts";
 
-const { apiPost, apiPut, apiGet, apiUpload, toast } = vi.hoisted(() => ({
+const { apiPost, apiPut, apiGet, confirmAudio, putToStorage, toast } = vi.hoisted(() => ({
   apiPost: vi.fn(),
   apiPut: vi.fn(),
   apiGet: vi.fn(),
-  apiUpload: vi.fn(),
+  confirmAudio: vi.fn(),
+  putToStorage: vi.fn(),
   toast: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  return { ...actual, apiPost, apiPut, apiGet, apiUpload };
+  return { ...actual, apiPut, apiGet, apiPost: routedPost };
 });
+// A spoken answer goes straight to storage (rebuild phase 3, task 3.7): the
+// link is signed, the bytes are PUT, then `/audio` says they arrived.
+// `confirmAudio` stands for that last call; `apiPost` sees everything else.
+function routedPost(path: string, body?: unknown) {
+  if (path.endsWith("/upload-link")) return Promise.resolve({ url: "https://storage.test/put", headers: {} });
+  if (path.endsWith("/audio")) return confirmAudio(path, body);
+  return body === undefined ? apiPost(path) : apiPost(path, body);
+}
+vi.mock("@/lib/direct-upload", () => ({ putToStorage }));
 vi.mock("@/lib/auth-context", () => ({
   useAuth: () => ({ user: { full_name: "Asha Rao" } }),
 }));
@@ -202,7 +212,9 @@ beforeEach(() => {
   apiPost.mockReset();
   apiPut.mockReset();
   apiGet.mockReset();
-  apiUpload.mockReset();
+  confirmAudio.mockReset();
+  putToStorage.mockReset();
+  putToStorage.mockResolvedValue(undefined);
   toast.mockReset();
   apiPut.mockResolvedValue(undefined);
 });
@@ -596,7 +608,7 @@ describe("spoken answers", () => {
       if (path === RESPOND) return next;
       throw new Error(`unexpected POST ${path}`);
     });
-    apiUpload.mockResolvedValue({ id: "v-1", status: "uploaded", transcript: null, max_seconds: 180 });
+    confirmAudio.mockResolvedValue({ id: "v-1", status: "uploaded", transcript: null, max_seconds: 180 });
     apiGet.mockResolvedValue({
       id: "v-1",
       status: "transcribed",
@@ -612,8 +624,8 @@ describe("spoken answers", () => {
     expect(screen.queryByLabelText("Your answer")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Stop and send" }));
-    await waitFor(() => expect(apiUpload).toHaveBeenCalledTimes(1));
-    expect(apiUpload.mock.calls[0][0]).toBe(`${VOICE}/v-1/audio`);
+    await waitFor(() => expect(confirmAudio).toHaveBeenCalledTimes(1));
+    expect(confirmAudio.mock.calls[0][0]).toBe(`${VOICE}/v-1/audio`);
     expect(screen.getByTestId("turn-timer").getAttribute("data-paused")).toBe("true");
 
     await waitFor(() => expect(respondCalls()).toHaveLength(1), { timeout: 4000 });
@@ -635,7 +647,7 @@ describe("spoken answers", () => {
       if (path === `${VOICE}/v-1/acknowledge`) return undefined;
       throw new Error(`unexpected POST ${path}`);
     });
-    apiUpload.mockResolvedValue({ id: "v-1", status: "uploaded", transcript: null, max_seconds: 180 });
+    confirmAudio.mockResolvedValue({ id: "v-1", status: "uploaded", transcript: null, max_seconds: 180 });
     apiGet.mockResolvedValue({ id: "v-1", status: "failed", transcript: null, max_seconds: 180 });
     mount(fakeBridge());
 

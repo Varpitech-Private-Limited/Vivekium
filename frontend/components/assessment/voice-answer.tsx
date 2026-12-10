@@ -41,7 +41,8 @@ import { AlertTriangle, Loader2, Mic, Square } from "lucide-react";
 import { VivekiumAiMark } from "@/components/brand";
 import { formatClock } from "@/components/assessment/turn-timer";
 import { Button } from "@/components/ui/button";
-import { apiGet, apiPost, apiUpload } from "@/lib/api";
+import { apiGet, apiPost } from "@/lib/api";
+import { putToStorage, type SignedUpload } from "@/lib/direct-upload";
 import { whenVisible } from "@/lib/visible-poll";
 import type { VoiceAnswerOut } from "@/lib/assessment/contracts";
 import { setVoiceRecordingActive } from "@/lib/assessment/voice-activity";
@@ -97,15 +98,6 @@ const PREFERRED_TYPES = [
   "audio/ogg;codecs=opus",
   "audio/mp4",
 ] as const;
-
-/** The file extension the upload is named with, keyed by the container the
- *  recorder actually produced. The server derives its own object key; this is
- *  only the multipart filename. */
-function extensionFor(mimeType: string): string {
-  if (mimeType.startsWith("audio/ogg")) return "ogg";
-  if (mimeType.startsWith("audio/mp4")) return "mp4";
-  return "webm";
-}
 
 /** Said after any transcription failure, whoever words the failure itself. */
 export const TIMER_WAITED = "The timer was paused while we tried, so you have not lost time.";
@@ -220,13 +212,16 @@ export const VoiceAnswer = React.forwardRef<VoiceAnswerHandle, Props>(function V
   const upload = React.useCallback(
     async (row: VoiceAnswerOut, blob: Blob) => {
       setPhase("uploading");
-      const form = new FormData();
-      form.append("file", blob, `answer.${extensionFor(blob.type)}`);
       try {
-        const uploaded = await apiUpload<VoiceAnswerOut>(
-          `${base}/${row.id}/audio`,
-          form
-        );
+        // Straight to storage on a link signed for this recording's exact
+        // size and type (task 3.7), then the API is told it arrived.
+        const contentType = blob.type || "audio/webm";
+        const link = await apiPost<SignedUpload>(`${base}/${row.id}/upload-link`, {
+          content_type: contentType,
+          size_bytes: blob.size,
+        });
+        await putToStorage(link, blob);
+        const uploaded = await apiPost<VoiceAnswerOut>(`${base}/${row.id}/audio`);
         if (!mounted.current) return;
         setVoice(uploaded);
         setPhase("transcribing");

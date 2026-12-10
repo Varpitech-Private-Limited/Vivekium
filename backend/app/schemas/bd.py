@@ -51,7 +51,7 @@ SocialSource = Literal["linkedin", "google", "facebook", "instagram", "x"]
 
 #: The approved four word-only ratings. Similarity stays internal.
 ConfidenceLabel = Literal[
-    "Highly Matching", "Matching", "Moderately Matching", "Not Matching"
+    "Highly Matching", "Matching", "Partly Matching", "Not Matching"
 ]
 
 DEFAULT_PAGE_SIZE = 25
@@ -349,7 +349,7 @@ class JobCardOut(BaseModel):
     contact_phone: str | None = None
     contact_source_url: str | None = None
     #: Approved word-only rating. A similarity number never crosses the API.
-    confidence_label: ConfidenceLabel = "Moderately Matching"
+    confidence_label: ConfidenceLabel = "Partly Matching"
 
 
 class SegmentOut(BaseModel):

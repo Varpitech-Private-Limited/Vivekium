@@ -67,6 +67,8 @@ module "storage" {
   source      = "../modules/storage"
   name_prefix = local.name_prefix
   app_origin  = local.app_origin
+  # A person waits on the check of a file they uploaded (task 3.7).
+  upload_events_queue = module.queues.queues["waiting-person"]
 }
 
 module "queues" {
@@ -87,6 +89,9 @@ module "functions" {
     FRONTEND_URL = local.app_origin
     # The provider sign-in (register I-35); the migrate function seeds its row.
     OWNER_EMAIL = "manjunath@${var.domain}"
+    # The bucket browsers upload to and every application file lives in (task 3.7).
+    S3_BUCKET = module.storage.buckets["uploads"].name
+
     # Email is SES only (register I-20); every send names the configuration set.
     SES_CONFIGURATION_SET          = module.mail.configuration_set_name
     PLATFORM_SENDER_EMAIL          = "contact@${var.domain}"

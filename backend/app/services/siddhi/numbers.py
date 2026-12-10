@@ -111,6 +111,10 @@ RENDERING_COORDINATE_CONTAINER = "radar_charts"
 
 #: The candidate's own unrated submission. See the module docstring.
 VERBATIM_ROOT = "validation"
+#: The V-HINT Analysis facts and Q&A blocks: the candidate's own answers,
+#: shown as stated (spec sections 7 and 9), under the same exemption. The
+#: model-written remark inside `qa` is scanned by `vhint.text_rules` instead.
+VERBATIM_ROOTS: frozenset[str] = frozenset({VERBATIM_ROOT, "facts", "qa"})
 
 RULE_NUMERIC_FIELD = "numeric_field"
 RULE_SCORE_KEY = "score_shaped_key"
@@ -130,7 +134,7 @@ _SCORE_KEY = re.compile(
 #: `contains_forbidden_number` cannot be asked to carry, because it exists to
 #: guard interviewer speech, where a grade word is already banned on its own.
 _GRADE_THEN_NUMBER = re.compile(
-    r"\b(?:highly\s+matching|moderately\s+matching|not\s+matching|matching)\b"
+    r"\b(?:highly\s+matching|(?:partly|moderately)\s+matching|not\s+matching|matching|very\s+high)\b"
     r"[^.!?\n]{0,12}?\d",
     re.IGNORECASE,
 )
@@ -275,7 +279,7 @@ def scan(payload: Any, *, path: str = "payload") -> list[NumberViolation]:
 def _walk(
     value: Any, *, path: str, parts: tuple[str, ...]
 ) -> list[NumberViolation]:
-    verbatim = bool(parts) and parts[0] == VERBATIM_ROOT
+    verbatim = bool(parts) and parts[0] in VERBATIM_ROOTS
     found: list[NumberViolation] = []
 
     if isinstance(value, Mapping):

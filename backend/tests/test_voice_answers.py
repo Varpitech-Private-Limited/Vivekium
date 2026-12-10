@@ -45,15 +45,23 @@ async def candidate():
 
 
 class _FakeMedia:
-    """The media package's two S3 verbs, in memory."""
+    """The media package's S3 verbs, in memory. Signing a link also plays the
+    browser's PUT on it (rebuild phase 3, task 3.7): the object appears with
+    exactly the signed size, as the real store would accept nothing else."""
 
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
         self.deleted: list[str] = []
+        self.signed: list[dict] = []
 
-    def store(self, *, key: str, data: bytes, content_type: str) -> int:
-        self.objects[key] = data
-        return len(data)
+    def upload_link(self, *, key: str, content_type: str, size_bytes: int):
+        self.signed.append({"key": key, "content_type": content_type, "size": size_bytes})
+        self.objects[key] = b"a" * size_bytes
+        return f"https://signed.test/{key}", {"Content-Type": content_type}
+
+    def stored_size(self, key: str) -> int | None:
+        data = self.objects.get(key)
+        return None if data is None else len(data)
 
     def delete_verified(self, key: str) -> bool:
         self.objects.pop(key, None)
@@ -64,7 +72,8 @@ class _FakeMedia:
 @pytest.fixture
 def media(monkeypatch) -> _FakeMedia:
     fake = _FakeMedia()
-    monkeypatch.setattr(voice, "store_audio", fake.store)
+    monkeypatch.setattr(voice, "upload_link", fake.upload_link)
+    monkeypatch.setattr(voice, "stored_size", fake.stored_size)
     monkeypatch.setattr(voice, "delete_verified", fake.delete_verified)
     monkeypatch.setattr(transcribe, "is_available", lambda: True)
     return fake
@@ -98,10 +107,14 @@ def _record(http, world) -> dict:
     )
     assert begun.status_code == 200, begun.text
     assert begun.json()["status"] == "recording"
-    uploaded = http.post(
-        f"{cw.BASE}/conversations/{world.conversation}/voice/{begun.json()['id']}/audio",
-        files={"file": ("answer.webm", AUDIO, "audio/webm;codecs=opus")},
+    base = f"{cw.BASE}/conversations/{world.conversation}/voice/{begun.json()['id']}"
+    link = http.post(
+        f"{base}/upload-link",
+        json={"content_type": "audio/webm;codecs=opus", "size_bytes": len(AUDIO)},
     )
+    assert link.status_code == 200, link.text
+    assert link.json()["url"].startswith("https://")
+    uploaded = http.post(f"{base}/audio")
     assert uploaded.status_code == 200, uploaded.text
     return uploaded.json()
 
@@ -306,13 +319,19 @@ async def test_an_oversized_or_unreadable_recording_is_refused_not_truncated(
             begun = http.post(
                 f"{cw.BASE}/conversations/{world.conversation}/voice/begin", json={"turn_seq": 1}
             ).json()
-            url = f"{cw.BASE}/conversations/{world.conversation}/voice/{begun['id']}/audio"
-            too_long = http.post(url, files={"file": ("a.webm", AUDIO, "audio/webm")})
-            wrong_kind = http.post(url, files={"file": ("a.flac", b"fLaC", "audio/flac")})
+            url = f"{cw.BASE}/conversations/{world.conversation}/voice/{begun['id']}"
+            too_long = http.post(
+                f"{url}/upload-link", json={"content_type": "audio/webm", "size_bytes": len(AUDIO)}
+            )
+            wrong_kind = http.post(
+                f"{url}/upload-link", json={"content_type": "audio/flac", "size_bytes": 4}
+            )
+            not_sent = http.post(f"{url}/audio")
         assert too_long.status_code == 422
         assert too_long.json()["detail"] == voice.TOO_LARGE_DETAIL
         assert wrong_kind.status_code == 422
-        assert media.objects == {}
+        assert not_sent.status_code == 409
+        assert media.objects == {} and media.signed == []
         rows = await cw.committed(
             factory, "SELECT status, s3_key FROM voice_answers WHERE id = :v", v=begun["id"]
         )

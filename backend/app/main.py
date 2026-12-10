@@ -45,7 +45,9 @@ from app.api import (
     report_access,
     support,
     telemetry,
+    uploads,
     verification,
+    vhint,
     videos,
 )
 from app.core.config import get_settings
@@ -284,6 +286,8 @@ app.include_router(videos.router, prefix=f"{API_PREFIX}/videos", tags=["videos"]
 app.include_router(
     report_access.router, prefix="/api/v2/report-access", tags=["report-access"]
 )
+# Signed upload links (rebuild phase 3, task 3.7): files go straight to storage.
+app.include_router(uploads.router, prefix=f"{API_PREFIX}/uploads", tags=["uploads"])
 # The PRISM Report, its PDF, its citations and the recruiter's transcript
 # (PLAN-p5 WP5-F). Moved out of `api/assessments.py`, which is gone, under the
 # SAME prefix, so every URL a report link in an inbox carries is unchanged.
@@ -294,6 +298,7 @@ app.include_router(
 # Job SWOT routes, moved out of `assessments` under the same prefix so every
 # URL is unchanged.
 app.include_router(job_setup.router, prefix="/api/v2/assessments", tags=["assessments-v2"])
+app.include_router(vhint.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
 # The candidate side and the recording routes were carved out of the same
 # module on 2026-09-24 (PLAN-p3 WP0). Same prefix and tag, included in the
 # order the routes used to be declared, so every URL is unchanged.

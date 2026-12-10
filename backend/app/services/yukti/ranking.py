@@ -74,7 +74,7 @@ def must_have_ceiling() -> int:
     """The ONE Must-have cap number, read through ONE function (CONTRACT v2).
 
     It is the top of the Runbook's "Consider with reservations" band
-    (section 10.8 via section 12.2), which grades Moderately Matching on the
+    (section 10.8 via section 12.2), which grades Partly Matching on the
     product's four-word scale. Phase 5 owns the number as
     `miti.caps.must_have_ceiling()`, and this delegates to it (CONTRACT v2 P2):
     one implementation, so Miti's aggregation and the ranking blend cannot

@@ -6,7 +6,7 @@ watches, and it is the only thing allowed to delete those segments. Three
 promises are pinned here against real rows and the in-memory store:
 
   * THE SEGMENTS ARE JOINED IN RECORDING ORDER, the compressed object is
-    written under this environment's KMS key, verified, and only THEN is
+    written encrypted, verified, and only THEN is
     every raw segment deleted, HEAD-confirmed and stamped;
   * A VERIFICATION THAT FAILS DELETES NOTHING: the row says which step
     failed, the raw segments are all still in the store, and the failure is
@@ -30,6 +30,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import text
 
+from app.services import object_storage
 from tests import fake_s3
 from tests.recording_world import (
     World,
@@ -67,8 +68,13 @@ async def _finalized_two_segments(factory, world: World, monkeypatch) -> uuid.UU
                     )
                     recording = await recordings.active_recording(s, world.conv_id)
                     segment = await s.get(VideoRecordingSegment, opened.segment_id)
-                    await recordings.record_part(
-                        s, recording, segment, part_number=1, data=body, final=True
+                    await recordings.sign_part(
+                        s, recording, segment, part_number=1, size=len(body), final=True
+                    )
+                    # The browser's PUT on the signed link (task 3.7).
+                    object_storage.client().upload_part(
+                        Bucket="b", Key=segment.s3_key, UploadId=segment.multipart_upload_id,
+                        PartNumber=1, Body=body,
                     )
                 await routes.finalize_recording(
                     world.conv_id, user=candidate(world), session=s
@@ -108,7 +114,7 @@ def _stub_media_tools(monkeypatch, *, compressed_duration: float = 60.0) -> list
     return assembled
 
 
-def test_the_segments_are_joined_in_order_stored_under_kms_then_deleted(
+def test_the_segments_are_joined_in_order_stored_encrypted_then_deleted(
     monkeypatch,
 ) -> None:
     from app.workers import tasks_media
@@ -174,8 +180,7 @@ def test_the_segments_are_joined_in_order_stored_under_kms_then_deleted(
     assert compressed in store.objects
     assert row["compressed_size_bytes"] == len(store.objects[compressed])
     upload = [w for w in store.writes if w["op"] == "upload_file"]
-    assert upload and upload[0]["ServerSideEncryption"] == "aws:kms"
-    assert upload[0]["SSEKMSKeyId"] == fake_s3.KMS_KEY_ARN
+    assert upload and upload[0]["ServerSideEncryption"] == "AES256"
     # Every raw segment is gone from the STORE and stamped per segment.
     assert not any(key in store.objects for key in segment_keys)
     assert row["raw_deleted"] is True

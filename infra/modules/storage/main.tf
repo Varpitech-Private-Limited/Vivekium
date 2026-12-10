@@ -77,6 +77,32 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     }
   }
 
+  # Direct uploads nobody claimed (task 3.7): the record in the short-lived
+  # store expires after a day, so the object can never be used after two.
+  dynamic "rule" {
+    for_each = each.key == "uploads" ? ["incoming/"] : []
+    content {
+      id     = "unclaimed-uploads"
+      status = "Enabled"
+
+      filter {
+        prefix = rule.value
+      }
+
+      expiration {
+        days = 2
+      }
+
+      noncurrent_version_expiration {
+        noncurrent_days = 1
+      }
+
+      abort_incomplete_multipart_upload {
+        days_after_initiation = 1
+      }
+    }
+  }
+
   depends_on = [aws_s3_bucket_versioning.this]
 }
 
@@ -129,4 +155,64 @@ resource "aws_s3_bucket_policy" "this" {
   policy = data.aws_iam_policy_document.tls_only[each.key].json
 
   depends_on = [aws_s3_bucket_public_access_block.this]
+}
+
+# ── Direct uploads (rebuild phase 3, task 3.7) ───────────────────────────────
+# Browsers PUT files to `incoming/<upload id>` in the uploads bucket on links the
+# API signs. Storage's object-created event reaches EventBridge, and this rule
+# sends the worker's task wire format to the upload-events queue; the worker
+# checks the bytes before anything uses them (services/direct_uploads).
+
+resource "aws_s3_bucket_notification" "uploads" {
+  bucket      = aws_s3_bucket.this["uploads"].id
+  eventbridge = true
+}
+
+resource "aws_cloudwatch_event_rule" "upload_arrived" {
+  name        = "${var.name_prefix}-upload-arrived"
+  description = "A browser upload landed under incoming/: check it"
+  event_pattern = jsonencode({
+    source      = ["aws.s3"]
+    detail-type = ["Object Created"]
+    detail = {
+      bucket = { name = [aws_s3_bucket.this["uploads"].bucket] }
+      object = { key = [{ prefix = "incoming/" }] }
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "upload_arrived" {
+  rule = aws_cloudwatch_event_rule.upload_arrived.name
+  arn  = var.upload_events_queue.arn
+
+  # Not jsonencode: it escapes < and >, and EventBridge needs the bare
+  # placeholder to insert the key as a JSON string.
+  input_transformer {
+    input_paths    = { key = "$.detail.object.key" }
+    input_template = <<-EOT
+      {"task": "pickready.verify_direct_upload", "kwargs": {"key": <key>}}
+    EOT
+  }
+}
+
+data "aws_iam_policy_document" "upload_events_queue" {
+  statement {
+    sid       = "UploadArrivedRule"
+    actions   = ["sqs:SendMessage"]
+    resources = [var.upload_events_queue.arn]
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [aws_cloudwatch_event_rule.upload_arrived.arn]
+    }
+  }
+}
+
+resource "aws_sqs_queue_policy" "upload_events" {
+  queue_url = var.upload_events_queue.url
+  policy    = data.aws_iam_policy_document.upload_events_queue.json
 }

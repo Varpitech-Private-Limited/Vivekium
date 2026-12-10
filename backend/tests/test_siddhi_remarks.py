@@ -116,7 +116,7 @@ def test_catalogue_remarks_are_named_as_catalogue_and_fit_the_contract() -> None
 def test_the_not_assessed_sentence_says_what_happened_and_grades_nothing() -> None:
     text = remarks.NOT_ASSESSED_REMARK
     assert "could not be evaluated" in text
-    for grade in ("Highly Matching", "Moderately Matching", "Not Matching", "Matching"):
+    for grade in ("Highly Matching", "Partly Matching", "Not Matching", "Matching"):
         assert grade not in text
 
 
@@ -127,7 +127,7 @@ def test_an_unknown_source_is_refused() -> None:
 
 def test_every_rating_template_fits_the_contract_for_a_long_anchor() -> None:
     long_evidence = "Stakeholder alignment across procurement legal finance engineering " * 3
-    for rating in ("Highly Matching", "Matching", "Moderately Matching", "Not Matching", None):
+    for rating in ("Highly Matching", "Matching", "Partly Matching", "Not Matching", None):
         text = remarks.rating_differentiated_template(long_evidence, rating)
         assert 45 <= remarks.word_count(text) <= 50, (rating, text)
 

@@ -30,8 +30,8 @@ Yukti and the proctoring report.
 THE DEPLOYMENT IT RUNS AS (`deployment`)
 -----------------------------------------
 Four settings are DEPLOYMENT DATA and are set for the duration of the journey,
-then restored: a bucket and its KMS key (media writes refuse without one),
-Transcribe enabled (voice is offered only where it can work), and the question
+then restored: a bucket, Transcribe enabled (voice is offered only where it
+can work), and the question
 mix. The mix is the one deliberate departure from the defaults: at the default
 70/20/10 every budget the skills store allows (8 to 15) carries exactly ONE
 objective question, so a single assessment can never hold both a multiple
@@ -158,6 +158,7 @@ RESUME_LINES = (
     "Mentored two engineers through their first on-call rotation on the "
     "payments platform.",
 )
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 RESUME_FILENAME = "meera-iyer-resume.docx"
 
 #: The rival applicant's resume. It opens with `golden_model.RIVAL_MARKER`,
@@ -328,7 +329,6 @@ def deployment() -> Iterator[Deployment]:
         stack.enter_context(
             _settings(
                 s3_bucket="golden-journey-private",
-                s3_kms_key_id="golden-journey-key",
                 transcribe_enabled=True,
                 assessment_share_prose=QUESTION_SHARES["prose"],
                 assessment_share_coding=QUESTION_SHARES["coding"],
@@ -435,6 +435,42 @@ def _run_dispatched(state: JourneyState, name: str, *, at_least: int = 1) -> int
     return len(pending)
 
 
+def _browser_put(link: dict[str, Any], data: bytes) -> str:
+    """Play the browser's PUT on a signed link, into the installed store.
+    Returns the object key the link was signed for."""
+    from urllib.parse import urlsplit  # noqa: PLC0415
+
+    from app.core.config import get_settings  # noqa: PLC0415
+    from app.services import object_storage  # noqa: PLC0415
+
+    key = urlsplit(link["url"]).path.lstrip("/")
+    object_storage.client().put_object(
+        Bucket=get_settings().s3_bucket,
+        Key=key,
+        Body=data,
+        ContentType=link["headers"]["Content-Type"],
+        ServerSideEncryption=link["headers"]["x-amz-server-side-encryption"],
+    )
+    return key
+
+
+def _upload_resume(client: Client, who: str, data: bytes, filename: str) -> str:
+    """Sign, PUT, then run the check with the wire format the object-created
+    rule sends (`infra/modules/storage`). Returns the upload id."""
+    from app.workers import runtime  # noqa: PLC0415
+
+    status, link = client.call(
+        f"sign_resume_{who}",
+        "POST",
+        f"{V1}/uploads/resume",
+        json={"filename": filename, "content_type": DOCX_TYPE, "size_bytes": len(data)},
+    )
+    _expect(f"sign_resume_{who}", status, link, 201)
+    key = _browser_put(link, data)
+    runtime.run_task({"task": "pickready.verify_direct_upload", "kwargs": {"key": key}})
+    return link["upload_id"]
+
+
 def _apply(
     client: Client, state: JourneyState, who: str, lines: tuple[str, ...], filename: str
 ) -> uuid.UUID:
@@ -442,17 +478,12 @@ def _apply(
     with it. The application's own profile is a snapshot of the main resume,
     parsed on its own: an application is an immutable copy of what was sent."""
     client.as_candidate(who)
+    upload_id = _upload_resume(client, who, resume_docx(lines), filename)
     status, body = client.call(
         f"upload_resume_{who}",
         "PUT",
         f"{V1}/portal/me/resume",
-        files={
-            "resume": (
-                filename,
-                resume_docx(lines),
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            )
-        },
+        data={"resume_upload_id": upload_id},
     )
     _expect(f"upload_resume_{who}", status, body, 200)
     _run_dispatched(state, "pickready.parse_resume")
@@ -497,11 +528,17 @@ def _speak(client: Client, state: JourneyState, turn_seq: int, gate: Gate) -> di
     )
     _expect("voice_begin", status, body, 200)
     voice_id = body["id"]
-    status, body = client.call(
-        "voice_upload",
+    audio = b"\x1a\x45\xdf\xa3" + b"\x00" * 4096
+    status, link = client.call(
+        "voice_upload_link",
         "POST",
-        f"{ASSESS}/conversations/{conversation}/voice/{voice_id}/audio",
-        files={"file": ("answer.webm", b"\x1a\x45\xdf\xa3" + b"\x00" * 4096, "audio/webm;codecs=opus")},
+        f"{ASSESS}/conversations/{conversation}/voice/{voice_id}/upload-link",
+        json={"content_type": "audio/webm;codecs=opus", "size_bytes": len(audio)},
+    )
+    _expect("voice_upload_link", status, link, 200)
+    _browser_put(link, audio)
+    status, body = client.call(
+        "voice_upload", "POST", f"{ASSESS}/conversations/{conversation}/voice/{voice_id}/audio"
     )
     _expect("voice_upload", status, body, 200)
     _run_dispatched(state, "pickready.transcribe_voice_answer")

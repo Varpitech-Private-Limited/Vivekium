@@ -198,7 +198,7 @@ INVARIANTS: frozenset[str] = frozenset(
         "auto_reject_on_flag",
         "skip_human_review",
         # The Must-have hard cap. Any Must-have graded Not Matching caps Overall
-        # at Moderately Matching, with no override -- a client able to lift it
+        # at Partly Matching, with no override -- a client able to lift it
         # would be able to buy a better grade for a candidate who failed a
         # requirement they themselves declared essential.
         "disable_must_have_cap",

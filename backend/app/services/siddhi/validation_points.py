@@ -6,7 +6,7 @@ They answer different questions from different inputs and they will disagree,
 which is the point of having both:
 
     Gap Analysis & Action Plan   is GRADE driven. `gap_analysis.gap_items`
-                                 selects every rated item at Moderately
+                                 selects every rated item at Partly
                                  Matching or below, it is unbounded, and it
                                  says nothing about how well evidenced any of
                                  it is. It answers "where is this candidate

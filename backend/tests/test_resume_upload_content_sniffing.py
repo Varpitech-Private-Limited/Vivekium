@@ -4,7 +4,8 @@ WHAT IS MISSING FROM `test_resume_upload.py`, AND WHY IT MATTERS
 ----------------------------------------------------------------
 That file covers the three checks a reviewer thinks of first: the extension
 allowlist, the declared content type, and the size ceiling. All three read
-metadata the UPLOADER CHOSE. `read_validated_resume` has a fourth check,
+metadata the UPLOADER CHOSE. `check_upload` (run on the object-created event
+since rebuild phase 3, task 3.7) has a fourth check,
 `_assert_document_signature`, which is the only one that reads the BYTES, and
 it had no test at all.
 
@@ -25,20 +26,18 @@ the cheapest thing in the pipeline that is not. These tests pin the refusal in
 BOTH directions, because a signature check that refused genuine documents
 would break every candidate's application while looking like a storage fault.
 
-No database, no S3, no network: `read_validated_resume` reads an UploadFile and
-raises. That is deliberate -- the check must hold before anything is persisted.
+No database, no S3, no network: `declare_upload` and `check_upload` read a
+name, a type and bytes, and raise. That is deliberate -- the check must hold before anything is persisted.
 """
 from __future__ import annotations
 
-import io
-
 import pytest
 from fastapi import HTTPException
-from starlette.datastructures import Headers, UploadFile
 
 from app.services.resume_storage import (
     MAX_RESUME_BYTES,
-    read_validated_resume,
+    check_upload,
+    declare_upload,
 )
 
 #: The real first bytes of each accepted format. A PDF is identified by the
@@ -57,12 +56,8 @@ def _upload(
     data: bytes,
     filename: str,
     content_type: str = PDF_MIME,
-) -> UploadFile:
-    return UploadFile(
-        file=io.BytesIO(data),
-        filename=filename,
-        headers=Headers({"content-type": content_type}),
-    )
+) -> tuple[bytes, str, str]:
+    return data, filename, content_type
 
 
 # ── A name that lies about the bytes ────────────────────────────────────────
@@ -100,7 +95,7 @@ def test_a_file_named_pdf_whose_bytes_are_not_a_pdf_is_refused(
     only the payload.
     """
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(_upload(data, f"{label}.pdf", PDF_MIME)))
+        _run(_both_stages(_upload(data, f"{label}.pdf", PDF_MIME)))
     assert refused.value.status_code == 422
     # The candidate is told what is wrong with their file, not "Request failed".
     assert "PDF" in refused.value.detail["message"]
@@ -126,7 +121,7 @@ def test_a_file_named_docx_whose_bytes_are_not_a_zip_is_refused(
 ) -> None:
     """A .docx is a ZIP container, so its first two bytes are always PK."""
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(_upload(data, f"{label}.docx", DOCX_MIME)))
+        _run(_both_stages(_upload(data, f"{label}.docx", DOCX_MIME)))
     assert refused.value.status_code == 422
     assert "DOCX" in refused.value.detail["message"]
 
@@ -139,7 +134,7 @@ def test_a_single_byte_file_does_not_crash_the_signature_check() -> None:
     probe with a stack trace instead of a refusal.
     """
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(_upload(b"P", "tiny.docx", DOCX_MIME)))
+        _run(_both_stages(_upload(b"P", "tiny.docx", DOCX_MIME)))
     assert refused.value.status_code == 422
 
 
@@ -160,7 +155,7 @@ def test_a_real_pdf_is_accepted_and_its_mime_type_is_ours_not_theirs() -> None:
     get a stored object that a browser renders as a page.
     """
     data, filename, mime_type = _run(
-        read_validated_resume(
+        _both_stages(
             _upload(PDF_MAGIC + b"%%EOF", "Priya_Raman_CV.pdf", PDF_MIME)
         )
     )
@@ -171,7 +166,7 @@ def test_a_real_pdf_is_accepted_and_its_mime_type_is_ours_not_theirs() -> None:
 
 def test_a_real_docx_is_accepted() -> None:
     data, filename, mime_type = _run(
-        read_validated_resume(
+        _both_stages(
             _upload(DOCX_MAGIC + b"[Content_Types].xml", "cv.docx", DOCX_MIME)
         )
     )
@@ -190,7 +185,7 @@ def test_the_stored_mime_type_is_derived_and_never_the_clients_header() -> None:
     resume bucket into a place to host a chosen content type.
     """
     _, _, mime_type = _run(
-        read_validated_resume(
+        _both_stages(
             _upload(DOCX_MAGIC, "cv.docx", "application/octet-stream")
         )
     )
@@ -202,7 +197,7 @@ def test_an_uppercase_extension_is_accepted_on_a_real_pdf() -> None:
     extension is lowercased before the allowlist is consulted, and this is the
     regression that a hand-rolled `endswith('.pdf')` would reintroduce."""
     _, filename, mime_type = _run(
-        read_validated_resume(_upload(PDF_MAGIC, "CV.PDF", PDF_MIME))
+        _both_stages(_upload(PDF_MAGIC, "CV.PDF", PDF_MIME))
     )
     # The stored filename keeps the candidate's own capitalisation.
     assert filename == "CV.PDF"
@@ -221,7 +216,7 @@ def test_a_traversal_filename_is_reduced_to_its_basename() -> None:
     would make the test pass or fail by platform rather than by behaviour.
     """
     _, filename, _ = _run(
-        read_validated_resume(
+        _both_stages(
             _upload(PDF_MAGIC, "../../../etc/passwd.pdf", PDF_MIME)
         )
     )
@@ -233,7 +228,7 @@ def test_a_filename_that_is_only_a_path_is_refused_rather_than_stored_empty() ->
     """`basename("../")` is the empty string. Stored, it would be an object
     with a blank download name; refused, the candidate is told to rename."""
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(_upload(PDF_MAGIC, "some/dir/", PDF_MIME)))
+        _run(_both_stages(_upload(PDF_MAGIC, "some/dir/", PDF_MIME)))
     assert refused.value.status_code == 422
 
 
@@ -242,7 +237,7 @@ def test_an_absurdly_long_filename_is_refused() -> None:
     ever written to. Storing a longer one fails at the far end of a background
     task, where nobody is watching."""
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(_upload(PDF_MAGIC, "a" * 300 + ".pdf", PDF_MIME)))
+        _run(_both_stages(_upload(PDF_MAGIC, "a" * 300 + ".pdf", PDF_MIME)))
     assert refused.value.status_code == 422
 
 
@@ -258,42 +253,27 @@ def test_an_oversized_file_is_refused_with_413_and_not_with_a_format_error() -> 
     """
     oversized = PDF_MAGIC + b"x" * MAX_RESUME_BYTES
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(_upload(oversized, "big.pdf", PDF_MIME)))
+        _run(_both_stages(_upload(oversized, "big.pdf", PDF_MIME)))
     assert refused.value.status_code == 413
 
 
-def test_the_reader_stops_at_the_ceiling_rather_than_buffering_the_whole_body() -> None:
-    """A validator that read the whole stream before measuring it would let a
-    2 GB upload exhaust the container's memory before the 413 was decided.
-
-    Asserted by handing it a stream far larger than the ceiling and checking
-    that the position it left the file at is bounded, which is observable and
-    an `await file.read()` would not satisfy.
-    """
-    body = io.BytesIO(PDF_MAGIC + b"x" * (MAX_RESUME_BYTES * 3))
-    upload = UploadFile(
-        file=body, filename="huge.pdf", headers=Headers({"content-type": PDF_MIME})
-    )
+def test_an_oversized_file_is_refused_before_any_link_is_signed() -> None:
+    """The size is DECLARED before the upload (rebuild phase 3, task 3.7), and
+    the link is signed for exactly that size, so a 30 MB resume is refused
+    before a byte of it is sent anywhere."""
     with pytest.raises(HTTPException) as refused:
-        _run(read_validated_resume(upload))
+        declare_upload("huge.pdf", PDF_MIME, MAX_RESUME_BYTES * 3)
     assert refused.value.status_code == 413
-    assert body.tell() <= MAX_RESUME_BYTES + 1, (
-        f"the whole body was buffered: read {body.tell()} bytes for a "
-        f"{MAX_RESUME_BYTES} byte ceiling"
-    )
 
 
-def _run(coro):
-    """Drive one coroutine on its own loop.
+def _both_stages(upload: tuple[bytes, str, str]) -> tuple[bytes, str, str]:
+    """Both stages a direct upload passes: the declaration before the link is
+    signed, and the bytes on arrival."""
+    data, filename, content_type = upload
+    name = declare_upload(filename, content_type, len(data))
+    return data, name, check_upload(data, name)
 
-    `read_validated_resume` is async only because `UploadFile.read` is. There
-    is no application loop involved in any of these, so a fresh one per call
-    keeps each test independent of the order it ran in.
-    """
-    import asyncio
 
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(coro)
-    finally:
-        loop.close()
+def _run(value):
+    """The stages are synchronous now; kept so each call site reads as before."""
+    return value

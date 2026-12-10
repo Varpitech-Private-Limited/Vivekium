@@ -335,24 +335,35 @@ def test_assessment_media_is_written_through_one_module() -> None:
 
 def test_every_media_put_is_server_side_encrypted() -> None:
     """Encryption at rest is an ARGUMENT, so it is a thing somebody can leave
-    off. Read the two modules that may call `put_object` and assert that every
-    such call passes `ServerSideEncryption`."""
-    for relative in ("services/object_storage.py", "services/video/storage.py"):
+    off. Read the two modules that may write to the bucket and assert that
+    every write call passes `ServerSideEncryption`. Since rebuild phase 3
+    task 3.7 a browser sends the bytes on a signed link, so the video module's
+    writes are the multipart upload a browser's parts land in, and the shared
+    module's are its PUT, its server-side copy and its signed PUT."""
+    for relative, writes in (
+        ("services/object_storage.py", {"put_object", "copy_object"}),
+        ("services/video/storage.py", {"create_multipart_upload"}),
+    ):
         tree = ast.parse((APP / relative).read_text(encoding="utf-8"))
         calls = [
             node
             for node in ast.walk(tree)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "put_object"
+            and node.func.attr in writes
         ]
-        assert calls, f"{relative} has no put_object; this sweep went vacuous"
+        assert {call.func.attr for call in calls} == writes, (
+            f"{relative} lost a write call; this sweep went vacuous"
+        )
         for call in calls:
             names = {kw.arg for kw in call.keywords}
             assert "ServerSideEncryption" in names, (
                 f"{relative}:{call.lineno} stores an object without "
                 "server-side encryption"
             )
+    signed = (APP / "services/object_storage.py").read_text(encoding="utf-8")
+    presign = signed[signed.index("def presigned_put("):]
+    assert '"ServerSideEncryption": sse["ServerSideEncryption"]' in presign
 
 
 def test_no_response_schema_carries_a_bucket_name_or_an_object_key() -> None:

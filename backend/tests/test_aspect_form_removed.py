@@ -176,6 +176,6 @@ def test_the_apply_route_takes_only_the_one_form() -> None:
 
     parameters = set(inspect.signature(portal.apply_to_job).parameters)
     assert parameters == {
-        "job_id", "resume", "reuse_previous", "validation",
+        "job_id", "resume_upload_id", "reuse_previous", "validation",
         "application_source", "user", "session",
     }, parameters

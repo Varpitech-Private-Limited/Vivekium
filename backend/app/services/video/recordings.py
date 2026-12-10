@@ -12,18 +12,19 @@ sequence of SEGMENTS, each one S3 multipart upload, each fed one part at a
 time:
 
     open_segment  -> CreateMultipartUpload at seg-{ordinal}.<ext>
-    record_part   -> UploadPart, at most `video_part_max_bytes`, at least
-                     S3's 5 MiB unless the browser marks it the final part
-    complete_segment -> CompleteMultipartUpload from the recorded ETags
+    sign_part     -> a link for one UploadPart, signed for exactly its size:
+                     at most `video_part_max_bytes`, at least S3's 5 MiB
+                     unless the browser marks it the final part. The browser
+                     sends the bytes straight to storage (task 3.7)
+    complete_segment -> CompleteMultipartUpload from the store's list of parts
     finalize_recording -> every segment closed, `uploaded`, purge date stamped
 
 A new segment starts after every camera or microphone recovery, because a
 MediaRecorder that lost its device does not resume the same stream.
 
 `finalize_recording` is also what the hourly sweep calls for a recording whose
-tab closed mid-session (`orphaned_recordings`): it completes each open segment
-from the STORE's own list of parts, so a part S3 accepted is never lost to a
-database write that did not land.
+tab closed mid-session (`orphaned_recordings`). Every completion reads the
+STORE's own list of parts, so a part S3 accepted is never lost.
 """
 from __future__ import annotations
 
@@ -275,18 +276,20 @@ async def _recording_bytes(session: AsyncSession, recording_id: uuid.UUID) -> in
     return int(total or 0)
 
 
-async def record_part(
+async def sign_part(
     session: AsyncSession,
     recording: VideoRecording,
     segment: VideoRecordingSegment,
     *,
     part_number: int,
-    data: bytes,
+    size: int,
     final: bool,
-) -> VideoRecordingSegment:
-    """Forward one part to the store and record its ETag.
+) -> str:
+    """Record one part's declared size and return a link signed for exactly it.
 
-    Every size rule is checked BEFORE the bytes leave for S3:
+    The browser PUTs the bytes straight to storage (rebuild phase 3, task
+    3.7); the signature refuses any other length, so the declared size is the
+    size. Every size rule is checked BEFORE the link is issued:
 
       * empty is refused; above `video_part_max_bytes` is refused (413);
       * a part below S3's 5 MiB floor IS the segment's final part, whether or
@@ -300,11 +303,11 @@ async def record_part(
       * the recording's total across every segment stays under
         `video_max_upload_bytes`.
 
-    Re-sending a part number REPLACES it (a retry after a lost response), and
+    Re-signing a part number REPLACES it (a retry after a lost response), and
     the byte count is adjusted rather than double counted. The segment row is
     LOCKED for the whole of this (`_locked`), so concurrent parts of one
     segment are recorded one after the other rather than overwriting each
-    other's ETags.
+    other's entries.
     """
     settings = get_settings()
     segment = await _locked(session, segment)
@@ -315,8 +318,7 @@ async def record_part(
             "That part number is outside what one segment accepts.",
             status_code=422,
         )
-    size = len(data)
-    if size == 0:
+    if size <= 0:
         raise RecordingRefused("The recording part is empty.", status_code=422)
     if size > settings.video_part_max_bytes:
         raise RecordingRefused(
@@ -346,65 +348,53 @@ async def record_part(
             "The recording is larger than this assessment accepts.",
             status_code=413,
         )
-    etag = await run_in_threadpool(
-        storage.upload_part,
+    url = await run_in_threadpool(
+        storage.presigned_part,
         key=segment.s3_key,
         upload_id=segment.multipart_upload_id,
         part_number=part_number,
-        data=data,
+        size_bytes=size,
     )
-    parts[str(part_number)] = {"etag": etag, "bytes": size}
+    parts[str(part_number)] = {"bytes": size}
     segment.parts_json = parts
     segment.bytes = sum(int(entry.get("bytes") or 0) for entry in parts.values())
     segment.last_part_at = datetime.now(timezone.utc)
     if final:
         segment.final_part_number = part_number
     await session.flush()
-    return segment
+    return url
 
 
 # ── Close ────────────────────────────────────────────────────────────────────
 
 
-def _parts_from_row(segment: VideoRecordingSegment) -> list[tuple[int, str]]:
-    return sorted(
-        (int(number), str(entry["etag"]))
-        for number, entry in (segment.parts_json or {}).items()
-    )
-
-
 async def complete_segment(
     session: AsyncSession,
     segment: VideoRecordingSegment,
-    *,
-    from_store: bool = False,
 ) -> VideoRecordingSegment:
     """Close one segment: complete it into one object, or abort it when no
     part ever arrived. Idempotent on a segment that is already closed.
 
-    `from_store` completes from the store's own list of parts (the sweep's
-    path, see the module docstring); the browser's path uses the ETags the
-    row recorded as each part landed. Locked like `record_part`, so a part
-    still being recorded is either in the completion or refused after it.
+    Completes from the STORE's own list of parts: the browser sends parts
+    straight to storage, so the store is the only witness of what arrived and
+    of each part's ETag. Locked like `sign_part`, so a part still being
+    signed is either in the completion or refused after it.
     """
     segment = await _locked(session, segment)
     if segment.status != SEGMENT_OPEN:
         return segment
     try:
-        if from_store:
-            stored = await run_in_threadpool(
-                storage.list_parts,
-                key=segment.s3_key,
-                upload_id=segment.multipart_upload_id,
-            )
-            parts = [(part.part_number, part.etag) for part in stored]
-            segment.parts_json = {
-                str(part.part_number): {"etag": part.etag, "bytes": part.size}
-                for part in stored
-            }
-            segment.bytes = sum(part.size for part in stored)
-        else:
-            parts = _parts_from_row(segment)
+        stored = await run_in_threadpool(
+            storage.list_parts,
+            key=segment.s3_key,
+            upload_id=segment.multipart_upload_id,
+        )
+        parts = [(part.part_number, part.etag) for part in stored]
+        segment.parts_json = {
+            str(part.part_number): {"etag": part.etag, "bytes": part.size}
+            for part in stored
+        }
+        segment.bytes = sum(part.size for part in stored)
         if not parts:
             await run_in_threadpool(
                 storage.abort_multipart,
@@ -465,7 +455,6 @@ async def finalize_recording(
     session: AsyncSession,
     recording: VideoRecording,
     *,
-    from_store: bool = False,
     ended_at: datetime | None = None,
 ) -> FinalizeOutcome:
     """Close every open segment and move the recording out of `recording`.
@@ -487,9 +476,7 @@ async def finalize_recording(
         return FinalizeOutcome(status=recording.status, dispatch=False)
     segments = await segments_for(session, recording.id)
     for index, segment in enumerate(segments):
-        segments[index] = await complete_segment(
-            session, segment, from_store=from_store
-        )
+        segments[index] = await complete_segment(session, segment)
     completed = [
         segment for segment in segments
         if segment.status == SEGMENT_COMPLETED and segment.bytes > 0

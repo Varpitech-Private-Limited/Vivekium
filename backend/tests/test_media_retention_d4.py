@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import text
 
+from app.services import object_storage
 from tests import fake_s3
 from tests.recording_world import (
     World,
@@ -84,8 +85,13 @@ async def _stored_recording(factory, world: World, monkeypatch) -> uuid.UUID:
                 )
                 recording = await recordings.active_recording(s, world.conv_id)
                 segment = await s.get(VideoRecordingSegment, opened.segment_id)
-                await recordings.record_part(
-                    s, recording, segment, part_number=1, data=FULL, final=True
+                await recordings.sign_part(
+                    s, recording, segment, part_number=1, size=len(FULL), final=True
+                )
+                # The browser's PUT on the signed link (task 3.7).
+                object_storage.client().upload_part(
+                    Bucket="b", Key=segment.s3_key, UploadId=segment.multipart_upload_id,
+                    PartNumber=1, Body=FULL,
                 )
                 await routes.finalize_recording(
                     world.conv_id, user=candidate(world), session=s

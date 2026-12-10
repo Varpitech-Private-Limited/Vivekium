@@ -1,26 +1,21 @@
-"""The one client-facing rating scale.
+"""The client-facing rating words: two word sets on one set of cut-points.
 
-FOUR grades, and only four (spec §10.2, 2026-07-30):
+V-17 and V-18 (owner, 2026-12-09) replaced the one-scale rule of P-03 with a
+PAIR of word sets that share the same three cut-points (90 / 75 / 60,
+inclusive upward, CLAUDE.md rule 8):
 
-    Highly Matching | Matching | Moderately Matching | Not Matching
+    Overall phrase (V-17):   Highly Matching | Matching | Partly Matching | Not Matching
+    Parameter grade (V-18):  Very High       | High     | Medium          | Low
 
-They replace the product's previous two parallel five-label scales -- the
-assessment's *Very High / High / Medium / Low / Developing* and matching's
-*Highly Matching / Matching / Moderate / Low / No Matching*. Those two scales
-had to be kept in step by hand, in two modules, and a reader had no way to know
-that a "High" and a "Matching" meant the same thing. One scale, one module.
+The phrase says how well a candidate matches the job as a whole; the grade is
+the word on every V-HINT parameter and sub-parameter. Both come from here and
+nowhere else, and they move together position by position. The next-round
+labels of V-29 live here too: they are the third client-facing word set.
 
-Every rated item in the product now resolves through here: the four AI Score
-matching parameters, Primary Skills, Secondary Skills, Behavioural
-Competencies, and the Overall grade. NO NUMBER crosses the API boundary -- the
-internal 0-100 score is converted to a word HERE, server-side, so a score
-cannot leak by a caller forgetting to convert it.
-
-Band boundaries are INCLUSIVE UPWARD (CLAUDE.md rule 8): a score of exactly 90
-is Highly Matching, never Matching. The three cut-points are unchanged from the
-five-label scale -- 90 / 75 / 60 -- so a report written before this release
-regrades identically, with the old Low and Developing collapsing into
-Not Matching.
+Reports written before V-HINT (V-01) keep their structure and grade their
+items on the phrase set. NO NUMBER crosses the API boundary: the internal
+0-100 score is converted to a word HERE, server-side, so a score cannot leak by
+a caller forgetting to convert it.
 """
 from __future__ import annotations
 
@@ -28,19 +23,31 @@ __all__ = [
     "GRADES",
     "GRADE_HIGHLY",
     "GRADE_MATCHING",
-    "GRADE_MODERATELY",
+    "GRADE_PARTLY",
     "GRADE_NOT",
-    "MODERATELY_CEILING",
+    "PARTLY_CEILING",
     "MODERATE_OR_BELOW",
+    "NEXT_DO_NOT_PROCEED",
+    "NEXT_HOLD",
+    "NEXT_PROCEED",
+    "NEXT_PROCEED_WITH_FOCUS",
+    "NEXT_ROUND_LABELS",
+    "PARAMETER_GRADES",
+    "PARAM_HIGH",
+    "PARAM_LOW",
+    "PARAM_MEDIUM",
+    "PARAM_VERY_HIGH",
     "PROBE_THRESHOLD",
     "band_index_for",
     "grade_for_percent",
     "grade_for_ten",
+    "parameter_grade_for_percent",
+    "parameter_word_for_phrase",
 ]
 
 GRADE_HIGHLY = "Highly Matching"
 GRADE_MATCHING = "Matching"
-GRADE_MODERATELY = "Moderately Matching"
+GRADE_PARTLY = "Partly Matching"
 GRADE_NOT = "Not Matching"
 
 #: Ordered best to worst. The UI colour ramp and the radar geometry both key
@@ -48,33 +55,50 @@ GRADE_NOT = "Not Matching"
 GRADES: tuple[str, ...] = (
     GRADE_HIGHLY,
     GRADE_MATCHING,
-    GRADE_MODERATELY,
+    GRADE_PARTLY,
     GRADE_NOT,
+)
+
+#: V-18: the parameter and sub-parameter words, best first, in step with
+#: `GRADES` position by position (same cut-points).
+PARAM_VERY_HIGH = "Very High"
+PARAM_HIGH = "High"
+PARAM_MEDIUM = "Medium"
+PARAM_LOW = "Low"
+PARAMETER_GRADES: tuple[str, ...] = (PARAM_VERY_HIGH, PARAM_HIGH, PARAM_MEDIUM, PARAM_LOW)
+
+#: V-29: the next-round recommendation, best first.
+NEXT_PROCEED = "Proceed"
+NEXT_PROCEED_WITH_FOCUS = "Proceed with focus areas"
+NEXT_HOLD = "Hold"
+NEXT_DO_NOT_PROCEED = "Do not proceed"
+NEXT_ROUND_LABELS: tuple[str, ...] = (
+    NEXT_PROCEED, NEXT_PROCEED_WITH_FOCUS, NEXT_HOLD, NEXT_DO_NOT_PROCEED,
 )
 
 #: The two grades that make an item probe-worthy (spec §10.3, suggested
 #: interview questions).
-MODERATE_OR_BELOW: frozenset[str] = frozenset({GRADE_MODERATELY, GRADE_NOT})
+MODERATE_OR_BELOW: frozenset[str] = frozenset({GRADE_PARTLY, GRADE_NOT})
 
 #: Internal 0-100 score at or above which an item is NOT probe-worthy. Kept as
 #: a number because it is a scoring-side threshold; it never leaves the server.
 PROBE_THRESHOLD = 75
 
-#: The highest internal score that still grades Moderately Matching. Derived
+#: The highest internal score that still grades Partly Matching. Derived
 #: from the cut-points above rather than typed: the bands are inclusive upward,
-#: so the Moderately band ends one point below where Matching begins, and a
+#: so the Partly band ends one point below where Matching begins, and a
 #: hand-written 74 here would silently stop agreeing with `grade_for_percent`
 #: the first time a cut-point moved.
 #:
 #: IT IS NOT THE BAND CAP'S CEILING, and it used to be. The Runbook's controls
 #: cap at the top of "Consider with reservations", which is 71 (RPN-PHIL-001
-#: section 10.8), and this is the top of "Moderately Matching" on the product's
+#: section 10.8), and this is the top of "Partly Matching" on the product's
 #: four-grade scale, which is 74. They are the SAME BAND on two scales and
 #: three points apart as numbers. The ceiling now comes from
 #: `runbook_data/bands.yaml` through `miti/caps.py`, and
 #: `tests/test_band_caps.py` pins both numbers so that anybody who "fixes" one
 #: to match the other has to decide which document they are following.
-MODERATELY_CEILING = PROBE_THRESHOLD - 1
+PARTLY_CEILING = PROBE_THRESHOLD - 1
 
 
 def grade_for_percent(score: int | float | None) -> str | None:
@@ -95,8 +119,20 @@ def grade_for_percent(score: int | float | None) -> str | None:
     if percent >= 75:
         return GRADE_MATCHING
     if percent >= 60:
-        return GRADE_MODERATELY
+        return GRADE_PARTLY
     return GRADE_NOT
+
+
+def parameter_word_for_phrase(phrase: str | None) -> str | None:
+    """The V-18 grade at the same position as a V-17 phrase. None in, None out."""
+    if phrase is None:
+        return None
+    return PARAMETER_GRADES[GRADES.index(phrase)]
+
+
+def parameter_grade_for_percent(score: int | float | None) -> str | None:
+    """V-18 grade word for an internal 0-100 score, on the same cut-points."""
+    return parameter_word_for_phrase(grade_for_percent(score))
 
 
 def grade_for_ten(score: int | float | None) -> str | None:

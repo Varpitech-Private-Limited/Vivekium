@@ -192,7 +192,7 @@ async def test_template_text_is_a_finding_and_flags_review() -> None:
             "items": [
                 {
                     "name": "Distributed Systems",
-                    "grade": "Moderately Matching",
+                    "grade": "Partly Matching",
                     "remark": rows[0]["remark"],
                     "probes": ["You mentioned the orders service, so walk me through the rollback."],
                     "probes_source": "template",

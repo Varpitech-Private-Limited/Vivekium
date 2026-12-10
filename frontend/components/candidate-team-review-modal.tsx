@@ -34,7 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 /**
  * A HUMAN reviewer's DECISION, deliberately NOT the four machine grades.
  *
- * The four grades (Highly Matching / Matching / Moderately Matching / Not
+ * The four grades (Highly Matching / Matching / Partly Matching / Not
  * Matching) are what the product's agents output about a candidate against a
  * job. This is a team member recording what THEY decided. Rendering both on the
  * same words would make a colleague's note read as a machine grade, which is

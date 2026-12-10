@@ -569,7 +569,7 @@ _FORBIDDEN_NUMBER_PATTERNS: tuple[re.Pattern[str], ...] = (
 # turn that states one has effectively published the report early. Bare
 # "Matching" is excluded because it is an ordinary word in ordinary sentences.
 _GRADE_BAND = re.compile(
-    r"\b(?:highly\s+matching|moderately\s+matching|not\s+matching)\b",
+    r"\b(?:highly\s+matching|(?:partly|moderately)\s+matching|not\s+matching)\b",
     re.IGNORECASE,
 )
 

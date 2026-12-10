@@ -14,6 +14,7 @@
 import * as React from "react";
 
 import { API_BASE, ApiError, apiDelete, apiGet, apiUpload } from "@/lib/api";
+import { uploadDirect } from "@/lib/direct-upload";
 import type { ComplianceDocumentType, ComplianceSlot } from "@/lib/types";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/app-shell";
@@ -62,7 +63,8 @@ export default function CompliancePage() {
     try {
       const form = new FormData();
       form.append("document_type", type);
-      form.append("file", file);
+      // Straight to storage, checked on arrival (task 3.7); filing names it.
+      form.append("upload_id", await uploadDirect("compliance-document", file));
       // The endpoint returns the whole slot list, so the page never has to
       // merge a single row back into the seven.
       setSlots(

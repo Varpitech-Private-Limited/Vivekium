@@ -1,7 +1,7 @@
 """V-HINT trust: report download consent, the per-job BGV run, two email types.
 
 Revision ID: 0141_vhint_trust_consent_bgv
-Revises: 0140_mail_from_identity
+Revises: 0140_vhint_core_data_model
 
 Phase 4 steps 5 and 6 (docs/engineering/rebuild/phase-4-v-hint.md; register
 V-12, V-13, V-20, V-21, V-27).
@@ -29,7 +29,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 
 revision = "0141_vhint_trust_consent_bgv"
-down_revision = "0140_mail_from_identity"
+down_revision = "0140_vhint_core_data_model"
 branch_labels = None
 depends_on = None
 

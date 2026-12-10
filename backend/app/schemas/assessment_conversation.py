@@ -221,6 +221,21 @@ class VoiceBeginIn(BaseModel):
     turn_seq: int = Field(ge=1)
 
 
+class VoiceUploadLinkIn(BaseModel):
+    """The recording the browser has ready: its type and exact size."""
+
+    content_type: str = Field(max_length=200)
+    size_bytes: int = Field(ge=0)
+
+
+class VoiceUploadLinkOut(BaseModel):
+    """A short-lived link for one PUT of the recording, and the headers that
+    are part of its signature (rebuild phase 3, task 3.7)."""
+
+    url: str
+    headers: dict[str, str]
+
+
 class VoiceAnswerOut(BaseModel):
     """One spoken answer, as the candidate may see it.
 
