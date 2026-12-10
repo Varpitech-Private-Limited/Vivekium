@@ -1,7 +1,7 @@
 """The spoken-answer transcription task.
 
 `pickready.transcribe_voice_answer` turns one uploaded recording into the
-candidate's answer text. Route.LAMBDA: a three-minute answer is a ten to sixty
+candidate's answer text. Waiting-person queue: a three-minute answer is a ten to sixty
 second Transcribe job, bounded by `assessment_voice_transcribe_timeout_seconds`
 well inside the task worker's timeout, and it must not wait behind a Fargate
 cold start while the candidate's clock is paused.
@@ -30,7 +30,7 @@ import uuid
 from datetime import datetime, timezone
 
 from app.core.config import get_settings
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 from app.workers.runtime import (
     worker_session as _worker_session,
     _run,
@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 @task(
     name="pickready.transcribe_voice_answer",
-    route=Route.LAMBDA,
+    queue=Queue.WAITING_PERSON,
     rls="bypass",
     rls_reason=(
         "one tenant's work, not yet proven under tenant_worker_session (PLAN-p7 3.3 "

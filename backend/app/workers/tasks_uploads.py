@@ -10,13 +10,13 @@ from __future__ import annotations
 
 from app.core.kv import KvUnavailable
 from app.services.object_storage import ObjectStorageError
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 from app.workers.runtime import _run
 
 
 @task(
     name="pickready.verify_direct_upload",
-    route=Route.LAMBDA,
+    queue=Queue.WAITING_PERSON,
     rls="bypass",
     rls_reason="no database: reads the object store and the short-lived store only",
     max_attempts=3,

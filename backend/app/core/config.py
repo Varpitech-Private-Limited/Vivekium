@@ -71,6 +71,7 @@ def _parse_pairs(raw: str, setting: str) -> list[tuple[str, str]]:
 
 import os
 from functools import lru_cache
+from typing import Any
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -243,14 +244,23 @@ class Settings(BaseSettings):
     # -- Background task dispatch --------------------------------------------
     #
     # Three real deployments, never a fallback chain (see workers/dispatch):
-    #   aws     invoke Lambda, which runs short work directly and starts an
-    #           on-demand Fargate task for long work. Staging and production.
+    #   aws     send one SQS message to the queue the task declares; the
+    #           worker function consuming it runs it. Production.
     #   local   run the task in a thread in this process. The docker-compose
-    #           stack, which has no Lambda.
+    #           stack, which has no queue.
     #   record  accept the dispatch, run nothing, remember it. The test suite,
     #           where executing a task would make every route test depend on a
     #           model provider. Refused outright in production.
     task_dispatch_backend: str = "aws"
+    #: Queue key (`registry.Queue` value) to SQS URL. Terraform sets it on
+    #: every function as JSON (QUEUE_URLS); `aws` dispatch refuses a task whose
+    #: queue is missing here rather than guess.
+    queue_urls: dict[str, str] = {}
+    #: Where the worker starts the one `container=True` task (`workers/
+    #: container.py`): JSON with `cluster`, `task_definition`, `container`,
+    #: `subnets` and `security_groups`. Terraform sets it (MEDIA_TASK) on the
+    #: worker that consumes that task's queue; empty refuses the start.
+    media_task: dict[str, Any] = {}
 
     # One-time schedules (`workers/schedule.schedule_once`, CLOUD_WORKLOADS
     # group 4) under the `aws` backend: the EventBridge Scheduler group, the

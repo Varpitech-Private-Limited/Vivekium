@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 
 from app.services.delivery_errors import TransientDeliveryError
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 from app.workers.runtime import _run, worker_session as _worker_session
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,7 @@ async def _record_delivery(
 
 @task(
     name="pickready.send_security_email",
-    route=Route.LAMBDA,
+    queue=Queue.WAITING_PERSON,
     rls="bypass",
     rls_reason=(
         "a security email belongs to no tenant: it is addressed to a person who "

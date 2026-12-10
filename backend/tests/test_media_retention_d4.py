@@ -502,7 +502,7 @@ def test_every_environment_gives_the_task_worker_the_grant_and_the_key(
 
 def test_speech_to_text_is_granted_to_the_worker_that_calls_it() -> None:
     """The video-interview transcription on the ECS agent is deleted; spoken
-    answers are transcribed by a Route.LAMBDA task, so the grant and the
+    answers are transcribed by a worker-function task, so the grant and the
     three settings moved to the task worker."""
     source = (REPO / "infra" / "legacy" / "environments" / "pilot" / "main.tf").read_text(
         encoding="utf-8"

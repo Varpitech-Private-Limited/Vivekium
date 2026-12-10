@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 
 from app.core.config import get_settings
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 from app.workers.runtime import (
     worker_session as _worker_session,
     _run,
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 @task(
     name="pickready.repair_semantic_index",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -36,7 +36,7 @@ def repair_semantic_index():
     a retired model or text builder, or carrying a vector of the wrong width.
     `rag.repair` holds the predicate, the provenance stamp and the reasons.
 
-    `Route.LAMBDA` because one pass is bounded by
+    A worker function because one pass is bounded by
     `retrieval_repair_sweep_batch` (default 200, two vendor round trips) and
     takes seconds. 0 PAUSES the sweep, which is the owner's lever on the one
     cost spike this ships with: every chunk written before 2026-09-24 has no

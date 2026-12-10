@@ -13,12 +13,12 @@ between invocations and a pooled connection does not survive the freeze, so a
 shared engine hands the next run a socket that looks healthy and fails on use.
 
 `@task` records the name, the destination and the retry policy in ONE
-declaration (see `registry`). `Route.LAMBDA` is work measured in seconds;
-`Route.ECS` is work measured in minutes, which runs as one on-demand Fargate
-task per dispatch and stops when the process exits.
+declaration (see `registry`): one of five SQS queues, consumed by a worker
+function. Only `process_assessment_video` runs as an on-demand Fargate task,
+started from its queue message, which stops when the process exits.
 
-Retries live in `runtime.run_task`, inside the invocation, and the platform's
-asynchronous retry is set to zero so the two cannot multiply. There is no soft
+Retries live in `runtime.run_task`, inside the invocation; an SQS redelivery
+of a tracked run is refused by the ledger claim, so the two cannot multiply. There is no soft
 time limit any more: the ceiling is the Lambda's timeout or the Fargate task's
 `stopTimeout`, and because the retry loop lives inside the thing that gets
 killed, a task that outran its budget is not retried. That is the behaviour the
@@ -51,7 +51,7 @@ from app.models import (
     Tenant,
 )
 from app.workers.dispatch import dispatch
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 from app.workers.runtime import (
     TaskContext,
     resolve_tenant_id as _resolve_tenant_id,
@@ -335,7 +335,7 @@ async def _send_email_async(
 
 @task(
     name="pickready.send_email",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "delivers platform and staff mail whose tenant_id is None, so there is no "
@@ -573,7 +573,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
 
 @task(
     name="pickready.send_lifecycle_email",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="tenant",
     max_attempts_setting="delivery_max_retries",
     backoff_seconds=60.0,
@@ -705,7 +705,7 @@ async def _autosend_lifecycle_email(
 
 @task(
     name="pickready.send_application_confirmation",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "reads the candidate row, which a tenant session cannot see when a databank "
@@ -744,7 +744,7 @@ def reminder_stage_for(hours_elapsed: int) -> int:
 
 @task(
     name="pickready.send_assessment_reminder",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "reads the candidate row, which a tenant session cannot see when a databank "
@@ -783,7 +783,7 @@ def send_assessment_reminder(
 
 @task(
     name="pickready.notify_candidate_of_message",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "reads the candidate row, which a tenant session cannot see when a databank "
@@ -817,7 +817,7 @@ def notify_candidate_of_message(conversation_id: str, message_id: str):
 
 @task(
     name="pickready.reconcile_queued_emails",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -861,7 +861,7 @@ def reconcile_queued_emails():
 
 @task(
     name="pickready.run_matching",
-    route=Route.ECS,
+    queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
         "databank discovery reads the tenant-free profiles and candidates of every "
@@ -906,7 +906,7 @@ def run_matching(ctx: TaskContext, job_id: str):
 
 @task(
     name="pickready.generate_job_swot",
-    route=Route.LAMBDA,
+    queue=Queue.WAITING_PERSON,
     rls="bypass",
     rls_reason=(
         "one tenant's work, not yet proven under tenant_worker_session (PLAN-p7 3.3 "
@@ -992,7 +992,7 @@ def generate_job_swot(
 
 @task(
     name="pickready.draft_job_skills",
-    route=Route.LAMBDA,
+    queue=Queue.WAITING_PERSON,
     rls="bypass",
     rls_reason=(
         "one tenant's work, not yet proven under tenant_worker_session (PLAN-p7 3.3 "
@@ -1068,7 +1068,7 @@ def draft_job_skills(
 
 @task(
     name="pickready.reconcile_job_setup",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -1197,7 +1197,7 @@ def reconcile_job_setup():
 
 @task(
     name="pickready.run_functional_assessment",
-    route=Route.ECS,
+    queue=Queue.SCORING,
     rls="bypass",
     rls_reason="reads the tenant-free candidate row and profile",
     max_attempts=2,
@@ -1227,7 +1227,7 @@ def run_functional_assessment(link_id: str):
     ---------------------------------------------------
     Five call sites dispatch this task: the assessment route, proctoring
     ingestion, the video pipeline, the credit-hold release sweep and the
-    reconciler. `Route.ECS` starts one Fargate container per dispatch, so two of
+    reconciler. Every dispatch is its own message and worker instance, so two of
     them firing for one application are two processes sharing nothing but the
     database, and `services/coalescing` cannot see across that boundary by its
     own stated design.
@@ -1338,7 +1338,7 @@ def run_functional_assessment(link_id: str):
 
 @task(
     name="pickready.purge_proctoring_events",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -1379,7 +1379,7 @@ def purge_proctoring_events():
 
 @task(
     name="pickready.purge_closed_job_assessments",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -1448,7 +1448,7 @@ def purge_closed_job_assessments():
 
 @task(
     name="pickready.release_held_assessments",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason=(
         "a sweep: with no tenant argument one run reads every tenant's held assessments"
@@ -1527,7 +1527,7 @@ def release_held_assessments(tenant_id: str | None = None):
 
 @task(
     name="pickready.remind_unsaved_skills",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -1638,7 +1638,7 @@ def remind_unsaved_skills():
 
 @task(
     name="pickready.parse_resume",
-    route=Route.LAMBDA,
+    queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
         "a profile is tenant-free (source_tenant_id, shared through the databank)"
@@ -1670,7 +1670,7 @@ def parse_resume(profile_id: str):
 
 @task(
     name="pickready.yukti_score_profile",
-    route=Route.LAMBDA,
+    queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
         "a profile is tenant-free (source_tenant_id, shared through the databank)"
@@ -1681,9 +1681,9 @@ def parse_resume(profile_id: str):
 def yukti_score_profile(profile_id: str):
     """Read one parsed resume against every open job it is applied to.
 
-    Route.LAMBDA: one resume against the jobs it is on is one model call per
+    Bulk queue: one resume against the jobs it is on is one model call per
     job, which is seconds, not the minutes a whole pool takes
-    (`pickready.run_matching`, Route.ECS). A model failure is recorded on the
+    (`pickready.run_matching`). A model failure is recorded on the
     link as "Not assessed" by Yukti itself and is NOT a task failure, so the
     retry here is for infrastructure (the database, the dispatch), never a
     second paid reading of the same resume. Dispatched by
@@ -1708,7 +1708,7 @@ def yukti_score_profile(profile_id: str):
 
 @task(
     name="pickready.index_document",
-    route=Route.LAMBDA,
+    queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
         "indexes tenant-free resumes as well as one tenant's JDs and assessments"
@@ -1771,7 +1771,7 @@ def index_document(source_type: str, source_id: str):
 
 @task(
     name="pickready.sweep_consent_lifecycle",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -1980,7 +1980,7 @@ def sweep_consent_lifecycle():
 
 @task(
     name="pickready.sweep_bgv_reminders",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -2055,7 +2055,7 @@ def sweep_bgv_reminders():
 
 @task(
     name="pickready.bgv_auto_maintenance",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason=(
         "reads candidate_employments, the candidate's tenant-free employment history"
@@ -2094,7 +2094,7 @@ def bgv_auto_maintenance(candidate_id: str, employment_id: str):
 
 @task(
     name="pickready.cascade_erasure",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="erases one candidate from every tenant that holds their data",
 )
@@ -2193,7 +2193,7 @@ def cascade_erasure(
 
 @task(
     name="pickready.reconcile_candidate_erasures",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -2287,7 +2287,7 @@ def reconcile_candidate_erasures():
 
 @task(
     name="pickready.reconcile_context_index",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -2343,7 +2343,7 @@ def reconcile_context_index():
 
 @task(
     name="pickready.process_candidate_project",
-    route=Route.ECS,
+    queue=Queue.WAITING_PERSON,
     rls="bypass",
     rls_reason="candidate projects are candidate-owned and tenant-free",
     max_attempts=2,
@@ -2426,7 +2426,7 @@ def process_candidate_project(project_id: str):
 
 @task(
     name="pickready.reconcile_project_intake",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -2552,7 +2552,7 @@ def reconcile_project_intake():
 
 @task(
     name="pickready.reconcile_assessment_credits",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -2589,7 +2589,7 @@ def reconcile_assessment_credits():
 
 @task(
     name="pickready.send_credit_warning_email",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="tenant",
 )
 def send_credit_warning_email(tenant_id: str, level: int):
@@ -2650,7 +2650,7 @@ def send_credit_warning_email(tenant_id: str, level: int):
 
 @task(
     name="pickready.expire_credit_lots",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -2702,7 +2702,7 @@ def expire_credit_lots(limit: int = 500):
 
 @task(
     name="pickready.send_credit_invoice_email",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="tenant",
 )
 def send_credit_invoice_email(purchase_id: str):
@@ -2812,7 +2812,7 @@ def send_credit_invoice_email(purchase_id: str):
 
 @task(
     name="pickready.refresh_dashboard_views",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
     max_attempts=3,
@@ -2891,7 +2891,7 @@ def refresh_dashboard_views():
 
 @task(
     name="pickready.send_bgv_inquiry",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "reads candidate_employments, the candidate's tenant-free employment history"
@@ -2993,7 +2993,7 @@ def send_bgv_inquiry(ctx: TaskContext, inquiry_id: str):
 
 @task(
     name="pickready.parse_bgv_reply",
-    route=Route.LAMBDA,
+    queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
         "reads candidate_employments, the candidate's tenant-free employment history"
@@ -3053,7 +3053,7 @@ def parse_bgv_reply(inquiry_id: str, raw_email_text: str):
 
 @task(
     name="pickready.notify_support_message",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "a customer message is routed to Vivekium staff, whose users rows carry no "
@@ -3064,7 +3064,7 @@ def parse_bgv_reply(inquiry_id: str, raw_email_text: str):
 def notify_support_message(thread_id: str, message_id: str):
     """Tell the other side of a support thread that a message arrived.
 
-    Route.LAMBDA: this is work measured in seconds. It resolves recipients and
+    Mail queue: this is work measured in seconds. It resolves recipients and
     hands each one to `pickready.send_email`, which owns delivery, the
     transport choice and the retry policy. Two hops rather than one because the
     fan-out and the send are different failures: one recipient's address

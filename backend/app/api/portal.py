@@ -1053,7 +1053,7 @@ async def delete_my_profile(
     that decides it:
 
       * It is a handful of statements and one Redis scan. The task that wraps
-        it is `Route.LAMBDA` precisely because it is seconds of work, and rule
+        it runs in a worker function precisely because it is seconds of work, and rule
         4 is about work measured in minutes.
       * A dispatch would return 200 to somebody whose data still exists. The
         answer to "is my data gone" must not be "it has been scheduled".
