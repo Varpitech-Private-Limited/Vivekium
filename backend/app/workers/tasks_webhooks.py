@@ -12,7 +12,7 @@ its dedupe row, and the message is offered again.
 """
 from __future__ import annotations
 
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 
 RAZORPAY_EVENT = "pickready.razorpay_event"
 INBOUND_EMAIL = "pickready.inbound_email"
@@ -20,7 +20,7 @@ INBOUND_EMAIL = "pickready.inbound_email"
 
 @task(
     name=RAZORPAY_EVENT,
-    route=Route.LAMBDA,
+    queue=Queue.WAITING_PERSON,
     rls="bypass",
     rls_reason=(
         "a payment event names an order or subscription, not a tenant; the "
@@ -43,7 +43,7 @@ def razorpay_event(event_id: str, body: dict) -> dict:
 
 @task(
     name=INBOUND_EMAIL,
-    route=Route.LAMBDA,
+    queue=Queue.WAITING_PERSON,
     rls="bypass",
     rls_reason=(
         "an emailed reply names a thread token or a BGV reference, not a "

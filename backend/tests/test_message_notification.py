@@ -27,7 +27,7 @@ from app.workers import dispatch as dispatch_mod
 from tests import comms_world
 
 EM_DASH = chr(8212)
-GRADE_WORDS = ("Highly Matching", "Moderately Matching", "Not Matching", "Matching")
+GRADE_WORDS = ("Highly Matching", "Partly Matching", "Not Matching", "Matching")
 
 
 @pytest.fixture

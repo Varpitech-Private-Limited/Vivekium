@@ -17,6 +17,10 @@ on:
         description: worker function version to serve
         required: false
         type: string
+      webhooks_version:
+        description: webhooks function version to serve
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -40,16 +44,17 @@ jobs:
       API_VERSION: ${{ inputs.api_version }}
       WEB_VERSION: ${{ inputs.web_version }}
       WORKER_VERSION: ${{ inputs.worker_version }}
+      WEBHOOKS_VERSION: ${{ inputs.webhooks_version }}
 
     steps:
       - name: Versions are whole numbers
         run: |
-          for value in "$API_VERSION" "$WEB_VERSION" "$WORKER_VERSION"; do
+          for value in "$API_VERSION" "$WEB_VERSION" "$WORKER_VERSION" "$WEBHOOKS_VERSION"; do
             if [ -n "$value" ] && [[ ! "$value" =~ ^[0-9]+$ ]]; then
               echo "::error::'${value}' is not a function version number"; exit 1
             fi
           done
-          if [ -z "${API_VERSION}${WEB_VERSION}${WORKER_VERSION}" ]; then
+          if [ -z "${API_VERSION}${WEB_VERSION}${WORKER_VERSION}${WEBHOOKS_VERSION}" ]; then
             echo "::error::No version given; nothing to roll back"; exit 1
           fi
 
@@ -90,6 +95,7 @@ jobs:
           move api "$API_VERSION"
           move web "$WEB_VERSION"
           move worker "$WORKER_VERSION"
+          move webhooks "$WEBHOOKS_VERSION"
 
       - name: Purge cached pages
         run: |

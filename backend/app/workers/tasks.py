@@ -13,12 +13,12 @@ between invocations and a pooled connection does not survive the freeze, so a
 shared engine hands the next run a socket that looks healthy and fails on use.
 
 `@task` records the name, the destination and the retry policy in ONE
-declaration (see `registry`). `Route.LAMBDA` is work measured in seconds;
-`Route.ECS` is work measured in minutes, which runs as one on-demand Fargate
-task per dispatch and stops when the process exits.
+declaration (see `registry`): one of five SQS queues, consumed by a worker
+function. Only `process_assessment_video` runs as an on-demand Fargate task,
+started from its queue message, which stops when the process exits.
 
-Retries live in `runtime.run_task`, inside the invocation, and the platform's
-asynchronous retry is set to zero so the two cannot multiply. There is no soft
+Retries live in `runtime.run_task`, inside the invocation; an SQS redelivery
+of a tracked run is refused by the ledger claim, so the two cannot multiply. There is no soft
 time limit any more: the ceiling is the Lambda's timeout or the Fargate task's
 `stopTimeout`, and because the retry loop lives inside the thing that gets
 killed, a task that outran its budget is not retried. That is the behaviour the
@@ -38,20 +38,22 @@ from datetime import datetime, timezone
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from app.core.config import get_settings, preflight_delivery_config
+from app.core.config import get_settings
+from app.services import email_sender_resolution as sender_resolution
+from app.services import ses_service
+from app.services.ses_service import TRANSPORT
 from app.services.delivery_errors import (
     DeliveryError,
     PermanentDeliveryError,
     TransientDeliveryError,
     log_delivery_error,
 )
-from app.services.smtp_service import send_email_async as smtp_send
 from app.models import (
     Candidate,
     Tenant,
 )
 from app.workers.dispatch import dispatch
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 from app.workers.runtime import (
     TaskContext,
     resolve_tenant_id as _resolve_tenant_id,
@@ -61,15 +63,6 @@ from app.workers.runtime import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-# -- Startup preflight -------------------------------------------------------
-# Celery ran this from a `worker_ready` signal, once per worker process. There
-# is no long-lived worker process any more, so it runs at MODULE IMPORT, which
-# in a Lambda execution environment is once per cold start and in a Fargate
-# task is once per run. Same guarantee it always gave: a loud WARNING when an
-# SMTP credential is missing, never a hard crash.
-preflight_delivery_config()
 
 
 async def _audit(
@@ -138,58 +131,29 @@ async def _deliver_email(
     html: str,
     text: str | None = None,
     attachments: list[dict] | None = None,
-    sender=None,
+    identity: sender_resolution.FromIdentity,
     correlation: dict | None = None,
     reply_to: str | None = None,
 ) -> str | None:
-    """One door to the outbound transport (Corporate Email System spec
-    section 6). The transport is DEPLOYMENT DATA (`settings.email_transport`,
-    "smtp" or "ses"), exactly one per deployment, never a fallback chain.
+    """One door to the outbound transport: Amazon SES, the only one (register
+    I-20). `identity` is the From the caller resolved through
+    `services/email_sender_resolution`, the one place that decides it.
+    Returns the provider message id.
 
-    `sender` is an ACTIVE ClientEmailSender row or None. Under SES an active
-    corporate sender IS the From address; under SMTP Gmail refuses arbitrary
-    From on the authenticated mailbox, so the corporate sender travels as
-    Reply-To and From stays the Gmail address (assumption recorded in
-    smtp_service._build_message). Returns the provider message id.
-
-    An EXPLICIT `reply_to` overrides both, and there is exactly one caller:
-    a conversation's own reply address, which is what routes an employer's
-    answer back into the thread it belongs to. It wins over the corporate
-    sender deliberately -- a reply that reached the sender's mailbox instead of
-    the thread is a reply the product cannot see, and a recruiter would sit
-    waiting for an answer that had already arrived somewhere else.
-
-    ASSUMPTION (spec section 6): under "ses" with no corporate sender, the
-    configured `smtp_from_email` address doubles as the platform's SES-verified
-    default identity; the deployment must verify it in the SES account.
+    An EXPLICIT `reply_to` is a conversation's own reply address, which is
+    what routes an employer's or a candidate's answer back into the thread it
+    belongs to. With none, a reply goes to the From address.
     """
-    settings = get_settings()
-    if settings.email_transport == "ses":
-        from app.services.ses_service import send_email_async as ses_send
-
-        return await ses_send(
-            from_email=sender.email if sender is not None else settings.smtp_from_email,
-            from_name=sender.name if sender is not None else settings.smtp_from_name,
-            to=to,
-            subject=subject,
-            html=html,
-            text=text,
-            attachments=attachments,
-            reply_to=reply_to,
-            # SES-ONLY, and deliberately not plumbed into the SMTP path: these
-            # become SES message tags, which have no SMTP equivalent. Handing
-            # them to Gmail would mean inventing headers nothing ever reads.
-            correlation=correlation,
-        )
-    return await smtp_send(
-        from_email=settings.smtp_from_email,
-        from_name=settings.smtp_from_name,
+    return await ses_service.send_email_async(
+        from_email=identity.email,
+        from_name=identity.name,
         to=to,
         subject=subject,
         html=html,
         text=text,
         attachments=attachments,
-        reply_to=reply_to or (sender.email if sender is not None else None),
+        reply_to=reply_to,
+        correlation=correlation,
     )
 
 
@@ -211,36 +175,18 @@ async def _send_email_async(
     # emails  -  the Owner/super_admin OTP has no tenant  -  and this path used to
     # crash with ValueError('badly formed hexadecimal UUID string') from
     # uuid.UUID(str(None)) before any email was sent. No tenant → skip the
-    # tenant lookup entirely: default templates + the default SMTP sender.
+    # tenant lookup entirely: default templates + the platform sender.
     tenant: Tenant | None = None
     if tenant_id:
         try:
             tenant = await session.get(Tenant, uuid.UUID(str(tenant_id)))
         except (ValueError, TypeError):
-            tenant = None  # invalid id → default-sender path, never a crash
+            tenant = None  # invalid id → platform-sender path, never a crash
         if tenant is None:
             logger.warning(
-                "email.tenant_missing template=%s tenant_id=%s  -  using default sender",
+                "email.tenant_missing template=%s tenant_id=%s  -  using platform sender",
                 template_name, tenant_id,
             )
-
-    # ONE transport per deployment (settings.email_transport): the platform's
-    # own identity is the From address on this template path either way, and
-    # tenant-domain sender substitution happens only through an ACTIVE
-    # corporate sender on the lifecycle path, never here.
-    sender_path = settings.email_transport
-
-    # Structured, secret-free log so delivery failures are diagnosable  -
-    # never the message body/context (may carry OTP codes, ESD §16).
-    logger.info(
-        "email.sender provider=%s path=%s template=%s tenant_id=%s spf_dkim=%s env=%s",
-        settings.email_transport,
-        sender_path,
-        template_name,
-        str(tenant.id) if tenant is not None else "-",
-        tenant.spf_dkim_status if tenant is not None else "-",
-        settings.environment,
-    )
 
     # Rendering happens INSIDE the audited block. It used to sit above the
     # try/finally, so a template that resolved to neither a tenant row nor a
@@ -255,7 +201,18 @@ async def _send_email_async(
     delivery_status = "sent"
     message_id = ""
     err_meta: dict = {}
+    identity: sender_resolution.FromIdentity | None = None
     try:
+        identity = await sender_resolution.resolve_identity(
+            session, tenant=tenant, template_name=template_name
+        )
+        # Structured, secret-free log so delivery failures are diagnosable  -
+        # never the message body/context (may carry OTP codes, ESD §16).
+        logger.info(
+            "email.sender transport=%s from=%s source=%s template=%s tenant_id=%s env=%s",
+            TRANSPORT, identity.email, identity.source, template_name,
+            str(tenant.id) if tenant is not None else "-", settings.environment,
+        )
         subject, body = await email_render.render(
             session, tenant.id if tenant is not None else None, template_name, context
         )
@@ -266,6 +223,7 @@ async def _send_email_async(
             html=html_body,
             text=body,
             attachments=attachments,
+            identity=identity,
             reply_to=reply_to,
         ) or ""
     except DeliveryError as err:
@@ -273,15 +231,15 @@ async def _send_email_async(
         err_meta = err.as_audit_metadata()
         log_delivery_error(
             "email", err,
-            template=template_name, to=to, sender_path=sender_path,
+            template=template_name, to=to,
+            sender_path=identity.source if identity is not None else "-",
         )
         raise  # task decides: permanent → no retry, transient → backoff
     except Exception as exc:  # unexpected (e.g. template/render error)
         delivery_status = "failed"
         err_meta = {"error_name": type(exc).__name__, "provider_message": str(exc)[:500]}
         logger.exception(
-            "email.delivery_failed kind=unexpected template=%s sender_path=%s",
-            template_name, sender_path,
+            "email.delivery_failed kind=unexpected template=%s", template_name,
         )
         raise
     finally:
@@ -301,6 +259,8 @@ async def _send_email_async(
                     "UPDATE email_log SET status = :status, "
                     " provider_message_id = COALESCE(:mid, provider_message_id), "
                     " transport = :transport, "
+                    " from_email = COALESCE(:from_email, from_email), "
+                    " from_source = COALESCE(:from_source, from_source), "
                     " sent_at = CASE WHEN :status = 'sent' THEN now() "
                     "            ELSE sent_at END, "
                     " failed_at = CASE WHEN :status = 'failed' THEN now() "
@@ -311,7 +271,9 @@ async def _send_email_async(
                     "id": email_log_id,
                     "status": delivery_status,
                     "mid": message_id or None,
-                    "transport": settings.email_transport,
+                    "transport": TRANSPORT,
+                    "from_email": identity.email if identity is not None else None,
+                    "from_source": identity.source if identity is not None else None,
                 },
             )
         # Log delivery to audit_log (ESD §11). NEVER include `context`  -  it may
@@ -326,7 +288,8 @@ async def _send_email_async(
                 "to": to,
                 "template": template_name,
                 "status": delivery_status,
-                "sender_path": sender_path,
+                "from_email": identity.email if identity is not None else None,
+                "from_source": identity.source if identity is not None else None,
                 **({"failure": err_meta} if err_meta else {}),
             },
         )
@@ -335,7 +298,7 @@ async def _send_email_async(
 
 @task(
     name="pickready.send_email",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "delivers platform and staff mail whose tenant_id is None, so there is no "
@@ -357,16 +320,17 @@ def send_email(
     reply_to: str | None = None,
     email_log_id: str | None = None,
 ):
-    """attachments: [{"filename": str, "content": <base64 str>}] (SMTP MIME part).
+    """attachments: [{"filename": str, "content": <base64 str>}] (a MIME part).
 
     `reply_to` is optional and TRAILING, so every existing four-argument
     dispatch keeps working unchanged -- including any message already in flight
     during a rolling deploy, which is the reason it is not inserted earlier in
     the list.
 
-    tenant_id None = platform-level email (e.g. Owner OTP): default template,
-    default SMTP sender. Interview invites and verification emails also route
-    through here, so they inherit the verified-domain/default-sender selection.
+    tenant_id None = platform-level email: default template, sent from
+    `contact@vivekium.com`. A tenant's mail leaves from its default ACTIVE
+    sender, else from the same platform address under the company name with
+    the fallback recorded (`services/email_sender_resolution`).
 
     Failure handling:
       * PermanentDeliveryError → swallowed after logging + audit (no retry).
@@ -481,10 +445,27 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
             )
             return {"status": "failed", "error": "sender_not_active"}
 
+    # THE FROM IDENTITY, decided once (`email_sender_resolution`): the row's
+    # ACTIVE company sender, else the platform address under the company name,
+    # recorded on the row as `platform_fallback`.
+    tenant = await session.get(Tenant, row.tenant_id)
+    if tenant is None:
+        row.status = STATUS_FAILED
+        row.error = "Refused at send time: the tenant no longer exists"
+        row.failed_at = datetime.now(timezone.utc)
+        await email_outbox.settle_thread_message(
+            session, row.id, state=DELIVERY_FAILED, detail=row.error
+        )
+        await session.commit()
+        return {"status": "failed", "error": "tenant_missing"}
+    identity = sender_resolution.tenant_identity(tenant, sender)
+    row.from_email = identity.email
+    row.from_source = identity.source
+
     # THE THREAD'S OWN ADDRESS, when this email belongs to a conversation, so
     # an emailed answer lands in the thread rather than in a mailbox nobody
     # watches. None when the deployment receives no mail (pilot, 2026-09):
-    # the transport then keeps its previous Reply-To.
+    # no Reply-To is set and a reply goes to the From address.
     reply_to = None
     if row.conversation_id is not None:
         token = (
@@ -502,7 +483,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
             subject=row.subject,
             html=to_html(row.body),
             text=row.body,
-            sender=sender,
+            identity=identity,
             reply_to=reply_to,
             # Correlation for the SES event that comes back minutes later.
             # `notification_id` IS the email_log row id: that is the record an
@@ -524,7 +505,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
         # STAMPED ON THE FAILURE PATH TOO. A row that failed still went out
         # over a transport, and knowing which one is most of the diagnosis.
         row.failed_at = datetime.now(timezone.utc)
-        row.transport = get_settings().email_transport
+        row.transport = TRANSPORT
         await email_outbox.settle_thread_message(
             session, row.id, state=DELIVERY_FAILED, detail=err.error_name
         )
@@ -547,15 +528,12 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
 
     row.status = STATUS_SENT
     row.sent_at = datetime.now(timezone.utc)
-    # RECORDED PER ROW, never inferred later from the current setting: a
-    # deployment that switches transport would otherwise relabel history, and
-    # `sent` means different things under each (terminal under smtp, awaiting
-    # a delivery event under ses).
-    row.transport = get_settings().email_transport
+    # RECORDED PER ROW, never inferred later: historical rows keep the
+    # transport that carried them (older ones also went over SMTP).
+    row.transport = TRANSPORT
     row.error = None
     # The provider id is what a later SES delivery/bounce/complaint event is
-    # matched back on (spec section 8). The SMTP Message-ID is recorded too;
-    # Gmail simply never reports events against it.
+    # matched back on (spec section 8).
     row.provider_message_id = provider_message_id
     await email_outbox.settle_thread_message(
         session, row.id, state=DELIVERY_SENT, detail=None
@@ -573,7 +551,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
 
 @task(
     name="pickready.send_lifecycle_email",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="tenant",
     max_attempts_setting="delivery_max_retries",
     backoff_seconds=60.0,
@@ -705,7 +683,7 @@ async def _autosend_lifecycle_email(
 
 @task(
     name="pickready.send_application_confirmation",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "reads the candidate row, which a tenant session cannot see when a databank "
@@ -744,7 +722,7 @@ def reminder_stage_for(hours_elapsed: int) -> int:
 
 @task(
     name="pickready.send_assessment_reminder",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "reads the candidate row, which a tenant session cannot see when a databank "
@@ -783,7 +761,7 @@ def send_assessment_reminder(
 
 @task(
     name="pickready.notify_candidate_of_message",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "reads the candidate row, which a tenant session cannot see when a databank "
@@ -817,7 +795,7 @@ def notify_candidate_of_message(conversation_id: str, message_id: str):
 
 @task(
     name="pickready.reconcile_queued_emails",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -861,7 +839,7 @@ def reconcile_queued_emails():
 
 @task(
     name="pickready.run_matching",
-    route=Route.ECS,
+    queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
         "databank discovery reads the tenant-free profiles and candidates of every "
@@ -906,7 +884,7 @@ def run_matching(ctx: TaskContext, job_id: str):
 
 @task(
     name="pickready.generate_job_swot",
-    route=Route.LAMBDA,
+    queue=Queue.WAITING_PERSON,
     rls="bypass",
     rls_reason=(
         "one tenant's work, not yet proven under tenant_worker_session (PLAN-p7 3.3 "
@@ -992,7 +970,7 @@ def generate_job_swot(
 
 @task(
     name="pickready.draft_job_skills",
-    route=Route.LAMBDA,
+    queue=Queue.WAITING_PERSON,
     rls="bypass",
     rls_reason=(
         "one tenant's work, not yet proven under tenant_worker_session (PLAN-p7 3.3 "
@@ -1068,7 +1046,7 @@ def draft_job_skills(
 
 @task(
     name="pickready.reconcile_job_setup",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -1197,7 +1175,7 @@ def reconcile_job_setup():
 
 @task(
     name="pickready.run_functional_assessment",
-    route=Route.ECS,
+    queue=Queue.SCORING,
     rls="bypass",
     rls_reason="reads the tenant-free candidate row and profile",
     max_attempts=2,
@@ -1227,7 +1205,7 @@ def run_functional_assessment(link_id: str):
     ---------------------------------------------------
     Five call sites dispatch this task: the assessment route, proctoring
     ingestion, the video pipeline, the credit-hold release sweep and the
-    reconciler. `Route.ECS` starts one Fargate container per dispatch, so two of
+    reconciler. Every dispatch is its own message and worker instance, so two of
     them firing for one application are two processes sharing nothing but the
     database, and `services/coalescing` cannot see across that boundary by its
     own stated design.
@@ -1332,13 +1310,86 @@ def run_functional_assessment(link_id: str):
                 dispatch_after_commit(
                     session, "pickready.generate_proctoring_report", args=[str(link_id)]
                 )
+                # Its own task for the same reason: a V-HINT draft that fails
+                # never takes the assessment report with it. It returns at
+                # once for a job whose V-HINT settings are not locked.
+                dispatch_after_commit(
+                    session, "pickready.generate_vhint_analysis", args=[str(link_id)],
+                    resource_type="job_candidate_link", resource_id=link.id,
+                    idempotent=True,
+                )
+            await session.commit()
+    _run(_task())
+
+
+@task(
+    name="pickready.generate_vhint_analysis",
+    queue=Queue.SCORING,
+    rls="tenant",
+    max_attempts=2,
+    backoff_seconds=5.0,
+)
+def generate_vhint_analysis(link_id: str):
+    """Write one V-HINT Analysis from the stored report. A draft that never
+    meets the rules raises: nothing is written and the job reads failed."""
+    from app.services import locks
+    from app.services.vhint import generation
+
+    async def _task():
+        tenant_id = await _resolve_tenant_id("link", link_id)
+        if tenant_id is None:
+            logger.warning("vhint.link_missing link_id=%s", link_id)
+            return
+        async with _tenant_worker_session(tenant_id) as session:
+            if not await locks.try_advisory_lock(session, locks.SCORING, link_id):
+                logger.info("vhint.already_running link_id=%s", link_id)
+                return
+            await generation.generate(session, uuid.UUID(str(link_id)))
+            await session.commit()
+    _run(_task())
+
+
+@task(
+    name="pickready.suggest_vhint_outcomes",
+    queue=Queue.WAITING_PERSON,
+    rls="tenant",
+    max_attempts=2,
+    backoff_seconds=5.0,
+)
+def suggest_vhint_outcomes(job_id: str):
+    """Fill an UNLOCKED job's five outcomes with suggestions (V-06)."""
+    from app.models.job import Job
+    from app.services.vhint import generation, job_settings
+
+    async def _task():
+        tenant_id = await _resolve_tenant_id("job", job_id)
+        if tenant_id is None:
+            logger.warning("vhint.job_missing job_id=%s", job_id)
+            return
+        async with _tenant_worker_session(tenant_id) as session:
+            job = await session.get(Job, uuid.UUID(str(job_id)))
+            row = await job_settings.get(session, job.id)
+            if row is None or row.job_grade is None or row.locked_at is not None:
+                logger.info("vhint.suggest_not_due job_id=%s", job_id)
+                return
+            texts = await generation.suggest_outcomes(session, job=job, job_grade=row.job_grade)
+            # Locked while the model was writing: the confirmed five stand.
+            await session.refresh(row, with_for_update=True)
+            if row.locked_at is not None:
+                return
+            await job_settings.save(
+                session, job=job, user_id=None,
+                change=job_settings.SettingsInput(
+                    outcomes=[{"text": text, "source": "ai"} for text in texts]
+                ),
+            )
             await session.commit()
     _run(_task())
 
 
 @task(
     name="pickready.purge_proctoring_events",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -1379,7 +1430,7 @@ def purge_proctoring_events():
 
 @task(
     name="pickready.purge_closed_job_assessments",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -1448,7 +1499,7 @@ def purge_closed_job_assessments():
 
 @task(
     name="pickready.release_held_assessments",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason=(
         "a sweep: with no tenant argument one run reads every tenant's held assessments"
@@ -1527,7 +1578,7 @@ def release_held_assessments(tenant_id: str | None = None):
 
 @task(
     name="pickready.remind_unsaved_skills",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -1638,7 +1689,7 @@ def remind_unsaved_skills():
 
 @task(
     name="pickready.parse_resume",
-    route=Route.LAMBDA,
+    queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
         "a profile is tenant-free (source_tenant_id, shared through the databank)"
@@ -1670,7 +1721,7 @@ def parse_resume(profile_id: str):
 
 @task(
     name="pickready.yukti_score_profile",
-    route=Route.LAMBDA,
+    queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
         "a profile is tenant-free (source_tenant_id, shared through the databank)"
@@ -1681,9 +1732,9 @@ def parse_resume(profile_id: str):
 def yukti_score_profile(profile_id: str):
     """Read one parsed resume against every open job it is applied to.
 
-    Route.LAMBDA: one resume against the jobs it is on is one model call per
+    Bulk queue: one resume against the jobs it is on is one model call per
     job, which is seconds, not the minutes a whole pool takes
-    (`pickready.run_matching`, Route.ECS). A model failure is recorded on the
+    (`pickready.run_matching`). A model failure is recorded on the
     link as "Not assessed" by Yukti itself and is NOT a task failure, so the
     retry here is for infrastructure (the database, the dispatch), never a
     second paid reading of the same resume. Dispatched by
@@ -1708,7 +1759,7 @@ def yukti_score_profile(profile_id: str):
 
 @task(
     name="pickready.index_document",
-    route=Route.LAMBDA,
+    queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
         "indexes tenant-free resumes as well as one tenant's JDs and assessments"
@@ -1771,7 +1822,7 @@ def index_document(source_type: str, source_id: str):
 
 @task(
     name="pickready.sweep_consent_lifecycle",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -1980,7 +2031,7 @@ def sweep_consent_lifecycle():
 
 @task(
     name="pickready.sweep_bgv_reminders",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -2055,7 +2106,7 @@ def sweep_bgv_reminders():
 
 @task(
     name="pickready.bgv_auto_maintenance",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason=(
         "reads candidate_employments, the candidate's tenant-free employment history"
@@ -2094,7 +2145,7 @@ def bgv_auto_maintenance(candidate_id: str, employment_id: str):
 
 @task(
     name="pickready.cascade_erasure",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="erases one candidate from every tenant that holds their data",
 )
@@ -2193,7 +2244,7 @@ def cascade_erasure(
 
 @task(
     name="pickready.reconcile_candidate_erasures",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -2287,7 +2338,7 @@ def reconcile_candidate_erasures():
 
 @task(
     name="pickready.reconcile_context_index",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -2343,7 +2394,7 @@ def reconcile_context_index():
 
 @task(
     name="pickready.process_candidate_project",
-    route=Route.ECS,
+    queue=Queue.WAITING_PERSON,
     rls="bypass",
     rls_reason="candidate projects are candidate-owned and tenant-free",
     max_attempts=2,
@@ -2426,7 +2477,7 @@ def process_candidate_project(project_id: str):
 
 @task(
     name="pickready.reconcile_project_intake",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -2552,7 +2603,7 @@ def reconcile_project_intake():
 
 @task(
     name="pickready.reconcile_assessment_credits",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -2589,7 +2640,7 @@ def reconcile_assessment_credits():
 
 @task(
     name="pickready.send_credit_warning_email",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="tenant",
 )
 def send_credit_warning_email(tenant_id: str, level: int):
@@ -2650,7 +2701,7 @@ def send_credit_warning_email(tenant_id: str, level: int):
 
 @task(
     name="pickready.expire_credit_lots",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )
@@ -2702,7 +2753,7 @@ def expire_credit_lots(limit: int = 500):
 
 @task(
     name="pickready.send_credit_invoice_email",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="tenant",
 )
 def send_credit_invoice_email(purchase_id: str):
@@ -2812,7 +2863,7 @@ def send_credit_invoice_email(purchase_id: str):
 
 @task(
     name="pickready.refresh_dashboard_views",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
     max_attempts=3,
@@ -2891,7 +2942,7 @@ def refresh_dashboard_views():
 
 @task(
     name="pickready.send_bgv_inquiry",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "reads candidate_employments, the candidate's tenant-free employment history"
@@ -2913,10 +2964,10 @@ def send_bgv_inquiry(ctx: TaskContext, inquiry_id: str):
     the candidate's responsibility by design, so there is no reminder sweep.
 
     Every failure is visible on the row: a permanent delivery failure or an
-    unexpected error lands the inquiry in `dispatch_failed`; a transient SMTP
+    unexpected error lands the inquiry in `dispatch_failed`; a transient SES
     failure retries on the delivery budget and lands there when the budget is
     exhausted. Success stamps `dispatched` and `inquiry_sent_at` only after
-    SMTP accepted the message, because a timestamp is not evidence that work
+    SES accepted the message, because a timestamp is not evidence that work
     happened unless it is written after the work did.
     """
     from app.models.bgv import (
@@ -2993,7 +3044,7 @@ def send_bgv_inquiry(ctx: TaskContext, inquiry_id: str):
 
 @task(
     name="pickready.parse_bgv_reply",
-    route=Route.LAMBDA,
+    queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
         "reads candidate_employments, the candidate's tenant-free employment history"
@@ -3053,7 +3104,7 @@ def parse_bgv_reply(inquiry_id: str, raw_email_text: str):
 
 @task(
     name="pickready.notify_support_message",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "a customer message is routed to Vivekium staff, whose users rows carry no "
@@ -3064,7 +3115,7 @@ def parse_bgv_reply(inquiry_id: str, raw_email_text: str):
 def notify_support_message(thread_id: str, message_id: str):
     """Tell the other side of a support thread that a message arrived.
 
-    Route.LAMBDA: this is work measured in seconds. It resolves recipients and
+    Mail queue: this is work measured in seconds. It resolves recipients and
     hands each one to `pickready.send_email`, which owns delivery, the
     transport choice and the retry policy. Two hops rather than one because the
     fan-out and the send are different failures: one recipient's address

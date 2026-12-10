@@ -19,7 +19,7 @@ The checks below catch different halves:
     registry alone does NOT prove;
   * every scheduled entry names a task that exists, which catches a schedule
     left pointing at a task somebody deleted; and
-  * every task declares a route, a retry policy that terminates, and a body
+  * every task declares a queue, a retry policy that terminates, and a body
     whose signature matches how the runtime will call it.
 
 This module replaces `test_celery_task_imports.py`. The transport changed on
@@ -36,7 +36,7 @@ import pytest
 
 # Imported for its SIDE EFFECT: registration happens at import.
 import app.workers.tasks  # noqa: F401
-from app.workers.registry import Route, all_specs, names, resolve
+from app.workers.registry import Queue, all_specs, names, resolve
 from app.workers.schedule import SCHEDULE
 
 WORKERS = pathlib.Path(__file__).resolve().parents[1] / "app" / "workers"
@@ -75,6 +75,7 @@ def test_every_task_name_is_namespaced() -> None:
         "app.workers.tasks_webhooks",
         "app.workers.entrypoints.webhooks",
         "app.workers.dispatch",
+        "app.workers.container",
         "app.workers.runtime",
         "app.workers.entrypoints.lambda_worker",
         "app.workers.entrypoints.ecs_task",
@@ -202,8 +203,87 @@ def test_every_bound_task_takes_its_context_first() -> None:
     assert not wrong, wrong
 
 
-def test_every_route_is_a_real_route() -> None:
-    assert {spec.route for spec in all_specs()} <= {Route.LAMBDA, Route.ECS}
+REPO = WORKERS.parents[2]
+
+#: Every task and the queue it waits in (rebuild 3.5, CLOUD_WORKLOADS group 3).
+#: Pinned in full so moving a task between queues is a visible decision here.
+EXPECTED_QUEUE = {
+    "pickready.razorpay_event": Queue.WAITING_PERSON,
+    "pickready.inbound_email": Queue.WAITING_PERSON,
+    "pickready.send_security_email": Queue.WAITING_PERSON,
+    "pickready.process_candidate_project": Queue.WAITING_PERSON,
+    "pickready.generate_candidate_questions": Queue.WAITING_PERSON,
+    "pickready.generate_job_swot": Queue.WAITING_PERSON,
+    "pickready.draft_job_skills": Queue.WAITING_PERSON,
+    "pickready.draft_leadership": Queue.WAITING_PERSON,
+    "pickready.transcribe_voice_answer": Queue.WAITING_PERSON,
+    "pickready.run_functional_assessment": Queue.SCORING,
+    "pickready.generate_proctoring_report": Queue.SCORING,
+    "pickready.generate_vhint_analysis": Queue.SCORING,
+    "pickready.suggest_vhint_outcomes": Queue.WAITING_PERSON,
+    "pickready.execute_coding_submission": Queue.SCORING,
+    "pickready.run_matching": Queue.BULK,
+    "pickready.yukti_score_profile": Queue.BULK,
+    "pickready.parse_resume": Queue.BULK,
+    "pickready.index_document": Queue.BULK,
+    "pickready.parse_bgv_reply": Queue.BULK,
+    "pickready.process_assessment_video": Queue.BULK,
+    "pickready.send_email": Queue.MAIL,
+    "pickready.send_lifecycle_email": Queue.MAIL,
+    "pickready.send_application_confirmation": Queue.MAIL,
+    "pickready.send_assessment_invitation": Queue.MAIL,
+    "pickready.send_assessment_reminder": Queue.MAIL,
+    "pickready.notify_candidate_of_message": Queue.MAIL,
+    "pickready.notify_support_message": Queue.MAIL,
+    "pickready.send_bgv_inquiry": Queue.MAIL,
+    "pickready.send_credit_warning_email": Queue.MAIL,
+    "pickready.send_credit_invoice_email": Queue.MAIL,
+    "pickready.cascade_erasure": Queue.DATA_DUTIES,
+    "pickready.bgv_auto_maintenance": Queue.DATA_DUTIES,
+    "pickready.verify_code_execution_sandbox": Queue.DATA_DUTIES,
+}
+
+
+def test_every_task_names_a_queue() -> None:
+    unqueued = [spec.name for spec in all_specs() if not isinstance(spec.queue, Queue)]
+    assert not unqueued, unqueued
+    assert {spec.queue for spec in all_specs()} == set(Queue), "a queue nothing uses"
+
+
+def test_each_task_waits_in_its_queue() -> None:
+    """Routing per task. A scheduled sweep is on data-duties (next test); every
+    other task is in the table above, so a new task is placed deliberately."""
+    scheduled = {entry.task for entry in SCHEDULE}
+    # Only the application's own tasks: a test may register a probe task.
+    actual = {
+        spec.name: spec.queue
+        for spec in all_specs()
+        if spec.name not in scheduled and spec.fn.__module__.startswith("app.workers.")
+    }
+    assert actual == EXPECTED_QUEUE
+
+
+def test_every_scheduled_sweep_waits_in_data_duties() -> None:
+    """The nightly and one-time schedules send to the data-duties queue
+    (`infra/modules/schedules`), so a sweep declaring another queue would say
+    one thing and run in another."""
+    wrong = [e.task for e in SCHEDULE if resolve(e.task).queue is not Queue.DATA_DUTIES]
+    assert not wrong, wrong
+
+
+def test_only_video_processing_starts_a_container() -> None:
+    assert [spec.name for spec in all_specs() if spec.container] == [
+        "pickready.process_assessment_video"
+    ]
+    assert {spec.placement for spec in all_specs()} == {"ecs", "lambda"}
+
+
+def test_the_queues_are_the_queues_terraform_creates() -> None:
+    import re
+
+    source = (REPO / "infra" / "modules" / "queues" / "variables.tf").read_text(encoding="utf-8")
+    created = set(re.findall(r'"([a-z-]+)"\s*=\s*\{\s*visibility_timeout_seconds', source))
+    assert created == {queue.value for queue in Queue}
 
 
 def test_the_deleted_probe_task_is_gone() -> None:

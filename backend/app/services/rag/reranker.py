@@ -35,7 +35,7 @@ signal that flags a real outage fire constantly and stop being read.
 WHICH BACKEND RUNS IS DEPLOYMENT DATA
 --------------------------------------
 One value per deployment, never a fallback chain, the same shape as
-`TASK_DISPATCH_BACKEND` and `email_transport`. `configured_backend` RAISES on a
+`TASK_DISPATCH_BACKEND`. `configured_backend` RAISES on a
 value outside the closed set, exactly as `retrieval._apply_scan_settings` does
 for `hnsw.iterative_scan`: the value came from deployment configuration, a
 wrong one is an operator error, and continuing on a default would leave ranking
@@ -44,7 +44,7 @@ operator.
 
 WHERE IT RUNS
 -------------
-`pickready.run_matching` is `Route.ECS` and measured in minutes, so a 50 to
+`pickready.run_matching` is bulk-queue work measured in minutes, so a 50 to
 200ms round trip over roughly fifty documents is absorbed with no interactive
 cap at risk. This module is not on any interactive path and must not be put on
 one without its own timeout budget being re-argued.

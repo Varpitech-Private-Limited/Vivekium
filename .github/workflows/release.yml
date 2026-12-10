@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        # python: backend/ (api, worker, media task). node: frontend/ (web).
+        # python: backend/ (api, workers, migrate, media task). node: frontend/ (web).
         include:
           - image: python
             context: backend
@@ -347,7 +347,9 @@ jobs:
           }
           runs api "$PYTHON_DIGEST"
           runs worker "$PYTHON_DIGEST"
+          runs worker-long "$PYTHON_DIGEST"
           runs web "$NODE_DIGEST"
+          runs webhooks "$PYTHON_DIGEST"
 
           invoke "$(fn api name)" "$(fn api version)" /api/health "$RUNNER_TEMP/api.json"
           [ "$(jq -r .statusCode "$RUNNER_TEMP/api.json")" = "200" ] || { echo "::error::api health is not 200"; exit 1; }
@@ -355,12 +357,16 @@ jobs:
 
           invoke "$(fn web name)" "$(fn web version)" / "$RUNNER_TEMP/web.json"
           [ "$(jq -r .statusCode "$RUNNER_TEMP/web.json")" = "200" ] || { echo "::error::web is not 200"; exit 1; }
+          # A GET is refused before any secret is needed, so this proves the
+          # receiver starts even while the webhook secrets are not yet typed.
+          invoke "$(fn webhooks name)" "$(fn webhooks version)" /api/v1/billing/webhook/razorpay "$RUNNER_TEMP/webhooks.json"
+          [ "$(jq -r .statusCode "$RUNNER_TEMP/webhooks.json")" = "405" ] || { echo "::error::webhooks did not refuse a GET with 405"; exit 1; }
           echo "api serves ${PYTHON_DIGEST}, web serves ${NODE_DIGEST}"
 
       - name: Move live to the new versions
         run: |
           set -euo pipefail
-          for key in api web worker; do
+          for key in api web worker worker-long webhooks; do
             name="$(jq -r --arg k "$key" '.[$k].name' "$RUNNER_TEMP/functions.json")"
             version="$(jq -r --arg k "$key" '.[$k].version' "$RUNNER_TEMP/functions.json")"
             aws lambda update-alias --function-name "$name" --name live --function-version "$version" >/dev/null

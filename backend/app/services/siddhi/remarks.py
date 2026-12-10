@@ -206,7 +206,7 @@ _RATING_TEMPLATES: dict[str, str] = {
         "The account leaves one useful verification area: interviewers should probe the hardest trade-off, how the result was checked, and whether "
         "the candidate could repeat the approach independently."
     ),
-    "Moderately Matching": (
+    "Partly Matching": (
         "The answer referred to {anchor}, but only partly connected the situation to a personal decision, precise action, or verified outcome. "
         "This is incomplete evidence. Interviewers should probe the gap directly, asking what the candidate personally changed, how they measured "
         "the result, and what they learned."
@@ -389,7 +389,7 @@ async def bounded_remark(
             {
                 "Highly Matching": "Cite the specific example, personal action, and outcome. ",
                 "Matching": "Confirm the demonstrated evidence and name exactly one useful probe area. ",
-                "Moderately Matching": "Diagnose the precise partial gap and name what needs probing. ",
+                "Partly Matching": "Diagnose the precise partial gap and name what needs probing. ",
                 "Not Matching": "State what was absent and propose a probe that distinguishes missing knowledge from unexpressed capability. ",
             }.get(rating or "", "")
         )

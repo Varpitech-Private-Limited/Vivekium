@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 
 from app.workers import jobs
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 from app.workers.runtime import _run, worker_session
 
 logger = logging.getLogger(__name__)
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 @task(
     name="pickready.sweep_background_jobs",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's job rows",
 )
@@ -35,9 +35,9 @@ def sweep_background_jobs():
             report = await jobs.sweep(session, redrive)
             if report.redriven or report.failed or report.purged:
                 logger.info(
-                    "job.sweep redriven=%d accepted=%d capacity_blocked=%d "
+                    "job.sweep redriven=%d accepted=%d "
                     "failed=%d worker_lost=%d purged=%d",
-                    report.redriven, report.accepted, report.blocked,
+                    report.redriven, report.accepted,
                     report.failed, report.lost, report.purged,
                 )
 

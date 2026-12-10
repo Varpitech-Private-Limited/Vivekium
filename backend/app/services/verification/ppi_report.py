@@ -19,7 +19,7 @@ Three properties, and each has cost the product something before:
   anybody meant it as one.
 
   The Must-have cap held. Any Must-have graded Not Matching caps Overall at
-  Moderately Matching. That single sentence is what a client relies on when
+  Partly Matching. That single sentence is what a client relies on when
   they read "Matching" and conclude the mandatory criteria were met, so a
   report where the arithmetic and the cap disagree is worse than no report.
 
@@ -243,7 +243,7 @@ def _cap_findings(
                 f"states {overall_grade}"
             ),
             (
-                f"cap Overall at {rating.GRADE_MODERATELY} whenever any "
+                f"cap Overall at {rating.GRADE_PARTLY} whenever any "
                 f"Must-have criterion grades {rating.GRADE_NOT}"
             ),
         )

@@ -197,7 +197,6 @@ def test_a_one_time_schedule_sends_the_sweep_payload_and_deletes_itself(monkeypa
         "task": "pickready.remind_unsaved_skills",
         "args": [],
         "kwargs": {},
-        "dispatch_attempt": 0,
     }
 
 

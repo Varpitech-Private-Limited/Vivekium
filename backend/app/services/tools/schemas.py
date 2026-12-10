@@ -37,7 +37,7 @@ from app.services import rating
 ReportableGrade = Literal[
     rating.GRADE_HIGHLY,
     rating.GRADE_MATCHING,
-    rating.GRADE_MODERATELY,
+    rating.GRADE_PARTLY,
     rating.GRADE_NOT,
 ]
 

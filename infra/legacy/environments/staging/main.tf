@@ -839,7 +839,6 @@ module "lambda" {
         OPENAI_GPT_LUNA   = module.secrets.secret_arns["OPENAI_GPT_LUNA"]
         VOYAGE_CONTEXT_4  = module.secrets.secret_arns["VOYAGE_CONTEXT_4"]
         VOYAGE_RERANK_2_5 = module.secrets.secret_arns["VOYAGE_RERANK_2_5"]
-        SMTP_PASSWORD     = module.secrets.secret_arns["SMTP_PASSWORD"]
         TAVILY_API_KEY    = module.secrets.secret_arns["TAVILY_API_KEY"]
       }
       environment = {
@@ -927,7 +926,7 @@ module "lambda" {
     "assessment-trigger" = {
       package                       = "zip"
       description                   = "Starts one on-demand assessment-agent task and returns. Reads no secret."
-      source_dir                    = "${path.root}/../../../../lambda/assessment_trigger"
+      source_dir                    = "${path.root}/../../lambda/assessment_trigger"
       handler                       = "handler.lambda_handler"
       memory_mb                     = 128
       timeout_seconds               = 30

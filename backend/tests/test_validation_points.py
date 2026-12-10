@@ -110,7 +110,7 @@ def test_a_grade_two_bands_below_the_requirement_is_not_borderline():
     """Borderline means NEARLY met. Two bands short is a gap, which the Gap
     Analysis already reports, and duplicating it here would make the section a
     second copy of that list."""
-    rows = [_row("Observability", grade="Moderately Matching", required="Highly Matching")]
+    rows = [_row("Observability", grade="Partly Matching", required="Highly Matching")]
     assert validation_points.build(rows)["points"] == []
 
 

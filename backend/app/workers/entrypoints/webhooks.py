@@ -109,8 +109,12 @@ def _inbound(headers: dict[str, str], raw: bytes) -> tuple[int, dict]:
         reply = InboundEmailIn.model_validate_json(raw)
     except ValidationError:
         return 400, {"detail": "Malformed reply payload"}
+    # Only what routing reads: HTML and provider extras (attachments) would
+    # push a real reply past the SQS message limit and fail every retry.
+    kept = set(InboundEmailIn.model_fields) - {"html"}
     return _queue(
-        tasks_webhooks.INBOUND_EMAIL, {"reply": reply.model_dump(mode="json", by_alias=True)}
+        tasks_webhooks.INBOUND_EMAIL,
+        {"reply": reply.model_dump(mode="json", by_alias=True, include=kept)},
     )
 
 

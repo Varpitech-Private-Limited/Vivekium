@@ -144,7 +144,7 @@
     --rating-2-bg: 113.33 21.95% 91.96%; /* #E7EFE6 */
     /* Darkened from 33% on 2026-08-29. At 33% this paints 3.71:1 on its
        own --rating-3-bg, which is below WCAG 1.4.3's 4.5 for text, and
-       it is a TEXT token: it is the ink of the Moderately Matching
+       it is a TEXT token: it is the ink of the Partly Matching
        badge and of the Candidate Dashboard's Consider with
        Reservations band. 28% paints 4.88:1 on the same background and
        is otherwise the same hue. Found by

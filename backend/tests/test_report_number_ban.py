@@ -147,7 +147,7 @@ def _payload() -> dict:
                     "items": [
                         {
                             "name": "Judgement under pressure",
-                            "grade": "Moderately Matching",
+                            "grade": "Partly Matching",
                             "remark": "Named the outage but not the decision.",
                             "probes": ["Walk through the call you made first."],
                         }
@@ -162,7 +162,7 @@ def _payload() -> dict:
             {"key": "must_have", "title": "Must-have", "axes": _axes()},
             {"key": "nice_to_have", "title": "Nice-to-have", "axes": _axes()},
         ],
-        "radar_bands": ["Highly Matching", "Matching", "Moderately Matching", "Not Matching"],
+        "radar_bands": ["Highly Matching", "Matching", "Partly Matching", "Not Matching"],
         "radar_series": ["Job requirement", "Candidate"],
         "synthesized_at": GENERATED_AT,
         "immutable": True,
@@ -545,7 +545,7 @@ def test_the_band_index_never_appears_as_a_character_on_the_page() -> None:
             generated_at=GENERATED_AT,
         )
     )
-    for grade in ("Highly Matching", "Moderately Matching", "Not Matching", "Matching"):
+    for grade in ("Highly Matching", "Partly Matching", "Not Matching", "Matching"):
         assert f"{grade} 3" not in text
         assert f"{grade}: 3" not in text
 

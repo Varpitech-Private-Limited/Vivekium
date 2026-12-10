@@ -170,7 +170,7 @@ async def test_gap_probes_use_the_loop_and_are_re_asked_when_they_break_a_rule(
     item = {
         "category": "must_have",
         "name": "Capability A",
-        # Moderately Matching: one probe. A Not Matching Must-have earns two,
+        # Partly Matching: one probe. A Not Matching Must-have earns two,
         # and this test is about the WORD rule, not the count rule.
         "score": 65,
         "ordinal": 1,

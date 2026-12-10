@@ -15,7 +15,11 @@ import hashlib
 import hmac
 import inspect
 import json
+import os
 import re
+import subprocess
+import sys
+import tempfile
 
 import pytest
 
@@ -160,6 +164,14 @@ def test_an_unconfigured_laptop_stays_open(monkeypatch) -> None:
     assert _inbound()[0] == 200
 
 
+def test_html_and_provider_extras_are_not_queued() -> None:
+    body = {**REPLY, "html": "<p>x</p>", "attachments": ["y" * 100]}
+    assert _inbound({webhooks.INBOUND_SECRET_HEADER: "the-relay-secret"}, body)[0] == 200
+    (queued,) = dispatch.recorded()
+    assert set(queued.kwargs["reply"]) <= {"to", "cc", "from", "subject", "text", "messageId"}
+    assert queued.kwargs["reply"]["text"] == "Yes."
+
+
 def test_a_malformed_reply_is_refused() -> None:
     assert _inbound({webhooks.INBOUND_SECRET_HEADER: "the-relay-secret"}, b"[1, 2")[0] == 400
 
@@ -197,6 +209,44 @@ def test_only_the_two_paths_and_only_post() -> None:
 def test_the_receiver_opens_no_database() -> None:
     source = inspect.getsource(webhooks)
     assert not re.search(r"worker_session|get_session_factory|create_async_engine|app\.core\.db", source)
+
+
+# -- Production wiring ---------------------------------------------------------
+
+
+def test_the_function_may_send_to_the_queue_the_tasks_declare() -> None:
+    """One queue is granted and listed in QUEUE_URLS; a task on any other
+    would be refused at the first real delivery."""
+    main = (BACKEND.parent / "infra" / "production" / "main.tf").read_text(encoding="utf-8")
+    call = main.split('module "webhooks" {', 1)[1].split("\n}", 1)[0]
+    key = re.search(r'queue_key\s*=\s*"([\w-]+)"', call).group(1)
+    for name in (tasks_webhooks.RAZORPAY_EVENT, tasks_webhooks.INBOUND_EMAIL):
+        assert resolve(name).queue.value == key
+
+
+def test_production_boots_and_refuses_while_no_secret_is_typed() -> None:
+    """A fresh process as the function starts it: no webhook parameter, no
+    database setting. It must answer, not crash the release smoke test."""
+    script = (
+        "from app.workers.entrypoints import webhooks as w\n"
+        "print(w.receive('GET', w.RAZORPAY_PATH, {}, b'')[0],"
+        " w.receive('POST', w.RAZORPAY_PATH, {}, b'{}')[0],"
+        " w.receive('POST', w.INBOUND_PATH, {}, b'{}')[0])\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k.upper() in {"PATH", "SYSTEMROOT", "TEMP", "TMP"}}
+    env.update(ENVIRONMENT="production", PYTHONPATH=str(BACKEND))
+    with tempfile.TemporaryDirectory() as empty:  # no .env to read
+        run = subprocess.run(
+            [sys.executable, "-c", script], cwd=empty, env=env, capture_output=True, text=True
+        )
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.split()[-3:] == ["405", "503", "403"]
+
+
+def test_the_release_checks_the_receiver_and_moves_it_live() -> None:
+    release = (BACKEND.parent / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert 'invoke "$(fn webhooks name)"' in release
+    assert re.search(r"for key in [\w -]*\bwebhooks\b", release)
 
 
 # -- The API routes are gone -----------------------------------------------------

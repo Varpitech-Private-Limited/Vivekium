@@ -59,7 +59,7 @@ async def test_five_fixture_candidates_have_distinct_banned_phrase_free_narrativ
     ratings = [
         "Highly Matching",
         "Matching",
-        "Moderately Matching",
+        "Partly Matching",
         "Not Matching",
         "Matching",
     ]

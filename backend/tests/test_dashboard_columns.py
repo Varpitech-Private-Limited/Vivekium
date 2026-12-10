@@ -9,7 +9,7 @@ WHAT THIS FILE IS DEFENDING
 ---------------------------
 Four of the eight columns are filled by agents that were not on a live path
 when this surface was built. The failure that invites is not a crash: it is a
-plausible-looking default. A dashboard that renders "Moderately Matching" for
+plausible-looking default. A dashboard that renders "Partly Matching" for
 a candidate nobody has read is worse than one that renders nothing, because a
 recruiter acts on it. Every test below that names a
 "pending" state is defending exactly that.
@@ -137,8 +137,8 @@ def test_the_grade_vocabulary_is_the_one_scale():
         (90, rating.GRADE_HIGHLY),
         (89.9, rating.GRADE_MATCHING),
         (75, rating.GRADE_MATCHING),
-        (74.9, rating.GRADE_MODERATELY),
-        (60, rating.GRADE_MODERATELY),
+        (74.9, rating.GRADE_PARTLY),
+        (60, rating.GRADE_PARTLY),
         (59.9, rating.GRADE_NOT),
         (0, rating.GRADE_NOT),
     ],
@@ -239,7 +239,7 @@ def test_an_assessment_over_an_unread_resume_says_the_assessment_alone_decided()
             has_assessment_grade=True,
         )
     )
-    assert assembled.ranking_label == rating.GRADE_MODERATELY
+    assert assembled.ranking_label == rating.GRADE_PARTLY
     assert assembled.ranking_note.startswith(dashboard.BASIS_ASSESSMENT_ONLY)
 
 
@@ -252,7 +252,7 @@ def test_a_failed_must_have_is_named_beside_the_capped_grade():
             must_have_failed=True,
         )
     )
-    assert assembled.ranking_label == rating.GRADE_MODERATELY
+    assert assembled.ranking_label == rating.GRADE_PARTLY
     assert dashboard.MUST_HAVE_CAPPED_NOTE in assembled.ranking_note
 
 

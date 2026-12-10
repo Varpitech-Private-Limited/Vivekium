@@ -90,7 +90,7 @@ VERDICT_LABELS: dict[str, str] = {
 #: enthusiastically, which is not a deviation.
 GRADES_FOR_VERDICT: dict[str, frozenset[str]] = {
     VERDICT_PASS: frozenset({rating.GRADE_HIGHLY, rating.GRADE_MATCHING}),
-    VERDICT_HOLD: frozenset({rating.GRADE_MODERATELY}),
+    VERDICT_HOLD: frozenset({rating.GRADE_PARTLY}),
     VERDICT_REJECT: frozenset({rating.GRADE_NOT}),
 }
 

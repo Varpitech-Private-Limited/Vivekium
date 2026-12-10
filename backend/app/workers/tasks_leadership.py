@@ -25,7 +25,7 @@ from __future__ import annotations
 import logging
 import uuid
 
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 from app.workers.runtime import (
     worker_session as _worker_session,
     _run,
@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 @task(
     name="pickready.draft_leadership",
-    route=Route.LAMBDA,
+    queue=Queue.WAITING_PERSON,
     rls="bypass",
     rls_reason=(
         "one leader's draft in one tenant: every read carries an explicit tenant "

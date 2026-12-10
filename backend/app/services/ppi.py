@@ -63,7 +63,7 @@ from app.models.assessment import JobCompetency
 from app.services.rating import (
     GRADE_HIGHLY,
     GRADE_MATCHING,
-    GRADE_MODERATELY,
+    GRADE_PARTLY,
     GRADES,
 )
 
@@ -162,7 +162,7 @@ def is_forbidden_competency(name: str) -> bool:
 REQUIRED_LEVEL_SCORES: dict[str, int] = {
     GRADE_HIGHLY: 95,
     GRADE_MATCHING: 82,
-    GRADE_MODERATELY: 67,
+    GRADE_PARTLY: 67,
 }
 
 #: A job that requires NOTHING of an item would not have it in its matrix, so
