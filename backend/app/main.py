@@ -49,6 +49,7 @@ from app.api import (
 )
 from app.core.config import get_settings
 from app.core.logging import RequestIdMiddleware, configure_logging
+from app.core.origin_check import OriginCheckMiddleware
 
 # Before anything logs. structlog was previously running unconfigured, beside
 # the stdlib rather than through it; `configure_logging` is the one place that
@@ -101,7 +102,7 @@ async def lifespan(app: FastAPI):
 #
 # GATED ON `serves_over_https`, NOT ON `is_production`, AND THAT DISTINCTION IS
 # THE WHOLE POINT. `is_production` is `environment == "production"`, and the
-# deployment actually serving readypick.ai sets `ENVIRONMENT=pilot`. Gating on
+# old pilot deployment that served real users set `ENVIRONMENT=pilot`. Gating on
 # `is_production` would therefore have left the docs exposed on the live site
 # while reading, in the diff, as though it had closed them.
 #
@@ -137,8 +138,8 @@ app = FastAPI(
 
 # ── Middleware ───────────────────────────────────────────────────────────────
 # Starlette wraps in reverse order of registration: the LAST one added is the
-# outermost. Registration order below is therefore CORS (innermost), then GZip,
-# then the perf timer, then the request id (outermost).
+# outermost. Registration order below is therefore the Origin check (innermost),
+# then CORS, then GZip, then the perf timer, then the request id (outermost).
 #
 # The request id goes on LAST, and that placement is the point: it binds the
 # contextvar before anything downstream can log, so a line written by the perf
@@ -146,15 +147,14 @@ app = FastAPI(
 # consequently no longer the outermost middleware; what it stops measuring is
 # one dict copy and a uuid4, which is not the latency anybody is chasing.
 
+# CSRF defence for the cookies shared by every *.vivekium.com host (V-51).
+app.add_middleware(OriginCheckMiddleware)
+
+# The business site (CORS_ALLOWED_ORIGINS) calls the API on the product host
+# with credentials; the product host itself is same-origin (V-51).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        get_settings().frontend_url,
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:3001",
-        "http://127.0.0.1:3001",
-    ],
+    allow_origins=get_settings().trusted_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -177,7 +177,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 # GATED ON AN EXPLICIT OPT-IN, NOT ON `is_production`, AND THE REASON IS THAT
 # THE OLD GATE WAS OPEN ON THE LIVE SITE. This read `if not
 # get_settings().is_production`, `is_production` is `environment ==
-# "production"`, and the deployment serving readypick.ai runs
+# "production"`, and the old pilot deployment that served real users ran
 # `ENVIRONMENT=pilot`. So the middleware was installed in production while
 # `instrumentation.py` stated in its own docstring that it could not be:
 # `Server-Timing` carrying a SQL duration on every response, and

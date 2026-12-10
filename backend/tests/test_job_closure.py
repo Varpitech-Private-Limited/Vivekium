@@ -269,7 +269,7 @@ async def _close(monkeypatch, job, reason=None):
     monkeypatch.setattr(jobs_api, "invalidate_public_job", _fake_invalidate)
     monkeypatch.setattr(
         jobs_api, "get_settings",
-        lambda: SimpleNamespace(frontend_url="https://readypick.ai"),
+        lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
     )
     session = _CloseSession(job)
     out = await jobs_api.close_job(

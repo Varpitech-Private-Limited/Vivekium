@@ -684,7 +684,7 @@ async def razorpay_webhook(
     # There used to be one, and it was open on the live site. It read
     # `if settings.is_production or razorpay.config().webhook_secret: raise`,
     # and fell through to PROCESS the event otherwise. Both halves were false in
-    # the deployment serving readypick.ai:
+    # the old pilot deployment that served real users:
     #
     #   * `is_production` is `environment == "production"` and the live
     #     environment sets `ENVIRONMENT=pilot`, so it is False in production;

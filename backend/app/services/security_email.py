@@ -11,7 +11,7 @@ security code must carry none of that (auth spec 10.3). So this module has:
   passes is checked key by key against the template's own list: an unknown
   key, or a code that is not six digits, is refused before anything renders.
 * ONE SENDER, `PLATFORM_SECURITY_SENDER_EMAIL` / `_NAME` (default
-  contact@readypick.ai, "Vivekium"). Never a tenant sender and never a From
+  contact@vivekium.com, "Vivekium"). Never a tenant sender and never a From
   address taken from a payload; the task signature has no field for one.
 * NO SMTP FALLBACK IN PRODUCTION. Under `ENVIRONMENT` production or pilot a
   transport other than `ses` REFUSES with `SecurityEmailRefused`, which the

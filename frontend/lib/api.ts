@@ -2,6 +2,7 @@
 // Routes must match docs/API_CONTRACT.md verbatim.
 import { ACTIVITY_HEADER, activityHeaders } from "./user-activity";
 import { apiErrorMessage } from "./validation-errors";
+import { productOrigin } from "./site";
 
 /**
  * Where the browser sends API calls.
@@ -83,7 +84,7 @@ async function rawFetch(path: string, opts: RequestOptions): Promise<Response> {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(opts.body);
   }
-  const base = path.startsWith("/api/") ? API_ORIGIN : API_BASE;
+  const base = apiBaseFor(path);
   try {
     return await fetch(`${base}${path}`, {
       method: opts.method ?? (body !== undefined ? "POST" : "GET"),
@@ -279,7 +280,7 @@ export async function apiFetch(
   path: string,
   init: RequestInit = {}
 ): Promise<Response> {
-  const base = path.startsWith("/api/") ? API_ORIGIN : API_BASE;
+  const base = apiBaseFor(path);
   const url = `${base}${path}`;
   const send = (): Promise<Response> => {
     const headers = new Headers(init.headers);
@@ -310,7 +311,7 @@ export function apiUploadWithProgress<T>(
   onProgress: (percent: number) => void,
   method: "POST" | "PUT" = "POST",
 ): Promise<T> {
-  const base = path.startsWith("/api/") ? API_ORIGIN : API_BASE;
+  const base = apiBaseFor(path);
 
   const send = (): Promise<T> =>
     new Promise((resolve, reject) => {

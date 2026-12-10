@@ -82,6 +82,8 @@ module "functions" {
   environment = merge(module.schedules.function_environment, {
     ENVIRONMENT  = "production"
     FRONTEND_URL = local.app_origin
+    # The business site holds the sign-in page and calls the API here (V-51).
+    CORS_ALLOWED_ORIGINS = "https://${var.domain}"
     # The provider sign-in (register I-35); the migrate function seeds its row.
     OWNER_EMAIL = "manjunath@${var.domain}"
   })

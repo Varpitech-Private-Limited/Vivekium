@@ -4,7 +4,7 @@ WHAT THIS PREVENTS, WHICH ALREADY HAPPENED
 --------------------------------------------
 `app/main.py` guarded the timing middleware with `if not
 get_settings().is_production`. `is_production` is `environment ==
-"production"`, and the deployment that serves readypick.ai runs
+"production"`, and the old pilot deployment that served real users ran
 `ENVIRONMENT=pilot`. So the gate was open on the one environment it was written
 to close: every API response carried `Server-Timing` with a SQL duration and
 `X-Query-Count`, and `X-Debug-SQL: 1` was accepted from anonymous callers,
@@ -84,7 +84,7 @@ def test_the_middleware_is_not_gated_on_a_release_channel_name() -> None:
     )
     assert "is_production" not in guard, (
         "the guard reads `is_production` again. That is `environment == "
-        "'production'`, and the deployment serving readypick.ai runs "
+        "'production'`, and the old pilot deployment that served real users ran "
         "ENVIRONMENT=pilot, so this gate would be open in production."
     )
     assert "serves_over_https" not in guard, (

@@ -274,22 +274,17 @@ class Settings(BaseSettings):
     jwt_refresh_ttl_days: int = 7
     firebase_service_account_json: str = ""
 
-    # Auth-cookie attributes (app/api/deps.py is the single writer).
-    #
-    # "strict" is correct whenever the browser page and the API are same-site,
-    # which covers local dev (localhost:3000 -> localhost:8000; cookies ignore
-    # the port) and a production deployment on one registrable domain
-    # (app.example.com + api.example.com). It is WRONG when the two live on
-    # different registrable domains (a Vercel frontend calling a Railway API):
-    # the browser then withholds the cookie on every call and the user can never
-    # stay signed in. That deployment must set COOKIE_SAMESITE=none, which the
-    # validator below forces to be paired with a secure (https) cookie.
-    #
-    # COOKIE_DOMAIN is normally empty (host-only cookie, the safest default).
-    # Set it to ".example.com" only when the frontend and API are on different
-    # subdomains of one domain.
-    cookie_samesite: str = "strict"
-    cookie_domain: str = ""
+    # Auth-cookie attributes are fixed in app/api/deps.py, not configured
+    # (V-51, docs/engineering/rebuild/sign-in-across-hosts.md): host-only, no
+    # Domain, SameSite=Lax for access and session, Strict for refresh. The
+    # two cookie settings (same-site mode and domain) were removed on 2026-12-10 so
+    # no deployment can widen a session cookie to a sibling host.
+
+    # Origins besides FRONTEND_URL that may call the API with credentials,
+    # comma separated: the business site that holds the sign-in page
+    # (https://vivekium.com in production). CORS allows exactly these plus
+    # FRONTEND_URL, and so does the Origin check on state-changing requests.
+    cors_allowed_origins: str = ""
 
     # The three login-code settings (ttl, attempts, cooldown) were REMOVED with
     # the code-login flow on 2026-09-24, not left behind as dead settings. A
@@ -444,7 +439,7 @@ class Settings(BaseSettings):
     # (`services/security_email`). Under SES the domain must be a verified
     # identity in the account; in production a non-SES transport is refused
     # outright rather than falling back to SMTP.
-    platform_security_sender_email: str = "contact@readypick.ai"
+    platform_security_sender_email: str = "contact@vivekium.com"
     platform_security_sender_name: str = "Vivekium"
 
     # ── Security codes (registration and password change or reset) ─────────
@@ -1585,22 +1580,6 @@ class Settings(BaseSettings):
             parsed[key] = int(value)
         return parsed
 
-    @model_validator(mode="after")
-    def validate_cookie_policy(self) -> "Settings":
-        value = (self.cookie_samesite or "").strip().lower()
-        if value not in {"strict", "lax", "none"}:
-            raise ValueError("COOKIE_SAMESITE must be strict, lax or none")
-        object.__setattr__(self, "cookie_samesite", value)
-        if value == "none" and self.environment != "production":
-            # SameSite=None is only honoured on a Secure (https) cookie, and
-            # `secure` is tied to the production flag. Refuse the combination
-            # rather than shipping a cookie every browser silently drops.
-            raise ValueError(
-                "COOKIE_SAMESITE=none requires ENVIRONMENT=production so the "
-                "cookie is marked Secure"
-            )
-        return self
-
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
@@ -1621,6 +1600,25 @@ class Settings(BaseSettings):
         environment nobody has thought about yet.
         """
         return self.frontend_url.lower().startswith("https://")
+
+    @property
+    def trusted_origins(self) -> list[str]:
+        """Browser origins allowed to call the API with credentials (V-51).
+
+        FRONTEND_URL (the product host) and CORS_ALLOWED_ORIGINS (the business
+        site). A laptop over http also trusts the local frontend ports; a
+        deployment served over https never does.
+        """
+        extra = [part.strip().rstrip("/") for part in self.cors_allowed_origins.split(",")]
+        origins = [self.frontend_url.rstrip("/"), *(o for o in extra if o)]
+        if not self.serves_over_https:
+            origins += [
+                "http://localhost:3000",
+                "http://127.0.0.1:3000",
+                "http://localhost:3001",
+                "http://127.0.0.1:3001",
+            ]
+        return list(dict.fromkeys(origins))
 
     def missing_delivery_keys(self) -> list[str]:
         """Names of unset outbound-delivery credentials (for startup preflight).

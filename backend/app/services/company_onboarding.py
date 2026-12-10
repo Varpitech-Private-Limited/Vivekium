@@ -193,8 +193,6 @@ def _cookie_kwargs() -> dict:
         "samesite": "strict",
         "path": "/",
     }
-    if settings.cookie_domain:
-        kwargs["domain"] = settings.cookie_domain
     return kwargs
 
 

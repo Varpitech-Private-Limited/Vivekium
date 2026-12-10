@@ -113,7 +113,7 @@ def test_the_invitation_carries_the_application_link_and_is_link_checked() -> No
     )
     defects = lifecycle_email.link_defects(
         EMAIL_TYPE_DATABANK_INVITATION,
-        {"application_link": "https://readypick.ai/apply/abc"},
+        {"application_link": "https://app.vivekium.com/apply/abc"},
         "Hi there, have a look at https://not-us.example.test/phish",
     )
     assert defects, "an invented address in this email must be a defect"
@@ -136,11 +136,11 @@ def test_the_deterministic_invitation_never_claims_they_applied() -> None:
             "candidate_name": "Asha",
             "job_title": "Backend Engineer",
             "company_name": "Acme",
-            "application_link": "https://readypick.ai/apply/abc",
+            "application_link": "https://app.vivekium.com/apply/abc",
         },
     )
     lowered = f"{subject}\n{body}".lower()
-    assert "https://readypick.ai/apply/abc" in body
+    assert "https://app.vivekium.com/apply/abc" in body
     assert "you have not applied" in lowered
     for claim in ("your application", "shortlist", "congratulations", "selected"):
         assert claim not in lowered, claim
@@ -262,7 +262,7 @@ async def _invite(monkeypatch, job, pairs, link_ids=None):
     )
     monkeypatch.setattr(
         jobs_api, "get_settings",
-        lambda: SimpleNamespace(frontend_url="https://readypick.ai"),
+        lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
     )
     user = SimpleNamespace(
         user_id=uuid.uuid4(), tenant_id=job.tenant_id, audience="org"

@@ -96,7 +96,7 @@ async def test_ses_sends_from_the_platform_sender_only(settings, monkeypatch) ->
         to="person@x.test", subject="s", html="<p>h</p>", text="t"
     ) == "mid-1"
     assert captured[0]["from_email"] == settings.platform_security_sender_email
-    assert captured[0]["from_email"] == "contact@readypick.ai"
+    assert captured[0]["from_email"] == "contact@vivekium.com"
     assert captured[0]["from_name"] == settings.platform_security_sender_name
     assert "reply_to" not in captured[0]
 

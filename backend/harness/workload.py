@@ -888,7 +888,7 @@ def _sweep_outbound_copy(app_client: Application, ctx: ScenarioContext) -> None:
     allowed = {
         "assessment_link": (
             "Your assessment is ready: "
-            "https://readypick.ai/portal/assessments/d7beb3c8-26bb-4d7a-b62b-1f0a"
+            "https://app.vivekium.com/portal/assessments/d7beb3c8-26bb-4d7a-b62b-1f0a"
         ),
         "technical_question": "How did you bring p99 latency under 200ms?",
         "bare_percentage": "Throughput rose by 40% after the migration.",

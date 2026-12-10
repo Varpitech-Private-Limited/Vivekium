@@ -298,7 +298,7 @@ async def test_a_job_is_created_while_hygiene_items_exist(monkeypatch) -> None:
     monkeypatch.setattr(
         jobs_api,
         "get_settings",
-        lambda: SimpleNamespace(frontend_url="https://readypick.ai"),
+        lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
     )
 
     class _FakeSession:
