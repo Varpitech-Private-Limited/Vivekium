@@ -66,7 +66,7 @@ the address, so it cannot be used to discover who has one.
 
 ## 2. Sessions: the idle deadline moves for a person, never for a timer
 
-- A session is the Redis record in `services/auth_sessions`; every auth cookie
+- A session is the short-lived store record in `services/auth_sessions`; every auth cookie
   is a browser-session cookie (no Max-Age, no Expires). The access JWT expires
   after fifteen minutes and is refreshed; the SESSION ends after thirty
   minutes without real activity, or when the browser closes.
@@ -76,7 +76,7 @@ the address, so it cannot be used to discover who has one.
   refetch and a socket never renew it.
 - A socket checks the session (a `sid` is required, the store is asked, a
   store outage refuses) and never renews it.
-- Signing in is activity. Redis unavailable is 503, never a fail-open check.
+- Signing in is activity. A session store that cannot answer is 503, never a fail-open check.
 
 The consequence is deliberate: somebody who reads a page for thirty minutes
 without touching it is signed out. Typing and clicking in an assessment count.

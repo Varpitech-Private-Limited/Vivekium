@@ -1,103 +1,26 @@
-"""Session lifecycle with a shared in-memory stand-in for Redis.
+"""Session lifecycle against the short-lived store (DynamoDB Local).
 
 The store is shared across requests and tabs; route tests exercise real signed
-JWTs and cookies without requiring a running Redis server for a focused run.
+JWTs and cookies. The clock is the process clock, moved by hand: the session
+module and `core/kv` both read `time.time()`, so expiry on read follows it.
 """
+import asyncio
+import json
+import time
 import uuid
 from types import SimpleNamespace
 
 import pytest
-from fastapi import Response
+from fastapi import HTTPException, Response
 from starlette.requests import Request
 
 from app.api import auth
 from app.api.deps import ACCESS_COOKIE, REFRESH_COOKIE, _authenticated_user
+from app.core import kv
 from app.core.security import AUDIENCE_ORG
 from app.core.security import decode_token
 from app.models.enums import Role, UserStatus
 from app.services import auth_sessions
-
-
-class Store:
-    def __init__(self):
-        self.now = 1_800_000_000
-        self.hashes = {}
-        self.sets = {}
-        self.deadlines = {}
-
-    def _alive(self, key):
-        if self.deadlines.get(key, float("inf")) <= self.now:
-            self.hashes.pop(key, None)
-            self.sets.pop(key, None)
-        return key in self.hashes or key in self.sets
-
-    def pipeline(self, transaction=True):
-        return Pipeline(self)
-
-    async def hset(self, key, mapping):
-        self.hashes.setdefault(key, {}).update(mapping)
-
-    async def hget(self, key, field):
-        self._alive(key)
-        return self.hashes.get(key, {}).get(field)
-
-    def remaining(self, key):
-        """Seconds left before `key` expires, or None when it has no TTL."""
-        deadline = self.deadlines.get(key)
-        return None if deadline is None else deadline - self.now
-
-    async def expire(self, key, ttl):
-        self.deadlines[key] = self.now + int(ttl)
-
-    async def sadd(self, key, value):
-        self.sets.setdefault(key, set()).add(value)
-
-    async def srem(self, key, value):
-        self.sets.setdefault(key, set()).discard(value)
-
-    async def smembers(self, key):
-        self._alive(key)
-        return self.sets.get(key, set()).copy()
-
-    async def delete(self, key):
-        self.hashes.pop(key, None)
-        self.sets.pop(key, None)
-
-    async def eval(self, script, count, session_key, index_key, *args):
-        self._alive(session_key)
-        record = self.hashes.get(session_key)
-        if not record or record["user"] != args[0]:
-            return None if script == auth_sessions._ROTATE else 0
-        if script == auth_sessions._TOUCH:
-            await self.expire(session_key, args[1])
-            await self.expire(index_key, args[1])
-            return 1
-        _, old_jti, new_jti, new_token, previous_until, now, ttl, touch = args
-        if record["jti"] == old_jti:
-            record.update(jti=new_jti, token=new_token,
-                          previous_jti=old_jti, previous_until=str(previous_until))
-        elif record["previous_jti"] != old_jti or int(record["previous_until"]) < now:
-            return None
-        if touch == "1":
-            await self.expire(session_key, ttl)
-            await self.expire(index_key, ttl)
-        return record["token"]
-
-
-class Pipeline:
-    def __init__(self, store):
-        self.store = store
-        self.operations = []
-
-    def __getattr__(self, name):
-        def enqueue(*args, **kwargs):
-            self.operations.append((name, args, kwargs))
-            return self
-        return enqueue
-
-    async def execute(self):
-        for name, args, kwargs in self.operations:
-            await getattr(self.store, name)(*args, **kwargs)
 
 
 def request_with_cookies(activity=False, **cookies):
@@ -116,11 +39,11 @@ def cookie(response, name):
 
 
 @pytest.fixture
-def store(monkeypatch):
-    state = Store()
-    monkeypatch.setattr(auth_sessions, "_client", lambda: state)
-    monkeypatch.setattr(auth_sessions.time, "time", lambda: state.now)
+def store(monkeypatch, state_table):
+    state = SimpleNamespace(now=1_800_000_000)
+    monkeypatch.setattr(time, "time", lambda: state.now)
     return state
+
 
 
 @pytest.fixture
@@ -191,3 +114,88 @@ async def test_logout_and_password_change_revoke_server_records(store, user):
         await _authenticated_user(
             request_with_cookies(**{ACCESS_COOKIE: second_access}), second_access, AUDIENCE_ORG,
         )
+
+
+async def _stored(user_id, sid):
+    return json.loads(await kv.get(auth_sessions._pk(user_id), sk=sid))  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_a_session_belongs_to_its_owner_only(store, user):
+    sid = auth_sessions.new_id()
+    await auth_sessions.create(sid, user.id, "jti-1", "token-1")
+    assert await auth_sessions.validate(sid, user.id, touch=False)
+    assert not await auth_sessions.validate(sid, uuid.uuid4(), touch=True)
+    assert await auth_sessions.rotate(
+        sid, uuid.uuid4(), "jti-1", "jti-2", "token-2", touch=False
+    ) is None
+
+
+@pytest.mark.asyncio
+async def test_concurrent_rotations_of_one_token_have_exactly_one_winner(store, user):
+    """Ten tabs refresh with the same cookie at once. One rotation is written;
+    every tab is handed that one winner's token, none is logged out."""
+    sid = auth_sessions.new_id()
+    await auth_sessions.create(sid, user.id, "jti-0", "token-0")
+    results = await asyncio.gather(*(
+        auth_sessions.rotate(sid, user.id, "jti-0", f"jti-{n}", f"token-{n}", touch=False)
+        for n in range(1, 11)
+    ))
+    assert len(set(results)) == 1 and results[0] is not None
+    record = await _stored(user.id, sid)
+    assert record["token"] == results[0]
+    assert record["jti"] == results[0].replace("token", "jti")
+    assert record["previous_jti"] == "jti-0"
+
+
+@pytest.mark.asyncio
+async def test_a_replayed_refresh_token_is_refused_after_the_grace_window(store, user):
+    sid = auth_sessions.new_id()
+    await auth_sessions.create(sid, user.id, "jti-1", "token-1")
+    assert await auth_sessions.rotate(
+        sid, user.id, "jti-1", "jti-2", "token-2", touch=False
+    ) == "token-2"
+    # Inside the grace window a racing tab gets the winner's token.
+    assert await auth_sessions.rotate(
+        sid, user.id, "jti-1", "jti-3", "token-3", touch=False
+    ) == "token-2"
+    # A jti that was never current gets nothing, inside the window or out.
+    assert await auth_sessions.rotate(
+        sid, user.id, "jti-9", "jti-4", "token-4", touch=False
+    ) is None
+    store.now += auth_sessions.ROTATION_GRACE_SECONDS + 1
+    assert await auth_sessions.rotate(
+        sid, user.id, "jti-1", "jti-5", "token-5", touch=False
+    ) is None
+    assert (await _stored(user.id, sid))["jti"] == "jti-2", "a replay changes nothing"
+
+
+@pytest.mark.asyncio
+async def test_a_rotation_without_activity_keeps_the_deadline(store, user):
+    sid = auth_sessions.new_id()
+    await auth_sessions.create(sid, user.id, "jti-1", "token-1")
+    deadline = (await _stored(user.id, sid))["idle_until"]
+    store.now += 60
+    assert await auth_sessions.rotate(sid, user.id, "jti-1", "jti-2", "token-2", touch=False)
+    assert (await _stored(user.id, sid))["idle_until"] == deadline
+    store.now += 60
+    assert await auth_sessions.rotate(sid, user.id, "jti-2", "jti-3", "token-3", touch=True)
+    assert (await _stored(user.id, sid))["idle_until"] == store.now + auth_sessions.IDLE_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_an_unavailable_store_answers_503_never_an_allow(monkeypatch):
+    def unavailable():
+        raise kv.KvUnavailable("TABLE_NAME is not set")
+
+    monkeypatch.setattr(kv, "_table", unavailable)
+    for call in (
+        auth_sessions.validate("sid", uuid.uuid4(), touch=False),
+        auth_sessions.rotate("sid", uuid.uuid4(), "a", "b", "c", touch=True),
+        auth_sessions.create("sid", uuid.uuid4(), "a", "b"),
+        auth_sessions.revoke("sid", uuid.uuid4()),
+        auth_sessions.revoke_all(uuid.uuid4()),
+    ):
+        with pytest.raises(HTTPException) as caught:
+            await call
+        assert caught.value.status_code == 503

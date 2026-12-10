@@ -1,6 +1,6 @@
 """Password reset and password change run on the server (auth spec 9, 34.4).
 
-Real Postgres, real Redis, real CAPTCHA proofs and real security codes; only
+Real Postgres, the real short-lived store, real CAPTCHA proofs and real security codes; only
 Firebase's Admin API is doubled, at the four `firebase_auth` functions the
 routes call. The code a person would read in their inbox is read from the
 dispatched `pickready.send_security_email`, which is exactly where it goes.
@@ -11,14 +11,13 @@ import uuid
 
 import pytest
 from fastapi import HTTPException, Response
-from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.api import auth
 from app.api.deps import ACCESS_COOKIE, CurrentUser
-from app.core import cache
+from app.core import kv
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
 from app.core.security import AUDIENCE_CANDIDATE, decode_token
@@ -42,14 +41,7 @@ NEW_PASSWORD = "Fresh-Pass-2026"
 
 
 @pytest.fixture
-async def world(monkeypatch):
-    client = cache._redis()  # noqa: SLF001
-    if client is None:
-        pytest.skip("no Redis client")
-    try:
-        await client.ping()
-    except (RedisError, OSError):
-        pytest.skip("no Redis reachable at REDIS_URL")
+async def world(monkeypatch, state_table):
     engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
     try:
         async with engine.connect():
@@ -203,7 +195,7 @@ async def test_an_expired_reset_code_is_refused(world) -> None:
             session,
         )
     code = _sent_code(person.email.lower())
-    await cache._redis().delete(  # noqa: SLF001  expiry is the Redis TTL
+    await kv.delete(  # expiry removes the code, as this does
         security_codes._key("password_reset", person.email)  # noqa: SLF001
     )
     with pytest.raises(HTTPException) as exc:
