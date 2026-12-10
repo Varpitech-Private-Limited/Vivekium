@@ -10,7 +10,7 @@
 # toolchain that production must never ship, so they stay in this stage and
 # only the built wheels cross into the runtime.
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim AS builder
+FROM python:3.13-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 
@@ -25,7 +25,7 @@ RUN pip wheel --wheel-dir /wheels -r requirements.txt
 # ---------------------------------------------------------------------------
 # runtime
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim AS runtime
+FROM python:3.13-slim AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
