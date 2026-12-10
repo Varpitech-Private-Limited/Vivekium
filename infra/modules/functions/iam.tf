@@ -140,9 +140,12 @@ data "aws_iam_policy_document" "worker" {
 # IAM user `vivekium_app` (DatabaseIamAuth above) and never see a password.
 data "aws_iam_policy_document" "migrate" {
   statement {
-    sid       = "OwnParameters"
-    actions   = ["ssm:GetParametersByPath"]
-    resources = ["arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${trimsuffix(var.parameter_path, "/")}"]
+    sid     = "OwnParameters"
+    actions = ["ssm:GetParametersByPath"]
+    resources = [
+      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${trimsuffix(var.parameter_path, "/")}",
+      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${var.parameter_path}",
+    ]
   }
 
   statement {

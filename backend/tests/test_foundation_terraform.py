@@ -225,6 +225,6 @@ def test_the_nat_swaps_before_installing_and_a_new_script_means_a_new_instance()
 def test_the_parameter_path_is_granted_as_the_loader_asks_for_it():
     """The loader calls GetParametersByPath with the trailing slash."""
     iam = (REPO / "infra" / "modules" / "functions" / "iam.tf").read_text(encoding="utf-8")
-    assert 'parameter${var.parameter_path}",' in iam
+    assert iam.count('parameter${var.parameter_path}",') == iam.count('sid     = "OwnParameters"') == 2
     main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
     assert re.search(r'parameter_path\s+= "/vivekium/production/"', main)
