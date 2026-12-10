@@ -1052,30 +1052,15 @@ export interface BillingOverview {
   transactions: BillingTransaction[];
 }
 
-// ── Credit packs, one-time purchases (directive Part 5 sections 3 and 7) ─────
+// ── C-11 plans, priced for the signed-in company (GET /billing/plans) ───────
 
-/**
- * One purchasable credit pack, PRICED SERVER-SIDE. The server sends every line
- * of the breakdown (subtotal, GST, total) already computed, so the page
- * renders the server's quote. Historical setup fee fields remain in the API.
- */
-export interface CreditPack {
-    slug: string;
-    label: string;
-    credits: number;
-    bonus_credits: number;
-    credits_total: number;
-  subtotal_inr: number;
-  setup_fee_inr: number;
-  setup_fee_waived: boolean;
-  gst_inr: number;
-  total_inr: number;
+export type PlanQuote = import("./billing-plans").BillingPlan & {
+  /** False for a one-time plan this company has already bought. */
   available: boolean;
-  trial: boolean;
-}
+};
 
-export interface CreditPacksResponse {
-  packs: CreditPack[];
+export interface PlanQuotesResponse {
+  plans: PlanQuote[];
   gst_rate_percent: number;
 }
 

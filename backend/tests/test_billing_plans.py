@@ -175,6 +175,7 @@ RETIRED = re.compile(
     r"CREDIT_PACKS\b|STARTER_PACK_SLUG|STARTER_PACK_PRICE_INR|CREDIT_PACK_LABELS"
     r"|begin_subscription|create_subscription|monthly/subscribe|monthly/plans"
     r"|openSubscriptionCheckout|billing/credit-packs|custom_credits"
+    r"|monthly/verify|monthly/change-plan|verify_subscription_signature|CreditPackPicker"
 )
 
 

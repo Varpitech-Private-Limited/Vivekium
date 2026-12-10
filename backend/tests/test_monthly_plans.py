@@ -38,18 +38,6 @@ def test_a_credit_always_buys_one_completed_assessment() -> None:
             assert consumption_subunits(event, role) is None
 
 
-def test_subscription_signature_uses_payment_then_subscription(monkeypatch) -> None:
-    monkeypatch.setattr(razorpay, "config", lambda: razorpay.RazorpayConfig("key", "secret", "webhook"))
-    message = "pay_123|sub_456"
-    signature = hmac.new(b"secret", message.encode(), hashlib.sha256).hexdigest()
-    assert razorpay.verify_subscription_signature(
-        subscription_id="sub_456", payment_id="pay_123", signature=signature,
-    )
-    assert not razorpay.verify_subscription_signature(
-        subscription_id="sub_456", payment_id="pay_123", signature="bad",
-    )
-
-
 @pytest.mark.asyncio
 async def test_captured_monthly_charge_grants_once_and_records_invoice() -> None:
     engine, factory = await _factory_or_skip()

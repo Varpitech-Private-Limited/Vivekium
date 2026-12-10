@@ -29,7 +29,7 @@ export interface PublicPlans {
 
 export const PUBLIC_PLANS_PATH = "/billing/public/plans";
 
-/** Indian rupees, no paise: "₹1,19,600". */
+/** Indian rupees with Indian digit grouping, no paise. */
 export function formatInr(amount: number): string {
   return new Intl.NumberFormat("en-IN", {
     style: "currency", currency: "INR", maximumFractionDigits: 0,

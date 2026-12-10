@@ -28,7 +28,6 @@ import uuid
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -79,16 +78,6 @@ from app.services.audit import audit
 log = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-class MonthlyPlanChoice(BaseModel):
-    plan_slug: str
-
-
-class MonthlyCheckoutProof(BaseModel):
-    razorpay_subscription_id: str
-    razorpay_payment_id: str
-    razorpay_signature: str
 
 
 @router.get("/public/plans", response_model=PublicPlansOut)
@@ -168,60 +157,6 @@ async def download_monthly_invoice(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{charge.invoice_number}.pdf"'},
     )
-
-
-@router.post("/monthly/verify")
-async def verify_monthly_checkout(
-    body: MonthlyCheckoutProof,
-    user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> dict:
-    if not razorpay.verify_subscription_signature(
-        subscription_id=body.razorpay_subscription_id,
-        payment_id=body.razorpay_payment_id,
-        signature=body.razorpay_signature,
-    ):
-        raise HTTPException(status_code=400, detail="Payment could not be verified")
-    tenant = await _tenant_or_404(session, user.tenant_id)
-    _refuse_public_demo_gateway(tenant)
-    if tenant.razorpay_subscription_id != body.razorpay_subscription_id:
-        raise HTTPException(status_code=403, detail="Payment belongs to another company")
-    payment = await razorpay.fetch_payment(body.razorpay_payment_id)
-    if payment.get("status") != "captured" or payment.get("currency") != "INR":
-        raise HTTPException(status_code=409, detail="Payment has not been captured")
-    plan = monthly_plans.BY_SLUG[tenant.current_plan_slug]
-    amount_paise = int(payment["amount"])
-    granted = False
-    if amount_paise == plan.total_inr * razorpay.PAISE_PER_RUPEE:
-        granted = await monthly_plans.settle_charge(
-            session, tenant=tenant, subscription_id=body.razorpay_subscription_id,
-            payment_id=body.razorpay_payment_id, amount_inr=plan.total_inr,
-        )
-    else:
-        if tenant.subscription_status != "active":
-            tenant.subscription_status = "pending"
-    return {"granted": granted, "status": tenant.subscription_status}
-
-
-@router.post("/monthly/change-plan")
-async def change_monthly_plan(
-    body: MonthlyPlanChoice,
-    user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> dict:
-    tenant = await _tenant_or_404(session, user.tenant_id)
-    _refuse_public_demo_gateway(tenant)
-    plan = monthly_plans.BY_SLUG.get(body.plan_slug)
-    if not plan:
-        raise HTTPException(status_code=404, detail="Unknown monthly plan")
-    if not tenant.razorpay_subscription_id or tenant.subscription_status != "active":
-        raise HTTPException(status_code=409, detail="No active subscription")
-    if tenant.current_plan_slug == plan.slug:
-        raise HTTPException(status_code=409, detail="Already on this plan")
-    gateway_id = await monthly_plans.gateway_plan_id(session, plan)
-    await razorpay.change_subscription_plan(tenant.razorpay_subscription_id, gateway_id)
-    tenant.pending_plan_slug = plan.slug
-    return {"plan_slug": tenant.current_plan_slug, "pending_plan_slug": plan.slug}
 
 
 @router.post("/monthly/cancel")

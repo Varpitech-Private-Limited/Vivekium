@@ -47,8 +47,8 @@ export function PricingCatalogue() {
             <p className="mt-4 flex flex-1 items-start gap-2 text-sm text-muted-foreground">
               <RefreshCw className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" aria-hidden="true" />
               {plan.one_time
-                ? `One-time purchase. Unused reports stay for ${plan.validity_months} months.`
-                : `Unused reports roll over for ${plan.validity_months} months.`}
+                ? `One-time purchase. Unused reports stay for ${plan.validity_months} months, then expire.`
+                : `Unused reports roll over for ${plan.validity_months} months, then expire.`}
             </p>
             <Button
               asChild

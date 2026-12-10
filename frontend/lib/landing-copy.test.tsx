@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 // The price list is read from the billing API (V-48); its own test covers it.
-vi.mock("@/lib/api", () => ({ apiGet: vi.fn(() => new Promise(() => {})) }));
+vi.mock("@/lib/api", () => ({ API_BASE: "/api", apiGet: vi.fn(() => new Promise(() => {})) }));
 
 import { LandingPage } from "@/app/(public)/landing-page";
 import { MISSING_DETAILS } from "@/components/landing/demo-form";

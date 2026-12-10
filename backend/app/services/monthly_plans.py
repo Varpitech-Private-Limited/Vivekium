@@ -52,31 +52,6 @@ PLANS: tuple[MonthlyPlan, ...] = (
 BY_SLUG = {plan.slug: plan for plan in PLANS}
 
 
-async def gateway_plan_id(session: AsyncSession, plan: MonthlyPlan) -> str:
-    """Provision a gateway plan once, under a transaction-scoped database lock."""
-    await session.execute(
-        text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
-        {"key": f"readypick:monthly-plan:{plan.slug}"},
-    )
-    existing = (await session.execute(
-        text("SELECT razorpay_plan_id, total_inr FROM monthly_gateway_plans WHERE slug = :slug"),
-        {"slug": plan.slug},
-    )).first()
-    if existing:
-        if existing.total_inr != plan.total_inr:
-            raise RuntimeError("Gateway plan amount differs from the published plan")
-        return existing.razorpay_plan_id
-    gateway_id = await razorpay.create_monthly_plan(
-        name=f"Vivekium {plan.name}", total_inr=plan.total_inr, slug=plan.slug,
-    )
-    await session.execute(
-        text("INSERT INTO monthly_gateway_plans (slug, razorpay_plan_id, total_inr) "
-             "VALUES (:slug, :gateway_id, :total)"),
-        {"slug": plan.slug, "gateway_id": gateway_id, "total": plan.total_inr},
-    )
-    return gateway_id
-
-
 async def settle_charge(
     session: AsyncSession, *, tenant: Tenant, subscription_id: str,
     payment_id: str, amount_inr: int, current_end: int | None = None,

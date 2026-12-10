@@ -26,14 +26,13 @@ import { apiErrorMessage } from "@/lib/validation-errors";
 import { firebaseAuth } from "@/lib/firebase";
 import { friendlyAuthError } from "@/lib/firebase-session";
 import { useAuth } from "@/lib/auth-context";
-import { openSubscriptionCheckout } from "@/lib/razorpay";
-import { useVisibleInterval } from "@/lib/visible-poll";
+import { openOrderCheckout } from "@/lib/razorpay";
+import { formatInr, usePublicPlans, type BillingPlan } from "@/lib/billing-plans";
 import type {
   AuthSession,
   OnboardingState,
 } from "@/lib/types";
 import { AuthLink, AuthShell } from "@/components/auth-shell";
-import { formatInr } from "@/components/billing/credit-pack-picker";
 import { INDUSTRIES } from "@/components/customer-edit-modal";
 import { InlineError, LoadingRows } from "@/components/page-primitives";
 import {
@@ -46,16 +45,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 const BASE = "/company-onboarding";
-
-interface RegistrationPlan {
-  slug: string;
-  name: string;
-  assessments: number;
-  price_inr: number;
-  gst_inr: number;
-  total_inr: number;
-  rollover_months: number;
-}
 
 type Details = {
   first_name: string;
@@ -94,12 +83,11 @@ export function CompanyRegisterFlow() {
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const [paymentPending, setPaymentPending] = React.useState(false);
   const [resuming, setResuming] = React.useState(false);
   const [details, setDetails] = React.useState<Details>(EMPTY_DETAILS);
   const [pendingEmail, setPendingEmail] = React.useState("");
   const [code, setCode] = React.useState("");
-  const [plans, setPlans] = React.useState<RegistrationPlan[] | null>(null);
+  const { plans, error: plansError, reload: reloadPlans } = usePublicPlans();
   const [password, setPassword] = React.useState("");
   const [showPassword, setShowPassword] = React.useState(false);
   const [existingSignIn, setExistingSignIn] = React.useState(false);
@@ -117,32 +105,6 @@ export function CompanyRegisterFlow() {
   React.useEffect(() => {
     void loadState();
   }, [loadState]);
-
-  useVisibleInterval(
-    () =>
-      apiGet<OnboardingState>(`${BASE}/state`).then((next) => {
-        setState(next);
-        if (next.stage === "set_password") setPaymentPending(false);
-      }).catch(() => {
-        setNotice("Your first charge is still being confirmed. Keep this page open or return later to continue.");
-      }),
-    5000,
-    paymentPending && state?.stage === "choose_pack",
-  );
-
-  // The plan step reads the same server-owned prices the public page displays.
-  React.useEffect(() => {
-    if (state?.stage !== "choose_pack" || plans) return;
-    apiGet<{ plans: RegistrationPlan[] }>(`${BASE}/monthly/plans`)
-      .then((result) => setPlans(result.plans))
-      .catch((failure) => {
-        if (failure instanceof ApiError && failure.status === 401) {
-          setState({ stage: "details" });
-          setResuming(true);
-        }
-        setError(sentence(failure, "We could not load the monthly plans."));
-      });
-  }, [state?.stage, plans]);
 
   const run = (action: () => Promise<void>) => {
     if (busy) return;
@@ -249,28 +211,23 @@ export function CompanyRegisterFlow() {
       setNotice("A new security code is on its way. Use the newest email.");
     });
 
-  const buy = (plan: RegistrationPlan) =>
+  const buy = (plan: BillingPlan) =>
     run(async () => {
-      const checkout = await apiPost<{
-        subscription_id: string; razorpay_key_id: string;
-      }>(`${BASE}/monthly/subscribe`, {
-        plan_slug: plan.slug,
-      });
+      const order = await apiPost<{
+        razorpay_order_id: string; razorpay_key_id: string; total_inr: number;
+      }>(`${BASE}/purchase`, { plan_id: plan.id });
       await new Promise<void>((resolve, reject) => {
-        void openSubscriptionCheckout({
-          keyId: checkout.razorpay_key_id,
-          subscriptionId: checkout.subscription_id,
+        void openOrderCheckout({
+          keyId: order.razorpay_key_id,
+          orderId: order.razorpay_order_id,
+          amountInr: order.total_inr,
           name: "Vivekium",
-          description: `${plan.name} monthly plan`,
+          description: `${plan.name} plan`,
           prefill: { email, name: state?.first_name ?? undefined },
           onSuccess: (payload) => {
-            apiPost<OnboardingState>(`${BASE}/monthly/verify`, payload)
+            apiPost<OnboardingState>(`${BASE}/purchase/verify`, payload)
               .then((next) => {
                 setState(next);
-                if (next.stage === "choose_pack") {
-                  setPaymentPending(true);
-                  setNotice("Your payment mandate is authorized. The pilot starts when the first monthly charge is confirmed. This page will update automatically.");
-                }
                 resolve();
               })
               .catch(reject);
@@ -548,30 +505,42 @@ export function CompanyRegisterFlow() {
   }
 
   if (state.stage === "choose_pack") {
+    // Buy Now arrives as ?plan=<id>; that plan is listed first.
+    const wanted = new URLSearchParams(window.location.search).get("plan");
     return (
       <AuthShell
         className="max-w-4xl"
-        title="Start your 30-day Starter pilot"
-        description={`Your paid 30-day pilot activates ${state.company_name ?? "your company"}. There is no annual commitment or lock-in, and you can cancel anytime.`}
+        title="Choose your plan"
+        description={`A paid plan activates ${state.company_name ?? "your company"}. You buy a fixed number of reports.`}
         footer={footer}
       >
         {plans ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            {plans.filter((plan) => plan.slug === "starter").map((plan) => (
-              <div key={plan.slug} className="rounded-xl border border-border bg-surface p-5">
-                <h2 className="text-lg font-semibold">{plan.name}</h2>
-                <p className="mt-2 text-2xl font-semibold tabular-nums">{formatInr(plan.price_inr)} / month</p>
-                <p className="mt-2 text-sm">{plan.assessments.toLocaleString("en-IN")} completed assessments per month</p>
-                <p className="mt-3 rounded-lg bg-teal-50 p-3 text-sm dark:bg-teal-950/30">Unused monthly credits roll over for {plan.rollover_months} months, then expire.</p>
-                <p className="mt-3 text-sm">GST: {formatInr(plan.gst_inr)}. Due today: {formatInr(plan.total_inr)}.</p>
-                <Button className="mt-5 w-full" disabled={busy || paymentPending} onClick={() => buy(plan)}>
-                  {busy ? "Opening checkout..." : `Start on ${plan.name}`}
-                </Button>
-              </div>
-            ))}
+            {[...plans.plans]
+              .sort((a, b) => Number(b.id === wanted) - Number(a.id === wanted))
+              .map((plan) => (
+                <div
+                  key={plan.id}
+                  className={`rounded-xl border bg-surface p-5 ${plan.id === wanted ? "border-brand-600" : "border-border"}`}
+                >
+                  <h2 className="text-lg font-semibold">{plan.name}</h2>
+                  <p className="mt-2 text-2xl font-semibold tabular-nums">{formatInr(plan.price_inr)}</p>
+                  <p className="mt-2 text-sm">{plan.reports.toLocaleString("en-IN")} reports</p>
+                  <p className="mt-3 text-sm">GST: {formatInr(plan.gst_inr)}. Due today: {formatInr(plan.total_inr)}.</p>
+                  <p className="mt-2 text-sm">Unused reports stay for {plan.validity_months} months, then expire.</p>
+                  <Button className="mt-5 w-full" disabled={busy} onClick={() => buy(plan)}>
+                    {busy ? "Opening checkout..." : `Buy ${plan.name}`}
+                  </Button>
+                </div>
+              ))}
           </div>
-        ) : error ? null : (
-          <LoadingRows rows={2} label="Loading monthly plans" />
+        ) : plansError ? (
+          <div role="alert">
+            <p className="text-sm">The current prices could not be loaded.</p>
+            <Button variant="outline" className="mt-3" onClick={() => void reloadPlans()}>Try again</Button>
+          </div>
+        ) : (
+          <LoadingRows rows={2} label="Loading plans" />
         )}
         {notice ? <p role="status" className="mt-4 text-sm">{notice}</p> : null}
         {error ? <InlineError>{error}</InlineError> : null}

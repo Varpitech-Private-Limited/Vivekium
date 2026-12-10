@@ -241,15 +241,15 @@ describe("the landing page's links", () => {
 
 /**
  * The public /pricing page (owner spec 2026-09-29, sections 4.2 and 4.3). Its
- * calls to action are named constants rather than inline literals, so they are
- * read here by their declaration. Until company self-registration existed,
+ * sign-in link is a literal; Buy Now is built by `buyNowHref` in
+ * `lib/billing-plans.ts` (V-48), so its target is read from there. Until company self-registration existed,
  * "Register company" pointed at a page that was not there yet; it exists now,
  * and so does the rule that it must.
  */
 describe("the pricing page's links", () => {
   const source = read(join(publicDir, "pricing", "pricing-catalogue.tsx"));
   const targets = [
-    ...[...source.matchAll(/const [A-Z_]+_HREF\s*=\s*"([^"]+)"/g)].map((m) => m[1]),
+    ...[...read(join(publicDir, "..", "..", "lib", "billing-plans.ts")).matchAll(/return `(\/[^?`]+)/g)].map((m) => m[1]),
     ...[...source.matchAll(/href=\s*"([^"]+)"/g)].map((m) => m[1]),
   ];
 
