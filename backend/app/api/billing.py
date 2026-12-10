@@ -10,7 +10,6 @@ Route shape:
     POST /billing/purchase/verify      customer: verify the Checkout handler
     GET  /billing/purchases            customer: purchase history
     GET  /billing/purchases/{id}/invoice  customer: the GST invoice PDF
-    POST /billing/webhook/razorpay     Razorpay: signature-verified, no session
     GET  /billing/provider/overview    Provider Portal: balances across customers
 
 Monthly charges and Starter top-ups each have one idempotent settlement path.
@@ -24,15 +23,13 @@ import logging
 import uuid
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
-from sqlalchemy import func, select, text
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     CurrentUser,
-    get_public_db,
     get_superadmin_db,
     get_tenant_db,
     require_capability,
@@ -40,14 +37,11 @@ from app.api.deps import (
 from app.models.billing import (
     CREDIT_VALIDITY_MONTHS,
     GST_RATE_PERCENT,
-    PURCHASE_CREATED,
-    PURCHASE_FAILED,
     PURCHASE_PAID,
     SUBUNITS_PER_CREDIT,
     BillingTransaction,
     CreditLedgerEntry,
     CreditPurchase,
-    WebhookEvent,
 )
 from app.models.tenant import Tenant
 from app.schemas.billing import (
@@ -648,209 +642,6 @@ async def download_credit_invoice(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
-
-
-# ── Razorpay webhook ─────────────────────────────────────────────────────────
-
-#: The Orders events a credit purchase needs, and nothing else. Every other
-#: event Razorpay may deliver is recorded (dedupe row) and answered "ignored".
-_HANDLED_EVENTS = {
-    "payment.captured",
-    "order.paid",
-    "payment.failed",
-    "subscription.charged",
-    "subscription.cancelled",
-    "subscription.halted",
-}
-
-
-@router.post("/webhook/razorpay", status_code=status.HTTP_200_OK)
-async def razorpay_webhook(
-    request: Request, session: AsyncSession = Depends(get_public_db)
-) -> dict:
-    """Signature-verified credit-purchase payment events.
-
-    Answers 200 for anything it has authenticated and HANDLED, including
-    events it deliberately does not act on and redeliveries it has already
-    recorded: a non-2xx makes Razorpay retry, and retrying an event we have
-    deliberately ignored just fills the retry queue forever. A failure to
-    RECORD the event is the opposite case and answers 5xx, because that retry
-    is the only thing that gets a paid purchase settled.
-    """
-    raw = await request.body()
-    signature = request.headers.get("X-Razorpay-Signature", "")
-    # THE SIGNATURE IS CHECKED UNCONDITIONALLY. THERE IS NO DEVELOPMENT BYPASS.
-    #
-    # There used to be one, and it was open on the live site. It read
-    # `if settings.is_production or razorpay.config().webhook_secret: raise`,
-    # and fell through to PROCESS the event otherwise. Both halves were false in
-    # the deployment serving readypick.ai:
-    #
-    #   * `is_production` is `environment == "production"` and the live
-    #     environment sets `ENVIRONMENT=pilot`, so it is False in production;
-    #   * `RAZORPAY_WEBHOOK_SECRET` was never mounted on the api service, so
-    #     `webhook_secret` was empty.
-    #
-    # So an anonymous forged payment event was accepted and granted credits,
-    # repeatably, because the attacker mints the idempotency
-    # keys too. Unauthenticated, remote, and it issues the thing this product
-    # sells.
-    #
-    # AN ABSENT SECRET NOW REFUSES, and that is deliberately the OPPOSITE of the
-    # inbound-email relay, where an unset secret leaves the route open. The two
-    # differ because the cost of being wrong differs. Refusing an employer's
-    # reply loses a message the product can ask for again; accepting an unsigned
-    # payment event grants money and cannot be taken back. A signature check
-    # that cannot be performed has failed, not passed.
-    #
-    # 503 rather than 400 when the secret is missing: that is our
-    # misconfiguration, not the caller's bad request, and Razorpay retries a
-    # 5xx, so a genuine event survives the window while the secret is wired.
-    if not razorpay.config().webhook_secret:
-        log.error(
-            "billing.webhook_secret_missing, refusing every webhook. "
-            "RAZORPAY_WEBHOOK_SECRET must be configured for this environment."
-        )
-        raise HTTPException(
-            status_code=503, detail="Webhook verification is not configured"
-        )
-    if not razorpay.verify_webhook_signature(raw_body=raw, signature=signature):
-        raise HTTPException(status_code=400, detail="Invalid webhook signature")
-
-    try:
-        body = await request.json()
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail="Malformed webhook payload") from exc
-
-    event_type = str(body.get("event") or "")
-    # Razorpay's delivery id header is the stable per-delivery identity; the
-    # payload carries no event id of its own.
-    event_id = request.headers.get("X-Razorpay-Event-Id") or f"{event_type}:{body.get('created_at')}"
-
-    # Dedupe FIRST. Razorpay delivers at least once, and a replayed event must
-    # do nothing the first delivery has not already done.
-    #
-    # ON CONFLICT ON THE ONE CONSTRAINT, NEVER A CAUGHT EXCEPTION. This used to
-    # be `except Exception` around the flush, answered 200 "duplicate". So a
-    # DataError (an event type wider than its column), a lost connection or
-    # any other failure of this INSERT told Razorpay the event was handled,
-    # Razorpay never retried it, and a paid purchase was settled by nothing,
-    # silently. Stating the no-op in SQL means the database absorbs
-    # the duplicate and nothing else; every other failure propagates, the
-    # request answers 5xx, and Razorpay retries, which is exactly what a retry
-    # queue is for. The same shape `conversations` uses for its participants.
-    inserted = (
-        await session.execute(
-            pg_insert(WebhookEvent)
-            .values(
-                id=uuid.uuid4(),
-                provider="razorpay",
-                event_id=event_id,
-                event_type=event_type,
-                payload_json=body,
-            )
-            .on_conflict_do_nothing(constraint="uq_webhook_events_provider_id")
-            .returning(WebhookEvent.id)
-        )
-    ).scalar_one_or_none()
-    if inserted is None:
-        return {"status": "duplicate"}
-
-    if event_type not in _HANDLED_EVENTS:
-        return {"status": "ignored"}
-
-    payload = body.get("payload") or {}
-    payment_entity = ((payload.get("payment") or {}).get("entity")) or {}
-    order_entity = ((payload.get("order") or {}).get("entity")) or {}
-    subscription_entity = ((payload.get("subscription") or {}).get("entity")) or {}
-
-    if event_type.startswith("subscription."):
-        subscription_id = subscription_entity.get("id")
-        tenant = (
-            await session.execute(
-                select(Tenant).where(Tenant.razorpay_subscription_id == subscription_id)
-            )
-        ).scalars().first() if subscription_id else None
-        if tenant is None:
-            log.warning("billing.subscription_unmatched id=%s", subscription_id or "")
-            if event_type == "subscription.charged":
-                raise HTTPException(status_code=503, detail="Subscription is not recorded yet")
-            return {"status": "unmatched"}
-        if event_type == "subscription.charged":
-            if (payment_entity.get("status") != "captured"
-                    or payment_entity.get("currency") != "INR"
-                    or not payment_entity.get("id")
-                    or int(payment_entity.get("amount") or 0) % razorpay.PAISE_PER_RUPEE):
-                raise HTTPException(status_code=503, detail="Charge is not captured")
-            await monthly_plans.settle_charge(
-                session, tenant=tenant, subscription_id=subscription_id,
-                payment_id=payment_entity["id"],
-                amount_inr=int(payment_entity["amount"]) // razorpay.PAISE_PER_RUPEE,
-                current_end=subscription_entity.get("current_end"),
-                gateway_plan_id=subscription_entity.get("plan_id"),
-            )
-        elif event_type == "subscription.cancelled":
-            tenant.subscription_status = "cancelled"
-        elif event_type == "subscription.halted":
-            tenant.subscription_status = "halted"
-        await session.execute(
-            text("UPDATE webhook_events SET processed_at = now() "
-                 "WHERE provider = 'razorpay' AND event_id = :eid"),
-            {"eid": event_id},
-        )
-        return {"status": "ok"}
-
-    # ── Credit-pack purchases first (Master Directive Part 5 §3.3 step 5) ────
-    # A payment.captured / order.paid / payment.failed whose order id matches
-    # a credit_purchases row belongs to the pack flow, whatever else the event
-    # carries. Resolved by order id, not by tenant: the WebhookEvent dedupe
-    # above plus settle_purchase's own status-flip idempotency give the §9
-    # duplicate-webhook guarantee twice over.
-    order_id = payment_entity.get("order_id") or order_entity.get("id")
-    if order_id:
-        purchase = (
-            await session.execute(
-                select(CreditPurchase).where(
-                    CreditPurchase.razorpay_order_id == order_id
-                )
-            )
-        ).scalars().first()
-        if purchase is not None:
-            if event_type in {"payment.captured", "order.paid"}:
-                await credit_packs.settle_purchase(
-                    session, purchase, payment_entity.get("id")
-                )
-            elif event_type == "payment.failed":
-                # §9: no credits, no invoice. Marked failed only while still
-                # `created` — a purchase the settle path already won stays
-                # paid, and the client retries with a NEW purchase.
-                await session.execute(
-                    text(
-                        "UPDATE credit_purchases SET status = :failed "
-                        "WHERE id = :id AND status = :created"
-                    ),
-                    {
-                        "failed": PURCHASE_FAILED,
-                        "created": PURCHASE_CREATED,
-                        "id": str(purchase.id),
-                    },
-                )
-            await session.execute(
-                text(
-                    "UPDATE webhook_events SET processed_at = now() "
-                    "WHERE provider = 'razorpay' AND event_id = :eid"
-                ),
-                {"eid": event_id},
-            )
-            return {"status": "ok"}
-    # A payment event naming no credit purchase of ours: an order created
-    # outside this product, or one whose purchase row was never written.
-    # Recorded (the dedupe row above) and answered 200, because a retry would
-    # find the same nothing; logged with identifiers only so it can be chased.
-    log.warning(
-        "billing.webhook_unmatched event=%s order=%s", event_type, order_id or ""
-    )
-    return {"status": "unmatched"}
 
 
 # ── Provider Portal: billing overview across customers ───────────────────────

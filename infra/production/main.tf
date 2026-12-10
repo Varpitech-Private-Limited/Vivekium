@@ -30,7 +30,7 @@ module "observability" {
   source            = "../modules/observability"
   name_prefix       = local.name_prefix
   alert_email       = var.alert_email
-  function_names    = { for k, f in module.functions.functions : k => f.name }
+  function_names    = merge({ for k, f in module.functions.functions : k => f.name }, { webhooks = module.webhooks.function.name })
   queues            = module.queues.queues
   db_cluster_id     = module.database.cluster_id
   api_function_name = module.functions.functions["api"].name
@@ -117,6 +117,19 @@ module "functions" {
   }
 }
 
+# Razorpay and inbound-mail webhooks: check, queue, answer; no database (task 3.10).
+# The owner types RAZORPAY_WEBHOOK_SECRET and INBOUND_WEBHOOK_SECRET under its path.
+module "webhooks" {
+  source                   = "../modules/webhooks"
+  name_prefix              = local.name_prefix
+  permissions_boundary_arn = local.workload_boundary_arn
+  image                    = local.python_image
+  queue_key                = "waiting-person"
+  queue                    = module.queues.queues["waiting-person"]
+  parameter_path           = "/vivekium/production/webhooks/"
+  environment              = { ENVIRONMENT = "production" }
+}
+
 module "media_task" {
   source                   = "../modules/media_task"
   name_prefix              = local.name_prefix
@@ -133,19 +146,21 @@ module "edge" {
     aws           = aws
     aws.us_east_1 = aws.us_east_1
   }
-  name_prefix                 = local.name_prefix
-  domain_names                = local.domain_names
-  zone_id                     = aws_route53_zone.this.zone_id
-  create_alias_records        = true
-  attach_domain_names         = var.attach_domain_names
-  api_function_url_domain     = module.functions.api_function_url_domain
-  web_function_url_domain     = module.functions.web_function_url_domain
-  api_function_name           = module.functions.functions["api"].name
-  web_function_name           = module.functions.functions["web"].name
-  web_assets_bucket           = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
-  web_assets_base_policy_json = module.storage.web_assets_tls_policy_json
-  firebase_auth_host          = var.firebase_auth_host
-  permissions_boundary_arn    = local.workload_boundary_arn
+  name_prefix                  = local.name_prefix
+  domain_names                 = local.domain_names
+  zone_id                      = aws_route53_zone.this.zone_id
+  create_alias_records         = true
+  attach_domain_names          = var.attach_domain_names
+  api_function_url_domain      = module.functions.api_function_url_domain
+  web_function_url_domain      = module.functions.web_function_url_domain
+  api_function_name            = module.functions.functions["api"].name
+  web_function_name            = module.functions.functions["web"].name
+  webhooks_function_url_domain = module.webhooks.function_url_domain
+  webhooks_function_name       = module.webhooks.function.name
+  web_assets_bucket            = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
+  web_assets_base_policy_json  = module.storage.web_assets_tls_policy_json
+  firebase_auth_host           = var.firebase_auth_host
+  permissions_boundary_arn     = local.workload_boundary_arn
 }
 
 module "mail" {

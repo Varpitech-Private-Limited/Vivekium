@@ -71,6 +71,9 @@ def test_every_task_name_is_namespaced() -> None:
         "app.workers.tasks_voice",
         # The platform security email (auth hardening, 2026-09-29).
         "app.workers.tasks_security_email",
+        # The webhook receiver (task 3.10) and the two tasks it queues.
+        "app.workers.tasks_webhooks",
+        "app.workers.entrypoints.webhooks",
         "app.workers.dispatch",
         "app.workers.container",
         "app.workers.runtime",
@@ -205,6 +208,8 @@ REPO = WORKERS.parents[2]
 #: Every task and the queue it waits in (rebuild 3.5, CLOUD_WORKLOADS group 3).
 #: Pinned in full so moving a task between queues is a visible decision here.
 EXPECTED_QUEUE = {
+    "pickready.razorpay_event": Queue.WAITING_PERSON,
+    "pickready.inbound_reply": Queue.WAITING_PERSON,
     "pickready.send_security_email": Queue.WAITING_PERSON,
     "pickready.process_candidate_project": Queue.WAITING_PERSON,
     "pickready.generate_candidate_questions": Queue.WAITING_PERSON,

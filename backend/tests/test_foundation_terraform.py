@@ -91,7 +91,7 @@ def test_live_alias_is_the_one_thing_terraform_does_not_own():
     assert ignores, "the live alias must ignore function_version"
     for where, fields in ignores:
         assert "function_version" in fields, f"{where}: ignore_changes [{fields}] hides drift outside the live alias exception"
-    assert all(where.startswith("infra/modules/functions/") for where, _ in ignores)
+    assert all(where.startswith(("infra/modules/functions/", "infra/modules/webhooks/")) for where, _ in ignores)
 
 
 def test_every_workload_role_carries_the_boundary():
@@ -224,7 +224,7 @@ def test_the_hosts_are_cloudfront_aliases_not_squarespace_copies():
     assert "ext-sq.squarespace.com" not in dns and "198.185.159" not in dns
     assert dns.count("destroy = false") == 2
     main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
-    assert "create_alias_records        = true" in main
+    assert re.search(r"create_alias_records\s*=\s*true", main)
 
 
 def test_the_nat_swaps_before_installing_and_a_new_script_means_a_new_instance():

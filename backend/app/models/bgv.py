@@ -101,7 +101,7 @@ class BGVInquiry(Base, UUIDPKMixin, CreatedAtMixin):
         String(30), nullable=False, default=STATUS_COLLECTED
     )
     #: Matches the reply back to this row through the shared inbound-email
-    #: webhook (api/verification.py), the same intake the employer
+    #: webhook (services/inbound_mail.py), the same intake the employer
     #: verification form's email fallback already uses.
     reply_token: Mapped[str] = mapped_column(
         String(64), nullable=False, unique=True
