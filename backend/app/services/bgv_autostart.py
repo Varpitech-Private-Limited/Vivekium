@@ -36,7 +36,7 @@ THREE PROPERTIES THIS MUST HAVE, AND HOW EACH IS OBTAINED
   refuses the row underneath it if two calls race, which rolls back the
   savepoint and leaves the first one's work intact.
 
-THE V-HINT RUN (V-12, V-20, migration 0140). Since Phase 4 step 6 this opens
+THE V-HINT RUN (V-12, V-20, migration 0141). Since Phase 4 step 6 this opens
 the application's BGV run (`services/bgv_runs`) and sends day 0 into it: one
 run per job, so a second job asks the same employers again. The days 3, 6 and
 8 that follow belong to `pickready.sweep_bgv_runs`. When the candidate submits

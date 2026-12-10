@@ -156,7 +156,7 @@ class AssessmentConsent(Base, UUIDPKMixin, CreatedAtMixin):
     privacy_policy_version: Mapped[str] = mapped_column(String(40), nullable=False)
     terms_version: Mapped[str] = mapped_column(String(40), nullable=False)
 
-    # -- The report-download tick and the employer's request (V-13, 0140) --
+    # -- The report-download tick and the employer's request (V-13, 0141) --
     # Read and written only through `services/report_access`. NULL
     # `report_download` is a row written before the tick existed: that
     # application keeps the earlier download rule (`retention_consent`).

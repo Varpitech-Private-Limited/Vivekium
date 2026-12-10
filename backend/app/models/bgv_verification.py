@@ -126,7 +126,7 @@ class BGVVerification(Base, UUIDPKMixin, CreatedAtMixin):
         # the same job twice.
         # A row with no run (the candidate-level flow) is unique per
         # employer per customer; a run's rows are unique per employer per
-        # run, because V-20 asks again for every job (migration 0140).
+        # run, because V-20 asks again for every job (migration 0141).
         Index(
             "uq_bgv_verification_employer",
             "tenant_id",
@@ -235,7 +235,7 @@ class BGVVerification(Base, UUIDPKMixin, CreatedAtMixin):
     #: dumping an event document that carries headers and a recipient list.
     delivery_detail: Mapped[str | None] = mapped_column(Text)
 
-    # -- The per-job run (migration 0140, V-12 and V-20) --------------------
+    # -- The per-job run (migration 0141, V-12 and V-20) --------------------
     #: The application's BGV run this request belongs to. NULL for the
     #: candidate-level flow that predates V-HINT. `services/bgv_runs` owns it.
     bgv_run_id: Mapped[uuid.UUID | None] = mapped_column(
