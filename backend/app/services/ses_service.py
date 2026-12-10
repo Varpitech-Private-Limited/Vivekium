@@ -1,12 +1,11 @@
-"""Outbound email over Amazon SES (Corporate Email System spec section 6).
+"""Outbound email over Amazon SES, the only transport (register I-20).
 
-The SECOND real transport, never a fallback: `settings.email_transport`
-selects "smtp" or "ses" per deployment, and the two are never chained. This
-module owns only the SES transport plus SES-specific failure classification;
-the resilience taxonomy (PermanentDeliveryError / TransientDeliveryError) is
-imported from `app.services.delivery_errors` exactly as `smtp_service` imports
-it, so the task layer's retry policy is identical whichever transport a
-deployment runs.
+This module owns the SES send plus SES-specific failure classification; the
+resilience taxonomy (PermanentDeliveryError / TransientDeliveryError) is
+imported from `app.services.delivery_errors`, so the task layer's retry policy
+is the same for every email. Which From identity a message carries is decided
+once, in `services/email_sender_resolution`; this module sends exactly the
+identity it is handed.
 
 ASSUMPTION (spec section 6): the spec's FastAPI -> SQS -> worker -> SES chain
 maps onto the EXISTING dispatch system. Email jobs already leave the request
@@ -15,12 +14,9 @@ to the mail queue, which is this platform's durable async stage; standing up a
 second queue for the same property would be two implementations of one
 concept. This module is only the last hop, worker -> SES.
 
-Under SES an ACTIVE corporate sender's address IS the From address, which is
-the whole point of the feature: SES sends for any identity the ACCOUNT has
-verified (domain or address), no mailbox password involved. Under SMTP that
-is impossible (Gmail refuses arbitrary From on an authenticated mailbox), so
-the tasks layer keeps Gmail's mailbox as From and carries the corporate
-sender as Reply-To instead.
+An ACTIVE corporate sender's address IS the From address: SES sends for any
+identity the ACCOUNT has verified (domain or address), no mailbox password
+involved.
 
 The boto3 client is built with explicit connect/read timeouts and a bounded
 retry count, same as `workers/dispatch`: botocore's default is a 60-second
@@ -33,8 +29,13 @@ role), and no message body, OTP or recipient list is ever logged.
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import re
+from email.mime.application import MIMEApplication
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.utils import formataddr, make_msgid
 from typing import Any
 
 from app.core.config import get_settings
@@ -42,9 +43,11 @@ from app.services.delivery_errors import (
     PermanentDeliveryError,
     TransientDeliveryError,
 )
-from app.services.smtp_service import _build_message
 
 logger = logging.getLogger(__name__)
+
+#: Recorded on every `email_log` row (`transport`). There is one.
+TRANSPORT = "ses"
 
 #: SES error codes that mean "this exact message will fail forever": the
 #: identity is not verified, the account is paused, or SES rejected the
@@ -55,7 +58,10 @@ _PERMANENT_CODES: frozenset[str] = frozenset(
         "MailFromDomainNotVerifiedException",
         "EmailAddressNotVerifiedException",
         "AccountSendingPausedException",
+        "AccountSuspendedException",
         "SendingPausedException",
+        "NotFoundException",
+        "BadRequestException",
         "AccessDenied",
         "AccessDeniedException",
         "InvalidParameterValue",
@@ -84,6 +90,54 @@ _TAG_KEYS: tuple[str, ...] = (
 )
 
 
+def _build_message(
+    from_email: str,
+    from_name: str,
+    to: str,
+    subject: str,
+    html: str,
+    text: str | None,
+    attachments: list[dict] | None,
+    reply_to: str | None = None,
+) -> tuple[MIMEMultipart | MIMEText, str]:
+    """Assemble a MIME message. Returns (message, message_id).
+
+    Body is multipart/alternative (text + html) when a plain-text part is
+    supplied, else a single html part. When attachments are present the whole
+    thing is wrapped in a multipart/mixed envelope.
+    """
+    message_id = make_msgid()
+
+    if text:
+        body: MIMEMultipart | MIMEText = MIMEMultipart("alternative")
+        body.attach(MIMEText(text, "plain", "utf-8"))
+        body.attach(MIMEText(html, "html", "utf-8"))
+    else:
+        body = MIMEText(html, "html", "utf-8")
+
+    if attachments:
+        root: MIMEMultipart | MIMEText = MIMEMultipart("mixed")
+        root.attach(body)
+        for att in attachments:
+            # [{"filename": str, "content": <base64 str>}] (e.g. the .ics on an
+            # interview invite); MIMEApplication takes the decoded bytes.
+            raw = att["content"]
+            data = base64.b64decode(raw) if isinstance(raw, str) else raw
+            part = MIMEApplication(data, Name=att["filename"])
+            part["Content-Disposition"] = f'attachment; filename="{att["filename"]}"'
+            root.attach(part)
+    else:
+        root = body
+
+    root["From"] = formataddr((from_name, from_email))
+    root["To"] = to
+    root["Subject"] = subject
+    root["Message-ID"] = message_id
+    if reply_to:
+        root["Reply-To"] = reply_to
+    return root, message_id
+
+
 def _message_tags(correlation: dict[str, Any] | None) -> list[dict[str, str]]:
     """SES message tags for the ids this product correlates a send on.
 
@@ -106,8 +160,8 @@ def _message_tags(correlation: dict[str, Any] | None) -> list[dict[str, str]]:
 
 
 def _ses_client():
-    """One classic `ses` client per process, bounded like every boto3 client
-    in this codebase (the dispatch lesson: an unbounded client hangs)."""
+    """One `sesv2` client per process, bounded like every boto3 client in
+    this codebase (the dispatch lesson: an unbounded client hangs)."""
     global _client
     if _client is None:
         import boto3
@@ -115,7 +169,7 @@ def _ses_client():
 
         settings = get_settings()
         _client = boto3.client(
-            "ses",
+            "sesv2",
             region_name=settings.aws_region,
             config=Config(
                 connect_timeout=5,
@@ -145,10 +199,8 @@ async def send_email_async(
 ) -> str | None:
     """Send one email through SES. Returns the SES MessageId on success.
 
-    Same signature contract as `smtp_service.send_email_async` (plus the
-    shared `reply_to`), so the task layer selects a transport without
-    reshaping the call. Raises PermanentDeliveryError or
-    TransientDeliveryError from the shared taxonomy; never logs a body.
+    Raises PermanentDeliveryError or TransientDeliveryError from the shared
+    taxonomy; never logs a body.
     """
     message, _mime_id = _build_message(
         from_email, from_name, to, subject, html, text, attachments,
@@ -167,26 +219,37 @@ async def send_email_async(
     # publishes SEND/DELIVERY/BOUNCE/COMPLAINT only for messages sent under a
     # set that carries an event destination; without it the message still
     # arrives and no event ever comes back, so every row would sit at `sent`
-    # for ever. OMITTED rather than defaulted when unset: naming a set that
-    # does not exist makes SES reject the message outright.
+    # for ever. Production refuses to send without it (an untracked send is
+    # a silent degradation); elsewhere it is omitted when unset, because
+    # naming a set that does not exist makes SES reject the message outright.
+    settings = get_settings()
     send_kwargs: dict[str, Any] = {
-        "Source": from_email,
-        "Destinations": [to],
-        "RawMessage": {"Data": raw},
+        "FromEmailAddress": from_email,
+        "Destination": {"ToAddresses": [to]},
+        "Content": {"Raw": {"Data": raw}},
     }
-    configuration_set = (get_settings().ses_configuration_set or "").strip()
+    configuration_set = (settings.ses_configuration_set or "").strip()
     if configuration_set:
         send_kwargs["ConfigurationSetName"] = configuration_set
+    elif settings.is_production:
+        raise PermanentDeliveryError(
+            "ses", None, "ConfigurationSetMissing",
+            "SES_CONFIGURATION_SET is not set",
+            hint=(
+                "Production sends only under the SES configuration set. ACTION: "
+                "set SES_CONFIGURATION_SET (Terraform sets it from the mail module)."
+            ),
+        )
     # CORRELATION TRAVELS WITH THE MESSAGE, so an event arriving minutes later
     # can be attributed without a second lookup. SES echoes these tags on every
     # event for this message.
     tags = _message_tags(correlation)
     if tags:
-        send_kwargs["Tags"] = tags
+        send_kwargs["EmailTags"] = tags
 
     try:
         # boto3 is synchronous; a thread keeps the worker's event loop free.
-        response = await asyncio.to_thread(client.send_raw_email, **send_kwargs)
+        response = await asyncio.to_thread(client.send_email, **send_kwargs)
     except ClientError as exc:
         code = str(exc.response.get("Error", {}).get("Code", ""))
         provider_message = str(exc.response.get("Error", {}).get("Message", ""))[:500]

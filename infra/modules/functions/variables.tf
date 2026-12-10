@@ -107,6 +107,11 @@ variable "environment" {
   default     = {}
 }
 
+variable "mail_resource_arns" {
+  description = "The SES identity and configuration set the worker may send through (module.mail); nothing else."
+  type        = list(string)
+}
+
 variable "log_retention_days" {
   type    = number
   default = 30
