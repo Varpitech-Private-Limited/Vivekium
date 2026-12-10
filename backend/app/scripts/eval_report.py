@@ -48,7 +48,7 @@ from app.services.yukti import ranking
 from app.services.rating import (
     GRADE_HIGHLY,
     GRADE_MATCHING,
-    GRADE_MODERATELY,
+    GRADE_PARTLY,
     GRADE_NOT,
     GRADES,
     band_index_for,
@@ -84,9 +84,9 @@ MATCHING_LABELS: tuple[tuple[float, str], ...] = (
     (89.9, GRADE_MATCHING),
     (80, GRADE_MATCHING),
     (75, GRADE_MATCHING),    # boundary
-    (74.9, GRADE_MODERATELY),
-    (65, GRADE_MODERATELY),
-    (60, GRADE_MODERATELY),  # boundary
+    (74.9, GRADE_PARTLY),
+    (65, GRADE_PARTLY),
+    (60, GRADE_PARTLY),  # boundary
     (59.9, GRADE_NOT),
     (25, GRADE_NOT),
     (0, GRADE_NOT),
@@ -232,13 +232,13 @@ def _measure_ranking_order() -> Result:
         )
     # The Must-have cap binds whatever the blend says (Runbook 14.1 and the
     # one cap number, `miti.caps`): a failed Must-have never grades above
-    # Moderately Matching.
+    # Partly Matching.
     for label, pre, overall, failed in RANKING_CASES:
         if not failed:
             continue
         key = ranking.rank_score(pre, "scored", overall, failed, RANKING_WEIGHT_PCT)
         result.record(
-            ranking.grade_word(key) in (GRADE_MODERATELY, GRADE_NOT),
+            ranking.grade_word(key) in (GRADE_PARTLY, GRADE_NOT),
             f"{label} graded {ranking.grade_word(key)!r} past the Must-have cap",
         )
     return result
@@ -450,7 +450,7 @@ def _measure_question_counts_by_grade() -> Result:
 def _measure_unanswered_grades_not_matching() -> Result:
     """A question nobody answered grades Not Matching. It used to reach
     `_stable_score`, which hashes into 45..94: over 20,000 seeds, 69.6% of
-    gibberish graded Moderately Matching or better."""
+    gibberish graded Partly Matching or better."""
     result = Result("unanswered_is_not_matching")
     grade = grade_for_percent(fa.UNANSWERED_SCORE)
     result.record(grade == GRADE_NOT, f"UNANSWERED_SCORE grades {grade!r}")
@@ -462,7 +462,7 @@ def _measure_unanswered_grades_not_matching() -> Result:
 
 
 def _measure_probe_selection() -> Result:
-    """Suggested interview questions anchor on whatever graded Moderately
+    """Suggested interview questions anchor on whatever graded Partly
     Matching or Not Matching, and on nothing else."""
     result = Result("probe_anchors")
     from app.services.rating import MODERATE_OR_BELOW, PROBE_THRESHOLD

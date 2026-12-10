@@ -514,7 +514,7 @@ def confidence_label(
 class Aggregate:
     """The whole deterministic outcome. Every intermediate value is kept.
 
-    Kept rather than discarded because "why did this candidate get Moderately
+    Kept rather than discarded because "why did this candidate get Partly
     Matching" is the question a recruiter actually asks, and an aggregate that
     reported only its answer would make it unanswerable without a rerun.
     """
@@ -706,7 +706,7 @@ def _bucket_score(grades: Sequence[SkillGrade]) -> float:
 
 #: How far apart two words are on the four-grade scale before an evaluator's
 #: reading of a skill counts as DISAGREEING with Miti's grade of it. Two steps
-#: (Highly Matching against Moderately Matching, say) is a real disagreement;
+#: (Highly Matching against Partly Matching, say) is a real disagreement;
 #: one step is ordinary boundary noise on a four-band scale.
 DIVERGENCE_STEPS = 2
 

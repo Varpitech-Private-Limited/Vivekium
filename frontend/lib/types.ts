@@ -525,7 +525,7 @@ export interface ApplicationStatusResponse {
 export const RATING_GRADES = [
   "Highly Matching",
   "Matching",
-  "Moderately Matching",
+  "Partly Matching",
   "Not Matching",
 ] as const;
 export type RatingGrade = (typeof RATING_GRADES)[number];

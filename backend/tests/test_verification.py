@@ -198,7 +198,7 @@ def test_a_not_matching_must_have_caps_the_overall_grade() -> None:
 def test_the_cap_is_satisfied_when_overall_is_already_capped() -> None:
     verdict = ppi_report.verify_report(
         _full_report(must_have_score=30),
-        overall_grade=rating.GRADE_MODERATELY,
+        overall_grade=rating.GRADE_PARTLY,
     )
     assert not any(f.issue == "must_have_cap_violated" for f in verdict.findings)
 

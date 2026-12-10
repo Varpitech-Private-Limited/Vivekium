@@ -180,7 +180,7 @@ export interface AIReachQuery {
 export type ConfidenceLabel =
   | "Highly Matching"
   | "Matching"
-  | "Moderately Matching"
+  | "Partly Matching"
   | "Not Matching";
 
 export interface BDJobCard {

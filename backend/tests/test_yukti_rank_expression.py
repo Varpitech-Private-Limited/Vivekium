@@ -9,7 +9,7 @@ compares every cell with the twin.
 
 Also pinned, because each is the property the design exists for:
 * the Must-have cap is applied AFTER the blend: a failed Must-have never grades
-  above Moderately Matching, whatever the resume said;
+  above Partly Matching, whatever the resume said;
 * the cap never manufactures a key: Postgres' `LEAST` ignores a NULL, and a
   candidate with no reading and no overall must stay keyless;
 * the words: the grade word at inclusive-upward boundaries, the ratio as a
@@ -120,7 +120,7 @@ def test_a_failed_must_have_never_grades_above_moderately_matching(grid) -> None
         if cell["has_report"] and cell["failed"] and cell["key"] is not None
     ]
     assert graded, "the grid produced no capped cell, so this sweep proves nothing"
-    assert set(graded) <= {rating.GRADE_MODERATELY, rating.GRADE_NOT}
+    assert set(graded) <= {rating.GRADE_PARTLY, rating.GRADE_NOT}
 
 
 def test_the_cap_never_gives_a_key_to_a_candidate_who_has_none(grid) -> None:
@@ -136,11 +136,11 @@ def test_the_cap_never_gives_a_key_to_a_candidate_who_has_none(grid) -> None:
 def test_the_cap_is_applied_after_the_blend() -> None:
     """Overall 74 with a failed Must-have, a perfect resume and the default
     70/30 ratio: the blend is 81.8, and the cap brings it back to the ceiling,
-    which grades Moderately Matching. Applied inside the blend (to the overall
+    which grades Partly Matching. Applied inside the blend (to the overall
     alone) it would have come out Matching."""
     key = ranking.rank_score(100.0, "scored", 74, True, 70)
     assert key == ranking.must_have_ceiling()
-    assert ranking.grade_word(key) == rating.GRADE_MODERATELY
+    assert ranking.grade_word(key) == rating.GRADE_PARTLY
     uncapped = ranking.rank_score(100.0, "scored", 74, False, 70)
     assert uncapped == pytest.approx(81.8)
     assert ranking.grade_word(uncapped) == rating.GRADE_MATCHING
@@ -157,7 +157,7 @@ def test_the_ceiling_is_the_one_runbook_number() -> None:
     assert ranking.must_have_ceiling() == caps.band_ceiling(
         caps.BAND_CONSIDER_WITH_RESERVATIONS
     )
-    assert rating.grade_for_percent(ranking.must_have_ceiling()) == rating.GRADE_MODERATELY
+    assert rating.grade_for_percent(ranking.must_have_ceiling()) == rating.GRADE_PARTLY
 
 
 def test_the_ranked_statuses_are_the_configs_words() -> None:
@@ -182,8 +182,8 @@ def test_the_total_order_ends_in_arrival_then_id() -> None:
         (90.0, rating.GRADE_HIGHLY),
         (89.99999999999999, rating.GRADE_HIGHLY),
         (75.0, rating.GRADE_MATCHING),
-        (74.9, rating.GRADE_MODERATELY),
-        (60.0, rating.GRADE_MODERATELY),
+        (74.9, rating.GRADE_PARTLY),
+        (60.0, rating.GRADE_PARTLY),
         (59.9, rating.GRADE_NOT),
         (None, None),
     ],

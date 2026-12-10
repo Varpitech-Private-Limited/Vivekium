@@ -107,7 +107,7 @@ function darkToken(name: string): [number, number, number] {
 const GRADE_PAIRS: Array<[string, string, string]> = [
   ["Highly Matching", "rating-1", "rating-1-bg"],
   ["Matching", "rating-2", "rating-2-bg"],
-  ["Moderately Matching", "rating-3", "rating-3-bg"],
+  ["Partly Matching", "rating-3", "rating-3-bg"],
   ["Not Matching", "rating-5", "rating-5-bg"],
 ];
 

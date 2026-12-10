@@ -501,7 +501,7 @@ def test_column_4_is_the_word_for_the_ranked_tables_rank(
 
     Every row's Vivekium Grade is the word for `yukti.ranking.rank_score` over
     that row's seeded inputs: the resume check blended 30/70 with the Tatva
-    Assessment, a failed Must-have capping it at Moderately Matching, and the
+    Assessment, a failed Must-have capping it at Partly Matching, and the
     resume check alone where there is no graded report. A dashboard that read
     anything else (the evaluation's composite, the old score) fails here.
     """
@@ -522,7 +522,7 @@ def test_column_4_is_the_word_for_the_ranked_tables_rank(
             assert row["ranking_state"] == dashboard.GRADE_STATES[expected]
 
     capped = rows["Capped Assessed"]
-    assert capped["ranking_label"] == rating.GRADE_MODERATELY
+    assert capped["ranking_label"] == rating.GRADE_PARTLY
     assert dashboard.MUST_HAVE_CAPPED_NOTE in capped["ranking_note"]
     # The resume said Highly Matching; column 3 keeps saying so, because the
     # cap is the ASSESSMENT's finding and column 3 is the resume's.
@@ -909,7 +909,7 @@ def test_a_reviewer_who_changes_their_mind_leaves_one_divergence_not_three(
     assert len(asyncio.run(_divergence_records(world, link_id))) == 1
 
     # And coming back into agreement withdraws it entirely. The machine graded
-    # this candidate Moderately Matching, which `hold` agrees with.
+    # this candidate Partly Matching, which `hold` agrees with.
     _as(caller, world, Role.recruiter)
     caller.http.put(
         f"{BASE}/jobs/{world.job}/candidates/{link_id}/team-review",

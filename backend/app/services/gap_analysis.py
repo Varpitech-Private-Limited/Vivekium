@@ -3,7 +3,7 @@
 WHAT THIS REPLACED
 ------------------
 "Suggested interview questions": eight to ten probes in a flat list, anchored on
-whatever graded Moderately Matching or below, generated from the item REMARKS
+whatever graded Partly Matching or below, generated from the item REMARKS
 alone. Draft v4 replaces it entirely. Nothing about gaps or probes appears
 anywhere else in the report.
 
@@ -29,7 +29,7 @@ THE CAP IS STATED, NOT IMPLIED
 ------------------------------
 If any Must-have item graded Not Matching, the section says so in words, at the
 top of the Must-have group. The alternative is a reader noticing an Overall
-Grade of Moderately Matching beside strong individual grades and having to work
+Grade of Partly Matching beside strong individual grades and having to work
 out why -- and the whole point of writing the rule down is that nobody should
 have to.
 
@@ -58,7 +58,7 @@ from app.services import (
     ppi,
 )
 from app.services.rating import (
-    GRADE_MODERATELY,
+    GRADE_PARTLY,
     GRADE_NOT,
     GRADES,
     MODERATE_OR_BELOW,
@@ -103,7 +103,7 @@ PROBE_PROMPT = "report_gap_probes"
 #: them: two literals would let the call move tier while the record did not.
 PROBE_TASK_TYPE = "report_synthesis"
 
-#: A gap is an item graded Moderately Matching or Not Matching. The rule is the
+#: A gap is an item graded Partly Matching or Not Matching. The rule is the
 #: same for all three aspects (spec §9.6, "Probe count Dynamically"); what
 #: differs between aspects is how many probes a gap earns, not whether it is one.
 GAP_GRADES = MODERATE_OR_BELOW
@@ -180,7 +180,7 @@ def must_have_cap_applies(dimensions: list[dict[str, Any]]) -> bool:
 
 
 def gap_items(dimensions: list[dict[str, Any]], category: str) -> list[dict[str, Any]]:
-    """This aspect's gaps, Not Matching before Moderately Matching (spec §9.6).
+    """This aspect's gaps, Not Matching before Partly Matching (spec §9.6).
 
     Sorted by score within each grade so the worst gap in a band leads it. The
     grade is the primary key rather than the score alone because the two can
@@ -191,7 +191,7 @@ def gap_items(dimensions: list[dict[str, Any]], category: str) -> list[dict[str,
         for row in dimensions
         if row.get("category") == category and row_grade(row) in GAP_GRADES
     ]
-    order = {GRADE_NOT: 0, GRADE_MODERATELY: 1}
+    order = {GRADE_NOT: 0, GRADE_PARTLY: 1}
     return sorted(
         rows,
         key=lambda row: (
@@ -471,7 +471,7 @@ def _no_gaps_statement(category: str) -> str:
 def _cap_statement(names: list[str]) -> str:
     joined = ", ".join(names)
     return (
-        "Overall Grade capped at Moderately Matching due to the Must-have "
+        "Overall Grade capped at Partly Matching due to the Must-have "
         f"gap(s) below: {joined}."
     )
 

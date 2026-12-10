@@ -1,4 +1,4 @@
-# version: 2
+# version: 3
 # Write the interview probes for one gap. services/gap_analysis.
 #
 # Loaded through app/prompts/registry.py. Placeholders are $name (never
@@ -34,7 +34,7 @@ HARD RULES:
 EXAMPLES
 
 GOOD EXAMPLE
-Item: Incident response. Grade: Moderately Matching.
+Item: Incident response. Grade: Partly Matching.
 Asked: "Tell me about a production incident you led." Answered: "We had a payment gateway timeout on a Friday evening, I paged the vendor and we failed over to the secondary processor after about forty minutes."
 Probe: "You mentioned failing over to the secondary processor after the gateway timed out, so walk me through what you checked before making that call and who you needed to agree it with."
 Why it is right: it quotes the candidate's own decision, goes somewhere the original question did not, and says nothing about the assessment.

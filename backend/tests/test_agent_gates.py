@@ -202,7 +202,7 @@ def test_an_unscored_answer_fails() -> None:
 
 
 def test_the_hard_cap_fails_when_overall_outranks_a_failed_must_have() -> None:
-    """Any Must-have graded Not Matching caps Overall at Moderately Matching,
+    """Any Must-have graded Not Matching caps Overall at Partly Matching,
     with no override. Checked arithmetically, because asking a model whether it
     applied its own cap asks the component that got it wrong."""
     scoring = dict(
@@ -225,7 +225,7 @@ def test_the_hard_cap_fails_when_overall_outranks_a_failed_must_have() -> None:
 def test_the_hard_cap_allows_an_overall_at_or_below_the_ceiling() -> None:
     """The cap is `min`, never an assignment: a candidate already grading Not
     Matching must stay there rather than being promoted into the capped band."""
-    for overall in (rating.GRADE_MODERATELY, rating.GRADE_NOT):
+    for overall in (rating.GRADE_PARTLY, rating.GRADE_NOT):
         scoring = dict(
             GOOD_SCORING,
             item_grades=[

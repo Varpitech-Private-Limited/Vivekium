@@ -257,7 +257,7 @@ from app.services import ppi as ppi_service
 def test_band_index_runs_innermost_to_outermost() -> None:
     assert band_index_for("Not Matching") == 1
     assert band_index_for("Highly Matching") == len(RADAR_BANDS)
-    assert band_index_for("Moderately Matching") == 2
+    assert band_index_for("Partly Matching") == 2
 
 
 def test_an_unknown_band_lands_innermost_rather_than_raising() -> None:
