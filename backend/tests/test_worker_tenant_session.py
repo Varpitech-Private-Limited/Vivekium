@@ -45,7 +45,7 @@ import sqlalchemy as sa
 
 import app.workers.tasks  # noqa: F401  -- registration side effect
 from app.workers import registry, runtime, tasks
-from app.workers.registry import RLS_BYPASS, RLS_SCOPES, RLS_TENANT, Route, all_specs
+from app.workers.registry import RLS_BYPASS, RLS_SCOPES, RLS_TENANT, Queue, all_specs
 from app.workers.runtime import (
     TENANT_OWNER_TABLES,
     TaskContext,
@@ -88,7 +88,7 @@ def test_the_converted_set_is_exactly_the_tenant_set() -> None:
 
 def test_a_registration_without_a_scope_is_refused_at_import() -> None:
     with pytest.raises(TypeError):
-        registry.task(name="pickready.test_no_scope", route=Route.LAMBDA)  # type: ignore[call-arg]
+        registry.task(name="pickready.test_no_scope", queue=Queue.MAIL)  # type: ignore[call-arg]
 
 
 @pytest.mark.parametrize(
@@ -98,7 +98,7 @@ def test_a_registration_without_a_scope_is_refused_at_import() -> None:
 def test_a_malformed_scope_is_refused(rls: str, reason: str) -> None:
     name = f"pickready.test_malformed_{uuid.uuid4().hex[:8]}"
     with pytest.raises(ValueError):
-        registry.task(name=name, route=Route.LAMBDA, rls=rls, rls_reason=reason)(lambda: None)
+        registry.task(name=name, queue=Queue.MAIL, rls=rls, rls_reason=reason)(lambda: None)
     with pytest.raises(registry.UnknownTask):
         registry.resolve(name)
 

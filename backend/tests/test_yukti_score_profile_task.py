@@ -123,9 +123,9 @@ async def test_a_closed_job_is_not_read(monkeypatch) -> None:
     assert row["yukti_status"] == config.STATUS_PENDING
 
 
-def test_the_task_is_a_short_lambda_task_with_one_retry() -> None:
+def test_the_task_is_a_bulk_task_with_one_retry() -> None:
     from app.workers import tasks  # noqa: F401  (registers every task)
 
     spec = registry.resolve("pickready.yukti_score_profile")
-    assert spec.route is registry.Route.LAMBDA
+    assert spec.queue is registry.Queue.BULK and not spec.container
     assert spec.max_attempts == 2

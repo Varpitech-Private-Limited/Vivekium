@@ -42,7 +42,7 @@ message does, so:
 
 INDEX TIME ONLY, NEVER THE INTERACTIVE PATH
 --------------------------------------------
-One model call per changed chunk. That is affordable on `Route.LAMBDA`, where
+One model call per changed chunk. That is affordable in the bulk worker, where
 `pickready.index_document` already runs and nobody is waiting, and it is not
 affordable on a request handler. Putting it on one would spend the whole
 interactive budget before generation started, which is the argument

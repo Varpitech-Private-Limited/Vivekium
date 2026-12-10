@@ -144,8 +144,11 @@ def test_each_function_runs_the_image_of_its_runtime():
     composition = _source(PRODUCTION / "main.tf")
     images = re.search(r"images\s*=\s*\{([^}]*)\}", _module_call(composition, "functions"))
     assert images, "the functions module takes one image per function"
-    pairs = dict(re.findall(r"(\w+)\s*=\s*local\.(\w+)", images.group(1)))
-    assert pairs == {"api": "python_image", "worker": "python_image", "migrate": "python_image", "web": "node_image"}
+    pairs = dict(re.findall(r"([\w-]+)\s*=\s*local\.(\w+)", images.group(1)))
+    assert pairs == {
+        "api": "python_image", "worker": "python_image", "worker-long": "python_image",
+        "migrate": "python_image", "web": "node_image",
+    }
     assert "local.python_image.uri" in _module_call(composition, "media_task")
 
 
@@ -239,3 +242,36 @@ def test_the_parameter_path_is_granted_as_the_loader_asks_for_it():
     assert iam.count('parameter${var.parameter_path}",') == iam.count('sid     = "OwnParameters"') == 2
     main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
     assert re.search(r'parameter_path\s+= "/vivekium/production/"', main)
+
+
+def test_every_queue_has_one_worker_whose_timeout_fits_it():
+    """Rebuild 3.5: each queue is consumed by one worker, with partial batch
+    failures reported, and an SQS event source refuses a function whose timeout
+    exceeds the queue's visibility timeout."""
+    queues = _module_source("queues")
+    default = re.search(r'variable\s+"queues"\s*\{(.*?)\n\}', queues, re.S).group(1)
+    visibility = {
+        name: int(seconds)
+        for name, seconds in re.findall(r'"?([a-z-]+)"?\s*=\s*\{\s*visibility_timeout_seconds\s*=\s*(\d+)', default)
+    }
+    functions = _module_source("functions")
+    consumer = dict(re.findall(
+        r'^\s*([a-z-]+)\s*=\s*"(worker(?:-long)?)"\s*$',
+        re.search(r"consumer\s*=\s*\{(.*?)\}", functions, re.S).group(1),
+        re.M,
+    ))
+    assert set(consumer) == set(visibility)
+    timeouts = {
+        name: int(seconds)
+        for name, seconds in re.findall(
+            r'^\s*(worker(?:-long)?)\s*=\s*\{\s*command\s*=\s*\[[^\]]*\],\s*timeout\s*=\s*(\d+)',
+            functions,
+            re.M,
+        )
+    }
+    assert set(timeouts) == {"worker", "worker-long"}
+    for queue, worker in consumer.items():
+        assert timeouts[worker] <= visibility[queue], (queue, worker)
+    [mapping] = list(_blocks(functions, "resource", "aws_lambda_event_source_mapping"))
+    assert 'function_response_types = ["ReportBatchItemFailures"]' in mapping
+    assert "local.consumer[each.key]" in mapping

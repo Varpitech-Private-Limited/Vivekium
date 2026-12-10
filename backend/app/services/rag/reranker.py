@@ -44,7 +44,7 @@ operator.
 
 WHERE IT RUNS
 -------------
-`pickready.run_matching` is `Route.ECS` and measured in minutes, so a 50 to
+`pickready.run_matching` is bulk-queue work measured in minutes, so a 50 to
 200ms round trip over roughly fifty documents is absorbed with no interactive
 cap at risk. This module is not on any interactive path and must not be put on
 one without its own timeout budget being re-argued.

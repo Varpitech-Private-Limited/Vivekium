@@ -9,7 +9,7 @@ variable "alert_email" {
 }
 
 variable "function_names" {
-  description = "Function names to alarm on, keyed api, web, worker."
+  description = "Function names to alarm on, keyed by function (api, web, worker, ...)."
   type        = map(string)
 }
 
@@ -42,4 +42,9 @@ variable "api_timeout_seconds" {
   description = "Must equal the api function timeout in the functions module."
   type        = number
   default     = 120
+}
+
+variable "scoring_log_group_name" {
+  description = "Log group of the worker that runs assessment scoring (the scoring queue's consumer)."
+  type        = string
 }

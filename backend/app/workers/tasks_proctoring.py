@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.workers.dispatch import dispatch, dispatch_after_commit
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 from app.workers.runtime import (
     worker_session as _worker_session,
     _run,
@@ -32,7 +32,7 @@ _REPORT_RETRY_BATCH = 200
 
 @task(
     name="pickready.generate_proctoring_report",
-    route=Route.ECS,
+    queue=Queue.SCORING,
     rls="bypass",
     rls_reason=(
         "the report names the candidate: reads the candidate row, which a tenant "
@@ -100,7 +100,7 @@ def generate_proctoring_report(link_id: str):
 
 @task(
     name="pickready.reconcile_proctoring_sessions",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="a sweep: one run reads every tenant's rows",
 )

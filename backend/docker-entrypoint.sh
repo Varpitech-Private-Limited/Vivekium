@@ -7,10 +7,10 @@
 # Usage: docker-entrypoint.sh [api|agent|lambda|migrate] [extra args...]
 #
 # The Celery `worker`, `mail-worker` and `beat` roles were removed on
-# 2026-09-04. Short work now runs in the `readypick-task-worker` Lambda, long
-# work as one on-demand Fargate task per dispatch (the `agent` role below), and
-# the periodic sweeps are EventBridge Scheduler rules invoking the worker with
-# the same payload a dispatch sends. What the mail-worker split existed to
+# 2026-09-04. Work now waits in five SQS queues consumed by the worker
+# functions; video processing runs as one on-demand Fargate task per message
+# (the `agent` role below), and the sweeps are EventBridge Scheduler rules
+# sending the same payload a dispatch sends. What the mail-worker split existed to
 # guarantee -- that a staff invitation can never wait behind an LLM chain --
 # now holds structurally: the two kinds of work do not share a pool, because
 # neither of them has a pool.

@@ -368,42 +368,37 @@ def _task_dispatch_check():
     """Can this process actually hand work off?
 
     The Celery version of this check pinged the worker pool. There is no pool
-    any more, so the equivalent question is whether the functions a dispatch
-    targets exist and are ready to be invoked. `lambda:GetFunction` answers
-    exactly that and starts nothing, which matters: a probe that dispatched a
-    real task to find out would run one every time somebody validated a stack.
-
-    A function that exists but is not Active is reported as a FAILURE rather
-    than a pass with a note. Pending is what a function looks like while its
-    image is still being provisioned, and an invoke during that window fails.
+    any more, so the equivalent question is whether every queue a dispatch
+    targets is configured and answers. `sqs:GetQueueAttributes` answers exactly
+    that and sends nothing, which matters: a probe that dispatched a real task
+    to find out would run one every time somebody validated a stack.
     """
     from app.workers import dispatch as dispatch_mod
+    from app.workers.registry import Queue
 
     mode = dispatch_mod.backend()
     if mode != dispatch_mod.BACKEND_AWS:
-        return PASS, f"dispatch backend is {mode!r}; no remote functions to probe"
+        return PASS, f"dispatch backend is {mode!r}; no queues to probe"
 
     import boto3
     from botocore.config import Config
 
     client = boto3.client(
-        "lambda",
+        "sqs",
         region_name=get_settings().aws_region,
         config=Config(connect_timeout=5, read_timeout=10),
     )
-    wanted = (dispatch_mod.WORKER_FUNCTION, dispatch_mod.TRIGGER_FUNCTION)
     broken = []
-    for name in wanted:
+    for queue in Queue:
         try:
-            state = client.get_function(FunctionName=name)["Configuration"].get("State")
+            client.get_queue_attributes(
+                QueueUrl=dispatch_mod.queue_url(queue), AttributeNames=["QueueArn"]
+            )
         except Exception as exc:  # noqa: BLE001 -- reported, not swallowed
-            broken.append(f"{name}: {type(exc).__name__}")
-            continue
-        if state != "Active":
-            broken.append(f"{name}: state={state}")
+            broken.append(f"{queue.value}: {type(exc).__name__}")
     if broken:
         return FAIL, "; ".join(broken)
-    return PASS, f"{len(wanted)} dispatch function(s) Active: {', '.join(wanted)}"
+    return PASS, f"{len(Queue)} dispatch queue(s) answer"
 
 
 def _env_check():

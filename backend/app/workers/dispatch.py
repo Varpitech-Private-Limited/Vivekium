@@ -6,11 +6,12 @@ back a run id it can hand to a client for polling.
 
 THE THREE BACKENDS ARE THREE REAL DEPLOYMENTS, NOT A FALLBACK CHAIN
 -------------------------------------------------------------------
-`aws` invokes Lambda. `local` runs the task in a thread in this process, which
-is what the docker-compose stack does because there is no Lambda on a laptop.
-`record` accepts the dispatch, runs nothing, and remembers it, which is what
-the test suite does because executing a task would make every route test depend
-on a model provider.
+`aws` sends one SQS message to the queue the task declares (`registry.Queue`).
+`local` runs the task in a thread in this process, which is what the
+docker-compose stack does because there is no queue on a laptop. `record`
+accepts the dispatch, runs nothing, and remembers it, which is what the test
+suite does because executing a task would make every route test depend on a
+model provider.
 
 Nothing falls back to anything. The backend is chosen once from configuration
 and a failure inside it RAISES, so a caller that wants best-effort behaviour
@@ -20,14 +21,13 @@ failure and degrade visibly (a skipped outreach recipient says it could not be
 queued), and a dispatcher that swallowed the error would turn those into
 silence.
 
-WHY LONG WORK IS STILL ADDRESSED THROUGH A LAMBDA
--------------------------------------------------
-`Route.ECS` does not call `ecs:RunTask` from here. It invokes
-`readypick-assessment-trigger`, whose entire job is that one call. The reason is
-least privilege: running a Fargate task means holding `iam:PassRole` over the
-assessment agent's task role, and that is a privilege-escalation primitive,
-since anything that can pass a role can run code as it. The API service has no
-business holding it. A 128MB function that does nothing else can.
+THE QUEUE, NOT THE CALLER, DECIDES WHO RUNS IT
+----------------------------------------------
+A message is the dispatch payload (`payload_for`) and nothing else. The worker
+function consuming the queue runs it (`entrypoints/lambda_worker`), or, for the
+one `container=True` task, starts a Fargate task with it
+(`workers/container.py`). Nothing here holds `iam:PassRole` or invokes a
+function, so the API can enqueue and can start nothing itself.
 
 TIMEOUTS ARE EXPLICIT, BECAUSE THIS EXACT MISTAKE HAS BEEN MADE HERE BEFORE
 --------------------------------------------------------------------------
@@ -39,8 +39,8 @@ and was killed at the 900-second ceiling having written nothing.
 
 botocore has the same shape of default (a 60-second connect timeout, and
 retries on top). The client below sets both timeouts short and caps the
-attempts, so a Lambda control-plane problem costs a request a few seconds and
-an exception the caller can handle, never a hung worker.
+attempts, so an SQS problem costs a request a few seconds and an exception the
+caller can handle, never a hung worker.
 """
 from __future__ import annotations
 
@@ -52,23 +52,13 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 from app.core.config import get_settings
-from app.workers.registry import Route, TaskSpec, resolve
+from app.workers.registry import Queue, TaskSpec, resolve
 
 logger = logging.getLogger(__name__)
 
 BACKEND_AWS = "aws"
 BACKEND_LOCAL = "local"
 BACKEND_RECORD = "record"
-
-#: The generic worker Lambda. One function runs every `Route.LAMBDA` task,
-#: because they share an image, a role and a set of secrets, and one function
-#: per task would multiply the deployment surface by thirty for no isolation
-#: anybody asked for. The three agent functions are separate for the opposite
-#: reason: they are request/response and sized differently.
-WORKER_FUNCTION = "readypick-task-worker"
-
-#: Invoked for `Route.ECS`. Calls `ecs:RunTask` and returns. See the docstring.
-TRIGGER_FUNCTION = "readypick-assessment-trigger"
 
 
 class DispatchError(RuntimeError):
@@ -80,15 +70,15 @@ class TaskHandle:
     """What the caller gets back.
 
     `id` is generated HERE rather than returned by the platform, so a request
-    handler has the polling id before the invoke completes and an asynchronous
-    invoke does not have to be waited on to learn it. Celery generated its task
+    handler has the polling id before the message is sent and nothing has to
+    be waited on to learn it. Celery generated its task
     ids client-side for the same reason, so the contract the frontend already
     polls against is unchanged.
     """
 
     id: str
     name: str
-    route: Route
+    queue: Queue
 
 
 @dataclass(frozen=True)
@@ -124,8 +114,8 @@ def backend() -> str:
     return chosen
 
 
-def _lambda_client():
-    """A boto3 Lambda client with bounded timeouts. See the module docstring."""
+def _sqs_client():
+    """A boto3 SQS client with bounded timeouts. See the module docstring."""
     global _client
     if _client is None:
         import boto3
@@ -133,7 +123,7 @@ def _lambda_client():
 
         settings = get_settings()
         _client = boto3.client(
-            "lambda",
+            "sqs",
             region_name=settings.aws_region,
             config=Config(
                 connect_timeout=5,
@@ -150,27 +140,33 @@ def reset_client() -> None:
     _client = None
 
 
+def queue_url(queue: Queue) -> str:
+    """The URL of `queue`, from `QUEUE_URLS` (set by Terraform on every
+    function). A missing entry is a deployment error and raises: guessing a
+    URL would send the work somewhere nothing consumes."""
+    url = (get_settings().queue_urls or {}).get(queue.value)
+    if not url:
+        raise DispatchError(f"QUEUE_URLS has no entry for the {queue.value} queue")
+    return url
+
+
 def payload_for(
     run_id: str,
     spec: TaskSpec,
     args: Sequence[Any],
     kwargs: dict,
-    dispatch_attempt: int = 0,
 ) -> dict:
-    """The one wire format. Both entry points parse exactly this shape.
+    """The one wire format: an SQS message body, a schedule's input and the
+    Fargate task's assignment are all exactly this shape.
 
     Arguments are JSON, which is what Celery's `task_serializer="json"` already
     required, so nothing that was dispatchable before has become undispatchable.
-    `dispatch_attempt` counts the sweep's re-drives of this run. The trigger
-    Lambda folds it into the `RunTask` client token, so a platform retry of one
-    invoke cannot start two tasks while a deliberate re-drive can start one.
     """
     return {
         "run_id": run_id,
         "task": spec.name,
         "args": list(args),
         "kwargs": dict(kwargs),
-        "dispatch_attempt": dispatch_attempt,
     }
 
 
@@ -206,7 +202,7 @@ def _ledger_row(spec: TaskSpec, run_id: str, args, kwargs, **meta):
     from app.workers import jobs
 
     return jobs.new_row(
-        run_id, kind=spec.name, route=spec.route.value, args=args, kwargs=kwargs, **meta
+        run_id, kind=spec.name, route=spec.placement, args=args, kwargs=kwargs, **meta
     )
 
 
@@ -235,22 +231,21 @@ def dispatch_after_commit(
     """Hand `name` off to run once `session`'s transaction COMMITS.
 
     THE OUTBOX. A `background_jobs` row is added to `session` here, so it
-    commits or rolls back WITH the caller's own writes. The invoke after the
-    commit is only the fast path: if it is lost (Lambda control plane down, a
-    crash between commit and invoke, an ECS refusal an async invoke cannot
-    report) the row is still `queued` and `pickready.sweep_background_jobs`
+    commits or rolls back WITH the caller's own writes. The send after the
+    commit is only the fast path: if it is lost (SQS unreachable, a crash
+    between commit and send) the row is still `queued` and `pickready.sweep_background_jobs`
     re-drives it. A dispatched job is therefore never silent.
 
     The handle, with its client-side id, is returned NOW, so a route can put
     the polling id in its response exactly as it does with `dispatch`. The
-    invoke itself happens from SQLAlchemy's `after_commit`
+    send itself happens from SQLAlchemy's `after_commit`
     (`core/after_commit.on_commit`):
 
     - A rolled-back transaction dispatches NOTHING and records NOTHING.
     - The task can never start before the rows it reads are visible.
     - Everything that can fail for a PROGRAMMING reason is checked here,
       inside the request, where raising is correct (`_prepare`).
-    - A `DispatchError` from the invoke is LOGGED at ERROR, never raised out of
+    - A `DispatchError` from the send is LOGGED at ERROR, never raised out of
       `commit()`: the write is durable and the outbox row will be re-driven.
 
     `resource_type`/`resource_id` name what the job is about, so a screen can
@@ -272,7 +267,7 @@ def dispatch_after_commit(
         )
     )
     _send_when_committed(session, spec, run_id, args, kwargs)
-    return TaskHandle(id=run_id, name=spec.name, route=spec.route)
+    return TaskHandle(id=run_id, name=spec.name, queue=spec.queue)
 
 
 async def dispatch_once_after_commit(
@@ -325,7 +320,7 @@ async def dispatch_once_after_commit(
     )
     if result.rowcount:
         _send_when_committed(session, spec, run_id, args, kwargs)
-        return TaskHandle(id=run_id, name=spec.name, route=spec.route)
+        return TaskHandle(id=run_id, name=spec.name, queue=spec.queue)
     existing = (
         await session.execute(
             select(BackgroundJob.id).where(
@@ -335,21 +330,18 @@ async def dispatch_once_after_commit(
         )
     ).scalar_one_or_none()
     logger.info("dispatch.deduplicated task=%s dedupe_key=%s", spec.name, dedupe_key)
-    return TaskHandle(id=str(existing or run_id), name=spec.name, route=spec.route)
+    return TaskHandle(id=str(existing or run_id), name=spec.name, queue=spec.queue)
 
 
 async def redrive(job: Any, attempt: int):
-    """Start (again) the run a `background_jobs` row describes. For the sweep.
+    """Send (again) the run a `background_jobs` row describes. For the sweep.
 
-    Unlike the fast path this WAITS for the answer, because the sweep is the
-    thing that must learn why a start failed:
-
-    - `Route.ECS` invokes the trigger synchronously. A `RunTask` refusal comes
-      back as a function error whose message carries a `[capacity]` or
-      `[refused]` tag (`lambda/assessment_trigger`), so quota exhaustion is
-      recorded as `capacity_blocked` instead of being inferred from silence.
-    - `Route.LAMBDA` is an async invoke; `202` is acceptance, and the worker's
-      own claim is what makes the job `running`.
+    Unlike the fast path this reports instead of raising, because the sweep is
+    the thing that must record why a send failed. A sent message is acceptance
+    and nothing more: the worker's own claim is what makes the job `running`,
+    and a container start the platform refuses for capacity is recorded by the
+    worker (`container.start`), not here. `attempt` is the sweep's re-drive
+    count; a new message is a new start, so it needs no token of its own.
 
     Returns a `jobs.Outcome`; a refusal is an outcome, not an exception.
     """
@@ -360,7 +352,7 @@ async def redrive(job: Any, attempt: int):
     spec = resolve(job.kind)
     payload = job.payload or {}
     body = payload_for(
-        str(job.id), spec, payload.get("args") or [], payload.get("kwargs") or {}, attempt
+        str(job.id), spec, payload.get("args") or [], payload.get("kwargs") or {}
     )
     mode = backend()
     if mode == BACKEND_RECORD:
@@ -376,43 +368,14 @@ async def redrive(job: Any, attempt: int):
         _run_locally(body)
         return jobs.Outcome(True)
 
-    ecs = spec.route is Route.ECS
-    function = TRIGGER_FUNCTION if ecs else WORKER_FUNCTION
-
-    def _invoke():
-        return _lambda_client().invoke(
-            FunctionName=function,
-            InvocationType="RequestResponse" if ecs else "Event",
-            Payload=json.dumps(body).encode("utf-8"),
-        )
-
     try:
-        response = await asyncio.to_thread(_invoke)
-    except Exception as exc:  # noqa: BLE001 -- reported as an outcome, not raised
+        await asyncio.to_thread(_send_message, spec, body)
+    except DispatchError as exc:
         logger.warning(
-            "dispatch.redrive_invoke_failed task=%s function=%s error=%s",
-            spec.name, function, type(exc).__name__,
+            "dispatch.redrive_send_failed task=%s queue=%s attempt=%d error=%s",
+            spec.name, spec.queue.value, attempt, exc,
         )
-        return jobs.Outcome(False, jobs.FAIL_DISPATCH, type(exc).__name__)
-    if response.get("FunctionError"):
-        message = ""
-        try:
-            message = str(json.loads(response["Payload"].read()).get("errorMessage", ""))
-        except (ValueError, AttributeError):
-            logger.info("dispatch.redrive_error_payload_unreadable task=%s", spec.name)
-        capacity = "[capacity]" in message
-        logger.warning(
-            "dispatch.redrive_refused task=%s run_id=%s class=%s",
-            spec.name, job.id, "capacity" if capacity else "refused",
-        )
-        return jobs.Outcome(
-            False,
-            jobs.FAIL_CAPACITY if capacity else jobs.FAIL_DISPATCH,
-            "run_task_capacity" if capacity else "run_task_refused",
-        )
-    status_code = int(response.get("StatusCode") or 0)
-    if status_code not in (200, 202):
-        return jobs.Outcome(False, jobs.FAIL_DISPATCH, f"status_{status_code}")
+        return jobs.Outcome(False, jobs.FAIL_DISPATCH, str(exc)[:200])
     return jobs.Outcome(True)
 
 
@@ -443,43 +406,37 @@ def _send(
                 RecordedDispatch(id=run_id, name=spec.name, args=args, kwargs=kwargs)
             )
         logger.info("dispatch.recorded task=%s run_id=%s", spec.name, run_id)
-        return TaskHandle(id=run_id, name=spec.name, route=spec.route)
+        return TaskHandle(id=run_id, name=spec.name, queue=spec.queue)
 
     if mode == BACKEND_LOCAL:
         _run_locally(body)
-        return TaskHandle(id=run_id, name=spec.name, route=spec.route)
+        return TaskHandle(id=run_id, name=spec.name, queue=spec.queue)
 
-    function = TRIGGER_FUNCTION if spec.route is Route.ECS else WORKER_FUNCTION
+    _send_message(spec, body)
+    return TaskHandle(id=run_id, name=spec.name, queue=spec.queue)
+
+
+def _send_message(spec: TaskSpec, body: dict) -> None:
+    """One SQS message to the queue `spec` declares, or `DispatchError`."""
+    url = queue_url(spec.queue)
     try:
-        response = _lambda_client().invoke(
-            FunctionName=function,
-            InvocationType="Event",
-            Payload=json.dumps(body).encode("utf-8"),
+        response = _sqs_client().send_message(
+            QueueUrl=url, MessageBody=json.dumps(body)
         )
     except Exception as exc:  # noqa: BLE001 -- re-raised as DispatchError below
         logger.exception(
-            "dispatch.invoke_failed task=%s function=%s", spec.name, function
+            "dispatch.send_failed task=%s queue=%s", spec.name, spec.queue.value
         )
         raise DispatchError(
             f"could not dispatch {spec.name}: {type(exc).__name__}"
         ) from exc
-
-    accepted = int(response.get("StatusCode") or 0)
-    if accepted != 202:
-        # An asynchronous invoke answers 202 and nothing else. Anything here is
-        # a refusal wearing a success shape, and treating it as accepted is how
-        # work disappears behind a log line that says it was queued.
-        raise DispatchError(
-            f"{spec.name}: lambda {function} answered {accepted}, expected 202"
-        )
+    if not response.get("MessageId"):
+        # A send that names no message was not accepted, whatever the status.
+        raise DispatchError(f"{spec.name}: SQS accepted no message on {spec.queue.value}")
     logger.info(
-        "dispatch.invoked task=%s run_id=%s function=%s route=%s",
-        spec.name,
-        run_id,
-        function,
-        spec.route.value,
+        "dispatch.sent task=%s run_id=%s queue=%s message_id=%s",
+        spec.name, body.get("run_id"), spec.queue.value, response["MessageId"],
     )
-    return TaskHandle(id=run_id, name=spec.name, route=spec.route)
 
 
 def _run_locally(body: dict) -> None:
