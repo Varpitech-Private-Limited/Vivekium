@@ -32,6 +32,7 @@ locals {
     "pickready.purge_proctoring_events",
     "pickready.sweep_consent_lifecycle",
     "pickready.sweep_bgv_reminders",
+    "pickready.sweep_bgv_runs",
     "pickready.expire_credit_lots",
   ])
 

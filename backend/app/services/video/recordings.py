@@ -442,47 +442,6 @@ async def _settle_from_store(
     return await _settle(session, segment, SEGMENT_COMPLETED)
 
 
-def purge_due_at(
-    *,
-    session_ended_at: datetime,
-    retention_days: int,
-    job_purge_due_at: datetime | None,
-) -> datetime:
-    """Owner decision D4: whichever comes first of the session end plus the
-    retention window and the job-closure purge. Pure, so the rule is
-    testable without a database."""
-    session_due = session_ended_at + timedelta(days=retention_days)
-    if job_purge_due_at is not None and job_purge_due_at < session_due:
-        return job_purge_due_at
-    return session_due
-
-
-async def stamp_purge_due(session: AsyncSession, recording: VideoRecording) -> None:
-    """Store the recording's purge date, ONCE. A date already stamped is
-    never moved, so a later settings change cannot shorten or extend a
-    deadline a candidate was already given (the closure half still wins at
-    read time; see `assessment_media_retention.due_recordings`)."""
-    if recording.media_purge_due_at is not None:
-        return
-    from app.models.candidate import JobCandidateLink  # noqa: PLC0415
-    from app.models.job import Job  # noqa: PLC0415
-
-    job_due = (
-        await session.execute(
-            select(Job.assessment_purge_due_at)
-            .join(JobCandidateLink, JobCandidateLink.job_id == Job.id)
-            .where(JobCandidateLink.id == recording.job_candidate_link_id)
-        )
-    ).scalar_one_or_none()
-    ended = recording.ended_at or recording.stored_at or datetime.now(timezone.utc)
-    recording.media_purge_due_at = purge_due_at(
-        session_ended_at=ended,
-        retention_days=get_settings().assessment_media_retention_days,
-        job_purge_due_at=job_due,
-    )
-    await session.flush()
-
-
 @dataclass(frozen=True)
 class FinalizeOutcome:
     """What finalizing achieved. `dispatch` is True when there is something
@@ -543,7 +502,6 @@ async def finalize_recording(
             error_detail="No part of the recording reached the object store.",
         )
     await session.flush()
-    await stamp_purge_due(session, recording)
     return FinalizeOutcome(
         status=recording.status, dispatch=recording.status == lifecycle.UPLOADED
     )

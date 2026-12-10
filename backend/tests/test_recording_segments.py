@@ -372,7 +372,7 @@ async def test_finalize_joins_the_segment_and_dispatches_only_after_commit(
         assert store.objects[row.s3_key] == FULL + b"end"
         assert recording.file_size_bytes == len(FULL) + 3
         assert recording.ended_at is not None
-        assert recording.media_purge_due_at == recording.ended_at + timedelta(days=90)
+        assert recording.media_purge_due_at is None
 
         # Idempotent: a double click dispatches nothing more.
         async with factory() as s:
@@ -493,7 +493,7 @@ async def test_the_sweep_completes_an_orphan_from_the_store(monkeypatch) -> None
         assert recording.status == "uploaded"
         assert recording.file_size_bytes == len(FULL) + len(b"lost-write")
         assert recording.ended_at == last_part
-        assert recording.media_purge_due_at == last_part + timedelta(days=90)
+        assert recording.media_purge_due_at is None
     finally:
         await cleanup(factory, world)
         await engine.dispose()

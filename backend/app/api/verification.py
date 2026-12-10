@@ -37,7 +37,7 @@ from app.models.conversation import (
     PARTY_EMPLOYER_HR,
 )
 from app.schemas.verification import InboundEmailIn, InboundEmailOut
-from app.services import conversations
+from app.services import bgv_runs, conversations
 from app.workers.dispatch import dispatch_after_commit
 
 logger = logging.getLogger(__name__)
@@ -217,6 +217,9 @@ async def _match_conversation_reply(
                 "WHERE id = :vid AND responded_at IS NULL"
             ),
             {"vid": str(row["bgv_verification_id"])},
+        )
+        await bgv_runs.response_arrived(
+            session, uuid.UUID(str(row["bgv_verification_id"]))
         )
     return InboundEmailOut(matched=True)
 

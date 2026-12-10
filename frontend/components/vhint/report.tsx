@@ -1,7 +1,7 @@
 "use client";
 
-// The V-HINT Analysis page in the spec's fixed order (section 3). Consent,
-// download and background verification are separate steps and not shown here.
+// The V-HINT Analysis page in the spec's fixed order (section 3). Access and
+// background verification are the page's ReportAccessPanel, below this view.
 // Nothing here edits a grade or a question (V-07, V-08).
 import * as React from "react";
 

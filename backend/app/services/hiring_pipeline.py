@@ -384,6 +384,7 @@ async def apply_transition(
             session,
             tenant_id=tenant_id,
             candidate_id=uuid.UUID(str(row["candidate_id"])),
+            link_id=link_id,
         )
         if blocked is not None:
             raise bgv_workflow.BGVIncomplete(
@@ -392,6 +393,7 @@ async def apply_transition(
                     session,
                     tenant_id=tenant_id,
                     candidate_id=uuid.UUID(str(row["candidate_id"])),
+                    link_id=link_id,
                 ),
             )
     label = STAGE_LABELS.get(status, status.replace("_", " ").title())

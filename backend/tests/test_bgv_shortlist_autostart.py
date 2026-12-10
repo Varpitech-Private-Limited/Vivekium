@@ -324,13 +324,15 @@ def test_shortlisting_opens_and_sends_one_verification_per_employer(world: World
     }
     assert {log["email_type"] for log in logs} == {"bgv_verification"}
 
+    # Through the outbox (V-12): one send per queued row, after the commit.
     sends = [
         item
         for item in dispatch_module.recorded()
-        if item.name == "pickready.send_email"
-        and item.args[2] == "bgv_verification"
+        if item.name == "pickready.send_lifecycle_email"
     ]
-    assert len(sends) == 2, dispatch_module.recorded_names()
+    assert sorted(item.args[0] for item in sends) == sorted(
+        str(log["id"]) for log in logs
+    ), dispatch_module.recorded_names()
 
 
 def test_a_fresher_is_never_asked_about_an_employer(world: World):

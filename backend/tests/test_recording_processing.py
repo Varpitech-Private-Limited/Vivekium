@@ -185,7 +185,7 @@ def test_the_segments_are_joined_in_order_stored_encrypted_then_deleted(
     assert not any(key in store.objects for key in segment_keys)
     assert row["raw_deleted"] is True
     assert stamps and all(stamp["raw_deleted_at"] is not None for stamp in stamps)
-    # Storing never moves the purge date finalize stamped (D4).
+    # Neither finalize nor storing stamps an age-based date (V-30).
     assert row["media_purge_due_at"] == due_before
 
 

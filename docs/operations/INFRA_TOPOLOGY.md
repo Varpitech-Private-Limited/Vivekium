@@ -74,7 +74,7 @@ the rebuild's buckets (`infra/modules/storage`) encrypt. Versioning is on
 | `incoming/` | the browser, on a signed link | 2 days if never claimed (`infra/modules/storage`) |
 | `project-intake/` | project evidence intake | deleted by the pipeline after derivation, HEAD-confirmed |
 | `assessment-raw/` | session recording segments (multipart) | 7 days; noncurrent versions 1 day |
-| `assessment-compressed/` | the processed recording | `assessment_media_retention_days` (90); noncurrent 1 day |
+| `assessment-compressed/` | the processed recording | 90-day backstop in the legacy stack (the database removes it at job closure); noncurrent 1 day |
 | `voice-answers/` | spoken answers | 1 day; noncurrent 1 day |
 
 The clock for a recording is `video_recordings.media_purge_due_at`, stamped
