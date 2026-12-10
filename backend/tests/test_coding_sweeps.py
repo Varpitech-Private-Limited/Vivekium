@@ -11,7 +11,7 @@ from app.services.code_execution import ExecutionOutcome
 from app.services.code_execution.fake import FakeProvider, ScriptedRun
 from app.services.coding_assessment import sweeps
 from app.workers import coding_tasks, registry, schedule
-from app.workers.registry import Route
+from app.workers.registry import Queue
 from app.workers.runtime import PermanentTaskFailure
 
 
@@ -83,11 +83,13 @@ async def test_verification_with_execution_disabled_says_so() -> None:
 
 
 def test_the_coding_tasks_are_registered_where_their_cost_says() -> None:
+    assert registry.resolve("pickready.execute_coding_submission").queue is Queue.SCORING
+    assert registry.resolve("pickready.verify_code_execution_sandbox").queue is Queue.DATA_DUTIES
     for name in (
         "pickready.execute_coding_submission",
         "pickready.verify_code_execution_sandbox",
     ):
-        assert registry.resolve(name).route is Route.LAMBDA
+        assert not registry.resolve(name).container
     spec = registry.resolve("pickready.execute_coding_submission")
     assert spec.max_attempts == 3
     from app.services.code_execution import ExecutionUnavailable

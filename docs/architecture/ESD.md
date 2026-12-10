@@ -186,7 +186,7 @@ Routes are grouped by domain (authentication, companies and staff, jobs, job set
 
 ## 19. Background processing and schedules
 
-Every task is `@task(name, route, rls)`; `Route.LAMBDA` for seconds, `Route.ECS` for minutes (scoring, question generation, recording processing). Requests dispatch with `dispatch_after_commit`. Retries live in `runtime.run_task` only. Sweeps run nightly from EventBridge Scheduler (`infra/modules/schedules`, mirrored in `workers/schedule.py`; a parity test compares them), and work due at a known moment gets a one-time schedule created by the code. Spec: [../spec/BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
+Every task is `@task(name, queue, rls)`: one of five SQS queues (waiting-person, scoring, bulk, mail, data-duties) consumed by two worker functions; only recording processing starts an on-demand Fargate task (rebuild 3.5, built, not released). Requests dispatch with `dispatch_after_commit`. Retries live in `runtime.run_task` only. Sweeps run nightly from EventBridge Scheduler (`infra/modules/schedules`, mirrored in `workers/schedule.py`; a parity test compares them), and work due at a known moment gets a one-time schedule created by the code. Spec: [../spec/BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
 
 ## 20. Caching, pagination and performance
 

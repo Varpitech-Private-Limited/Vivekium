@@ -20,3 +20,8 @@ output "web_function_url_domain" {
 output "security_group_id" {
   value = aws_security_group.functions.id
 }
+
+output "queue_consumers" {
+  description = "Queue key to the function key of the worker that consumes it."
+  value       = local.consumer
+}

@@ -9,7 +9,7 @@ import pytest
 from app.core.config import get_settings
 from app.services import security_email
 from app.workers import dispatch, registry
-from app.workers.registry import RLS_BYPASS, Route
+from app.workers.registry import RLS_BYPASS, Queue
 
 EM_DASH = chr(8212)
 
@@ -105,7 +105,7 @@ def test_the_task_is_registered_as_a_short_platform_task() -> None:
     import app.workers.tasks  # noqa: F401  registration side effect
 
     spec = registry.resolve("pickready.send_security_email")
-    assert spec.route == Route.LAMBDA
+    assert spec.queue is Queue.WAITING_PERSON
     assert spec.rls == RLS_BYPASS and spec.rls_reason
     # The signature has no sender field: a From address cannot be passed in.
     import inspect

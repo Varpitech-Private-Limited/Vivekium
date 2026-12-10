@@ -927,7 +927,7 @@ module "lambda" {
     "assessment-trigger" = {
       package                       = "zip"
       description                   = "Starts one on-demand assessment-agent task and returns. Reads no secret."
-      source_dir                    = "${path.root}/../../../../lambda/assessment_trigger"
+      source_dir                    = "${path.root}/../../lambda/assessment_trigger"
       handler                       = "handler.lambda_handler"
       memory_mb                     = 128
       timeout_seconds               = 30
