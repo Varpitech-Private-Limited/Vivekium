@@ -12,6 +12,7 @@
 | Public demo mode (A-23) | `DEMO_MODE`, `NEXT_PUBLIC_DEMO_MODE`, `DEMO_MODE_CONFIRM`, and the demo routes | On production the confirm value is `public-demo`. The code default is off. As of 2026-10-30 the pilot API task definition `readypick-pilot-api:56` sets `DEMO_MODE=true` and `DEMO_MODE_CONFIRM=public-demo`. The frontend image `readypick-pilot-frontend:46` (tag `sha-cdf9b73d358a`) was built with `NEXT_PUBLIC_DEMO_MODE=true`. Do not commit `demo_mode = true` in tfvars. [../operations/DEMO_MODE.md](../operations/DEMO_MODE.md) |
 | An LLM call | `config/llm_providers.py` first | Task type, timeout, budget, temperature, tokens, retries; register the prompt builder in `tests/test_ctc_never_in_prompt.py` |
 | A prompt | `backend/app/prompts/*.txt` | Bump `# version:`; good, bad and edge examples; sufficiency decided first |
+| The V-HINT Analysis | `services/vhint/`, `api/vhint.py`, `frontend/components/vhint/` | Words are constants in `vhint/spec.py` and `services/rating.py`, mirrored in the 0140 CHECKs; `docs/spec/V_HINT_ANALYSIS.md` first |
 | A scoring rule | `services/hiring/runbook_data/*.yaml` | Cite the Runbook section; `test_runbook_parity.py` enforces it |
 | What a candidate is assessed against | `services/assessment_contract.py` | Read the snapshot for a started conversation; the digest is logged |
 | Job setup, Skills, SWOT, publish | `services/skills.py`, `api/job_setup.py`, `docs/spec/JOB_SETUP_FLOW.md` | The approval flow is decided, not built (J-10 to J-16); do not describe it as working |

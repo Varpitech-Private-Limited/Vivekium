@@ -8,9 +8,9 @@ guesses: "Not answered" when the candidate gave no answer, and "Could not
 compare" when the answer is not in a form the code can compare (for example
 "Serving notice period" with no end date).
 
-Government numbers are never asked (V-26); the document facts are Yes or No.
-The ESI rule waits for the lawyer's threshold (V-26), so ESI reads as answered
-or "Not answered" and never "Not applicable at this pay level" until then.
+Government numbers are never asked (V-26); the document facts are Yes or No
+for PAN, Aadhaar and PF/UAN. ESI is not asked and not shown until the lawyer
+sets the threshold its rule waits for (V-26).
 """
 from __future__ import annotations
 
@@ -162,7 +162,6 @@ def compute(
             "pan": _yes_no(profile.get("doc_pan"), ("Yes", "Available", "Available for Verification")),
             "aadhaar": _yes_no(profile.get("doc_aadhaar"), ("Yes", "Available for Verification")),
             "pf_uan": _yes_no(profile.get("doc_pf_account"), ("Yes", "Available")),
-            "esi": _yes_no(profile.get("doc_esi"), ("Yes", "Available")),
         },
         "resignation_acceptance": _yes_no(profile.get("resignation_acceptance"), ("Yes",)),
     }

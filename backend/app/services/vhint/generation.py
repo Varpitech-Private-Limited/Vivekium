@@ -6,7 +6,9 @@ WHAT DECIDES WHAT
   immutable PRISM-structure report and Miti's must-have predicate. A model
   never chooses a grade (S-01).
 * Facts: code (`vhint.facts`). No model receives pay (A-09).
-* Two model calls through `llm_router.invoke_llm`, both bounded loops:
+* The five suggested outcomes (`suggest_outcomes`) come from the job
+  description and grade, before the lock.
+* Two more model calls through `llm_router.invoke_llm`, all bounded loops:
   1. `_tag`: which sub-parameter each assessed item tests, and each outcome's
      status (Reached, Not clear, Not reached) from the answers.
   2. `_write`: the summaries, sub-parameter text, probing questions, outcome
@@ -54,6 +56,7 @@ logger = logging.getLogger(__name__)
 TASK_TYPE = "report_synthesis"
 TAG_PROMPT = "vhint_tagging"
 WRITE_PROMPT = "vhint_writing"
+OUTCOMES_PROMPT = "vhint_outcomes"
 
 #: Bounds on what one prompt carries.
 _MAX_EXCHANGES = 40
@@ -76,7 +79,7 @@ class Exchange:
 
 
 def _redact(text: Any, limit: int | None = None) -> str:
-    cleaned = compensation_guard.redact_text(str(text or "")).text
+    cleaned = compensation_guard.redact_text(str(text or ""))
     return cleaned[:limit] if limit else cleaned
 
 
@@ -314,6 +317,36 @@ async def _write(
         return agent_loop.reject_defects(*defects) if defects else agent_loop.ok()
 
     return await _run("vhint_writing", execute, evaluate)
+
+
+async def suggest_outcomes(session: AsyncSession, *, job: Job, job_grade: str) -> list[str]:
+    """Five outcomes the job will be judged on (spec section 6, step 1). The
+    hiring manager edits and confirms them; nothing is locked here."""
+    payload = {
+        "job": {
+            "title": job.title,
+            "grade": job_grade,
+            "description": _redact(job.jd_markdown, 6000),
+        }
+    }
+
+    async def execute(reflection: str) -> dict:
+        return await _invoke(OUTCOMES_PROMPT, payload, reflection, session)
+
+    def evaluate(value: dict) -> agent_loop.Critique:
+        rows = value.get("outcomes")
+        if not isinstance(rows, list) or len(rows) != spec.OUTCOME_COUNT:
+            return agent_loop.reject_defects(agent_loop.Defect(
+                "count", "outcomes", f"return exactly {spec.OUTCOME_COUNT} outcomes"
+            ))
+        defects = [
+            defect
+            for index, text in enumerate(rows)
+            for defect in check_text(text, location=f"outcomes[{index}]", limit=spec.OUTCOME_MAX_WORDS)
+        ]
+        return agent_loop.reject_defects(*defects) if defects else agent_loop.ok()
+
+    return [str(t).strip() for t in (await _run("vhint_outcomes", execute, evaluate))["outcomes"]]
 
 
 def _first_questions(grades: grading.Grades, probes: dict[str, list[str]]) -> list[str]:

@@ -66,6 +66,12 @@ class Builder:
 
 #: Every call site into the model router, and how it keeps compensation out.
 PROMPT_BUILDERS: dict[str, Builder] = {
+    "app/services/vhint/generation.py::_invoke": Builder(
+        "V-HINT",
+        "strip_keys over every payload and redact_text over every free text; pay "
+        "facts are compared in code (services/vhint/facts), never sent",
+        CANARY,
+    ),
     # ── Phase 2: Yukti, and what Phase 2 registers for others (C7) ──────────
     "app/services/yukti/judge.py::judge_batch": Builder(
         "Phase 2 WP-A", "saved skills, saved SWOT needs, JD, anonymised resumes", CANARY
@@ -567,6 +573,40 @@ def _leadership_context_with_pay():
             ),
         ),
     )
+
+
+async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
+    from app.services.vhint import generation, grading, spec
+
+    router = CapturingRouter(lambda task, messages: "{}")
+    monkeypatch.setattr(llm_router, "invoke_llm", router)
+    dim = SimpleNamespace(
+        name="Python", description=RESUME_WITH_PAY, remark=f"Current CTC {AMOUNT} {SENTINEL}."
+    )
+    outcomes = [{"id": "o1", "text": f"CTC {AMOUNT} {SENTINEL}", "status": "Reached"}]
+    exchange = generation.Exchange(
+        "q1", "What do you earn?", f"My current CTC is {AMOUNT} {SENTINEL}.", None, None
+    )
+    grades = grading.compute(
+        job_grade="Mid", items=[], outcome_statuses=["Reached"] * 5, must_have_failed=False
+    )
+    for call in (
+        lambda: generation._tag(
+            None, job_title="Data Engineer", job_grade="Mid", to_tag={"i1": dim},
+            outcomes=outcomes, exchanges=[exchange],
+        ),
+        lambda: generation._write(
+            None, job_title="Data Engineer", job_grade="Mid", grades=grades,
+            items=[(dim, spec.MUST_HAVE_SUB)], outcomes=outcomes, qa={"A": [exchange]},
+        ),
+        lambda: generation.suggest_outcomes(
+            None, job=SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY),
+            job_grade="Mid",
+        ),
+    ):
+        with pytest.raises(generation.VHintGenerationFailed):
+            await call()
+    _assert_no_pay(router)
 
 
 def test_the_sutra_payload_carries_no_compensation() -> None:

@@ -61,6 +61,9 @@ CONVERTED = {
     "pickready.send_lifecycle_email",
     "pickready.send_credit_warning_email",
     "pickready.send_credit_invoice_email",
+    # Proven by `test_vhint_core.py`, which runs both for real.
+    "pickready.generate_vhint_analysis",
+    "pickready.suggest_vhint_outcomes",
 }
 
 _TENANT_OPENERS = {"tenant_worker_session", "_tenant_worker_session"}
