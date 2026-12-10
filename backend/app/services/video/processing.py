@@ -399,9 +399,6 @@ async def process_recording(session: AsyncSession, recording_id: uuid.UUID) -> N
     # Raw deletion only AFTER the compressed object is verified present: the
     # project-intake order, and it is not negotiable.
     await delete_raw_objects(session, recording)
-    # A row finalized before migration 0126 has no stored purge date yet; the
-    # store is the last point it can be given one from its own facts.
-    await recordings.stamp_purge_due(session, recording)
     lifecycle.advance(recording, lifecycle.READY)
     recording.processed_at = datetime.now(timezone.utc)
     await session.flush()

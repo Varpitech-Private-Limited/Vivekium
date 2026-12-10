@@ -96,12 +96,9 @@ from app.services.capabilities import RETRIEVE_DISPUTED_ASSESSMENT
 logger = logging.getLogger(__name__)
 
 #: The owner's number, 2026-09-22. A MODULE CONSTANT rather than a setting,
-#: unlike `assessment_media_retention_days`, and the difference is who the
-#: number was promised to. The media window is an operator's retention posture
-#: with nobody outside the company relying on a particular value; this one is
-#: printed in the confirmation dialog a hiring manager reads before an
-#: irreversible click, so a deployment that could quietly change it could
-#: quietly make that sentence false.
+#: because it is printed in the confirmation dialog a hiring manager reads
+#: before an irreversible click, so a deployment that could quietly change it
+#: could quietly make that sentence false.
 RETENTION_DAYS = 30
 
 #: Derived, never stored. See the module docstring.

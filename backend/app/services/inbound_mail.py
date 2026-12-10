@@ -1,7 +1,7 @@
 """Inbound email: every emailed reply the product can receive.
 
 The webhook receiver (`workers/entrypoints/webhooks`) checks the relay secret
-and queues the reply; the worker task `pickready.inbound_email` opens a
+and queues the reply; the worker task `pickready.inbound_reply` opens a
 bypass session and calls `route_reply`. A reply is routed, most precise
 question first: a conversation thread named by the reply ADDRESS (a candidate
 answering a recruiter, or an employer answering a BGV request), then the older
@@ -24,7 +24,7 @@ from app.models.conversation import (
     PARTY_EMPLOYER_HR,
 )
 from app.schemas.verification import InboundEmailIn
-from app.services import conversations
+from app.services import bgv_runs, conversations
 from app.workers.dispatch import dispatch_after_commit
 
 logger = logging.getLogger(__name__)
@@ -155,6 +155,9 @@ async def _match_conversation_reply(
                 "WHERE id = :vid AND responded_at IS NULL"
             ),
             {"vid": str(row["bgv_verification_id"])},
+        )
+        await bgv_runs.response_arrived(
+            session, uuid.UUID(str(row["bgv_verification_id"]))
         )
     return True
 

@@ -115,6 +115,20 @@ class AssessmentConsent(Base, UUIDPKMixin, CreatedAtMixin):
             "consent_status = 'granted'",
             name="ck_assessment_consents_granted_only",
         ),
+        CheckConstraint(
+            "report_download IS NULL OR report_download IN "
+            "('consented', 'declined', 'withdrawn')",
+            name="ck_assessment_consents_report_download",
+        ),
+        CheckConstraint(
+            "access_request_status IS NULL OR access_request_status IN "
+            "('pending', 'accepted', 'declined')",
+            name="ck_assessment_consents_access_request",
+        ),
+        CheckConstraint(
+            "access_request_status IS NULL OR access_undertaking_at IS NOT NULL",
+            name="ck_assessment_consents_undertaking",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
@@ -141,6 +155,22 @@ class AssessmentConsent(Base, UUIDPKMixin, CreatedAtMixin):
     consent_version: Mapped[str] = mapped_column(String(40), nullable=False)
     privacy_policy_version: Mapped[str] = mapped_column(String(40), nullable=False)
     terms_version: Mapped[str] = mapped_column(String(40), nullable=False)
+
+    # -- The report-download tick and the employer's request (V-13, 0141) --
+    # Read and written only through `services/report_access`. NULL
+    # `report_download` is a row written before the tick existed: that
+    # application keeps the earlier download rule (`retention_consent`).
+    report_download: Mapped[str | None] = mapped_column(String(20))
+    report_download_version: Mapped[int | None] = mapped_column(Integer)
+    report_download_digest: Mapped[str | None] = mapped_column(String(64))
+    report_download_withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    access_request_status: Mapped[str | None] = mapped_column(String(20))
+    access_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    access_requested_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    access_undertaking_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    access_answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class VideoRecording(Base, UUIDPKMixin, CreatedAtMixin):
@@ -172,12 +202,9 @@ class VideoRecording(Base, UUIDPKMixin, CreatedAtMixin):
     failed deletion increments `raw_delete_failures` and never blocks
     `ready`; `pickready.reconcile_assessment_recordings` retries it hourly.
 
-    RETENTION (owner decision D4): `media_purge_due_at` is stamped ONCE when
-    the recording is finalized, as the earlier of the session end plus
-    `assessment_media_retention_days` and the job's closure purge date if the
-    job is already closed. The sweep reads the LEAST of this and
-    `jobs.assessment_purge_due_at`, so a later closure still wins, and a
-    settings change never moves a stored deadline.
+    RETENTION (V-30): the stored media goes when the job closes.
+    `media_purge_due_at` is set only on rows written before V-30, which keep
+    the earlier date their candidate was given.
 
     `question_marks_json` is HISTORY ONLY: the deleted interview mode stamped
     its question timeline there. The column is kept (no drop of a column that

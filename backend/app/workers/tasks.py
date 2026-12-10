@@ -2105,6 +2105,50 @@ def sweep_bgv_reminders():
 
 
 @task(
+    name="pickready.sweep_bgv_runs",
+    queue=Queue.DATA_DUTIES,
+    rls="bypass",
+    rls_reason="a sweep: one run reads every tenant's rows",
+)
+def sweep_bgv_runs():
+    """V-12: whatever is due on any BGV run. `services/bgv_runs.sweep`."""
+    from app.services import bgv_runs
+
+    async def _task():
+        async with _worker_session() as session:
+            counts = await bgv_runs.sweep(session)
+            await session.commit()
+        logger.info(
+            "bgv.run_sweep %s", " ".join(f"{key}={value}" for key, value in counts.items())
+        )
+
+    _run(_task())
+
+
+@task(
+    name="pickready.start_bgv_runs",
+    queue=Queue.DATA_DUTIES,
+    rls="bypass",
+    rls_reason=(
+        "a candidate's submitted history reaches every tenant that shortlisted them"
+    ),
+)
+def start_bgv_runs(candidate_id: str):
+    """Day 0 for a history submitted, or appended to, after the shortlist."""
+    from app.services import bgv_autostart
+
+    async def _task():
+        async with _worker_session() as session:
+            asked = await bgv_autostart.on_history_submitted(
+                session, candidate_id=uuid.UUID(candidate_id)
+            )
+            await session.commit()
+        logger.info("bgv.runs_started candidate=%s asked=%d", candidate_id, asked)
+
+    _run(_task())
+
+
+@task(
     name="pickready.bgv_auto_maintenance",
     queue=Queue.DATA_DUTIES,
     rls="bypass",

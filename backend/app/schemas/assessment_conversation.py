@@ -84,6 +84,9 @@ class ConsentTermsOut(BaseModel):
     #: {key, stage, text, version} each. The screen renders these VERBATIM and
     #: ticks them one at a time; acceptance stamps each item server-side.
     items: list[dict] = []
+    #: The download tick's sentence, shown on its own line apart from the
+    #: items (V-13: one separate tick, never bundled).
+    report_download_text: str = ""
 
 
 class AssessmentConsentIn(BaseModel):
@@ -97,6 +100,9 @@ class AssessmentConsentIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     consent_keys: list[str] = []
+    #: The separate download tick (V-13). Unticked is "Did not consent", and
+    #: the assessment proceeds either way.
+    report_download: bool = False
 
 
 class ConsentStateOut(BaseModel):
@@ -104,6 +110,9 @@ class ConsentStateOut(BaseModel):
 
     consented: bool
     consent: ConsentTermsOut
+    #: The download choice in words once recorded: Consented, Did not consent
+    #: or Withdrawn. None before consent.
+    report_download: str | None = None
 
 
 # ── The turn ─────────────────────────────────────────────────────────────────

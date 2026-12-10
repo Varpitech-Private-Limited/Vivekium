@@ -340,7 +340,13 @@ def presigned_get_url(key: str, *, ttl_seconds: int, filename: str | None = None
     renders, which is the S3 equivalent of the delivery-path attachment flag the
     previous provider used.
     """
-    params: dict[str, Any] = {"Bucket": _bucket_name(), "Key": key}
+    # V-49: a viewing copy ends with the browser session, so the browser is
+    # told never to keep one on disk.
+    params: dict[str, Any] = {
+        "Bucket": _bucket_name(),
+        "Key": key,
+        "ResponseCacheControl": "no-store",
+    }
     if filename:
         # The header is quoted because a filename can contain a space, and an
         # unquoted one truncates at the first one.
