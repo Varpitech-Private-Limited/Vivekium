@@ -224,7 +224,7 @@ def test_the_hosts_are_cloudfront_aliases_not_squarespace_copies():
     assert "ext-sq.squarespace.com" not in dns and "198.185.159" not in dns
     assert dns.count("destroy = false") == 2
     main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
-    assert "create_alias_records        = true" in main
+    assert re.search(r"create_alias_records\s*=\s*true", main)
 
 
 def test_the_nat_swaps_before_installing_and_a_new_script_means_a_new_instance():

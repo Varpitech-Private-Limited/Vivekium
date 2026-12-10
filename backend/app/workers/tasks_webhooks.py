@@ -15,7 +15,7 @@ from __future__ import annotations
 from app.workers.registry import Queue, task
 
 RAZORPAY_EVENT = "pickready.razorpay_event"
-INBOUND_EMAIL = "pickready.inbound_email"
+INBOUND_EMAIL = "pickready.inbound_reply"
 
 
 @task(

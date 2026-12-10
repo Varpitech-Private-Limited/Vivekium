@@ -209,7 +209,7 @@ REPO = WORKERS.parents[2]
 #: Pinned in full so moving a task between queues is a visible decision here.
 EXPECTED_QUEUE = {
     "pickready.razorpay_event": Queue.WAITING_PERSON,
-    "pickready.inbound_email": Queue.WAITING_PERSON,
+    "pickready.inbound_reply": Queue.WAITING_PERSON,
     "pickready.send_security_email": Queue.WAITING_PERSON,
     "pickready.process_candidate_project": Queue.WAITING_PERSON,
     "pickready.generate_candidate_questions": Queue.WAITING_PERSON,
