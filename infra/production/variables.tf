@@ -58,7 +58,7 @@ variable "firebase_auth_host" {
 }
 
 variable "attach_domain_names" {
-  description = "Attach vivekium.com, www, app and demo to the distribution. False until CloudFront AssociateAlias or the old holder frees the names (CNAMEAlreadyExists, 2026-12-09)."
+  description = "Attach vivekium.com, www, app and demo to the distribution. The names moved from the suspended account's distribution with update-domain-association on 2026-12-10 (CNAMEAlreadyExists before that)."
   type        = bool
-  default     = false
+  default     = true
 }

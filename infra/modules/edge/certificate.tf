@@ -35,6 +35,8 @@ resource "aws_route53_record" "alias" {
   zone_id = var.zone_id
   name    = each.value.name
   type    = each.value.type
+  # The records were first written by hand on 2026-12-10, before the delegation.
+  allow_overwrite = true
 
   alias {
     name                   = aws_cloudfront_distribution.this.domain_name

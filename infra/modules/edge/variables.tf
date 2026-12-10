@@ -20,7 +20,7 @@ variable "attach_domain_names" {
 }
 
 variable "create_alias_records" {
-  description = "Point domain_names at the distribution. Off until launch (phase 7)."
+  description = "Point domain_names at the distribution."
   type        = bool
   default     = false
 }
