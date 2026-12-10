@@ -1,11 +1,26 @@
 #!/bin/bash
 set -euo pipefail
 
+# A t4g.nano has 412 MB: dnf hung for good on it (2026-12-10) and the instance
+# never forwarded anything. Swap first, then install.
+if [ ! -f /swapfile ]; then
+  dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
 # The auto-assigned public address is swapped for the Elastic IP shortly after boot, which can cut a download.
+installed=0
 for attempt in 1 2 3 4 5 6; do
-  dnf install -y iptables-services && break
+  if timeout 600 dnf install -y iptables-services; then
+    installed=1
+    break
+  fi
   sleep 10
 done
+[ "$installed" = 1 ]
 
 echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/90-nat.conf
 sysctl --system

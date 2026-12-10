@@ -32,7 +32,7 @@ The one resource the first plan destroyed was the old `vivekium.com` certificate
 - `https://d1lu46peijo096.cloudfront.net/api/health` returned `HTTP 200` with `{"status": "ok", "image_digest": "sha256:96bbb993..."}`; `/` returned `HTTP 200`.
 - Aurora `vivekium`: `available`, PostgreSQL 17.11, minimum 0 ACU, auto-pause after 300 s, deletion protection on. `ServerlessDatabaseCapacity` maximum per 5 minutes: `4.0` at 04:03, then `0.0` from 04:08 to 04:28: the database sleeps when idle.
 - Always on: one `t4g.nano` NAT instance, the Route 53 zone, one Secrets Manager secret (database master credential). No NAT gateway. VPC endpoints: gateway only (S3, DynamoDB).
-- DNS is unchanged. `vivekium.com` and `www` still point at Squarespace; `app` and `demo` have only certificate validation records. The new stack answers only on its CloudFront domain until the hosts are switched (sign-in proposal Q-59, phase 7).
+- DNS is unchanged. `vivekium.com` and `www` still point at Squarespace; `app` and `demo` have only certificate validation records. The new stack answers only on its CloudFront domain until the hosts are switched (sign-in across hosts, V-51, phase 7).
 
 ## Not proven here
 

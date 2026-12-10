@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_public_db
 from app.services.audit import audit
+from app.services.rate_limit import client_address
 from app.services.telemetry import landing_view_allowed
 
 router = APIRouter()
@@ -23,8 +24,7 @@ async def landing_view(
     session: AsyncSession = Depends(get_public_db),
 ) -> Response:
     """Record a bounded anonymous landing view without retaining visitor PII."""
-    client_host = request.client.host if request.client else None
-    if await landing_view_allowed(client_host):
+    if await landing_view_allowed(client_address(request)):
         await audit(
             session,
             tenant_id=None,

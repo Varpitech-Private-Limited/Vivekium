@@ -1,6 +1,6 @@
 # Legacy candidate verification documents: retirement, retention and erasure plan
 
-**Status:** current for the code change (upload retired); the purge itself is **decided, pending** an owner authorisation (open question Q-34 in [../decisions/OPEN.md](../decisions/OPEN.md)). Nothing is deleted by the retirement.
+**Status:** current. The upload is retired (code change done). Retention is **decided** (V-47): files already stored are kept until the candidate deletes their profile, and no purge is run. Nothing is deleted by the retirement.
 
 ## What changed
 
@@ -21,17 +21,13 @@ There is no recruiter or company route to these files, and there never was one: 
 - Table `candidate_bgv_documents` (tenant-free, one row per file, `object_key`, `sha256`, filename, size, `uploaded_at`), created by migration 0114.
 - Objects under the private bucket prefix `bgv-documents/<sha256>`, content addressed (two identical uploads share one object).
 
-## Retention and erasure plan (decided, pending owner authorisation)
+## Retention and erasure (decided, V-47)
 
-1. **Now (done):** stop collecting. Files already stored are kept; no sweep, no migration, no deletion.
+1. **Done:** stop collecting. Files already stored are kept; no sweep, no migration, no deletion.
 2. **Inventory (operator, read only):** count rows and distinct objects, and group by `uploaded_at` month. A SQL count against `candidate_bgv_documents` and an S3 list of the prefix are enough. Record the totals in `docs/verification/` with no filenames or candidate identities.
-3. **Owner decision (Q-34):** choose one of
-   - (a) keep until each candidate deletes their profile (today's behaviour: erasure already reaches the bytes);
-   - (b) purge all legacy files after a notice period, with an e-mail to each affected candidate first;
-   - (c) purge files older than a fixed age, keep newer ones.
-   Recommendation: (b), because the product no longer has a purpose or a consent record for holding these documents, and holding identity-adjacent files without a purpose is the larger risk.
-4. **If a purge is authorised:** run it as a reviewed one-off script that calls `delete_candidate_documents` per candidate (rows first, bytes second, HEAD-confirmed, any unconfirmed object raises), writes one `audit_log` row per candidate (count only, no filenames), and is idempotent. A schema drop of `candidate_bgv_documents` is a later, separate migration, and must be a guarded drop that counts first and raises if rows remain (see [../engineering/database.md](../engineering/database.md)).
-5. **Backups:** erased rows and objects persist in database snapshots and object versions until their own lifecycle expires them; the notice to candidates must say so.
+3. **Rule:** a file is kept until the candidate deletes their profile (erasure already reaches the bytes) or withdraws that file (`DELETE /bgv/me/documents/{id}`). No purge is scheduled and none is run.
+4. **Schema:** a drop of `candidate_bgv_documents` is not part of this rule. If it is ever needed, it is a separate migration that counts first and raises if rows remain (see [../engineering/database.md](../engineering/database.md)).
+5. **Backups:** erased rows and objects persist in database snapshots and object versions until their own lifecycle expires them; the privacy text says so.
 
 ## Verification
 

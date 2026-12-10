@@ -1,5 +1,6 @@
-# A release (DEVOPS_DELIVERY section 6): build once for ARM, scan, plan, wait
-# for the owner, then promote by digest. Nothing serves the new version until
+# A release (DEVOPS_DELIVERY section 6): build the two images once for ARM
+# (python from backend/, node from frontend/), scan, plan, wait for the owner,
+# then promote each by digest. Nothing serves the new version until
 # its smoke test passes and `live` is moved.
 name: Release
 
@@ -21,24 +22,36 @@ env:
 
 jobs:
   build:
-    name: Build, scan and attest the image
+    name: Build, scan and attest the ${{ matrix.image }} image
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
       id-token: write # Sigstore signing for the attestation; no cloud role
       attestations: write
+    strategy:
+      fail-fast: true
+      matrix:
+        # python: backend/ (api, worker, media task). node: frontend/ (web).
+        include:
+          - image: python
+            context: backend
+          - image: node
+            context: frontend
+    # Each leg sets only its own output; a matrix job's outputs are combined.
     outputs:
-      digest: ${{ steps.push.outputs.digest }}
-      tag: ${{ steps.tag.outputs.tag }}
+      python_digest: ${{ steps.digest.outputs.python_digest }}
+      node_digest: ${{ steps.digest.outputs.node_digest }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Tag
         id: tag
-        run: echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+        env:
+          IMAGE_NAME: ${{ matrix.image }}
+        run: echo "tag=${IMAGE_NAME}-sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
@@ -52,7 +65,7 @@ jobs:
         id: push
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
-          context: infra/placeholder
+          context: ${{ matrix.context }}
           platforms: linux/arm64
           push: true
           # Lambda accepts a single image manifest, not an index with
@@ -60,6 +73,16 @@ jobs:
           provenance: false
           sbom: false
           tags: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+          # The Firebase web config is public by design and inlined into the
+          # browser bundle at build time (frontend/Dockerfile). The Python
+          # Dockerfile declares none of these, so its build ignores them.
+          build-args: |
+            NEXT_PUBLIC_FIREBASE_API_KEY=${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY }}
+            NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+            NEXT_PUBLIC_FIREBASE_PROJECT_ID=${{ vars.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
+            NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=${{ vars.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET }}
+            NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=${{ vars.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
+            NEXT_PUBLIC_FIREBASE_APP_ID=${{ vars.NEXT_PUBLIC_FIREBASE_APP_ID }}
 
       - name: Fail on a fixable CRITICAL or HIGH finding
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -92,6 +115,13 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
+      - name: Hand the digest to the plan
+        id: digest
+        env:
+          IMAGE_NAME: ${{ matrix.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: echo "${IMAGE_NAME}_digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+
   plan:
     name: Plan the release
     needs: build
@@ -108,7 +138,8 @@ jobs:
       TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
       TF_VAR_firebase_auth_host: ${{ vars.FIREBASE_AUTH_HOST }}
       TF_VAR_ecr_repository: ${{ vars.ECR_REPOSITORY }}
-      DIGEST: ${{ needs.build.outputs.digest }}
+      PYTHON_DIGEST: ${{ needs.build.outputs.python_digest }}
+      NODE_DIGEST: ${{ needs.build.outputs.node_digest }}
     defaults:
       run:
         working-directory: infra/production
@@ -144,12 +175,12 @@ jobs:
         # and must reach the same fingerprint as the plan the owner reviewed.
         run: |
           set -euo pipefail
-          terraform plan -input=false -no-color -lock=false -out=tfplan -var "image_digest=${DIGEST}"
+          terraform plan -input=false -no-color -lock=false -out=tfplan -var "python_image_digest=${PYTHON_DIGEST}" -var "node_image_digest=${NODE_DIGEST}"
           fingerprint="$(terraform show -json tfplan | jq -S '[.resource_changes[] | {address, actions: .change.actions, after: .change.after}]' | sha256sum | cut -d' ' -f1)"
           echo "fingerprint=${fingerprint}" >> "$GITHUB_OUTPUT"
           terraform show -no-color tfplan             | sed -E 's/[0-9]{12}/ACCOUNT/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/EMAIL/g' > "$RUNNER_TEMP/plan.txt"
           {
-            echo "### Terraform plan for image \`${DIGEST}\`"
+            echo "### Terraform plan for images python \`${PYTHON_DIGEST}\` and node \`${NODE_DIGEST}\`"
             echo "Fingerprint \`${fingerprint}\`"
             echo '```'
             head -c 900000 "$RUNNER_TEMP/plan.txt"
@@ -168,8 +199,8 @@ jobs:
       id-token: write
       packages: read # pull the image from GHCR
     env:
-      DIGEST: ${{ needs.build.outputs.digest }}
-      TAG: ${{ needs.build.outputs.tag }}
+      PYTHON_DIGEST: ${{ needs.build.outputs.python_digest }}
+      NODE_DIGEST: ${{ needs.build.outputs.node_digest }}
       ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
       AWS_REGION: ${{ vars.AWS_REGION }}
       REVIEWED_FINGERPRINT: ${{ needs.plan.outputs.fingerprint }}
@@ -196,29 +227,33 @@ jobs:
 
       - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
 
-      - name: Copy the image to ECR by digest
+      - name: Copy both images to ECR by digest
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           account="$(aws sts get-caller-identity --query Account --output text)"
           registry="${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
-          src="${IMAGE}@${DIGEST}"
-          dst="${registry}/${ECR_REPOSITORY}:${TAG}"
           echo "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           aws ecr get-login-password | crane auth login "$registry" -u AWS --password-stdin
-          # Tags are immutable in ECR, so a re-run finds the tag already there.
-          if existing="$(crane digest "$dst" 2>/dev/null)"; then
-            echo "tag already present"
-          else
-            crane copy "$src" "$dst"
-            existing="$(crane digest "$dst")"
-          fi
-          if [ "$existing" != "$DIGEST" ]; then
-            echo "::error::ECR holds ${existing} under ${TAG}, expected ${DIGEST}"
-            exit 1
-          fi
-          echo "copied, digest unchanged: ${DIGEST}"
+          copy() { # name digest; one repository, one tag per image
+            tag="${1}-sha-${GITHUB_SHA::12}"
+            dst="${registry}/${ECR_REPOSITORY}:${tag}"
+            # Tags are immutable in ECR, so a re-run finds the tag already there.
+            if existing="$(crane digest "$dst" 2>/dev/null)"; then
+              echo "${tag} already present"
+            else
+              crane copy "${IMAGE}@${2}" "$dst"
+              existing="$(crane digest "$dst")"
+            fi
+            if [ "$existing" != "$2" ]; then
+              echo "::error::ECR holds ${existing} under ${tag}, expected ${2}"
+              exit 1
+            fi
+            echo "${tag} copied, digest unchanged: ${2}"
+          }
+          copy python "$PYTHON_DIGEST"
+          copy node "$NODE_DIGEST"
 
       - name: Database snapshot before the change
         run: |
@@ -250,7 +285,7 @@ jobs:
             -backend-config="key=production/terraform.tfstate" \
             -backend-config="region=${{ vars.AWS_REGION }}" \
             -backend-config="use_lockfile=true"
-          terraform plan -input=false -no-color -out=tfplan -var "image_digest=${DIGEST}" > /dev/null
+          terraform plan -input=false -no-color -out=tfplan -var "python_image_digest=${PYTHON_DIGEST}" -var "node_image_digest=${NODE_DIGEST}" > /dev/null
           fingerprint="$(terraform show -json tfplan | jq -S '[.resource_changes[] | {address, actions: .change.actions, after: .change.after}]' | sha256sum | cut -d' ' -f1)"
           if [ "$fingerprint" != "$REVIEWED_FINGERPRINT" ]; then
             echo "::error::The plan changed after review (${REVIEWED_FINGERPRINT} -> ${fingerprint}). Re-run the release."
@@ -260,6 +295,20 @@ jobs:
           terraform output -json functions > "$RUNNER_TEMP/functions.json"
           echo "DISTRIBUTION_ID=$(terraform output -raw distribution_id)" >> "$GITHUB_ENV"
           echo "DISTRIBUTION_DOMAIN=$(terraform output -raw distribution_domain_name)" >> "$GITHUB_ENV"
+
+      - name: Migrate the database
+        # Before any new version serves (task 3.9). Migrations are additive, so
+        # the version still live keeps working on the new schema. A failure
+        # stops the release here, with `live` unmoved.
+        run: |
+          set -euo pipefail
+          name="$(jq -r .migrate.name "$RUNNER_TEMP/functions.json")"
+          version="$(jq -r .migrate.version "$RUNNER_TEMP/functions.json")"
+          meta="$(aws lambda invoke --function-name "$name" --qualifier "$version"             --cli-read-timeout 900 --payload '{}' --cli-binary-format raw-in-base64-out "$RUNNER_TEMP/migrate.json")"
+          if [ "$(jq -r '.FunctionError // empty' <<<"$meta")" != "" ]; then
+            echo "::error::alembic upgrade head failed"; cat "$RUNNER_TEMP/migrate.json"; exit 1
+          fi
+          echo "alembic upgrade head: $(jq -r .migrated_to "$RUNNER_TEMP/migrate.json")"
 
       - name: Smoke test the new versions directly
         run: |
@@ -279,21 +328,34 @@ jobs:
           }
           invoke() { # name version path out
             event "$3" > "$RUNNER_TEMP/event.json"
-            meta="$(aws lambda invoke --function-name "$1" --qualifier "$2" \
-              --cli-binary-format raw-in-base64-out --payload "fileb://$RUNNER_TEMP/event.json" "$4")"
-            if [ "$(jq -r '.FunctionError // empty' <<<"$meta")" != "" ]; then
-              echo "::error::$1 version $2 raised an error"; cat "$4"; exit 1
-            fi
+            # A replaced NAT instance needs a few minutes before the function,
+            # which reads its secrets at start, can reach AWS at all.
+            for attempt in 1 2 3 4 5 6; do
+              meta="$(aws lambda invoke --function-name "$1" --qualifier "$2" \
+                --cli-binary-format raw-in-base64-out --payload "fileb://$RUNNER_TEMP/event.json" "$4")"
+              [ "$(jq -r '.FunctionError // empty' <<<"$meta")" = "" ] && return 0
+              echo "$1 version $2 raised an error (attempt ${attempt}/6)"; cat "$4"
+              [ "$attempt" = 6 ] || sleep 30
+            done
+            echo "::error::$1 version $2 raised an error"; exit 1
           }
           body() { jq -r 'if .isBase64Encoded then (.body | @base64d) else .body end' "$1"; }
 
+          runs() { # key digest: the new version was published from that image
+            resolved="$(aws lambda get-function --function-name "$(fn "$1" name)" --qualifier "$(fn "$1" version)" --query Code.ResolvedImageUri --output text)"
+            [ "${resolved##*@}" = "$2" ] || { echo "::error::$1 runs ${resolved##*@}, expected $2"; exit 1; }
+          }
+          runs api "$PYTHON_DIGEST"
+          runs worker "$PYTHON_DIGEST"
+          runs web "$NODE_DIGEST"
+
           invoke "$(fn api name)" "$(fn api version)" /api/health "$RUNNER_TEMP/api.json"
           [ "$(jq -r .statusCode "$RUNNER_TEMP/api.json")" = "200" ] || { echo "::error::api health is not 200"; exit 1; }
-          body "$RUNNER_TEMP/api.json" | grep -qF "$DIGEST" || { echo "::error::api serves another digest"; exit 1; }
+          body "$RUNNER_TEMP/api.json" | grep -qF "$PYTHON_DIGEST" || { echo "::error::api serves another digest"; exit 1; }
 
           invoke "$(fn web name)" "$(fn web version)" / "$RUNNER_TEMP/web.json"
           [ "$(jq -r .statusCode "$RUNNER_TEMP/web.json")" = "200" ] || { echo "::error::web is not 200"; exit 1; }
-          echo "api and web new versions answer, serving ${DIGEST}"
+          echo "api serves ${PYTHON_DIGEST}, web serves ${NODE_DIGEST}"
 
       - name: Move live to the new versions
         run: |
@@ -318,8 +380,10 @@ jobs:
           url="https://${DISTRIBUTION_DOMAIN}/api/health"
           code="$(curl -sS --retry 5 --retry-all-errors --max-time 30 -o "$RUNNER_TEMP/site.json" -w '%{http_code}' "$url")"
           [ "$code" = "200" ] || { echo "::error::${url} answered ${code}"; exit 1; }
-          grep -qF "$DIGEST" "$RUNNER_TEMP/site.json" || { echo "::error::the site serves another digest"; exit 1; }
-          echo "site serves ${DIGEST}"
+          grep -qF "$PYTHON_DIGEST" "$RUNNER_TEMP/site.json" || { echo "::error::the site serves another digest"; exit 1; }
+          home="$(curl -sS --retry 5 --retry-all-errors --max-time 30 -o /dev/null -w '%{http_code}' "https://${DISTRIBUTION_DOMAIN}/")"
+          [ "$home" = "200" ] || { echo "::error::the home page answered ${home}"; exit 1; }
+          echo "site serves api ${PYTHON_DIGEST} and the home page"
 
       - name: Tag the release
         run: |

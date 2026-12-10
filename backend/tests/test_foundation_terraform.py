@@ -121,6 +121,68 @@ def test_mail_records_are_protected():
     assert "prevent_destroy = true" in zone and "prevent_destroy = true" in mx
 
 
+def _module_call(source: str, name: str) -> str:
+    match = re.search(rf'module\s+"{name}"\s*\{{(.*?)\n\}}', source, re.S)
+    assert match, f"module {name} is not called"
+    return match.group(1)
+
+
+def test_each_function_runs_the_image_of_its_runtime():
+    """Phase 3 task 3.1: one Python image (api, worker, media task) and one
+    Node image (web), each promoted by its own digest."""
+    composition = _source(PRODUCTION / "main.tf")
+    images = re.search(r"images\s*=\s*\{([^}]*)\}", _module_call(composition, "functions"))
+    assert images, "the functions module takes one image per function"
+    pairs = dict(re.findall(r"(\w+)\s*=\s*local\.(\w+)", images.group(1)))
+    assert pairs == {"api": "python_image", "worker": "python_image", "migrate": "python_image", "web": "node_image"}
+    assert "local.python_image.uri" in _module_call(composition, "media_task")
+
+
+def test_only_the_api_starts_the_web_adapter_in_the_python_image():
+    """backend/lambda-adapter-gate.sh starts the adapter where AWS_LWA_PORT is
+    set; on the worker it would take the runtime away from awslambdaric."""
+    source = _module_source("functions")
+    assert len(re.findall(r"AWS_LWA_PORT\s*=", source)) == 1
+    api = re.search(r"\n\s*api\s*=\s*\{(.*?)\n\s*\}", source, re.S)
+    assert api and "AWS_LWA_PORT" in api.group(1)
+
+
+def test_only_the_migration_function_reads_the_master_secret():
+    """Task 3.3: the applications sign in as an IAM user; the master secret is
+    granted to the migrate function alone, and no application env carries it."""
+    iam = _source(MODULES / "functions" / "iam.tf")
+    assert iam.count("secretsmanager:GetSecretValue") == 1
+    assert re.search(r'each\.key == "migrate" \? data\.aws_iam_policy_document\.migrate\.json', iam)
+    main = _source(MODULES / "functions" / "main.tf")
+    shared_env = re.search(r"env = merge\(var\.environment, \{(.*?)\}\)", main, re.S).group(1)
+    assert "DB_SECRET_ARN" not in shared_env
+    assert 'DB_IAM_USER             = "vivekium_app"' in shared_env
+    assert 'DB_POOL_SIZE            = "1"' in shared_env and 'DB_MAX_OVERFLOW         = "0"' in shared_env
+
+
+def test_the_database_closes_idle_connections_so_it_can_pause():
+    """Task 3.3: warm functions must not hold the database awake."""
+    db = _source(MODULES / "database" / "main.tf")
+    assert re.search(r'name\s*=\s*"idle_session_timeout"\s+value\s*=\s*"300000"', db)
+    assert re.search(r"db_cluster_parameter_group_name\s*=\s*aws_rds_cluster_parameter_group\.this\.name", db)
+
+
+def test_the_release_migrates_after_apply_and_before_live_moves():
+    """Task 3.9: the migration function runs on the new version, and a failure
+    stops the release before any smoke test or alias move."""
+    release = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    steps = re.findall(r"^      - name: (.+)$", release, re.M)
+    order = [steps.index(n) for n in (
+        "Apply the reviewed plan",
+        "Migrate the database",
+        "Smoke test the new versions directly",
+        "Move live to the new versions",
+    )]
+    assert order == sorted(order)
+    migrate = release.split("- name: Migrate the database", 1)[1].split("- name:", 1)[0]
+    assert "FunctionError" in migrate and "exit 1" in migrate
+
+
 def test_google_domain_verification_survives_delegation():
     dns = _source(PRODUCTION / "dns.tf")
     block = dns.split('resource "aws_route53_record" "google_verification" {', 1)[1].split("\n}", 1)[0]
@@ -128,3 +190,41 @@ def test_google_domain_verification_survives_delegation():
     records = re.search(r'^\s*records\s*=\s*\["([^"]+)"\]', block, re.M).group(1)
     assert name == "23v3mhqw52er.${var.domain}"
     assert records == "gv-e36zvhuoxfype4.dv.googlehosted.com"
+
+
+def test_nat_leaves_ap_south_1a_and_domain_names_are_optional():
+    """2026-12-09: no t4g.nano in ap-south-1a, and the old holder kept the four names."""
+    main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
+    assert "module.network.public_subnet_ids[1]" in main
+    assert "public_subnet_ids[0]" not in main
+    edge = (REPO / "infra" / "modules" / "edge" / "distribution.tf").read_text(encoding="utf-8")
+    assert "aliases             = var.attach_domain_names ? var.domain_names : []" in edge
+    variables = (PRODUCTION / "variables.tf").read_text(encoding="utf-8")
+    block = variables.split('variable "attach_domain_names" {', 1)[1].split("\n}", 1)[0]
+    assert "default     = true" in block
+
+
+def test_the_hosts_are_cloudfront_aliases_not_squarespace_copies():
+    """2026-12-10: the owner delegated the domain; a release must not restore Squarespace."""
+    dns = (PRODUCTION / "dns.tf").read_text(encoding="utf-8")
+    assert "ext-sq.squarespace.com" not in dns and "198.185.159" not in dns
+    assert dns.count("destroy = false") == 2
+    main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
+    assert "create_alias_records        = true" in main
+
+
+def test_the_nat_swaps_before_installing_and_a_new_script_means_a_new_instance():
+    """2026-12-10: dnf hung on 412 MB and the instance never forwarded."""
+    script = (REPO / "infra" / "modules" / "nat" / "user_data.sh.tftpl").read_text(encoding="utf-8")
+    assert script.index("swapon /swapfile") < script.index("dnf install")
+    assert '[ "$installed" = 1 ]' in script
+    nat = (REPO / "infra" / "modules" / "nat" / "main.tf").read_text(encoding="utf-8")
+    assert "user_data_replace_on_change = true" in nat
+
+
+def test_the_parameter_path_is_granted_as_the_loader_asks_for_it():
+    """The loader calls GetParametersByPath with the trailing slash."""
+    iam = (REPO / "infra" / "modules" / "functions" / "iam.tf").read_text(encoding="utf-8")
+    assert iam.count('parameter${var.parameter_path}",') == iam.count('sid     = "OwnParameters"') == 2
+    main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
+    assert re.search(r'parameter_path\s+= "/vivekium/production/"', main)

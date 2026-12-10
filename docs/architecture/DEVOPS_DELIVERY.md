@@ -25,8 +25,8 @@ The lesson carried forward: **one path changes production.**
 |---|---|
 | Creates the account on the **Paid plan** (the Free plan excludes AWS Marketplace, which bills Claude), adds a payment method, sets up IAM Identity Center access (I-52) | Works through the SSO profile `vivekium-admin` |
 | Turns on MFA for root and the administrator; creates no root key | State storage, GitHub trust (OIDC), release roles, budgets |
-| Accepts the AWS Marketplace model subscriptions and the Anthropic use-case form for Bedrock | Files quota requests (functions, Bedrock, Transcribe streams) and leaving the mail sandbox |
-| Changes name servers at Squarespace when asked | Copies the Google Workspace mail records (MX, SPF, DKIM, verification) into AWS DNS **before** that change, and checks mail afterwards |
+| Creates the OpenAI and Voyage accounts and keys (A-32); keys are not pasted into chat or written into files | Files quota requests (functions, OpenAI and Voyage limits, and Transcribe streams until A-33 is built) and leaving the mail sandbox |
+| Adds DNS records at Squarespace when asked; name servers stay there (I-53) | Gives the exact records, then checks them and the mail records |
 | Types vendor secrets (Firebase, Razorpay live keys, Tavily) straight into AWS | Never receives them in chat, files or the repository |
 | Adds `vivekium.com` to Firebase authorised domains and sets the Razorpay webhook | Gives the exact values |
 
@@ -44,7 +44,7 @@ infra/
 - State in S3 with versioning and Terraform's own lock file; no lock table.
 - The CloudFront certificate is issued in `us-east-1`; everything else is in Mumbai.
 - Terraform owns everything **except one pointer**: which function version the `live` alias serves. The release moves it. A test states this exception.
-- The image digest is a Terraform input. No script updates a function or service behind Terraform.
+- Two images, one registry (`vivekium-app`): Python (`backend/`: api through the Lambda Web Adapter, worker, video task) and Node (`frontend/`: web through the adapter). Each digest is a Terraform input (`python_image_digest`, `node_image_digest`). No script updates a function or service behind Terraform.
 - Secrets are created empty by Terraform and filled by the owner; values never enter state.
 - A weekly job plans without applying and raises an alert on drift.
 - The old `infra/` is not reused as code. Its comments record real failures and are read as a checklist.
@@ -82,7 +82,7 @@ merge -> build images once -> scan -> terraform plan
 - **No percentage rollout.** With few users, a small share of traffic gives no useful signal. Testing the new version before any user reaches it does.
 - **Rollback** moves `live` back, in seconds, with the previous web assets still in place.
 - Queue workers follow the same alias, so web and workers never differ.
-- The video container uses the same digest as the functions.
+- The video container uses the same Python image digest as the api and worker functions.
 
 ## 7. Database changes
 
@@ -125,7 +125,7 @@ Tests run in CI against real PostgreSQL. Before launch, and before large changes
 | 4 | AI changes (designed next); must be complete before launch because OpenAI and Voyage leave |
 | 5 | Product rulings: proctoring, projects, chat, recording |
 | 6 | Load test, restore rehearsal, security review |
-| 7 | Name servers moved, launch, old pipeline and leftover code removed |
+| 7 | Web records added at Squarespace (I-53), launch, old pipeline and leftover code removed |
 
 Tests that read the old Terraform or workflow (for example `test_deploy_secret_hygiene.py`, `test_schedule_parity.py`, `test_terraform_remote_state.py`, `test_deploy_workflow_guard.py`) are rewritten in phase 2, not deleted.
 
@@ -138,6 +138,5 @@ The build starts from [the rebuild prompt](../engineering/rebuild-prompt.md).
 | D8 | One production environment plus a temporary copy for rehearsals | Approved |
 | D9 | Test new versions before traffic, then switch; no percentage rollout | Approved |
 | D10 | Terraform owns all except the `live` pointer | Approved |
-| D11 | Enforce `main` protection for administrators too | Withdrawn (I-42): protection stays as today |
 | D12 | No web application firewall at launch | Approved |
 | D13 | Remove old infrastructure code, sandbox, analysis service and leftover secrets once the new site is live | Approved |

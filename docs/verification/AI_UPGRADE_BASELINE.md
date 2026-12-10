@@ -87,7 +87,7 @@ written:
 
 - W2's "`test_retrieval_tenant_recall` passes at the production tenant count"
   has a production tenant count of **3**.
-- W1's "a candidate assessed in the pilot environment produces a PRISM report"
+- W1's "a candidate assessed in the pilot environment produces a V-HINT report"
   has **no candidate to assess** until one is seeded.
 - W7.1's golden sets specify "60% stratified production sample". **There is no
   production sample.** The stratified 60% cannot be drawn, and synthesising it

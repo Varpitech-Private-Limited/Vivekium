@@ -274,3 +274,40 @@ async def test_readiness_still_refuses_when_a_dependency_is_down(wire) -> None:
 
     with pytest.raises(Exception):
         await main.health()
+
+
+@pytest.mark.asyncio
+async def test_release_health_names_the_image_and_touches_nothing(wire, monkeypatch) -> None:
+    """`/api/health` is the release smoke test: the release refuses to move
+    `live` unless the body names the digest it built, and the probe must not
+    wake the database it is called on while that sleeps."""
+    session, redis = wire()
+    digest = "sha256:" + "a" * 64
+    monkeypatch.setenv("IMAGE_DIGEST", digest)
+
+    assert await health_module.release_health() == {"status": "ok", "image_digest": digest}
+    assert session.statements == [], "the release probe executed a query"
+    assert not redis.pinged, "the release probe opened Redis"
+    assert "/api/health" in {route.path for route in health_module.router.routes}
+
+
+@pytest.mark.asyncio
+async def test_wake_runs_one_query_and_answers_ok(wire) -> None:
+    """Task 3.11: the wake ping touches the database, so a paused cluster resumes."""
+    session, redis = wire()
+    assert await health_module.wake() == {"status": "ok"}
+    assert session.statements == ["SELECT 1"]
+    assert not redis.pinged
+
+
+@pytest.mark.asyncio
+async def test_wake_answers_503_when_the_database_does_not_answer(monkeypatch) -> None:
+    from fastapi import HTTPException
+
+    async def _down() -> None:
+        raise OSError("database unreachable")
+
+    monkeypatch.setattr(health_module, "_probe_database", _down)
+    with pytest.raises(HTTPException) as caught:
+        await health_module.wake()
+    assert caught.value.status_code == 503

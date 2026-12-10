@@ -25,13 +25,23 @@ variable "monthly_budget_usd" {
   default     = 25
 }
 
-variable "image_digest" {
-  description = "Digest (sha256:...) of the release image. Set by the pipeline; the image is promoted by digest, never by tag."
+variable "python_image_digest" {
+  description = "Digest (sha256:...) of the release's Python image (backend/): api, worker and the media task. Set by the pipeline; images are promoted by digest, never by tag."
   type        = string
 
   validation {
-    condition     = can(regex("^sha256:[0-9a-f]{64}$", var.image_digest))
-    error_message = "image_digest must be sha256: followed by 64 hex characters."
+    condition     = can(regex("^sha256:[0-9a-f]{64}$", var.python_image_digest))
+    error_message = "python_image_digest must be sha256: followed by 64 hex characters."
+  }
+}
+
+variable "node_image_digest" {
+  description = "Digest (sha256:...) of the release's Node image (frontend/): the web function. Set by the pipeline."
+  type        = string
+
+  validation {
+    condition     = can(regex("^sha256:[0-9a-f]{64}$", var.node_image_digest))
+    error_message = "node_image_digest must be sha256: followed by 64 hex characters."
   }
 }
 
@@ -45,4 +55,10 @@ variable "firebase_auth_host" {
   description = "Firebase's auth handler host; CloudFront serves it under /__/auth on our own host (Q-59)."
   type        = string
   default     = "pick-ready.firebaseapp.com"
+}
+
+variable "attach_domain_names" {
+  description = "Attach vivekium.com, www, app and demo to the distribution. The names moved from the suspended account's distribution with update-domain-association on 2026-12-10 (CNAMEAlreadyExists before that)."
+  type        = bool
+  default     = true
 }

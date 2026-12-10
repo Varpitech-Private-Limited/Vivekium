@@ -29,7 +29,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import HTTPException, Response
-from redis.exceptions import RedisError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -37,7 +36,6 @@ from sqlalchemy.pool import NullPool
 from app.api import companies as companies_api
 from app.api.auth import firebase_session
 from app.api.deps import CurrentUser
-from app.core import cache
 from app.core.config import get_settings
 from app.models.enums import Role, UserStatus
 from app.models.invite import StaffInvite, hash_invite_token, invite_expiry
@@ -59,16 +57,6 @@ async def _factory_or_skip():
         await engine.dispose()
         pytest.skip("no database reachable at DATABASE_URL")
     return engine, async_sessionmaker(engine, expire_on_commit=False)
-
-
-async def _redis_or_skip() -> None:
-    client = cache._redis()  # noqa: SLF001
-    if client is None:
-        pytest.skip("no Redis client could be built for REDIS_URL")
-    try:
-        await client.ping()
-    except (RedisError, OSError):
-        pytest.skip("no Redis reachable at REDIS_URL")
 
 
 def _invite(tenant_id: uuid.UUID, user: User, token: str) -> StaffInvite:
@@ -214,10 +202,9 @@ async def test_a_user_with_no_invitation_is_left_alone() -> None:
 # -- the wiring: both session-issuing paths -----------------------------------
 
 
-async def test_the_firebase_sign_in_accepts_the_invitation(world, monkeypatch) -> None:
+async def test_the_firebase_sign_in_accepts_the_invitation(world, monkeypatch, state_table) -> None:
     """The actual reported bug: the invitee never clicks the link, signs in
     with the invited address, and is matched by email."""
-    await _redis_or_skip()
     factory, build = world
     _tid, uid, email, _token = await build()
     identity = FirebaseIdentity(
@@ -243,10 +230,9 @@ async def test_the_firebase_sign_in_accepts_the_invitation(world, monkeypatch) -
     assert audits == 1
 
 
-async def test_the_workspace_chooser_accepts_the_invitation(world) -> None:
+async def test_the_workspace_chooser_accepts_the_invitation(world, state_table) -> None:
     """The second door: an address with more than one workspace signs in
     through the chooser, which issues the session for the picked user."""
-    await _redis_or_skip()
     factory, build = world
     _tid, uid, email, _token = await build()
     token = login_context.make_context_token(email, [uid])

@@ -219,8 +219,8 @@ class World:
 def _client_headers() -> dict[str, str]:
     marker = uuid.uuid4().hex[:10]
     return {
-        "X-Forwarded-For": (
-            f"10.{int(marker[:2], 16)}.{int(marker[2:4], 16)}.{int(marker[4:6], 16)}"
+        "CloudFront-Viewer-Address": (
+            f"10.{int(marker[:2], 16)}.{int(marker[2:4], 16)}.{int(marker[4:6], 16)}:443"
         )
     }
 

@@ -2,7 +2,7 @@
 
 **Status:** current. **Reviewed:** 2026-10-30 against the owner statements of that date (register A-23 and A-24). The behavior below is specified. The code default for the flag is off. As of 2026-10-30 the pilot task definition for the API (`readypick-pilot-api:56`) sets `DEMO_MODE=true` and `DEMO_MODE_CONFIRM=public-demo`. The frontend image (`readypick-pilot-frontend:46`, tag `sha-cdf9b73d358a`) was built with `NEXT_PUBLIC_DEMO_MODE=true`. tfvars were not changed and must not say `demo_mode=true`. The CAPTCHA removal (A-24) is deployed on `readypick-pilot-api:56` and `readypick-pilot-frontend:46`. September 2026 account cost was about $116.60 unblended, including tax, measured from Cost Explorer for account 016617990245. October was still estimated and is not a bill.
 
-**Decided, pending (2026-11-30):** the live site has no demo mode (I-36). Deleting the code is open (Q-58).
+**Decided, pending build (V-50, 2026-12-09):** demo mode is kept and switched off by default. It is enabled only by an internal secret that a developer sets in their own environment; the secret is never written into the repository or chat. The confirm gate below is the current code check and changes to V-50 in the build. The live site has no demo mode (I-36).
 
 A-23 amends A-05 only while `DEMO_MODE` is on. A-25 (2026-10-31) makes demo users persistent and demo mail real. A-24 removed the server-drawn CAPTCHA from every auth surface, including when the flag is off. Register: [../decisions/REGISTER.md](../decisions/REGISTER.md). What runs on AWS: [INFRA_TOPOLOGY.md](INFRA_TOPOLOGY.md). Image rollback: [DEPLOY_AWS.md](DEPLOY_AWS.md) section 7.
 

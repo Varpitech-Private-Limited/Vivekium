@@ -54,9 +54,11 @@ outage, which is the opposite trade.
 from __future__ import annotations
 
 import asyncio
+import os
 
 from fastapi import APIRouter
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import get_settings
 
@@ -132,6 +134,33 @@ async def probe_dependencies() -> dict:
     return {"status": "ok", "database": "ok", "cache": "ok"}
 
 
-@router.get("/health")
-async def health() -> dict:
-    return await probe_dependencies()
+@router.get("/api/health")
+async def release_health() -> dict:
+    """The release smoke test: which image answers, with no dependency touched.
+
+    The release invokes each new api version with this path, then fetches it
+    through CloudFront, and refuses to move `live` unless the body names the
+    digest it just built. IMAGE_DIGEST is set on the function by Terraform; the
+    digest is an image identifier, not a score. It touches nothing, so a
+    sleeping database stays asleep and the sign-in page can use it to wake the
+    function.
+    """
+    return {"status": "ok", "image_digest": os.environ.get("IMAGE_DIGEST", "")}
+
+
+#: Aurora resumes from a pause in about 15 seconds; the wake ping waits for it.
+WAKE_TIMEOUT_SECONDS = 30.0
+
+
+@router.get("/api/health/wake")
+async def wake() -> dict:
+    """Wake on intent (task 3.11): the sign-in and apply pages call this while
+    the person types, so the function and the paused database are up before the
+    form is sent. It answers 503 when the database does not answer in time."""
+    from fastapi import HTTPException
+
+    try:
+        await asyncio.wait_for(_probe_database(), timeout=WAKE_TIMEOUT_SECONDS)
+    except (TimeoutError, OSError, SQLAlchemyError) as exc:
+        raise HTTPException(status_code=503, detail="database not ready") from exc
+    return {"status": "ok"}

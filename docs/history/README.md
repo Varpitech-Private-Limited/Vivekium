@@ -16,6 +16,8 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [RULINGS.md](RULINGS.md) | The old 367 KB `CLAUDE.md` as a dated ruling log, the reversals and their reasons, and a crosswalk from each old section to its current home |
 | [SUPERSEDED.md](SUPERSEDED.md) | Designs and specifications replaced by later decisions: the sandbox coding design, the AI upgrade brief, the sprint brief, the architecture direction, the Tatva matrix, retired pricing, old operational notes, removed PRD and ESD parts |
 | [AUDITS.md](AUDITS.md) | Audits, reconciliations, security, performance and readiness reports, with what became of each finding |
+| [2026-12-08-ai-vendor-bedrock-withdrawn.md](2026-12-08-ai-vendor-bedrock-withdrawn.md) | The 2026-11-30 decision that Bedrock replaces OpenAI and Voyage, withdrawn on 2026-12-08 by A-32 |
+| [2026-12-09-superseded-and-resolved.md](2026-12-09-superseded-and-resolved.md) | Superseded decisions and resolved questions removed from the current documents on 2026-12-09, with the commit that still holds each text |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
 | [LEGACY_RESET_SURVEY.md](LEGACY_RESET_SURVEY.md) | Brief record kept at the path the reset script writes to |
 | `diagnostics/`, `baseline/` | Binary and raw evidence only: screenshots, one PDF, a raw SQL audit, the two original specdoc4 `.docx` baselines |

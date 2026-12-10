@@ -9,8 +9,14 @@ variable "permissions_boundary_arn" {
 }
 
 variable "target_queue_arn" {
-  description = "Queue the nightly message is sent to (data-duties)."
+  description = "Queue every schedule sends to (data-duties)."
   type        = string
+}
+
+variable "client_role_names" {
+  description = "Roles of the functions that create one-time schedules (api, worker)."
+  type        = set(string)
+  default     = []
 }
 
 variable "enabled" {

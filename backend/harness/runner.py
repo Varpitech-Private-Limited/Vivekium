@@ -232,6 +232,18 @@ def _prepare(run: RunRecord) -> str | None:
             "whatever infrastructure this process can reach."
         )
     run.config["dispatch_backend_verified"] = backend
+    # The short-lived store, as the database is for `build`: the proctoring
+    # gate fails closed without it (503), so a run that cannot reach it would
+    # report product failures that are really a missing table.
+    from app.core import kv
+
+    try:
+        run.config["state_table"] = kv.ensure_local_table()
+    except kv.KvUnavailable as exc:
+        return (
+            f"the short-lived store is unusable: {exc}. scripts/harness.sh and "
+            "CI point TABLE_NAME and DYNAMODB_ENDPOINT_URL at DynamoDB Local."
+        )
     dispatch.clear_recorded()
     llm_router.clear_provider_breaker()
     return None

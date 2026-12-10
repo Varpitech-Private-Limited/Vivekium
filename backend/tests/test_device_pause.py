@@ -34,6 +34,7 @@ from app.services.assessment_conversation import pauses
 from app.services.proctoring import catalog, gate, ingestion
 from app.services.proctoring.config import get_config
 from app.workers import dispatch as dispatch_mod
+from app.workers import schedule
 
 from tests.test_proctoring_pipeline import (  # one harness, not two
     _Fx,
@@ -304,10 +305,14 @@ async def test_a_second_device_failing_during_a_pause_is_the_same_pause() -> Non
     fx = _Fx()
     try:
         await _seed(factory, fx)
+        schedule.clear_recorded()
         await _ingest(factory, fx, _loss("CAMERA_PERMISSION_LOST"), T0)
         later = T0 + timedelta(seconds=20)
         out = await _ingest(factory, fx, _loss("MIC_STREAM_FAILED", at=later), later)
         assert out.pause.paused is True and out.pause.pauses_used == 1
+        # One pause, one one-time schedule: the sweep that ends the session if
+        # the candidate closes the tab and the grace runs out.
+        assert [s.task for s in schedule.recorded()] == ["pickready.reconcile_proctoring_sessions"]
         # The deadline did not move: the grace runs from the first loss.
         assert out.pause.grace_deadline_at == T0 + GRACE
         from app.core.db import superadmin_scope

@@ -270,6 +270,14 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://pickready:pickready@localhost:5432/pickready
       REDIS_URL: redis://localhost:6379/0
       JWT_SECRET: ci-only-not-a-real-secret-value
+      # The short-lived store (core/kv.py) on the dynamodb service above. The
+      # harness runs outside pytest, so `tests/conftest.py` sets none of this;
+      # `harness/runner._prepare` creates the table. DynamoDB Local accepts any
+      # letters-and-digits credentials; these protect nothing.
+      TABLE_NAME: vivekium-state-test
+      DYNAMODB_ENDPOINT_URL: http://localhost:8101
+      AWS_ACCESS_KEY_ID: dynamodblocal
+      AWS_SECRET_ACCESS_KEY: dynamodblocal
 
       # HARNESS.md section 1, the second structural guarantee. `record` accepts
       # a dispatch, runs nothing and remembers it, and `dispatch.backend()`
@@ -503,6 +511,14 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://pickready:pickready@localhost:5432/pickready
       REDIS_URL: redis://localhost:6379/0
       JWT_SECRET: ci-only-not-a-real-secret-value
+      # The short-lived store (core/kv.py) on the dynamodb service above. The
+      # harness runs outside pytest, so `tests/conftest.py` sets none of this;
+      # `harness/runner._prepare` creates the table. DynamoDB Local accepts any
+      # letters-and-digits credentials; these protect nothing.
+      TABLE_NAME: vivekium-state-test
+      DYNAMODB_ENDPOINT_URL: http://localhost:8101
+      AWS_ACCESS_KEY_ID: dynamodblocal
+      AWS_SECRET_ACCESS_KEY: dynamodblocal
       # `record`, as in `harness`: the journey runs each dispatched task BY
       # NAME through `runtime.run_task` and asserts what was asked for, so a
       # backend that ran work on its own would run it twice.
@@ -1228,11 +1244,20 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color
 
   # ---------------------------------------------------------------------------
-  # The image the release ships, built natively for ARM and never pushed here.
-  placeholder-image:
-    name: Placeholder image
+  # The two images the release ships (python from backend/, node from
+  # frontend/), built natively for ARM and never pushed here.
+  images:
+    name: Image (${{ matrix.image }})
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: python
+            context: backend
+          - image: node
+            context: frontend
 
     steps:
       - name: Did this area change
@@ -1242,8 +1267,10 @@ jobs:
         with:
           filters: |
             area:
-              - 'infra/placeholder/**'
+              - '${{ matrix.context }}/**'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/release.yml'
+              - '.trivyignore.yaml'
 
       - name: Run or short-circuit
         env:
@@ -1267,37 +1294,36 @@ jobs:
         if: env.RUN == 'true'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
-          context: infra/placeholder
+          context: ${{ matrix.context }}
           platforms: linux/arm64
           push: false
           load: true
           # Lambda accepts a single image manifest, not an index with attestations.
           provenance: false
           sbom: false
-          tags: vivekium-app:ci
+          tags: vivekium-${{ matrix.image }}:ci
+          # Placeholders, as in the frontend job: the Firebase web config is
+          # inlined at build time and the real values come in the release.
+          # The Python Dockerfile declares none of these.
+          build-args: |
+            NEXT_PUBLIC_FIREBASE_API_KEY=ci-placeholder-not-a-real-key
+            NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=ci-placeholder.firebaseapp.com
+            NEXT_PUBLIC_FIREBASE_PROJECT_ID=ci-placeholder
+            NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=ci-placeholder.appspot.com
+            NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=000000000000
+            NEXT_PUBLIC_FIREBASE_APP_ID=1:000000000000:web:0000000000000000000000
 
       - name: Fail on a fixable CRITICAL or HIGH finding in the image
         if: env.RUN == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
-          image-ref: vivekium-app:ci
+          image-ref: vivekium-${{ matrix.image }}:ci
           format: table
           severity: CRITICAL,HIGH
           scanners: vuln
           ignore-unfixed: true
           exit-code: '1'
-
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        if: env.RUN == 'true'
-        with:
-          python-version: "3.13"
-
-      - name: Handler tests
-        if: env.RUN == 'true'
-        run: |
-          python -m pip install -r infra/placeholder/requirements-dev.txt
-          python -m pytest infra/placeholder/tests -q
 
   # ---------------------------------------------------------------------------
   # Default setup is not configured on this repository (checked 2026-12-02),

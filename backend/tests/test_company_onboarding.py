@@ -1,6 +1,6 @@
 """Company self-registration, end to end over the REAL routes (owner spec 34.2).
 
-Real Postgres, real Redis, the real session exchange for the sign-in refusal.
+Real Postgres, the real short-lived store, the real session exchange for the sign-in refusal.
 A registration body does not need a proof.
 Doubled only at the vendor seams: Razorpay's Orders API (`create_order`), its
 key configuration (so a signature can be computed the way Razorpay computes
@@ -15,11 +15,11 @@ import ast
 import hashlib
 import hmac
 import inspect
+import json
 import uuid
 
 import httpx
 import pytest
-from redis.exceptions import RedisError
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -27,7 +27,7 @@ from sqlalchemy.pool import NullPool
 from app.api import auth as auth_api
 from app.api import company_onboarding as onboarding_api
 from app.api.deps import ACCESS_COOKIE, get_public_db
-from app.core import cache
+from app.core import kv
 from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
 from app.main import app
@@ -113,14 +113,7 @@ def _signature(order_id: str, payment_id: str) -> str:
 
 
 @pytest.fixture
-async def world(monkeypatch):
-    client = cache._redis()  # noqa: SLF001
-    if client is None:
-        pytest.skip("no Redis client")
-    try:
-        await client.ping()
-    except (RedisError, OSError):
-        pytest.skip("no Redis reachable at REDIS_URL")
+async def world(monkeypatch, state_table):
     engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
     try:
         async with engine.connect():
@@ -162,7 +155,7 @@ async def world(monkeypatch):
     marker = uuid.uuid4().hex[:10]
     # A fresh client address per test, so the anonymous rate limits of one
     # test never spend another's allowance.
-    headers = {"X-Forwarded-For": f"10.{int(marker[:2], 16)}.{int(marker[2:4], 16)}.{int(marker[4:6], 16)}"}
+    headers = {"CloudFront-Viewer-Address": f"10.{int(marker[:2], 16)}.{int(marker[2:4], 16)}.{int(marker[4:6], 16)}:443"}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test", headers=headers
     ) as http:
@@ -255,8 +248,9 @@ async def test_a_wrong_or_expired_code_creates_nothing(world) -> None:
     assert response.json()["detail"] == onboarding_api.CODE_REFUSED_DETAIL
 
     # Expire the live code in the store, as ten minutes would.
-    client = cache._redis()  # noqa: SLF001
-    await client.hset(security_codes._key("company_register", world.email), "expires_at", "1")  # noqa: SLF001
+    key = security_codes._key("company_register", world.email)  # noqa: SLF001
+    stored = json.loads(await kv.get(key))
+    await kv.set(key, json.dumps({**stored, "expires_at": 1}), 60)
     response = await world.http.post(f"{BASE}/code/verify", json={"email": world.email, "code": code})
     assert response.status_code == 400
     registration, tenant, _user = await world.rows()
@@ -267,9 +261,8 @@ async def test_a_wrong_or_expired_code_creates_nothing(world) -> None:
 async def test_a_resent_code_replaces_the_old_one(world) -> None:
     assert (await world.register()).status_code == 202
     first = world.last_code()
-    client = cache._redis()  # noqa: SLF001
     # The resend window is the service's own rule; step past it.
-    await client.delete(security_codes._cooldown_key("company_register", world.email))  # noqa: SLF001
+    await kv.delete(security_codes._cooldown_key("company_register", world.email))  # noqa: SLF001
     resend = await world.http.post(f"{BASE}/code/resend", json={"email": world.email})
     assert resend.status_code == 202
     second = world.last_code()

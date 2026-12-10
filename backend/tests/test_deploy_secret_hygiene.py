@@ -534,6 +534,18 @@ _PUBLIC_BY_DESIGN: dict[str, str] = {
     "/health": (
         "the load balancer's health check. It returns a status word and no data."
     ),
+    "/api/health": (
+        "the release smoke test through CloudFront. It returns a status word "
+        "and the image digest the release just built, touches no dependency, "
+        "and is what the sign-in page pings to wake the function."
+    ),
+    "/api/health/wake": (
+        "wake on intent (task 3.11): the sign-in and apply pages call it while "
+        "the person types, before any session exists, so the paused database is "
+        "up when the form is sent. It runs SELECT 1, returns a status word and "
+        "no data, and answers 503 when the database is not ready. The only "
+        "cost is a database resume, which the near-zero idle design accepts."
+    ),
     # Sign-in. A route that mints a session cannot require one.
     "/api/v1/auth/demo-status": (
         "reports whether public demo mode is on. It sets no cookie and "

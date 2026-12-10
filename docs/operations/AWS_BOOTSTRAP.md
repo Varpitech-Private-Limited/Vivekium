@@ -72,6 +72,6 @@ Run the workflow `AWS connection check` on `main`. The plan role job runs at onc
 
 ## Before the first release into this account
 
-- `vivekium.com` name servers are at Squarespace (public DNS, 2026-12-05). `infra/production/` creates a new Route 53 zone and waits for certificate validation in it, so the apply is expected to stall until the name servers point at the new zone (read from code, not tried). Copy the mail records first.
+- `vivekium.com` DNS stays at Squarespace (I-53). The certificate validation CNAMEs are added there, so certificate validation in `infra/production/` does not need the Route 53 zone delegated ([evidence](../verification/DNS_MAIL_LOSS_2026-12-09.md)).
 - Merging to `main` now starts a release against this account. It stops at the `Production` approval.
 - The weekly drift job will report the whole production stack as missing until that release.

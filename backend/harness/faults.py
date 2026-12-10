@@ -611,21 +611,11 @@ def code_execution_failure(kind: str) -> Iterator[FaultSpec]:
 def redis_down() -> Iterator[FaultSpec]:
     """Take Redis away at the factory, in both the shapes the product uses it.
 
-    `core/cache._redis()` answers None, the state its Redis users (sessions,
-    rate limits, security codes) already handle. The cache itself is on
-    DynamoDB since task 3.4(a) and is outside this fault. `redis.asyncio.from_url` raises, which is what the four
-    modules that build their OWN client would meet.
-
-    THE LIMIT, STATED: a module holding an ALREADY BUILT client keeps it for
-    the rest of that event loop. `proctoring/state`, `workers/status` and the
-    web-search breaker hold a `core/redis_loop` client, so a scenario that exercised them earlier IN THE SAME LOOP still
-    reaches a live client; a new loop rebuilds through the patched factory.
-    `cache._redis` is the seam HARNESS.md names and is the one that covers
-    `rate_limit` and `auth_sessions`.
-
-    What the scenario asserts is the DIVERGENT behaviour: `rate_limit` fails open by design, and `auth_sessions` answers 503
-    rather than a fail-open check, because an unavailable session store must
-    never turn revocation into an allow.
+    `core/cache._redis()` answers None and `redis.asyncio.from_url` raises.
+    Since task 3.4 the cache, sessions, context tokens, security codes, rate
+    limits, the web-search breaker, proctoring state and run status are all on
+    DynamoDB (`core/kv.py`) and outside this fault; what is left behind Redis
+    is the health check's ping.
     """
     spec = FaultSpec("redis_down", {})
 
@@ -687,40 +677,7 @@ class _SlowRedis:
                 return await attribute(*args, **kwargs)
 
             return slow_call
-        if name == "pipeline":
-
-            def slow_pipeline(*args: Any, **kwargs: Any) -> Any:
-                return _SlowPipeline(attribute(*args, **kwargs), self._seconds)
-
-            return slow_pipeline
         return attribute
-
-
-class _SlowPipeline:
-    """The queueing half is synchronous; only `execute` waits.
-
-    That is where the round trip actually happens, so charging the delay to the
-    queue calls would put the latency somewhere the wire never spends it.
-    """
-
-    def __init__(self, inner: Any, seconds: float) -> None:
-        self._inner = inner
-        self._seconds = seconds
-
-    def __getattr__(self, name: str) -> Any:
-        attribute = getattr(self._inner, name)
-        if name != "execute":
-            def queue(*args: Any, **kwargs: Any) -> "_SlowPipeline":
-                attribute(*args, **kwargs)
-                return self
-
-            return queue
-
-        async def execute(*args: Any, **kwargs: Any) -> Any:
-            await asyncio.sleep(self._seconds)
-            return await attribute(*args, **kwargs)
-
-        return execute
 
 
 @contextmanager

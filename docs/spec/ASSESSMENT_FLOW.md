@@ -1,4 +1,4 @@
-# Assessment flow: invitation to PRISM Report
+# Assessment flow: invitation to V-HINT Analysis
 
 **Status:** current for the Tatva Assessment as built (the Vivekium simplification release, 2026-09-25). **Reviewed:** 2026-10-14. Two owner decisions of 2026-10-14 change it and are **decided, pending**, marked "Decided" below: coding without a sandbox (S-20) and the SWOT requirement and freeze (J-16). The rules and their reasons are in [../engineering/ai-runtime.md](../engineering/ai-runtime.md) and [../decisions/REGISTER.md](../decisions/REGISTER.md); this document is the sequence, the settings and the interfaces the stages call. Proctoring is [PROCTORING.md](PROCTORING.md), coding is [CODING_ASSESSMENT.md](CODING_ASSESSMENT.md), question formats are [ASSESSMENT_QUESTION_FORMATS.md](ASSESSMENT_QUESTION_FORMATS.md), job setup (the skills a candidate is assessed against) is [JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md).
 

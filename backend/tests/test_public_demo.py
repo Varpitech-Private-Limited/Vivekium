@@ -58,7 +58,7 @@ def _demo_settings(monkeypatch, *, mode: bool):
 
 def _headers() -> dict[str, str]:
     marker = uuid.uuid4().hex[:6]
-    return {"X-Forwarded-For": f"10.{int(marker[:2], 16)}.{int(marker[2:4], 16)}.8"}
+    return {"CloudFront-Viewer-Address": f"10.{int(marker[:2], 16)}.{int(marker[2:4], 16)}.8:443"}
 
 
 def test_production_and_pilot_require_the_confirm_phrase() -> None:

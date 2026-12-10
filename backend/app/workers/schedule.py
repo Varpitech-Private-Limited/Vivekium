@@ -1,344 +1,204 @@
-"""The periodic tasks, and how often each one runs.
+"""Timed work: the nightly sweeps, and one-time schedules for work that is due.
 
-This replaces Celery beat. Beat was a PROCESS that had to be running, singleton,
-and whose failure mode was silence: nothing fires, nothing errors, and the only
-symptom is a sweep that stopped repairing things. EventBridge Scheduler is the
-replacement, one rule per entry, invoking the generic worker Lambda with the
-same payload `dispatch` would have sent.
+CLOUD_WORKLOADS group 4. A sweep every 5 or 15 minutes keeps the database awake
+for ever, and the database's awake hours are the largest idle cost. So timed
+work has exactly two shapes:
 
-WHY THE SCHEDULE LIVES HERE AND NOT ONLY IN TERRAFORM
-------------------------------------------------------
-Because a schedule entry and a task registration have to agree, and this
-codebase has already paid for them disagreeing: a beat entry fired
-`pickready.probe_llm_models` every hour for a whole release after the module it
-imported was deleted. Nothing in the suite touched it, because nothing in the
-suite ever called it.
+  NIGHTLY. Every sweep in `SCHEDULE` runs once a night, in one window
+  (`NIGHTLY_EXPRESSION`, India time). The sweeps are idempotent repairs that
+  ask the TABLE and do nothing when there is nothing to repair, so running
+  them late is safe. A failure inside the day is the queue's business: a
+  message that keeps failing is redriven and then dead-lettered, and the
+  dead-letter alarm pages within minutes.
 
-Keeping the list in Python means `tests/test_task_schedule.py` can assert that
-every entry names a task the registry actually has. Terraform then MIRRORS this
-list, and `tests/test_schedule_parity.py` reads both and fails if they drift, so
-neither half can be edited alone. That is the same discipline
-`test_runbook_parity.py` applies to the hiring weights, for the same reason: two
-copies of one fact stay honest only when something compares them.
+  ONE-TIME. Work that is due at a known moment (a reminder, a grace that runs
+  out) gets an EventBridge Scheduler one-time schedule created by the code at
+  the moment it becomes known (`schedule_once_after_commit`). It sends the
+  sweep's own payload to the data-duties queue at the due moment and deletes
+  itself afterwards. Nothing exists, and nothing costs, while nothing is due.
 
-RATE EXPRESSIONS, NOT CRON
---------------------------
-Every entry here is an interval, exactly as the beat schedule was, so the
-EventBridge form is `rate(...)`. None of these sweeps care what time of day
-they run: they are idempotent repairs that do nothing when there is nothing to
-repair. A cron expression would add a timezone to reason about and buy nothing.
+WHY THE NIGHTLY LIST LIVES HERE AND NOT ONLY IN TERRAFORM
+---------------------------------------------------------
+A schedule entry and a task registration have to agree, and this codebase has
+paid for them disagreeing: a beat entry fired `pickready.probe_llm_models`
+every hour for a whole release after the module it imported was deleted.
+`tests/test_task_registry.py` asserts every entry names a registered task, and
+`tests/test_schedule_parity.py` asserts `infra/modules/schedules` has exactly
+one nightly rule per entry, so neither half can be edited alone.
 """
 from __future__ import annotations
 
+import json
+import logging
+import threading
+import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
+
+#: 02:00 India time, every night. Mirrored by `infra/modules/schedules`.
+NIGHTLY_EXPRESSION = "cron(0 2 * * ? *)"
+NIGHTLY_TIMEZONE = "Asia/Kolkata"
+
+#: A one-time schedule fires this long after the moment it was asked for, so
+#: the row it is about is past its bound by the time the sweep reads it.
+ONE_TIME_MARGIN = timedelta(minutes=1)
 
 
 @dataclass(frozen=True)
 class ScheduledTask:
-    #: The EventBridge Scheduler rule name. Kept stable across deploys: the
-    #: rule is addressed by name, so renaming one creates a second rule and
-    #: leaves the first firing.
-    rule: str
     task: str
-    interval_minutes: int
     why: str
 
     @property
-    def rate_expression(self) -> str:
-        unit = "minute" if self.interval_minutes == 1 else "minutes"
-        return f"rate({self.interval_minutes} {unit})"
+    def rule(self) -> str:
+        """The schedule's name in its group, derived the same way Terraform
+        derives it: `pickready.sweep_background_jobs` is `sweep-background-jobs`."""
+        return self.task.removeprefix("pickready.").replace("_", "-")
 
 
 SCHEDULE: tuple[ScheduledTask, ...] = (
     ScheduledTask(
-        rule="readypick-refresh-dashboard-views",
+        task="pickready.sweep_background_jobs",
+        why=(
+            "The outbox check. The queue redrives a failing message and the "
+            "dead-letter alarm reports it; this finds a job row nothing is "
+            "working on, fails one past its bound with a stated class, and "
+            "purges old terminal rows."
+        ),
+    ),
+    ScheduledTask(
         task="pickready.refresh_dashboard_views",
-        interval_minutes=5,
-        why="The dashboard reads materialised views (ESD section 14).",
-    ),
-    ScheduledTask(
-        rule="readypick-remind-unsaved-skills",
-        task="pickready.remind_unsaved_skills",
-        interval_minutes=60,
         why=(
-            "A job whose drafted skills nobody saved keeps taking applications "
-            "and can invite nobody, and nothing on the screen says why. Hourly "
-            "so a job is reminded near its own threshold; once per job. "
-            "Replaces readypick-remind-unapproved-framework (Vivekium release), "
-            "renamed with its task in the same deploy window."
+            "Keeps `dashboard_job_metrics` no staler than a day. No screen "
+            "reads the view today (the dashboard reads the live tables), so a "
+            "refresh queued after every change would be machinery for nobody."
         ),
     ),
     ScheduledTask(
-        rule="readypick-reconcile-job-setup",
         task="pickready.reconcile_job_setup",
-        interval_minutes=15,
         why=(
-            "Repairs a skills draft that never landed: a saved SWOT with no "
-            "skill row of any kind and no draft asked for, or a draft that "
-            "never reported back. Never selects a job whose skills a person "
-            "emptied. Every fifteen minutes because a job without skills "
-            "cannot invite anybody, and the sweep is a cheap EXISTS scan."
+            "Repairs a skills draft that never landed or never reported back. "
+            "Never selects a job whose skills a person emptied."
         ),
     ),
     ScheduledTask(
-        rule="readypick-reconcile-assessment-credits",
+        task="pickready.reconcile_queued_emails",
+        why=(
+            "Re-dispatches a queued email whose send was lost after its "
+            "request committed. The send worker's atomic claim makes a "
+            "re-dispatch of a merely slow row a no-op."
+        ),
+    ),
+    ScheduledTask(
+        task="pickready.remind_unsaved_skills",
+        why=(
+            "The nightly check behind the one-time schedule set when a skills "
+            "draft lands. Once per job, latched on the job row."
+        ),
+    ),
+    ScheduledTask(
+        task="pickready.reconcile_proctoring_sessions",
+        why=(
+            "The nightly check behind the one-time schedule set when a device "
+            "pause opens. Also settles abandoned sessions and re-orders a "
+            "report that never arrived."
+        ),
+    ),
+    ScheduledTask(
+        task="pickready.reconcile_assessment_recordings",
+        why=(
+            "The nightly check behind the one-time schedule set when a "
+            "recording opens. Retries unconfirmed raw deletions and settles "
+            "runs that died without saying so."
+        ),
+    ),
+    ScheduledTask(
+        task="pickready.release_held_assessments",
+        why=(
+            "A completed conversation with no report. Dispatched when credits "
+            "are granted; this is the check for a dispatch that never arrived "
+            "or a run that failed past its attempts."
+        ),
+    ),
+    ScheduledTask(
         task="pickready.reconcile_assessment_credits",
-        interval_minutes=60,
-        why=(
-            "Settles abandoned assessments. Hourly rather than daily so a "
-            "reminder goes out near its 24h and 72h marks."
-        ),
+        why="Settles abandoned assessments and their credits on the shared clock.",
     ),
     ScheduledTask(
-        rule="readypick-reconcile-project-intake",
         task="pickready.reconcile_project_intake",
-        interval_minutes=60,
         why=(
             "Retries verified deletion of temporary project originals and "
-            "re-dispatches projects whose processing was lost. Deletion must be "
-            "observable and retryable, never assumed."
+            "re-dispatches projects whose processing was lost."
         ),
     ),
     ScheduledTask(
-        rule="readypick-reconcile-proctoring-sessions",
-        task="pickready.reconcile_proctoring_sessions",
-        interval_minutes=60,
+        task="pickready.purge_assessment_media",
         why=(
-            "A browser that closed mid-assessment leaves a session active with "
-            "no heartbeat. Settles it as abandoned on the SAME clock the credit "
-            "reconciler uses, so the two never disagree about whether an "
-            "assessment is over."
+            "Owner decision D4: a recording is purged at the earlier of its "
+            "stored purge date and its job's closure purge, HEAD-confirmed."
         ),
     ),
     ScheduledTask(
-        rule="readypick-purge-proctoring-events",
+        task="pickready.purge_closed_job_assessments",
+        why=(
+            "Change request 22: a closed job's assessment data is withheld for "
+            "thirty days and then deleted. Late and twice are both safe."
+        ),
+    ),
+    ScheduledTask(
+        task="pickready.reconcile_candidate_erasures",
+        why=(
+            "Finishes every erasure whose stored objects are not yet deleted, "
+            "and never gives up on one."
+        ),
+    ),
+    ScheduledTask(
+        task="pickready.reconcile_context_index",
+        why=(
+            "Indexes documents that have text and no chunk rows, so a lost "
+            "dispatch never leaves a resume invisible to retrieval."
+        ),
+    ),
+    ScheduledTask(
+        task="pickready.repair_semantic_index",
+        why=(
+            "Re-embeds chunks that exist and are not searchable by meaning: a "
+            "NULL, retired or wrong-width vector. Capped by "
+            "retrieval_repair_sweep_batch; 0 pauses it."
+        ),
+    ),
+    ScheduledTask(
         task="pickready.purge_proctoring_events",
-        interval_minutes=60,
         why=(
             "Deletes nothing while `proctoring_event_retention_days` is zero, "
             "which is the platform's current posture."
         ),
     ),
     ScheduledTask(
-        rule="readypick-purge-assessment-media",
-        task="pickready.purge_assessment_media",
-        interval_minutes=60,
-        why=(
-            "Owner decision D4: a session recording is purged at the earlier "
-            "of its stored purge date (session end plus 90 days) and its "
-            "job's closure purge. The S3 lifecycle rule is only the backstop; "
-            "this is the HEAD-confirmed deletion that stamps the row, and a "
-            "retention promise with no sweep behind it is a paragraph rather "
-            "than a policy."
-        ),
-    ),
-    ScheduledTask(
-        rule="readypick-reconcile-assessment-recordings",
-        task="pickready.reconcile_assessment_recordings",
-        interval_minutes=60,
-        why=(
-            "Retries raw segment deletions that did not confirm, finalizes a "
-            "recording whose tab closed before it could, re-hands a "
-            "finalized recording no processing run picked up, and gives a run "
-            "whose task was killed the failure state of its step. Before it, a "
-            "failed raw deletion was counted on the row and never looked at "
-            "again."
-        ),
-    ),
-    ScheduledTask(
-        rule="readypick-reconcile-context-index",
-        task="pickready.reconcile_context_index",
-        interval_minutes=60,
-        why=(
-            "Finds documents that have text and no chunk rows, and indexes "
-            "them. Asks the TABLE with a NOT EXISTS, never a timestamp. It "
-            "covers the one failure the call sites cannot: a dispatch that "
-            "never arrived leaves no trace, and an unindexed resume is "
-            "invisible to retrieval forever because nothing would ever ask "
-            "again."
-        ),
-    ),
-    ScheduledTask(
-        rule="readypick-repair-semantic-index",
-        task="pickready.repair_semantic_index",
-        interval_minutes=60,
-        why=(
-            "Re-embeds chunks that EXIST and are not searchable by meaning: a "
-            "NULL vector written during an embedding outage, a vector from a "
-            "retired model or text builder, or one of the wrong width. The "
-            "reconcile sweep above cannot see any of them, because the "
-            "document has chunks. Asks the provenance columns, never a "
-            "timestamp; capped by retrieval_repair_sweep_batch, and 0 pauses "
-            "it."
-        ),
-    ),
-    ScheduledTask(
-        rule="readypick-release-held-assessments",
-        task="pickready.release_held_assessments",
-        interval_minutes=60,
-        why=(
-            "A completed conversation with no report is a candidate who did "
-            "the work and a customer who was charged for it, with nothing to "
-            "show. The task was REGISTERED and dispatched only from the two "
-            "credit-grant call sites, so it repaired a hold that a top-up "
-            "cleared and nothing else: a dispatch that never arrived, a "
-            "container killed mid-scoring, or a run that raised past its "
-            "attempts left the report missing permanently, because the only "
-            "thing that would ever have asked again was the top-up that had "
-            "already happened. It asks the TABLE with an outer join, never a "
-            "status column. Scheduling it was UNSAFE until the scoring lock "
-            "existed: with no tenant argument the sweep also matches "
-            "conversations that finished seconds ago and are being scored "
-            "right now, and dispatching those would have manufactured the "
-            "duplicate scoring run it is supposed to repair."
-        ),
-    ),
-    ScheduledTask(
-        rule="readypick-purge-closed-job-assessments",
-        task="pickready.purge_closed_job_assessments",
-        interval_minutes=60,
-        why=(
-            "Change request 22, owner ruling 2026-09-22: closing a job no "
-            "longer deletes its assessment data inline, it withholds it for "
-            "thirty days. This sweep is the half that makes the thirty days "
-            "real, and without it the promise made to every assessed "
-            "candidate is broken SILENTLY, because a retention window with "
-            "no sweep produces the same empty log as one with nothing to "
-            "delete. HOURLY rather than daily, even though the window is "
-            "measured in days: it deletes stored objects one network call at "
-            "a time, and a store that refuses has to be retried inside the "
-            "same day rather than once. Running LATE is safe and running "
-            "TWICE is safe: it asks the table for jobs whose window has "
-            "passed and whose data is still here, so a second pass over a "
-            "finished job finds nothing."
-        ),
-    ),
-    ScheduledTask(
-        rule="readypick-sweep-consent-lifecycle",
         task="pickready.sweep_consent_lifecycle",
-        interval_minutes=1440,
         why=(
-            "Consent renewal, the final warning and the inactivity rule "
-            "(feature 8). DAILY rather than hourly because every window it "
-            "measures is counted in days or months, so twenty four more runs "
-            "a day would change nobody's outcome and would only widen the "
-            "blast radius of a mistake in a task that can erase a profile. "
-            "Running LATE is safe by construction: a grace window starts when "
-            "a letter was actually sent, so an outage delays the cycle rather "
-            "than skipping somebody to deletion. The erasure half is gated on "
-            "`consent_auto_deletion_enabled`, which defaults to off, and the "
-            "sweep LOGS what it would have erased so the posture is visible "
-            "rather than inferred from silence."
+            "Consent renewal, the final warning and the inactivity rule. Every "
+            "window is counted in days or months; erasure stays gated on "
+            "`consent_auto_deletion_enabled`."
         ),
     ),
     ScheduledTask(
-        rule="readypick-reconcile-candidate-erasures",
-        task="pickready.reconcile_candidate_erasures",
-        interval_minutes=60,
-        why=(
-            "An erasure has two halves that fail independently: the database "
-            "rows, which one transaction settles, and the STORED OBJECTS, "
-            "which an object store settles one network call at a time. The "
-            "second half used to be missing entirely, so a resume and an "
-            "assessment recording survived a deletion whose own warning "
-            "screen said they had not. This finishes every "
-            "`candidate_deletion_requests` row that is not complete, asking "
-            "the TABLE rather than a timestamp, and it NEVER gives up: "
-            "there is no terminal failure state, because 'we stopped trying "
-            "to delete this person's documents' is not an outcome this "
-            "product may reach. Hourly rather than daily because the window "
-            "it closes is one in which a person who asked to be erased is "
-            "only half erased."
-        ),
-    ),
-    ScheduledTask(
-        rule="readypick-sweep-bgv-reminders",
         task="pickready.sweep_bgv_reminders",
-        interval_minutes=1440,
         why=(
-            "Email 3 of the vivekium BGV flow: the day-3 chase for an "
-            "employer who has not answered a verification request. DAILY "
-            "because the window is measured in days; each row is chased "
-            "exactly once (reminder_sent_at is the latch), so running late "
-            "delays the letter rather than duplicating it. The candidate is "
-            "told with the HR address partially masked, because they are the "
-            "one who can nudge their own former employer."
+            "The day-3 chase for an employer who has not answered a "
+            "verification request, once per row."
         ),
     ),
     ScheduledTask(
-        rule="readypick-expire-credit-lots",
         task="pickready.expire_credit_lots",
-        interval_minutes=1440,
         why=(
-            "Change request 25: a credit lot reaching its three-month expiry "
-            "writes the ledger debit for whatever was left on it, so the "
-            "balance stays the plain SUM of the ledger and the statement says "
-            "why it fell. Every gate and the billing summary already expire "
-            "on read, so an ACTIVE customer's balance is exact when they look "
-            "at it; this sweep is for the account nobody is looking at, whose "
-            "figure the Provider Portal's cross-tenant overview reads. DAILY, "
-            "and the interval is not load-bearing: running late costs a stale "
-            "number on an idle account and can never let an expired credit be "
-            "spent, because the deduction path expires first."
-        ),
-    ),
-    ScheduledTask(
-        rule="readypick-reconcile-queued-emails",
-        task="pickready.reconcile_queued_emails",
-        interval_minutes=15,
-        why=(
-            "Phase 6: every candidate email is queued by `email_outbox` and "
-            "its send is dispatched AFTER the request commits, so an invoke "
-            "that fails leaves a durable row sitting `queued` with nothing "
-            "working on it. This asks the TABLE and re-dispatches rows between "
-            "ten minutes and a day old; the send worker's atomic claim makes a "
-            "re-dispatch of a row that is merely slow a no-op. Rows stuck "
-            "mid-send are reported, never resent. Every fifteen minutes "
-            "because a confirmation or a reminder is only useful on the day."
-        ),
-    ),
-    ScheduledTask(
-        rule="readypick-reconcile-coding-submissions",
-        task="pickready.reconcile_coding_submissions",
-        interval_minutes=15,
-        why=(
-            "Phase 4 WP-4B2: a final coding answer is executed by a task "
-            "dispatched AFTER its submit commits, and that invoke can be lost, "
-            "a worker can die mid-poll and a code-quality review can fail. "
-            "Each leaves a row owing work with nothing working on it. This "
-            "asks the TABLE, re-dispatches it (the task's advisory lock makes "
-            "a slow row a no-op), reports a row stuck past the alarm threshold "
-            "without giving up on it, and hands a completed conversation to "
-            "scoring once its coding work is done or has waited past the "
-            "maximum. Fifteen minutes, because scoring waits on it."
-        ),
-    ),
-    ScheduledTask(
-        rule="readypick-probe-code-execution",
-        task="pickready.probe_code_execution",
-        interval_minutes=5,
-        why=(
-            "Phase 4 WP-4B2: one canary program through the code sandbox and "
-            "its health, logged as status and latency only. The alarm on "
-            "`code_execution.probe status=failed` is how a sandbox outage "
-            "pages somebody before candidates report it. With execution "
-            "disabled it logs `status=disabled`, so the policy is visible "
-            "rather than inferred from silence."
-        ),
-    ),
-    ScheduledTask(
-        rule="readypick-sweep-background-jobs",
-        task="pickready.sweep_background_jobs",
-        interval_minutes=5,
-        why=(
-            "The dispatch outbox and the stale-job settler (`workers/jobs`). "
-            "A dispatched task whose invoke was lost, whose Fargate start was "
-            "refused for vCPU quota, or whose worker stopped heartbeating "
-            "leaves a `background_jobs` row owing work. This re-drives it with "
-            "bounded backoff, records capacity refusals as capacity_blocked, "
-            "fails a job past its bound with a stated class, and purges old "
-            "terminal rows. Five minutes, because a candidate or a recruiter "
-            "is watching the status."
+            "Change request 25: writes the ledger debit for a credit lot past "
+            "its expiry, for the account nobody is looking at."
         ),
     ),
 )
@@ -351,3 +211,129 @@ def by_rule(rule: str) -> ScheduledTask:
         if entry.rule == rule:
             return entry
     raise KeyError(rule)
+
+
+# -- One-time schedules ------------------------------------------------------
+
+
+class ScheduleError(RuntimeError):
+    """A one-time schedule could not be created. Raised, never swallowed."""
+
+
+@dataclass(frozen=True)
+class RecordedSchedule:
+    name: str
+    task: str
+    at: datetime
+
+
+_recorded: list[RecordedSchedule] = []
+_recorded_lock = threading.Lock()
+_client: Any = None
+
+
+def _scheduler_client():
+    global _client
+    if _client is None:
+        import boto3
+        from botocore.config import Config
+
+        _client = boto3.client(
+            "scheduler",
+            region_name=get_settings().aws_region,
+            config=Config(
+                connect_timeout=5,
+                read_timeout=10,
+                retries={"max_attempts": 2, "mode": "standard"},
+            ),
+        )
+    return _client
+
+
+def schedule_once(task: str, at: datetime) -> str:
+    """Run the sweep `task` once, `ONE_TIME_MARGIN` after `at`. Returns the
+    schedule's name.
+
+    The backend is the dispatch backend (`aws`, `local`, `record`), so the two
+    can never disagree about whether work runs. The payload is the dispatch
+    wire format with an empty `run_id`, exactly what a nightly rule sends.
+    """
+    from app.workers import dispatch
+    from app.workers.registry import resolve
+
+    spec = resolve(task)
+    now = datetime.now(timezone.utc)
+    due = max(at.astimezone(timezone.utc), now) + ONE_TIME_MARGIN
+    # 32 hex characters keep the longest task name inside the 64-character limit.
+    name = f"{spec.name.removeprefix('pickready.').replace('_', '-')}-{uuid.uuid4().hex}"[:64]
+    mode = dispatch.backend()
+
+    if mode == dispatch.BACKEND_RECORD:
+        with _recorded_lock:
+            _recorded.append(RecordedSchedule(name=name, task=spec.name, at=due))
+        logger.info("schedule.once_recorded task=%s at=%s", spec.name, due.isoformat())
+        return name
+
+    if mode == dispatch.BACKEND_LOCAL:
+        timer = threading.Timer(
+            (due - now).total_seconds(), dispatch.dispatch, args=(spec.name,)
+        )
+        timer.daemon = True
+        timer.start()
+        logger.info("schedule.once_local task=%s at=%s", spec.name, due.isoformat())
+        return name
+
+    settings = get_settings()
+    missing = [
+        setting
+        for setting in ("schedule_group_name", "scheduler_role_arn", "schedule_target_arn")
+        if not getattr(settings, setting)
+    ]
+    if missing:
+        raise ScheduleError(f"one-time schedules need {', '.join(missing)}")
+    try:
+        _scheduler_client().create_schedule(
+            Name=name,
+            GroupName=settings.schedule_group_name,
+            ScheduleExpression=f"at({due:%Y-%m-%dT%H:%M:%S})",
+            ScheduleExpressionTimezone="UTC",
+            FlexibleTimeWindow={"Mode": "OFF"},
+            ActionAfterCompletion="DELETE",
+            Target={
+                "Arn": settings.schedule_target_arn,
+                "RoleArn": settings.scheduler_role_arn,
+                "Input": json.dumps(dispatch.payload_for("", spec, (), {})),
+            },
+        )
+    except Exception as exc:  # noqa: BLE001 -- re-raised as ScheduleError below
+        logger.exception("schedule.once_failed task=%s", spec.name)
+        raise ScheduleError(f"could not schedule {spec.name}: {type(exc).__name__}") from exc
+    logger.info("schedule.once_created task=%s name=%s at=%s", spec.name, name, due.isoformat())
+    return name
+
+
+def schedule_once_after_commit(session: Any, task: str, at: datetime) -> None:
+    """`schedule_once` once `session`'s transaction COMMITS.
+
+    A rolled-back transaction schedules nothing. A failure after the commit is
+    logged at ERROR by `core/after_commit` and never raised out of `commit()`;
+    the nightly rule for the same sweep is the check behind it.
+    """
+    from app.core.after_commit import on_commit
+
+    on_commit(
+        session,
+        lambda: schedule_once(task, at),
+        label=f"schedule_once task={task} at={at.isoformat()}",
+    )
+
+
+def recorded() -> list[RecordedSchedule]:
+    """Only meaningful under the `record` backend. For tests."""
+    with _recorded_lock:
+        return list(_recorded)
+
+
+def clear_recorded() -> None:
+    with _recorded_lock:
+        _recorded.clear()

@@ -22,7 +22,7 @@ through the RLS-aware session: the skills contract and its frozen version
 (`job_competencies`, the `job_skill_snapshots` contract snapshot), the
 application (`job_candidate_links`), the conversation and its answers, the
 evidence ledger (`evidence_items` and its claims), the evaluation working
-(`evaluations`), the delivered PRISM Report (`functional_skills_reports` and
+(`evaluations`), the delivered V-HINT Analysis (`functional_skills_reports` and
 its dimension rows), the proctoring record and the credit ledger.
 
 An A2A artifact (`services/agents/artifacts.Artifact`; the typed shapes defined there include `tatva_matrix`,
@@ -84,7 +84,7 @@ already exist. It exists for two jobs and no third:
   functions do not know about, and it would outlive the Delete My Profile the
   candidate was promised.
 - **Immutability of the delivered report is a property of its row.** The
-  PRISM Report is written once to `functional_skills_reports` and the report
+  V-HINT Analysis is written once to `functional_skills_reports` and the report
   route answers PATCH, PUT and DELETE with 403; an artifact copy kept anywhere
   else would be an unguarded second copy of an immutable document.
 

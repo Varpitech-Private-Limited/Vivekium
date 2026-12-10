@@ -9,19 +9,41 @@ locals {
 
   # The worker serves every queue, and an SQS event source refuses a function
   # whose timeout exceeds the queue visibility timeout; 120 s is the smallest.
+  # `command` is the backend image's entrypoint role (backend/docker-entrypoint.sh);
+  # null keeps the image's own CMD. AWS_LWA_PORT is what starts the Lambda Web
+  # Adapter in the backend image (backend/lambda-adapter-gate.sh), so only the
+  # api sets it; the web image always runs the adapter, on its PORT.
   functions = {
-    api    = { command = "handler.api", timeout = 120, memory = 1024 }
-    web    = { command = "handler.web", timeout = 30, memory = 1024 }
-    worker = { command = "handler.worker", timeout = 120, memory = 1024 }
+    api = {
+      command = ["api"], timeout = 120, memory = 1024
+      env     = { AWS_LWA_PORT = "8000", AWS_LWA_READINESS_CHECK_PATH = "/api/health", REQUIRE_JWT_SECRET = "true" }
+    }
+    web = { command = null, timeout = 30, memory = 1024, env = {} }
+    worker = {
+      command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 120, memory = 1024
+      env     = { REQUIRE_JWT_SECRET = "true" }
+    }
+    # Run by the release before `live` moves (task 3.9); the only reader of the master secret.
+    migrate = {
+      command = ["lambda", "app.workers.entrypoints.migrate.lambda_handler"], timeout = 900, memory = 1024
+      env     = { DB_SECRET_ARN = var.db_secret_arn }
+    }
   }
 
+  # One connection per function instance (task 3.3): an instance serves one
+  # request at a time, and the database closes a connection idle 5 minutes so
+  # it can pause. DB_IAM_USER signs in with an IAM token; no password exists.
   env = merge(var.environment, {
-    IMAGE_DIGEST  = var.image_digest
-    DB_SECRET_ARN = var.db_secret_arn
-    DB_ENDPOINT   = var.db_endpoint
-    DB_NAME       = var.db_name
-    TABLE_NAME    = element(split("/", var.table_arn), 1)
-    QUEUE_URLS    = jsonencode({ for key, q in var.queues : key => q.url })
+    DB_IAM_USER             = "vivekium_app"
+    PGSSLROOTCERT           = "/app/certs/rds-global-bundle.pem"
+    DB_POOL_SIZE            = "1"
+    DB_MAX_OVERFLOW         = "0"
+    DB_POOL_RECYCLE_SECONDS = "240"
+    DB_ENDPOINT             = var.db_endpoint
+    DB_NAME                 = var.db_name
+    TABLE_NAME              = element(split("/", var.table_arn), 1)
+    QUEUE_URLS              = jsonencode({ for key, q in var.queues : key => q.url })
+    PARAMETER_PATH          = var.parameter_path
   })
 
   url_domain = { for key, url in aws_lambda_function_url.this : key => trimsuffix(trimprefix(url.function_url, "https://"), "/") }
@@ -56,18 +78,21 @@ resource "aws_lambda_function" "this" {
   function_name = "${var.name_prefix}-${each.key}"
   role          = aws_iam_role.this[each.key].arn
   package_type  = "Image"
-  image_uri     = var.image_uri
+  image_uri     = var.images[each.key].uri
   architectures = ["arm64"]
   memory_size   = each.value.memory
   timeout       = each.value.timeout
   publish       = true
 
-  image_config {
-    command = [each.value.command]
+  dynamic "image_config" {
+    for_each = each.value.command == null ? [] : [each.value.command]
+    content {
+      command = image_config.value
+    }
   }
 
   environment {
-    variables = local.env
+    variables = merge(local.env, each.value.env, { IMAGE_DIGEST = var.images[each.key].digest })
   }
 
   vpc_config {

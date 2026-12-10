@@ -11,7 +11,7 @@ F. The PRISM Report states WHY a Proctoring Report is absent (`state_of`,
    `load_state`), the hourly reconciler re-dispatches an ended session that
    has no report, and a late or duplicated report writes exactly one row.
 
-Database and Redis tests run against the real thing, like the pipeline tests
+Database and store tests run against the real thing, like the pipeline tests
 they borrow their fixtures from.
 """
 from __future__ import annotations

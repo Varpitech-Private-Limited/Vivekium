@@ -32,24 +32,21 @@ resource "aws_route53_record" "mx" {
   }
 }
 
-# Interim web records, copied from Squarespace DNS (read 2026-12-02) so the
-# domain serves what it serves today after delegation. They are replaced by
-# CloudFront aliases when the edge is built.
-resource "aws_route53_record" "apex_web" {
-  # checkov:skip=CKV2_AWS_23: interim address records copied from Squarespace so the domain serves what it serves today. Replaced by a CloudFront alias when the edge is built.
-  zone_id = aws_route53_zone.this.zone_id
-  name    = var.domain
-  type    = "A"
-  ttl     = 14400
-  records = ["198.49.23.144", "198.49.23.145", "198.185.159.144", "198.185.159.145"]
+# The web records are CloudFront aliases, made by module.edge. The interim
+# Squarespace copies leave the state without being deleted: the apex A record is
+# now the alias with the same name and type.
+removed {
+  from = aws_route53_record.apex_web
+  lifecycle {
+    destroy = false
+  }
 }
 
-resource "aws_route53_record" "www_web" {
-  zone_id = aws_route53_zone.this.zone_id
-  name    = "www.${var.domain}"
-  type    = "CNAME"
-  ttl     = 14400
-  records = ["ext-sq.squarespace.com"]
+removed {
+  from = aws_route53_record.www_web
+  lifecycle {
+    destroy = false
+  }
 }
 
 # Google's CNAME proof that the domain is ours (Squarespace panel, 2026-12-05).

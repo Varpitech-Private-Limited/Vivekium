@@ -61,6 +61,7 @@ fi
 PGPORT_TEST=55432
 REDIS_PORT_TEST=6381
 S3_PORT_TEST=9101
+DYNAMODB_PORT_TEST=8101
 DB_NAME=readypick_test
 DB_USER=readypick_test
 DB_PASSWORD=readypick_test
@@ -74,6 +75,14 @@ export S3_TEST_BUCKET="readypick-test-private"
 export S3_TEST_ACCESS_KEY="readypick_test"
 export S3_TEST_SECRET_KEY="readypick_test"
 export AWS_DEFAULT_REGION="ap-south-1"
+
+# The short-lived store (core/kv.py) on DynamoDB Local, as scripts/test.sh sets
+# it; `harness/runner._prepare` creates the table. DynamoDB Local accepts any
+# letters-and-digits credentials, and these protect nothing.
+export TABLE_NAME="vivekium-state-test"
+export DYNAMODB_ENDPOINT_URL="http://127.0.0.1:${DYNAMODB_PORT_TEST}"
+export AWS_ACCESS_KEY_ID="dynamodblocal"
+export AWS_SECRET_ACCESS_KEY="dynamodblocal"
 
 # HARNESS.md §1, second structural guarantee. `record` accepts a dispatch, runs
 # nothing and remembers it, and `dispatch.backend()` refuses it outright in
@@ -102,10 +111,10 @@ teardown() {
 
 if [[ "${BRING_UP}" -eq 1 ]]; then
   trap teardown EXIT
-  echo "==> Starting the test stack (postgres, redis, minio)"
+  echo "==> Starting the test stack (postgres, redis, minio, dynamodb)"
   # Named explicitly, because `up --wait` on the whole project treats the
   # one-shot minio-init container exiting 0 as a failure.
-  "${COMPOSE[@]}" up -d --wait postgres redis minio
+  "${COMPOSE[@]}" up -d --wait postgres redis minio dynamodb
 
   echo "==> Ensuring bucket ${S3_TEST_BUCKET}"
   "${COMPOSE[@]}" exec -T minio sh -c "
@@ -125,6 +134,10 @@ if [[ "${BRING_UP}" -eq 1 ]]; then
 
   echo "==> Flushing the test Redis"
   "${COMPOSE[@]}" exec -T redis redis-cli FLUSHALL >/dev/null
+
+  # DynamoDB Local runs in memory, so recreating the container is its flush.
+  echo "==> Flushing the test DynamoDB"
+  "${COMPOSE[@]}" up -d --wait --force-recreate dynamodb >/dev/null
 
   echo "==> alembic upgrade head"
   ( cd "${REPO_ROOT}/backend" && python -m alembic upgrade head >/dev/null )

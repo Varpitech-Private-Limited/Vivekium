@@ -1,6 +1,6 @@
 # Session recording
 
-**Status:** decided, pending. **Reviewed:** 2026-11-30 (owner statement of that day; "Built today" read against `services/video/processing.py`, `services/assessment_video_access.py` and `core/config.py`). Register: V-31, P-32, P-33. Questions: [OPEN.md](../decisions/OPEN.md) Q-41.
+**Status:** decided, pending. **Reviewed:** 2026-11-30 (owner statement of that day; "Built today" read against `services/video/processing.py`, `services/assessment_video_access.py` and `core/config.py`). Register: V-30, V-31, V-49, P-32, P-33.
 
 ## Required (owner, 2026-11-30)
 
@@ -12,7 +12,7 @@
 6. Compression and viewing must work smoothly and be handled properly.
 7. The recording is evidence for a person. Nothing is detected or scored from it (P-32).
 
-Whether the stored compressed file keeps today's timed deletion is open (Q-41).
+The stored compressed file is removed at job closure (V-30); the viewing copy ends with the browser session (V-49).
 
 ## Design reading
 

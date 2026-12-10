@@ -8,8 +8,11 @@ locals {
   name_prefix = "vivekium"
   # Built, not looked up: the release role may not list IAM policies, and bootstrap owns this name.
   workload_boundary_arn = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:policy/vivekium-workload-boundary"
-  image_uri             = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com/${var.ecr_repository}@${var.image_digest}"
-  app_origin            = "https://app.${var.domain}"
+  # One repository holds both images; each runs by its own digest.
+  repository   = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com/${var.ecr_repository}"
+  python_image = { uri = "${local.repository}@${var.python_image_digest}", digest = var.python_image_digest }
+  node_image   = { uri = "${local.repository}@${var.node_image_digest}", digest = var.node_image_digest }
+  app_origin   = "https://app.${var.domain}"
   domain_names = [
     var.domain,
     "www.${var.domain}",
@@ -34,11 +37,12 @@ module "observability" {
 }
 
 module "nat" {
-  source                  = "../modules/nat"
-  name_prefix             = local.name_prefix
-  vpc_id                  = module.network.vpc_id
-  vpc_cidr                = module.network.vpc_cidr
-  public_subnet_id        = module.network.public_subnet_ids[0]
+  source      = "../modules/nat"
+  name_prefix = local.name_prefix
+  vpc_id      = module.network.vpc_id
+  vpc_cidr    = module.network.vpc_cidr
+  # ap-south-1a had no t4g.nano capacity on 2026-12-09 (InsufficientInstanceCapacity); ap-south-1b had.
+  public_subnet_id        = module.network.public_subnet_ids[1]
   private_route_table_ids = module.network.private_route_table_ids
   alarm_topic_arn         = module.observability.alarm_topic_arn
 }
@@ -71,24 +75,33 @@ module "functions" {
   source                   = "../modules/functions"
   name_prefix              = local.name_prefix
   permissions_boundary_arn = local.workload_boundary_arn
-  image_uri                = local.image_uri
-  image_digest             = var.image_digest
-  vpc_id                   = module.network.vpc_id
-  subnet_ids               = module.network.private_subnet_ids
-  queues                   = module.queues.queues
-  table_arn                = module.tables.table_arn
-  bucket_arns              = { for k in ["uploads", "media"] : k => module.storage.buckets[k].arn }
-  db_cluster_resource_id   = module.database.cluster_resource_id
-  db_secret_arn            = module.database.master_user_secret_arn
-  db_endpoint              = module.database.endpoint
-  db_name                  = module.database.database_name
+  images                   = { api = local.python_image, worker = local.python_image, migrate = local.python_image, web = local.node_image }
+  # Without these the backend boots as `development`: interactive docs open and
+  # development defaults on a public domain. Secrets are SecureString parameters
+  # under parameter_path, typed by the owner and read at cold start (task 3.2).
+  environment = merge(module.schedules.function_environment, {
+    ENVIRONMENT  = "production"
+    FRONTEND_URL = local.app_origin
+    # The provider sign-in (register I-35); the migrate function seeds its row.
+    OWNER_EMAIL = "manjunath@${var.domain}"
+  })
+  parameter_path         = "/vivekium/production/"
+  vpc_id                 = module.network.vpc_id
+  subnet_ids             = module.network.private_subnet_ids
+  queues                 = module.queues.queues
+  table_arn              = module.tables.table_arn
+  bucket_arns            = { for k in ["uploads", "media"] : k => module.storage.buckets[k].arn }
+  db_cluster_resource_id = module.database.cluster_resource_id
+  db_secret_arn          = module.database.master_user_secret_arn
+  db_endpoint            = module.database.endpoint
+  db_name                = module.database.database_name
 }
 
 module "media_task" {
   source                   = "../modules/media_task"
   name_prefix              = local.name_prefix
   permissions_boundary_arn = local.workload_boundary_arn
-  image_uri                = local.image_uri
+  image_uri                = local.python_image.uri
   bucket_arns              = { media = module.storage.buckets["media"].arn }
   vpc_id                   = module.network.vpc_id
   subnet_ids               = module.network.private_subnet_ids
@@ -103,7 +116,8 @@ module "edge" {
   name_prefix                 = local.name_prefix
   domain_names                = local.domain_names
   zone_id                     = aws_route53_zone.this.zone_id
-  create_alias_records        = false
+  create_alias_records        = true
+  attach_domain_names         = var.attach_domain_names
   api_function_url_domain     = module.functions.api_function_url_domain
   web_function_url_domain     = module.functions.web_function_url_domain
   api_function_name           = module.functions.functions["api"].name
@@ -126,6 +140,9 @@ module "schedules" {
   name_prefix              = local.name_prefix
   permissions_boundary_arn = local.workload_boundary_arn
   target_queue_arn         = module.queues.queues["data-duties"].arn
+  # The functions module names each role vivekium-wl-<function name>; reading
+  # the name from its output also orders the grant after the role exists.
+  client_role_names = [for k in ["api", "worker"] : "vivekium-wl-${module.functions.functions[k].name}"]
 }
 
 # The apex-and-www certificate is replaced by the edge module's certificate for

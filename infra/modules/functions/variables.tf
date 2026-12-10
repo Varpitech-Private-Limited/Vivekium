@@ -8,14 +8,22 @@ variable "permissions_boundary_arn" {
   type        = string
 }
 
-variable "image_uri" {
-  description = "Backend image, repository@sha256:digest."
-  type        = string
-}
+variable "images" {
+  description = "The image of each function (api, web, worker, migrate): uri is repository@sha256:digest, digest is that digest alone, exposed to the code as IMAGE_DIGEST."
+  type = map(object({
+    uri    = string
+    digest = string
+  }))
 
-variable "image_digest" {
-  description = "The sha256 digest of image_uri, exposed to the code as IMAGE_DIGEST."
-  type        = string
+  validation {
+    condition     = toset(keys(var.images)) == toset(["api", "migrate", "web", "worker"])
+    error_message = "images must name exactly api, migrate, web and worker."
+  }
+
+  validation {
+    condition     = alltrue([for image in values(var.images) : endswith(image.uri, "@${image.digest}")])
+    error_message = "Each image uri must end with @ and its own digest: functions run images by digest, never by tag."
+  }
 }
 
 variable "vpc_id" {
@@ -91,4 +99,13 @@ variable "environment" {
 variable "log_retention_days" {
   type    = number
   default = 30
+}
+
+variable "parameter_path" {
+  description = "Parameter Store path whose SecureString parameters the api and worker load at cold start (values typed by the owner; never in Terraform)."
+  type        = string
+  validation {
+    condition     = can(regex("^/[a-z0-9-]+/[a-z0-9-]+/$", var.parameter_path))
+    error_message = "parameter_path is /<prefix>/<environment>/ with a trailing slash."
+  }
 }

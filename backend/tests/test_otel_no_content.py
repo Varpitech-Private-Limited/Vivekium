@@ -56,7 +56,7 @@ FORBIDDEN_VALUES = (CANDIDATE_TEXT, PROMPT_BODY, str(SCORE), BUCKET_NAME, OBJECT
 #: in one dict, exactly as a debugging session would assemble them.
 REALISTIC_PAYLOAD = {
     otel.ATTR_OPERATION_NAME: otel.OPERATION_CHAT,
-    otel.ATTR_REQUEST_MODEL: "gpt-5.6-terra",
+    otel.ATTR_REQUEST_MODEL: "gpt-6.1-terra",
     otel.ATTR_USAGE_INPUT_TOKENS: 1200,
     otel.ATTR_USAGE_OUTPUT_TOKENS: 340,
     otel.ATTR_TASK_TYPE: "report_synthesis",
@@ -101,7 +101,7 @@ def test_the_allowlist_drops_all_five_at_the_chokepoint():
         assert key not in kept, f"{key} survived the allowlist"
     # And the legitimate half is genuinely still there, so this is not passing
     # because everything was dropped.
-    assert kept[otel.ATTR_REQUEST_MODEL] == "gpt-5.6-terra"
+    assert kept[otel.ATTR_REQUEST_MODEL] == "gpt-6.1-terra"
     assert kept[otel.ATTR_USAGE_INPUT_TOKENS] == 1200
     assert kept[otel.ATTR_TASK_TYPE] == "report_synthesis"
 
@@ -149,7 +149,7 @@ def test_an_error_is_traced_by_class_name_and_never_by_its_message(exporter):
         pass
 
     with pytest.raises(LLMUnavailableError):
-        with otel.genai_span(otel.OPERATION_CHAT, request_model="gpt-5.6-terra"):
+        with otel.genai_span(otel.OPERATION_CHAT, request_model="gpt-6.1-terra"):
             raise LLMUnavailableError(f"scoring failed for answer: {CANDIDATE_TEXT}")
 
     span = exporter.get_finished_spans()[0]

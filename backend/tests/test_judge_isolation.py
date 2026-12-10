@@ -257,7 +257,7 @@ def test_a_credentialed_deployment_gets_a_real_panel(monkeypatch) -> None:
     # judge sitting outside the closed mapping: a model scoring its own
     # family's output measures loyalty as quality.
     for juror in jurors:
-        assert "gpt-5.6" not in juror.model
+        assert "gpt-6" not in juror.model
 
 
 def test_a_juror_abstains_rather_than_guessing_when_the_vendor_fails() -> None:

@@ -12,7 +12,7 @@ published documentation is wrong, or a schema changes, every test in this file
 still passes and the product is still broken.
 
 The OpenAI half carries one further unproven claim the Anthropic half did not:
-`gpt-5.6-terra` and `gpt-5.6-luna` are the product owner's strings and have
+`gpt-6.1-terra` and `gpt-6-luna` are the product owner's strings and have
 never been resolved against a models endpoint, so a wrong id would arrive as a
 404 or a 403 rather than as a shape disagreement.
 

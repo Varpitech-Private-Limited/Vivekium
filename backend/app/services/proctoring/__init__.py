@@ -7,7 +7,7 @@ Package map, in pipeline order:
     catalog.py     the event vocabulary with its consequence path (A, B, C)
     gate.py        the two questions the assessment API asks: may this
                    conversation proceed, and has it been terminated
-    state.py       the shared Redis state: warning counter, cooldowns,
+    state.py       the shared state on `core/kv.py`: warning counter, cooldowns,
                    consecutive-evidence counters, heartbeats
     ingestion.py   batch ingestion, server-side classification, warning and
                    termination decisions
