@@ -30,7 +30,7 @@
 #
 # THE ZIP FUNCTION IS DELIBERATELY NOT TOUCHED HERE.
 # `readypick-assessment-trigger` is packaged by Terraform from
-# `lambda/assessment_trigger/`, because it is thirty lines and boto3 and has no
+# `infra/legacy/lambda/assessment_trigger/`, because it is thirty lines and boto3 and has no
 # build step. Terraform's `archive_file` hashes the source, so an edit to that
 # handler is deployed by `terraform apply` and not by this script. Two things
 # deploying one function is how a function ends up running neither version.
@@ -145,4 +145,4 @@ fi
 echo
 echo "All ${#FUNCTIONS[@]} image-backed functions are running ${IMAGE_URI}."
 echo "readypick-assessment-trigger is deployed by terraform apply, not by this"
-echo "script: it is packaged from lambda/assessment_trigger/ by archive_file."
+echo "script: it is packaged from infra/legacy/lambda/assessment_trigger/ by archive_file."

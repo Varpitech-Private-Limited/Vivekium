@@ -33,10 +33,10 @@ services:
   backend:
     build: ../backend
     # env_file delivers the ENTIRE ../.env into the container, so all secrets
-    # (FIREBASE_SERVICE_ACCOUNT_JSON, the SMTP_* Gmail settings, JWT_*, the
+    # (FIREBASE_SERVICE_ACCOUNT_JSON, the platform sender addresses, JWT_*, the
     # model and embedding keys) reach the API. The `environment` block below
     # only overrides the two hostnames that differ inside the compose network;
-    # do NOT add SMTP_*/secret overrides here: an explicit key with an empty
+    # do NOT add sender or secret overrides here: an explicit key with an empty
     # value would MASK the real one from ../.env.
     env_file: ../.env
     environment:
@@ -75,9 +75,9 @@ services:
   # the local half of the 2026-09-04 change that removed Celery.
   #
   # Background work is dispatched through `app.workers.dispatch`, whose backend
-  # is configuration. In a deployed environment that is `aws`: short work goes
-  # to the `readypick-task-worker` Lambda and long work becomes one on-demand
-  # Fargate task. On a laptop there is neither, so the backend is `local` and
+  # is configuration. In a deployed environment that is `aws`: one SQS message
+  # per task, consumed by the worker functions (video processing becomes one
+  # on-demand Fargate task). On a laptop there is neither, so the backend is `local` and
   # the API process runs the task in a daemon thread. It is the same task, the
   # same `runtime.run_task`, and the same retry policy; only the transport
   # differs, exactly as the LLM router's provider selection does.

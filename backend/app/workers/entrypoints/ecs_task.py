@@ -1,8 +1,9 @@
 """Entry point for the on-demand Fargate task that runs long work.
 
 Run as `python -m app.workers.entrypoints.ecs_task`. The task to run arrives in
-the container environment, put there by `readypick-assessment-trigger` as a
-container override on `ecs:RunTask`.
+the container environment, put there by the worker that received the task's
+queue message (`workers/container.py`) as a container override on
+`ecs:RunTask`.
 
 THE PROCESS EXITS WHEN THE WORK IS DONE, AND THAT IS THE BILLING MODEL
 ----------------------------------------------------------------------
@@ -29,7 +30,7 @@ from typing import Any
 
 from app.workers.entrypoints import bootstrap
 
-#: The container override the trigger Lambda writes. One variable carrying the
+#: The container override the worker writes. One variable carrying the
 #: whole dispatch payload rather than one variable per argument: the payload
 #: shape is already defined once, in `dispatch.payload_for`, and spreading it
 #: across ad-hoc environment variables would be a second definition of it that

@@ -1,18 +1,13 @@
 """The job ledger's decisions, with no database.
 
 Everything here is a pure function of a row and the clock: when a row is due,
-what the sweep does with it, what a screen is told, and how the trigger Lambda
-classifies a refusal. The DB-backed behaviour (claim, outbox, RLS) is in
-`test_job_ledger_db.py`.
+what the sweep does with it, and what a screen is told. The DB-backed
+behaviour (claim, outbox, RLS) is in `test_job_ledger_db.py`.
 """
 from __future__ import annotations
 
-import importlib.util
-import pathlib
 import uuid
 from datetime import datetime, timedelta, timezone
-
-import pytest
 
 from app.models.background_job import BackgroundJob
 from app.workers import jobs, status
@@ -134,12 +129,15 @@ def test_unknown_run_is_unknown_not_pending_and_keeps_pollers_polling() -> None:
     assert not unknown.done
 
 
-def test_wire_payload_carries_the_redrive_count() -> None:
+def test_the_wire_payload_is_the_four_fields_every_consumer_reads() -> None:
+    """An SQS body, a schedule input and the container's assignment are this
+    one shape; the redrive count went with the trigger function (3.5)."""
     from app.workers.dispatch import payload_for
 
     spec = resolve("pickready.process_candidate_project")
-    assert payload_for("r", spec, ["a"], {})["dispatch_attempt"] == 0
-    assert payload_for("r", spec, ["a"], {}, 3)["dispatch_attempt"] == 3
+    assert payload_for("r", spec, ["a"], {"k": 1}) == {
+        "run_id": "r", "task": spec.name, "args": ["a"], "kwargs": {"k": 1},
+    }
 
 
 def test_the_sweep_is_registered_scheduled_and_declares_its_rls() -> None:
@@ -148,58 +146,3 @@ def test_the_sweep_is_registered_scheduled_and_declares_its_rls() -> None:
     from app.workers.schedule import SCHEDULE
 
     assert any(entry.task == spec.name for entry in SCHEDULE)
-
-
-# -- The trigger Lambda ------------------------------------------------------
-
-HANDLER = pathlib.Path(__file__).resolve().parents[2] / "lambda" / "assessment_trigger" / "handler.py"
-
-
-@pytest.fixture()
-def trigger(monkeypatch):
-    for key, value in {
-        "ECS_CLUSTER": "c", "ECS_TASK_DEFINITION": "t", "PRIVATE_SUBNET_IDS": "s-1",
-        "ECS_SECURITY_GROUP_IDS": "sg-1", "AWS_DEFAULT_REGION": "ap-south-2",
-        "AWS_ACCESS_KEY_ID": "x", "AWS_SECRET_ACCESS_KEY": "x",
-    }.items():
-        monkeypatch.setenv(key, value)
-    spec = importlib.util.spec_from_file_location("assessment_trigger_under_test", HANDLER)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-class FakeEcs:
-    def __init__(self, response):
-        self.response = response
-        self.calls: list[dict] = []
-
-    def run_task(self, **kwargs):
-        self.calls.append(kwargs)
-        return self.response
-
-
-QUOTA = "You've reached the limit on the number of vCPUs you can run concurrently"
-
-
-def test_trigger_tags_a_vcpu_quota_refusal_as_capacity(trigger) -> None:
-    trigger._ecs = FakeEcs({"failures": [{"reason": QUOTA}], "tasks": []})
-    with pytest.raises(trigger.RunTaskRefused, match=r"^\[capacity\]"):
-        trigger.lambda_handler({"task": "pickready.x", "run_id": str(uuid.uuid4())})
-
-
-def test_trigger_tags_any_other_refusal_as_refused(trigger) -> None:
-    trigger._ecs = FakeEcs({"failures": [{"reason": "MISSING"}], "tasks": []})
-    with pytest.raises(trigger.RunTaskRefused, match=r"^\[refused\]"):
-        trigger.lambda_handler({"task": "pickready.x", "run_id": "r"})
-
-
-def test_trigger_is_idempotent_per_run_and_redrive_and_names_the_run(trigger) -> None:
-    ecs = FakeEcs({"failures": [], "tasks": [{"taskArn": "arn:task/1"}]})
-    trigger._ecs = ecs
-    run_id = str(uuid.uuid4())
-    result = trigger.lambda_handler({"task": "pickready.x", "run_id": run_id, "dispatch_attempt": 2})
-    call = ecs.calls[0]
-    assert call["clientToken"] == f"{run_id}:2" and len(call["clientToken"]) <= 64
-    assert call["startedBy"] == run_id
-    assert result["statusCode"] == 202
