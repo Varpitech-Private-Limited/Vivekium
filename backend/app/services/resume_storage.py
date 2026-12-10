@@ -11,6 +11,11 @@ shared with compliance-document storage. Everything ABOVE that line stays here
 and is unchanged: the PDF/DOCX-only rule, the 10 MB ceiling, the magic-byte
 signature check, and the fact that a resume upload must never widen to accept
 the JPEG a compliance record legitimately is.
+
+THE BYTES GO STRAIGHT TO STORAGE (rebuild phase 3, task 3.7). A browser never
+posts a resume to the API: `declare_upload` runs before the signed link is
+issued, `check_upload` runs on the object-created event, and a route turns a
+checked upload into a resume with `asset_from_upload` (`services/direct_uploads`).
 """
 from __future__ import annotations
 
@@ -20,7 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import HTTPException, UploadFile, status
+from fastapi import HTTPException, status
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
@@ -84,21 +89,35 @@ def _assert_document_signature(data: bytes, extension: str) -> None:
         )
 
 
-async def read_validated_resume(file: UploadFile) -> tuple[bytes, str, str]:
-    filename = _normalise_filename(file.filename)
-    extension = os.path.splitext(filename.lower())[1]
-    content_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+def declare_upload(
+    filename: str | None, content_type: str | None, size_bytes: int
+) -> str:
+    """The checks a resume passes before a signed upload link is issued.
+
+    Returns the normalised filename. The bytes are checked after they arrive
+    (`check_upload`), on the object-created event (rebuild phase 3, task 3.7).
+    """
+    name = _normalise_filename(filename)
+    extension = os.path.splitext(name.lower())[1]
+    media_type = (content_type or "").split(";", 1)[0].strip().lower()
     if extension not in ALLOWED_RESUME_EXTENSIONS:
         raise _error(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Resume files must be PDF or DOCX.",
         )
-    if content_type and content_type not in ALLOWED_RESUME_CONTENT_TYPES:
+    if media_type and media_type not in ALLOWED_RESUME_CONTENT_TYPES:
         raise _error(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "The selected file type does not match a PDF or DOCX resume.",
         )
-    data = await file.read(MAX_RESUME_BYTES + 1)
+    if size_bytes > MAX_RESUME_BYTES:
+        raise _error(status.HTTP_413_CONTENT_TOO_LARGE, "Resume files must be 10 MB or smaller.")
+    return name
+
+
+def check_upload(data: bytes, filename: str) -> str:
+    """The checks the uploaded bytes pass; returns the MIME type recorded."""
+    extension = os.path.splitext(filename.lower())[1]
     if not data:
         raise _error(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -110,12 +129,11 @@ async def read_validated_resume(file: UploadFile) -> tuple[bytes, str, str]:
             "Resume files must be 10 MB or smaller.",
         )
     _assert_document_signature(data, extension)
-    mime_type = (
+    return (
         "application/pdf"
         if extension == ".pdf"
         else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     )
-    return data, filename, mime_type
 
 
 def _object_uri(object_name: str) -> str:
@@ -129,7 +147,7 @@ def _upload_or_get_existing(
     mime_type: str,
 ) -> dict[str, Any]:
     """Create the content-addressed object exactly once."""
-    object_name = f"{OBJECT_PREFIX}/{sha256}"
+    object_name = durable_key(sha256)
     try:
         stored = object_storage.put_if_absent(
             key=object_name,
@@ -173,16 +191,36 @@ def _as_utc(value: Any) -> datetime:
     return datetime.now(timezone.utc)
 
 
-async def store_resume(file: UploadFile) -> ResumeAsset:
-    """Validate and persist a resume in the private regional bucket."""
-    data, filename, mime_type = await read_validated_resume(file)
-    return await store_resume_bytes(data, filename, mime_type)
+def durable_key(sha256: str) -> str:
+    """Content-addressed: a second upload of the same bytes is the same object."""
+    return f"{OBJECT_PREFIX}/{sha256}"
 
 
-async def store_resume_bytes(
-    data: bytes, filename: str, mime_type: str
-) -> ResumeAsset:
-    """Persist already-validated bytes (used by the one-time legacy migration)."""
+def asset_from_upload(upload: Any) -> ResumeAsset:
+    """The resume a checked direct upload became (`direct_uploads.claim`)."""
+    return ResumeAsset(
+        public_id=upload.key,
+        secure_url=upload.uri,
+        original_filename=upload.filename,
+        mime_type=upload.mime_type,
+        size_bytes=upload.size_bytes,
+        uploaded_at=upload.uploaded_at,
+        sha256=upload.sha256,
+        metadata={
+            "provider": STORAGE_PROVIDER,
+            "bucket": get_settings().s3_bucket,
+            "object_name": upload.key,
+            "etag": upload.etag,
+        },
+    )
+
+
+async def store_resume_bytes(data: bytes, filename: str) -> ResumeAsset:
+    """Check and persist bytes this process already holds: the seed script only.
+
+    Every browser upload goes straight to storage (`direct_uploads`).
+    """
+    mime_type = check_upload(data, filename)
     sha256 = hashlib.sha256(data).hexdigest()
     result = await run_in_threadpool(
         _upload_or_get_existing, data, sha256, filename, mime_type

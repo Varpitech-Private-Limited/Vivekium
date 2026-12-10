@@ -383,15 +383,18 @@ export function openRecordingSegment(
 }
 
 /**
- * PUT one part of one segment, as the raw bytes. `apiFetch` rather than the
- * JSON helpers, because the body is media and the status has to be read
- * whether or not it was 2xx: a 409 means the recording is closed on the server
- * and no retry will reopen it.
+ * Send one part of one segment straight to storage (rebuild phase 3, task
+ * 3.7): the API signs a link for this part's exact size, then the bytes are
+ * PUT to storage on it. A function's request body is capped at 6 MB, so the
+ * media never passes through the API.
+ *
+ * The signing answer is read whether or not it was 2xx: a 409 means the
+ * recording is closed on the server and no retry will reopen it.
  *
  * `final` marks the segment's LAST part. The object store refuses a part under
  * its floor unless it is the last one, and it would say so only when the
  * segment is completed, after the session is over and nothing can be re-sent;
- * so the server refuses a short part up front unless it is marked, and a part
+ * so the server refuses to sign a short part unless it is marked, and a part
  * marked final closes the segment to any later part number.
  */
 export async function uploadRecordingPart(
@@ -401,26 +404,25 @@ export async function uploadRecordingPart(
   body: Blob,
   final: boolean
 ): Promise<void> {
-  const query = final ? "?final=true" : "";
+  const signed = await apiPost<{ url: string; segment: RecordingSegmentOut }>(
+    `${ASSESSMENTS_BASE}/conversations/${conversationId}/recording/segments/${segmentId}/parts/${partNumber}`,
+    { size_bytes: body.size, final }
+  );
   let response: Response;
   try {
-    response = await apiFetch(
-      `${ASSESSMENTS_BASE}/conversations/${conversationId}/recording/segments/${segmentId}/parts/${partNumber}${query}`,
-      {
-        method: "PUT",
-        body,
-        headers: { "Content-Type": "application/octet-stream" },
-      }
-    );
+    // No cookies: the signature is the grant.
+    response = await fetch(signed.url, { method: "PUT", body });
   } catch (cause) {
-    // `fetch` rejects only when the request never reached the server. Named
-    // as the transport failure it is, the way `lib/api` names it, so the
+    // `fetch` rejects only when the request never reached storage. Named as
+    // the transport failure it is, the way `lib/api` names it, so the
     // recorder can tell "try again" from "the server said no".
     if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
-    throw new ApiError(NETWORK_ERROR, null, "The recording part could not reach the server.");
+    throw new ApiError(NETWORK_ERROR, null, "The recording part could not reach storage.");
   }
   if (!response.ok) {
-    throw new ApiError(response.status, null);
+    // A refused PUT on a fresh signature is a storage hiccup, not a closed
+    // recording: retrying signs again.
+    throw new ApiError(NETWORK_ERROR, null, `Storage refused the recording part (${response.status}).`);
   }
 }
 

@@ -176,7 +176,7 @@ def reconcile_assessment_recordings():
                     continue
                 try:
                     outcome = await video_recordings.finalize_recording(
-                        session, recording, from_store=True
+                        session, recording
                     )
                     await session.commit()
                 except object_storage.ObjectStorageError as exc:

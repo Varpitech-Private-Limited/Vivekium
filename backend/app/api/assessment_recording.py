@@ -7,12 +7,11 @@ in the same release (PLAN-p3 WP5):
     upload, finalize and status routes are gone with the answer-transcription
     pipeline behind them; `tests/test_video_interview_mode_removed.py` keeps
     them gone. What remains is the recording every proctored assessment keeps.
-  * THE RECORDING ARRIVES IN SEGMENTS. The deleted whole-file upload route
-    read the session, up to a gigabyte, into the shared API task with one
-    `await file.read()`. Now the browser opens a segment (one S3 multipart
-    upload), streams parts of at most `video_part_max_bytes` into it, closes
-    it, and opens a new one after every device recovery. No request holds more
-    than one part.
+  * THE RECORDING ARRIVES IN SEGMENTS. The browser opens a segment (one S3
+    multipart upload), sends parts of at most `video_part_max_bytes` straight
+    to storage on links this module signs for each part's exact size (rebuild
+    phase 3, task 3.7), closes it, and opens a new one after every device
+    recovery. No media byte passes through the API.
   * FINALIZE DISPATCHES AFTER COMMIT. Processing reads the rows finalize
     writes, so the task is handed off only once they are durable
     (`dispatch_after_commit`); a rolled-back request dispatches nothing.
@@ -27,7 +26,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.assessment_conversation import _candidate_conversation, _candidate_link
@@ -44,6 +43,8 @@ from app.models.dual_mode import VideoRecording, VideoRecordingSegment
 from app.models.job import Job
 from app.models.candidate import JobCandidateLink
 from app.schemas.videos import (
+    PartLinkIn,
+    PartLinkOut,
     RecordingStatusOut,
     SegmentOpenIn,
     SegmentOut,
@@ -224,35 +225,19 @@ async def open_recording_segment(
     return _segment_out(segment)
 
 
-async def _read_capped(request: Request, limit: int) -> bytes:
-    """The request body, refused the moment it passes `limit`. A body is read
-    in chunks and never beyond one byte over the ceiling, so an oversized
-    upload costs this process a part's worth of memory and no more."""
-    received = bytearray()
-    async for chunk in request.stream():
-        received.extend(chunk)
-        if len(received) > limit:
-            raise HTTPException(
-                status_code=413,
-                detail="The recording part is larger than one upload accepts.",
-            )
-    return bytes(received)
-
-
-@router.put(
+@router.post(
     "/conversations/{conversation_id}/recording/segments/{segment_id}/parts/{part_number}",
-    response_model=SegmentOut,
+    response_model=PartLinkOut,
 )
-async def upload_recording_part(
+async def sign_recording_part(
     conversation_id: uuid.UUID,
     segment_id: uuid.UUID,
     part_number: int,
-    request: Request,
-    final: bool = Query(default=False),
+    body: PartLinkIn,
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db),
-) -> SegmentOut:
-    """Receive one part (the raw request body) and forward it to the store.
+) -> PartLinkOut:
+    """Sign one part: the browser PUTs it straight to storage (task 3.7).
 
     NOT gated on the proctoring session being live: a session that has just
     ended, including one ended by a termination, still owes the store its
@@ -261,15 +246,14 @@ async def upload_recording_part(
     """
     _conversation, recording = await _open_recording(session, user, conversation_id)
     segment = await _owned_segment(session, recording, segment_id)
-    data = await _read_capped(request, get_settings().video_part_max_bytes)
     try:
-        segment = await video_recordings.record_part(
+        url = await video_recordings.sign_part(
             session, recording, segment,
-            part_number=part_number, data=data, final=final,
+            part_number=part_number, size=body.size_bytes, final=body.final,
         )
     except video_recordings.RecordingRefused as exc:
         raise _refusal(exc) from exc
-    return _segment_out(segment)
+    return PartLinkOut(url=url, segment=_segment_out(segment))
 
 
 @router.post(

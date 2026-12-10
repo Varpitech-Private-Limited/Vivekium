@@ -9,25 +9,24 @@ must never widen what a resume upload will take.
 Everything else mirrors resume_storage on purpose, because those behaviours
 were chosen for good reasons and diverging would be a silent regression:
 
-  * bytes never touch the application filesystem;
+  * bytes never touch the application filesystem, nor this process: the
+    browser uploads straight to storage and the bytes are checked on arrival
+    (`services/direct_uploads`, rebuild phase 3 task 3.7);
   * the object key is CONTENT-ADDRESSED (sha256), so a retry after a
     lost response resolves to the asset already stored instead of creating a
     second one;
-  * a lost response is re-checked against the deterministic id before the
-    upload is declared failed.
 
 Never name the vendor in user-facing copy (claude.md, 2026-07-26): every
 message below states the limits, not where the bytes land.
 """
 from __future__ import annotations
 
-import hashlib
 import os
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
-from fastapi import HTTPException, UploadFile, status
+from fastapi import HTTPException, status
 from starlette.concurrency import run_in_threadpool
 
 from app.services import object_storage
@@ -116,23 +115,35 @@ def assert_signature(data: bytes, extension: str) -> None:
         )
 
 
-async def read_validated_document(file: UploadFile) -> tuple[bytes, str, str]:
-    """Read one upload into memory after strict format and size validation."""
-    filename = _normalise_filename(file.filename)
-    extension = os.path.splitext(filename.lower())[1]
-    content_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+def declare_upload(
+    filename: str | None, content_type: str | None, size_bytes: int
+) -> str:
+    """The checks a document passes before a signed upload link is issued.
+
+    Returns the normalised filename; the bytes are checked on arrival
+    (`check_upload`, rebuild phase 3 task 3.7).
+    """
+    name = _normalise_filename(filename)
+    extension = os.path.splitext(name.lower())[1]
+    media_type = (content_type or "").split(";", 1)[0].strip().lower()
     if extension not in ALLOWED_DOCUMENT_EXTENSIONS:
         raise _error(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"Compliance documents must be {UPLOAD_LIMITS_HINT}",
         )
-    if content_type and content_type not in ALLOWED_DOCUMENT_CONTENT_TYPES:
+    if media_type and media_type not in ALLOWED_DOCUMENT_CONTENT_TYPES:
         raise _error(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "The selected file type does not match a PDF, JPG or PNG document.",
         )
+    if size_bytes > MAX_DOCUMENT_BYTES:
+        raise _error(status.HTTP_413_CONTENT_TOO_LARGE, "Compliance documents must be 10 MB or smaller.")
+    return name
 
-    data = await file.read(MAX_DOCUMENT_BYTES + 1)
+
+def check_upload(data: bytes, filename: str) -> str:
+    """The checks the uploaded bytes pass; returns the MIME type recorded."""
+    extension = os.path.splitext(filename.lower())[1]
     if not data:
         raise _error(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "The selected document is empty."
@@ -143,43 +154,24 @@ async def read_validated_document(file: UploadFile) -> tuple[bytes, str, str]:
             "Compliance documents must be 10 MB or smaller.",
         )
     assert_signature(data, extension)
-    return data, filename, MIME_BY_EXTENSION[extension]
+    return MIME_BY_EXTENSION[extension]
 
 
-def _upload_or_get_existing(
-    data: bytes, sha256: str, filename: str, mime_type: str
-) -> dict[str, Any]:
-    public_id = f"{OBJECT_PREFIX}/{sha256}"
-    try:
-        stored = object_storage.put_if_absent(
-            key=public_id,
-            data=data,
-            content_type=mime_type,
-            metadata={
-                "original_filename": filename,
-                "mime_type": mime_type,
-                "sha256": sha256,
-            },
-        )
-    except object_storage.ObjectStorageNotConfigured as exc:
-        raise _error(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Document storage is not configured. Please try again shortly or contact support.",
-            retryable=True,
-        ) from exc
-    except Exception as exc:
-        raise _error(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "We could not securely store this document. Nothing was saved; "
-            "please retry.",
-            retryable=True,
-        ) from exc
-    return {
-        "public_id": stored.key,
-        "secure_url": stored.uri,
-        "bytes": stored.size_bytes,
-        "created_at": stored.created_at,
-    }
+def durable_key(sha256: str) -> str:
+    return f"{OBJECT_PREFIX}/{sha256}"
+
+
+def document_from_upload(upload: Any) -> StoredDocument:
+    """The document a checked direct upload became (`direct_uploads.claim`)."""
+    return StoredDocument(
+        public_id=upload.key,
+        secure_url=upload.uri,
+        original_filename=upload.filename,
+        mime_type=upload.mime_type,
+        size_bytes=upload.size_bytes,
+        uploaded_at=upload.uploaded_at,
+        sha256=upload.sha256,
+    )
 
 
 def _download(public_id: str) -> bytes:
@@ -194,45 +186,3 @@ def _download(public_id: str) -> bytes:
 
 async def fetch_document_bytes(public_id: str) -> bytes:
     return await run_in_threadpool(_download, public_id)
-
-
-def _as_utc(value: Any) -> datetime:
-    if isinstance(value, datetime):
-        return value.astimezone(timezone.utc) if value.tzinfo else value.replace(
-            tzinfo=timezone.utc
-        )
-    if isinstance(value, str):
-        try:
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            return parsed.astimezone(timezone.utc) if parsed.tzinfo else parsed.replace(
-                tzinfo=timezone.utc
-            )
-        except ValueError:
-            pass
-    return datetime.now(timezone.utc)
-
-
-async def store_document(file: UploadFile) -> StoredDocument:
-    """Validate and persist a compliance document, returning DB-ready metadata."""
-    data, filename, mime_type = await read_validated_document(file)
-    sha256 = hashlib.sha256(data).hexdigest()
-    result = await run_in_threadpool(
-        _upload_or_get_existing, data, sha256, filename, mime_type
-    )
-    secure_url = result.get("secure_url")
-    public_id = result.get("public_id")
-    if not secure_url or not public_id:
-        raise _error(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Document storage returned an incomplete response. Please retry.",
-            retryable=True,
-        )
-    return StoredDocument(
-        public_id=str(public_id),
-        secure_url=str(secure_url),
-        original_filename=filename,
-        mime_type=mime_type,
-        size_bytes=int(result.get("bytes") or len(data)),
-        uploaded_at=_as_utc(result.get("created_at")),
-        sha256=sha256,
-    )

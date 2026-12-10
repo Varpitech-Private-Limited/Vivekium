@@ -79,6 +79,9 @@ Each task is one pull request with its tests, merged through the gates and relea
 - **3.10, same public paths.** CloudFront sends `/api/v1/billing/webhook/razorpay` and `/api/v1/verification/inbound-email` to the `webhooks` function (outside the VPC, no provisioned concurrency, zero idle cost); the API routes are gone, so a local stack serves neither. Its role may write its own logs, read its own parameters and send to the `waiting-person` queue, where the worker runs `pickready.razorpay_event` and `pickready.inbound_reply`.
 - **3.10, secrets.** `RAZORPAY_WEBHOOK_SECRET` and `INBOUND_WEBHOOK_SECRET` go under `/vivekium/production/webhooks/` and neither exists yet: until typed, Razorpay deliveries get 503 and mail calls 403. A running function reads them only at cold start, so publish a new version (a release) after typing them. No inbound-mail relay exists in the new stack, so the mail path has no sender yet.
 - **3.10, queued mail fields.** Only the sender, recipients, subject, plain text and Message-ID are queued; HTML and provider extras are not read by routing and could exceed the queue's message limit.
+- **3.7, upload, check, claim.** The browser declares a file (`POST /api/v1/uploads/<kind>`), PUTs it to `incoming/<upload id>`, polls `GET /api/v1/uploads/<id>`, then names the id in the request that uses it (`services/direct_uploads`). The object-created event reaches the `waiting-person` queue through EventBridge. A laptop has no such event: against a real bucket an upload stays pending.
+- **3.7, one exemption.** The proctoring audio chunk (at most 2 MB) is still posted to the API, because it is analysed and never stored. Phase 5 replaces it.
+- **3.7, encryption.** Writes ask for SSE-S3, which is how the production buckets encrypt; `S3_KMS_KEY_ID` is gone. The content security policy allows `connect-src` to storage in `ap-south-1`.
 
 ## Checks for the phase
 

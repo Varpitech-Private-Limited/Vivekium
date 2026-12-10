@@ -3282,3 +3282,5 @@ from app.workers import tasks_leadership  # noqa: E402,F401
 from app.workers import tasks_jobs  # noqa: E402,F401
 # The webhook receiver's two tasks (rebuild task 3.10), registered the same way.
 from app.workers import tasks_webhooks  # noqa: E402,F401
+# The direct-upload check (rebuild phase 3, task 3.7), registered the same way.
+from app.workers import tasks_uploads  # noqa: E402,F401
