@@ -71,6 +71,9 @@ def test_every_task_name_is_namespaced() -> None:
         "app.workers.tasks_voice",
         # The platform security email (auth hardening, 2026-09-29).
         "app.workers.tasks_security_email",
+        # The webhook receiver (task 3.10) and the two tasks it queues.
+        "app.workers.tasks_webhooks",
+        "app.workers.entrypoints.webhooks",
         "app.workers.dispatch",
         "app.workers.runtime",
         "app.workers.entrypoints.lambda_worker",

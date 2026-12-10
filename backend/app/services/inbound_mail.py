@@ -1,48 +1,33 @@
-"""The inbound-email webhook: every emailed reply the product can receive.
+"""Inbound email: every emailed reply the product can receive.
 
-A reply arrives here from the inbound-mail Lambda and is routed, most precise
+The webhook receiver (`workers/entrypoints/webhooks`) checks the relay secret
+and queues the reply; the worker task `pickready.inbound_email` opens a
+bypass session and calls `route_reply`. A reply is routed, most precise
 question first: a conversation thread named by the reply ADDRESS (a candidate
 answering a recruiter, or an employer answering a BGV request), then the older
 BGV inquiry reference in the body.
-
-THE TENANT-OWNED EMPLOYER-VERIFICATION SYSTEM IS RETIRED (vivekium C8,
-owner-ruled 2026-09-18). Its routes and tasks went on 2026-09-18, and its
-table went with migration 0121, which drops it only when EMPTY and raises
-otherwise. The surviving system is the candidate-owned one:
-candidate_employments, bgv_verifications and the seven-item checkbox form at
-/bgv/form/{token}.
-
-THE OUTREACH ROUTE IS RETIRED TOO (Phase 6). The recruiter's outreach POST
-on this router mailed a sourced candidate a link to a long questionnaire that no screen
-sent and nothing downstream read; the unified six-field application replaced
-it. The route and its schemas are gone, and the Phase 6 removal sweep keeps
-them gone.
 """
-import hmac
+from __future__ import annotations
+
 import logging
 import re
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_public_db
-from app.core.config import get_settings
 from app.models.conversation import (
     CHANNEL_EMAIL,
     KIND_CANDIDATE,
     PARTY_CANDIDATE,
     PARTY_EMPLOYER_HR,
 )
-from app.schemas.verification import InboundEmailIn, InboundEmailOut
+from app.schemas.verification import InboundEmailIn
 from app.services import conversations
 from app.workers.dispatch import dispatch_after_commit
 
 logger = logging.getLogger(__name__)
-
-router = APIRouter()
 
 # Background-verification replies (add-features spec 2026-09-05): the inquiry
 # email carries "Reference: BGV-<token>" in its body and asks the employer to
@@ -50,75 +35,28 @@ router = APIRouter()
 _BGV_TOKEN_IN_BODY = re.compile(r"BGV-([A-Za-z0-9_\-]{16,64})")
 
 
-#: The header the inbound-mail Lambda presents. Named rather than reused from a
-#: standard auth header so a stray `Authorization` from a proxy cannot satisfy
-#: it by accident.
-INBOUND_SECRET_HEADER = "X-ReadyPick-Webhook-Secret"
+async def route_reply(session: AsyncSession, body: InboundEmailIn) -> bool:
+    """Route one emailed reply into the record it answers. True if matched.
 
-
-def _require_relay_secret(request: Request) -> None:
-    """Prove the caller is our own inbound-mail Lambda, when we can.
-
-    `hmac.compare_digest` rather than `==`, because a plain comparison returns
-    as soon as two bytes differ and leaks the secret's prefix to anyone willing
-    to time a few thousand requests.
-
-    A 403 rather than a 401: there is no authentication scheme to negotiate
-    here, so telling a caller to try again with credentials would be a lie.
-    """
-    settings = get_settings()
-    expected = settings.inbound_webhook_secret
-    if not expected and settings.is_production:
-        # A public deployment never takes an unauthenticated relay call.
-        logger.warning("verification.inbound_refused reason=no_inbound_webhook_secret_in_production")
-        raise HTTPException(status_code=403, detail="Not permitted.")
-    if not expected:
-        # See `Settings.inbound_webhook_secret`. Unconfigured is a real state,
-        # and it is logged every time rather than once so the line cannot be
-        # lost in a rotation of the log.
-        logger.warning(
-            "verification.inbound_unauthenticated "
-            "reason=no_inbound_webhook_secret_configured"
-        )
-        return
-    presented = request.headers.get(INBOUND_SECRET_HEADER, "")
-    if not hmac.compare_digest(presented, expected):
-        logger.warning("verification.inbound_refused reason=bad_relay_secret")
-        raise HTTPException(status_code=403, detail="Not permitted.")
-
-
-@router.post(
-    "/inbound-email",
-    response_model=InboundEmailOut,
-    dependencies=[Depends(_require_relay_secret)],
-)
-async def inbound_email_webhook(
-    body: InboundEmailIn, session: AsyncSession = Depends(get_public_db)
-) -> InboundEmailOut:
-    """Route one emailed reply into the record it answers.
-
-    Always 200, so the relay does not retry a reply nothing here can place.
-    A reply that matches nothing is logged by the matcher that looked, and
-    answers `matched=false`.
+    A reply that matches nothing is logged by the matcher that looked.
     """
     recipients = body.to if isinstance(body.to, list) else [body.to or ""]
     recipients += body.cc if isinstance(body.cc, list) else [body.cc or ""]
 
     # CONVERSATIONS FIRST, because its token is read from the ADDRESS and is
-    # therefore exact. The two older paths below match on a URL or a reference
-    # string in the BODY, which depends on the employer's mail client quoting
-    # the original; asking the precise question first means a thread reply is
-    # never mistaken for one of them.
+    # therefore exact. The older BGV path below matches on a reference string
+    # in the BODY, which depends on the employer's mail client quoting the
+    # original; asking the precise question first means a thread reply is
+    # never mistaken for it.
     routed = await _match_conversation_reply(session, body, recipients)
     if routed is not None:
         return routed
-
     return await _match_bgv_reply(session, body.text or "")
 
 
 async def _match_conversation_reply(
     session: AsyncSession, body: InboundEmailIn, recipients: list[str]
-) -> InboundEmailOut | None:
+) -> bool | None:
     """Post an emailed reply into the conversation its address names.
 
     THE ADDRESS IS THE ROUTING. `conversations+<thread_token>@<inbound domain>`
@@ -172,7 +110,7 @@ async def _match_conversation_reply(
         # A well-formed token nobody holds. Recorded without the token itself,
         # which is a live routing secret for whichever thread does hold it.
         logger.warning("conversations.inbound_unknown_thread")
-        return InboundEmailOut(matched=False)
+        return False
 
     tenant_id = uuid.UUID(str(row["tenant_id"]))
     conversation_id = uuid.UUID(str(row["id"]))
@@ -203,7 +141,7 @@ async def _match_conversation_reply(
         )
     except conversations.ConversationRefused as exc:
         logger.warning("conversations.inbound_refused reason=%s", exc)
-        return InboundEmailOut(matched=False)
+        return False
 
     if row["bgv_verification_id"] is not None:
         # `responded_at` is stamped, and the STATUS is not. A person decides
@@ -218,12 +156,12 @@ async def _match_conversation_reply(
             ),
             {"vid": str(row["bgv_verification_id"])},
         )
-    return InboundEmailOut(matched=True)
+    return True
 
 
 async def _match_bgv_reply(
     session: AsyncSession, reply_text: str
-) -> InboundEmailOut:
+) -> bool:
     """Route an employer's background-verification reply to its inquiry row
     (add-features spec 2026-09-05, Candidate Verification).
 
@@ -243,7 +181,7 @@ async def _match_bgv_reply(
 
     match = _BGV_TOKEN_IN_BODY.search(reply_text)
     if match is None:
-        return InboundEmailOut(matched=False)
+        return False
     inquiry = (
         await session.execute(
             select(BGVInquiry).where(BGVInquiry.reply_token == match.group(1))
@@ -254,7 +192,7 @@ async def _match_bgv_reply(
         STATUS_RESPONSE_RECEIVED,
         STATUS_PARSE_FAILED,
     }:
-        return InboundEmailOut(matched=False)
+        return False
 
     now = datetime.now(timezone.utc)
     inquiry.response_raw = reply_text
@@ -269,4 +207,4 @@ async def _match_bgv_reply(
     dispatch_after_commit(
         session, "pickready.parse_bgv_reply", args=[str(inquiry.id), reply_text]
     )
-    return InboundEmailOut(matched=True)
+    return True

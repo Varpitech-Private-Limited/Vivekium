@@ -44,7 +44,6 @@ from app.api import (
     provider,
     support,
     telemetry,
-    verification,
     videos,
 )
 from app.core.config import get_settings
@@ -206,7 +205,6 @@ app.include_router(jobs.router, prefix=f"{API_PREFIX}/jobs", tags=["jobs"])
 app.include_router(job_status.router, prefix=f"{API_PREFIX}/job-status", tags=["job-status"])
 app.include_router(candidates.router, prefix=f"{API_PREFIX}/candidates", tags=["candidates"])
 app.include_router(matching.router, prefix=f"{API_PREFIX}/matching", tags=["matching"])
-app.include_router(verification.router, prefix=f"{API_PREFIX}/verification", tags=["verification"])
 app.include_router(outreach.router, prefix=f"{API_PREFIX}/outreach", tags=["outreach"])
 app.include_router(dashboard.router, prefix=f"{API_PREFIX}/dashboard", tags=["dashboard"])
 app.include_router(portal.router, prefix=f"{API_PREFIX}/portal", tags=["portal"])
@@ -226,8 +224,8 @@ app.include_router(provider.router, prefix=f"{API_PREFIX}/provider", tags=["prov
 app.include_router(bd.router, prefix=f"{API_PREFIX}/bd", tags=["bd"])
 # Credits, credit-pack purchases and the ledger. Mounted at one path only
 # (no /api/v2 alias): it is new in this release, so there is no v1 client to keep working
-# and a second prefix would just be a second URL for Razorpay's webhook to be
-# configured against by mistake.
+# and a second prefix would just be a second URL. Razorpay's webhook is not
+# served here: the webhook receiver function takes it (task 3.10).
 app.include_router(billing.router, prefix=f"{API_PREFIX}/billing", tags=["billing"])
 # Company self-registration (owner spec 2026-09-29, section 5): the first
 # Company Super Admin registers, verifies the mailbox, buys the first credit

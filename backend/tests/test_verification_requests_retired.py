@@ -92,8 +92,9 @@ def test_the_retired_routes_are_not_registered() -> None:
         "/api/v1/verification/outreach",
     ):
         assert gone not in paths, f"{gone} is still registered"
-    # The survivors, so this test cannot pass by the router being empty.
-    assert "/api/v1/verification/inbound-email" in paths
+    # The inbound-mail path moved to the webhook receiver function (task
+    # 3.10); the survivor proves the schema is not simply empty.
+    assert "/api/v1/verification/inbound-email" not in paths
     assert "/api/v1/bgv/form/{token}" in paths
 
 
