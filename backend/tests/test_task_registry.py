@@ -247,7 +247,12 @@ def test_each_task_waits_in_its_queue() -> None:
     """Routing per task. A scheduled sweep is on data-duties (next test); every
     other task is in the table above, so a new task is placed deliberately."""
     scheduled = {entry.task for entry in SCHEDULE}
-    actual = {spec.name: spec.queue for spec in all_specs() if spec.name not in scheduled}
+    # Only the application's own tasks: a test may register a probe task.
+    actual = {
+        spec.name: spec.queue
+        for spec in all_specs()
+        if spec.name not in scheduled and spec.fn.__module__.startswith("app.workers.")
+    }
     assert actual == EXPECTED_QUEUE
 
 
