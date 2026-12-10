@@ -1,6 +1,6 @@
 """email_log records the From address and where it came from.
 
-Revision ID: 0140_mail_email_log_from_identity
+Revision ID: 0140_mail_from_identity
 Revises: 0139_iam_app_user
 
 Register I-20: mail sent on a company's behalf leaves from the company's
@@ -19,7 +19,7 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0140_mail_email_log_from_identity"
+revision = "0140_mail_from_identity"
 down_revision = "0139_iam_app_user"
 branch_labels = None
 depends_on = None
