@@ -56,7 +56,7 @@ An unreachable endpoint with no timeout does not fail, it hangs, which silently 
 
 **`Route.LAMBDA`** is work measured in seconds: delivery, resume parsing, the reconciliation sweeps. It runs in `readypick-task-worker`.
 
-**`Route.ECS`** is work measured in minutes with a real ceiling risk: scoring a whole candidate pool, writing a PRISM Report, generating questions, processing a recording. One on-demand Fargate task per dispatch, started by `readypick-assessment-trigger`, which stops when the process exits. Lambda's fifteen-minute ceiling is the hard reason for the split: a task killed at a ceiling leaves half a pool scored with nothing saying so.
+**`Route.ECS`** is work measured in minutes with a real ceiling risk: scoring a whole candidate pool, writing a V-HINT Analysis, generating questions, processing a recording. One on-demand Fargate task per dispatch, started by `readypick-assessment-trigger`, which stops when the process exits. Lambda's fifteen-minute ceiling is the hard reason for the split: a task killed at a ceiling leaves half a pool scored with nothing saying so.
 
 Delivery cannot wait behind an LLM chain because the two kinds of work do not share a pool. `backend/tests/test_email_delivery.py` asserts it against the registry rather than a hand-kept list.
 
@@ -131,7 +131,7 @@ The permanent record of what happened is elsewhere: `email_log` for delivery, `a
 
 ## 10. The job ledger and the outbox
 
-**Status:** current for the ledger, the sweep, the status route and the component. **Decided, pending:** wiring each long task's own endpoint to it (project evidence, PRISM, proctoring report, video, transcription), and recording ECS task STOPPED reasons (section 10.6). Neither is described as working below.
+**Status:** current for the ledger, the sweep, the status route and the component. **Decided, pending:** wiring each long task's own endpoint to it (project evidence, V-HINT, proctoring report, video, transcription), and recording ECS task STOPPED reasons (section 10.6). Neither is described as working below.
 
 `background_jobs` (migration `0138_background_jobs`, `models/background_job.py`, every transition in `workers/jobs.py`) is one row per tracked dispatch. It is the outbox and the job status in one table. Domain tables keep their own durable state (`candidate_projects.status`, the recording row); the ledger records the EXECUTION of the task that moves them.
 

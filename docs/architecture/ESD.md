@@ -3,7 +3,7 @@
 **Status:** current. **Reviewed:** 2026-10-14 against the decision register, the specs it links and the module, table and test names it cites (names were checked to exist; behaviour is described from the specs and prior records, not re-run). **Updated:** 2026-10-30 (A-24). Sections that rest on an owner decision not yet built say so.
 **Authority:** the latest dated owner decisions ([../decisions/REGISTER.md](../decisions/REGISTER.md)) and the specifications in [../spec/](../spec/); code, migrations and tests are the evidence of what exists. Removed designs are in [../history/](../history/).
 
-**Decided, pending (2026-11-30):** a rebuild replaces much of this page: serverless AWS in Mumbai, Bedrock models behind a model layer, new assessment and proctoring rules. See [workload placement](CLOUD_WORKLOADS.md), [AI design](AI_DESIGN.md) and the [register](../decisions/REGISTER.md).
+**Decided, pending (2026-11-30):** a rebuild replaces much of this page: serverless AWS in Mumbai, OpenAI models and Voyage embeddings behind a model layer (A-32), new assessment and proctoring rules. See [workload placement](CLOUD_WORKLOADS.md), [AI design](AI_DESIGN.md) and the [register](../decisions/REGISTER.md).
 
 ## 1. Purpose
 
@@ -58,7 +58,7 @@ Four authenticated workspaces (Provider, Company, Candidate, Business Developmen
 | Persistence | SQLAlchemy async, asyncpg, Alembic; PostgreSQL 16 with pgvector (1024-dimension vectors) |
 | Background work | `app/workers/dispatch` to AWS Lambda (seconds) and on-demand Fargate (minutes); no Celery. EventBridge Scheduler for sweeps |
 | Cache and state | DynamoDB on demand (`core/kv.py`, table `vivekium-state`): tenant-keyed caches. Redis 7 (`noeviction`) until rebuild task 3.4 moves the rest: rate limits, run status, auth sessions, proctoring counters |
-| Models | OpenAI `gpt-5.6-terra` (judge and write), `gpt-5.6-luna` (extract and classify), Voyage `voyage-4` (every embedding) plus a Voyage rerank model; closed mapping, no fallback chain |
+| Models | OpenAI `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), Voyage `voyage-4` (every embedding) plus a Voyage rerank model; closed mapping, no fallback chain |
 | Identity | Firebase Authentication (Google, email and password) plus application-issued JWT sessions |
 | Files | Private S3, content-addressed, KMS-encrypted |
 | Payments | Razorpay subscriptions (monthly plans) and Orders (Starter top-up), webhooks deduplicated; per-credit pricing replaces the plans (C-10, decided, not built) |

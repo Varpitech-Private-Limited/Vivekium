@@ -21,7 +21,7 @@ is judged on whether somebody can do their job in it.
 An AI-native, multi-tenant hiring-intelligence platform. A client posts a role;
 six named agents build a fixed evaluation framework for it, run one continuous
 conversation with each candidate, score against that framework, and produce a
-**PRISM Report** — *Evidence-Based Role Intelligence & Suitability Mapping*.
+**V-HINT Analysis** — *Evidence-Based Role Intelligence & Suitability Mapping*.
 
 The claim it is sold on is not "we screen faster". It is **"we can tell you
 why"**: every grade traces to evidence, and the report says what the evidence
@@ -68,7 +68,7 @@ published (an HR approval step before publish is decided and not yet built) →
 candidates arrive by public application, third-party sourcing, or recruiter
 databank upload → resume reading and ranking → recruiter selects who gets
 assessed → one invitation-gated, proctored conversational assessment → the
-PRISM Report → interview, offer, and pipeline through to outcome.
+V-HINT Analysis → interview, offer, and pipeline through to outcome.
 
 Structural facts that shape the surfaces:
 
@@ -106,10 +106,10 @@ These are not style preferences and none of them is negotiable:
 
 1. **No number ever reaches a client.** Not a score, percentage, rank, band
    index, confidence or weight — in the UI, in an API response, or in an email.
-   Grades are four words: Highly Matching, Matching, Moderately Matching, Not
+   Grades are four words: Highly Matching, Matching, Partly Matching, Not
    Matching. The one documented exception is the radar chart's radius, which is
    a rendering coordinate and is never displayed as a number.
-2. **Any Must-have graded Not Matching caps Overall at Moderately Matching**,
+2. **Any Must-have graded Not Matching caps Overall at Partly Matching**,
    with no override, and the report says it was capped.
 3. **Reports are immutable.** No edit or delete affordance, and no retake: the
    report is insert-only.
@@ -152,8 +152,8 @@ Condensed from the seven confirmed principles in `docs/product/PRD.md` §3:
   matrices (`docs/verification/AI_UPGRADE_BASELINE.md`, measured 2026-09-09).
   Do not design or write copy as if real usage volume or real candidate
   content exists to draw on.
-- **Live vendor integration is proven, not assumed.** OpenAI (`gpt-5.6-terra`,
-  `gpt-5.6-luna`) and Voyage (`voyage-4` embeddings, `rerank-2.5`) have each
+- **Live vendor integration is proven, not assumed.** OpenAI (`gpt-6-terra`,
+  `gpt-6-luna`) and Voyage (`voyage-4` embeddings, `rerank-2.5`) have each
   been exercised against a real API call with the result recorded and dated in
   `docs/verification/VERIFICATION_RESULTS.md`. What remains unproven is stated
   plainly, not implied to work, in `docs/verification/VERIFICATION_PENDING.md`

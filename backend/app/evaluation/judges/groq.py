@@ -3,7 +3,7 @@
 WHY GROQ IS BACK, WHEN spec-doc5 DELETED IT
 ---------------------------------------------
 It deleted Groq as a PRODUCT model vendor, and that stands: `MODEL_FOR_TASK` is
-still a closed mapping onto `gpt-5.6-terra` and `gpt-5.6-luna`, there is still
+still a closed mapping onto `gpt-6.1-terra` and `gpt-6-luna`, there is still
 no fallback chain, and nothing under `app/services/` may reach this module.
 What comes back is Groq as a JUDGE, which is a different role with the opposite
 requirement: the product wants one reviewed vendor, and a jury wants vendors the
@@ -34,7 +34,7 @@ module records, for the same reason: that account's listing advertises three
 
 `qwen/qwen3.8-27b` is the fully independent leg: a different lab from the
 product's models entirely. The two `openai/gpt-oss-*` models are OPEN WEIGHT and
-architecturally distinct from `gpt-5.6-terra` and `gpt-5.6-luna`, but they share
+architecturally distinct from `gpt-6.1-terra` and `gpt-6-luna`, but they share
 a publisher with them, so they are the legs most exposed to self-preference
 (published at roughly +10% to +25% win rate for a model's own family). **Two of
 three sharing a publisher is a real weakness of this panel and it is recorded

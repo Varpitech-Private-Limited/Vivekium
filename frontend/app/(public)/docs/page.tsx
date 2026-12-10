@@ -187,7 +187,7 @@ const STACK = [
   {
     icon: Bot,
     title: "AI and research",
-    detail: "gpt-5.6-terra · gpt-5.6-luna · voyage-4 embeddings · LangGraph retry state machine · Tavily",
+    detail: "gpt-6-terra · gpt-6-luna · voyage-4 embeddings · LangGraph retry state machine · Tavily",
   },
   {
     icon: Boxes,
@@ -197,15 +197,15 @@ const STACK = [
 ] as const;
 
 const AI_ROUTES = [
-  ["Candidate conversation", "gpt-5.6-terra", "Dialogue quality is a product bar"],
-  ["Job descriptions", "gpt-5.6-terra", "A document a person will publish"],
-  ["Competency transformation", "gpt-5.6-terra", "Judgment-heavy role analysis"],
-  ["Dimension evaluation", "gpt-5.6-terra", "This is the grade"],
-  ["Report synthesis", "gpt-5.6-terra", "States the grades a client reads"],
-  ["Project evidence", "gpt-5.6-terra", "Weighs claims against evidence"],
-  ["Claim extraction", "gpt-5.6-luna", "Mechanical, and must not evaluate"],
-  ["Candidate reranking", "gpt-5.6-luna", "Orders a list it does not grade"],
-  ["Resume extraction", "gpt-5.6-luna", "Narrow, high volume"],
+  ["Candidate conversation", "gpt-6-terra", "Dialogue quality is a product bar"],
+  ["Job descriptions", "gpt-6-terra", "A document a person will publish"],
+  ["Competency transformation", "gpt-6-terra", "Judgment-heavy role analysis"],
+  ["Dimension evaluation", "gpt-6-terra", "This is the grade"],
+  ["Report synthesis", "gpt-6-terra", "States the grades a client reads"],
+  ["Project evidence", "gpt-6-terra", "Weighs claims against evidence"],
+  ["Claim extraction", "gpt-6-luna", "Mechanical, and must not evaluate"],
+  ["Candidate reranking", "gpt-6-luna", "Orders a list it does not grade"],
+  ["Resume extraction", "gpt-6-luna", "Narrow, high volume"],
   ["Every embedding", "voyage-4", "One vector space, 1024 dimensions"],
 ] as const;
 

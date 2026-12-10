@@ -604,7 +604,7 @@ def genai_span(
     `prompt_digest` arrive only from a caller that has them.
 
     The span name follows the conventions' own rule, `{operation} {model}`, so
-    it reads as "chat gpt-5.6-terra" in a backend that groups by span name.
+    it reads as "chat gpt-6.1-terra" in a backend that groups by span name.
 
     Yields None when export is off, so a caller writes `if handle is not None`
     and never has to ask whether tracing is configured.

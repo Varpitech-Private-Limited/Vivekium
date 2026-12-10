@@ -108,7 +108,7 @@ efficiency.
 If Pre-Screen Grade and Ready Pick Score both render as solid colored pills, they read as
 equally authoritative, and the dashboard silently reintroduces the exact bug from the
 original design: showing a high confidence verdict (Highly Matching) before full evidence
-exists (while Prism Report is still Pending). Muted styling prevents that misreading.
+exists (while V-HINT Analysis is still Pending). Muted styling prevents that misreading.
 
 **Example:**
 ```

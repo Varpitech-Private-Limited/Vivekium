@@ -9,6 +9,7 @@ Six files stay at the repository root because a tool or a convention resolves th
 | I want to... | Read |
 |---|---|
 | Understand what the product does | [product/PRD.md](product/PRD.md) |
+| Learn the whole system in plain words (new team members) | [intern.md](intern.md) |
 | Understand how it is built | [architecture/ESD.md](architecture/ESD.md) |
 | Know what is decided, what is owed, what is open | [decisions/REGISTER.md](decisions/REGISTER.md), [decisions/OPEN.md](decisions/OPEN.md) |
 | Change code without breaking a rule | [../CLAUDE.md](../CLAUDE.md), then the page in [engineering/](engineering/) for the area |
@@ -19,7 +20,7 @@ Six files stay at the repository root because a tool or a convention resolves th
 | Know who may do what | [spec/RBAC_SPECIFICATION.md](spec/RBAC_SPECIFICATION.md), [reference/RBAC.md](reference/RBAC.md) |
 | Know how candidates are evaluated | [product/Readypick Hiring Philosophy.md](product/Readypick%20Hiring%20Philosophy.md) |
 | Set up a job: JD, Skills, approval, publish, the freeze | [spec/JOB_SETUP_FLOW.md](spec/JOB_SETUP_FLOW.md) |
-| Follow an assessment from invitation to PRISM Report | [spec/ASSESSMENT_FLOW.md](spec/ASSESSMENT_FLOW.md) |
+| Follow an assessment from invitation to V-HINT Analysis | [spec/ASSESSMENT_FLOW.md](spec/ASSESSMENT_FLOW.md) |
 | Follow a candidate or a job end to end | [spec/HIRING_WORKFLOW.md](spec/HIRING_WORKFLOW.md) |
 | Add, route or debug a background task | [spec/BACKGROUND_WORK.md](spec/BACKGROUND_WORK.md) |
 | Prove a change works end to end | [spec/HARNESS.md](spec/HARNESS.md) |
@@ -37,6 +38,8 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | File | Holds |
 |---|---|
 | [product/PRD.md](product/PRD.md) | Product requirements, current behaviour, with decided-pending sections labelled |
+| [product/LANDING_PAGE.md](product/LANDING_PAGE.md) | The landing page rule book of 2026-12-07: wording, sections, plans and prices, open items (decided, pending) |
+| [product/LEGAL_PAGES.md](product/LEGAL_PAGES.md) | The legal drafts: which set, conflicts to close, placeholders, checklist before publishing (decided, pending) |
 | [product/Readypick Hiring Philosophy.md](product/Readypick%20Hiring%20Philosophy.md) | The Runbook, RPN-PHIL-001 v1.4. Owner-filed. Loaded by code at this path |
 | [decisions/REGISTER.md](decisions/REGISTER.md) | Every decision in force, with status and the Pending changes table |
 | [decisions/OPEN.md](decisions/OPEN.md) | Unresolved questions, accepted debt and contradictions found in audits |
@@ -60,7 +63,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [RBAC_SPECIFICATION.md](spec/RBAC_SPECIFICATION.md) | Rank 1 (owner-filed, amended by the register): roles, capabilities, isolation, lifecycle |
 | [HIRING_WORKFLOW.md](spec/HIRING_WORKFLOW.md) | The candidate and client journeys and the eight gates |
 | [JOB_SETUP_FLOW.md](spec/JOB_SETUP_FLOW.md) | JD, Skills, Save Skills, the Final Job Posting, publish, the freeze; section 7 is the decided approval flow |
-| [ASSESSMENT_FLOW.md](spec/ASSESSMENT_FLOW.md) | Invitation to PRISM Report: question budget, the start, the server clock, scoring stages, Miti and Siddhi interfaces |
+| [ASSESSMENT_FLOW.md](spec/ASSESSMENT_FLOW.md) | Invitation to V-HINT Analysis: question budget, the start, the server clock, scoring stages, Miti and Siddhi interfaces |
 | [ASSESSMENT_QUESTION_FORMATS.md](spec/ASSESSMENT_QUESTION_FORMATS.md) | The six question formats, scoring and the candidate boundary |
 | [CODING_ASSESSMENT.md](spec/CODING_ASSESSMENT.md) | Coding questions without a sandbox: decided, not built |
 | [PROCTORING.md](spec/PROCTORING.md) | Mandatory monitoring: principles, paths including the device pause, audio rules, the report, retention |
@@ -72,6 +75,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [BACKGROUND_WORK.md](spec/BACKGROUND_WORK.md) | Dispatch, routing, retries and schedules |
 | [HARNESS.md](spec/HARNESS.md) | RPN-HARNESS-001: scenarios, fault injection, replay, baselines |
 | [ARCHITECTURE.md](spec/ARCHITECTURE.md) | Normative architecture decisions (AD-1: the database is authoritative) |
+| [V_HINT_ANALYSIS.md](spec/V_HINT_ANALYSIS.md) | The V-HINT Analysis report for new jobs: rules, sections, output shape, acceptance criteria, owner open items (decided, pending) |
 
 ### `engineering/`: how to change the code
 
@@ -83,6 +87,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [agent-workflow.md](engineering/agent-workflow.md) | Context management, handoff, compaction, the extension audit |
 | [sdlc-automation.md](engineering/sdlc-automation.md) | Lifecycle, agent access and quality gates; decided, pending |
 | [rebuild-prompt.md](engineering/rebuild-prompt.md) | The prompt that starts the approved rebuild |
+| [rebuild/phase-4-v-hint.md](engineering/rebuild/phase-4-v-hint.md) | Plan for the next build: V-HINT Analysis, landing page, legal pages and plans (decided, pending) |
 | [rebuild/](engineering/rebuild/) | One plan per rebuild phase ([phase 0](engineering/rebuild/phase-0.md), [phase 1](engineering/rebuild/phase-1.md), [phase 2](engineering/rebuild/phase-2.md), [phase 3](engineering/rebuild/phase-3.md)) and the [sign-in across hosts proposal](engineering/rebuild/sign-in-across-hosts.md) (proposed) |
 
 ### `reference/`: lookup material
@@ -116,7 +121,8 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [VERIFICATION_PENDING.md](verification/VERIFICATION_PENDING.md) | What remains unproven, stated plainly |
 | [PRODUCTION_DEFECTS_2026-11-01.md](verification/PRODUCTION_DEFECTS_2026-11-01.md) | The ten production defects traced to root cause, with the live task, image and quota state of 2026-11-01 (measurement) |
 | [DNS_DELEGATION_2026-12-02.md](verification/DNS_DELEGATION_2026-12-02.md) | Route 53 zone, Google Workspace records, certificate and the Squarespace nameserver change, as read from public DNS and the AWS CLI (measurement) |
-| [ACCOUNT_CHECKS_2026-12-02.md](verification/ACCOUNT_CHECKS_2026-12-02.md) | Bedrock model access, quotas, SES state and tool versions at the start of the rebuild, plus the quota requests filed (measurement) |
+| [DNS_MAIL_LOSS_2026-12-09.md](verification/DNS_MAIL_LOSS_2026-12-09.md) | Why moving the name servers cost mail, the DNS state since, and the pending certificate (measurement) |
+| [ACCOUNT_CHECKS_2026-12-02.md](verification/ACCOUNT_CHECKS_2026-12-02.md) | Bedrock model access as measured (record only), quotas, SES state and tool versions at the start of the rebuild, plus the quota requests filed (measurement) |
 | [GITHUB_AWS_OIDC_2026-12-05.md](verification/GITHUB_AWS_OIDC_2026-12-05.md) | Bootstrap of account `646145579297` and the runs that prove GitHub can sign in (measurement) |
 | [GITHUB_AWS_OIDC_2026-12-02.md](verification/GITHUB_AWS_OIDC_2026-12-02.md) | Historical: the same proof for the suspended account `589885114704` |
 | [PHASE2_RELEASE_2026-12-03.md](verification/PHASE2_RELEASE_2026-12-03.md) | First release of the new foundation: the two failed runs and their fixes, the digest served, the database asleep, DNS unchanged (measurement) |

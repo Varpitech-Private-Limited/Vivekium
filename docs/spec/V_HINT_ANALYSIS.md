@@ -1,0 +1,339 @@
+# V-HINT Analysis
+
+**Status:** decided, pending. Nothing here is built or deployed. The new structure does not exist in the code yet; the code writes the current structure today, under the same name (V-16).
+**Source:** the owner's V-HINT Analysis developer specification dated 7 December 2026 (accepted with its open items marked, V-42), with the V-HINT Analysis sample page and the landing page guidelines of the same date. The decisions are recorded as V-01 to V-51 in [../decisions/REGISTER.md](../decisions/REGISTER.md). V-16 to V-51 are the owner's answers of 9 December 2026 and override this document where they differ. [../decisions/OPEN.md](../decisions/OPEN.md) holds technical debt only.
+**Precedence:** the later dated owner statement wins. This page restates the owner's decisions so a builder does not need the attachments.
+
+## 1. What changes
+
+V-HINT Analysis (Vivekium's Human Intelligence Analysis) replaces the report structure for new jobs. It has one **Overall analysis** at the top and four parameters beneath it: Job-based requirements, Functional alignment, Business match and Performance outcomes. Every grade is a word. Background verification (BGV) is the last section of the same report. It fills in over seven days and sends a notice for each reply. Each V-HINT Analysis belongs to one job only.
+
+- Reports already written and the older **ViHi** reports stay as they are and are not regenerated (V-01).
+- The seven agents, the assessment flow and the report credit do not change. One V-HINT Analysis, including its BGV section, is one credit (V-39).
+- The product name is V-HINT Analysis. A trademark is planned on V-HINT.
+
+## 2. Rules already decided (do not reopen)
+
+| Rule | Decision |
+|---|---|
+| Grades | Words only: Very High, High, Medium, Low for parameters and sub-parameters. No number, percentage, star or letter grade in the portal, the PDF, emails, API responses to the portal, or logs an employer can see (V-02). |
+| Structure | Overall analysis first, then the four parameters in fixed order. Performance outcomes feed the Overall recommendation (V-03). |
+| Job grades | Five: Junior, Mid, Senior, Leadership, CXO. All five have Performance outcomes (V-04). The code has no job-grade field from this list today. |
+| Word limits | Maximums, not targets: 75 words for a sub-parameter, 150 words for a parameter. Enforced on write. A draft over the limit is regenerated shorter, never truncated silently (V-05). |
+| Performance outcomes | Exactly five per report, for every job grade. Each is shown as Reached, Not clear or Not reached, with a description of what the candidate showed (V-06). |
+| Probing questions | 3 to 5 per parameter, for every grade and every parameter, plain language, under about 20 words each. The interviewer may use them or ask anything else. There is no edit or add control anywhere in the portal (V-07). |
+| People decide | V-HINT helps; the hiring manager decides. Where a grade is not Very High, the report says where to focus (V-08). |
+| Lock | Once the hiring manager confirms the outcomes and the weighting, they are locked for that job. Nobody edits a grade by hand (V-08). |
+| One job only | A new job, in the same company or another, gets a new analysis. Nothing carries over (V-09). |
+| BGV | Last section of the report. Requests on days 0, 3 and 6; window ends on day 7; final summary on day 8 (V-12). |
+| Consent and download | Viewing is allowed whatever the consent. Download only with the candidate's consent, opening on day 8 or at job closure if earlier (V-13). |
+| Wording | The guardrails in section 12 apply to every screen, email, PDF and API field the employer or candidate can see (V-14). |
+
+## 3. Report order (the employer's page, one per candidate per job)
+
+The order is fixed.
+
+1. **Header:** candidate, job title, job grade, date, lock status, consent status.
+2. **Overall analysis:** a kite chart with four word-labelled axes (one per parameter), the Overall phrase, the next-round recommendation in words, a short summary, and where to focus.
+3. **Parameter A, Job-based requirements.** From the hiring manager.
+4. **Parameter B, Functional alignment.** From the functional head.
+5. **Parameter C, Business match.** From the MD or CEO.
+6. **Parameter D, Performance outcomes.** The five outcomes.
+7. **Facts for the decision.** Not graded; compared with the job's requirement (section 9).
+8. **Hiring manager's decision panel.** Recorded separately from the analysis (section 10).
+9. **BGV section.** Sits after the decision panel and before the access panel. It is part of the same report. Until day 8 it shows what has arrived and updates itself. It never changes a grade above it.
+10. **Access panel:** consent, view and download.
+
+Each parameter page shows: the grade (word and four-block meter), a summary of up to 150 words, its sub-parameters (each up to 75 words), 3 to 5 probing questions, and the Q&A with a "V-HINT remark" label on each answer.
+
+## 4. Parameters and sub-parameters
+
+The 39 Tatva aspects are each tagged to exactly one sub-parameter. The tagging is for the Tech Lead to propose for review.
+
+| Parameter | Sub-parameter | What it checks |
+|---|---|---|
+| A. Job-based requirements | Qualification | Whether the education meets the job's stated need |
+| | Experience in years | Years against the job's stated range |
+| | Responsibilities | Whether the candidate has done the work the job lists |
+| | Must-have skills | Each must-have shown, partly shown or not shown |
+| | Nice-to-have skills | The same, with lower weight |
+| | Capabilities at the job grade | What the grade is expected to do, with an "Expected at this grade" line |
+| B. Functional alignment | Function knowledge | Depth in the function (sales, finance, supply chain and so on) |
+| | Practices and process fit | Familiarity with how the function normally works |
+| | Working with the function's stakeholders | How the candidate deals with the people the function serves |
+| C. Business match | Business context | Understanding of the employer's kind of business |
+| | Business priorities | Fit with what the employer is trying to achieve |
+| | Working environment | Fit with the way the employer works |
+| D. Performance outcomes | Five outcomes | Each shown as Reached, Not clear or Not reached, with a description. Parameter D has no sub-parameters. |
+
+Rules for text:
+- Sub-parameter text is 75 words or fewer. Parameter text is 150 words or fewer. Both are validated on write.
+- Must-have skills and Nice-to-have skills show a true evidence pie (demonstrated, partly shown, not shown). Other items have no pie.
+- Each sub-parameter has its own four-block meter with the word beside it.
+
+## 5. Grades, job-grade emphasis and the overall recommendation
+
+- **Grades.** Every parameter and sub-parameter is stored as one of the four words. A number may be used inside the scoring engine but never leaves it: not in the API response to the portal, the PDF, the email or the logs an employer can see. Miti is the only scoring authority (S-01).
+- **Emphasis by job grade.** The table in the owner's spec is adopted for the first release and reviewed after the first analyses (V-38). It shows, in words, how much each parameter counts toward the Overall phrase.
+
+  | Job grade | A. Job-based | B. Functional | C. Business | D. Outcomes |
+  |---|---|---|---|---|
+  | Junior | Highest | Moderate | Lower | Moderate |
+  | Mid | Highest | Highest | Lower | Moderate |
+  | Senior | Moderate | Highest | Moderate | Highest |
+  | Leadership | Lower | Moderate | Highest | Highest |
+  | CXO | Lower | Moderate | Highest | Highest |
+
+  The weights behind these words belong to the scoring owner and are never shown.
+- **Locking.** The grade and emphasis are set when the job is created and locked when the hiring manager confirms. A change after lock needs a new version of the job, a logged reason and a re-run of the analysis for candidates not yet decided.
+- **Must-have cap.** If a must-have skill is not shown, the Overall phrase cannot be higher than Partly Matching. The hiring manager may override it. Every override is logged with a short reason.
+- **Overall recommendation.** Built from the weighted parameters and the cap. It stays exactly as generated. The hiring manager's own decision is stored separately (section 10).
+- **Where to focus.** For any parameter below Very High, the report names the sub-parameters to probe in the next round.
+
+**Phrases.** The overall phrase is Highly Matching, Matching, Partly Matching or Not Matching (V-17). The next-round labels are Proceed, Proceed with focus areas, Hold and Do not proceed (V-29).
+
+## 6. Performance outcomes
+
+- **What they are.** Five things the job will be judged on, such as "cut order-to-delivery time" or "keep month-end close on schedule".
+- **How they are set, before any candidate interview:**
+  1. The AI suggests five outcomes from the job description and the job grade.
+  2. The hiring manager can edit any outcome, replace it, or attach the job's KPIs or KRAs. The AI condenses whatever is attached to five.
+  3. The hiring manager previews and confirms. The five outcomes and the weighting are locked for that job.
+  4. The attached KPI or KRA file is deleted once the questionnaire is built. Only the five outcomes stay.
+- **How they are shown.** Each outcome is a tile with a status in words and a short description of what the candidate showed.
+
+  | Status | Meaning |
+  |---|---|
+  | Reached | The candidate described a similar result they delivered, with a real example |
+  | Not clear | Some evidence, but not enough to say |
+  | Not reached | No evidence, or the evidence went the other way |
+
+- The Parameter D grade is built from the five statuses and the job-grade emphasis.
+- **Edge cases.** Fewer than five usable outcomes after condensing: the AI proposes the missing ones and the hiring manager must confirm before lock. More than five: the AI condenses and shows what was merged; the hiring manager can reorder. No change by the hiring manager: the AI's five stand once confirmed.
+- No target is ever shown to a candidate. Their answer is their own history.
+- **Who suggests the five outcomes:** Sutra or another agent **[open, spec item 7]**.
+
+## 7. Interview support: probing questions, proofs and Q&A
+
+- **Probing questions.** 3 to 5 per parameter, for every job grade and every parameter, including those graded Very High. One question each, under about 20 words, asking for a real example. Generated by Siddhi from the sub-parameters below Very High first, then the rest. A first-three set ("first questions") is shown at the top. No edit or add control exists anywhere.
+- **Proofs (Vaada).** During the assessment, Vaada asks whether the candidate can attach proofs, such as a thesis, a project or a work sample. If attached, Vaada talks with the candidate about it, and the report carries a "Proof reviewed" note saying the proof was consistent with the candidate's account. The note never says the proof is authentic or genuine. If not attached, nothing happens: no penalty and no mention in the grades. Attached proofs follow the same retention as transcripts.
+  - **Ruled (V-19):** a GitHub repository or a ZIP file only, as S-30 and D-30 already say.
+- **Q&A.** Viewable per parameter. Each answer is followed by a "V-HINT remark" saying what the answer told us. The employer can view it as soon as the candidate completes the assessment, whatever the consent choice.
+
+## 8. Visuals
+
+The old donut charts are removed.
+
+| Visual | Where | Notes |
+|---|---|---|
+| Four-block stepped meter | Every parameter and sub-parameter | Blocks fill for Low (1), Medium (2), High (3), Very High (4). The word sits beside it. No number shown |
+| Kite chart | Overall analysis | Four axes, one per parameter, each labelled with a word. Legible at 400 px |
+| Evidence pie | Must-have and Nice-to-have skills only | Demonstrated, partly shown, not shown |
+| Outcome tiles | Parameter D | Five tiles, each Reached, Not clear or Not reached |
+| Expected-at-grade line | Under Capabilities | One line on what the job grade is expected to do |
+
+Rules: meaning is never carried by colour alone; every visual has its word next to it. Works in light and dark themes. The PDF uses the same visuals in print-safe contrast.
+
+On the landing page, BGV progress is shown in words only, such as "Day 4 of 7", and the kite chart is shown in its final state with no animation on load (V-36, V-37).
+
+## 9. Facts for the decision
+
+Facts are not grades. They never change the Overall phrase. Each is compared in words with what the employer set for the job. **The comparison is computed in code. No model receives pay (A-09 stands).**
+
+| Fact | Comparison shown | Source |
+|---|---|---|
+| Expected pay | Within range / Above range / Below range | Candidate answer against the job's pay range |
+| Notice period | Within the joining window / Longer than required | Candidate answer against the job's joining window |
+| Work mode and location | Matches / Does not match | Candidate answer against the job |
+| Current pay | Shown as stated, no comparison | Candidate answer |
+| Documents available | PAN, Aadhaar, PF/UAN: Yes / No. ESI: "Not applicable at this pay level" where it applies | Candidate answer (V-26) |
+| Resignation acceptance | Yes / No / Not answered | The exact question: "Can you submit your resignation letter acceptance copy or email upon issuing the offer letter?" |
+
+Rules:
+- If the employer has not set a requirement, show "Job requirement not set" in place of the comparison.
+- The job form needs three new fields at creation: pay range, joining window, and work mode and location (where they live in the form is to be confirmed).
+- The ESI rule needs a legal check on the pay threshold. Until then "Not applicable at this pay level" shows only when the candidate's stated pay is above the threshold (threshold: legal to confirm).
+
+## 10. Hiring manager decision and the lock
+
+- **Preview, confirm and lock.** Before any candidate is interviewed, the hiring manager previews the job settings (grade, five outcomes, weighting), confirms, and they lock. The grades and the recommendation stay exactly as generated.
+- **Who locks.** The hiring manager confirms (spec). HR approval before publication still applies (J-10 to J-12). **Ruled (V-28):** HR approves the job before publication; the hiring manager confirms and locks the outcomes, emphasis and weighting before interviews.
+- **Decision panel.** One choice per candidate per job: Proceed to next round, Hold, Do not proceed, or Refer to the functional head.
+- **Going against the recommendation.** If the choice differs from the V-HINT recommendation, the hiring manager gives a short reason of about 25 words at most. It is saved in the decision log with the name, time and report version.
+- **Decision log.** Append-only: job id, candidate id, report version, recommendation, decision, reason, user, timestamp. It is removed with the report at job closure. No anonymised count is kept after removal (V-31).
+- **Not allowed:** editing grades, hiding a parameter, or changing the weighting after lock.
+
+## 11. Consent, access, download and removal
+
+**Consent (candidate flow).** Before the assessment starts, every candidate sees one separate tick, never bundled with other terms. Draft wording, not final:
+
+> "The employer may download my reports for this job only. They may not use them for another job or purpose within the organisation without my consent."
+
+The lawyer checks the final wording against the Digital Personal Data Protection Act, 2023. The candidate can withdraw consent at any time from their page. Withdrawal takes effect at once: download closes, and any downloaded copy is flagged in the employer's access panel as "Consent withdrawn". The employer always sees the candidate's choice (Consented, Did not consent, or Withdrawn).
+
+**Viewing.** The employer can view the V-HINT Analysis and the Q&A as soon as the candidate completes the assessment, whatever the consent. The BGV section is viewable as it fills in.
+
+**Download** (the full report with its BGV section, and the Q&A report):
+
+| Case | What the employer can do |
+|---|---|
+| Candidate consented | Download opens on day 8, or at job closure if the job closes earlier. It stays open for the 30 days after closure (V-21), then everything is removed. |
+| Candidate did not consent, or withdrew | View only. The employer may send a request with an undertaking tick: "I will delete my copy when the job closes, and will not use it for another job or purpose." Silence is a decline |
+
+**Removal.** When the job closes, everything for that job is removed after the download window: the V-HINT Analysis, Q&A, transcripts, proofs, BGV section, KPI attachments and the decision log. Removal is logged without personal content. **Ruled (V-21):** one 30-day rule. The download stays open until the 30 days after closure end, then everything is removed (J-07, R-01).
+
+**Not allowed:** reusing a report for another job, in the same company or another. A new job means a new assessment.
+
+## 12. BGV section and wording guardrails
+
+**BGV timeline.**
+
+| Day | What happens |
+|---|---|
+| 0 | Starts when the candidate confirms the previous HR contacts. First request to every previous employer's HR |
+| 3 | Second request to those who have not responded |
+| 6 | Third and last request |
+| 7 | The window ends |
+| 8 | Final summary is sent and the download opens (for consenting candidates) |
+
+Rules:
+- All previous employers are included, with no limit of two (the Nov 2026 privacy draft says two; portable BGV is not used, V-20).
+- The current employer is contacted only after the candidate's explicit consent.
+- Each response sends a notice to the employer's HR. Responses arriving close together are combined into one notice; the window is for the Tech Lead to propose (for example 30 minutes).
+- A late response (after day 7) is added with its date, and a notice is sent.
+- A pending item shows "Awaiting response". The words "not responded" are never used.
+- If the job closes, pending requests stop and show "Stopped at job closure".
+- The candidate's page prompts them to follow up with previous HRs.
+- The report says "Employer confirmed" for what a previous employer confirms. Never "BGV Verified".
+- Each employer line shows: name, what was asked (experience, pay), response status, date, and what was confirmed.
+
+Edge cases: a fresher with no previous employer shows "No previous employer" and skips the BGV. A bounced contact shows "Contact could not be reached" and prompts the candidate for another. A contact changed after day 0 restarts that employer's requests from the change, keeping day 7 as the job's window end **[open, spec item 14 area; Tech Lead to confirm]**.
+
+**Wording guardrails** (every screen, template, email, PDF and API field the employer or candidate can see):
+
+1. Words only for grades: Very High, High, Medium, Low. No numbers, percentages, stars or letter grades.
+2. No cost or margin figures anywhere in client or public content.
+3. "An indication", never "predicts" or "guarantees". The report indicates; the hiring manager decides.
+4. Never claim "first" or "only".
+5. Never say "talent acquisition". Say "hiring manager" for the person. Avoid the word "hiring" elsewhere in candidate and client copy. The pricing copy is reworded to a plain phrase (V-40).
+6. Plain, easy English. No jargon in client-facing text.
+7. Proofs: "consistent with the candidate's account" only. Never "verified", "authentic" or "genuine".
+8. BGV: "Awaiting response", never "not responded". "Employer confirmed", never "BGV Verified".
+9. No equity promised to anyone, in any text.
+10. No other Varpitech product or idea is mentioned in Vivekium copy.
+11. Names: V-HINT Analysis; "Vivekium's Human Intelligence Analysis" on first use.
+12. A banned-word lint scans every template, email and generated report text before release, and fails the build on a hit. **Pending build.**
+
+## 13. Output schema
+
+One JSON object per candidate per job. Grades are words. The shape the portal and the PDF read:
+
+```json
+{
+  "report_version": "3.0",
+  "report_type": "V-HINT",
+  "job": { "job_id": "string", "title": "string", "grade": "Junior | Mid | Senior | Leadership | CXO",
+           "emphasis": { "A": "Highest | High | Moderate | Lower", "B": "...", "C": "...", "D": "..." },
+           "locked": true, "locked_at": "ISO-8601",
+           "requirements": { "pay_range": "string | null", "joining_window": "string | null", "work_mode_location": "string | null" } },
+  "candidate": { "candidate_id": "string", "name": "string" },
+  "overall": { "phrase": "Highly Matching | Matching | Partly Matching | Not Matching",
+               "recommendation": "Proceed | Proceed with focus areas | Hold | Do not proceed",
+               "summary": "string", "focus": ["string"], "first_questions": ["string", "string", "string"],
+               "must_have_cap_applied": false },
+  "parameters": {
+    "A": { "grade": "Very High | High | Medium | Low", "summary": "string (max 150 words)",
+           "sub": [ { "key": "qualification", "grade": "...", "text": "string (max 75 words)",
+                      "evidence": { "demonstrated": 0, "partly": 0, "not_shown": 0 } } ],
+           "expected_at_grade": "string", "probes": ["string (3 to 5)"],
+           "qa": [ { "question": "string", "answer": "string", "v_hint_remark": "string" } ] },
+    "B": { "...": "same shape" }, "C": { "...": "same shape" },
+    "D": { "grade": "...", "summary": "string (max 150 words)",
+           "outcomes": [ { "id": "o1", "text": "string", "source": "ai | edited | kpi",
+                           "status": "Reached | Not clear | Not reached", "description": "string" } ],
+           "probes": ["string (3 to 5)"], "qa": [] }
+  },
+  "proof": { "attached": false, "note": "Consistent with the candidate's account | null" },
+  "facts": { "expected_pay": { "value": "string", "vs_requirement": "Within range | Above range | Below range | Job requirement not set" },
+             "notice": { "value": "string", "vs_requirement": "Within the joining window | Longer than required | Job requirement not set" },
+             "work_mode_location": { "value": "string", "vs_requirement": "Matches | Does not match | Job requirement not set" },
+             "current_pay": "string",
+             "documents": { "pan": "Yes | No", "aadhaar": "Yes | No", "pf_uan": "Yes | No", "esi": "Yes | No | Not applicable at this pay level" },
+             "resignation_acceptance": "Yes | No | Not answered" },
+  "decision": { "choice": "Proceed to next round | Hold | Do not proceed | Refer to the functional head | null", "reason": "string | null", "by": "user_id", "at": "ISO-8601" },
+  "consent": { "status": "Consented | Did not consent | Withdrawn", "at": "ISO-8601", "employer_request": { "sent": false, "status": "Accepted | Declined | Pending | null" } },
+  "access": { "viewable_from": "ISO-8601", "download_opens": "ISO-8601 | null", "download_closes": "ISO-8601 | null", "removal_at": "ISO-8601 | null" },
+  "bgv": { "parent_report": "same report id", "day0": "ISO-8601", "window_ends": "ISO-8601", "summary_at": "ISO-8601 | null",
+           "state": "In progress | Complete | Stopped at job closure",
+           "employers": [ { "name": "string", "requests_sent": ["ISO-8601"],
+                            "status": "Confirmed | Differs | Awaiting response | Stopped at job closure | Contact could not be reached",
+                            "responded_at": "ISO-8601 | null", "late": false, "confirmed": { "experience": "string", "pay": "string" } } ] }
+}
+```
+
+Schema rules: no numeric grade field is exposed; internal scores stay in a separate private store. Word limits are validated on write. The evidence counts are internal and drive the pie only.
+
+## 14. Agents and build notes
+
+| Agent | Change |
+|---|---|
+| Drishti | Capture the job grade, pay range, joining window, work mode and location. Read an attached KPI or KRA file for Sutra |
+| Bodha | Map job requirements to sub-parameters A1 to A6, B1 to B3 and C1 to C3 |
+| Sutra | Hold the 39 Tatva aspects tagged to sub-parameters and the expected capability level per grade. Build the assessment questions and the probing questions. Suggest the five outcomes [owner to confirm agent] |
+| Yukti | No change |
+| Vaada | Ask for proofs; discuss them if attached and produce the proof note. Ask the facts questions, including the resignation question. Show the consent tick before the start |
+| Miti | Score internally. Apply the job-grade emphasis and the must-have cap. Convert to words. Never output a number |
+| Siddhi | Write the V-HINT Analysis within word limits, the V-HINT remark on each answer, the recommendation and where to focus. Build the PDF |
+| BGV service (new) | Requests on days 0, 3 and 6; combine response notices; close at day 7; update the BGV section; summary on day 8; stop at job closure |
+
+Portal: job creation with the new fields; the review-and-lock step; KPI attachment; candidate list showing the Overall phrase and four grade words (no numbers); report page in the section 3 order (hash-based tabs for Analysis and BGV are acceptable); access and decision panels. Export: one PDF per report, available only under section 11, with the job, the candidate, the date and the line "Prepared for this job only".
+
+## 15. Acceptance criteria
+
+The work is done when all of these pass.
+
+1. A report for each of the five job grades shows the Overall analysis, four parameters and facts in the section 3 order.
+2. No number, percentage or letter appears as a grade anywhere a user can see: UI, PDF, email, API response, or logs an employer can see.
+3. Sub-parameter text is 75 words or fewer; parameter text is 150 words or fewer. A longer draft fails validation.
+4. Parameter D has exactly five outcomes for every grade, each with a status and a description.
+5. The hiring manager can edit, replace or attach KPIs to the outcomes before the interview. The attachment is deleted when the questionnaire is built.
+6. Confirm-and-lock works. After lock, grade and emphasis cannot change without a new version and a logged reason.
+7. Every parameter shows 3 to 5 plain probing questions, each under about 20 words. There is no control to edit or add questions.
+8. Proofs: attached gives a note saying "consistent with the candidate's account". Not attached shows nothing and changes no grade.
+9. Facts compare in words with the job requirement; a blank requirement shows "Job requirement not set".
+10. The hiring manager's decision is saved separately. Going against the recommendation requires a reason.
+11. The consent tick shows before the assessment. Withdrawal takes effect at once. The employer sees the choice either way.
+12. Download opens on day 8 (or at job closure if earlier) for consenting candidates only. Others are view-only, with the request-and-undertaking flow.
+13. The BGV section sits inside the report: requests on days 0, 3 and 6, window ends day 7, summary on day 8, a notice on each response, late responses added and notified, "Awaiting response" used, "Stopped at job closure" on closure.
+14. Everything for a job is removed after the download window once the job closes.
+15. A report is never reused. A new job starts a new assessment.
+16. The banned-word lint passes on all templates, emails and generated text.
+17. The kite chart, meters and tiles are readable at 400 px in light and dark themes.
+18. Reports already written and old ViHi reports still open as before.
+
+## 16. Rulings on the owner's items
+
+The owner's specification listed items 1 to 14. Each is now ruled in [../decisions/REGISTER.md](../decisions/REGISTER.md), or is a build decision for the Tech Lead. None is an open owner question.
+
+| # | Item | Ruling or owner |
+|---|---|---|
+| 1 | Emphasis table by job grade (section 5) | Adopted for the first release: V-38 |
+| 2 | Overall phrase set and the four next-round labels (section 5) | V-17 and V-18 (words); V-29 (labels) |
+| 3 | Download window length after day 8 or closure | V-21 |
+| 4 | Consent and undertaking wording against the DPDP Act | V-21 and V-44; the lawyer checks the wording before publication |
+| 5 | ESI pay threshold and the "Not applicable at this pay level" rule | V-26: the lawyer sets the ESI threshold; the rule waits for that figure |
+| 6 | Tatva tagging of the 39 aspects to sub-parameters | Build decision, Tech Lead |
+| 7 | Which agent suggests the five outcomes | Build decision, Tech Lead |
+| 8 | Combining window for BGV response notices | Build decision, Tech Lead |
+| 9 | Job to run removal, and proof of deletion | Build decision, Tech Lead; V-21, V-30 and V-49 fix the rule |
+| 10 | Credit rule: one V-HINT Analysis, with its BGV section, is one credit | V-39 |
+| 11 | Label on the BGV section: "Employer confirmed" | V-27 |
+| 12 | Per-job reports with no reuse; no portable BGV | V-20 |
+| 13 | Anonymised decision count after removal | V-31: none is kept |
+| 14 | Share the sample page link with the engineering team | V-42: the owner sends the five per-grade samples and the sample page |
+
+**Build order (owner's suggestion).** (1) Data model and schema; (2) job settings and lock; (3) Siddhi report generation and word limits; (4) portal page and visuals; (5) consent, access and download; (6) BGV service; (7) removal job; (8) lint and acceptance run. Planning is in [../engineering/rebuild/phase-4-v-hint.md](../engineering/rebuild/phase-4-v-hint.md).
+
+## 17. Sources not received
+
+The attached "V-HINT Analysis Samples" file holds only its title and introduction. The five per-grade sample reports, and the V-HINT sample page the specification names as its companion, were not in the attachments. Until the owner supplies them, the build has no reference output for the five grades.

@@ -59,7 +59,7 @@ this product that specifically means:
 
 - assessments completed after the restore point are gone, and the customer was
   already charged for them in `credit_ledger`, which is also gone
-- PRISM reports written after it are gone, and a report is immutable by design,
+- V-HINT reports written after it are gone, and a report is immutable by design,
   so there is no regeneration path that produces the same document
 - candidate applications submitted after it are gone, and the candidate has an
   email saying they applied

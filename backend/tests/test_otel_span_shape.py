@@ -76,7 +76,7 @@ def _emit_all() -> None:
     """Produce one span per fixture case. The input, as code."""
     with otel.genai_span(
         otel.OPERATION_CHAT,
-        request_model="gpt-5.6-terra",
+        request_model="gpt-6.1-terra",
         task_type="report_synthesis",
         prompt_version="3",
         prompt_digest="7f2a1c9d",
@@ -108,7 +108,7 @@ def _emit_all() -> None:
 
     with otel.genai_span(
         otel.OPERATION_INVOKE_AGENT,
-        request_model="gpt-5.6-luna",
+        request_model="gpt-6-luna",
         task_type="extraction",
         prompt_version="1",
         prompt_digest="c41d0e2b",
@@ -122,7 +122,7 @@ def _emit_all() -> None:
     with pytest.raises(LLMUnavailableError):
         with otel.genai_span(
             otel.OPERATION_CHAT,
-            request_model="gpt-5.6-terra",
+            request_model="gpt-6.1-terra",
             task_type="behavioral_assessment",
             tenant_id=TENANT_ID,
             agent="miti",
@@ -215,7 +215,7 @@ def test_usage_reported_from_a_deeper_frame_lands_on_the_open_span(pipeline):
     async def attempt() -> None:
         assert otel.record_usage_on_active_span(input_tokens=90, output_tokens=12) is True
 
-    with otel.genai_span(otel.OPERATION_CHAT, request_model="gpt-5.6-terra"):
+    with otel.genai_span(otel.OPERATION_CHAT, request_model="gpt-6.1-terra"):
         asyncio.run(attempt())
 
     span = exporter.get_finished_spans()[0]
@@ -261,7 +261,7 @@ def test_no_endpoint_means_no_export_and_that_is_a_declared_state(monkeypatch):
     try:
         assert otel.configure_from_environment() is False
         assert otel.is_enabled() is False
-        with otel.genai_span(otel.OPERATION_CHAT, request_model="gpt-5.6-terra") as span:
+        with otel.genai_span(otel.OPERATION_CHAT, request_model="gpt-6.1-terra") as span:
             assert span is None
     finally:
         otel._pipeline = None

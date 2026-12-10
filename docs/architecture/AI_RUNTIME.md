@@ -9,7 +9,7 @@ Read it beside:
 
 ## Decided, pending (owner, 2026-11-30)
 
-Not built. The rest of this page is today's OpenAI and Voyage runtime. Models (GPT-6 Luna and Claude Haiku 5.5 on Bedrock, Titan embeddings), the twenty approved fixes, vendor independence and cost tracking are in [AI_DESIGN.md](AI_DESIGN.md).
+Not built. The rest of this page is today's OpenAI and Voyage runtime. Models (OpenAI `gpt-6.1-terra` and `gpt-6-luna`, Voyage `voyage-4` embeddings and reranking, A-32), the twenty approved fixes, vendor independence and cost tracking are in [AI_DESIGN.md](AI_DESIGN.md).
 
 ## The shape
 
@@ -34,7 +34,7 @@ services/miti ................... item grading plus five isolated evaluators
       v
 the aggregator .................. deterministic arithmetic, imports no router
       v
-services/siddhi ................. PRISM composition, citation chokepoint, withholds uncited statements
+services/siddhi ................. V-HINT composition, citation chokepoint, withholds uncited statements
 ```
 
 Miti and Siddhi import neither `evidence_retrieval` nor `services.rag`; the orchestrator injects the readers. Nothing in that column may reach `app/evaluation/`, and nothing in `app/evaluation/` may be reached from a route or a worker; `tests/test_judge_isolation.py` asserts both directions by AST. `tests/test_ai_reachability.py` keeps the claim "this package is live" honest in both directions.
@@ -82,7 +82,7 @@ A judge result reports MCC, Cohen's kappa, the confusion matrix and the protocol
 - **Retrieval-time injection screen on every path** (A-20): decided, pending.
 - **Coding answers by static checker and AI review** (S-20): decided, pending ([../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md)).
 - **Durable execution for long workflows** (brief item W5.2): not built; no ruling (Q-31).
-- **Shadow evaluation, tenant canary and drift detection** (W10), designed, not built (Q-32). AI evaluation explanations are recruiter-facing only; a candidate receives application status (A-21, decided; legal scope Q-30).
+- **Shadow evaluation, tenant canary and drift detection** (W10), designed, not built (Q-32). AI evaluation explanations are recruiter-facing only; a candidate receives application status (A-21, decided; V-46: recruiter-facing only, nothing built for candidates).
 - **EEO reporting and impact ratios: refused** (owner, 2026-09-10): no jurisdiction was named, customers are Indian entities, and impact ratios would require the protected-attribute data the layer invariants refuse to infer. A published position, not a gap.
 - **Retrieval quality is unmeasured.** The harness self check gates; quality does not (60 of 300 cases, none human verified, the only run a reference fixture).
 - **`agent_actions` and `agent_execution_traces` have no live writer**, and every registered tool is a bounded read, so the first tool with a side effect must bring its own idempotency key and read-back resolution.
