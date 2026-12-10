@@ -29,7 +29,7 @@ export const SITE_NAME = "Vivekium";
  * The `ppi` identifiers in CODE stay exactly as they are; this is copy.
  */
 export const SITE_DESCRIPTION =
-  "Know candidates before you contact them with evidence-led hiring briefs from Vivekium.";
+  "Acquire Human Intelligence. Autonomously. Vivekium reads each candidate against what your business needs and gives you an analysis in words.";
 
 /**
  * How a company gets a ReadyPick workspace: it asks for one.

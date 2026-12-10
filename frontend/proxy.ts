@@ -25,11 +25,7 @@ const PUBLIC_PREFIXES = [
   "/register", // candidate self sign-up (register first, log in later)
   "/docs", // public product and technical documentation
   "/pricing", // the public credit price list (GET /billing/public/credit-packs)
-  "/why", // the public case for Vivekium
-  "/report", // the public PRISM Report explainer
-  "/company", // the public company page; also covers /company/login and /company/register, which stay listed above
-  "/investment", // the public investment page
-  "/demo", // the public book-a-demo page
+  "/company", // covers /company/login and /company/register, which stay listed above; /company itself redirects to /#company
   // THE REST OF THE PUBLIC SITE, WHICH WAS BEING REDIRECTED TO SIGN-IN.
   //
   // This list is a deny-by-default allowlist, and five genuinely public pages
