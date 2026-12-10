@@ -72,7 +72,7 @@ export default function OpengraphImage() {
             color: "#FFFFFF",
           }}
         >
-          Know them before you contact them
+          Acquire Human Intelligence. Autonomously.
         </div>
         <div
           style={{

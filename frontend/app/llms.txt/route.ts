@@ -32,13 +32,8 @@ import sitemap from "../sitemap";
  * the missing sentence visible.
  */
 const NOTES: Record<string, string> = {
-  "/": "Home page.",
+  "/": "Home page: why Vivekium, a sample V-HINT Analysis, the company, plans and prices, and the demo request.",
   "/pricing": "Credit pricing, from the live price list.",
-  "/why": "Why Vivekium: what a resume cannot tell a hiring team.",
-  "/report": "The Report: ratings in words, each resting on evidence.",
-  "/company": "The company behind Vivekium, in Hyderabad.",
-  "/investment": "What each plan buys.",
-  "/demo": "Book a demonstration.",
   "/privacy": "Privacy notice.",
   "/terms": "Terms of use.",
 };

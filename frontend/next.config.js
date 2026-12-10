@@ -141,6 +141,19 @@ const nextConfig = {
     ];
   },
 
+  // The landing page is one page with anchors (docs/product/LANDING_PAGE.md,
+  // L-01). The earlier standalone section pages now land on their section.
+  // Exact paths only: /company/login and /company/register are untouched.
+  async redirects() {
+    return [
+      ["/why", "/#why"],
+      ["/report", "/#report"],
+      ["/company", "/#company"],
+      ["/investment", "/#investment"],
+      ["/demo", "/#demo"],
+    ].map(([source, destination]) => ({ source, destination, permanent: true }));
+  },
+
   // NOTE: the same-origin API proxy is deliberately NOT a `rewrites()` entry.
   // Rewrites are resolved during `next build` and frozen into
   // routes-manifest.json, so a destination read from the environment would be

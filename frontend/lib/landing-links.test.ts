@@ -156,7 +156,7 @@ describe("the landing page's links", () => {
   it("reads a real number of links from the page and the header", () => {
     // A parser that matched nothing would make every assertion below pass.
     expect(links.length).toBeGreaterThanOrEqual(5);
-    for (const name of ["home-hero.tsx", "site-header.tsx"]) {
+    for (const name of ["landing-hero.tsx", "site-header.tsx"]) {
       expect(links.some((link) => link.file.endsWith(name)), name).toBe(true);
     }
   });
@@ -179,27 +179,28 @@ describe("the landing page's links", () => {
     expect(refused).toEqual([]);
   });
 
-  it("sends the demo and report actions to their pages", () => {
+  it("sends the demo and sample actions to their sections", () => {
     expect(links.filter(({ target }) => target.includes("#pricing"))).toEqual([]);
-    const hero = read(join(landingComponentsDir, "home-hero.tsx"));
-    expect(hero).toContain('href="/demo"');
-    // Owner, 2026-11-26: no sample report is offered to a visitor from the cover.
-    expect(hero).not.toContain('href="/report"');
+    const hero = read(join(landingComponentsDir, "landing-hero.tsx"));
+    expect(hero).toContain('href="/#demo"');
+    // V-15 (replaces the 2026-11-26 ruling): the cover offers a fictional sample.
+    expect(hero).toContain('href="/#report"');
     const header = read(join(publicDir, "site-header.tsx"));
-    for (const route of ["/why", "/report", "/company", "/investment", "/login", "/demo"]) {
-      expect(header, route).toContain(`"${route}"`);
+    for (const anchor of ["/#login", "/#demo"]) {
+      expect(header, anchor).toContain(`"${anchor}"`);
     }
   });
 
   it("points every in-page anchor at a mounted landing section", () => {
     const ids = mountedIds();
     const missing = links
-      .filter(({ target }) => target.startsWith("#"))
-      .filter(({ target }) => !ids.has(target.slice(1)));
+      .filter(({ target }) => target.startsWith("#") || target.startsWith("/#"))
+      .filter(({ target }) => !ids.has(target.split("#")[1]));
     expect(missing).toEqual([]);
-    expect(ids.has("product")).toBe(true);
-    expect(ids.has("contrast")).toBe(true);
-    expect(ids.has("audience")).toBe(true);
+    // LANDING_PAGE.md section 4: the six anchors of the one page.
+    for (const id of ["why", "report", "company", "investment", "demo", "login"]) {
+      expect(ids.has(id), id).toBe(true);
+    }
   });
 
   it("writes to the request-access mailbox and nowhere else by mail", () => {
@@ -210,10 +211,12 @@ describe("the landing page's links", () => {
     expect(mail.filter(({ target }) => !allowed.has(target))).toEqual([]);
   });
 
-  it("links the four section routes from the header", () => {
-    const header = read(join(publicDir, "site-header.tsx"));
-    for (const route of ["/why", "/report", "/company", "/investment"]) {
-      expect(header, route).toContain(`"${route}"`);
+  it("links the four section anchors from the header and the footer", () => {
+    for (const name of ["site-header.tsx", "site-footer.tsx"]) {
+      const source = read(join(publicDir, name));
+      for (const anchor of ["/#why", "/#report", "/#company", "/#investment"]) {
+        expect(source, `${name} ${anchor}`).toContain(`"${anchor}"`);
+      }
     }
   });
 
