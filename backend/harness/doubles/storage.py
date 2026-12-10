@@ -145,6 +145,31 @@ class InMemoryObjectStore:
         # not take.
         return {}
 
+    def copy_object(
+        self,
+        *,
+        Bucket: str,
+        Key: str,
+        CopySource: Mapping[str, str],
+        ContentType: str = "application/octet-stream",
+        Metadata: Mapping[str, str] | None = None,
+        MetadataDirective: str | None = None,
+        ServerSideEncryption: str | None = None,
+    ) -> dict[str, Any]:
+        self.calls.append("copy_object")
+        source = self.objects.get(CopySource["Key"])
+        if source is None:
+            raise _client_error("NoSuchKey", "The specified key does not exist.", "CopyObject")
+        self.encryption[Key] = (ServerSideEncryption, None)
+        self.objects[Key] = _StoredBytes(
+            data=source.data,
+            content_type=ContentType,
+            metadata=dict(Metadata or {}),
+            last_modified=self.clock.now(),
+            etag=source.etag,
+        )
+        return {}
+
     def generate_presigned_url(
         self, operation: str, *, Params: Mapping[str, Any], ExpiresIn: int
     ) -> str:
