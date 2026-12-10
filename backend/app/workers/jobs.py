@@ -281,6 +281,40 @@ async def fail(
     await session.commit()
 
 
+async def block_for_capacity(
+    session: AsyncSession, run_id: str, detail: str, *, now: datetime | None = None
+) -> None:
+    """The platform refused to start this job's container for lack of room.
+
+    Written by the worker (`container.start`), which then fails the message so
+    SQS offers it again after the queue's visibility timeout. A screen reads
+    `capacity_blocked` ("busy") meanwhile; the container's own `claim` moves
+    the row on once a start succeeds, and the sweep's bounds
+    (`CAPACITY_MAX_AGE`, `MAX_DISPATCH_ATTEMPTS`) end a job that never starts.
+    """
+    now = now or _now()
+    row_id = uuid.UUID(str(run_id))
+    sent = (
+        await session.execute(
+            select(BackgroundJob.dispatch_attempts).where(BackgroundJob.id == row_id)
+        )
+    ).scalar_one_or_none()
+    if sent is None:
+        return
+    await session.execute(
+        update(BackgroundJob)
+        .where(BackgroundJob.id == row_id, BackgroundJob.state.in_(WAITING_TO_START))
+        .values(
+            state=STATE_CAPACITY_BLOCKED,
+            failure_class=FAIL_CAPACITY,
+            failure_detail=detail[:200],
+            updated_at=now,
+            next_retry_at=now + timedelta(seconds=backoff_seconds(max(sent, 1))),
+        )
+    )
+    await session.commit()
+
+
 # -- Sweep side --------------------------------------------------------------
 
 
@@ -300,7 +334,6 @@ Redrive = Callable[[BackgroundJob, int], Awaitable[Outcome]]
 class SweepReport:
     redriven: int = 0
     accepted: int = 0
-    blocked: int = 0
     failed: int = 0
     lost: int = 0
     purged: int = 0
@@ -440,17 +473,12 @@ async def _record_redrive(
         )
         report.accepted += 1
     else:
-        capacity = outcome.failure_class == FAIL_CAPACITY
         values.update(
-            state=STATE_CAPACITY_BLOCKED if capacity else (
-                STATE_RETRYING if was_in_flight else STATE_QUEUED
-            ),
+            state=STATE_RETRYING if was_in_flight else STATE_QUEUED,
             failure_class=outcome.failure_class or FAIL_DISPATCH,
             failure_detail=(outcome.detail or "")[:200],
             next_retry_at=now + timedelta(seconds=backoff_seconds(attempt)),
         )
-        if capacity:
-            report.blocked += 1
     await session.execute(
         update(BackgroundJob)
         .where(BackgroundJob.id == row.id, BackgroundJob.state.notin_(TERMINAL_STATES))

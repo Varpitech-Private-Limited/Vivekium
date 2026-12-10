@@ -5,7 +5,8 @@ verification.
 every task here. The bodies live in `services/coding_assessment`; these are
 the doors, and each says where it runs and how it retries.
 
-ROUTES. Both are `Route.LAMBDA`: seconds of work each. A submission polls
+QUEUES. The submission is scoring-queue work, the verification data-duties;
+seconds of work each. A submission polls
 the sandbox for at most `coding_submission_poll_deadline_seconds` per attempt
 and its ticket is committed before it polls, so an attempt the platform kills
 loses nothing that the next attempt does not collect.
@@ -22,7 +23,7 @@ import logging
 import uuid
 
 from app.services.code_execution import ExecutionUnavailable
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 from app.workers.runtime import PermanentTaskFailure, _run
 from app.workers.runtime import worker_session as _worker_session
 
@@ -31,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 @task(
     name="pickready.execute_coding_submission",
-    route=Route.LAMBDA,
+    queue=Queue.SCORING,
     rls="bypass",
     rls_reason=(
         "one tenant's work, not yet proven under tenant_worker_session (PLAN-p7 3.3 "
@@ -74,7 +75,7 @@ def execute_coding_submission(submission_id: str):
 
 @task(
     name="pickready.verify_code_execution_sandbox",
-    route=Route.LAMBDA,
+    queue=Queue.DATA_DUTIES,
     rls="bypass",
     rls_reason="an operator probe of the code sandbox; it belongs to no tenant",
 )

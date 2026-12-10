@@ -9,15 +9,15 @@ variable "permissions_boundary_arn" {
 }
 
 variable "images" {
-  description = "The image of each function (api, web, worker, migrate): uri is repository@sha256:digest, digest is that digest alone, exposed to the code as IMAGE_DIGEST."
+  description = "The image of each function (api, web, worker, worker-long, migrate): uri is repository@sha256:digest, digest is that digest alone, exposed to the code as IMAGE_DIGEST."
   type = map(object({
     uri    = string
     digest = string
   }))
 
   validation {
-    condition     = toset(keys(var.images)) == toset(["api", "migrate", "web", "worker"])
-    error_message = "images must name exactly api, migrate, web and worker."
+    condition     = toset(keys(var.images)) == toset(["api", "migrate", "web", "worker", "worker-long"])
+    error_message = "images must name exactly api, migrate, web, worker and worker-long."
   }
 
   validation {
@@ -44,6 +44,17 @@ variable "queues" {
     dlq_name = string
     dlq_arn  = string
   }))
+}
+
+variable "media_task" {
+  description = "The media_task module's outputs: where worker-long starts the video task, and the two roles it passes."
+  type = object({
+    cluster_arn         = string
+    task_definition_arn = string
+    container_name      = string
+    security_group_id   = string
+    role_arns           = list(string)
+  })
 }
 
 variable "queue_concurrency" {

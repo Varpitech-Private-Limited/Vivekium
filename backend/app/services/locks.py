@@ -10,8 +10,9 @@ It says so itself, in its own docstring: "IN PROCESS, NOT DISTRIBUTED, AND THAT
 IS THE WHOLE DESIGN ... a plain dict of asyncio tasks that cannot outlive the
 process holding it." It removes N concurrent calls inside ONE process, which is
 the common waste. The duplicate this module prevents is not in one process at
-all: `Route.ECS` starts one Fargate task per dispatch, so two dispatches for one
-application are two containers that share nothing but the database.
+all: every dispatch is its own queue message and its own worker instance, so
+two dispatches for one application are two processes that share nothing but
+the database.
 
 WHAT A UNIQUE CONSTRAINT ALREADY BUYS, AND WHAT IT DOES NOT
 -------------------------------------------------------------
@@ -79,8 +80,8 @@ logger = logging.getLogger(__name__)
 #: DIFFERENT lock and excludes nobody.
 SCORING = "functional_assessment.scoring"
 #: One matching run per JOB. Same reasoning as SCORING one level up: five UI
-#: and pipeline call sites dispatch `pickready.run_matching`, Route.ECS gives
-#: each its own container, and two staff members clicking "Run AI matching"
+#: and pipeline call sites dispatch `pickready.run_matching`, each message gets
+#: its own worker instance, and two staff members clicking "Run AI matching"
 #: in the same minute used to buy two full runs of the model chain writing
 #: the same rows. The subject is the job id.
 MATCHING = "matching.run"

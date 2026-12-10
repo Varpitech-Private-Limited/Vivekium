@@ -1,12 +1,12 @@
 # Background work
 
-**Status:** current. **Reviewed:** 2026-11-01. How background work is dispatched, routed, retried and scheduled, and what a person needs to know before adding a task, adding a sweep, or debugging one that did not run. Rules in short form: [../engineering/backend.md](../engineering/backend.md).
+**Status:** current. **Reviewed:** 2026-12-10. How background work is dispatched, routed, retried and scheduled, and what a person needs to know before adding a task, adding a sweep, or debugging one that did not run. Rules in short form: [../engineering/backend.md](../engineering/backend.md).
 
-**Decided, pending (2026-11-30):** SQS queues replace direct function invocation and container launches; only video processing keeps a container. Frequent sweeps became nightly and one-time schedules in code (rebuild task 3.8, section 7), not yet released. [Groups 3 and 4](../architecture/CLOUD_WORKLOADS.md).
+**Built in code, not released (rebuild tasks 3.5 and 3.8):** five SQS queues replace direct function invocation and the trigger function; only video processing keeps a container; frequent sweeps became nightly and one-time schedules (section 7). [Groups 3 and 4](../architecture/CLOUD_WORKLOADS.md). The pilot (`infra/legacy`) still runs the earlier invoke-and-trigger release: [history record](../history/2026-12-10-lambda-invoke-dispatch.md).
 
 ## 1. Shape
 
-Short work is billed per invocation (Lambda); long work is one on-demand Fargate task per dispatch. There is no standing worker pool and no scheduler process to lose. A task's name, implementation, destination and retry policy are one declaration. The product's own economics have this shape: an assessment either is running or it is not.
+A dispatch is one message in one of five SQS queues; two worker functions consume them and are billed per invocation. Video processing alone is one on-demand Fargate task per message. There is no standing worker pool and no scheduler process to lose. A task's name, implementation, queue and retry policy are one declaration. The product's own economics have this shape: an assessment either is running or it is not.
 
 ## 2. The one way to start background work
 
@@ -17,7 +17,7 @@ handle = dispatch("pickready.run_matching", args=[str(job.id)])
 handle.id  # the polling id, available immediately
 ```
 
-`handle.id` is generated client-side, so a request handler has the polling id before the invoke completes. The frontend's `task_id` and `task_ids` fields rely on that.
+`handle.id` is generated client-side, so a request handler has the polling id before the message is sent. The frontend's `task_id` and `task_ids` fields rely on that.
 
 ### A task about a row is dispatched after the row is committed
 
@@ -29,13 +29,13 @@ from app.workers.dispatch import dispatch_after_commit
 handle = dispatch_after_commit(session, "pickready.run_matching", args=[str(job.id)])
 ```
 
-The handle comes back at once; the invoke runs from SQLAlchemy's `after_commit` through `core/after_commit.on_commit`. A rollback, or a session closed without committing, dispatches nothing. The task name, the backend and the JSON-ness of the arguments are checked at the call; a `DispatchError` from the invoke itself is logged at ERROR after the commit and never raised out of `commit()`. The call also adds a `background_jobs` row to the session (the outbox, section 10), so a lost invoke leaves a `queued` row that `pickready.sweep_background_jobs` re-drives. Optional keywords name the job for readers: `resource_type`, `resource_id`, `required_capability`, `owner_user_id`, and `idempotent=True` when the task is safe to run again after a lost worker. `await dispatch_once_after_commit(session, name, dedupe_key=..., ...)` is the same call with at most one active job per key, for a sweep that would otherwise stack a job per pass. A plain `dispatch()` (no session) writes no ledger row and is untracked. Never call it and then raise: the raise rolls the dispatch back. A callback registered inside a SAVEPOINT that later rolls back still fires on the outer commit, so register after the savepoint. `tests/test_dispatch_after_commit_sweep.py` refuses a new bare `dispatch` in `app/api`, `services/proctoring` and `services/video`; its legacy allowlist is empty. A test inspecting a dispatch inside a transaction it rolls back reads `after_commit.pending_labels(session)`.
+The handle comes back at once; the send runs from SQLAlchemy's `after_commit` through `core/after_commit.on_commit`. A rollback, or a session closed without committing, dispatches nothing. The task name, the backend and the JSON-ness of the arguments are checked at the call; a `DispatchError` from the send itself is logged at ERROR after the commit and never raised out of `commit()`. The call also adds a `background_jobs` row to the session (the outbox, section 10), so a lost send leaves a `queued` row that `pickready.sweep_background_jobs` re-drives. Optional keywords name the job for readers: `resource_type`, `resource_id`, `required_capability`, `owner_user_id`, and `idempotent=True` when the task is safe to run again after a lost worker. `await dispatch_once_after_commit(session, name, dedupe_key=..., ...)` is the same call with at most one active job per key, for a sweep that would otherwise stack a job per pass. A plain `dispatch()` (no session) writes no ledger row and is untracked. Never call it and then raise: the raise rolls the dispatch back. A callback registered inside a SAVEPOINT that later rolls back still fires on the outer commit, so register after the savepoint. `tests/test_dispatch_after_commit_sweep.py` refuses a new bare `dispatch` in `app/api`, `services/proctoring` and `services/video`; its legacy allowlist is empty. A test inspecting a dispatch inside a transaction it rolls back reads `after_commit.pending_labels(session)`.
 
 ### The three backends are three deployments
 
 | `TASK_DISPATCH_BACKEND` | What happens | Where |
 |---|---|---|
-| `aws` | Invoke Lambda. Short work runs there; long work becomes one on-demand Fargate task. | Pilot, staging, production |
+| `aws` | Send one SQS message to the task's queue (`QUEUE_URLS`, set by Terraform). A missing queue URL raises; nothing is guessed. | Production |
 | `local` | Run the task in a daemon thread in this process. | `infra/docker-compose.yml` |
 | `record` | Accept the dispatch, run nothing, remember it. | The test suite |
 
@@ -45,47 +45,55 @@ Nothing falls back to anything. The backend is chosen once from configuration, a
 
 An unreachable endpoint with no timeout does not fail, it hangs, which silently defeats every `try`/`except` around the call. botocore's defaults are a 60-second connect timeout with retries on top. Every client in `app/workers/dispatch.py` and `app/workers/agent_client.py` sets both timeouts short and caps the attempts.
 
-## 3. The route is a cost decision, and it is data
+## 3. The queue is an isolation decision, and it is data
 
 `app/workers/registry.py`:
 
 ```python
-@task(name="pickready.send_email", route=Route.LAMBDA, rls=...)
-@task(name="pickready.run_matching", route=Route.ECS, rls=...)
+@task(name="pickready.send_email", queue=Queue.MAIL, rls=...)
+@task(name="pickready.process_assessment_video", queue=Queue.BULK, container=True, rls=...)
 ```
 
-**`Route.LAMBDA`** is work measured in seconds: delivery, resume parsing, the reconciliation sweeps. It runs in `readypick-task-worker`.
+| Queue | Holds | Consumed by |
+|---|---|---|
+| `waiting-person` | Work a person watches: security codes, project parsing, question writing, SWOT and skills drafts, leadership drafts, voice transcription | `worker` (120 s) |
+| `mail` | Every outbound message | `worker` (120 s) |
+| `scoring` | Assessment scoring, the proctoring report, coding submissions | `worker-long` (900 s) |
+| `bulk` | Matching, profile scoring, resume parsing, indexing, BGV replies, video processing | `worker-long` (900 s) |
+| `data-duties` | Erasure, maintenance and every timed sweep (the schedules send here) | `worker-long` (900 s) |
 
-**`Route.ECS`** is work measured in minutes with a real ceiling risk: scoring a whole candidate pool, writing a V-HINT Analysis, generating questions, processing a recording. One on-demand Fargate task per dispatch, started by `readypick-assessment-trigger`, which stops when the process exits. Lambda's fifteen-minute ceiling is the hard reason for the split: a task killed at a ceiling leaves half a pool scored with nothing saying so.
+Each queue has its own concurrency cap and dead-letter queue (`infra/modules/queues`, five receives), and an alarm on each dead-letter queue. `tests/test_task_registry.py` pins the queue of every task, requires every scheduled sweep on `data-duties`, and checks the names against Terraform. An SQS event source refuses a function whose timeout exceeds the queue's visibility timeout, so short queues go to `worker` and long ones to `worker-long`; `tests/test_foundation_terraform.py` checks the pairing.
 
-Delivery cannot wait behind an LLM chain because the two kinds of work do not share a pool. `backend/tests/test_email_delivery.py` asserts it against the registry rather than a hand-kept list.
+**`container=True`** marks the one task that is CPU work for many minutes, `process_assessment_video`. The `worker-long` instance that receives its message starts one on-demand Fargate task with it (`workers/container.py`, `ecs:RunTask` with the SQS message id as `clientToken`) instead of running it. Only `worker-long` holds `ecs:RunTask` on the media task definition and `iam:PassRole` on its two roles; the API only sends messages.
+
+**Ceilings.** A task in a worker runs at most the function timeout (900 s on `worker-long`). Matching over a large pool and scoring that nears it are to be split (CLOUD_WORKLOADS group 3), not moved to a container.
+
+Delivery cannot wait behind an LLM chain because the two kinds of work do not share a queue. `backend/tests/test_email_delivery.py` asserts it against the registry rather than a hand-kept list.
 
 **Every task declares its RLS scope** (`rls="tenant"` or `"bypass"`, no default; a bypass carries `rls_reason`), checked by `tests/test_worker_tenant_session.py`.
 
 ## 4. Retries have exactly one owner
 
-`runtime.run_task` owns the loop. The platform's own asynchronous retry is set to zero in `aws_lambda_function_event_invoke_config`: three in-process attempts under two platform attempts would be nine sends of one email. A permanently failed invocation is published once to the alarm topic.
+`runtime.run_task` owns the loop. A message whose run failed is reported to SQS as a batch item failure and offered again after the visibility timeout, then dead-lettered after five receives (the dead-letter alarm pages). For a tracked run the redelivery is refused by the ledger claim (a terminal job is a duplicate, section 10.4), so three in-process attempts stay three sends of one email.
 
 - **The loop predicts.** Before attempt N+1 it asks whether that attempt could finish inside the remaining budget, using the longest attempt so far as the estimate and `context.get_remaining_time_in_millis()` as the budget. `elapsed >= deadline` sounds right and is not.
-- **The ceiling belongs to the platform** (the Lambda timeout, the Fargate `stopTimeout`); the retry loop lives inside the invocation that gets killed, so a task that outran its budget is not retried.
-- **A final failure is re-raised**, so the error metric moves, the alarm fires and the destination publishes.
+- **The ceiling belongs to the platform** (the function timeout, the Fargate `stopTimeout`); the retry loop lives inside the invocation that gets killed, so a task that outran its budget is not retried.
+- **A final failure is re-raised**, so the worker reports that message as failed and SQS retries and then dead-letters it.
 - Delivery keeps its operator knob: `max_attempts_setting="delivery_max_retries"` is resolved at run time.
 
 ## 5. Where a task actually runs
 
 | Entry point | Serves | Packaging |
 |---|---|---|
-| `app.workers.entrypoints.lambda_worker.lambda_handler` | `readypick-task-worker` | Backend image |
-| `app.workers.entrypoints.agents.jd_generation_handler` | `readypick-jd-gen` | Backend image |
-| `app.workers.entrypoints.agents.company_profile_handler` | `readypick-company-profile` | Backend image |
-| `app.workers.entrypoints.ecs_task` (`docker-entrypoint.sh agent`) | the on-demand Fargate task | Backend image |
-| `lambda/assessment_trigger/handler.py` | `readypick-assessment-trigger` | Zip |
+| `app.workers.entrypoints.lambda_worker.lambda_handler` | `worker` and `worker-long`: SQS batches, `ReportBatchItemFailures` | Python image |
+| `app.workers.entrypoints.ecs_task` (`docker-entrypoint.sh agent`) | the on-demand Fargate media task | Python image |
+| `app.workers.entrypoints.agents.jd_generation_handler`, `company_profile_handler` | the legacy pilot's `readypick-jd-gen` and `readypick-company-profile` | Python image |
 
-All converge on `runtime.run_task`: one implementation of "resolve a name, open a session, run it, retry it, record what happened". The three image functions run the backend image because they import the application (model router, prompt registry, database session); a second artifact with the same code would let an agent and the API disagree about what a prompt says or a grade means. **The trigger is the only zip, and it must stay thirty lines and boto3.** It is the only holder of `iam:PassRole`, a privilege-escalation primitive; the internet-facing API holds none. Its grant names the task definition families (with a revision wildcard), the cluster and the two roles it may pass.
+The worker handler reads each record body as the dispatch payload (`dispatch.payload_for`: `run_id`, `task`, `args`, `kwargs`), runs it with `runtime.run_task` (or starts the container for the `container=True` task), and returns the message ids that failed; SQS deletes the rest. Each event source mapping takes one message per invocation, so a task has the whole function timeout. All paths converge on `runtime.run_task`: one implementation of "resolve a name, open a session, run it, retry it, record what happened".
 
 ## 6. The two synchronous agents
 
-`readypick-jd-gen` and `readypick-company-profile` produce a draft a recruiter is waiting for, so they are invoked with `InvocationType="RequestResponse"`. JD generation has a 25-second per-attempt and 50-second total model budget; the function moves that wait off the API task. `agent_client` calls the same service function directly under `local` and `record`, so there is one implementation of each agent and it lives in `app/services`. There is no single-candidate resume match function: matching is `pickready.run_matching`, a batch over every candidate linked to a job with stage-by-stage progress, which runs as an on-demand Fargate task.
+`readypick-jd-gen` and `readypick-company-profile` produce a draft a recruiter is waiting for, so they are invoked with `InvocationType="RequestResponse"`. JD generation has a 25-second per-attempt and 50-second total model budget; the function moves that wait off the API task. `agent_client` calls the same service function directly under `local` and `record`, so there is one implementation of each agent and it lives in `app/services`. There is no single-candidate resume match function: matching is `pickready.run_matching`, a batch over every candidate linked to a job with stage-by-stage progress, which waits in the bulk queue.
 
 ## 7. The schedule
 
@@ -145,13 +153,13 @@ The permanent record of what happened is elsewhere: `email_log` for delivery, `a
 | State | Meaning | Who sets it |
 |---|---|---|
 | `queued` | Written in the dispatching transaction; no worker has claimed it | `dispatch_after_commit` |
-| `accepted` | The sweep re-drove it and the platform accepted the invoke (Lambda 202, or `RunTask` placed a task). Acceptance only | sweep |
-| `capacity_blocked` | `RunTask` refused for vCPU quota or memory. Retried with backoff for at most 24 hours | sweep |
+| `accepted` | The sweep re-sent it and SQS accepted the message. Acceptance only | sweep |
+| `capacity_blocked` | The worker's `RunTask` for the media task was refused for vCPU quota or memory. SQS offers the message again; the sweep's bounds end it after 24 hours | worker (`container.start`) |
 | `running`, `waiting_external` | A worker claimed it and heartbeats every 30 s | `run_task` |
 | `retrying` | A worker went silent and an idempotent job was re-driven | sweep |
 | `succeeded`, `failed` | Terminal | worker, sweep |
 
-**A Lambda `202` is acceptance, never success.** A job is `running` only after the worker's own atomic claim, and `succeeded` only after `jobs.complete`.
+**A sent message is acceptance, never success.** A job is `running` only after the worker's own atomic claim, and `succeeded` only after `jobs.complete`.
 
 ### 10.2 Failure classes (`failure_class`)
 
@@ -159,15 +167,15 @@ The permanent record of what happened is elsewhere: `email_log` for delivery, `a
 
 ### 10.3 Bounds, all deterministic
 
-A `queued` row is due 120 seconds after it was written (the fast path normally starts it in seconds). An `accepted` or `retrying` row not claimed is due after 300 seconds (Lambda) or 900 seconds (Fargate). A refused or failed re-drive backs off 2, 4, 8 ... minutes, capped at one hour. At most 8 re-drives and 24 hours of capacity refusals; then `failed` with a stated class. A RUNNING job is re-driven only when dispatched `idempotent=True`; otherwise it is failed as `worker_lost` rather than risk running twice. Terminal rows are purged after 30 days; a successful row's arguments are cleared at once.
+A `queued` row is due 120 seconds after it was written (the fast path normally starts it in seconds). An `accepted` or `retrying` row not claimed is due after 300 seconds (worker) or 900 seconds (the Fargate task). A refused or failed re-drive backs off 2, 4, 8 ... minutes, capped at one hour. At most 8 re-drives and 24 hours of capacity refusals; then `failed` with a stated class. A RUNNING job is re-driven only when dispatched `idempotent=True`; otherwise it is failed as `worker_lost` rather than risk running twice. Terminal rows are purged after 30 days; a successful row's arguments are cleared at once.
 
 ### 10.4 Duplicate execution
 
-Lambda async delivery is at-least-once, the sweep may re-drive a slow start, and the platform retries a failed invoke. `jobs.claim` is one conditional `UPDATE`: of any number of deliveries of one run id, exactly one becomes the worker. The rest are logged `taskrun.duplicate_skipped` and do nothing, and a finished run delivered again does nothing. The trigger Lambda also passes a `RunTask` `clientToken` of `<run id>:<re-drive number>`, so a platform retry of one invoke cannot start two tasks. A ledger outage at claim time lets the task run untracked (logged `job.ledger_unavailable`), which removes the guard for that run only.
+SQS delivery is at-least-once, the sweep may re-drive a slow start, and SQS redelivers a failed message. `jobs.claim` is one conditional `UPDATE`: of any number of deliveries of one run id, exactly one becomes the worker. The rest are logged `taskrun.duplicate_skipped` and do nothing, and a finished run delivered again does nothing. The worker passes the SQS message id as the `RunTask` `clientToken`, so a redelivery of one message cannot start two media tasks, while a re-driven job (a new message) can start one. A ledger outage at claim time lets the task run untracked (logged `job.ledger_unavailable`), which removes the guard for that run only.
 
 ### 10.5 The sweep
 
-`pickready.sweep_background_jobs`, every five minutes, in `schedule.py` and all three environments' Terraform. It leases a row (pushes `next_retry_at` out two minutes), re-drives outside any lock with `dispatch.redrive`, and records the outcome. For `Route.ECS` it invokes the trigger SYNCHRONOUSLY: the trigger tags a refusal `[capacity]` or `[refused]` in its error message, which is how a quota refusal becomes `capacity_blocked` instead of an unread asynchronous failure.
+`pickready.sweep_background_jobs`, nightly (section 7). It leases a row (pushes `next_retry_at` out two minutes), re-sends outside any lock with `dispatch.redrive` (a new SQS message to the task's queue), and records the outcome: `accepted`, or a `dispatch` failure with backoff when the send fails. A capacity refusal is recorded by the worker that tried to start the media task, not by the sweep.
 
 ### 10.6 Reading it
 
@@ -176,16 +184,16 @@ Lambda async delivery is at-least-once, the sweep may re-drive a slow start, and
 - `frontend/components/job-status.tsx` (`JobStatus`, `useJobStatus`) renders it: stage, "Last updated", backoff polling from 3 s to 30 s, paused while the tab is hidden, stopped at a terminal state, and a Try again button only when the server says the job can be retried.
 - A `bind=True` task reports its stage with `ctx.stage("Reading the repository", done=2, total=5)`. It does nothing for an untracked run.
 
-**Decided, pending:** the ECS `Task State Change` (STOPPED) event is not yet recorded on the row. Today a task that dies without reporting (out of memory, killed) is detected by its silent heartbeat and recorded as `worker_lost`; the stopped reason and exit code are only in the cluster. Recording them needs an EventBridge rule on the cluster's task-state events invoking a registered task, which is an infrastructure change not made here. The trigger already sets `startedBy` to the run id, so the event names the row it belongs to.
+**Decided, pending:** the ECS `Task State Change` (STOPPED) event is not yet recorded on the row. Today a task that dies without reporting (out of memory, killed) is detected by its silent heartbeat and recorded as `worker_lost`; the stopped reason and exit code are only in the cluster. Recording them needs an EventBridge rule on the cluster's task-state events invoking a registered task, which is an infrastructure change not made here. The worker sets `startedBy` to the run id, so the event names the row it belongs to.
 
 ### 10.7 Debugging a job that did not finish
 
 1. `GET /job-status/{job_id}` (or the row in `background_jobs`): the state says where it stopped.
-2. `queued` for more than seven minutes: the sweep is not running. Check the `readypick-sweep-background-jobs` schedule and the task-worker Lambda logs.
+2. `queued` long after the dispatch: the message was not sent or not consumed. Read the queue's age alarm and dead-letter queue, then the worker log for `dispatch.send_failed` or `worker.message_failed`.
 3. `capacity_blocked`: the Fargate vCPU quota. See the runbook in section 10.8.
-4. `accepted` or `retrying` that never becomes `running`: the agent container exited before claiming. Read the `/ecs/readypick-<env>/agent` log group for the run id; the task's `startedBy` is the run id.
+4. `accepted` or `retrying` that never becomes `running`: the worker or the media container exited before claiming. Read the worker's log group, or `/ecs/vivekium-media` for the run id; the task's `startedBy` is the run id.
 5. `failed` with `worker_error`: the log line `taskrun.failed task=... run_id=...` has the class and traceback.
 
 ### 10.8 Runbook: workers will not start
 
-Symptom: jobs sit `capacity_blocked`, the `assessment-trigger-error-rate` and `agent-task-failures` alarms are in ALARM, and `trigger.refused class=capacity` appears in `/aws/lambda/readypick-assessment-trigger`. Cause: the Fargate On-Demand vCPU quota (L-3032A538) is lower than the standing services plus one agent task (1 vCPU). Read-only checks: `aws service-quotas get-service-quota --service-code fargate --quota-code L-3032A538`, `aws ecs describe-services`, `aws ecs list-tasks --desired-status STOPPED`. Options, cheapest first: request a quota increase (no charge until used); reduce the agent task size; keep the analysis service at zero. See `docs/verification/PRODUCTION_DEFECTS_2026-11-01.md` for the 2026-11-01 numbers. Nothing here applies infrastructure; the owner approves any change.
+Symptom: jobs sit `capacity_blocked`, the bulk dead-letter alarm is in ALARM, and `container.refused class=capacity` appears in the `worker-long` log. Cause: the Fargate On-Demand vCPU quota (L-3032A538) is lower than one media task (1 vCPU) plus whatever else runs. Read-only checks: `aws service-quotas get-service-quota --service-code fargate --quota-code L-3032A538`, `aws ecs list-tasks --desired-status STOPPED`. Options, cheapest first: request a quota increase (no charge until used); reduce the media task size. See `docs/verification/PRODUCTION_DEFECTS_2026-11-01.md` for the 2026-11-01 numbers. Nothing here applies infrastructure; the owner approves any change.

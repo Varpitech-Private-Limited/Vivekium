@@ -18,6 +18,7 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [AUDITS.md](AUDITS.md) | Audits, reconciliations, security, performance and readiness reports, with what became of each finding |
 | [2026-12-08-ai-vendor-bedrock-withdrawn.md](2026-12-08-ai-vendor-bedrock-withdrawn.md) | The 2026-11-30 decision that Bedrock replaces OpenAI and Voyage, withdrawn on 2026-12-08 by A-32 |
 | [2026-12-09-superseded-and-resolved.md](2026-12-09-superseded-and-resolved.md) | Superseded decisions and resolved questions removed from the current documents on 2026-12-09, with the commit that still holds each text |
+| [2026-12-10-lambda-invoke-dispatch.md](2026-12-10-lambda-invoke-dispatch.md) | Dispatch by Lambda invoke, `Route.LAMBDA` and `Route.ECS`, and the trigger and inbound-email zips, retired by rebuild task 3.5 |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
 | [LEGACY_RESET_SURVEY.md](LEGACY_RESET_SURVEY.md) | Brief record kept at the path the reset script writes to |
 | `diagnostics/`, `baseline/` | Binary and raw evidence only: screenshots, one PDF, a raw SQL audit, the two original specdoc4 `.docx` baselines |

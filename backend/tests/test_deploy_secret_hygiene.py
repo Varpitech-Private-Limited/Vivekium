@@ -122,7 +122,7 @@ CREDENTIAL_NAMES = (
     # definition is readable by anyone holding `ecs:DescribeTaskDefinition`.
     #
     # The RELAY's own copy is a plain Lambda environment variable and cannot be
-    # anything else -- `lambda/inbound_email/handler.py` is standard library and
+    # anything else -- `infra/legacy/lambda/inbound_email/handler.py` is standard library and
     # boto3 with no secret grant at all, deliberately, because it is the one
     # function anything on the open internet can reach. That copy is not in
     # scope here: this sweep reads `common_environment` in the ECS composition.

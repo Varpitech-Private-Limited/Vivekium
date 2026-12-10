@@ -9,24 +9,28 @@ routing entry silently fell through to the default queue, which is how AI work
 and email delivery ended up sharing one pool and one wedged question-generation
 run stopped a staff invitation from being sent (2026-08-01).
 
-Here the name, the implementation and the destination are ONE declaration, so a
-task cannot exist without saying where it runs, and `dispatch` reads the answer
-off the registry instead of off a second table somebody has to remember.
+Here the name, the implementation and the queue are ONE declaration, so a
+task cannot exist without saying where it waits, and `dispatch` reads the
+answer off the registry instead of off a second table somebody has to remember.
 
-THE ROUTE IS THE COST DECISION, NOT A PREFERENCE
-------------------------------------------------
-`Route.LAMBDA` is work measured in seconds that must not wait behind anything:
-sending an email, parsing one resume, a reconciliation sweep. It runs in the
-`readypick-task-worker` Lambda, which is billed per invocation and has no
-standing capacity for a slow task to occupy.
+THE QUEUE IS THE ISOLATION DECISION, NOT A PREFERENCE
+-----------------------------------------------------
+Five SQS queues (CLOUD_WORKLOADS group 3, the names `infra/modules/queues`
+creates), each with its own concurrency cap and dead-letter queue, so bulk work
+cannot use up the capacity a person is waiting on:
 
-`Route.ECS` is work measured in minutes with a real ceiling risk: scoring a
-whole candidate pool, compiling a Tatva matrix through seven stages, writing a
-PRISM report. It runs as one on-demand Fargate task per dispatch, which starts
-when the work arrives and stops when the process exits. Lambda's fifteen-minute
-ceiling is the hard reason for the split: a matching run over a large pool
-legitimately outruns it, and a task killed at a ceiling leaves half a pool
-scored with nothing saying so.
+  waiting-person  a person watches the screen: a security code, a project
+                  parse, question writing, a SWOT or skills draft.
+  scoring         assessment scoring and the proctoring report.
+  bulk            matching, resume parsing, indexing: many items, nobody waits.
+  mail            every outbound message; short, capped at the send rate.
+  data-duties     erasure, maintenance and every timed sweep (the nightly and
+                  one-time schedules send to this queue).
+
+`container=True` marks the one task that is CPU work for many minutes,
+`process_assessment_video`: the worker that receives its message starts one
+on-demand Fargate task with it (`workers/container.py`) instead of running it.
+Everything else runs in the worker function that consumes its queue.
 
 RETRIES LIVE HERE, IN ONE PLACE
 -------------------------------
@@ -37,11 +41,11 @@ fails transiently, and a SWOT generation is not, because a failed draft is a
 state the team retries from the tab and a second model call would only repeat
 it.
 
-The retry loop runs INSIDE the invocation (see `runtime.run_task`), and the
-Lambda's own asynchronous retry is set to zero in Terraform. Two retry
-mechanisms stacked would multiply: three in-process attempts under two platform
-attempts is nine sends of one email, and a duplicate invitation is worse than a
-failure somebody can see.
+The retry loop runs INSIDE the invocation (see `runtime.run_task`). A message
+whose run fails is redelivered by SQS, but a tracked run is then refused by the
+ledger claim (`jobs.claim`: a terminal job is a duplicate), so the two retry
+mechanisms do not multiply: three in-process attempts stay three sends of one
+email, not fifteen.
 
 EVERY TASK SAYS HOW IT REACHES DATA
 -----------------------------------
@@ -78,11 +82,16 @@ RLS_SCOPES = frozenset({RLS_TENANT, RLS_BYPASS})
 RlsScope = Literal["tenant", "bypass"]
 
 
-class Route(str, Enum):
-    """Where a task's work is performed. See the module docstring."""
+class Queue(str, Enum):
+    """The SQS queue a task's message waits in. See the module docstring.
 
-    LAMBDA = "lambda"
-    ECS = "ecs"
+    Each value is the queue's key in `infra/modules/queues`."""
+
+    WAITING_PERSON = "waiting-person"
+    SCORING = "scoring"
+    BULK = "bulk"
+    MAIL = "mail"
+    DATA_DUTIES = "data-duties"
 
 
 class UnknownTask(KeyError):
@@ -98,7 +107,7 @@ class UnknownTask(KeyError):
 class TaskSpec:
     name: str
     fn: Callable[..., Any]
-    route: Route
+    queue: Queue
     #: Total attempts INCLUDING the first. 1 means "run it once, never retry".
     max_attempts: int
     #: A `Settings` attribute holding a RETRY count, if this task's cap is an
@@ -128,6 +137,14 @@ class TaskSpec:
     rls: str | None = None
     #: Why a "bypass" task needs the escape hatch, in words. Empty for "tenant".
     rls_reason: str = ""
+    #: True for the one task the worker starts as a Fargate task instead of
+    #: running it (see the module docstring).
+    container: bool = False
+
+    @property
+    def placement(self) -> str:
+        """Where the body runs, as the ledger's `route` column records it."""
+        return "ecs" if self.container else "lambda"
 
 
 _REGISTRY: dict[str, TaskSpec] = {}
@@ -136,7 +153,7 @@ _REGISTRY: dict[str, TaskSpec] = {}
 def task(
     *,
     name: str,
-    route: Route,
+    queue: Queue,
     rls: RlsScope,
     rls_reason: str = "",
     max_attempts: int = 1,
@@ -146,6 +163,7 @@ def task(
     retry_on: tuple[type[BaseException], ...] = (Exception,),
     bind: bool = False,
     summary: str = "",
+    container: bool = False,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register `fn` as the implementation of `name`.
 
@@ -157,6 +175,8 @@ def task(
     def decorate(fn: Callable[..., Any]) -> Callable[..., Any]:
         if name in _REGISTRY:
             raise ValueError(f"duplicate task name: {name}")
+        if not isinstance(queue, Queue):
+            raise ValueError(f"{name}: queue must be a Queue, got {queue!r}")
         if max_attempts < 1:
             raise ValueError(f"{name}: max_attempts must be at least 1")
         if rls not in RLS_SCOPES:
@@ -176,7 +196,7 @@ def task(
         _REGISTRY[name] = TaskSpec(
             name=name,
             fn=fn,
-            route=route,
+            queue=queue,
             max_attempts=max_attempts,
             max_attempts_setting=max_attempts_setting,
             backoff_seconds=backoff_seconds,
@@ -186,6 +206,7 @@ def task(
             summary=summary or (fn.__doc__ or "").strip().split("\n")[0],
             rls=rls,
             rls_reason=rls_reason.strip(),
+            container=container,
         )
         return fn
 
