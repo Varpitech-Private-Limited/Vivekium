@@ -20,7 +20,7 @@ import type { RatingWordLabel } from "@/lib/types";
 const BAND_STYLES: Record<RatingWordLabel, string> = {
   "Highly Matching": "border-emerald-800 bg-emerald-800 text-white",
   Matching: "border-emerald-700 bg-emerald-700 text-white",
-  "Moderately Matching": "border-amber-600 bg-amber-100 text-amber-950",
+  "Partly Matching": "border-amber-600 bg-amber-100 text-amber-950",
   "Not Matching": "border-red-700 bg-red-100 text-red-950",
 };
 
@@ -28,7 +28,7 @@ const BAND_STYLES: Record<RatingWordLabel, string> = {
 export const MATCHING_BAND_ORDER: RatingWordLabel[] = [
   "Highly Matching",
   "Matching",
-  "Moderately Matching",
+  "Partly Matching",
   "Not Matching",
 ];
 

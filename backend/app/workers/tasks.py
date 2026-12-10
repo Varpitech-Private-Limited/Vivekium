@@ -1310,6 +1310,79 @@ def run_functional_assessment(link_id: str):
                 dispatch_after_commit(
                     session, "pickready.generate_proctoring_report", args=[str(link_id)]
                 )
+                # Its own task for the same reason: a V-HINT draft that fails
+                # never takes the assessment report with it. It returns at
+                # once for a job whose V-HINT settings are not locked.
+                dispatch_after_commit(
+                    session, "pickready.generate_vhint_analysis", args=[str(link_id)],
+                    resource_type="job_candidate_link", resource_id=link.id,
+                    idempotent=True,
+                )
+            await session.commit()
+    _run(_task())
+
+
+@task(
+    name="pickready.generate_vhint_analysis",
+    queue=Queue.SCORING,
+    rls="tenant",
+    max_attempts=2,
+    backoff_seconds=5.0,
+)
+def generate_vhint_analysis(link_id: str):
+    """Write one V-HINT Analysis from the stored report. A draft that never
+    meets the rules raises: nothing is written and the job reads failed."""
+    from app.services import locks
+    from app.services.vhint import generation
+
+    async def _task():
+        tenant_id = await _resolve_tenant_id("link", link_id)
+        if tenant_id is None:
+            logger.warning("vhint.link_missing link_id=%s", link_id)
+            return
+        async with _tenant_worker_session(tenant_id) as session:
+            if not await locks.try_advisory_lock(session, locks.SCORING, link_id):
+                logger.info("vhint.already_running link_id=%s", link_id)
+                return
+            await generation.generate(session, uuid.UUID(str(link_id)))
+            await session.commit()
+    _run(_task())
+
+
+@task(
+    name="pickready.suggest_vhint_outcomes",
+    queue=Queue.WAITING_PERSON,
+    rls="tenant",
+    max_attempts=2,
+    backoff_seconds=5.0,
+)
+def suggest_vhint_outcomes(job_id: str):
+    """Fill an UNLOCKED job's five outcomes with suggestions (V-06)."""
+    from app.models.job import Job
+    from app.services.vhint import generation, job_settings
+
+    async def _task():
+        tenant_id = await _resolve_tenant_id("job", job_id)
+        if tenant_id is None:
+            logger.warning("vhint.job_missing job_id=%s", job_id)
+            return
+        async with _tenant_worker_session(tenant_id) as session:
+            job = await session.get(Job, uuid.UUID(str(job_id)))
+            row = await job_settings.get(session, job.id)
+            if row is None or row.job_grade is None or row.locked_at is not None:
+                logger.info("vhint.suggest_not_due job_id=%s", job_id)
+                return
+            texts = await generation.suggest_outcomes(session, job=job, job_grade=row.job_grade)
+            # Locked while the model was writing: the confirmed five stand.
+            await session.refresh(row, with_for_update=True)
+            if row.locked_at is not None:
+                return
+            await job_settings.save(
+                session, job=job, user_id=None,
+                change=job_settings.SettingsInput(
+                    outcomes=[{"text": text, "source": "ai"} for text in texts]
+                ),
+            )
             await session.commit()
     _run(_task())
 

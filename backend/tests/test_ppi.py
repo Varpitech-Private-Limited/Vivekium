@@ -18,7 +18,7 @@ def test_exactly_four_grades_best_to_worst() -> None:
     assert rating.GRADES == (
         "Highly Matching",
         "Matching",
-        "Moderately Matching",
+        "Partly Matching",
         "Not Matching",
     )
 
@@ -30,8 +30,8 @@ def test_bands_are_inclusive_upward() -> None:
     assert rating.grade_for_percent(90) == "Highly Matching"
     assert rating.grade_for_percent(89.9) == "Matching"
     assert rating.grade_for_percent(75) == "Matching"
-    assert rating.grade_for_percent(74.9) == "Moderately Matching"
-    assert rating.grade_for_percent(60) == "Moderately Matching"
+    assert rating.grade_for_percent(74.9) == "Partly Matching"
+    assert rating.grade_for_percent(60) == "Partly Matching"
     assert rating.grade_for_percent(59.9) == "Not Matching"
     assert rating.grade_for_percent(0) == "Not Matching"
 

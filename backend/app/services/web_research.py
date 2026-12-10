@@ -505,7 +505,8 @@ def build_evaluate_prompt(
 _ALLOWED_CONFIDENCE = {
     "highly matching": "Highly Matching",
     "matching": "Matching",
-    "moderately matching": "Moderately Matching",
+    "partly matching": "Partly Matching",
+    "moderately matching": "Partly Matching",
     "not matching": "Not Matching",
 }
 
@@ -760,7 +761,7 @@ def _normalise_url(value: object) -> str | None:
 _CONFIDENCE_ORDER: dict[str, int] = {
     "Highly Matching": 0,
     "Matching": 1,
-    "Moderately Matching": 2,
+    "Partly Matching": 2,
     "Not Matching": 3,
 }
 

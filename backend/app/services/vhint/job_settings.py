@@ -1,0 +1,209 @@
+"""Job settings for the V-HINT Analysis and the one-way lock (plan step 2).
+
+V-08 and V-28: HR approves the job before publication (unchanged, J-10 to
+J-12); the hiring manager confirms and LOCKS the grade, the five outcomes and
+so the emphasis and weighting (V-38 derives both from the grade). Once locked:
+
+* the lock never comes off (the database trigger refuses it too);
+* a change to the grade or the outcomes needs a logged reason, and writes a
+  new version and one insert-only change row in the same transaction. The
+  caller then re-runs the analysis for candidates not yet decided;
+* the fact requirements (pay range, joining window, work mode and location)
+  are not part of the lock: they feed facts, which are never graded (V-10).
+"""
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import exists, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.assessment import FunctionalSkillsReport
+from app.models.job import Job
+from app.models.vhint import JobVHintSettings, JobVHintSettingsChange, VHintDecision
+from app.services.vhint import spec
+from app.services.vhint.text_rules import EM_DASH, word_count
+
+_UNSET = object()
+
+
+class SettingsRefused(ValueError):
+    """A settings write the rules refuse. The message is the server's sentence."""
+
+
+@dataclass
+class SettingsInput:
+    job_grade: str | None | object = _UNSET
+    outcomes: list[dict[str, Any]] | object = _UNSET
+    pay_min_inr: int | None | object = _UNSET
+    pay_max_inr: int | None | object = _UNSET
+    joining_window_days: int | None | object = _UNSET
+    work_mode: str | None | object = _UNSET
+    work_location: str | None | object = _UNSET
+    reason: str | None = None
+
+
+async def get(session: AsyncSession, job_id: uuid.UUID) -> JobVHintSettings | None:
+    return (
+        await session.execute(select(JobVHintSettings).where(JobVHintSettings.job_id == job_id))
+    ).scalars().first()
+
+
+def clean_outcomes(raw: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Validate and number the outcomes. At most five; five are needed to lock."""
+    if len(raw) > spec.OUTCOME_COUNT:
+        raise SettingsRefused(f"A job has exactly {spec.OUTCOME_COUNT} performance outcomes.")
+    cleaned: list[dict[str, str]] = []
+    for index, outcome in enumerate(raw):
+        text = str(outcome.get("text") or "").strip()
+        source = str(outcome.get("source") or "edited")
+        if not text:
+            raise SettingsRefused("Each performance outcome needs a short description.")
+        if word_count(text) > spec.OUTCOME_MAX_WORDS:
+            raise SettingsRefused(
+                f"Keep each performance outcome to {spec.OUTCOME_MAX_WORDS} words or fewer."
+            )
+        if EM_DASH in text:
+            raise SettingsRefused("Remove the long dash from the outcome.")
+        if source not in spec.OUTCOME_SOURCES:
+            raise SettingsRefused("Unknown outcome source.")
+        cleaned.append({"id": f"o{index + 1}", "text": text, "source": source})
+    return cleaned
+
+
+def _locked_view(row: JobVHintSettings) -> dict[str, Any]:
+    return {"job_grade": row.job_grade, "outcomes": list(row.outcomes_json or [])}
+
+
+async def save(
+    session: AsyncSession, *, job: Job, user_id: uuid.UUID | None, change: SettingsInput
+) -> tuple[JobVHintSettings, bool]:
+    """Write the settings. Returns (row, versioned): `versioned` is True when a
+    locked grade or outcome set changed, so the caller re-runs the analysis."""
+    row = await get(session, job.id)
+    if row is None:
+        row = JobVHintSettings(tenant_id=job.tenant_id, job_id=job.id, version=1, outcomes_json=[])
+        session.add(row)
+
+    if change.job_grade is not _UNSET and change.job_grade is not None and change.job_grade not in spec.JOB_GRADES:
+        raise SettingsRefused("Choose a job grade: Junior, Mid, Senior, Leadership or CXO.")
+    if change.work_mode is not _UNSET and change.work_mode is not None and change.work_mode not in spec.WORK_MODES:
+        raise SettingsRefused("Choose a work mode: Work from office, Work from home or Hybrid.")
+    for name in ("pay_min_inr", "pay_max_inr", "joining_window_days"):
+        value = getattr(change, name)
+        if value is not _UNSET and value is not None and value < 0:
+            raise SettingsRefused("Amounts and days cannot be negative.")
+    low = row.pay_min_inr if change.pay_min_inr is _UNSET else change.pay_min_inr
+    high = row.pay_max_inr if change.pay_max_inr is _UNSET else change.pay_max_inr
+    if low is not None and high is not None and low > high:
+        raise SettingsRefused("The lower end of the pay range is above the upper end.")
+
+    for name in ("pay_min_inr", "pay_max_inr", "joining_window_days", "work_mode", "work_location"):
+        value = getattr(change, name)
+        if value is not _UNSET:
+            setattr(row, name, (value.strip() or None) if isinstance(value, str) else value)
+
+    new_grade = row.job_grade if change.job_grade is _UNSET else change.job_grade
+    new_outcomes = (
+        list(row.outcomes_json or []) if change.outcomes is _UNSET else clean_outcomes(change.outcomes)
+    )
+    locked_changed = new_grade != row.job_grade or new_outcomes != list(row.outcomes_json or [])
+    versioned = False
+    if locked_changed and row.locked_at is not None:
+        reason = (change.reason or "").strip()
+        if not reason:
+            raise SettingsRefused(
+                "The settings are locked. A change needs a reason, and it starts a new version."
+            )
+        if word_count(reason) > spec.CHANGE_REASON_WORD_LIMIT or EM_DASH in reason:
+            raise SettingsRefused(
+                f"Keep the reason to {spec.CHANGE_REASON_WORD_LIMIT} words, without a long dash."
+            )
+        if new_grade is None or len(new_outcomes) != spec.OUTCOME_COUNT:
+            raise SettingsRefused(
+                f"Locked settings keep a job grade and exactly {spec.OUTCOME_COUNT} outcomes."
+            )
+        before = _locked_view(row)
+        row.job_grade = new_grade
+        row.outcomes_json = new_outcomes
+        session.add(
+            JobVHintSettingsChange(
+                tenant_id=job.tenant_id,
+                job_id=job.id,
+                from_version=row.version,
+                to_version=row.version + 1,
+                reason=reason,
+                changed_by=user_id,
+                before_json=before,
+                after_json=_locked_view(row),
+            )
+        )
+        row.version += 1
+        versioned = True
+    else:
+        row.job_grade = new_grade
+        row.outcomes_json = new_outcomes
+    row.updated_at = datetime.now(timezone.utc)
+    await session.flush()
+    return row, versioned
+
+
+async def lock(session: AsyncSession, *, job: Job, user_id: uuid.UUID | None) -> JobVHintSettings:
+    """Confirm and lock. One-way: a locked row is refused a second lock."""
+    row = await get(session, job.id)
+    if row is None or row.job_grade is None or len(row.outcomes_json or []) != spec.OUTCOME_COUNT:
+        raise SettingsRefused(
+            f"Set the job grade and exactly {spec.OUTCOME_COUNT} performance outcomes before locking."
+        )
+    if row.locked_at is not None:
+        raise SettingsRefused("The settings are already locked.")
+    row.locked_at = datetime.now(timezone.utc)
+    row.locked_by = user_id
+    row.updated_at = row.locked_at
+    await session.flush()
+    return row
+
+
+async def undecided_links(session: AsyncSession, job_id: uuid.UUID) -> list[uuid.UUID]:
+    """Applications with a written report and no decision yet: the ones a lock
+    or a settings change (re)analyses (spec section 5)."""
+    return list(
+        (
+            await session.execute(
+                select(FunctionalSkillsReport.job_candidate_link_id).where(
+                    FunctionalSkillsReport.job_id == job_id,
+                    ~exists().where(
+                        VHintDecision.job_candidate_link_id
+                        == FunctionalSkillsReport.job_candidate_link_id
+                    ),
+                )
+            )
+        ).scalars().all()
+    )
+
+
+def as_view(row: JobVHintSettings | None) -> dict[str, Any]:
+    """Settings for the portal. Pay and days are the employer's own inputs on
+    their own form, not an assessment; no grade or score is here."""
+    if row is None:
+        return {
+            "job_grade": None, "emphasis": None, "outcomes": [],
+            "pay_min_inr": None, "pay_max_inr": None, "joining_window_days": None,
+            "work_mode": None, "work_location": None,
+            "lock_status": spec.NOT_LOCKED, "locked_at": None,
+        }
+    return {
+        "job_grade": row.job_grade,
+        "emphasis": spec.EMPHASIS.get(row.job_grade or ""),
+        "outcomes": list(row.outcomes_json or []),
+        "pay_min_inr": row.pay_min_inr,
+        "pay_max_inr": row.pay_max_inr,
+        "joining_window_days": row.joining_window_days,
+        "work_mode": row.work_mode,
+        "work_location": row.work_location,
+        "lock_status": spec.LOCKED if row.locked_at else spec.NOT_LOCKED,
+        "locked_at": row.locked_at,
+    }

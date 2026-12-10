@@ -37,7 +37,7 @@ const CANDIDATES = [
   { name: "Ananya Sharma", grade: "Highly Matching", evidence: "Go, PostgreSQL, System design" },
   { name: "Rahul Verma", grade: "Matching", evidence: "Go, Kubernetes" },
   { name: "Meera Krishnan", grade: "Matching", evidence: "PostgreSQL, APIs" },
-  { name: "Arjun Kumar", grade: "Moderately Matching", evidence: "APIs" },
+  { name: "Arjun Kumar", grade: "Partly Matching", evidence: "APIs" },
 ];
 
 export function Step1Login() {

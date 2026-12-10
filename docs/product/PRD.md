@@ -7,7 +7,7 @@
 
 ## 1. What the product is
 
-Vivekium (Varpitech Private Limited, V-22; formerly ReadyPick) is a multi-tenant hiring operations platform. One chain runs from a job draft to a joined candidate: job setup, candidate intake, resume reading, one proctored assessment, an immutable report (the current structure today; the new V-HINT Analysis structure for new jobs, decided pending build), pipeline communication, employer verification, billing and business development.
+Vivekium (Varpitech Private Limited, V-22; formerly ReadyPick) is a multi-tenant hiring operations platform. One chain runs from a job draft to a joined candidate: job setup, candidate intake, resume reading, one proctored assessment, an immutable report (and, on a job whose V-HINT settings are locked, the V-HINT Analysis written from it: section 10), pipeline communication, employer verification, billing and business development.
 
 | Workspace | Users | Purpose |
 |---|---|---|
@@ -115,6 +115,8 @@ Detail: [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/PROCT
 ## 10. The V-HINT Analysis
 
 The **Tatva Assessment** is the process; the **V-HINT Analysis** is the document it produces ("Evidence-Based Role Intelligence & Suitability Mapping"). The two names are never interchanged. The report is immutable, has no retake, and its grades are words only: **Highly Matching, Matching, Partly Matching, Not Matching** (cut points 90, 75, 60, inclusive upward). Sections in fixed order: AI Match (Yukti's frozen snapshot), Overall Assessment, Must-have, Nice-to-have, Behavioural, Gap Analysis and Action Plan, Validation, Proctoring. Three number-free radar charts (Overall, Must-have, Nice-to-have). Remarks: 45 to 50 words for rated items and 25 to 30 for gap probes, always complete, never truncated, and each says how it was written (model, template or catalogue). A skill not assessed draws no spoke. The report carries its reference code, the contract version and digest, and the model and prompt that wrote it. The PDF leaves only through gate G4 and the candidate's retention consent. Opening a report on screen is not gated.
+
+**On a job with locked V-HINT settings** ([spec](../spec/V_HINT_ANALYSIS.md)): the hiring manager sets the job grade and five performance outcomes (suggested by the model, edited by the hiring manager) and locks them one way; a later change needs a reason and writes a new version. After the assessment an analysis is written with one Overall phrase, a next-round recommendation, four parameters graded **Very High, High, Medium, Low**, probing questions and facts compared in code. The hiring manager's decision is logged beside it. Consent, download, the BGV section and removal for this structure are decided, pending.
 
 ## 11. Pipeline, communications and verification
 
