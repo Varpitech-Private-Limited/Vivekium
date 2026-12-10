@@ -142,13 +142,6 @@ async def create_monthly_plan(*, name: str, total_inr: int, slug: str) -> str:
     return body["id"]
 
 
-async def create_subscription(*, plan_id: str, tenant_id: str, slug: str) -> dict:
-    return await _request("POST", "/subscriptions", {
-        "plan_id": plan_id, "total_count": 120, "customer_notify": 0,
-        "notes": {"tenant_id": tenant_id, "plan_slug": slug},
-    })
-
-
 async def cancel_subscription(subscription_id: str) -> dict:
     return await _request(
         "POST", f"/subscriptions/{subscription_id}/cancel",

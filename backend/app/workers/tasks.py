@@ -2764,7 +2764,10 @@ def send_credit_invoice_email(purchase_id: str):
                 )
                 return {"sent": False, "reason": "no recipient"}
 
-            pdf = credit_packs.render_invoice_pdf(purchase, tenant)
+            pdf = credit_packs.render_invoice_pdf(
+                purchase, tenant,
+                await credit_packs.plan_name(session, purchase.pack_slug),
+            )
             dispatch(
                 "pickready.send_email",
                 args=[

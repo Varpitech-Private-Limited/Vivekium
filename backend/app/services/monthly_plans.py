@@ -1,7 +1,10 @@
-"""Published monthly assessment allowances and their recurring charge amounts.
+"""Legacy monthly subscriptions, kept for companies that already hold one.
 
-One completed assessment spends one credit. Every paid monthly charge grants
-the plan's allowance as a three-month credit lot. Plans share all features.
+New monthly subscriptions are no longer sold: the C-11 plans in
+`billing_plans` replaced them (C-10, V-48). An existing subscriber keeps the
+terms below for every renewal charge until the transition terms are decided
+(OPEN T-04). Every paid monthly charge grants the plan's allowance as a
+three-month credit lot; one completed assessment spends one credit.
 """
 from __future__ import annotations
 
@@ -47,7 +50,6 @@ PLANS: tuple[MonthlyPlan, ...] = (
     MonthlyPlan("pro", "Pro", 1_200, 240_000),
 )
 BY_SLUG = {plan.slug: plan for plan in PLANS}
-STARTER_TOPUP_SLUG = "starter_pack_75"
 
 
 async def gateway_plan_id(session: AsyncSession, plan: MonthlyPlan) -> str:
@@ -73,38 +75,6 @@ async def gateway_plan_id(session: AsyncSession, plan: MonthlyPlan) -> str:
         {"slug": plan.slug, "gateway_id": gateway_id, "total": plan.total_inr},
     )
     return gateway_id
-
-
-async def begin_subscription(
-    session: AsyncSession, tenant: Tenant, slug: str,
-) -> dict:
-    plan = BY_SLUG.get(slug)
-    if plan is None:
-        raise ValueError("Unknown monthly plan")
-    if tenant.subscription_status == "created" and tenant.current_plan_slug == slug:
-        return {
-            "subscription_id": tenant.razorpay_subscription_id,
-            "razorpay_key_id": razorpay.config().key_id,
-            "plan": plan.__dict__, "gst_inr": plan.gst_inr,
-            "total_inr": plan.total_inr,
-        }
-    if tenant.razorpay_subscription_id and tenant.subscription_status in {"created", "active", "pending", "cancelling"}:
-        raise ValueError("A subscription is already in progress for this company")
-    gateway_id = await gateway_plan_id(session, plan)
-    subscription = await razorpay.create_subscription(
-        plan_id=gateway_id, tenant_id=str(tenant.id), slug=slug,
-    )
-    tenant.razorpay_subscription_id = subscription["id"]
-    tenant.current_plan_slug = slug
-    tenant.subscription_status = "created"
-    tenant.pending_plan_slug = None
-    return {
-        "subscription_id": subscription["id"],
-        "razorpay_key_id": razorpay.config().key_id,
-        "plan": plan.__dict__,
-        "gst_inr": plan.gst_inr,
-        "total_inr": plan.total_inr,
-    }
 
 
 async def settle_charge(
