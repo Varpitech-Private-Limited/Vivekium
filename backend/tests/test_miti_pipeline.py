@@ -312,7 +312,7 @@ def test_a_not_matching_must_have_caps_the_overall_grade() -> None:
         ),
         must_have_evidence=_evidenced("Kafka", "Go"),
     )
-    assert capped.overall_grade == rating.GRADE_MODERATELY
+    assert capped.overall_grade == rating.GRADE_PARTLY
     assert capped.must_have_cap_applied
     assert [cap.control for cap in capped.applied_caps] == [
         caps.CONTROL_COMPETENCY_THRESHOLD
@@ -359,7 +359,7 @@ def test_the_cap_is_applied_after_the_authenticity_multiplier() -> None:
     )
     assert out.authenticity_factor < 1.0
     assert out.adjusted_composite < out.raw_composite
-    assert out.overall_grade in {rating.GRADE_MODERATELY, rating.GRADE_NOT}
+    assert out.overall_grade in {rating.GRADE_PARTLY, rating.GRADE_NOT}
 
 
 def test_the_cap_is_recorded_when_it_binds() -> None:

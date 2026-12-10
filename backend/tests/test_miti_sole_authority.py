@@ -162,8 +162,8 @@ def test_a_failed_must_have_caps_the_overall_at_moderately_matching(failed) -> N
     assert out.must_have_failed
     assert out.must_have_cap_applied
     assert out.delivered_score <= caps.must_have_ceiling()
-    assert out.overall_grade == rating.GRADE_MODERATELY
-    assert rating.grade_for_percent(caps.must_have_ceiling()) == rating.GRADE_MODERATELY
+    assert out.overall_grade == rating.GRADE_PARTLY
+    assert rating.grade_for_percent(caps.must_have_ceiling()) == rating.GRADE_PARTLY
 
 
 def test_the_cap_is_a_min_and_never_lifts_a_weaker_candidate() -> None:

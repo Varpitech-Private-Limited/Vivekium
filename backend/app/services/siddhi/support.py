@@ -234,7 +234,7 @@ _REPORT_VOCABULARY: frozenset[str] = frozenset(
         "detail", "detailed", "details", "directly", "during", "evidence",
         "example", "examples", "experience", "explain", "explained",
         "further", "given", "having", "interview", "interviewer",
-        "interviewers", "matching", "moderately", "other", "outcome",
+        "interviewers", "matching", "moderately", "partly", "other", "outcome",
         "outcomes", "personal", "personally", "practical", "probe", "probes",
         "question", "questions", "relevant", "result", "results", "shows",
         "situation", "situations", "should", "specific", "stated", "strong",

@@ -17,9 +17,8 @@ an agent and the API disagree about what a prompt says or what a grade means.
 The same image, a different entry point, is the rule this repository already
 follows for the API and the worker roles.
 
-`readypick-assessment-trigger` IS a zip, and it is the only one: it imports
-boto3 and nothing else, and it must stay that way, because it is the thing that
-holds `iam:PassRole`.
+No function here holds `iam:PassRole`; the worker that starts the one
+container task does (`workers/container.py`).
 """
 from __future__ import annotations
 

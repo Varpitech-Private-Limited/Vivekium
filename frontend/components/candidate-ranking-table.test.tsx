@@ -137,7 +137,7 @@ const ROWS: RankedCandidate[] = [
     link_id: "link-omar",
     full_name: "Omar Legacy",
     ai_match_status: "legacy",
-    ai_match_label: "Moderately Matching",
+    ai_match_label: "Partly Matching",
     ai_match_stale: true,
     provenance: ["Checked before evidence tags existed. Run AI Matching to refresh."],
   }),
@@ -266,7 +266,7 @@ describe("CandidateRankingTable", () => {
     expect(within(mira).getByText("Not assessed")).toBeTruthy();
     expect(within(mira).queryByRole("list", { name: "Evidence tags" })).toBeNull();
     const omar = screen.getByText("Omar Legacy").closest("tr") as HTMLElement;
-    expect(within(omar).getByText("Moderately Matching")).toBeTruthy();
+    expect(within(omar).getByText("Partly Matching")).toBeTruthy();
     expect(within(omar).getByText("Out of date")).toBeTruthy();
   });
 

@@ -44,7 +44,7 @@
 
 export const STATE_HIGHLY = "highly_matching";
 export const STATE_MATCHING = "matching";
-export const STATE_MODERATELY = "moderately_matching";
+export const STATE_PARTLY = "partly_matching";
 export const STATE_NOT = "not_matching";
 export const STATE_NOT_CHECKED = "not_checked";
 export const STATE_NOT_ASSESSED = "not_assessed";
@@ -61,7 +61,7 @@ export const STATE_UNDER_REVIEW = "under_review";
 export const GRADE_CLASS: Record<string, string> = {
   [STATE_HIGHLY]: "border-rating-1/30 bg-rating-1-bg text-rating-1",
   [STATE_MATCHING]: "border-rating-2/30 bg-rating-2-bg text-rating-2",
-  [STATE_MODERATELY]: "border-rating-3/30 bg-rating-3-bg text-rating-3",
+  [STATE_PARTLY]: "border-rating-3/30 bg-rating-3-bg text-rating-3",
   [STATE_NOT]: "border-rating-5/30 bg-rating-5-bg text-rating-5",
   // Held for review, not rejected. See the header.
   [STATE_UNDER_REVIEW]: "border-warning bg-warning text-warning-foreground",

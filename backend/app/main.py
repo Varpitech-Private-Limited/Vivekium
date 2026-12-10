@@ -45,6 +45,7 @@ from app.api import (
     support,
     telemetry,
     verification,
+    vhint,
     videos,
 )
 from app.core.config import get_settings
@@ -66,15 +67,6 @@ async def lifespan(app: FastAPI):
     from app.core.db import get_session_factory
 
     get_session_factory()
-    # Delivery-credential preflight: log a loud WARNING (not a hard crash, dev
-    # without keys must still boot) if the Gmail SMTP config is
-    # missing. Gmail SMTP is the only outbound mail path (claude.md rule 5);
-    # legacy email-provider integrations have been removed from the codebase.
-    from app.core.config import preflight_delivery_config
-
-    missing = preflight_delivery_config()
-    if missing:
-        log.warning("delivery.preflight_missing_keys", missing=missing)
     yield
     # Close the cache's connection pool BEFORE disposing the engine, so the
     # loop is torn down with nothing still awaiting a socket on it. On Windows
@@ -297,6 +289,7 @@ app.include_router(
 # Job SWOT routes, moved out of `assessments` under the same prefix so every
 # URL is unchanged.
 app.include_router(job_setup.router, prefix="/api/v2/assessments", tags=["assessments-v2"])
+app.include_router(vhint.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
 # The candidate side and the recording routes were carved out of the same
 # module on 2026-09-24 (PLAN-p3 WP0). Same prefix and tag, included in the
 # order the routes used to be declared, so every URL is unchanged.

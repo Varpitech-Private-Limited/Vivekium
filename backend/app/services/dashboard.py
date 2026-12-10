@@ -156,7 +156,7 @@ COLUMN_SCREEN_READER_LABELS: dict[str, str] = {
 
 STATE_HIGHLY = "highly_matching"
 STATE_MATCHING = "matching"
-STATE_MODERATELY = "moderately_matching"
+STATE_PARTLY = "partly_matching"
 STATE_NOT = "not_matching"
 STATE_NOT_CHECKED = "not_checked"
 STATE_NOT_ASSESSED = "not_assessed"
@@ -166,7 +166,7 @@ STATE_UNDER_REVIEW = "under_review"
 GRADE_STATES: dict[str, str] = {
     rating.GRADE_HIGHLY: STATE_HIGHLY,
     rating.GRADE_MATCHING: STATE_MATCHING,
-    rating.GRADE_MODERATELY: STATE_MODERATELY,
+    rating.GRADE_PARTLY: STATE_PARTLY,
     rating.GRADE_NOT: STATE_NOT,
 }
 

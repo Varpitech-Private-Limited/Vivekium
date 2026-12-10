@@ -105,7 +105,7 @@ def test_a_demotion_resolves_to_the_ceiling_of_the_band_below(monkeypatch) -> No
             "score_bands": {
                 "bands": [
                     {"band": "Not Matching", "low": 0, "high": 59},
-                    {"band": "Moderately Matching", "low": 60, "high": 74},
+                    {"band": "Partly Matching", "low": 60, "high": 74},
                     {"band": "Matching", "low": 75, "high": 89},
                 ]
             }

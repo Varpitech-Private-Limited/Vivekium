@@ -141,7 +141,7 @@ def _report() -> dict:
                     "items": [
                         {
                             "name": "Judgement under pressure",
-                            "grade": "Moderately Matching",
+                            "grade": "Partly Matching",
                             "remark": "Named the outage but not the decision.",
                             "probes": ["Walk through the call you made first."],
                         }
@@ -414,5 +414,5 @@ def test_no_band_index_is_ever_written_as_text():
     its licence is narrow: it is a radius inside a rasterised chart. The moment
     it appears as a character on the page it is a disclosed score."""
     text = _pdf_text()
-    for grade in ("Matching", "Moderately Matching", "Not Matching"):
+    for grade in ("Matching", "Partly Matching", "Not Matching"):
         assert not re.search(rf"{grade}\s*[:(\-]?\s*\d", text)

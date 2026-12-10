@@ -33,7 +33,7 @@ import {
   GRADE_CLASS,
   STATE_HIGHLY,
   STATE_MATCHING,
-  STATE_MODERATELY,
+  STATE_PARTLY,
   STATE_NOT,
   STATE_NOT_ASSESSED,
   STATE_NOT_CHECKED,
@@ -50,7 +50,7 @@ function renderCell(node: React.ReactNode) {
 const STATES: Array<[string, string]> = [
   [STATE_HIGHLY, "Highly Matching"],
   [STATE_MATCHING, "Matching"],
-  [STATE_MODERATELY, "Moderately Matching"],
+  [STATE_PARTLY, "Partly Matching"],
   [STATE_NOT, "Not Matching"],
   [STATE_NOT_CHECKED, "Not checked yet"],
   [STATE_NOT_ASSESSED, "Not assessed"],

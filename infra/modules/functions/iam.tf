@@ -113,7 +113,7 @@ data "aws_iam_policy_document" "data" {
   }
 }
 
-# worker only: consume the queues and send mail.
+# both workers: consume the queues and send mail.
 data "aws_iam_policy_document" "worker" {
   statement {
     sid = "Consume"
@@ -126,13 +126,12 @@ data "aws_iam_policy_document" "worker" {
     resources = local.queue_arns
   }
 
+  # sesv2 SendEmail (raw content included) is authorised as ses:SendEmail on
+  # the From identity and the configuration set; the platform domain only.
   statement {
-    sid     = "SendMail"
-    actions = ["ses:SendEmail", "ses:SendRawEmail"]
-    resources = [
-      "arn:${local.partition}:ses:${local.region}:${local.account}:identity/*",
-      "arn:${local.partition}:ses:${local.region}:${local.account}:configuration-set/*",
-    ]
+    sid       = "SendMail"
+    actions   = ["ses:SendEmail"]
+    resources = var.mail_resource_arns
   }
 }
 
@@ -155,12 +154,39 @@ data "aws_iam_policy_document" "migrate" {
   }
 }
 
+# worker-long only: start the video task from its queue message, passing its
+# two roles to ECS and nothing else (backend/app/workers/container.py).
+data "aws_iam_policy_document" "start_media" {
+  statement {
+    sid       = "StartMediaTask"
+    actions   = ["ecs:RunTask"]
+    resources = [var.media_task.task_definition_arn]
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [var.media_task.cluster_arn]
+    }
+  }
+
+  statement {
+    sid       = "PassMediaRoles"
+    actions   = ["iam:PassRole"]
+    resources = var.media_task.role_arns
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+}
+
 data "aws_iam_policy_document" "combined" {
   for_each = local.functions
   source_policy_documents = compact([
     data.aws_iam_policy_document.base[each.key].json,
-    contains(["api", "worker"], each.key) ? data.aws_iam_policy_document.data.json : "",
-    each.key == "worker" ? data.aws_iam_policy_document.worker.json : "",
+    contains(["api", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json : "",
+    contains(["worker", "worker-long"], each.key) ? data.aws_iam_policy_document.worker.json : "",
+    each.key == "worker-long" ? data.aws_iam_policy_document.start_media.json : "",
     each.key == "migrate" ? data.aws_iam_policy_document.migrate.json : "",
   ])
 }

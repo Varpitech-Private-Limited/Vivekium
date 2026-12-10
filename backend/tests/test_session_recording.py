@@ -173,7 +173,7 @@ PERMITTED_IMPORTERS = {
     # deletion. It scores nothing; it only deletes.
     "services/erasure.py",
     # The spoken-answer path (PLAN-p3 WP3, landing beside this change): the
-    # voice routes in the conversation module and their Route.LAMBDA task
+    # voice routes in the conversation module and their worker task
     # store the answer audio through `services/video`, the one sanctioned
     # media writer `tests/test_proctoring_no_media.py` names.
     "api/assessment_conversation.py",

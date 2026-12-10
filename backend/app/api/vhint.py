@@ -1,0 +1,296 @@
+"""V-HINT Analysis routes: job settings and lock, the candidate list, the
+report and the hiring manager's decision (docs/spec/V_HINT_ANALYSIS.md).
+
+No new capability: settings and the lock are the hiring manager's
+`edit_job_philosophy` (HM-controlled, never a Recruiter's, and not part of the
+skills freeze), the report reads are `view_review_screen` like the report they
+are written from, and the decision is `decide_profile`.
+
+Every response is words. Pay amounts appear only as the employer's own
+requirement (to people who may set it) and the candidate's own stated facts.
+"""
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.assessment_reports import _application_in_tenant
+from app.api.deps import CurrentUser, get_tenant_db, require_capability
+from app.api.job_setup import _decide, _require, _resource, _staff_job
+from app.models.candidate import Candidate, JobCandidateLink
+from app.models.job import Job
+from app.models.vhint import VHintAnalysis, VHintDecision
+from app.services import capabilities as caps
+from app.services import job_assessment_retention, rating
+from app.services.vhint import job_settings, spec
+from app.services.vhint.text_rules import EM_DASH, word_count
+from app.workers.dispatch import dispatch_after_commit
+
+router = APIRouter()
+
+NOT_READY = "The V-HINT Analysis is not ready yet."
+
+#: The decision each recommendation agrees with; any other needs a reason.
+_AGREES = {
+    "Proceed": spec.DECISION_PROCEED,
+    "Proceed with focus areas": spec.DECISION_PROCEED,
+    "Hold": spec.DECISION_HOLD,
+    "Do not proceed": spec.DECISION_DO_NOT_PROCEED,
+}
+
+
+class SettingsIn(BaseModel):
+    job_grade: str | None = None
+    outcomes: list[dict[str, Any]] | None = None
+    pay_min_inr: int | None = None
+    pay_max_inr: int | None = None
+    joining_window_days: int | None = None
+    work_mode: str | None = None
+    work_location: str | None = None
+    reason: str | None = None
+
+
+class DecisionIn(BaseModel):
+    decision: str
+    reason: str | None = None
+
+
+async def _settings_out(session: AsyncSession, user: CurrentUser, job: Job) -> dict[str, Any]:
+    can_edit = (
+        await _decide(session, user, caps.EDIT_JOB_PHILOSOPHY, await _resource(session, job))
+    ).allowed
+    view = job_settings.as_view(await job_settings.get(session, job.id))
+    if not can_edit:
+        view["pay_min_inr"] = view["pay_max_inr"] = None
+    return view | {"job_title": job.title, "can_edit": can_edit}
+
+
+async def _reanalyse(session: AsyncSession, job_id: uuid.UUID) -> None:
+    for link_id in await job_settings.undecided_links(session, job_id):
+        dispatch_after_commit(
+            session, "pickready.generate_vhint_analysis", args=[str(link_id)],
+            resource_type="job_candidate_link", resource_id=link_id, idempotent=True,
+        )
+
+
+async def _editable_job(session: AsyncSession, user: CurrentUser, job_id: uuid.UUID) -> Job:
+    job = await _staff_job(session, user, job_id)
+    await _require(session, user, caps.EDIT_JOB_PHILOSOPHY, await _resource(session, job))
+    return job
+
+
+@router.get("/jobs/{job_id}/settings")
+async def get_settings(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> dict[str, Any]:
+    return await _settings_out(session, user, await _staff_job(session, user, job_id))
+
+
+@router.put("/jobs/{job_id}/settings")
+async def put_settings(
+    job_id: uuid.UUID,
+    body: SettingsIn,
+    user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> dict[str, Any]:
+    job = await _editable_job(session, user, job_id)
+    sent = body.model_dump(exclude_unset=True)
+    try:
+        if sent.get("outcomes", []) is None:
+            sent.pop("outcomes")
+        _, versioned = await job_settings.save(
+            session, job=job, user_id=user.user_id,
+            change=job_settings.SettingsInput(**sent),
+        )
+    except job_settings.SettingsRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if versioned:
+        await _reanalyse(session, job.id)
+    return await _settings_out(session, user, job)
+
+
+@router.post("/jobs/{job_id}/settings/lock")
+async def lock_settings(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> dict[str, Any]:
+    job = await _editable_job(session, user, job_id)
+    try:
+        await job_settings.lock(session, job=job, user_id=user.user_id)
+    except job_settings.SettingsRefused as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
+    await _reanalyse(session, job.id)
+    return await _settings_out(session, user, job)
+
+
+@router.post("/jobs/{job_id}/settings/suggest-outcomes", status_code=status.HTTP_202_ACCEPTED)
+async def suggest_outcomes(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> dict[str, str]:
+    job = await _editable_job(session, user, job_id)
+    row = await job_settings.get(session, job.id)
+    if row is None or row.job_grade is None:
+        raise HTTPException(status_code=409, detail="Save the job grade first.")
+    if row.locked_at is not None:
+        raise HTTPException(status_code=409, detail="The settings are already locked.")
+    handle = dispatch_after_commit(
+        session, "pickready.suggest_vhint_outcomes", args=[str(job.id)],
+        resource_type="job", resource_id=job.id,
+        required_capability=caps.EDIT_JOB_PHILOSOPHY, owner_user_id=user.user_id,
+        idempotent=True,
+    )
+    return {"task_id": str(handle.id)}
+
+
+@router.get("/jobs/{job_id}/analyses")
+async def list_analyses(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> list[dict[str, Any]]:
+    """The candidate list: the Overall phrase and four grade words, best
+    phrase first. One row per application, its newest analysis."""
+    job = await _staff_job(session, user, job_id)
+    await job_assessment_retention.require_readable(session, user, job)
+    rows = (
+        await session.execute(
+            select(VHintAnalysis, Candidate.full_name)
+            .join(JobCandidateLink, JobCandidateLink.id == VHintAnalysis.job_candidate_link_id)
+            .join(Candidate, Candidate.id == JobCandidateLink.candidate_id)
+            .where(VHintAnalysis.job_id == job.id)
+            .order_by(VHintAnalysis.settings_version.desc())
+        )
+    ).all()
+    decided = dict(
+        (
+            await session.execute(
+                select(VHintDecision.job_candidate_link_id, VHintDecision.decision)
+                .where(VHintDecision.job_id == job.id)
+                .order_by(VHintDecision.created_at)
+            )
+        ).all()
+    )
+    latest: dict[uuid.UUID, dict[str, Any]] = {}
+    for analysis, name in rows:
+        latest.setdefault(
+            analysis.job_candidate_link_id,
+            {
+                "link_id": str(analysis.job_candidate_link_id),
+                "candidate_name": name,
+                "phrase": analysis.overall_phrase,
+                "grades": {
+                    key: analysis.content_json["parameters"][key]["grade"]
+                    for key in spec.PARAMETER_KEYS
+                },
+                "decision": decided.get(analysis.job_candidate_link_id),
+            },
+        )
+    return sorted(
+        latest.values(),
+        key=lambda r: (rating.GRADES.index(r["phrase"]), r["candidate_name"] or ""),
+    )
+
+
+async def _latest(session: AsyncSession, link: JobCandidateLink) -> VHintAnalysis:
+    analysis = (
+        await session.execute(
+            select(VHintAnalysis)
+            .where(VHintAnalysis.job_candidate_link_id == link.id)
+            .order_by(VHintAnalysis.settings_version.desc())
+            .limit(1)
+        )
+    ).scalars().first()
+    if analysis is None:
+        raise HTTPException(status_code=404, detail=NOT_READY)
+    return analysis
+
+
+async def _report_out(
+    session: AsyncSession, user: CurrentUser, link: JobCandidateLink, analysis: VHintAnalysis
+) -> dict[str, Any]:
+    job = await session.get(Job, link.job_id)
+    decision = (
+        await session.execute(
+            select(VHintDecision)
+            .where(VHintDecision.job_candidate_link_id == link.id)
+            .order_by(VHintDecision.created_at.desc())
+            .limit(1)
+        )
+    ).scalars().first()
+    can_decide = (
+        await _decide(session, user, caps.DECIDE_PROFILE, await _resource(session, job))
+    ).allowed
+    return analysis.content_json | {
+        "job_id": str(link.job_id),
+        "lock_status": spec.LOCKED,
+        "date": analysis.created_at.date().isoformat(),
+        "decision": None if decision is None else {
+            "choice": decision.decision,
+            "reason": decision.reason,
+            "at": decision.created_at.isoformat(),
+        },
+        "can_decide": can_decide,
+    }
+
+
+@router.get("/links/{link_id}")
+async def get_analysis(
+    link_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> dict[str, Any]:
+    link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
+    return await _report_out(session, user, link, await _latest(session, link))
+
+
+@router.post("/links/{link_id}/manager-decision")
+async def record_decision(
+    link_id: uuid.UUID,
+    body: DecisionIn,
+    user: CurrentUser = Depends(require_capability(caps.DECIDE_PROFILE)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> dict[str, Any]:
+    """The hiring manager's own decision, appended to the log. It never
+    changes the analysis (spec section 10)."""
+    link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
+    job = await session.get(Job, link.job_id)
+    await _require(session, user, caps.DECIDE_PROFILE, await _resource(session, job))
+    analysis = await _latest(session, link)
+    if body.decision not in spec.DECISIONS:
+        raise HTTPException(status_code=422, detail="Choose one of the listed decisions.")
+    reason = (body.reason or "").strip() or None
+    if reason is None and _AGREES[analysis.recommendation] != body.decision:
+        raise HTTPException(
+            status_code=422,
+            detail="This differs from the V-HINT recommendation. Give a short reason.",
+        )
+    if reason and (word_count(reason) > spec.DECISION_REASON_WORD_LIMIT or EM_DASH in reason):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Keep the reason to {spec.DECISION_REASON_WORD_LIMIT} words, without a long dash.",
+        )
+    session.add(
+        VHintDecision(
+            tenant_id=link.tenant_id,
+            job_id=link.job_id,
+            job_candidate_link_id=link.id,
+            analysis_id=analysis.id,
+            report_version=analysis.report_version,
+            recommendation=analysis.recommendation,
+            decision=body.decision,
+            reason=reason,
+            decided_by=user.user_id,
+        )
+    )
+    await session.flush()
+    return await _report_out(session, user, link, analysis)

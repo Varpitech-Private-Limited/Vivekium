@@ -50,6 +50,7 @@
 
 import * as React from "react";
 import { Loader2, Lock, Pencil, Send, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { VivekiumAiMark } from "@/components/brand";
@@ -1322,6 +1323,12 @@ export default function OrgJobDetailPage() {
       </div>
 
       {job ? <PipelineFunnel jobId={jobId} reloadKey={reloadKey} /> : null}
+
+      <p className="text-sm">
+        <Link className="font-medium underline" href={`/org/jobs/${jobId}/vhint`}>
+          V-HINT Analysis: job settings and candidates
+        </Link>
+      </p>
 
       {/* ── Inline candidate table ──────────────────────────────────────── */}
       <CandidateRankingTable

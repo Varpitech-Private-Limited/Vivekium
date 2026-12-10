@@ -47,7 +47,7 @@ flowchart TB
     API --> Analysis
 ```
 
-Four authenticated workspaces (Provider, Company, Candidate, Business Development) plus public token and link workflows. Email goes through Amazon SES; SES-only (no SMTP path) is decided and pending (register I-20). What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md).
+Four authenticated workspaces (Provider, Company, Candidate, Business Development) plus public token and link workflows. Email goes through Amazon SES only (register I-20). What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md).
 
 ## 3. Technology stack
 
@@ -164,7 +164,7 @@ The offer gate (a declared employer must be verified by a person before an offer
 
 ## 14. Communications and verification
 
-One writer of candidate email (`email_outbox.queue_candidate_email`) resolves the sender (a named active company sender, else the tenant default, else the platform mailbox), claims the row before sending, and is idempotent per stage. Content is AI-drafted with a deterministic fallback and editable where composition is offered. Today the transport is `email_transport` = `smtp` or `ses` (the pilot runs SES). **Decided, pending (I-20):** Amazon SES only, platform mail from `contact@readypick.ai`, company-sender mail unchanged. Security codes always come from the platform sender.
+One writer of candidate email (`email_outbox.queue_candidate_email`) resolves the sender (a named active company sender, else the tenant default, else `contact@vivekium.com` under the company name as a recorded fallback), claims the row before sending, and is idempotent per stage. Content is AI-drafted with a deterministic fallback and editable where composition is offered. The transport is Amazon SES only; `services/email_sender_resolution` decides the From (security codes `noreply@vivekium.com`, other platform mail `contact@vivekium.com`) and the fallback is recorded on `email_log`.
 
 Background verification: the candidate's employment history is submitted once and immutable; each hiring tenant runs its own verifications; a request carries a reply address; a person marks the result. Inbound reply threading is inert on pilot. Candidate chat is native: written to Postgres, and both chat screens poll the message list every 5 s while their tab is visible (no socket, rebuild task 3.6).
 
@@ -186,7 +186,7 @@ Routes are grouped by domain (authentication, companies and staff, jobs, job set
 
 ## 19. Background processing and schedules
 
-Every task is `@task(name, route, rls)`; `Route.LAMBDA` for seconds, `Route.ECS` for minutes (scoring, question generation, recording processing). Requests dispatch with `dispatch_after_commit`. Retries live in `runtime.run_task` only. Sweeps run nightly from EventBridge Scheduler (`infra/modules/schedules`, mirrored in `workers/schedule.py`; a parity test compares them), and work due at a known moment gets a one-time schedule created by the code. Spec: [../spec/BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
+Every task is `@task(name, queue, rls)`: one of five SQS queues (waiting-person, scoring, bulk, mail, data-duties) consumed by two worker functions; only recording processing starts an on-demand Fargate task (rebuild 3.5, built, not released). Requests dispatch with `dispatch_after_commit`. Retries live in `runtime.run_task` only. Sweeps run nightly from EventBridge Scheduler (`infra/modules/schedules`, mirrored in `workers/schedule.py`; a parity test compares them), and work due at a known moment gets a one-time schedule created by the code. Spec: [../spec/BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
 
 ## 20. Caching, pagination and performance
 
