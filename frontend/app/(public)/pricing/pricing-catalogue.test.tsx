@@ -8,34 +8,39 @@ import { PricingCatalogue } from "./pricing-catalogue";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
+const plan = (id: string, name: string, reports: number, price_inr: number, one_time = false, popular = false) => ({
+  id, name, reports, price_inr, gst_inr: 0, total_inr: 0, one_time, popular, validity_months: 3,
+});
+
 const catalogue = {
   plans: [
-    { slug: "starter", name: "Starter", assessments: 75, price_inr: 24000, gst_inr: 4320, total_inr: 28320, rollover_months: 3 },
-    { slug: "growth", name: "Growth", assessments: 200, price_inr: 55000, gst_inr: 9900, total_inr: 64900, rollover_months: 3 },
-    { slug: "scale", name: "Scale", assessments: 500, price_inr: 120000, gst_inr: 21600, total_inr: 141600, rollover_months: 3 },
-    { slug: "pro", name: "Pro", assessments: 1200, price_inr: 240000, gst_inr: 43200, total_inr: 283200, rollover_months: 3 },
+    plan("trial", "Trial", 20, 9999, true),
+    plan("starter", "Starter", 48, 24000),
+    plan("growth", "Growth", 110, 52800, false, true),
+    plan("scale", "Scale", 260, 119600),
+    plan("pro", "Pro", 550, 242000),
   ],
-  gst_rate_percent: 18, pilot_days: 30,
-  pilot_plan_slug: "starter", topup_plan_slug: "starter",
+  gst_rate_percent: 18,
 };
 
-describe("monthly pricing", () => {
-  it("renders server-owned prices, volume and prominent rollover for all four plans", async () => {
+describe("C-11 pricing", () => {
+  it("renders the server's plans, and Buy Now carries the plan id", async () => {
     api.apiGet.mockResolvedValueOnce(catalogue);
     render(<PricingCatalogue />);
     await waitFor(() => expect(screen.getByText("Starter")).toBeTruthy());
     expect(api.apiGet).toHaveBeenCalledWith("/billing/public/plans");
     const text = document.body.textContent ?? "";
-    for (const plan of catalogue.plans) {
-      expect(text).toContain(new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(plan.price_inr));
-      expect(text).toContain(new Intl.NumberFormat("en-IN").format(plan.assessments));
+    for (const p of catalogue.plans) {
+      expect(text).toContain(new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(p.price_inr));
+      expect(text).toContain(`${new Intl.NumberFormat("en-IN").format(p.reports)} reports`);
     }
-    expect(screen.getAllByText(/Unused monthly credits roll over for 3 months, then expire/i)).toHaveLength(4);
-    expect(text).toContain("all 7 agents");
-    expect(text).toContain("BGV reconfirm");
-    expect(text).toContain("across all open jobs");
-    expect(text).toContain("No annual commitment or lock-in");
-    expect(text).not.toMatch(/₹320|₹275|₹240\b|₹200\b/);
+    expect(screen.getAllByText(/Unused reports roll over for 3 months/i)).toHaveLength(4);
+    expect(text).toContain("V-HINT Analysis and its BGV section");
+    expect(text).not.toContain("/ month");
+    expect(screen.getByRole("link", { name: /Start Trial/ }).getAttribute("href")).toBe("/company/register?plan=trial");
+    expect(screen.getAllByRole("link", { name: /Buy Now/ }).map((a) => a.getAttribute("href"))).toEqual(
+      ["starter", "growth", "scale", "pro"].map((id) => `/company/register?plan=${id}`),
+    );
   });
 
   it("shows no price when the catalogue is unavailable", async () => {

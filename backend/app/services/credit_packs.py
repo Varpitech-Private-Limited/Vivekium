@@ -1,9 +1,11 @@
-"""Starter-only top-up quoting, settlement and GST invoices.
+"""C-11 plan checkout, settlement and GST invoices.
 
-New Starter purchases grant 75 completed assessments for ₹24,000 plus GST,
-with no setup fee. Historical purchase rows retain their original invoice
-amounts and validity terms. Settlement remains idempotent across Checkout
-verification and webhook delivery.
+A plan is a fixed number of reports for a price excluding GST, read from
+`billing_plans` (the single price source, V-48). One report is one credit: a
+V-HINT Analysis with its BGV section (V-39). Each purchase is one Razorpay
+Order; the reports arrive as a three-month credit lot only on payment.
+Historical purchase rows keep their original invoice amounts and terms.
+Settlement is idempotent across Checkout verification and webhook delivery.
 """
 from __future__ import annotations
 
@@ -12,100 +14,133 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from io import BytesIO
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.billing import (
-    CREDIT_PACK_LABELS,
-    CREDIT_PACKS,
     CREDIT_VALIDITY_MONTHS,
     GST_RATE_PERCENT,
+    LEGACY_STARTER_TOPUP_SLUG,
     PRICE_PER_CREDIT_INR,
     PURCHASE_CREATED,
     PURCHASE_PAID,
-    STARTER_PACK_SLUG,
-    STARTER_PACK_PRICE_INR,
     SUBUNITS_PER_CREDIT,
+    BillingPlan,
     BillingTransaction,
     CreditPurchase,
 )
 from app.models.tenant import Tenant
 from app.services import credits, razorpay
 
-
-def gst_inr(taxable_inr: int) -> int:
-    """18% of the taxable amount, rounded half-up to whole rupees.
-
-    The rounding also supports a future published bundle with a different price.
-    """
-    return (taxable_inr * GST_RATE_PERCENT + 50) // 100
+TRIAL_ALREADY_BOUGHT = "The Trial plan can be bought once per company."
+UNKNOWN_PLAN = "Unknown plan."
 
 
 @dataclass(frozen=True)
-class PackQuote:
-    """One line of the §7.2 purchase page: a pack priced for THIS tenant."""
+class PlanQuote:
+    """One C-11 plan priced for THIS tenant, stated before payment."""
 
-    slug: str
-    #: The customer-facing name. Resolved here rather than in the client so an
-    #: invoice, an email and the billing page cannot call one pack three
-    #: things.
-    label: str
-    credits: int
-    bonus_credits: int
-    #: What the customer receives as completed assessments.
-    credits_total: int
-    subtotal_inr: int
-    setup_fee_inr: int
-    setup_fee_waived: bool
+    id: str
+    name: str
+    reports: int
+    price_inr: int
     gst_inr: int
     total_inr: int
+    one_time: bool
+    popular: bool
+    #: False only for a one-time plan this company has already bought.
     available: bool
-    trial: bool
-    #: Months of validity on the credits this pack grants. Never None today:
-    #: every NEW grant expires (change request 25). It is serialised so the
-    #: purchase page states the term before the customer pays rather than
-    #: after, on the invoice.
+    #: Months the granted reports stay spendable (C-11 rollover).
     validity_months: int
 
 
-def _price(credit_count: int, setup_fee: int) -> tuple[int, int, int]:
-    """Price the only currently offered top-up."""
-    if credit_count != CREDIT_PACKS[STARTER_PACK_SLUG][0]:
-        raise ValueError("Only the Starter top-up is available.")
-    subtotal = STARTER_PACK_PRICE_INR
-    tax = gst_inr(subtotal + setup_fee)
-    return subtotal, tax, subtotal + tax + setup_fee
+async def plans(session: AsyncSession) -> list[BillingPlan]:
+    """The published plans, in list order."""
+    return list(
+        (
+            await session.execute(
+                select(BillingPlan)
+                .where(BillingPlan.active.is_(True))
+                .order_by(BillingPlan.position)
+            )
+        ).scalars()
+    )
 
 
-async def setup_fee_for(session: AsyncSession, tenant: Tenant) -> tuple[int, bool]:
-    """The monthly pricing model has no account setup fee."""
-    return 0, False
+async def plan_name(session: AsyncSession, plan_id: str) -> str | None:
+    """The plan's name for an invoice line; None for a pre-C-11 purchase."""
+    plan = await session.get(BillingPlan, plan_id)
+    return plan.name if plan is not None else None
 
 
-async def quote(session: AsyncSession, tenant: Tenant) -> list[PackQuote]:
-    """Price the Starter top-up for this tenant."""
-    setup_fee, waived = await setup_fee_for(session, tenant)
-    quotes: list[PackQuote] = []
-    for slug, (credit_count, bonus) in CREDIT_PACKS.items():
-        subtotal, tax, total = _price(credit_count, setup_fee)
+async def _bought(session: AsyncSession, tenant_id: uuid.UUID, plan_id: str) -> bool:
+    row = (
+        await session.execute(
+            text(
+                "SELECT 1 FROM credit_purchases WHERE tenant_id = :t "
+                "AND pack_slug = :p AND status = :paid LIMIT 1"
+            ),
+            {"t": str(tenant_id), "p": plan_id, "paid": PURCHASE_PAID},
+        )
+    ).first()
+    return row is not None
+
+
+async def quote(session: AsyncSession, tenant: Tenant) -> list[PlanQuote]:
+    """Price every published plan for this tenant."""
+    quotes: list[PlanQuote] = []
+    for plan in await plans(session):
+        bought = plan.one_time and await _bought(session, tenant.id, plan.id)
         quotes.append(
-            PackQuote(
-                slug=slug,
-                label=CREDIT_PACK_LABELS[slug],
-                credits=credit_count,
-                bonus_credits=bonus,
-                credits_total=credit_count + bonus,
-                subtotal_inr=subtotal,
-                setup_fee_inr=setup_fee,
-                setup_fee_waived=waived,
-                gst_inr=tax,
-                total_inr=total,
-                available=True,
-                trial=False,
+            PlanQuote(
+                id=plan.id,
+                name=plan.name,
+                reports=plan.reports,
+                price_inr=plan.price_inr,
+                gst_inr=plan.gst_inr,
+                total_inr=plan.total_inr,
+                one_time=plan.one_time,
+                popular=plan.popular,
+                available=not bought,
                 validity_months=CREDIT_VALIDITY_MONTHS,
             )
         )
     return quotes
+
+
+async def _purchasable(
+    session: AsyncSession, tenant: Tenant, plan_id: str
+) -> BillingPlan:
+    plan = await session.get(BillingPlan, plan_id)
+    if plan is None or not plan.active:
+        raise ValueError(UNKNOWN_PLAN)
+    # shortcut: two Trial orders opened before either is paid can both settle;
+    # add a partial unique index on paid one-time purchases if that is seen.
+    if plan.one_time and await _bought(session, tenant.id, plan.id):
+        raise ValueError(TRIAL_ALREADY_BOUGHT)
+    return plan
+
+
+def _new_purchase(
+    tenant: Tenant, user_id: uuid.UUID | None, plan: BillingPlan
+) -> CreditPurchase:
+    return CreditPurchase(
+        # Assigned eagerly (the mixin's default only fires at flush) because
+        # the id doubles as the Razorpay receipt, before any flush.
+        id=uuid.uuid4(),
+        tenant_id=tenant.id,
+        created_by=user_id,
+        pack_slug=plan.id,
+        credits_purchased=plan.reports,
+        bonus_credits=0,
+        subtotal_inr=plan.price_inr,
+        setup_fee_inr=0,
+        setup_fee_waived=False,
+        gst_inr=plan.gst_inr,
+        total_inr=plan.total_inr,
+        status=PURCHASE_CREATED,
+        credit_validity_months=CREDIT_VALIDITY_MONTHS,
+    )
 
 
 async def create_purchase(
@@ -113,52 +148,24 @@ async def create_purchase(
     tenant: Tenant,
     user_id: uuid.UUID | None,
     *,
-    pack_slug: str | None = None,
-    custom_credits: int | None = None,
+    plan_id: str,
 ) -> CreditPurchase:
-    """Validate the purchase, create its Razorpay Order, store the row.
+    """Validate the plan, create its Razorpay Order, store the row.
 
-    Raises ValueError with a client-worthy message on any rule violation —
+    Raises ValueError with a client-worthy message on any rule violation;
     the API maps it to a 422. The row is written with status `created` and
-    grants NOTHING: credits arrive only through `settle_purchase`, on payment
-    confirmation (§3.3 step 5, and the §9 payment-failed row).
+    grants NOTHING: reports arrive only through `settle_purchase`, on payment
+    confirmation.
     """
-    if custom_credits is not None or pack_slug is None:
-        raise ValueError("Only the Starter top-up is available.")
-
-    if pack_slug is not None:
-        if pack_slug not in CREDIT_PACKS:
-            raise ValueError("Unknown credit pack.")
-        credit_count, bonus = CREDIT_PACKS[pack_slug]
-        slug = pack_slug
-
-    setup_fee, waived = await setup_fee_for(session, tenant)
-    subtotal, tax, total = _price(credit_count, setup_fee)
-
-    purchase = CreditPurchase(
-        # Assigned eagerly (the mixin's default only fires at flush) because
-        # the id doubles as the Razorpay receipt below, before any flush.
-        id=uuid.uuid4(),
-        tenant_id=tenant.id,
-        created_by=user_id,
-        pack_slug=slug,
-        credits_purchased=credit_count,
-        bonus_credits=bonus,
-        subtotal_inr=subtotal,
-        setup_fee_inr=setup_fee,
-        setup_fee_waived=waived,
-        gst_inr=tax,
-        total_inr=total,
-        status=PURCHASE_CREATED,
-        credit_validity_months=CREDIT_VALIDITY_MONTHS,
-    )
+    plan = await _purchasable(session, tenant, plan_id)
+    purchase = _new_purchase(tenant, user_id, plan)
     # The receipt is our purchase id, so the Razorpay dashboard and our table
     # cross-reference by inspection. The order is created BEFORE the row is
     # flushed so a gateway failure leaves nothing behind to reconcile.
     order = await razorpay.create_order(
-        amount_paise=total * razorpay.PAISE_PER_RUPEE,
+        amount_paise=purchase.total_inr * razorpay.PAISE_PER_RUPEE,
         receipt=str(purchase.id),
-        notes={"tenant_id": str(tenant.id), "pack_slug": slug},
+        notes={"tenant_id": str(tenant.id), "plan_id": plan.id},
     )
     purchase.razorpay_order_id = order["id"]
     session.add(purchase)
@@ -170,34 +177,17 @@ async def simulate_demo_purchase(
     session: AsyncSession,
     tenant: Tenant,
     created_by: uuid.UUID | None,
-    pack_slug: str,
+    plan_id: str,
 ) -> CreditPurchase:
-    """Insert a Starter purchase and settle it without calling Razorpay.
+    """Insert a plan purchase and settle it without calling Razorpay.
 
     The order id is assigned after the first flush so it can carry the row
     id, and the grant still happens only inside settle_purchase.
     """
     if tenant.public_demo is not True:
         raise ValueError("Demo workspaces do not use a payment gateway.")
-    if pack_slug not in CREDIT_PACKS:
-        raise ValueError("Unknown credit pack.")
-    credit_count, bonus = CREDIT_PACKS[pack_slug]
-    setup_fee, waived = await setup_fee_for(session, tenant)
-    subtotal, tax, total = _price(credit_count, setup_fee)
-    purchase = CreditPurchase(
-        tenant_id=tenant.id,
-        created_by=created_by,
-        pack_slug=pack_slug,
-        credits_purchased=credit_count,
-        bonus_credits=bonus,
-        subtotal_inr=subtotal,
-        setup_fee_inr=setup_fee,
-        setup_fee_waived=waived,
-        gst_inr=tax,
-        total_inr=total,
-        status=PURCHASE_CREATED,
-        credit_validity_months=CREDIT_VALIDITY_MONTHS,
-    )
+    plan = await _purchasable(session, tenant, plan_id)
+    purchase = _new_purchase(tenant, created_by, plan)
     session.add(purchase)
     await session.flush()
     purchase.razorpay_order_id = f"demo_{purchase.id}"
@@ -332,7 +322,9 @@ def _inr(amount: int) -> str:
     return f"Rs. {amount:,}"
 
 
-def render_invoice_pdf(purchase: CreditPurchase, tenant: Tenant) -> bytes:
+def render_invoice_pdf(
+    purchase: CreditPurchase, tenant: Tenant, plan_name: str | None = None
+) -> bytes:
     """One-page GST-compliant invoice for a settled purchase (§5.2, §7.3).
 
     Everything printed comes from the STORED purchase row — nothing is
@@ -395,7 +387,12 @@ def render_invoice_pdf(purchase: CreditPurchase, tenant: Tenant) -> bytes:
         page.drawRightString(width - 40, y, amount_text)
         y -= 16
 
-    if purchase.pack_slug == STARTER_PACK_SLUG and purchase.credits_purchased == 75:
+    if plan_name is not None:
+        line(
+            f"{plan_name} plan: {purchase.credits_purchased} reports",
+            _inr(purchase.subtotal_inr),
+        )
+    elif purchase.pack_slug == LEGACY_STARTER_TOPUP_SLUG:
         line("Starter top-up: 75 completed assessments", _inr(purchase.subtotal_inr))
     else:
         # Preserve the description of historical invoices as sold.

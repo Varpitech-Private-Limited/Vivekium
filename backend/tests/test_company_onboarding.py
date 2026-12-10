@@ -289,47 +289,40 @@ async def test_an_address_with_an_account_gets_a_notice_and_the_same_answer(worl
 
 # ── Payment ─────────────────────────────────────────────────────────────────
 
-async def test_paid_starter_charge_activates_pilot_once(world, monkeypatch) -> None:
+async def test_buy_now_with_a_plan_id_pays_once_and_unlocks_activation(world, monkeypatch) -> None:
     await world.verified()
-    plans = await world.http.get(f"{BASE}/monthly/plans")
-    assert plans.status_code == 200
-    assert [plan["slug"] for plan in plans.json()["plans"]] == ["starter"]
-    refused = await world.http.post(f"{BASE}/monthly/subscribe", json={"plan_slug": "growth"})
+    refused = await world.http.post(f"{BASE}/purchase", json={"plan_id": "starter_pack_75"})
     assert refused.status_code == 422
 
-    async def create_plan(**_kwargs):
-        return f"plan_{uuid.uuid4().hex[:12]}"
+    async def create_order(**kwargs):
+        assert kwargs["amount_paise"] == 28_320 * 100
+        return {"id": f"order_{uuid.uuid4().hex[:12]}"}
 
-    async def create_subscription(**_kwargs):
-        return {"id": f"sub_{uuid.uuid4().hex[:12]}"}
+    monkeypatch.setattr(razorpay, "create_order", create_order)
 
-    async def fetch_payment(_payment_id):
-        return {"status": "captured", "currency": "INR", "amount": 2_832_000}
-
-    monkeypatch.setattr(razorpay, "create_monthly_plan", create_plan)
-    monkeypatch.setattr(razorpay, "create_subscription", create_subscription)
-    monkeypatch.setattr(razorpay, "fetch_payment", fetch_payment)
-
-    checkout = await world.http.post(f"{BASE}/monthly/subscribe", json={"plan_slug": "starter"})
+    checkout = await world.http.post(f"{BASE}/purchase", json={"plan_id": "starter"})
     assert checkout.status_code == 200, checkout.text
-    subscription_id = checkout.json()["subscription_id"]
+    assert checkout.json()["total_inr"] == 28_320
+    order_id = checkout.json()["razorpay_order_id"]
     payment_id = f"pay_{uuid.uuid4().hex[:12]}"
     signature = hmac.new(
-        KEY_SECRET.encode(), f"{payment_id}|{subscription_id}".encode(), hashlib.sha256,
+        KEY_SECRET.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256,
     ).hexdigest()
-    proof = {"razorpay_subscription_id": subscription_id,
+    proof = {"razorpay_order_id": order_id,
              "razorpay_payment_id": payment_id, "razorpay_signature": signature}
-    confirmed = await world.http.post(f"{BASE}/monthly/verify", json=proof)
+    confirmed = await world.http.post(f"{BASE}/purchase/verify", json=proof)
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["stage"] == "set_password"
-    duplicate = await world.http.post(f"{BASE}/monthly/verify", json=proof)
+    duplicate = await world.http.post(f"{BASE}/purchase/verify", json=proof)
     assert duplicate.status_code == 200
+    again = await world.http.post(f"{BASE}/purchase", json={"plan_id": "growth"})
+    assert again.status_code == 409
     _, tenant, _ = await world.rows()
     async with world.factory() as session, session.begin():
         async with superadmin_scope(session):
             assert (await session.execute(text(
                 "SELECT sum(subunits_delta) FROM credit_ledger WHERE tenant_id = :tid"
-            ), {"tid": str(tenant.id)})).scalar_one() == 75 * 60
+            ), {"tid": str(tenant.id)})).scalar_one() == 48 * 60
 
 
 async def test_activation_before_payment_is_refused(world) -> None:
@@ -409,16 +402,16 @@ def _code_tokens(module) -> str:
     return ast.unparse(tree)
 
 
-def test_onboarding_uses_its_own_monthly_payment_routes() -> None:
+def test_onboarding_uses_its_own_plan_purchase_routes() -> None:
     code = _code_tokens(onboarding_api).lower()
     assert "/billing/" not in code
     paths = {route.path for route in onboarding_api.router.routes}
     assert paths == {
         "/register", "/demo", "/code/resend", "/code/verify", "/state",
-        "/monthly/plans", "/monthly/subscribe", "/monthly/verify", "/activate",
+        "/purchase", "/purchase/verify", "/activate",
     }
-    assert "monthly_plans.begin_subscription" in code
-    assert "monthly_plans.settle_charge" in code
+    assert "credit_packs.create_purchase" in code
+    assert "credit_packs.settle_purchase" in code
 
 
 def test_the_phone_is_stored_canonical() -> None:

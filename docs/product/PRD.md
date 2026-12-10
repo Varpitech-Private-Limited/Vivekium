@@ -127,11 +127,11 @@ The **Tatva Assessment** is the process; the **V-HINT Analysis** is the document
 
 ## 12. Billing and credits
 
-**Decided 2026-12-07 (C-11), pending:** plans, excluding GST: Trial ₹9,999 (20 reports, one-time purchase), Starter ₹24,000 (48), Growth ₹52,800 (110), Scale ₹1,19,600 (260) and Pro ₹2,42,000 (550); unused reports roll over for three months. The figures match the Investment page today; the single price source is V-48.
+**Plans (C-11, built in code, not deployed):** excluding GST: Trial ₹9,999 (20 reports, one-time purchase), Starter ₹24,000 (48), Growth ₹52,800 (110), Scale ₹1,19,600 (260) and Pro ₹2,42,000 (550); unused reports roll over for three months. The billing API is the only price source (V-48): every screen reads it and Buy Now carries the plan id. One report, the V-HINT Analysis with its BGV section, is one credit (V-39). Each purchase is one Razorpay Order.
 
-**Decided 2026-10-14 (C-10), not built:** per-credit pricing replaces monthly subscriptions. Existing subscribers keep their paid period and move to credits at their next renewal. Conversion rates, unused benefits, customer notification terms, credit price, GST, expiry, refunds and billing transitions are unresolved (OPEN T-04).
+**Subscribers on the retired monthly plans (C-10):** no new subscription is sold and a plan cannot be switched. An existing subscription renews on its old terms and can be cancelled. Moving it to the plans at renewal is not built: the terms are unresolved (OPEN T-04).
 
-**Current implementation, to be replaced:** four monthly Razorpay plans, a paid 30-day Starter pilot, a Starter-only top-up and a three-month rollover. The prices and terms are archived in [../history/RULINGS.md](../history/RULINGS.md) (2026-09-30). One completed assessment spends one credit, including STEM; incomplete assessments, no-shows and old-profile reviews spend none; credits pool across all open jobs. Derived per-assessment prices are never shown.
+**Credit rules.** One completed assessment spends one credit, including STEM; incomplete assessments, no-shows and old-profile reviews spend none; credits pool across all open jobs. Derived per-assessment prices are never shown.
 
 The balance is the sum of an append-only ledger in integer sub-units (60 per credit); every write is idempotent. A completed assessment is charged even into the negative; a negative balance blocks the next invitation batch. A warning fires at or below 30 percent; at zero, new job creation and new assessment starts are blocked while an active conversation may finish and report finalization waits. Zero credits never block login or reads. Demonstration companies are exempt from refusals, never from records. Payment runs through Razorpay; webhooks are deduplicated. A new company becomes active only after its first plan payment.
 

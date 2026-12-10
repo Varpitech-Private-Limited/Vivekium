@@ -61,7 +61,7 @@ Four authenticated workspaces (Provider, Company, Candidate, Business Developmen
 | Models | OpenAI `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), Voyage `voyage-4` (every embedding) plus a Voyage rerank model; closed mapping, no fallback chain |
 | Identity | Firebase Authentication (Google, email and password) plus application-issued JWT sessions |
 | Files | Private S3, content-addressed, KMS-encrypted |
-| Payments | Razorpay subscriptions (monthly plans) and Orders (Starter top-up), webhooks deduplicated; per-credit pricing replaces the plans (C-10, decided, not built) |
+| Payments | Razorpay Orders (C-11 plans); subscription webhooks for the retired monthly plans; webhooks deduplicated |
 | Email | Amazon SES (platform and company senders); see section 14 |
 | Speech and analysis | Amazon Transcribe for spoken answers; a separate analysis service (pyannote diarization, flagged AI-text detector) |
 | Web research | Tavily |
@@ -170,7 +170,7 @@ Background verification: the candidate's employment history is submitted once an
 
 ## 15. Billing
 
-Current implementation, to be replaced by per-credit pricing (C-10, decided, not built): four monthly plans through Razorpay subscriptions, a Starter-only top-up through Orders, an append-only credit ledger in integer sub-units (60 per credit) with idempotency keys, lots that roll over three months, GST invoices. Gates ask `services/entitlements.py`. Demonstration tenants are exempt from refusals, never from records. Register C-01 to C-07; code `services/monthly_plans.py`, `credit_packs.py`, `credits.py`.
+The C-11 plans live in `billing_plans` (read-only to the application, seeded by migration `0140_credits_billing_plans`), published by `GET /billing/public/plans` and bought as one Razorpay Order each. An append-only credit ledger in integer sub-units (60 per credit) with idempotency keys, lots that roll over three months, GST invoices. Retired monthly subscriptions still settle their renewals (OPEN T-04). Gates ask `services/entitlements.py`. Demonstration tenants are exempt from refusals, never from records. Register C-01 to C-11; code `services/credit_packs.py`, `credits.py`, `monthly_plans.py`.
 
 ## 16. Business development
 

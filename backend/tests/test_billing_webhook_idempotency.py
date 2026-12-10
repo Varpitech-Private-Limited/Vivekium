@@ -66,13 +66,12 @@ WEBHOOK = "/api/v1/billing/webhook/razorpay"
 #: and every test below would pass without the signature ever being checked.
 WEBHOOK_SECRET = "readypick-test-webhook-secret-not-a-real-one"
 
-from app.models.billing import CREDIT_PACKS, SUBUNITS_PER_CREDIT  # noqa: E402
+from app.models.billing import SUBUNITS_PER_CREDIT  # noqa: E402
 
-#: The purchase seeded below: the standard 50-credit pack. DERIVED from the
-#: catalogue rather than typed twice, so the expectation cannot drift away
-#: from the thing it checks.
-PACK_SLUG = "starter_pack_75"
-PACK_CREDITS, PACK_BONUS = CREDIT_PACKS[PACK_SLUG]
+#: The purchase seeded below: the C-11 Starter plan (48 reports, Rs. 24,000
+#: plus GST), as migration 0140 seeds it.
+PACK_SLUG = "starter"
+PACK_CREDITS, PACK_BONUS = 48, 0
 PACK_SUBUNITS = (PACK_CREDITS + PACK_BONUS) * SUBUNITS_PER_CREDIT
 PACK_TOTAL_INR = 28_320
 

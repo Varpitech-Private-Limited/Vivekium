@@ -77,3 +77,10 @@ Sections of `docs/product/PRD.md` and `docs/architecture/ESD.md` that described 
 - **Why obsolete:** the serverless rebuild (register I-39, CLOUD_WORKLOADS group 1, decision D1) runs the API as functions that cannot hold a connection, and Redis leaves the stack. The socket only ever said "this thread changed".
 - **Replaced by:** rebuild task 3.6: both chat screens poll the newest message page every 5 s while visible, and every poller waits on `frontend/lib/visible-poll.ts`. `backend/tests/test_websocket_removed.py` keeps the socket out.
 - **Original:** `git show aef162d2:backend/app/services/realtime.py`, `git show aef162d2:backend/app/api/conversations.py` and `git show aef162d2:frontend/lib/conversations.ts`.
+
+## Monthly plan sales and the Starter top-up (retired 2026-12-11, phase 4 step 8)
+
+- **What:** four monthly Razorpay subscriptions sold at onboarding and on the billing page, plan switching, a 30-day Starter pilot and a Starter-only top-up.
+- **Why obsolete:** register C-10, C-11 and V-48: plans of a fixed number of reports, priced by the billing API.
+- **Replaced by:** `billing_plans` and one Razorpay Order per purchase. Renewals and cancellation of existing subscriptions remain until OPEN T-04 is answered.
+- **Original:** `git show e91aba5e:backend/app/services/monthly_plans.py` and `git show e91aba5e:backend/app/services/credit_packs.py`.
