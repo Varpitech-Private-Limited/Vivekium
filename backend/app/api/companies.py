@@ -23,7 +23,7 @@ INVITE LIFECYCLE — there is no password anywhere (claude.md rule 2):
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, Form, HTTPException, status
 from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -85,7 +85,7 @@ from app.schemas.provider import (
 from app.services import capabilities as caps
 from app.services import department_access
 from app.services import departments
-from app.services import document_storage
+from app.services import direct_uploads, document_storage
 from app.services import rbac
 from app.services import role_hierarchy
 from app.services import tenant_cache
@@ -1490,7 +1490,9 @@ async def list_compliance_documents(
 )
 async def upload_compliance_document(
     document_type: str = Form(..., description="One of the seven compliance types."),
-    file: UploadFile = File(..., description=document_storage.UPLOAD_LIMITS_HINT),
+    upload_id: uuid.UUID = Form(
+        ..., description=f"A checked compliance-document upload: {document_storage.UPLOAD_LIMITS_HINT}"
+    ),
     user: CurrentUser = Depends(require_capability(caps.MANAGE_COMPLIANCE_DOCUMENTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> list[ComplianceDocumentSlot]:
@@ -1508,10 +1510,13 @@ async def upload_compliance_document(
     tenant_id = _own_tenant(user)
     existing = await _own_document(session, tenant_id, document_type)
 
-    # Store FIRST, write the row second. A failed upload must leave behind no
-    # row claiming a document exists; store_document is content-addressed and
-    # idempotent, so a retry after a lost response cannot orphan an asset.
-    stored = await document_storage.store_document(file)
+    # The file went straight to storage and passed its checks on arrival
+    # (task 3.7). Moved to its durable key FIRST, the row second: a failed move
+    # leaves no row claiming a document exists, and the key is content-addressed,
+    # so a retry after a lost response cannot orphan an asset.
+    stored = document_storage.document_from_upload(
+        await direct_uploads.claim(upload_id, kind="compliance-document", user=user)
+    )
 
     row = existing or ComplianceDocument(
         tenant_id=tenant_id, document_type=document_type

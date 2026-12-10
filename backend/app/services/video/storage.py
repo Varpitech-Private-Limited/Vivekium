@@ -23,10 +23,12 @@ part.
 
 NO WHOLE RECORDING IS EVER HELD IN MEMORY
 ------------------------------------------
-The API forwards one part at a time into a multipart upload (at most
-`video_part_max_bytes`); the worker downloads each segment to DISK and uploads
-the compressed file FROM disk with the managed transfer, which splits it into
-parts itself. The only bytes-in-memory writer left is `put`, for small objects.
+The browser sends each part straight to storage on a link the API signs for
+exactly its size (`presigned_part`, at most `video_part_max_bytes`; rebuild
+phase 3, task 3.7), and a spoken answer the same way (`presigned_put`). The
+worker downloads each segment to DISK and uploads the compressed file FROM
+disk with the managed transfer, which splits it into parts itself. No media
+byte passes through the API.
 
 Every function is sync, exactly as `object_storage`'s are; API callers wrap
 them in `run_in_threadpool` and worker callers run them directly.
@@ -95,25 +97,18 @@ def _error(action: str, exc: Exception) -> object_storage.ObjectStorageError:
     return object_storage.ObjectStorageError(f"Object store {action} failed: {code}")
 
 
-def put(*, key: str, data: bytes, content_type: str) -> int:
-    """Store small `data` at `key`, replacing whatever is there. Returns the
-    size. Media of recording size goes through `upload_path` or a multipart
-    upload, never through here."""
-    from botocore.exceptions import ClientError  # noqa: PLC0415
+#: How long a signed media link may be used (rebuild phase 3, task 3.7): one
+#: part of at most `video_part_max_bytes`, or one spoken answer.
+LINK_TTL_SECONDS = 900
 
-    sse = _sse()
-    try:
-        object_storage.client().put_object(
-            Bucket=_bucket(),
-            Key=key,
-            Body=data,
-            ContentType=content_type,
-            ServerSideEncryption=sse["ServerSideEncryption"],
-            SSEKMSKeyId=sse["SSEKMSKeyId"],
-        )
-    except ClientError as exc:
-        raise _error("PUT", exc) from exc
-    return len(data)
+
+def presigned_put(*, key: str, content_type: str, size_bytes: int) -> tuple[str, dict[str, str]]:
+    """A short-lived link for one small media object (a spoken answer), signed
+    for exactly this size and type, and the headers the PUT must carry. The
+    browser sends the bytes to storage; they never pass through a function."""
+    return object_storage.presigned_put(
+        key, content_type=content_type, size_bytes=size_bytes, ttl_seconds=LINK_TTL_SECONDS
+    )
 
 
 def upload_path(*, key: str, path: Path, content_type: str) -> int:
@@ -167,23 +162,23 @@ def create_multipart(*, key: str, content_type: str) -> str:
     return str(response["UploadId"])
 
 
-def upload_part(*, key: str, upload_id: str, part_number: int, data: bytes) -> str:
-    """Upload one part. Returns its ETag, which completion needs verbatim."""
-    from botocore.exceptions import ClientError  # noqa: PLC0415
-
+def presigned_part(*, key: str, upload_id: str, part_number: int, size_bytes: int) -> str:
+    """A short-lived link for one part of a multipart upload, signed for
+    exactly `size_bytes`. Completion reads the parts' ETags from the store
+    (`list_parts`), so the browser never reports them."""
     if not 1 <= part_number <= MAX_PART_NUMBER:
         raise ValueError(f"part numbers run from 1 to {MAX_PART_NUMBER}")
-    try:
-        response = object_storage.client().upload_part(
-            Bucket=_bucket(),
-            Key=key,
-            UploadId=upload_id,
-            PartNumber=part_number,
-            Body=data,
-        )
-    except ClientError as exc:
-        raise _error("UploadPart", exc) from exc
-    return str(response["ETag"])
+    return object_storage.client().generate_presigned_url(
+        "upload_part",
+        Params={
+            "Bucket": _bucket(),
+            "Key": key,
+            "UploadId": upload_id,
+            "PartNumber": part_number,
+            "ContentLength": int(size_bytes),
+        },
+        ExpiresIn=LINK_TTL_SECONDS,
+    )
 
 
 def list_parts(*, key: str, upload_id: str) -> list[UploadedPart]:

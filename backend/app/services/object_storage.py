@@ -143,6 +143,15 @@ def client() -> Any:
                         connect_timeout=5,
                         read_timeout=20,
                         retries={"max_attempts": 2, "mode": "standard"},
+                        # Signed upload links go to a browser, which cannot
+                        # follow the global endpoint's redirect on a PUT: the
+                        # bucket's own regional host. Path style where a local
+                        # endpoint (MinIO) is named.
+                        s3={
+                            "addressing_style": (
+                                "path" if settings.s3_endpoint_url else "virtual"
+                            )
+                        },
                     ),
                     region_name=settings.aws_region or None,
                     # `endpoint_url` exists for localstack and for the test
@@ -363,4 +372,76 @@ def presigned_get_url(key: str, *, ttl_seconds: int, filename: str | None = None
         params["ResponseContentDisposition"] = f'attachment; filename="{filename}"'
     return client().generate_presigned_url(
         "get_object", Params=params, ExpiresIn=int(ttl_seconds)
+    )
+
+
+def presigned_put(
+    key: str, *, content_type: str, size_bytes: int, ttl_seconds: int
+) -> tuple[str, dict[str, str]]:
+    """A short-lived link a browser PUTs one file to, and the headers it must send.
+
+    The content type, the exact length and the encryption arguments are all
+    signed, so S3 refuses a body of any other size or type, and a link cannot
+    be reused for a bigger file (rebuild phase 3, task 3.7). Like
+    `presigned_get_url` it takes a TTL and has no default.
+    """
+    sse = sse_arguments()
+    url = client().generate_presigned_url(
+        "put_object",
+        Params={
+            "Bucket": _bucket_name(),
+            "Key": key,
+            "ContentType": content_type,
+            "ContentLength": int(size_bytes),
+            "ServerSideEncryption": sse["ServerSideEncryption"],
+            "SSEKMSKeyId": sse["SSEKMSKeyId"],
+        },
+        ExpiresIn=int(ttl_seconds),
+    )
+    headers = {
+        "Content-Type": content_type,
+        "x-amz-server-side-encryption": sse["ServerSideEncryption"],
+        "x-amz-server-side-encryption-aws-kms-key-id": sse["SSEKMSKeyId"],
+    }
+    return url, headers
+
+
+def copy_if_absent(
+    *, source_key: str, key: str, content_type: str, metadata: dict[str, str]
+) -> StoredObject:
+    """Copy `source_key` to `key` inside the bucket unless `key` already exists.
+
+    The server-side twin of `put_if_absent`, for bytes a browser uploaded
+    straight to storage: the checked upload moves to its durable key without
+    passing through this process.
+    """
+    from botocore.exceptions import ClientError  # noqa: PLC0415
+
+    bucket = _bucket_name()
+    sse = sse_arguments()
+    existing = _head(key)
+    if existing is None:
+        try:
+            client().copy_object(
+                Bucket=bucket,
+                Key=key,
+                CopySource={"Bucket": bucket, "Key": source_key},
+                ContentType=content_type,
+                Metadata=metadata,
+                MetadataDirective="REPLACE",
+                ServerSideEncryption=sse["ServerSideEncryption"],
+                SSEKMSKeyId=sse["SSEKMSKeyId"],
+            )
+        except ClientError as exc:
+            code = str(exc.response.get("Error", {}).get("Code", ""))
+            raise ObjectStorageError(f"Object store COPY failed: {code}") from exc
+        existing = _head(key)
+    if existing is None:
+        raise ObjectStorageError("The object was not readable after it was copied.")
+    return StoredObject(
+        key=key,
+        uri=f"{S3_SCHEME}{bucket}/{key}",
+        size_bytes=int(existing.get("ContentLength") or 0),
+        created_at=_as_utc(existing.get("LastModified")),
+        etag=str(existing.get("ETag") or "").strip('"'),
     )

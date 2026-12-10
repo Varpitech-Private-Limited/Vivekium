@@ -11,12 +11,10 @@ from docx import Document
 from fastapi import (
     APIRouter,
     Depends,
-    File,
     Form,
     HTTPException,
     Query,
     Request,
-    UploadFile,
     status,
 )
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -67,8 +65,9 @@ from app.services.resume_storage import (
     apply_resume_asset,
     fetch_resume_bytes,
     ResumeStorageError,
-    store_resume,
+    asset_from_upload,
 )
+from app.services import direct_uploads
 from app.services.resume_access import issue_resume_token, verify_resume_token
 from app.workers.dispatch import dispatch_after_commit
 
@@ -117,7 +116,7 @@ async def _link_for_profile_in_scope(
 )
 async def upload_resume(
     job_id: uuid.UUID,
-    file: UploadFile = File(...),
+    resume_upload_id: uuid.UUID = Form(...),
     email: str = Form(...),
     full_name: str | None = Form(default=None),
     phone: str | None = Form(default=None),
@@ -162,7 +161,10 @@ async def upload_resume(
     if dup is not None:
         raise HTTPException(status_code=409, detail="Candidate is already linked to this job")
 
-    asset = await store_resume(file)
+    # Uploaded straight to storage and checked on arrival (task 3.7).
+    asset = asset_from_upload(
+        await direct_uploads.claim(resume_upload_id, kind="sourced-resume", user=user)
+    )
     profile = Profile(candidate_id=candidate.id, source_tenant_id=user.tenant_id)
     apply_resume_asset(profile, asset)
     session.add(profile)
