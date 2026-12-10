@@ -30,8 +30,17 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
@@ -115,8 +124,22 @@ class BGVVerification(Base, UUIDPKMixin, CreatedAtMixin):
         # recruiters opening the same candidate on the same afternoon produce
         # two records for one employer and the completeness arithmetic counts
         # the same job twice.
-        UniqueConstraint(
-            "tenant_id", "candidate_employment_id", name="uq_bgv_verification_employer"
+        # A row with no run (the candidate-level flow) is unique per
+        # employer per customer; a run's rows are unique per employer per
+        # run, because V-20 asks again for every job (migration 0140).
+        Index(
+            "uq_bgv_verification_employer",
+            "tenant_id",
+            "candidate_employment_id",
+            unique=True,
+            postgresql_where=text("bgv_run_id IS NULL"),
+        ),
+        Index(
+            "uq_bgv_verification_run_employer",
+            "bgv_run_id",
+            "candidate_employment_id",
+            unique=True,
+            postgresql_where=text("bgv_run_id IS NOT NULL"),
         ),
         Index("ix_bgv_verifications_tenant_candidate", "tenant_id", "candidate_id"),
         Index("ix_bgv_verifications_status", "tenant_id", "status"),
@@ -211,3 +234,59 @@ class BGVVerification(Base, UUIDPKMixin, CreatedAtMixin):
     #: `_failure_reason`, which reads SES's structured fields rather than
     #: dumping an event document that carries headers and a recipient list.
     delivery_detail: Mapped[str | None] = mapped_column(Text)
+
+    # -- The per-job run (migration 0140, V-12 and V-20) --------------------
+    #: The application's BGV run this request belongs to. NULL for the
+    #: candidate-level flow that predates V-HINT. `services/bgv_runs` owns it.
+    bgv_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("bgv_runs.id", ondelete="CASCADE")
+    )
+    #: Every request sent to this employer for the run: days 0, 3 and 6.
+    requests_sent_at: Mapped[list[datetime]] = mapped_column(
+        ARRAY(DateTime(timezone=True)), nullable=False, default=list,
+        server_default=text("'{}'"),
+    )
+    #: When the employer's HR was told about this reply (one notice may cover
+    #: several replies that arrived close together).
+    notice_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BGVRun(Base, UUIDPKMixin, CreatedAtMixin):
+    """One application's background verification clock (V-12, V-20).
+
+    Day 0 is `day0_at`; the window ends at `window_ends_at` (day 7); the
+    summary goes on day 8. Everything else (which requests are due, whether a
+    reply is late, the words on the report) is derived by `services/bgv_runs`.
+    """
+
+    __tablename__ = "bgv_runs"
+    __table_args__ = (
+        UniqueConstraint("job_candidate_link_id", name="uq_bgv_runs_link"),
+        CheckConstraint("window_ends_at > day0_at", name="ck_bgv_runs_window"),
+        Index("ix_bgv_runs_job", "job_id"),
+        Index(
+            "ix_bgv_runs_open",
+            "day0_at",
+            postgresql_where=text("summary_sent_at IS NULL AND stopped_at IS NULL"),
+        ),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    job_candidate_link_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("job_candidate_links.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    candidate_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("candidates.id", ondelete="CASCADE"), nullable=False
+    )
+    day0_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    window_ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    summary_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: Stamped from the job's closure: pending requests stop (V-12).
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

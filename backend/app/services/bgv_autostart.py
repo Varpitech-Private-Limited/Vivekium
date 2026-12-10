@@ -20,8 +20,8 @@ paths arrives at the same line.
 THREE PROPERTIES THIS MUST HAVE, AND HOW EACH IS OBTAINED
 ------------------------------------------------------------
 * **It never blocks or delays the assessment.** Everything here is SQL and a
-  dispatch. The email itself is `pickready.send_email`, dispatched, never sent
-  inline (rule 4), so the slow part happens in a Lambda while the recruiter's
+  queued email. The request goes through `email_outbox` and is sent after the
+  commit (rule 4), so the slow part happens in a Lambda while the recruiter's
   request has already returned.
 * **A BGV failure never fails the transition.** The whole body runs inside a
   SAVEPOINT. A failed statement inside a transaction poisons everything after
@@ -32,9 +32,16 @@ THREE PROPERTIES THIS MUST HAVE, AND HOW EACH IS OBTAINED
   required to read, and the log line is the record that it did not run.
 * **It is idempotent.** A re-shortlist, a retried dispatch and a redelivered
   task all arrive as separate calls. The `NOT EXISTS` guard skips employers
-  this tenant already has a verification for, and
-  `uq_bgv_verification_employer` refuses the row underneath it if two calls
-  race, which rolls back the savepoint and leaves the first one's work intact.
+  this application's run already asked, and `uq_bgv_verification_run_employer`
+  refuses the row underneath it if two calls race, which rolls back the
+  savepoint and leaves the first one's work intact.
+
+THE V-HINT RUN (V-12, V-20, migration 0140). Since Phase 4 step 6 this opens
+the application's BGV run (`services/bgv_runs`) and sends day 0 into it: one
+run per job, so a second job asks the same employers again. The days 3, 6 and
+8 that follow belong to `pickready.sweep_bgv_runs`. When the candidate submits
+their history after the shortlist, `pickready.start_bgv_runs` calls this again
+and day 0 is that submission.
 
 A FRESHER IS UNTOUCHED, and the check is the same one the offer gate uses: an
 explicit `experienced` declaration is what makes verification required, so a
@@ -64,13 +71,13 @@ logger = logging.getLogger(__name__)
 
 
 async def _employers_awaiting_verification(
-    session: AsyncSession, *, tenant_id: uuid.UUID, candidate_id: uuid.UUID
+    session: AsyncSession, *, run_id: uuid.UUID, candidate_id: uuid.UUID
 ) -> list[dict]:
-    """Every submitted employer this tenant has not opened a verification for.
+    """Every submitted employer this application's run has not asked yet.
 
-    The NOT EXISTS is the idempotency, and it is the same guard
-    `POST /bgv/candidates/{id}/initiate` uses: two recruiters, a retry and a
-    second shortlist all have to produce one verification per employer.
+    The NOT EXISTS is the idempotency: a re-shortlist, a retry and a second
+    `pickready.start_bgv_runs` all produce one verification per employer per
+    run. Per run, never per tenant: V-20 asks again for every job.
     """
     rows = (
         (
@@ -82,10 +89,10 @@ async def _employers_awaiting_verification(
                     "WHERE e.candidate_id = :cid AND NOT EXISTS ("
                     "  SELECT 1 FROM bgv_verifications v "
                     "   WHERE v.candidate_employment_id = e.id "
-                    "     AND v.tenant_id = :tid) "
+                    "     AND v.bgv_run_id = :rid) "
                     "ORDER BY e.started_on DESC, e.id"
                 ),
-                {"cid": str(candidate_id), "tid": str(tenant_id)},
+                {"cid": str(candidate_id), "rid": str(run_id)},
             )
         )
         .mappings()
@@ -103,21 +110,21 @@ async def _open_and_send(
     tenant_name: str,
     link_id: uuid.UUID,
     job_id: uuid.UUID | None,
+    run_id: uuid.UUID,
     actor_user_id: uuid.UUID | None,
     employment: dict,
     now: datetime,
 ) -> None:
-    """One employer: verification row, thread, delivery record, dispatch."""
-    from app.services import bgv_agent, bgv_delivery, conversations
-    from app.workers.dispatch import dispatch
+    """One employer: verification row in the run, thread, the day 0 request."""
+    from app.services import bgv_agent, bgv_delivery, bgv_runs, conversations
 
     verification_id = uuid.uuid4()
     await session.execute(
         text(
             "INSERT INTO bgv_verifications (id, tenant_id, candidate_id, "
-            " candidate_employment_id, initiated_from_link_id, status, "
-            " created_at) "
-            "VALUES (:id, :tid, :cid, :eid, :lid, :st, now())"
+            " candidate_employment_id, initiated_from_link_id, bgv_run_id, "
+            " status, created_at) "
+            "VALUES (:id, :tid, :cid, :eid, :lid, :rid, :st, now())"
         ),
         {
             "id": str(verification_id),
@@ -125,6 +132,7 @@ async def _open_and_send(
             "cid": str(candidate_id),
             "eid": str(employment["id"]),
             "lid": str(link_id),
+            "rid": str(run_id),
             "st": VERIFICATION_PENDING,
         },
     )
@@ -189,29 +197,18 @@ async def _open_and_send(
         raise RuntimeError(
             f"employment {employment['id']} has no HR address to verify against"
         )
-    email_log_id = await bgv_delivery.record_outbound(
+    await bgv_runs.queue_request(
         session,
         tenant_id=tenant_id,
         verification_id=verification_id,
+        conversation_id=uuid.UUID(str(conversation["id"])),
         candidate_id=candidate_id,
+        job_id=job_id,
+        link_id=link_id,
         recipient=recipient,
         subject=subject,
         body=body,
-        generated_by_ai=False,
-        edited_by_human=False,
-    )
-    await bgv_delivery.mark_sent(session, verification_id=verification_id, at=now)
-    dispatch(
-        "pickready.send_email",
-        args=[
-            str(tenant_id),
-            recipient,
-            "bgv_verification",
-            {"subject": subject, "body": body},
-            None,
-            conversations.reply_address(conversation["thread_token"]),
-            str(email_log_id),
-        ],
+        now=now,
     )
 
 
@@ -268,8 +265,40 @@ async def on_shortlist(
     if row["employment_history_finalized_at"] is None:
         return 0
 
+    # THE APPLICATION'S RUN (V-12, V-20): day 0 is now when it is new. A run
+    # that stopped or whose window ended takes no new employer.
+    from app.services import bgv_runs
+
+    try:
+        async with session.begin_nested():
+            if job_id is None:
+                job_id = (
+                    await session.execute(
+                        text("SELECT job_id FROM job_candidate_links WHERE id = :lid"),
+                        {"lid": str(link_id)},
+                    )
+                ).scalar_one()
+            run = await bgv_runs.ensure_run(
+                session,
+                tenant_id=tenant_id,
+                link_id=link_id,
+                job_id=job_id,
+                candidate_id=candidate_id,
+                now=now,
+            )
+    except Exception:  # noqa: BLE001 -- see the docstring: never fail the move
+        logger.exception(
+            "bgv.autostart_run_failed tenant=%s candidate=%s link=%s",
+            tenant_id,
+            candidate_id,
+            link_id,
+        )
+        return 0
+    if not run.open:
+        return 0
+
     employments = await _employers_awaiting_verification(
-        session, tenant_id=tenant_id, candidate_id=candidate_id
+        session, run_id=run.id, candidate_id=candidate_id
     )
     if not employments:
         return 0
@@ -290,6 +319,7 @@ async def on_shortlist(
                     tenant_name=row["tenant_name"] or "our team",
                     link_id=link_id,
                     job_id=job_id,
+                    run_id=run.id,
                     actor_user_id=actor_user_id,
                     employment=employment,
                     now=now,

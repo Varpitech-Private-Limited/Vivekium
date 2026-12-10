@@ -103,7 +103,10 @@ def link_expired(
 #: candidate about an employer who never received anything sends them to argue
 #: with an innocent HR team, and the bounce path has already written to them.
 REMINDER_DUE_WHERE: str = (
-    "v.responded_at IS NULL "
+    # A V-HINT run's employers are asked again on days 3 and 6 by
+    # `bgv_runs.sweep`; this chase is the candidate-level flow's only.
+    "v.bgv_run_id IS NULL "
+    "AND v.responded_at IS NULL "
     "AND v.reminder_sent_at IS NULL "
     "AND v.first_sent_at IS NOT NULL "
     "AND v.delivery_status <> 'bounced' "

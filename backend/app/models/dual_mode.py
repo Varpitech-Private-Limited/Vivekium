@@ -115,6 +115,20 @@ class AssessmentConsent(Base, UUIDPKMixin, CreatedAtMixin):
             "consent_status = 'granted'",
             name="ck_assessment_consents_granted_only",
         ),
+        CheckConstraint(
+            "report_download IS NULL OR report_download IN "
+            "('consented', 'declined', 'withdrawn')",
+            name="ck_assessment_consents_report_download",
+        ),
+        CheckConstraint(
+            "access_request_status IS NULL OR access_request_status IN "
+            "('pending', 'accepted', 'declined')",
+            name="ck_assessment_consents_access_request",
+        ),
+        CheckConstraint(
+            "access_request_status IS NULL OR access_undertaking_at IS NOT NULL",
+            name="ck_assessment_consents_undertaking",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
@@ -141,6 +155,22 @@ class AssessmentConsent(Base, UUIDPKMixin, CreatedAtMixin):
     consent_version: Mapped[str] = mapped_column(String(40), nullable=False)
     privacy_policy_version: Mapped[str] = mapped_column(String(40), nullable=False)
     terms_version: Mapped[str] = mapped_column(String(40), nullable=False)
+
+    # -- The report-download tick and the employer's request (V-13, 0140) --
+    # Read and written only through `services/report_access`. NULL
+    # `report_download` is a row written before the tick existed: that
+    # application keeps the earlier download rule (`retention_consent`).
+    report_download: Mapped[str | None] = mapped_column(String(20))
+    report_download_version: Mapped[int | None] = mapped_column(Integer)
+    report_download_digest: Mapped[str | None] = mapped_column(String(64))
+    report_download_withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    access_request_status: Mapped[str | None] = mapped_column(String(20))
+    access_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    access_requested_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    access_undertaking_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    access_answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class VideoRecording(Base, UUIDPKMixin, CreatedAtMixin):

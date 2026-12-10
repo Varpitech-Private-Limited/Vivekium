@@ -1067,10 +1067,14 @@ async def acknowledge_voice_failure(
 # There is one assessment mode and one consent text.
 
 
-def _consent_state(consented: bool) -> ConsentStateOut:
+def _consent_state(consent: object | None) -> ConsentStateOut:
+    from app.services import report_access  # noqa: PLC0415
+
     terms = assessment_consent.terms_for()
+    choice = getattr(consent, "report_download", None)
     return ConsentStateOut(
-        consented=consented,
+        consented=consent is not None,
+        report_download=report_access.CONSENT_WORDS.get(choice or ""),
         consent=ConsentTermsOut(
             text=terms.text,
             consent_version=terms.consent_version,
@@ -1079,6 +1083,7 @@ def _consent_state(consented: bool) -> ConsentStateOut:
             # Stage B items (vivekium feature 6), served so the screen never
             # authors consent copy of its own.
             items=consent_catalog.stage_payload(consent_catalog.STAGE_ASSESSMENT),
+            report_download_text=report_access.TICK_TEXT,
         ),
     )
 
@@ -1094,7 +1099,7 @@ async def get_assessment_consent(
     the client renders what it is given and holds no copy of its own)."""
     _link, _job, conversation = await _candidate_conversation(session, user, link_id)
     consent = await assessment_consent.find_consent(session, conversation.id)
-    return _consent_state(consent is not None)
+    return _consent_state(consent)
 
 
 @router.post("/conversations/links/{link_id}/consent", response_model=ConsentStateOut)
@@ -1108,10 +1113,11 @@ async def accept_assessment_consent(
     a decline stores nothing. Idempotent per session. Every Stage B item must
     be ticked (vivekium feature 6)."""
     link, _job, conversation = await _candidate_conversation(session, user, link_id)
-    await assessment_consent.record_consent(
+    consent = await assessment_consent.record_consent(
         session,
         conversation,
         candidate_id=link.candidate_id,
         consent_keys=body.consent_keys,
+        report_download=body.report_download,
     )
-    return _consent_state(True)
+    return _consent_state(consent)

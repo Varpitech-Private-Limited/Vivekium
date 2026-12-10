@@ -717,6 +717,9 @@ async def _candidate_bgv(
                     "FROM candidate_employments e "
                     "LEFT JOIN bgv_verifications v "
                     "  ON v.candidate_employment_id = e.id AND v.tenant_id = :tid "
+                    # The candidate-level rows only; a job's V-HINT run shows
+                    # in that application's report (services/bgv_runs).
+                    "  AND v.bgv_run_id IS NULL "
                     "LEFT JOIN users u ON u.id = v.decided_by "
                     "WHERE e.candidate_id = :cid "
                     "ORDER BY e.started_on DESC, e.id"
@@ -852,7 +855,8 @@ async def initiate(
                     "FROM candidate_employments e "
                     "WHERE e.candidate_id = :cid AND NOT EXISTS ("
                     "  SELECT 1 FROM bgv_verifications v "
-                    "   WHERE v.candidate_employment_id = e.id AND v.tenant_id = :tid)"
+                    "   WHERE v.candidate_employment_id = e.id AND v.tenant_id = :tid "
+                    "     AND v.bgv_run_id IS NULL)"
                 ),
                 {"cid": str(candidate_id), "tid": str(user.tenant_id)},
             )

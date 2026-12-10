@@ -147,7 +147,9 @@ async def auto_open_verifications(
                     "SELECT DISTINCT v.tenant_id, t.name "
                     "FROM bgv_verifications v "
                     "JOIN tenants t ON t.id = v.tenant_id "
-                    "WHERE v.candidate_id = :cid"
+                    # Candidate-level rows only: a V-HINT run takes the new
+                    # employer through `pickready.start_bgv_runs`.
+                    "WHERE v.candidate_id = :cid AND v.bgv_run_id IS NULL"
                 ),
                 {"cid": str(candidate_id)},
             )
@@ -162,7 +164,7 @@ async def auto_open_verifications(
             await session.execute(
                 text(
                     "SELECT 1 FROM bgv_verifications WHERE tenant_id = :tid "
-                    "AND candidate_employment_id = :eid"
+                    "AND candidate_employment_id = :eid AND bgv_run_id IS NULL"
                 ),
                 {"tid": str(tenant["tenant_id"]), "eid": str(employment_id)},
             )

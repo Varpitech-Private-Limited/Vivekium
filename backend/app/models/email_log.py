@@ -71,13 +71,23 @@ EMAIL_TYPE_BGV_VERIFICATION = "bgv_verification"
 # is not a lifecycle type either.
 EMAIL_TYPE_MESSAGE_NOTIFICATION = "message_notification"
 
+# ── V-HINT trust (migration 0140) ────────────────────────────────────────────
+# Fixed copy from `services/bgv_runs` and `services/report_access`, never
+# drafted by a model. `bgv_notice` is a reply notice or the day-8 summary to
+# the employer's hiring manager; `report_access_request` is the employer's
+# request-and-undertaking to a candidate who has not consented to download.
+EMAIL_TYPE_BGV_NOTICE = "bgv_notice"
+EMAIL_TYPE_REPORT_ACCESS_REQUEST = "report_access_request"
+
 NON_LIFECYCLE_EMAIL_TYPES: tuple[str, ...] = (
     EMAIL_TYPE_BGV_VERIFICATION,
     EMAIL_TYPE_MESSAGE_NOTIFICATION,
+    EMAIL_TYPE_BGV_NOTICE,
+    EMAIL_TYPE_REPORT_ACCESS_REQUEST,
 )
 
 #: Everything the `ck_email_log_type` CHECK admits. Mirrored by migrations
-#: 0114 and 0121 -- keep them in step.
+#: 0114, 0121 and 0140 -- keep them in step.
 LOGGED_EMAIL_TYPES: tuple[str, ...] = EMAIL_TYPES + NON_LIFECYCLE_EMAIL_TYPES
 
 #: Which prompt template drafts each type (app/prompts/*.txt).

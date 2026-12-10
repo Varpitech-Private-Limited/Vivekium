@@ -42,6 +42,7 @@ from app.api import (
     portal,
     proctoring,
     provider,
+    report_access,
     support,
     telemetry,
     verification,
@@ -287,6 +288,11 @@ app.include_router(
 # spec, sections 15-19): metadata plus the audited preview/download URLs.
 # Mounted at one path only, new in this release with no v1/v2 split to honour.
 app.include_router(videos.router, prefix=f"{API_PREFIX}/videos", tags=["videos"])
+# The V-HINT access panel, its BGV section and the candidate's download
+# consent (Phase 4 steps 5 and 6).
+app.include_router(
+    report_access.router, prefix="/api/v2/report-access", tags=["report-access"]
+)
 # The PRISM Report, its PDF, its citations and the recruiter's transcript
 # (PLAN-p5 WP5-F). Moved out of `api/assessments.py`, which is gone, under the
 # SAME prefix, so every URL a report link in an inbox carries is unchanged.

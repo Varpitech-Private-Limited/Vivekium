@@ -127,8 +127,15 @@ async def record_consent(
     *,
     candidate_id: uuid.UUID,
     consent_keys: list[str] | tuple[str, ...],
+    report_download: bool = False,
 ) -> AssessmentConsent:
     """Record the candidate's acceptance of the CURRENT terms.
+
+    `report_download` is the SEPARATE download tick (V-13), never bundled with
+    the Stage B items: ticked is "Consented", unticked "Did not consent", and
+    either way the assessment proceeds. It is stamped on the same row, once;
+    after that it changes only through `services/report_access` (withdrawal,
+    or the employer's request).
 
     Idempotent per conversation: accepting twice returns the original row,
     because the audit question is "did they consent, to which version, when",
@@ -145,7 +152,7 @@ async def record_consent(
     replayed request with a short list is refused rather than quietly reading
     as the earlier full acceptance.
     """
-    from app.services import consent_catalog
+    from app.services import consent_catalog, report_access
 
     assert_all_items_ticked(consent_keys)
 
@@ -178,6 +185,7 @@ async def record_consent(
         privacy_policy_version=terms.privacy_policy_version,
         terms_version=terms.terms_version,
     )
+    report_access.record_tick(consent, consented=report_download)
     session.add(consent)
     await session.flush()
     return consent
