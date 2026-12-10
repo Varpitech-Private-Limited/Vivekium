@@ -328,11 +328,16 @@ jobs:
           }
           invoke() { # name version path out
             event "$3" > "$RUNNER_TEMP/event.json"
-            meta="$(aws lambda invoke --function-name "$1" --qualifier "$2" \
-              --cli-binary-format raw-in-base64-out --payload "fileb://$RUNNER_TEMP/event.json" "$4")"
-            if [ "$(jq -r '.FunctionError // empty' <<<"$meta")" != "" ]; then
-              echo "::error::$1 version $2 raised an error"; cat "$4"; exit 1
-            fi
+            # A replaced NAT instance needs a few minutes before the function,
+            # which reads its secrets at start, can reach AWS at all.
+            for attempt in 1 2 3 4 5 6; do
+              meta="$(aws lambda invoke --function-name "$1" --qualifier "$2" \
+                --cli-binary-format raw-in-base64-out --payload "fileb://$RUNNER_TEMP/event.json" "$4")"
+              [ "$(jq -r '.FunctionError // empty' <<<"$meta")" = "" ] && return 0
+              echo "$1 version $2 raised an error (attempt ${attempt}/6)"; cat "$4"
+              [ "$attempt" = 6 ] || sleep 30
+            done
+            echo "::error::$1 version $2 raised an error"; exit 1
           }
           body() { jq -r 'if .isBase64Encoded then (.body | @base64d) else .body end' "$1"; }
 

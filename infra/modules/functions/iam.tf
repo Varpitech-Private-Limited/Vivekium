@@ -50,9 +50,14 @@ data "aws_iam_policy_document" "base" {
 # api and worker: database, table, files, models, queue sends. web and migrate touch none of it.
 data "aws_iam_policy_document" "data" {
   statement {
-    sid       = "OwnParameters"
-    actions   = ["ssm:GetParametersByPath"]
-    resources = ["arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${trimsuffix(var.parameter_path, "/")}"]
+    sid     = "OwnParameters"
+    actions = ["ssm:GetParametersByPath"]
+    # IAM matches the path exactly as it is asked for, and the loader passes the
+    # trailing slash: without that form every function failed to start (2026-12-10).
+    resources = [
+      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${trimsuffix(var.parameter_path, "/")}",
+      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${var.parameter_path}",
+    ]
   }
 
   statement {
