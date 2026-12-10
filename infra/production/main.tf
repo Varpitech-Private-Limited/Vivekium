@@ -91,7 +91,13 @@ module "functions" {
     OWNER_EMAIL = "manjunath@${var.domain}"
     # The bucket browsers upload to and every application file lives in (task 3.7).
     S3_BUCKET = module.storage.buckets["uploads"].name
+
+    # Email is SES only (register I-20); every send names the configuration set.
+    SES_CONFIGURATION_SET          = module.mail.configuration_set_name
+    PLATFORM_SENDER_EMAIL          = "contact@${var.domain}"
+    PLATFORM_SECURITY_SENDER_EMAIL = "noreply@${var.domain}"
   })
+  mail_resource_arns     = [module.mail.identity_arn, module.mail.configuration_set_arn]
   parameter_path         = "/vivekium/production/"
   vpc_id                 = module.network.vpc_id
   subnet_ids             = module.network.private_subnet_ids
