@@ -57,6 +57,7 @@ __all__ = [
     "CONSENT_REQUIRED_DETAIL",
     "SESSION_ENDED_DETAIL",
     "PAUSED_DETAIL",
+    "HELD_DETAIL",
     "load_for_conversation",
     "require_active",
     "require_answerable",
@@ -80,6 +81,14 @@ SESSION_ENDED_DETAIL = (
 PAUSED_DETAIL = (
     "The assessment is paused because your camera or microphone stopped. Fix "
     "it to continue; your answers so far are saved."
+)
+
+
+#: The exam is held for the recruiter's decision after the third attempt
+#: (P-33). The waiting screen says so; this is what a stale tab is told.
+HELD_DETAIL = (
+    "The assessment is paused while the hiring team decides whether it "
+    "continues. Your answers so far are saved."
 )
 
 
@@ -116,7 +125,8 @@ async def require_active(
 async def require_answerable(
     session: AsyncSession, conversation: AssessmentConversation
 ) -> ProctoringSession:
-    """`require_active`, and refused with a 409 while a device pause is open.
+    """`require_active`, and refused with a 409 while a device pause or the
+    recruiter-decision hold (P-33) is open.
 
     An open pause past its grace is refused too: its session is about to be
     ended by the next heartbeat, batch or sweep, and an answer taken in the
@@ -128,6 +138,11 @@ async def require_answerable(
     )
     if open_pause is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=PAUSED_DETAIL)
+    held = await pauses.unclosed_pause(
+        session, conversation.id, pauses.PAUSE_RECRUITER_DECISION
+    )
+    if held is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=HELD_DETAIL)
     return proctoring
 
 

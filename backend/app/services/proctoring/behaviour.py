@@ -22,11 +22,18 @@ span, a typed-to-length ratio below the floor) describe the answer alone and
 need no baseline. An answer with no keystrokes at all (an MCQ click) adds
 nothing to the baseline and is never judged against it.
 
-EVERYTHING HERE IS PATH C. A behaviour observation is recorded for the report
-and never warns, never terminates, and, like everything in this package,
-never reaches a score. `MISSING_BASELINE` is not an error: it is the ordinary
-state of the first two answers, and `record_answer_behaviour` never raises
-for it.
+TWO RULES ARE ATTEMPTS (P-33). Typing implausibly fast (`FAST_TEXT_ENTRY`,
+against the candidate's own baseline) and answering in a very short time after
+a long gap (`QUICK_ANSWER_AFTER_GAP`: no keystroke for
+`quick_answer_gap_seconds`, then at least `quick_answer_min_chars` typed within
+`quick_answer_max_seconds`) go through `ingestion.apply_server_event`, so they
+count on the same three-attempt counter as leaving full screen. The other
+observations are Path C, recorded for the report only. Nothing here reaches a
+score. `MISSING_BASELINE` is not an error: it is the ordinary state of the
+first two answers, and `record_answer_behaviour` never raises for it.
+
+A SPOKEN ANSWER IS NEVER JUDGED AS TYPING. The turn engine does not hand a
+dictated answer's timings to this module (`turns._submit_text`).
 
 THE KEYSTROKE LIST INCLUDES THE BACKSPACES. `keydown_offsets_ms` is every
 key the field saw and `backspace_offsets_ms` is the subset that deleted, so
@@ -64,6 +71,8 @@ __all__ = [
 
 _MS_PER_SECOND = 1000
 PROFILE_VERSION = 1
+#: An attempt the store could not count (it was recorded, not counted).
+NOTE_NOT_COUNTED = "attempt_not_counted_store_unavailable"
 #: Two points make a span. Arithmetic, not a threshold: with one keystroke
 #: there is no interval to measure and no rate to compute, at any setting.
 _MIN_KEYSTROKES_FOR_A_SPAN = 2
@@ -91,6 +100,12 @@ class AnswerSummary:
     pause_ms_total: int
     #: Most keystrokes in any `burst_window_seconds` window.
     peak_burst: int
+    #: The longest stretch with no keystroke, counting the wait from the field
+    #: being focused to the first key.
+    longest_gap_ms: int
+    #: Characters typed after that stretch, and how long typing them took.
+    typed_after_gap: int
+    after_gap_ms: int
     #: Longest run of keystrokes with no gap over `uniform_max_pause_seconds`.
     longest_uniform_span: int
     #: Backspaces inside that run.
@@ -149,6 +164,22 @@ def _longest_uniform_span(
     return best_len, best_corrections
 
 
+def _after_longest_gap(offsets: list[int], backspaces: list[int]) -> tuple[int, int, int]:
+    """(longest gap, characters typed after it, time spent typing them). The
+    wait before the first key counts as a gap: offsets start at the field's
+    first focus."""
+    if not offsets:
+        return 0, 0, 0
+    best_gap, start = offsets[0], 0
+    for index in range(1, len(offsets)):
+        gap = offsets[index] - offsets[index - 1]
+        if gap > best_gap:
+            best_gap, start = gap, index
+    tail = offsets[start:]
+    corrections = sum(1 for b in backspaces if b >= tail[0])
+    return best_gap, max(0, len(tail) - corrections), tail[-1] - tail[0]
+
+
 def summarise(
     behaviour: AnswerBehaviourIn, final_length: int, config: ProctoringConfig
 ) -> AnswerSummary:
@@ -169,6 +200,7 @@ def summarise(
     gaps = [b - a for a, b in zip(offsets, offsets[1:])]
     long_gaps = [gap for gap in gaps if gap > pause_gap_ms]
 
+    gap_ms, typed_after, after_ms = _after_longest_gap(offsets, backspaces)
     span_len, span_corrections = _longest_uniform_span(
         offsets, backspaces, int(config.uniform_max_pause_seconds * _MS_PER_SECOND)
     )
@@ -191,6 +223,9 @@ def summarise(
         pauses=len(long_gaps),
         pause_ms_total=sum(long_gaps),
         peak_burst=_peak_burst(offsets, int(config.burst_window_seconds * _MS_PER_SECOND)),
+        longest_gap_ms=gap_ms,
+        typed_after_gap=typed_after,
+        after_gap_ms=after_ms,
         longest_uniform_span=span_len,
         uniform_span_corrections=span_corrections,
         mouse_rate=mouse_rate,
@@ -237,6 +272,21 @@ def evaluate(
                     "rate_ratio": round(summary.sustained_rate / baseline, 2),
                     "sustained_seconds": config.fast_entry_sustained_seconds,
                     "peak_burst": summary.peak_burst,
+                },
+            )
+        )
+    if (
+        summary.longest_gap_ms >= config.quick_answer_gap_seconds * _MS_PER_SECOND
+        and summary.typed_after_gap >= config.quick_answer_min_chars
+        and summary.after_gap_ms <= config.quick_answer_max_seconds * _MS_PER_SECOND
+    ):
+        found.append(
+            (
+                "QUICK_ANSWER_AFTER_GAP",
+                {
+                    "gap_seconds": round(summary.longest_gap_ms / _MS_PER_SECOND),
+                    "typed_after_gap": summary.typed_after_gap,
+                    "seconds_after_gap": round(summary.after_gap_ms / _MS_PER_SECOND, 1),
                 },
             )
         )
@@ -322,12 +372,32 @@ async def record_answer_behaviour(
     Never raises for a missing baseline. Returns the event types written, for
     the caller's log line; the aggregates are on the rows.
     """
+    from app.services.proctoring import ingestion, state  # noqa: PLC0415 - ingestion imports nothing here
+
     config = get_config()
     now = datetime.now(timezone.utc)
     summary = summarise(behaviour, final_length, config)
     profile = proctoring_session.behaviour_profile_json
     written: list[str] = []
     for event_type, aggregates in evaluate(summary, profile, config):
+        metadata = {**aggregates, "conversation_id": str(conversation.id)}
+        written.append(event_type)
+        if event_type in catalog.WARNING_EVENTS:
+            try:
+                await ingestion.apply_server_event(
+                    session, proctoring_session, event_type, now=now,
+                    duration_ms=summary.active_ms or None, question_id=question_id,
+                    metadata=metadata,
+                )
+                continue
+            except state.StateUnavailable:
+                # The counter could not be reached. The act is still recorded,
+                # on Path C and marked so, rather than losing the answer.
+                logger.error(
+                    "proctoring.behaviour_attempt_not_counted session_id=%s event=%s",
+                    proctoring_session.id, event_type,
+                )
+                metadata[ingestion.NOTE_KEY] = NOTE_NOT_COUNTED
         session.add(
             ProctoringEvent(
                 tenant_id=proctoring_session.tenant_id,
@@ -340,10 +410,9 @@ async def record_answer_behaviour(
                 warning_number=None,
                 confidence=None,
                 question_id=question_id,
-                metadata_json={**aggregates, "conversation_id": str(conversation.id)},
+                metadata_json=metadata,
             )
         )
-        written.append(event_type)
     proctoring_session.behaviour_profile_json = updated_profile(profile, summary, config)
     proctoring_session.updated_at = now
     await session.flush()

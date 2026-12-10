@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -135,6 +135,30 @@ class PauseOut(BaseModel):
     max_pauses: int
 
 
+class HoldOut(BaseModel):
+    """The exam is held for the recruiter's decision (P-33). Words only: what
+    happened, that the clock is stopped, and that the candidate may close the
+    page and come back. Present while held; absent otherwise."""
+
+    message: str
+
+
+class DecisionIn(BaseModel):
+    """POST /proctoring/links/{link_id}/decision: the recruiter's choice on a
+    held exam."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["continue", "stop"]
+
+
+class DecisionOut(BaseModel):
+    """What the decision did, in words."""
+
+    decision: str
+    message: str
+
+
 class WarningAckOut(BaseModel):
     """POST /proctoring/sessions/{id}/warnings/ack. `resumed` is true when a
     warning pause was open and this acknowledgement closed it."""
@@ -148,9 +172,6 @@ class SessionOut(BaseModel):
     status: str
     warnings_used: int
     max_warnings: int
-    #: The job's third-warning policy, so the client can word the final
-    #: warning correctly. `terminate` or `continue_and_note`.
-    warning_policy: str
     consented_at: datetime
     #: The browser-side thresholds (`services/proctoring/config.CLIENT_FIELDS`).
     config: dict[str, Any]
@@ -160,6 +181,9 @@ class SessionOut(BaseModel):
     #: The device pause as it stands, so a page reloaded in the middle of a
     #: pause shows the pause screen rather than the question.
     pause: PauseOut
+    #: The recruiter-decision hold, so a candidate who closed the page while
+    #: held comes back to the waiting screen.
+    hold: HoldOut | None = None
 
 
 class ProctoringConfigOut(BaseModel):
@@ -219,7 +243,9 @@ class WarningOut(BaseModel):
     event_type: str
     #: The whole message, specific and actionable, composed server-side.
     message: str
-    #: True on the third warning: the session either ended or was noted.
+    #: True on the last attempt. Since P-33 the last attempt holds the exam
+    #: (`hold`) instead of being returned as a warning, so this is False on
+    #: every warning a candidate sees; kept for the client contract.
     final: bool
 
 
@@ -238,6 +264,7 @@ class IngestOut(BaseModel):
     termination: TerminationOut | None = None
     #: None only when the session has ended.
     pause: PauseOut | None = None
+    hold: HoldOut | None = None
 
 
 class MonitoringStateIn(BaseModel):
@@ -272,9 +299,9 @@ class DetectionStatsIn(BaseModel):
 class HeartbeatIn(BaseModel):
     """POST /proctoring/sessions/{id}/heartbeat.
 
-    `identity_matched` true resets the server's consecutive-mismatch run: a
-    mismatch is only confirmed by two IN A ROW, and the browser reports its
-    matches here rather than as events, because a match is not an event.
+    `identity_matched` is still sent by the browser's camera monitor and is
+    no longer read: since P-32 no identity check ends or counts against an
+    exam. It goes with that monitor (register pending change 10).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -293,6 +320,7 @@ class HeartbeatOut(BaseModel):
     termination: TerminationOut | None = None
     #: None only when the session has ended.
     pause: PauseOut | None = None
+    hold: HoldOut | None = None
 
 
 class AudioChunkOut(BaseModel):

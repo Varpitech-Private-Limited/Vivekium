@@ -12,9 +12,15 @@ THREE THINGS THE BROWSER IS NOT TRUSTED WITH
    atomic store increment (`kv.add`), and is mirrored onto the row afterwards. The browser
    never sends a count and would not be believed if it did. The same holds for
    the pause count, which is the number of pause rows (`device_pause.py`).
-3. THE VERDICT. Whether the third warning ends the assessment is the
-   recruiter's job-level setting, read from `jobs.proctoring_warning_policy`
-   at the moment it matters and never cached in the browser.
+3. THE VERDICT. Nothing ends an exam at the third attempt on its own
+   (P-33). The third attempt HOLDS the exam with its clock stopped and asks
+   the recruiter to continue or stop it (`hold.py`); there is no per-job
+   setting any more.
+
+ONE ACT COUNTS ONCE (P-33). Switching tab also leaves full screen, and the
+browser reports both. An attempt-worthy event within
+`attempt_merge_seconds` of the attempt just counted is recorded as the same
+act (`NOTE_SAME_ACT`) and takes nothing from the counter.
 
 ONE WARNING PER BATCH, AND WHY
 ------------------------------
@@ -68,8 +74,6 @@ from app.models.proctoring import (
     ENDED_OUTCOMES,
     OUTCOME_TECHNICAL_FAILURE,
     OUTCOME_TERMINATED_INTEGRITY,
-    OUTCOME_TERMINATED_WARNINGS,
-    POLICY_TERMINATE,
     QUALITY_DEGRADED,
     QUALITY_GOOD,
     QUALITY_POOR,
@@ -80,13 +84,14 @@ from app.schemas.proctoring import (
     EventBatchIn,
     EventIn,
     HeartbeatOut,
+    HoldOut,
     IngestOut,
     PauseOut,
     TerminationOut,
     WarningOut,
 )
 from app.services.assessment_conversation import pauses
-from app.services.proctoring import catalog, device_pause, identity, phrasing, state
+from app.services.proctoring import catalog, device_pause, hold, phrasing, state
 from app.services.proctoring.config import ProctoringConfig, get_config
 from app.workers.schedule import schedule_once_after_commit
 
@@ -99,9 +104,9 @@ __all__ = [
     "NOTE_ALREADY_REPORTED",
     "NOTE_UNDER_IGNORE_WINDOW",
     "NOTE_DOWNGRADED_FROM",
-    "NOTE_WITHIN_DISTANCE",
     "NOTE_NO_WARNING_LEFT",
     "NOTE_BATCH_ALREADY_WARNED",
+    "NOTE_SAME_ACT",
     "NOTE_PAUSE_OPENED",
     "NOTE_ALREADY_PAUSED",
     "NOTE_PAUSE_LIMIT",
@@ -138,13 +143,21 @@ CONVERSATION_TERMINATED = "terminated"
 #: different path from the one its identifier names, or what it did about it.
 #: Internal; the report reads it to decide what counts as an occurrence.
 NOTE_KEY = "server_note"
+#: Written before P-33 by the per-type cooldowns and once-per-session rules;
+#: read by the report for rows stored then.
 NOTE_WITHIN_COOLDOWN = "within_cooldown"
 NOTE_ALREADY_REPORTED = "already_reported_this_session"
 NOTE_UNDER_IGNORE_WINDOW = "under_ignore_window"
 NOTE_DOWNGRADED_FROM = "downgraded_from"
-NOTE_WITHIN_DISTANCE = "within_distance_threshold"
 NOTE_NO_WARNING_LEFT = "no_warning_left"
 NOTE_BATCH_ALREADY_WARNED = "batch_already_warned"
+#: Inside the merge window of the attempt just counted: the same act.
+NOTE_SAME_ACT = "same_act"
+#: A refused action that is not copying, cutting, pasting or dropping (a
+#: right-click, say): recorded, never an attempt.
+NOTE_NOT_AN_ATTEMPT = "not_an_attempt"
+#: The cooldown key of the merge window in the short-lived store.
+_ATTEMPT_WINDOW = "attempt"
 #: The device pause notes. A loss either opened a pause, arrived while one
 #: was already open (the same interruption, not a new occurrence), or arrived
 #: with every pause used. A recovery either resumed the assessment, found
@@ -162,9 +175,6 @@ NOTE_RECOVERED_TOO_LATE = "recovered_after_grace"
 LOUD_MEASURE = "uncalibrated_microphone_level"
 LOUD_LEVEL_KEYS = ("peak_dbfs", "floor_dbfs")
 LOUD_CHARACTERS = frozenset({"voice_like", "broadband"})
-
-#: Consecutive-evidence counter names in `state`.
-_IDENTITY_RUN = "identity_mismatch"
 
 #: Terminations that are a technical failure rather than candidate behaviour
 #: (section 7.3: "A candidate whose laptop camera died must never be presented
@@ -204,8 +214,8 @@ class Classified:
 @dataclass(frozen=True)
 class WarningDecision:
     number: int
+    #: The last attempt: the exam is held for the recruiter (P-33).
     final: bool
-    terminate: bool
 
 
 def _ms(seconds: float) -> int:
@@ -235,30 +245,18 @@ def classify(event: EventIn, config: ProctoringConfig) -> Classified:
         return Classified(
             catalog.INTERRUPTED_FORM[kind], catalog.PATH_C, {NOTE_DOWNGRADED_FROM: kind}
         )
-    if kind == "CAMERA_OBSTRUCTED" and _below(duration, config.obstruction_seconds):
-        return Classified("FACE_ABSENT_BRIEF", catalog.PATH_C, {NOTE_DOWNGRADED_FROM: kind})
-    if kind == "FACE_ABSENT_EXTENDED" and _below(duration, config.face_absent_extended_seconds):
-        if _below(duration, config.face_absent_moderate_seconds):
-            return Classified("FACE_ABSENT_BRIEF", catalog.PATH_C, {NOTE_DOWNGRADED_FROM: kind})
-        return Classified("FACE_ABSENT_MODERATE", catalog.PATH_B, {NOTE_DOWNGRADED_FROM: kind})
-    if kind == "FACE_ABSENT_MODERATE" and _below(duration, config.face_absent_moderate_seconds):
-        return Classified("FACE_ABSENT_BRIEF", catalog.PATH_C, {NOTE_DOWNGRADED_FROM: kind})
+    if kind == "BLOCKED_ACTION_ATTEMPTED":
+        action = event.metadata.get("action")
+        if not isinstance(action, str) or action.strip().lower() not in catalog.ATTEMPT_BLOCKED_ACTIONS:
+            return Classified(kind, catalog.PATH_C, {NOTE_KEY: NOTE_NOT_AN_ATTEMPT})
     return Classified(kind, catalog.spec_for(kind).path)
 
 
-def decide_warning(number: int, max_warnings: int, policy: str) -> WarningDecision:
-    """What the `number`th warning means under the job's policy (section 4.0).
-
-    Below the limit: a warning. At the limit: the recruiter's setting decides,
-    and the default setting is to continue, because the product never
-    terminates without an explicit choice.
-    """
-    final = number >= max_warnings
-    return WarningDecision(
-        number=number,
-        final=final,
-        terminate=final and policy == POLICY_TERMINATE,
-    )
+def decide_warning(number: int, max_warnings: int) -> WarningDecision:
+    """What the `number`th attempt means (P-33): a warning below the limit;
+    at the limit, the exam is held for the recruiter's decision. Never an
+    automatic end."""
+    return WarningDecision(number=number, final=number >= max_warnings)
 
 
 def outcome_for_termination(reason_code: str, warnings_used: int) -> str:
@@ -318,7 +316,6 @@ def termination_out(ps: ProctoringSession) -> TerminationOut:
 class _Run:
     session: AsyncSession
     ps: ProctoringSession
-    policy: str
     config: ProctoringConfig
     now: datetime
     enqueue: Enqueue
@@ -327,6 +324,7 @@ class _Run:
     accepted: int = 0
     warning: WarningOut | None = None
     termination: TerminationOut | None = None
+    hold: HoldOut | None = None
 
     @property
     def ended(self) -> bool:
@@ -379,9 +377,9 @@ async def end_session(
 ) -> None:
     """Close the proctoring session and the conversation under it.
 
-    Shared by every way a session can end early: a Path A event, the third
-    warning under a terminate policy, the end of the device pause, and the
-    reconciler's abandonment sweep. Any pause still open is closed at `now` (or
+    Shared by every way a session can end early: a Path A event, the
+    recruiter's "stop" after the third attempt (`hold.py`), the end of the
+    device pause, and the reconciler's abandonment sweep. Any pause still open is closed at `now` (or
     at its own cap, if that came first): an ended assessment has no clock left
     to stop.
     """
@@ -670,7 +668,6 @@ async def _apply(
     caller that needs to find it again (the speech rule extends one event's
     duration across a run of chunks)."""
     kind, path = classified.event_type, classified.path
-    spec = catalog.spec_for(kind)
     meta = {**metadata, **classified.note}
 
     if path == catalog.PATH_A:
@@ -706,23 +703,14 @@ async def _apply(
             duration_ms=duration_ms, confidence=confidence,
             question_id=question_id, metadata=meta, event_id=event_id,
         )
-        if kind == "IDENTITY_CHECK_MISMATCH":
-            await _identity_check(run, meta)
         return
 
-    # Path B, the shared counter.
-    if spec.once_per_session and not await state.claim_once(run.ps.id, kind):
-        _store(
-            run, event_type=kind, path=catalog.PATH_C, occurred_at=occurred_at,
-            duration_ms=duration_ms, confidence=confidence, question_id=question_id,
-            metadata={**meta, NOTE_KEY: NOTE_ALREADY_REPORTED},
-        )
-        return
-    if spec.cooldown_key and await state.in_cooldown(run.ps.id, spec.cooldown_key):
+    # Path B, the shared counter of malpractice attempts.
+    if await state.in_cooldown(run.ps.id, _ATTEMPT_WINDOW):
         _store(
             run, event_type=kind, path=path, occurred_at=occurred_at,
             duration_ms=duration_ms, confidence=confidence, question_id=question_id,
-            metadata={**meta, NOTE_KEY: NOTE_WITHIN_COOLDOWN},
+            metadata={**meta, NOTE_KEY: NOTE_SAME_ACT},
         )
         return
     if run.warned_this_batch:
@@ -733,8 +721,9 @@ async def _apply(
         )
         return
     if run.warnings_used >= run.config.max_warnings:
-        # The limit was reached under a continue-and-note policy. Recorded so
-        # the report says it kept happening; no further warning exists to give.
+        # The limit was reached and the recruiter chose to continue (or is
+        # still deciding). Recorded so the report says it kept happening; no
+        # second hold is opened.
         _store(
             run, event_type=kind, path=path, occurred_at=occurred_at,
             duration_ms=duration_ms, confidence=confidence, question_id=question_id,
@@ -756,27 +745,21 @@ async def _apply(
     run.ps.warnings_used = number
     run.ps.updated_at = run.now
     run.warned_this_batch = True
-    if spec.cooldown and spec.cooldown_key:
-        await state.start_cooldown(
-            run.ps.id, spec.cooldown_key, getattr(run.config, spec.cooldown)
-        )
-    decision = decide_warning(number, run.config.max_warnings, run.policy)
+    await state.start_cooldown(run.ps.id, _ATTEMPT_WINDOW, run.config.attempt_merge_seconds)
+    decision = decide_warning(number, run.config.max_warnings)
     stored = _store(
         run, event_type=kind, path=path, occurred_at=occurred_at,
         duration_ms=duration_ms, confidence=confidence, question_id=question_id,
         metadata=meta, warning_issued=True, warning_number=number,
     )
     logger.info(
-        "proctoring.warning session_id=%s event=%s number=%d final=%s terminate=%s",
-        run.ps.id, kind, number, decision.final, decision.terminate,
+        "proctoring.attempt session_id=%s event=%s number=%d final=%s",
+        run.ps.id, kind, number, decision.final,
     )
-    if decision.terminate:
-        await end_session(
-            run.session, run.ps,
-            outcome=OUTCOME_TERMINATED_WARNINGS, reason_code=kind, now=run.now,
-        )
-        run.enqueue(str(run.ps.job_candidate_link_id))
-        run.termination = termination_out(run.ps)
+    if decision.final:
+        await run.session.flush()
+        await hold.open_hold(run.session, run.ps, now=run.now, ref_id=stored.id)
+        run.hold = HoldOut(message=phrasing.HOLD_MESSAGE)
         return
     await _open_warning_pause(run, stored.id)
     run.warning = WarningOut(
@@ -784,9 +767,9 @@ async def _apply(
         max_warnings=run.config.max_warnings,
         event_type=kind,
         message=phrasing.warning_message(
-            kind, number=number, max_warnings=run.config.max_warnings, policy=run.policy
+            kind, number=number, max_warnings=run.config.max_warnings
         ),
-        final=decision.final,
+        final=False,
     )
 
 
@@ -838,33 +821,9 @@ async def _loud(
     )
 
 
-async def _identity_check(run: _Run, meta: dict[str, Any]) -> None:
-    """Section 3.3: two consecutive mismatches confirm an identity mismatch.
-
-    The run is counted in the store so it survives the browser's batching, and it
-    is reset by a heartbeat that reports a match (`heartbeat`) or by a check
-    whose reported distance is inside the threshold.
-    """
-    distance = meta.get(identity.MISMATCH_DISTANCE_KEY)
-    if not identity.is_mismatch(distance, run.config):
-        meta[NOTE_KEY] = NOTE_WITHIN_DISTANCE
-        await state.reset_consecutive(run.ps.id, _IDENTITY_RUN)
-        return
-    consecutive = await state.bump_consecutive(run.ps.id, _IDENTITY_RUN)
-    if consecutive < run.config.identity_consecutive_mismatches:
-        return
-    await state.reset_consecutive(run.ps.id, _IDENTITY_RUN)
-    run.accepted += 1
-    run.termination = await terminate(
-        run.session, run.ps, "IDENTITY_MISMATCH", run.now,
-        metadata={"consecutive_mismatches": consecutive}, enqueue=run.enqueue,
-    )
-
-
 async def _start(
     session: AsyncSession,
     ps: ProctoringSession,
-    policy: str,
     now: datetime,
     enqueue: Enqueue | None,
 ) -> _Run:
@@ -873,7 +832,7 @@ async def _start(
     config = get_config()
     used = await state.seed_warnings(ps.id, ps.warnings_used)
     run = _Run(
-        session=session, ps=ps, policy=policy, config=config, now=now,
+        session=session, ps=ps, config=config, now=now,
         enqueue=enqueue or enqueue_after_commit(session), warnings_used=used,
     )
     # A pause that ran past its grace is settled before anything in this
@@ -895,13 +854,13 @@ async def _out(run: _Run) -> IngestOut:
         warning=run.warning,
         termination=run.termination,
         pause=await pause_out(run.session, run.ps),
+        hold=run.hold or await hold.hold_out(run.session, run.ps),
     )
 
 
 async def ingest(
     session: AsyncSession,
     ps: ProctoringSession,
-    policy: str,
     batch: EventBatchIn,
     *,
     now: datetime,
@@ -909,7 +868,7 @@ async def ingest(
 ) -> IngestOut:
     """One client batch. Raises `SessionEnded`, `RateLimited` or
     `state.StateUnavailable`; the API maps those to 409, 429 and 503."""
-    run = await _start(session, ps, policy, now, enqueue)
+    run = await _start(session, ps, now, enqueue)
     total = await state.count_in_minute(ps.id, now, len(batch.events))
     if total > catalog.CLIENT_RATE_LIMIT_PER_MINUTE:
         logger.warning(
@@ -941,7 +900,6 @@ async def ingest(
 async def apply_server_event(
     session: AsyncSession,
     ps: ProctoringSession,
-    policy: str,
     event_type: str,
     *,
     now: datetime,
@@ -953,11 +911,11 @@ async def apply_server_event(
 ) -> IngestOut:
     """A SERVER-derived event (second voice, speech during a question that
     takes no spoken answer) through the same machinery a client event goes
-    through, so a derived warning counts on the same counter and obeys the
-    same policy."""
+    through, so a derived attempt counts on the same counter and holds the
+    exam at the same limit."""
     if catalog.spec_for(event_type).client_emittable:
         raise ValueError(f"{event_type!r} is a client event; send it through ingest")
-    run = await _start(session, ps, policy, now, enqueue)
+    run = await _start(session, ps, now, enqueue)
     if not run.ended:
         await _apply(
             run, Classified(event_type, catalog.spec_for(event_type).path),
@@ -990,16 +948,15 @@ async def heartbeat(
     session: AsyncSession,
     ps: ProctoringSession,
     *,
-    identity_matched: bool | None,
     monitoring: dict[str, bool],
     now: datetime,
     enqueue: Enqueue | None = None,
     detection: dict[str, Any] | None = None,
 ) -> HeartbeatOut:
     """Section 9. A gap over `heartbeat_gap_seconds` is a monitoring
-    interruption and appears in the report; a heartbeat that reports a
-    matching identity check resets the consecutive-mismatch run; a device
-    pause past its grace ends the session here, on the next heartbeat.
+    interruption and appears in the report; a device pause past its grace ends
+    the session here, on the next heartbeat. A held exam keeps its heartbeat
+    so the waiting screen learns the recruiter's decision.
 
     An ended session answers with its termination rather than a 409, because
     the browser that missed the terminating response is exactly the one still
@@ -1053,8 +1010,6 @@ async def heartbeat(
             detection.get("measured_fps"), detection.get("inference_ms_mean"),
             detection.get("phone_best_score"),
         )
-    if identity_matched is True:
-        await state.reset_consecutive(ps.id, _IDENTITY_RUN)
     down = sorted(name for name, alive in monitoring.items() if alive is False)
     if down and await state.claim_once(ps.id, "heartbeat_integrity_warning"):
         # The browser's own self-check escalates to INTEGRITY_CHECK_FAILED on
@@ -1081,4 +1036,5 @@ async def heartbeat(
         interval_seconds=config.heartbeat_interval_seconds,
         termination=None,
         pause=await pause_out(session, ps),
+        hold=await hold.hold_out(session, ps),
     )

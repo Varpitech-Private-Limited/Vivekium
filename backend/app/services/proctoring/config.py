@@ -71,6 +71,10 @@ class ProctoringConfig:
     baseline_answers: int
     fast_entry_multiplier: float
     fast_entry_sustained_seconds: int
+    attempt_merge_seconds: int
+    quick_answer_gap_seconds: int
+    quick_answer_min_chars: int
+    quick_answer_max_seconds: int
     uniform_span_chars: int
     uniform_max_corrections: int
     uniform_max_pause_seconds: float

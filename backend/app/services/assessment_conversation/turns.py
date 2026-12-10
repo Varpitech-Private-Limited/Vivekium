@@ -1000,10 +1000,12 @@ async def submit_turn(
             ctx, row.id, message, answer_json=answer_json, auto_score=None, evaluation=None,
             now=now, spent_seconds=spent, question_type=row.question_type,
         )
-    await _record_behaviour(
-        ctx, row.id if row is not None else None, submission.behaviour,
-        final_length=len(answer_text),
-    )
+    if voice_row is None:
+        # A dictated answer is never judged as typing (P-33).
+        await _record_behaviour(
+            ctx, row.id if row is not None else None, submission.behaviour,
+            final_length=len(answer_text),
+        )
 
     if kind == timers.TURN_PROBE:
         # A probe is supplemental evidence for an accepted base answer: never

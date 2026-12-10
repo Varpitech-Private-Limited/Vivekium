@@ -45,6 +45,8 @@ from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
 OUTCOME_ACTIVE = "active"
 OUTCOME_COMPLETED = "completed"
 OUTCOME_TERMINATED_INTEGRITY = "terminated_integrity"
+#: Since P-33 (2026-11-30): the recruiter chose to stop the exam after the
+#: third malpractice attempt, or the job closed while that choice was pending.
 OUTCOME_TERMINATED_WARNINGS = "terminated_warnings"
 OUTCOME_ABANDONED = "abandoned"
 OUTCOME_TECHNICAL_FAILURE = "technical_failure"
@@ -63,13 +65,6 @@ QUALITY_GOOD = "good"
 QUALITY_DEGRADED = "degraded"
 QUALITY_POOR = "poor"
 SESSION_QUALITIES: tuple[str, ...] = (QUALITY_GOOD, QUALITY_DEGRADED, QUALITY_POOR)
-
-# ── The recruiter's one setting (proctoring section 6) ───────────────────────
-POLICY_TERMINATE = "terminate"
-POLICY_CONTINUE_AND_NOTE = "continue_and_note"
-WARNING_POLICIES: tuple[str, ...] = (POLICY_TERMINATE, POLICY_CONTINUE_AND_NOTE)
-#: Never terminate by default without an explicit choice.
-DEFAULT_WARNING_POLICY = POLICY_CONTINUE_AND_NOTE
 
 #: The width of a face-api.js recognition descriptor. Pinned by a database
 #: CHECK as well, so a client sending a different network's vector is refused.

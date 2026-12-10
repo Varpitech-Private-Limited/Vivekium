@@ -36,9 +36,9 @@ TWO RULES, BOTH ON THE SERVER (master prompt, Phase 3, Proctoring)
    candidate's own voice is one speaker and is never counted, and a cough, a
    passing voice in a corridor or the diarizer splitting one voice into two
    short labels is too brief to be anything. `second_voice_consecutive_chunks`
-   strong chunks in a row are a second voice, which goes through
-   `ingestion.apply_server_event` and takes a warning from the same counter
-   every other Path B event uses.
+   strong chunks in a row are a second voice, recorded through
+   `ingestion.apply_server_event` on Path C: since P-32 nothing heard is ever
+   an attempt (the analysis itself is removed by register pending change 10).
 2. SPEAKING DURING A QUESTION THAT DOES NOT TAKE A SPOKEN ANSWER. Speech of at
    least `speech_min_seconds` in a chunk while no spoken answer is being
    captured (`voice_capture_open`) is logged, once per RUN of consecutive
@@ -239,7 +239,6 @@ async def note_degraded_once(
 async def _speech_during_non_audio(
     session: AsyncSession,
     ps: ProctoringSession,
-    policy: str,
     analysis: ChunkAnalysis,
     *,
     now: datetime,
@@ -277,7 +276,7 @@ async def _speech_during_non_audio(
         # occurrence rather than vanishing.
     event_id = uuid.uuid4()
     await ingestion.apply_server_event(
-        session, ps, policy, "SPEECH_DURING_NON_AUDIO_QUESTION",
+        session, ps, "SPEECH_DURING_NON_AUDIO_QUESTION",
         now=now, duration_ms=heard_ms, question_id=question_id,
         metadata={"speech_seconds": round(analysis.speech_seconds, 1)},
         enqueue=enqueue, event_id=event_id,
@@ -288,7 +287,6 @@ async def _speech_during_non_audio(
 async def analyse_chunk(
     session: AsyncSession,
     ps: ProctoringSession,
-    policy: str,
     chunk: bytes,
     content_type: str,
     *,
@@ -335,7 +333,7 @@ async def analyse_chunk(
         del chunk
 
     await _speech_during_non_audio(
-        session, ps, policy, analysis, now=now, config=config, probe=probe,
+        session, ps, analysis, now=now, config=config, probe=probe,
         enqueue=enqueue, question_id=question_id,
     )
     if ps.outcome != "active":
@@ -354,7 +352,7 @@ async def analyse_chunk(
         return AudioChunkOut(analysed=True, status=STATUS_ANALYSED, warnings_used=ps.warnings_used)
     await state.reset_consecutive(ps.id, SECOND_VOICE_RUN)
     result = await ingestion.apply_server_event(
-        session, ps, policy, "SECOND_VOICE_DETECTED",
+        session, ps, "SECOND_VOICE_DETECTED",
         now=now,
         duration_ms=int(config.audio_chunk_seconds * consecutive) * _MS_PER_SECOND,
         question_id=question_id,

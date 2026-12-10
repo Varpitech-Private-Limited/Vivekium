@@ -631,6 +631,16 @@ class Settings(BaseSettings):
     proctoring_baseline_answers: int = 2
     proctoring_fast_entry_multiplier: float = 3.5
     proctoring_fast_entry_sustained_seconds: int = 10
+    # P-33 (2026-11-30). One act counts once: an attempt-worthy event within
+    # this many seconds of the attempt just counted is the same act (switching
+    # tab also leaves full screen). "Answering in a very short time after a
+    # long gap": no keystroke for at least GAP seconds, then at least MIN_CHARS
+    # typed within MAX_SECONDS. Reasoned starting points, to be tuned on
+    # consented samples; settings so they move without a code change.
+    proctoring_attempt_merge_seconds: int = 5
+    proctoring_quick_answer_gap_seconds: int = 90
+    proctoring_quick_answer_min_chars: int = 100
+    proctoring_quick_answer_max_seconds: int = 20
     proctoring_uniform_span_chars: int = 200
     proctoring_uniform_max_corrections: int = 5
     proctoring_uniform_max_pause_seconds: float = 1.0

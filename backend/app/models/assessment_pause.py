@@ -3,7 +3,7 @@
 
 ONE TABLE FOR EVERY REASON THE CLOCK STOPS
 ------------------------------------------
-Three things stop a candidate's clock, and they are owned by three different
+Four things stop a candidate's clock, and they are owned by different
 parts of the product:
 
     device_loss     the camera or microphone stopped (services/proctoring)
@@ -11,6 +11,10 @@ parts of the product:
                     failed and the candidate is switching to typing
                     (the voice answer route)
     warning         a blocking proctoring warning is on the screen
+    recruiter_decision
+                    the third malpractice attempt: the exam waits, its clock
+                    held, until the recruiter chooses continue or stop (P-33;
+                    no cap, `services/proctoring/hold.py`)
 
 They share this table because the question the turn timer asks is the same
 for all three ("how much of this turn was the clock stopped for"), and three
@@ -48,14 +52,17 @@ from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
 PAUSE_DEVICE_LOSS = "device_loss"
 PAUSE_TRANSCRIPTION = "transcription"
 PAUSE_WARNING = "warning"
-PAUSE_REASONS: tuple[str, ...] = (PAUSE_DEVICE_LOSS, PAUSE_TRANSCRIPTION, PAUSE_WARNING)
+PAUSE_RECRUITER_DECISION = "recruiter_decision"
+PAUSE_REASONS: tuple[str, ...] = (
+    PAUSE_DEVICE_LOSS, PAUSE_TRANSCRIPTION, PAUSE_WARNING, PAUSE_RECRUITER_DECISION
+)
 
 
 class AssessmentPause(Base, UUIDPKMixin, CreatedAtMixin):
     __tablename__ = "assessment_pauses"
     __table_args__ = (
         CheckConstraint(
-            "reason IN ('device_loss', 'transcription', 'warning')",
+            "reason IN ('device_loss', 'transcription', 'warning', 'recruiter_decision')",
             name="ck_assessment_pauses_reason",
         ),
         CheckConstraint(
