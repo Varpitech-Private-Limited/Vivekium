@@ -703,48 +703,43 @@ def test_something_that_is_not_a_fault_at_all_is_refused() -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_double_drives_the_real_fixed_window_rate_limiter(
-    monkeypatch,
-) -> None:
-    """`rate_limit` against the double, including the expiry it depends on.
+async def test_the_double_keeps_a_fixed_window_counter_fixed() -> None:
+    """INCR against the double, including the expiry a fixed window depends on.
 
     INCRBY creating a missing key at zero and NOT resetting an existing TTL are
-    both load bearing here: a double that re-armed the deadline on every
-    increment would make a window that never closes look correct.
+    both load bearing: a double that re-armed the deadline on every increment
+    would make a window that never closes look correct. (The rate limiter this
+    used to drive is on DynamoDB since task 3.4(c); `test_rate_limit.py` covers
+    its window there.)
     """
-    from app.services import rate_limit
-
     clock = clock_module.Clock()
     double = InMemoryRedis(clock)
-    monkeypatch.setattr(cache, "_redis", lambda: double)
+    key = f"harness:{uuid.uuid4()}"
 
-    bucket = f"harness:{uuid.uuid4()}"
-    for _ in range(3):
-        assert (await rate_limit.check(bucket, "ip:1.2.3.4", limit=3, window=60)).allowed
-    assert not (
-        await rate_limit.check(bucket, "ip:1.2.3.4", limit=3, window=60)
-    ).allowed
+    assert await double.incr(key) == 1
+    assert await double.expire(key, 60)
+    clock.advance(30)
+    assert await double.incr(key) == 2
+    assert await double.ttl(key) == 30, "an increment must not re-arm the window"
 
-    clock.advance(61)
-    assert (await rate_limit.check(bucket, "ip:1.2.3.4", limit=3, window=60)).allowed
+    clock.advance(31)
+    assert await double.incr(key) == 1, "an expired window starts again at one"
 
 
 @pytest.mark.asyncio
-async def test_redis_down_leaves_the_rate_limiter_open_as_it_declares() -> None:
-    """The degradation the remaining Redis caller declared, under the fault.
-
-    `rate_limit` fails open by design. The session store, context tokens and
-    security codes (task 3.4(b)) and the cache (3.4(a)) are on DynamoDB and
-    outside this fault; their fail-closed answer is tested against the store.
-    """
+async def test_redis_down_changes_no_decision_the_product_makes() -> None:
+    """Since task 3.4 nothing the product decides with lives in Redis: under
+    the fault the client is gone, and the rate limiter, now on DynamoDB, still
+    counts and still refuses the second request in its window."""
     from app.services import rate_limit
 
+    key = f"harness:{uuid.uuid4()}"
     with faults.redis_down():
         assert cache._redis() is None  # noqa: SLF001
-        decision = await rate_limit.check(
-            f"harness:{uuid.uuid4()}", "ip:1.2.3.4", limit=1, window=60
-        )
-    assert decision.allowed
+        first = await rate_limit.check(key, "ip:1.2.3.4", limit=1, window=60)
+        second = await rate_limit.check(key, "ip:1.2.3.4", limit=1, window=60)
+    assert first.allowed
+    assert not second.allowed
 
 
 @pytest.mark.asyncio

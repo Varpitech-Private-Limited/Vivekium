@@ -56,6 +56,7 @@ import re
 import json
 import logging
 import math
+import time
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
@@ -63,7 +64,7 @@ from urllib.parse import urlparse
 from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
-from app.core.redis_loop import LoopBoundRedis
+from app.core import kv
 from app.services.llm_router import LLMUnavailableError, invoke_llm
 from app.prompts import registry
 
@@ -171,15 +172,11 @@ _EVALUATE_BATCH_SIZE = 5
 _FAILURE_THRESHOLD = 3
 _COOLDOWN_SECONDS = 5 * 60
 
-_BREAKER_FAILURE_KEY = "pickready:web-research:breaker:failures"
-_BREAKER_OPEN_KEY = "pickready:web-research:breaker:open"
-#: Loop-bound since 2026-09-24. It was one client for the process, and the
-#: company-profile agent runs each invocation under its own event loop, so the
-#: second invocation's breaker reads and writes met a dead loop's pool and were
-#: reduced to warnings while the breaker silently stopped counting.
-_BREAKER_CLIENT = LoopBoundRedis(
-    name="web_research_breaker", socket_timeout=1, connect_timeout=1
-)
+#: In the short-lived store (`core/kv.py`) since rebuild task 3.4(c), so every
+#: instance shares one breaker. The open key's value is the epoch second the
+#: breaker closes again, which is how `_breaker_retry_after` answers in one read.
+_BREAKER_FAILURE_KEY = "web-research:breaker:failures"
+_BREAKER_OPEN_KEY = "web-research:breaker:open"
 
 UNCONFIGURED_MESSAGE = (
     "Web search is not configured on this deployment, so the internet results "
@@ -216,69 +213,47 @@ class WebResearchError(RuntimeError):
     """Raised only for programming errors. Node failures become state."""
 
 
-def _breaker_redis():
-    """Shared breaker store. A Redis outage fails open, never per-replica.
-
-    None when no client can be built for the running loop; `LoopBoundRedis`
-    logs that at warning, once per loop.
-    """
-    return _BREAKER_CLIENT.client()
-
-
 async def _clear_breaker() -> bool:
     """Close the breaker after a successful search. True when the store
-    answered.
+    answered; a store outage fails open, never per-instance.
 
     There is no manual reset any more: the BD portal's operator reset route
     was deleted in the Vivekium release (PLAN-p7 WP-B6) because no screen
     called it, and recovery is automatic twice over, by the keys' expiry after
     the cooldown and by the first success after it.
     """
-    client = _breaker_redis()
-    if client is None:
-        return False
     try:
-        await client.delete(_BREAKER_FAILURE_KEY, _BREAKER_OPEN_KEY)
+        await kv.delete(_BREAKER_FAILURE_KEY)
+        await kv.delete(_BREAKER_OPEN_KEY)
         return True
-    except Exception as exc:  # noqa: BLE001
-        logger.warning(
-            "web_research.breaker_reset_failed error=%s", type(exc).__name__
-        )
+    except kv.KvUnavailable as exc:
+        logger.warning("web_research.breaker_reset_failed error=%s", exc)
         return False
 
 
 async def _breaker_retry_after() -> int:
-    client = _breaker_redis()
-    if client is None:
-        return 0
     try:
-        ttl = int(await client.ttl(_BREAKER_OPEN_KEY))
-        return max(0, ttl)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning(
-            "web_research.breaker_read_failed error=%s", type(exc).__name__
-        )
+        closes_at = await kv.get(_BREAKER_OPEN_KEY)
+    except kv.KvUnavailable as exc:
+        logger.warning("web_research.breaker_read_failed error=%s", exc)
         return 0
+    return max(0, int(closes_at) - int(time.time())) if closes_at else 0
 
 
 async def _record_failure() -> None:
-    client = _breaker_redis()
-    if client is None:
-        return
     try:
-        count = int(await client.incr(_BREAKER_FAILURE_KEY))
-        await client.expire(_BREAKER_FAILURE_KEY, _COOLDOWN_SECONDS)
+        # A fixed window: failures count for the cooldown after the first one.
+        count = await kv.add(_BREAKER_FAILURE_KEY, 1, _COOLDOWN_SECONDS)
         if count >= _FAILURE_THRESHOLD:
-            await client.set(_BREAKER_OPEN_KEY, "1", ex=_COOLDOWN_SECONDS)
+            closes_at = int(time.time()) + _COOLDOWN_SECONDS
+            await kv.set(_BREAKER_OPEN_KEY, str(closes_at), _COOLDOWN_SECONDS)
             logger.warning(
                 "web_research.circuit_open failures=%d cooldown_s=%d",
                 count,
                 _COOLDOWN_SECONDS,
             )
-    except Exception as exc:  # noqa: BLE001
-        logger.warning(
-            "web_research.breaker_write_failed error=%s", type(exc).__name__
-        )
+    except kv.KvUnavailable as exc:
+        logger.warning("web_research.breaker_write_failed error=%s", exc)
 
 
 async def _record_success() -> None:

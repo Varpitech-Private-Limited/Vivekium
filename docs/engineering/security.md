@@ -14,6 +14,7 @@ Decisions A-01 to A-13 and A-24 in [../decisions/REGISTER.md](../decisions/REGIS
 - Security codes (registration, password reset or change) come from the platform sender only; production refuses a non-SES transport for them. The server resets and changes passwords and revokes every session and Firebase refresh token.
 - Three cookies, httpOnly, Secure, SameSite=Strict, no Max-Age: a session dies with the browser. The idle deadline is the session item's expiry on the short-lived store (`core/kv.py`), moved only by `X-User-Activity: 1` within five seconds of a real input event. A cookie JWT with no `sid` is refused. A session store that cannot answer is 503.
 - A route reaching both the staff and the candidate audience answers nobody. Candidate-route tests use a real session (`tests/candidate_session.py`), never a dependency override.
+- A rate limit keys an anonymous caller by the address CloudFront observed (`CloudFront-Viewer-Address`, port stripped; `rate_limit.client_address`), never by `X-Forwarded-For`, which the caller writes. The socket address is the fallback when the header is absent (the local stack).
 - A deliberate unauthenticated route is declared in both sweeps (`test_deploy_secret_hygiene._PUBLIC_BY_DESIGN`, `test_authorization_surface.PUBLIC_BY_DESIGN`) with a reason.
 
 ## Hostile input

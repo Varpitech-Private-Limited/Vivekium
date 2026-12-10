@@ -611,20 +611,11 @@ def code_execution_failure(kind: str) -> Iterator[FaultSpec]:
 def redis_down() -> Iterator[FaultSpec]:
     """Take Redis away at the factory, in both the shapes the product uses it.
 
-    `core/cache._redis()` answers None, the state its Redis users (rate
-    limits) already handle. The cache (task 3.4(a)) and sessions, context
-    tokens and security codes (task 3.4(b)) are on DynamoDB and outside this
-    fault. `redis.asyncio.from_url` raises, which is what the four
-    modules that build their OWN client would meet.
-
-    THE LIMIT, STATED: a module holding an ALREADY BUILT client keeps it for
-    the rest of that event loop. The web-search breaker holds a
-    `core/redis_loop` client, so a scenario that exercised it earlier IN THE SAME LOOP still
-    reaches a live client; a new loop rebuilds through the patched factory.
-    `proctoring/state` and `workers/status` are on DynamoDB since task 3.4(d)
-    and are outside this fault.
-    `cache._redis` is the seam HARNESS.md names and is the one that covers
-    `rate_limit`, which fails open by design.
+    `core/cache._redis()` answers None and `redis.asyncio.from_url` raises.
+    Since task 3.4 the cache, sessions, context tokens, security codes, rate
+    limits, the web-search breaker, proctoring state and run status are all on
+    DynamoDB (`core/kv.py`) and outside this fault; what is left behind Redis
+    is the health check's ping.
     """
     spec = FaultSpec("redis_down", {})
 

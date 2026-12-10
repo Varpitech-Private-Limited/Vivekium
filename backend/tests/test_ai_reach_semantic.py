@@ -1,9 +1,12 @@
 """Change 7 regression tests for AI Reach ranking and shared breaker state."""
 
+import asyncio
+import logging
 import uuid
 
 import pytest
 
+from app.core import kv
 from app.services import bd_leads, embeddings, reach_embeddings, web_research
 
 
@@ -144,37 +147,26 @@ async def test_real_embedding_model_ranks_known_catalogue() -> None:
         assert {item.candidate.tenant_name for item in ranked} == set(TENANTS)
 
 
-class _FakeRedis:
-    def __init__(self) -> None:
-        self.values: dict[str, int | str] = {}
-        self.ttls: dict[str, int] = {}
+@pytest.fixture
+def closed_breaker(state_table):
+    """The breaker is one pair of keys for the whole deployment, so each test
+    starts and ends with it closed. Synchronous, past the module, so the
+    fixture never runs an event loop of its own beside the test's."""
 
-    async def incr(self, key: str) -> int:
-        value = int(self.values.get(key, 0)) + 1
-        self.values[key] = value
-        return value
+    def _close() -> None:
+        for pk in (web_research._BREAKER_FAILURE_KEY, web_research._BREAKER_OPEN_KEY):
+            kv._client().delete_item(  # noqa: SLF001
+                TableName=kv._table(),  # noqa: SLF001
+                Key={"pk": {"S": pk}, "sk": {"S": kv.NO_SUB}},
+            )
 
-    async def expire(self, key: str, ttl: int) -> None:
-        self.ttls[key] = ttl
-
-    async def set(self, key: str, value: str, *, ex: int) -> None:
-        self.values[key] = value
-        self.ttls[key] = ex
-
-    async def ttl(self, key: str) -> int:
-        return self.ttls.get(key, -2)
-
-    async def delete(self, *keys: str) -> None:
-        for key in keys:
-            self.values.pop(key, None)
-            self.ttls.pop(key, None)
+    _close()
+    yield
+    _close()
 
 
-@pytest.mark.asyncio
-async def test_shared_breaker_trips_surfaces_retry_and_resets(monkeypatch) -> None:
-    redis = _FakeRedis()
-    monkeypatch.setattr(web_research, "_breaker_redis", lambda: redis)
-
+@pytest.mark.usefixtures("closed_breaker")
+async def test_shared_breaker_trips_surfaces_retry_and_resets() -> None:
     for _ in range(web_research._FAILURE_THRESHOLD):
         await web_research._record_failure()
 
@@ -183,6 +175,7 @@ async def test_shared_breaker_trips_surfaces_retry_and_resets(monkeypatch) -> No
     )
     assert opened["status"] == "breaker_open"
     assert "retry automatically" in opened["message"]
+    assert 0 < await web_research._breaker_retry_after() <= web_research._COOLDOWN_SECONDS
 
     assert await web_research._clear_breaker() is True
     recovered = await web_research._plan_node(
@@ -202,6 +195,44 @@ async def test_shared_breaker_trips_surfaces_retry_and_resets(monkeypatch) -> No
     )
     assert recovered["status"] == "ok"
     assert recovered["queries"]
+
+
+@pytest.mark.usefixtures("closed_breaker")
+async def test_concurrent_failures_open_the_breaker() -> None:
+    """Failures from many instances at once are each counted: the count is one
+    atomic add, so racing writers cannot all read the same total and leave the
+    breaker closed."""
+    await asyncio.gather(
+        *(web_research._record_failure() for _ in range(web_research._FAILURE_THRESHOLD))
+    )
+    assert await web_research._breaker_retry_after() > 0
+
+
+@pytest.mark.usefixtures("closed_breaker")
+def test_the_breaker_counts_across_event_loops() -> None:
+    """Three failures recorded in three separate loops open the breaker, which
+    a fourth loop can read: the company-profile agent runs each invocation
+    under its own loop, and a loop-bound client once stopped counting there."""
+    for _ in range(web_research._FAILURE_THRESHOLD):
+        asyncio.run(web_research._record_failure())
+    assert asyncio.run(web_research._breaker_retry_after()) > 0
+
+
+async def test_a_store_outage_leaves_the_breaker_closed(monkeypatch, caplog) -> None:
+    """Fails open, and says so: a search is never refused because the
+    breaker's own store could not answer."""
+    async def _refuse(*_args, **_kwargs):
+        raise kv.KvUnavailable("get_item: ServiceUnavailable")
+
+    for name in ("get", "add", "set", "delete"):
+        monkeypatch.setattr(kv, name, _refuse)
+    with caplog.at_level(logging.WARNING, logger="app.services.web_research"):
+        await web_research._record_failure()
+        assert await web_research._breaker_retry_after() == 0
+        assert await web_research._clear_breaker() is False
+    messages = [r.getMessage() for r in caplog.records]
+    for event in ("breaker_write_failed", "breaker_read_failed", "breaker_reset_failed"):
+        assert any(event in m for m in messages), (event, messages)
 
 
 def test_quota_is_distinct_from_timeout_and_unavailable() -> None:
