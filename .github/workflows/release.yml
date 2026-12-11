@@ -363,6 +363,18 @@ jobs:
           [ "$(jq -r .statusCode "$RUNNER_TEMP/webhooks.json")" = "405" ] || { echo "::error::webhooks did not refuse a GET with 405"; exit 1; }
           echo "api serves ${PYTHON_DIGEST}, web serves ${NODE_DIGEST}"
 
+      # CloudFront reads /_next/static/* from this bucket, not from the web
+      # function. Nothing is deleted: cached pages and a rollback need old files.
+      - name: Upload web assets
+        run: |
+          set -euo pipefail
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          mkdir -p "$RUNNER_TEMP/web"
+          crane export --platform=linux/arm64 "${account}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}@${NODE_DIGEST}" - \
+            | tar -x -C "$RUNNER_TEMP/web" app/.next/static
+          aws s3 cp "$RUNNER_TEMP/web/app/.next/static" "s3://vivekium-web-assets-${account}/_next/static/" \
+            --recursive --only-show-errors --cache-control "public, max-age=31536000, immutable"
+
       - name: Move live to the new versions
         run: |
           set -euo pipefail
@@ -387,9 +399,14 @@ jobs:
           code="$(curl -sS --retry 5 --retry-all-errors --max-time 30 -o "$RUNNER_TEMP/site.json" -w '%{http_code}' "$url")"
           [ "$code" = "200" ] || { echo "::error::${url} answered ${code}"; exit 1; }
           grep -qF "$PYTHON_DIGEST" "$RUNNER_TEMP/site.json" || { echo "::error::the site serves another digest"; exit 1; }
-          home="$(curl -sS --retry 5 --retry-all-errors --max-time 30 -o /dev/null -w '%{http_code}' "https://${DISTRIBUTION_DOMAIN}/")"
+          home="$(curl -sS --retry 5 --retry-all-errors --max-time 30 -o "$RUNNER_TEMP/home.html" -w '%{http_code}' "https://${DISTRIBUTION_DOMAIN}/")"
           [ "$home" = "200" ] || { echo "::error::the home page answered ${home}"; exit 1; }
-          echo "site serves api ${PYTHON_DIGEST} and the home page"
+          # A server-rendered page answers 200 with every script missing.
+          asset="$(grep -oE '/_next/static/[^"\\ ]+\.js' "$RUNNER_TEMP/home.html" | sed -n 1p || true)"
+          [ -n "$asset" ] || { echo "::error::the home page names no script"; exit 1; }
+          script="$(curl -sS --retry 5 --retry-all-errors --max-time 30 -o /dev/null -w '%{http_code}' "https://${DISTRIBUTION_DOMAIN}${asset}")"
+          [ "$script" = "200" ] || { echo "::error::${asset} answered ${script}"; exit 1; }
+          echo "site serves api ${PYTHON_DIGEST}, the home page and its scripts"
 
       - name: Tag the release
         run: |
