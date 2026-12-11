@@ -1,4 +1,4 @@
-fastapi>=0.115
+fastapi>=0.165.0
 firebase-admin>=6.5
 uvicorn[standard]>=0.30
 gunicorn>=22.0
