@@ -437,6 +437,7 @@ async def _regenerate(
     link: JobCandidateLink,
     *,
     now: datetime,
+    paced: bool = False,
 ) -> None:
     """Throw away questions written against a contract that is not the one
     this start would lock, and ask for them again.
@@ -473,7 +474,7 @@ async def _regenerate(
         "assessment_start.questions_regenerated conversation_id=%s stamped=%s",
         conversation.id, stamped,
     )
-    _request_generation(session, conversation, link, now=now, force=stamped)
+    _request_generation(session, conversation, link, now=now, force=stamped and not paced)
 
 
 async def _lock_and_start(
@@ -711,9 +712,12 @@ async def start_conversation(
         return _preparing(conversation)
     if conversation.started_at is None:
         if await project_gate.parsed_after(
-            session, job, link.candidate_id, min(row.created_at for row in rows)
+            session, job, link.candidate_id, min(row.created_at for row in rows),
+            conversation.questions_requested_at,
         ):
-            await _regenerate(session, conversation, link, now=now)
+            # Paced: a candidate can cause a parse at will (retry), so it never
+            # skips the redispatch window.
+            await _regenerate(session, conversation, link, now=now, paced=True)
             return _preparing(conversation)
         if not await _lock_and_start(session, job, link, conversation, now=now):
             return _preparing(conversation)

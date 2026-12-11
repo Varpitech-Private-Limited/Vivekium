@@ -51,10 +51,15 @@ async def waiting_on(session: AsyncSession, job: Job, candidate_id: uuid.UUID) -
 
 
 async def parsed_after(
-    session: AsyncSession, job: Job, candidate_id: uuid.UUID, written_at: datetime
+    session: AsyncSession,
+    job: Job,
+    candidate_id: uuid.UUID,
+    written_at: datetime,
+    requested_at: datetime | None,
 ) -> bool:
     """Whether a project was parsed after the questions were written, so they
-    do not know about it."""
+    do not know about it. A parse older than the last generation request has
+    had its rewrite already, so one parse rewrites at most once."""
     if job.role_classification != STEM:
         return False
     latest = await session.scalar(
@@ -63,4 +68,4 @@ async def parsed_after(
             CandidateProject.status.in_(sorted(EVIDENCE_READY_STATUSES)),
         )
     )
-    return latest is not None and latest > written_at
+    return latest is not None and latest > max(written_at, requested_at or written_at)
