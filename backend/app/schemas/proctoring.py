@@ -132,7 +132,7 @@ class HeldAssessmentOut(BaseModel):
 
 
 class DecisionIn(BaseModel):
-    """POST /proctoring/links/{link_id}/decision: the recruiter's choice on a
+    """POST /proctoring/links/{link_id}/hold: the recruiter's choice on a
     held exam."""
 
     model_config = ConfigDict(extra="forbid")

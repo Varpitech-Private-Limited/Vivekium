@@ -50,6 +50,21 @@ GRACE = timedelta(seconds=CONFIG.device_grace_seconds)
 T0 = datetime(2026, 9, 24, 10, 0, tzinfo=timezone.utc)
 
 
+@pytest.fixture(autouse=True)
+def _no_merge_window(monkeypatch):
+    """Tests drive separate acts back to back; the merge window runs on the
+    store's own clock (`test_proctoring_pipeline` covers it)."""
+    from app.services.proctoring import ingestion, state
+
+    real = state.start_cooldown
+
+    async def _start_cooldown(session_id, key, seconds):
+        if key != ingestion._ATTEMPT_WINDOW:
+            await real(session_id, key, seconds)
+
+    monkeypatch.setattr(state, "start_cooldown", _start_cooldown)
+
+
 def _loss(kind: str = "CAMERA_STREAM_FAILED", duration_ms: int | None = None, at=T0) -> EventBatchIn:
     return EventBatchIn(events=[EventIn(event_type=kind, occurred_at=at, duration_ms=duration_ms)])
 

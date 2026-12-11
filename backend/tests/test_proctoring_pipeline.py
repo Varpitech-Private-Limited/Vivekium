@@ -595,7 +595,7 @@ async def test_a_report_is_generated_once_and_only_after_the_session_ends() -> N
                     second = await proctoring_report.generate(s, ps)
                     assert first.id == second.id
                     assert first.report_content["outcome"]
-                    assert "camera was covered" in first.report_content["outcome"].lower()
+                    assert "technical problem" in first.report_content["outcome"].lower()
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

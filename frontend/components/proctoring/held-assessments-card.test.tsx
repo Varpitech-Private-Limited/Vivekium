@@ -20,7 +20,7 @@ describe("HeldAssessmentsCard", () => {
     render(<HeldAssessmentsCard jobId="j-1" />);
     fireEvent.click(await screen.findByRole("button", { name: "Stop the assessment of Priya" }));
     await waitFor(() =>
-      expect(apiPost).toHaveBeenCalledWith("/api/v2/proctoring/links/l-1/decision", {
+      expect(apiPost).toHaveBeenCalledWith("/api/v2/proctoring/links/l-1/hold", {
         decision: "stop",
       })
     );

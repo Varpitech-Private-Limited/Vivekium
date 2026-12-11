@@ -42,7 +42,7 @@ export function HeldAssessmentsCard({ jobId }: { jobId: string }) {
     setBusy(linkId);
     setError(null);
     try {
-      await apiPost(`/api/v2/proctoring/links/${linkId}/decision`, { decision });
+      await apiPost(`/api/v2/proctoring/links/${linkId}/hold`, { decision });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The decision was not saved.");
     } finally {

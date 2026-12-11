@@ -336,7 +336,8 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
             "FROM proctoring_sessions WHERE job_candidate_link_id = :l",
             l=str(state.link),
         )
-        assert len(rows) == 1 and rows[0].outcome == "active" and rows[0].has_baseline
+        # P-32: nothing about the face is taken, so no baseline is stored.
+        assert len(rows) == 1 and rows[0].outcome == "active" and not rows[0].has_baseline
         consent = await _rows(
             "SELECT c.consent_status FROM assessment_consents c "
             "JOIN assessment_conversations a ON a.id = c.conversation_id "

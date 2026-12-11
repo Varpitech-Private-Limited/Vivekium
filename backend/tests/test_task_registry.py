@@ -220,6 +220,7 @@ EXPECTED_QUEUE = {
     "pickready.verify_direct_upload": Queue.WAITING_PERSON,
     "pickready.run_functional_assessment": Queue.SCORING,
     "pickready.generate_proctoring_report": Queue.SCORING,
+    "pickready.notify_proctoring_hold": Queue.MAIL,
     "pickready.generate_vhint_analysis": Queue.SCORING,
     "pickready.suggest_vhint_outcomes": Queue.WAITING_PERSON,
     "pickready.execute_coding_submission": Queue.SCORING,

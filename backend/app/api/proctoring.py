@@ -340,7 +340,7 @@ async def list_held_assessments(
     ]
 
 
-@router.post("/links/{link_id}/decision", response_model=DecisionOut)
+@router.post("/links/{link_id}/hold", response_model=DecisionOut)
 async def decide_held_assessment(
     link_id: uuid.UUID,
     body: DecisionIn,

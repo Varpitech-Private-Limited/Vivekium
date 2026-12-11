@@ -230,7 +230,6 @@ def _proctoring_section() -> dict:
             _view("BLOCKED_ACTION_ATTEMPTED", 22),
             _view("FAST_TEXT_ENTRY", 26, 40_000),
         ],
-        audio_available=True,
     )
     return {**content, "generated_at": GENERATED_AT}
 

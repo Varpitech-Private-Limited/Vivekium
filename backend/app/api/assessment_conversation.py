@@ -712,7 +712,7 @@ async def start_conversation(
         return _preparing(conversation)
     if conversation.started_at is None:
         if await project_gate.parsed_after(
-            session, job, link.candidate_id, min(row.created_at for row in rows),
+            session, job, link.candidate_id, min(question.created_at for *_, question in rows),
             conversation.questions_requested_at,
         ):
             # Paced: a candidate can cause a parse at will (retry), so it never

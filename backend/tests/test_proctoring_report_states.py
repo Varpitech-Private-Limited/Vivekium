@@ -39,6 +39,21 @@ NOW = datetime(2026, 11, 1, 10, 0, 0, tzinfo=timezone.utc)
 OVERDUE = timedelta(minutes=CONFIG.report_overdue_minutes)
 
 
+@pytest.fixture(autouse=True)
+def _no_merge_window(monkeypatch):
+    """Tests drive separate acts back to back; the merge window runs on the
+    store's own clock (`test_proctoring_pipeline` covers it)."""
+    from app.services.proctoring import ingestion, state
+
+    real = state.start_cooldown
+
+    async def _start_cooldown(session_id, key, seconds):
+        if key != ingestion._ATTEMPT_WINDOW:
+            await real(session_id, key, seconds)
+
+    monkeypatch.setattr(state, "start_cooldown", _start_cooldown)
+
+
 async def _ingest(factory, fx, batch, *, now=None):
     from app.core.db import superadmin_scope
 

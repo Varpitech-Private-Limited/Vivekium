@@ -261,7 +261,7 @@ async def test_recording_behaviour_builds_the_baseline_and_never_raises() -> Non
 
 
 @pytest.mark.asyncio
-async def test_a_notable_answer_writes_a_path_c_event_against_its_question() -> None:
+async def test_fast_typing_is_an_attempt_recorded_against_its_question() -> None:
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
@@ -293,9 +293,11 @@ async def test_a_notable_answer_writes_a_path_c_event_against_its_question() -> 
                     rows = await _events(s, fx)
                     assert rows
                     for row in rows:
-                        assert row.path == catalog.PATH_C
-                        assert row.warning_issued is False
-                        assert row.warning_number is None
+                        # P-33: fast typing takes an attempt; the rest are notes.
+                        attempt = row.event_type == "FAST_TEXT_ENTRY"
+                        assert row.path == (catalog.PATH_B if attempt else catalog.PATH_C)
+                        assert row.warning_issued is attempt
+                        assert row.warning_number == (1 if attempt else None)
                         # Aggregates only: no list of offsets survives.
                         for value in row.metadata_json.values():
                             assert not isinstance(value, (list, dict))
