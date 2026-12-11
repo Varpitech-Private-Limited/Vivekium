@@ -36,9 +36,10 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.db import new_engine
 from app.services import email_sender_resolution as sender_resolution
 from app.services import ses_service
 from app.services.ses_service import TRANSPORT
@@ -2944,7 +2945,7 @@ def refresh_dashboard_views():
     correct even against an unmigrated database.
     """
     async def _task():
-        engine = create_async_engine(get_settings().database_url)
+        engine = new_engine()
         try:
             async with engine.connect() as conn:
                 await conn.execution_options(isolation_level="AUTOCOMMIT")

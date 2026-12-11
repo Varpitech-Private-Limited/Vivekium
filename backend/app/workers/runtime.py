@@ -58,9 +58,10 @@ from dataclasses import dataclass
 from typing import Any, Callable, Literal
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.config import get_settings
+from app.core.db import new_engine
 from app.workers import jobs, status
 from app.workers.registry import TaskSpec, resolve
 
@@ -210,7 +211,7 @@ async def worker_session():
     proven under `tenant_worker_session`. A task that belongs to one tenant
     and has been proven opens `tenant_worker_session` instead.
     """
-    engine = create_async_engine(get_settings().database_url, pool_pre_ping=True)
+    engine = new_engine(pool_pre_ping=True)
     try:
         factory = async_sessionmaker(engine, expire_on_commit=False)
         async with factory() as session:
@@ -260,8 +261,7 @@ async def tenant_worker_session(tenant_id: uuid.UUID):
     role = _app_role()
     if role is not None:
         scope["role"] = role
-    engine = create_async_engine(
-        get_settings().database_url,
+    engine = new_engine(
         pool_pre_ping=True,
         connect_args={"server_settings": scope},
     )

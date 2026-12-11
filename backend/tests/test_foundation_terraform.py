@@ -132,7 +132,7 @@ def test_the_worker_sends_mail_only_as_the_platform_identity():
     send as the mail module's identity and set, never as any identity."""
     iam = _source(MODULES / "functions" / "iam.tf")
     assert "identity/*" not in iam and "configuration-set/*" not in iam
-    assert re.search(r'actions\s*=\s*\["ses:SendEmail"\]\s*\n\s*resources\s*=\s*var\.mail_resource_arns', iam)
+    assert re.search(r'actions\s*=\s*\["ses:SendEmail", "ses:SendRawEmail"\]\s*\n\s*resources\s*=\s*var\.mail_resource_arns', iam)
     call = _module_call(_source(PRODUCTION / "main.tf"), "functions")
     assert "mail_resource_arns     = [module.mail.identity_arn, module.mail.configuration_set_arn]" in call
     assert "SES_CONFIGURATION_SET          = module.mail.configuration_set_name" in call
