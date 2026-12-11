@@ -26,9 +26,22 @@ interface FormItem {
 interface FormPayload {
   candidate_name: string | null;
   employer_name: string | null;
+  designation: string | null;
+  started_on: string | null;
+  ended_on: string | null;
   items: FormItem[];
   expires_at: string;
 }
+
+const day = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      })
+    : "Not stated";
 
 export default function VerifyEmploymentPage() {
   const params = useParams<{ token: string }>();
@@ -114,7 +127,9 @@ export default function VerifyEmploymentPage() {
     );
   }
 
-  const unanswered = form.items.filter((item) => !(item.key in answers));
+  const unanswered = form.items.filter(
+    (item) => item.required && !(item.key in answers),
+  );
 
   return (
     <main className="mx-auto max-w-xl px-4 py-16">
@@ -131,6 +146,18 @@ export default function VerifyEmploymentPage() {
             Please confirm each statement below. This takes under two minutes,
             and the link works once.
           </p>
+          <dl className="text-sm">
+            <div>
+              <dt className="inline font-medium">Job title stated: </dt>
+              <dd className="inline">{form.designation ?? "Not stated"}</dd>
+            </div>
+            <div>
+              <dt className="inline font-medium">Employment period stated: </dt>
+              <dd className="inline">
+                {day(form.started_on)} to {day(form.ended_on)}
+              </dd>
+            </div>
+          </dl>
           <ul className="space-y-4">
             {form.items.map((item) => (
               <li key={item.key} className="space-y-1.5">

@@ -7,9 +7,10 @@ verification, dashboard, portal (candidate portal).
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api import health as health_api
@@ -52,6 +53,7 @@ from app.api import (
 from app.core.config import get_settings
 from app.core.logging import RequestIdMiddleware, configure_logging
 from app.core.origin_check import OriginCheckMiddleware
+from app.services.bgv_workflow import BGVIncomplete
 
 # Before anything logs. structlog was previously running unconfigured, beside
 # the stdlib rather than through it; `configure_logging` is the one place that
@@ -192,6 +194,14 @@ if get_settings().expose_request_diagnostics:
 app.add_middleware(RequestIdMiddleware)
 
 API_PREFIX = "/api/v1"
+
+@app.exception_handler(BGVIncomplete)
+async def _bgv_incomplete(_: Request, exc: BGVIncomplete) -> JSONResponse:
+    """The offer gate refuses from inside `apply_transition`, which every stage
+    route calls, so the 409 is said once here rather than in each of them."""
+    return JSONResponse(status_code=409, content={"detail": exc.message})
+
+
 app.include_router(auth.router, prefix=f"{API_PREFIX}/auth", tags=["auth"])
 app.include_router(admin.router, prefix=f"{API_PREFIX}/admin", tags=["admin"])
 app.include_router(companies.router, prefix=f"{API_PREFIX}/companies", tags=["companies"])
