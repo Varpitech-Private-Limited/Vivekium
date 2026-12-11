@@ -26,3 +26,9 @@ variable "instance_type" {
   type    = string
   default = "t4g.nano"
 }
+
+variable "ami_id" {
+  description = "Pins the image. Null follows the latest Amazon Linux, which replaces the NAT whenever AWS publishes a newer one."
+  type        = string
+  default     = null
+}

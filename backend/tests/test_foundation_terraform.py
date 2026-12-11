@@ -235,7 +235,8 @@ def test_the_nat_swaps_before_installing_and_a_new_script_means_a_new_instance()
     assert '[ "$installed" = 1 ]' in script
     nat = (REPO / "infra" / "modules" / "nat" / "main.tf").read_text(encoding="utf-8")
     assert "user_data_replace_on_change = true" in nat
-    assert re.search(r"ignore_changes\s*=\s*\[ami\]", nat), "a newer AMI must not replace the running NAT"
+    production = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
+    assert re.search(r'module "nat".*?ami_id\s*=\s*"ami-[0-9a-f]+"', production, re.S), "production pins the NAT image"
 
 
 def test_the_parameter_path_is_granted_as_the_loader_asks_for_it():
