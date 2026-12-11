@@ -13,11 +13,12 @@ const PEOPLE = [
   { initials: "SK", name: "Saravan Kumar M K", role: "Founding engineer" },
 ] as const;
 
-/** Company (#company): who is behind Vivekium. */
+/** Company (/company): who is behind Vivekium. */
 export function CompanySection() {
   return (
     <Band id="company" tone="canvas" labelledBy="company-title">
-      <BandHeading id="company-title" eyebrow="Company" title="Built by a leader who has sat in the chair." />
+      <BandHeading
+        as="h1" id="company-title" eyebrow="Company" title="Built by a leader who has sat in the chair." />
       <div className="mt-10 grid gap-5 min-[920px]:grid-cols-2">
         {PEOPLE.map((person) => (
           <article key={person.name} className="flex items-center gap-4 rounded-xl border border-border bg-surface p-6">

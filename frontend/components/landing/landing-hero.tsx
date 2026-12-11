@@ -1,10 +1,10 @@
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
+import SketchCityHero from "@/components/ui/sketch-city-hero";
 
-import { Band } from "./band";
 import { KiteChart } from "./grade-visuals";
-import { SAMPLE_CANDIDATES, type SampleCandidate } from "./sample-analysis";
+import { type SampleCandidate } from "./sample-analysis";
 
 /** The Overall analysis card: kite, phrase and next-round suggestion, all in words. */
 export function OverallCard({ candidate, label }: { candidate: SampleCandidate; label: string }) {
@@ -30,31 +30,25 @@ export function OverallCard({ candidate, label }: { candidate: SampleCandidate; 
   );
 }
 
-/** The cover: the promise on the left, a fictional sample card on the right (below on phones). */
+/** The cover of `/`: the rule book's promise over the city drawing. */
 export function LandingHero() {
   return (
-    <Band tone="canvas" labelledBy="hero-title" className="pt-28 md:pt-32 lg:pt-36">
-      <div className="grid items-center gap-10 min-[920px]:grid-cols-[1.15fr_.85fr] min-[920px]:gap-16">
-        <div>
-          <p className="type-eyebrow text-teal-700">Humalligence · For the leaders who own the hire</p>
-          <h1 id="hero-title" className="mt-4 type-display text-ink">
-            Acquire Human Intelligence. Autonomously.
-          </h1>
-          <p className="mt-6 type-lead text-ink">Evidence-based. Business-matched. Applied agentic AI.</p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Button asChild size="xl">
-              <Link href="/#demo">Book Demo</Link>
-            </Button>
-            <Button asChild size="xl" variant="outline">
-              <Link href="/#report">See a sample analysis</Link>
-            </Button>
-          </div>
-          <p className="mt-6 text-sm text-muted-foreground">
-            Nothing is assessed until your team has locked the role.
-          </p>
-        </div>
-        <OverallCard candidate={SAMPLE_CANDIDATES[0]} label="V-HINT Analysis · Sample · fictional candidate" />
-      </div>
-    </Band>
+    <SketchCityHero
+      eyebrow="Humalligence · For the leaders who own the hire"
+      headline={["Acquire Human Intelligence.", "Autonomously."]}
+      tagline="Evidence-based. Business-matched. Applied agentic AI."
+      note="Nothing is assessed until your team has locked the role."
+      height="max(100svh, 46rem)"
+      actions={
+        <>
+          <Button asChild size="xl">
+            <Link href="/demo">Book Demo</Link>
+          </Button>
+          <Button asChild size="xl" variant="outline">
+            <Link href="/report">See a sample analysis</Link>
+          </Button>
+        </>
+      }
+    />
   );
 }

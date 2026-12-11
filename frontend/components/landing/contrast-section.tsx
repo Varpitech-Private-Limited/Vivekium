@@ -14,11 +14,12 @@ const VIVEKIUM = [
   "What each candidate has actually done.",
 ];
 
-/** Why Vivekium (#why): what other tools read against what Vivekium reads. */
+/** Why Vivekium (/why): what other tools read against what Vivekium reads. */
 export function ContrastSection() {
   return (
     <Band id="why" tone="surface" labelledBy="why-title">
-      <BandHeading id="why-title" eyebrow="Why Vivekium" title="Most systems rank people. You still have to know them." />
+      <BandHeading
+        as="h1" id="why-title" eyebrow="Why Vivekium" title="Most systems rank people. You still have to know them." />
       <div className="mt-10 grid gap-5 min-[920px]:grid-cols-2">
         <article className="rounded-xl border border-border bg-canvas p-6 sm:p-8">
           <h3 className="type-eyebrow text-muted-foreground">What most tools read</h3>
