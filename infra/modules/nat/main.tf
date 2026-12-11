@@ -34,7 +34,7 @@ resource "aws_instance" "this" {
   # checkov:skip=CKV_AWS_88: a NAT instance needs a public address; the auto-assigned one lets dnf work at boot before the Elastic IP attaches
   # checkov:skip=CKV2_AWS_41: the contract forbids an IAM role on the NAT instance; it calls no AWS API
   # checkov:skip=CKV_AWS_126: detailed monitoring bills per metric; the 5 minute status checks drive recovery
-  ami                         = data.aws_ssm_parameter.al2023_arm64.insecure_value
+  ami                         = coalesce(var.ami_id, data.aws_ssm_parameter.al2023_arm64.insecure_value)
   instance_type               = var.instance_type
   subnet_id                   = var.public_subnet_id
   vpc_security_group_ids      = [aws_security_group.this.id]

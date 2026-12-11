@@ -48,6 +48,8 @@ module "nat" {
   public_subnet_id        = module.network.public_subnet_ids[1]
   private_route_table_ids = module.network.private_route_table_ids
   alarm_topic_arn         = module.observability.alarm_topic_arn
+  # Pinned 2026-12-11: a newer image must not replace the running NAT during a release.
+  ami_id = "ami-07509c0220a6594e1"
 }
 
 module "database" {
