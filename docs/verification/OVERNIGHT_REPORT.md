@@ -1,69 +1,67 @@
-# Overnight report, 2026-12-09 night (I-54)
+# Run report, 2026-12-10 and 2026-12-11 (I-57)
 
-**Status: finished.** The run stopped. It will not start again on its own.
-
-Written 2026-12-10 01:45 IST by the scheduled resume task. The last heartbeat was 2026-12-09 05:55 IST. Nothing happened for about 20 hours after that. I-54 gave the agent authority "for that night only". That night is over. So this resume did only read-only checks and wrote this report. It merged nothing, applied nothing and approved no deployment.
+**Status:** the run is not finished. Large items remain (see "Not done").
 
 ## Live address
 
-- `https://vivekium.com` and `https://www.vivekium.com`: answer 200, but from Squarespace (`198.185.159.144`), not from AWS.
-- `https://app.vivekium.com` and `https://demo.vivekium.com`: no answer. The new site is **not live**.
+- `https://vivekium.com` and `https://www.vivekium.com`: the public site.
+- `https://app.vivekium.com`: the product.
 
-Evidence: `curl` from this machine, 2026-12-10 01:44 IST. The name servers are still `nse1` to `nse4.squarespacedns.com`.
+**What you can click:** home page, Pricing (Trial, Starter, Growth, Scale, Pro), Terms, Privacy, the Sign in page and the Create account page.
 
-## Why it is not live
+**Not tried by anyone on this release:** signing in, posting a job, applying, taking an assessment, paying.
 
-Both releases failed in the step "Apply and promote":
+## A serious fault, found and repaired
 
-| Run | Commit | Result |
+Until about 05:45 IST on 2026-12-11, **no button on the site worked**. Every script file answered "403". The release never copied those files to their storage place. The pages still looked right, and the checks passed because they only asked for the page.
+
+I copied the files by hand and the site works. The permanent fix is in pull request #88.
+
+Evidence: storage held 0 files before; 108 files after; 16 of 16 scripts answer 200 on both addresses; Sign in and Pricing work in a browser.
+
+## What you must do
+
+1. **Email is still restricted.** AWS refused the request to send to anyone. Open AWS Support Center, case `179692692300262`, and reply with how the mail is used. Until AWS agrees, the product can mail only checked addresses, 200 a day.
+2. **Sign-in change (#87) is waiting for you.** It signs everyone out once and no real sign-in has been tried with it. Say when you can test sign-in straight after its release.
+3. **The Terms page is now wrong about payment.** It says plans renew monthly. The site now sells one-time plans. The old text stays until a lawyer checks the new text. The payment key is a **test** key, so no real money can move. Do not change it to a live key before the Terms are fixed.
+4. **Two webhook secrets are missing.** In AWS Parameter Store (Mumbai), type SecureString:
+   - `/vivekium/production/webhooks/RAZORPAY_WEBHOOK_SECRET`
+   - `/vivekium/production/webhooks/INBOUND_WEBHOOK_SECRET`
+
+   Razorpay webhook address: `https://app.vivekium.com/api/v1/billing/webhook/razorpay`. A new release is needed after you type them.
+5. **Lawyer check** of the candidate consent text, version 2026-12-11.
+
+## Done
+
+| What | Pull request | Release run |
 |---|---|---|
-| 48190217913 | #62 (DNS record) | failure, 2026-12-09 00:49 UTC |
-| 48193740692 | #59 (two images) | failure, 2026-12-09 01:51 UTC |
+| Task queues | #80 | 48617532302 |
+| Email through Amazon SES | #81 | 48620569780 |
+| V-HINT Analysis core | #83 | 48628781129 |
+| Files upload straight to storage | #82 | 48631754548 |
+| Consent, access and background check | #84 | 48636549707 |
+| Webhook receiver | #85 | 48674435504 |
+| New price plans | #86 | 48677138056 |
+| Script upload fix, recording playback allowed | #88 | 48683639078 |
 
-Each run failed for the same two reasons:
+Each run ended "success". Digests and live checks are in `OVERNIGHT_PROGRESS.md`.
 
-1. **CloudFront `CNAMEAlreadyExists`.** Another CloudFront distribution still holds the names `vivekium.com`, `www`, `app` or `demo`. Account `646145579297` has no distribution at all. So the holder is in another account, most likely the suspended account `589885114704`. This risk was written down before, in `DNS_MAIL_LOSS_2026-12-09.md`.
-2. **EC2 `InsufficientInstanceCapacity`.** AWS had no `t4g.nano` free in `ap-south-1a` for the NAT instance. AWS says `ap-south-1b` and `ap-south-1c` have capacity. The NAT module takes `module.network.public_subnet_ids[0]` in `infra/production/main.tf`, which is `ap-south-1a`.
+## Failed
 
-What exists in AWS now (read 2026-12-10): Lambda functions `vivekium-web`, `vivekium-api`, `vivekium-worker`; Aurora cluster `vivekium`, `available`, minimum capacity 0 (it sleeps when idle); certificate for `vivekium.com` `ISSUED`; no running EC2 instance; no CloudFront distribution.
+- Amazon SES production access: **denied**.
 
-## Squarespace records
+## Not done
 
-Nothing changed at Squarespace (I-53). The four certificate CNAMEs the owner added on 2026-12-09 stay. Do **not** add the site records yet: there is no CloudFront address to point at. After a release succeeds, add these, with the `dXXXX.cloudfront.net` name the release prints:
+- #87 sign-in across both addresses: ready, checks green, held for you (step 2).
+- Proctoring and new assessment rules: partly written, saved on branch `feat/phase5-proctoring`.
+- Video and audio processing task has no access to the database or the uploaded files.
+- BGV section in the PDF, question and answer download, KPI/KRA attachment, analysis PDF.
+- New AI layer (rebuild phase 4), chat with live voice, recording playback screen.
+- V-HINT steps 10 and 11, restore rehearsal, security review, removal of the old pipeline.
+- Dependency update pull requests (Dependabot): not reviewed.
 
-| Host | Type | Value |
-|---|---|---|
-| `www` | CNAME | `dXXXX.cloudfront.net` |
-| `app` | CNAME | `dXXXX.cloudfront.net` |
-| `demo` | CNAME | `dXXXX.cloudfront.net` |
-| `@` | ALIAS | `dXXXX.cloudfront.net` (only if Squarespace allows it beside MX and TXT; not tried) |
+## Not checked
 
-Never touch the MX, TXT or Google verification records.
-
-## Owner-only steps
-
-1. Free the names in the old account. Sign in to `589885114704`. In CloudFront, remove the alternate domain names from its distribution (or disable and delete that distribution). The agent has no access to that account.
-2. Approve a code fix for the NAT instance: use `public_subnet_ids[1]` (`ap-south-1b`) in `infra/production/main.tf`. One line, not made tonight.
-3. Then re-run the release and approve the `Production` deployment.
-4. Decide on the open pull requests below. I-54 has expired, so the agent will not merge them without you.
-
-## Done, failed, not done
-
-**Done (evidence in `OVERNIGHT_PROGRESS.md`, `VERIFICATION_RESULTS.md`):**
-
-- Secrets loaded into Parameter Store (names only).
-- Live model check: `gpt-6.1-terra` and `gpt-6-luna` pass; `gpt-6-terra` does not exist (I-55).
-- PR #62 and PR #59 merged.
-
-**Failed:**
-
-- Releases 48190217913 and 48193740692, for the two reasons above.
-
-**Not done (pull requests still open, CI green unless noted):**
-
-- #66 Wave 0 documents and model ids (this branch).
-- #67 database IAM sign-in, migrations in the release (blocked: needs review).
-- #65 sessions, #64 proctoring state (behind `main`), #63 rate limits (behind `main`), #68 schedules.
-- #75 landing page (behind `main`).
-- Tasks 3.5, 3.7, 3.10 and Waves 2 to 5: not finished. Subagent work on 3.5 and 3.7 left no open pull request.
-- Dependabot pull requests: not reviewed.
+- Playing a recording in a browser, uploading a file, and the proctoring model files: all need a signed-in person.
+- One real task through each of the five queues.
+- Sending a real email.
