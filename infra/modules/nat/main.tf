@@ -47,6 +47,11 @@ resource "aws_instance" "this" {
   # cloud-init runs the script once per instance, so a changed script needs a new instance.
   user_data_replace_on_change = true
 
+  # The "latest" AMI moves on its own; a newer image must not replace the running NAT (2026-12-11 plan drift).
+  lifecycle {
+    ignore_changes = [ami]
+  }
+
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
