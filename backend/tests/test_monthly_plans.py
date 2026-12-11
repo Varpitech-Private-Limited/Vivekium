@@ -1,4 +1,4 @@
-"""Monthly price contract and completed-assessment accounting."""
+"""Legacy monthly terms (existing subscribers, T-04) and completed-assessment accounting."""
 from __future__ import annotations
 
 import hashlib
@@ -7,7 +7,7 @@ import hmac
 from app.models.billing import (
     EVENT_COMPLETED, EVENT_INCOMPLETE, EVENT_NO_SHOW,
     EVENT_OLD_PROFILE_REVIEW, ROLE_NON_STEM, ROLE_STEM,
-    STARTER_PACK_SLUG, SUBUNITS_PER_CREDIT, CREDIT_PACKS,
+    SUBUNITS_PER_CREDIT,
     consumption_subunits,
 )
 from app.services.monthly_plans import PLANS
@@ -36,24 +36,6 @@ def test_a_credit_always_buys_one_completed_assessment() -> None:
         assert consumption_subunits(EVENT_COMPLETED, role) == SUBUNITS_PER_CREDIT
         for event in (EVENT_INCOMPLETE, EVENT_NO_SHOW, EVENT_OLD_PROFILE_REVIEW):
             assert consumption_subunits(event, role) is None
-
-
-def test_starter_is_the_only_top_up() -> None:
-    assert set(CREDIT_PACKS) == {STARTER_PACK_SLUG}
-    purchased, bonus = CREDIT_PACKS[STARTER_PACK_SLUG]
-    assert purchased + bonus == 75
-
-
-def test_subscription_signature_uses_payment_then_subscription(monkeypatch) -> None:
-    monkeypatch.setattr(razorpay, "config", lambda: razorpay.RazorpayConfig("key", "secret", "webhook"))
-    message = "pay_123|sub_456"
-    signature = hmac.new(b"secret", message.encode(), hashlib.sha256).hexdigest()
-    assert razorpay.verify_subscription_signature(
-        subscription_id="sub_456", payment_id="pay_123", signature=signature,
-    )
-    assert not razorpay.verify_subscription_signature(
-        subscription_id="sub_456", payment_id="pay_123", signature="bad",
-    )
 
 
 @pytest.mark.asyncio

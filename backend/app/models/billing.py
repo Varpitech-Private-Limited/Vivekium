@@ -1,4 +1,4 @@
-"""Monthly assessment allowances, Starter top-ups and the credit ledger.
+"""C-11 plans, legacy monthly allowances and the credit ledger.
 
 Historical one-time purchase rows remain readable at their original terms.
 
@@ -206,35 +206,46 @@ class WebhookEvent(Base, UUIDPKMixin, CreatedAtMixin):
 # ── Credit-pack purchases (Master Directive Part 5) ──────────────────────────
 
 #: Historical unit rate, retained only for rendering invoices issued before
-#: monthly pricing. New sales use the Starter bundle and monthly plan prices.
+#: monthly pricing. New sales use the C-11 plans (`BillingPlan`).
 PRICE_PER_CREDIT_INR = 600
 #: 18% GST, collected on every transaction and remitted (Rule 7). Stored per
 #: purchase in rupees, computed from the subtotal at purchase time.
 GST_RATE_PERCENT = 18
-#: The sole top-up sold under monthly pricing.
-STARTER_PACK_SLUG = "starter_pack_75"
-STARTER_PACK_CREDITS_PURCHASED = 75
-STARTER_PACK_BONUS_CREDITS = 0
-STARTER_PACK_TOTAL_CREDITS = (
-    STARTER_PACK_CREDITS_PURCHASED + STARTER_PACK_BONUS_CREDITS
-)
-STARTER_PACK_PRICE_INR = 24_000
+#: The Starter top-up sold before the C-11 plans. Kept only so invoices issued
+#: for it keep their original description.
+LEGACY_STARTER_TOPUP_SLUG = "starter_pack_75"
 
-#: slug -> (completed assessment credits, bonus credits).
-CREDIT_PACKS: dict[str, tuple[int, int]] = {
-    STARTER_PACK_SLUG: (
-        STARTER_PACK_CREDITS_PURCHASED,
-        STARTER_PACK_BONUS_CREDITS,
-    ),
-}
 
-#: The customer-facing name of each pack, resolved server-side so an invoice,
-#: an email and the billing page cannot call one pack three things.
-#:
-#: Distinct from the monthly Starter subscription.
-CREDIT_PACK_LABELS: dict[str, str] = {
-    STARTER_PACK_SLUG: "Starter top-up, 75 assessments",
-}
+class BillingPlan(Base):
+    """One C-11 plan: a fixed number of reports for a price excluding GST.
+
+    The single price source (V-48). Seeded by migration
+    `0140_credits_billing_plans`; the application only reads it. The id is
+    what Buy Now carries and what a purchase stores as `pack_slug`.
+    """
+
+    __tablename__ = "billing_plans"
+
+    id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    name: Mapped[str] = mapped_column(String(40), nullable=False)
+    #: Reports, each one V-HINT Analysis with its BGV section (one credit, V-39).
+    reports: Mapped[int] = mapped_column(Integer, nullable=False)
+    price_inr: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: A one-time plan (Trial) can be bought once per company.
+    one_time: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    popular: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    @property
+    def gst_inr(self) -> int:
+        """18% of the price, rounded half-up to whole rupees."""
+        return (self.price_inr * GST_RATE_PERCENT + 50) // 100
+
+    @property
+    def total_inr(self) -> int:
+        return self.price_inr + self.gst_inr
+
 
 # ── Credit validity (change request 25) ──────────────────────────────────
 #: How long a NEW grant stays spendable. Owner ruling: this applies to new
@@ -280,7 +291,7 @@ class CreditPurchase(Base, UUIDPKMixin, CreatedAtMixin):
     pack_slug: Mapped[str] = mapped_column(String(30), nullable=False)
     credits_purchased: Mapped[int] = mapped_column(Integer, nullable=False)
     bonus_credits: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    #: credits_purchased x PRICE_PER_CREDIT_INR, excl. GST.
+    #: The plan price excluding GST, as sold.
     subtotal_inr: Mapped[int] = mapped_column(Integer, nullable=False)
     #: Historical setup fee amount; all new sales store zero.
     setup_fee_inr: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

@@ -23,23 +23,25 @@ const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: navigation.replace }) }));
 const auth = vi.hoisted(() => ({ setSession: vi.fn() }));
 vi.mock("@/lib/auth-context", () => ({ useAuth: () => ({ setSession: auth.setSession }) }));
-const checkout = vi.hoisted(() => ({ openSubscriptionCheckout: vi.fn() }));
+const checkout = vi.hoisted(() => ({ openOrderCheckout: vi.fn() }));
 vi.mock("@/lib/razorpay", () => checkout);
 
 import { ApiError } from "@/lib/api";
 import { CompanyRegisterFlow } from "./company-register-flow";
 
-const PLANS = { plans: [{
-  slug: "starter", name: "Starter", price_inr: 24000, assessments: 75,
-  gst_inr: 4320, total_inr: 28320, rollover_months: 3,
-}] };
+const PLANS = { gst_rate_percent: 18, plans: [
+  { id: "trial", name: "Trial", reports: 20, price_inr: 9999, gst_inr: 1800, total_inr: 11799,
+    one_time: true, popular: false, validity_months: 3 },
+  { id: "starter", name: "Starter", reports: 48, price_inr: 24000, gst_inr: 4320, total_inr: 28320,
+    one_time: false, popular: false, validity_months: 3 },
+] };
 
 let stage: Record<string, unknown> = { stage: "details" };
 
 function serve(overrides: Record<string, (body: unknown) => unknown> = {}) {
   http.apiGet.mockImplementation(async (path: string) => {
     if (path === "/company-onboarding/state") return stage;
-    if (path === "/company-onboarding/monthly/plans") return PLANS;
+    if (path === "/billing/public/plans") return PLANS;
     throw new Error(`unexpected GET ${path}`);
   });
   http.apiPost.mockImplementation(async (path: string, body: unknown) => {
@@ -48,10 +50,10 @@ function serve(overrides: Record<string, (body: unknown) => unknown> = {}) {
     if (path === "/company-onboarding/code/verify") {
       return { stage: "choose_pack", email: "founder@circa.com", company_name: "Circa Corp" };
     }
-    if (path === "/company-onboarding/monthly/subscribe") {
-      return { subscription_id: "sub_1", razorpay_key_id: "rzp_test" };
+    if (path === "/company-onboarding/purchase") {
+      return { razorpay_order_id: "order_1", razorpay_key_id: "rzp_test", total_inr: 28320 };
     }
-    if (path === "/company-onboarding/monthly/verify") {
+    if (path === "/company-onboarding/purchase/verify") {
       return { stage: "set_password", email: "founder@circa.com", company_name: "Circa Corp" };
     }
     if (path === "/company-onboarding/activate") {
@@ -64,6 +66,7 @@ function serve(overrides: Record<string, (body: unknown) => unknown> = {}) {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  window.history.replaceState({}, "", "/");
   stage = { stage: "details" };
 });
 
@@ -104,33 +107,29 @@ describe("register your company", () => {
     render(<CompanyRegisterFlow />);
     fireEvent.change(await screen.findByLabelText("Security code"), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Verify email" }));
-    await screen.findByText("Start your 30-day Starter pilot");
+    await screen.findByText("Choose your plan");
     expect(http.apiPost).toHaveBeenCalledWith("/company-onboarding/code/verify", {
       email: "founder@circa.com",
       code: "123456",
     });
   });
 
-  it("pays for the Starter pilot through the onboarding routes", async () => {
+  it("buys the plan Buy Now carried, through the onboarding routes", async () => {
+    window.history.replaceState({}, "", "/company/register?plan=starter");
     stage = { stage: "choose_pack", email: "founder@circa.com", company_name: "Circa Corp" };
     serve();
-    checkout.openSubscriptionCheckout.mockImplementation(async (options) => {
-      options.onSuccess({
-        razorpay_subscription_id: "sub_1",
-        razorpay_payment_id: "pay_1",
-        razorpay_signature: "sig",
-      });
+    const proof = { razorpay_order_id: "order_1", razorpay_payment_id: "pay_1", razorpay_signature: "sig" };
+    checkout.openOrderCheckout.mockImplementation(async (options) => {
+      options.onSuccess(proof);
       return true;
     });
     render(<CompanyRegisterFlow />);
-    fireEvent.click(await screen.findByRole("button", { name: "Start on Starter" }));
+    const buttons = await screen.findAllByRole("button", { name: /^Buy / });
+    expect(buttons[0].textContent).toBe("Buy Starter");
+    fireEvent.click(buttons[0]);
     await screen.findByText("Set your password");
-    expect(http.apiPost).toHaveBeenCalledWith("/company-onboarding/monthly/subscribe", { plan_slug: "starter" });
-    expect(http.apiPost).toHaveBeenCalledWith("/company-onboarding/monthly/verify", {
-      razorpay_subscription_id: "sub_1",
-      razorpay_payment_id: "pay_1",
-      razorpay_signature: "sig",
-    });
+    expect(http.apiPost).toHaveBeenCalledWith("/company-onboarding/purchase", { plan_id: "starter" });
+    expect(http.apiPost).toHaveBeenCalledWith("/company-onboarding/purchase/verify", proof);
     expect(posted().filter((path) => path.startsWith("/billing"))).toEqual([]);
   });
 

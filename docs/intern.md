@@ -271,7 +271,7 @@ Gates: **G1** checks that the job's Skills are locked and adequate. **G2** and *
 ## 13. Payments and email
 
 - **Payments:** Razorpay. Monthly plans run through Razorpay subscriptions. A top-up uses Razorpay Orders. Webhooks are verified and de-duplicated. A credit ledger in whole sub-units records every credit, with idempotency keys.
-- **Decided, pending (C-10):** replace the monthly plans with per-credit pricing. Price, GST, expiry and refunds still need the owner's settlement.
+- **Decided, pending (C-10):** move companies still on a retired monthly plan to the C-11 plans at renewal. The terms still need the owner (OPEN T-04).
 - **Email:** one writer, `email_outbox.queue_candidate_email`. It picks the sender, claims the row before sending, and is idempotent per stage.
 - **Email transport:** Amazon SES only (I-20), sesv2 under the configuration set. Platform mail from `contact@vivekium.com`, security codes from `noreply@vivekium.com`, company mail from the company's active sender (else `contact@` under the company name, recorded as a fallback).
 

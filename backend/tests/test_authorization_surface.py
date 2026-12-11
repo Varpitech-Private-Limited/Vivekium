@@ -63,7 +63,6 @@ from app.api import (
     proctoring,
     provider,
     telemetry,
-    verification,
 )
 
 ROUTERS = {
@@ -102,7 +101,6 @@ ROUTERS = {
     "proctoring": proctoring,
     "provider": provider,
     "telemetry": telemetry,
-    "verification": verification,
 }
 
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
@@ -179,10 +177,6 @@ PUBLIC_BY_DESIGN: dict[str, str] = {
     "/logout": "clears the caller's own cookies, touches no row",
     # Anonymous landing-page telemetry. There is no caller to authorize.
     "/landing-view": "anonymous, pre-account",
-    # Inbound mail webhook. Authorized by the signed verification token the
-    # handler extracts from the recipient address or the quoted body; a message
-    # carrying no valid token reaches nothing.
-    "/inbound-email": "signed token inside the message",
     # The renewal link in the six-month consent letter (feature 8). The token
     # is single use (renewal clears the stored hash), short lived, stored only
     # as a SHA-256 hash, bound to one candidate, and accepted by this route

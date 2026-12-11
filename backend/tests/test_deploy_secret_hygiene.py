@@ -615,21 +615,18 @@ _PUBLIC_BY_DESIGN: dict[str, str] = {
         "onboarding cookie; with no cookie it answers the first step and "
         "discloses nothing."
     ),
-    "/api/v1/company-onboarding/monthly/plans": (
-        "authorized by the signed onboarding cookie; lists the paid Starter "
-        "pilot for the one registration the cookie names."
+    "/api/v1/company-onboarding/purchase": (
+        "authorized by the signed onboarding cookie; Buy Now creates a "
+        "Razorpay Order for one published plan id for the verified "
+        "registration."
     ),
-    "/api/v1/company-onboarding/monthly/subscribe": (
-        "authorized by the signed onboarding cookie; creates a Starter "
-        "subscription for the verified registration."
-    ),
-    "/api/v1/company-onboarding/monthly/verify": (
-        "authorized by the signed onboarding cookie and the Razorpay "
-        "subscription signature; access follows only a captured full charge."
+    "/api/v1/company-onboarding/purchase/verify": (
+        "authorized by the signed onboarding cookie and the Razorpay order "
+        "signature; access follows only the settled purchase."
     ),
     "/api/v1/company-onboarding/activate": (
-        "authorized by the signed onboarding cookie AND a paid monthly "
-        "charge for its company; it creates the "
+        "authorized by the signed onboarding cookie AND a paid plan "
+        "purchase for its company; it creates the "
         "password sign-in for exactly the registered address and opens the "
         "company session."
     ),
@@ -672,11 +669,8 @@ _PUBLIC_BY_DESIGN: dict[str, str] = {
     ),
     # Signature-verified inbound webhooks. They cannot carry a session because
     # the caller is a vendor, and each verifies a signature before it acts.
-    "/api/v1/billing/webhook/razorpay": (
-        "verifies X-Razorpay-Signature against RAZORPAY_WEBHOOK_SECRET, which "
-        "is held by no other service."
-    ),
-    "/api/v1/verification/inbound-email": "the inbound-email parser's webhook.",
+    # (Razorpay and the inbound-mail relay land on the webhook receiver
+    # function, not on the api, since task 3.10.)
     "/api/v1/email-senders/events/ses": (
         "SES delivery/bounce/complaint notifications over SNS (2026-09-05 "
         "spec, Corporate Email System section 8). The handler verifies the "
@@ -694,12 +688,13 @@ _PUBLIC_BY_DESIGN: dict[str, str] = {
     "/api/v1/employers": "the public employer directory search.",
     # The published price list (owner spec 2026-09-29, section 4.2). The
     # public /pricing page renders it, so it is read before any account
-    # exists. It reads no tenant and no table: the catalogue is code, the
-    # figures every checkout quote and GST invoice use, and it carries no
-    # account's setup-fee waiver or trial state. Rate limited.
+    # exists. It reads no tenant: only the global `billing_plans` table the
+    # C-11 seed migration wrote (V-48), the figures every checkout and GST
+    # invoice use, and no account's trial state.
     "/api/v1/billing/public/plans": (
-        "the platform's published monthly plan list for the public pricing "
-        "page, built from code constants; it reads no tenant and no row."
+        "the platform's published C-11 plan list for the landing page and the "
+        "public pricing page, read from the global billing_plans table; it "
+        "reads no tenant row."
     ),
     "/api/v1/employers/{slug}": "one public employer page with its careers list.",
     # Genuinely public, and each returns something already public.

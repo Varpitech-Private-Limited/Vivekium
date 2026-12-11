@@ -2859,7 +2859,10 @@ def send_credit_invoice_email(purchase_id: str):
                 )
                 return {"sent": False, "reason": "no recipient"}
 
-            pdf = credit_packs.render_invoice_pdf(purchase, tenant)
+            pdf = credit_packs.render_invoice_pdf(
+                purchase, tenant,
+                await credit_packs.plan_name(session, purchase.pack_slug),
+            )
             dispatch(
                 "pickready.send_email",
                 args=[
@@ -3324,5 +3327,7 @@ from app.workers import tasks_security_email  # noqa: E402,F401
 from app.workers import tasks_leadership  # noqa: E402,F401
 # The job-ledger sweep (2026-11-01), registered by the same import rule.
 from app.workers import tasks_jobs  # noqa: E402,F401
+# The webhook receiver's two tasks (rebuild task 3.10), registered the same way.
+from app.workers import tasks_webhooks  # noqa: E402,F401
 # The direct-upload check (rebuild phase 3, task 3.7), registered the same way.
 from app.workers import tasks_uploads  # noqa: E402,F401
