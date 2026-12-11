@@ -6,12 +6,35 @@ import { AsciiSkyline } from "@/components/landing/ascii-skyline";
 import { ThemeSwitch } from "@/components/landing/theme-switch";
 import { REQUEST_ACCESS_HREF } from "@/lib/site";
 
-/** The footer links of the rule book (LANDING_PAGE.md section 5), anchors into `/`. */
-const SECTIONS = [
-  { href: "/#why", label: "Why" },
-  { href: "/#report", label: "V-HINT Analysis" },
-  { href: "/#company", label: "Company" },
-  { href: "/#investment", label: "Investment" },
+const COLUMNS = [
+  {
+    title: "Product",
+    links: [
+      { href: "/why", label: "Why" },
+      { href: "/report", label: "V-HINT Analysis" },
+      { href: "/pricing", label: "Pricing" },
+      { href: "/docs", label: "Documentation" },
+    ],
+  },
+  {
+    title: "Company",
+    links: [
+      { href: "/company", label: "Company" },
+      { href: "/investment", label: "Investment" },
+      { href: "/about", label: "About" },
+      { href: "/insights", label: "Insights" },
+      { href: "/employers", label: "Employers" },
+    ],
+  },
+  {
+    title: "Get started",
+    links: [
+      { href: "/demo", label: "Book Demo" },
+      { href: "/company/register", label: "Register company" },
+      { href: "/company/login", label: "Company log in" },
+      { href: "/login", label: "Candidate log in" },
+    ],
+  },
 ];
 
 /** The legal pages stay one click from every public page. */
@@ -61,17 +84,22 @@ export function SiteFooter() {
             </p>
           </address>
 
-          <nav aria-label="Site sections" className="mt-10">
-            <ul className="flex flex-wrap gap-x-6 gap-y-3">
-              {SECTIONS.map((item) => (
-                <li key={item.href}>
-                  <Link href={item.href} className={LINK}>
-                    {item.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
+          <div className="mt-10 grid grid-cols-2 gap-8 sm:grid-cols-3">
+            {COLUMNS.map((column) => (
+              <nav key={column.title} aria-label={column.title}>
+                <h2 className="text-base font-medium text-ink">{column.title}</h2>
+                <ul className="mt-4 space-y-3">
+                  {column.links.map((item) => (
+                    <li key={item.href}>
+                      <Link href={item.href} className={LINK}>
+                        {item.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            ))}
+          </div>
         </div>
 
         <div className="mt-10">

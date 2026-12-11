@@ -14,7 +14,7 @@ function go(host: string | null, path: string, cookie = "") {
 
 describe("proxy across hosts", () => {
   it("keeps the sign-in and marketing pages on the business site", () => {
-    for (const path of ["/", "/login", "/company/login", "/privacy", "/employers/acme"]) {
+    for (const path of ["/", "/why", "/report", "/company", "/investment", "/demo", "/pricing", "/about", "/login", "/company/login", "/privacy", "/employers/acme"]) {
       expect(go("vivekium.com", path)).toBeNull();
     }
   });

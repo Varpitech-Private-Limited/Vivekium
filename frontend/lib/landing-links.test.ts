@@ -18,7 +18,7 @@
  *   * the proxy admits it WITHOUT a session, so a visitor is never bounced to
  *     /login by a link on a public page (the one signed-in destination is
  *     declared below with its reason);
- *   * an anchor names a section id the landing page actually mounts;
+ *   * an anchor names a section id a landing section actually mounts;
  *   * a `mailto:` is the request-access address;
  *   * no token-addressed route is linked bare, and no dead parameter returns.
  */
@@ -35,8 +35,9 @@ const publicDir = join(appDir, "(public)");
 
 /** The landing page, its sections and the frame it renders. */
 const landingComponentsDir = join(frontend, "components", "landing");
+const PAGES = ["/why", "/report", "/company", "/investment", "/demo"];
 const LANDING_FILES = [
-  ...["landing-page.tsx", "site-header.tsx", "site-footer.tsx"].map((name) =>
+  ...["landing-page.tsx", "site-header.tsx", "site-footer.tsx", ...PAGES.map((p) => `${p.slice(1)}/page.tsx`)].map((name) =>
     join(publicDir, name),
   ),
   ...readdirSync(landingComponentsDir)
@@ -179,28 +180,27 @@ describe("the landing page's links", () => {
     expect(refused).toEqual([]);
   });
 
-  it("sends the demo and sample actions to their sections", () => {
+  it("sends the demo and sample actions to their pages", () => {
     expect(links.filter(({ target }) => target.includes("#pricing"))).toEqual([]);
     const hero = read(join(landingComponentsDir, "landing-hero.tsx"));
-    expect(hero).toContain('href="/#demo"');
+    expect(hero).toContain('href="/demo"');
     // V-15 (replaces the 2026-11-26 ruling): the cover offers a fictional sample.
-    expect(hero).toContain('href="/#report"');
+    expect(hero).toContain('href="/report"');
     const header = read(join(publicDir, "site-header.tsx"));
-    for (const anchor of ["/#login", "/#demo"]) {
-      expect(header, anchor).toContain(`"${anchor}"`);
+    for (const target of ["/login", "/demo"]) {
+      expect(header, target).toContain(`"${target}"`);
     }
   });
 
-  it("points every in-page anchor at a mounted landing section", () => {
+  // Owner, 2026-12-11: real sub-pages, never one scroll with anchors.
+  it("serves every section on its own page and links no anchor into /", () => {
+    const routes = pageRoutes();
+    for (const path of PAGES) expect(routes, path).toContain(path);
+    expect(links.filter(({ target }) => target.startsWith("/#"))).toEqual([]);
     const ids = mountedIds();
-    const missing = links
-      .filter(({ target }) => target.startsWith("#") || target.startsWith("/#"))
-      .filter(({ target }) => !ids.has(target.split("#")[1]));
-    expect(missing).toEqual([]);
-    // LANDING_PAGE.md section 4: the six anchors of the one page.
-    for (const id of ["why", "report", "company", "investment", "demo", "login"]) {
-      expect(ids.has(id), id).toBe(true);
-    }
+    expect(
+      links.filter(({ target }) => target.startsWith("#") && !ids.has(target.slice(1))),
+    ).toEqual([]);
   });
 
   it("writes to the request-access mailbox and nowhere else by mail", () => {
@@ -211,12 +211,14 @@ describe("the landing page's links", () => {
     expect(mail.filter(({ target }) => !allowed.has(target))).toEqual([]);
   });
 
-  it("links the four section anchors from the header and the footer", () => {
-    for (const name of ["site-header.tsx", "site-footer.tsx"]) {
-      const source = read(join(publicDir, name));
-      for (const anchor of ["/#why", "/#report", "/#company", "/#investment"]) {
-        expect(source, `${name} ${anchor}`).toContain(`"${anchor}"`);
-      }
+  it("links every page from the footer and the section pages from the header", () => {
+    const header = read(join(publicDir, "site-header.tsx"));
+    for (const path of ["/why", "/report", "/company", "/investment"]) {
+      expect(header, path).toContain(`"${path}"`);
+    }
+    const footer = read(join(publicDir, "site-footer.tsx"));
+    for (const path of [...PAGES, "/pricing", "/about", "/privacy", "/terms"]) {
+      expect(footer, path).toContain(`"${path}"`);
     }
   });
 

@@ -1,8 +1,9 @@
 /**
- * Draws the sign-in art: Vivekium's own business district in fine ink,
- * as two transparent layers `components/auth-shell.tsx` stacks (`skyline.webp` behind,
+ * Draws the landing cover and sign-in art: Vivekium's own business district in fine ink,
+ * as two transparent layers `components/ui/sketch-city-hero.tsx` and
+ * `components/auth-shell.tsx` stack (`skyline.webp` behind,
  * `streets.webp` in front). Run `node scripts/draw-hero-city.mjs`; it also
- * prints the SKY profile of the drawing.
+ * prints the SKY profile `sketch-city-hero.tsx` places copy by.
  * Everything is seeded, so a rerun draws the same picture.
  */
 import { mkdirSync } from "node:fs";
