@@ -6,9 +6,9 @@ theirs; `workers/tasks.py` imports it, which is what registers it.
 WHY IT IS DISPATCHED
 --------------------
 A draft gathers public pages and makes a reasoning call, which is minutes of
-worst case and not a request handler's work (rule 4). The two synchronous
-agents (`agent_client`) are a closed set by design, and the generative
-interactive tier is capped at two, so the draft is a background task like the
+worst case and not a request handler's work (rule 4). The two drafts answered
+in the request (job description, company profile) are a closed set, and the
+generative interactive tier is capped at two, so the draft is a background task like the
 Job SWOT: the route answers 202 with a task id, and the screen polls
 `GET /leadership/me/draft/{task_id}`, which reads the run-status record.
 

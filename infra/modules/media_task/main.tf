@@ -71,7 +71,9 @@ resource "aws_ecs_task_definition" "this" {
     image     = var.image_uri
     essential = true
     # The backend image's one-shot task role (backend/docker-entrypoint.sh).
-    command                = ["agent"]
+    command = ["agent"]
+    # Lambda sets AWS_REGION itself and refuses it in a function's variables; set here so the task never falls to the code's default.
+    environment            = [for k, v in merge(var.environment, { AWS_REGION = local.region }) : { name = k, value = v }]
     readonlyRootFilesystem = true
     mountPoints            = [{ sourceVolume = "scratch", containerPath = "/tmp", readOnly = false }]
     logConfiguration = {

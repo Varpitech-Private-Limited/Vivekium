@@ -83,6 +83,7 @@ from app.schemas.provider import (
     document_slots,
 )
 from app.services import capabilities as caps
+from app.services import company_research
 from app.services import department_access
 from app.services import departments
 from app.services import direct_uploads, document_storage
@@ -91,7 +92,6 @@ from app.services import role_hierarchy
 from app.services import tenant_cache
 from app.services.audit import audit
 from app.services.owner import OwnerRoleViolation, ensure_owner_invariant
-from app.workers import agent_client
 from app.workers.dispatch import dispatch_after_commit
 
 # The invitation's password setup (auth hardening, 2026-09-29).
@@ -241,22 +241,12 @@ async def research_company_profile(
             status_code=422,
             detail="This account has no company name to research.",
         )
-    try:
-        draft = await agent_client.research_company(
-            session,
-            company=name,
-            website=(tenant.website_domain if tenant else None),
-            industry=(tenant.industry if tenant else None),
-        )
-    except agent_client.AgentInvokeError as exc:
-        # The research agent DEGRADES on its own when it finds nothing usable,
-        # returning `degraded=True` with a reason. This is the other case: the
-        # agent was never reached, so there is no draft and no reason, and an
-        # empty form would read as a finished one.
-        raise HTTPException(
-            status_code=503,
-            detail="The company research agent could not be reached. Try again in a moment.",
-        ) from exc
+    draft = await company_research.research_company(
+        session,
+        company=name,
+        website=(tenant.website_domain if tenant else None),
+        industry=(tenant.industry if tenant else None),
+    )
     await audit(
         session,
         tenant_id=user.tenant_id,

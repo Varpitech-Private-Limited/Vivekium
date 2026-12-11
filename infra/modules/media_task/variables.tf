@@ -13,16 +13,14 @@ variable "image_uri" {
   type        = string
 }
 
-variable "bucket_arns" {
-  description = "Buckets the task reads recordings from and writes results to."
+variable "environment" {
+  description = "The workers' own variables (functions module): database, table, queues, bucket, parameter path."
   type        = map(string)
+}
 
-  # The site's own assets are published only by the release; a function that
-  # could write them could serve script to every visitor.
-  validation {
-    condition     = !contains(keys(var.bucket_arns), "web_assets")
-    error_message = "bucket_arns must not include web_assets."
-  }
+variable "data_policy_json" {
+  description = "The workers' data access policy: parameters, database sign-in, table, objects, queue sends."
+  type        = string
 }
 
 variable "subnet_ids" {

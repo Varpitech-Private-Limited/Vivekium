@@ -150,11 +150,6 @@ INTERNAL_ONLY: dict[str, frozenset[str]] = {
         "RETRIEVAL_HNSW_EF_SEARCH", "RETRIEVAL_HNSW_ITERATIVE_SCAN",
         "RETRIEVAL_HNSW_MAX_SCAN_TUPLES", "RETRIEVAL_INDEX_SWEEP_BATCH",
     }),
-    # Longer than the functions' own timeouts BY DESIGN, so the function's
-    # ceiling stops the work; it moves with the Terraform timeouts, not alone.
-    "client timeout paired with the Terraform function timeouts": frozenset({
-        "AGENT_INVOKE_READ_TIMEOUT_SECONDS",
-    }),
     # Delivery, reminder and cost-telemetry constants read by the workers.
     "worker and telemetry constants": frozenset({
         "DELIVERY_MAX_RETRIES",
