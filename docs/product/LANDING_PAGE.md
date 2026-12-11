@@ -1,6 +1,6 @@
 # Landing page (vivekium.com)
 
-**Status:** decided, pending. The page on the site today is the earlier build (U-01 to U-10). The rule book below replaces it for the December 2026 launch. Nothing here is deployed.
+**Status:** built in the repository; not deployed from this change. The wording is the 7 December rule book; the shape (home page with the city drawing and the screen carousels, plus sub-pages) is U-11, 2026-12-11.
 **Source:** the landing page guidelines dated 7 December 2026, with the landing prototype (export) and the V-HINT Analysis sample page. Where the rule book and the prototype differ, the rule book wins (the guidelines say so). The guidelines are the owner's document; this page keeps the rules a builder needs and the rulings that apply to them.
 **Precedence:** the later dated owner statement wins. Items that conflict with an earlier owner statement are listed in section 6 with the ruling that settles them.
 
@@ -35,23 +35,18 @@ Varpitech is the company; Humalligence is the brand (in the hero eyebrow and dec
 
 ## 4. Page structure
 
-| # | Section | Anchor | Purpose |
-|---|---|---|---|
-| 1 | Navigation | top | Why, V-HINT Analysis, Company, Investment, Log in, Book Demo |
-| 2 | Hero | top | Promise and a live sample card, labelled as fictional |
-| 3 | Why Vivekium | #why | What other tools miss |
-| 4 | Four parameters | none | How a person is read |
-| 5 | Performance outcomes | none | What the role is judged on |
-| 6 | V-HINT Analysis | #report | The product, with two sample candidates |
-| 7 | Applied agentic AI | none | The seven agents |
-| 8 | BGV inside the report, and trust | none | Confirmation and data care |
-| 9 | Company | #company | Who is behind it |
-| 10 | Investment | #investment | Plans and prices |
-| 11 | Book Demo | #demo | The request form |
-| 12 | Log in | #login | Existing customers |
-| 13 | Footer | none | Address and links |
+Each page opens under the same header (Why, V-HINT Analysis, Company, Investment, Log in, Book Demo) and the same footer (U-11).
 
-Order of colour bands: light hero, light contrast, dark parameters, light outcomes, dark V-HINT Analysis, light agents, dark BGV and trust, light company, dark pricing, light demo, dark login, light footer.
+| Page | Sections, in order |
+|---|---|
+| `/` | Hero over the city drawing; the curved screen band; the product walkthrough (U-05); links into each page beside the fictional sample card |
+| `/why` | Why Vivekium; Four parameters; Performance outcomes; Applied agentic AI (the seven agents) |
+| `/report` | V-HINT Analysis with two sample candidates; BGV inside the report, and trust |
+| `/company` | Company |
+| `/investment` | Plans and prices |
+| `/demo` | Book Demo; Log in |
+
+`/pricing`, `/about`, `/insights`, `/docs`, `/employers`, `/privacy` and `/terms` are linked from the footer. All of these are served on vivekium.com.
 
 Layout: content width at most 1180 px; side gutter at least 16 px; section spacing 56 px on phones up to 112 px on large screens. Everything works at 400 px with no sideways scroll. Grids collapse to one column below 920 px.
 
@@ -60,7 +55,7 @@ Layout: content width at most 1180 px; side gutter at least 16 px; section spaci
 These are the owner's exact lines. Copy in the guidelines marked as final is reproduced in the prototype and must match it word for word.
 
 - **Hero:** eyebrow "Humalligence · For the leaders who own the hire"; headline "Acquire Human Intelligence. Autonomously."; line "Evidence-based. Business-matched. Applied agentic AI."; buttons "Book Demo" and "See a sample analysis"; quiet line "Nothing is assessed until your team has locked the role."
-- **Sample card:** "V-HINT Analysis · Sample · fictional candidate", Priya N., Senior Data Engineer. Always labelled as a fictional sample. On large screens it sits to the right; on phones below the text.
+- **Sample card:** "V-HINT Analysis · Sample · fictional candidate", Priya N., Senior Data Engineer. Always labelled as a fictional sample. It sits below the walkthrough on the home page, because the city drawing holds the cover (U-11).
 - **Why Vivekium:** "Most systems rank people. You still have to know them." Left card: the job description, a keyword match, a ranking with no reasons, a meeting that starts from zero. Right card: what leadership is building toward, what the function still lacks, what the role will be judged on after joining, what each candidate has actually done.
 - **Four parameters:** job-based requirements (from the hiring manager), functional alignment (from the functional head), business match (from the MD or CEO), performance outcomes (what the role is judged on). Overall analysis: "The first thing you read." One chart and one phrase in words, with a suggestion for the next round.
 - **Performance outcomes:** "No target is ever shown to a candidate. Their answer is their own history." Sample rows show Reached, Not clear and Not reached.
@@ -71,7 +66,7 @@ These are the owner's exact lines. Copy in the guidelines marked as final is rep
 - **Investment:** "Capacity for the reports you actually need." Plans in section 7.
 - **Book Demo:** "Thirty minutes. One role." Fields: name, work email, mobile number (+91), company, the role you would run first, preferred date, preferred time (IST). Button "Book my demo". Name and a valid work email are required; if either is missing: "Add your name and a work email so we can confirm the slot." The form sends the request to the Vivekium team, who reply by email with a time and a meeting link (the mail stack is T-03).
 - **Log in:** "Continue to your workspace." Fields: work email, password, sign in.
-- **Footer:** Vivekium, Varpitech, address, contact@vivekium.com; links Why, V-HINT Analysis, Company, Investment, Privacy, Terms; "© 2026 Vivekium. A Varpitech Private Limited product." Privacy and Terms pages must exist before launch (see [LEGAL_PAGES.md](LEGAL_PAGES.md)).
+- **Footer:** Vivekium, Varpitech, address, contact@vivekium.com; links to every public page, Privacy and Terms among them (U-11); "© 2026 Vivekium. A Varpitech Private Limited product." Privacy and Terms pages must exist before launch (see [LEGAL_PAGES.md](LEGAL_PAGES.md)).
 
 ## 6. Rulings on conflicts with earlier owner statements
 
@@ -101,7 +96,8 @@ Rulings: the pricing copy's "End-to-end talent acquisition tool" is replaced by 
 
 ## 8. Build notes
 
-- Single page, anchors as in section 4. Light and dark themes through colour tokens, never fixed colours.
+- Real pages as in section 4, never one scroll with anchors (U-11). Light and dark themes through colour tokens, never fixed colours.
+- The walkthrough screens (`showcase-screens.tsx`) and the band images (`public/landing/`) show current facts: words for grades, no progress bar, fictional people.
 - Sample data in one data object (two candidates). The kite chart, meters, stamps, facts and BGV status are drawn from it.
 - Overall phrase set: Highly Matching, Matching, Partly Matching, Not Matching (V-17). Parameter words: Very High, High, Medium, Low (V-18). Next-round set: Proceed, Proceed with focus areas, Hold, Do not proceed (V-29).
 - No grade is stored or shown as a number on this page.

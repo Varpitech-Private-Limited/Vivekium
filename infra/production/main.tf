@@ -137,9 +137,12 @@ module "media_task" {
   name_prefix              = local.name_prefix
   permissions_boundary_arn = local.workload_boundary_arn
   image_uri                = local.python_image.uri
-  bucket_arns              = { media = module.storage.buckets["media"].arn }
-  vpc_id                   = module.network.vpc_id
-  subnet_ids               = module.network.private_subnet_ids
+  # The task runs the same code as the workers, so it takes their settings and
+  # their data access: without them it looked for a database on localhost.
+  environment      = module.functions.environment
+  data_policy_json = module.functions.data_policy_json
+  vpc_id           = module.network.vpc_id
+  subnet_ids       = module.network.private_subnet_ids
 }
 
 module "edge" {
@@ -177,6 +180,8 @@ module "schedules" {
   name_prefix              = local.name_prefix
   permissions_boundary_arn = local.workload_boundary_arn
   target_queue_arn         = module.queues.queues["data-duties"].arn
+  # The nightly sweeps run (task 3.8). Left at the phase 2 default they never did.
+  enabled = true
   # The functions module names each role vivekium-wl-<function name>; reading
   # the name from its output also orders the grant after the role exists.
   client_role_names = [for k in ["api", "worker", "worker-long"] : "vivekium-wl-${module.functions.functions[k].name}"]

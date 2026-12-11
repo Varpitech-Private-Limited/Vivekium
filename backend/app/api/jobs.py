@@ -86,6 +86,7 @@ from app.services import credits
 from app.services import department_access
 from app.services import departments
 from app.services import job_assessment_retention
+from app.services import jd_generation
 from app.services import job_candidates
 from app.services import job_posting
 from app.services import locks
@@ -97,7 +98,6 @@ from app.services import skills
 from app.services import status_hygiene
 from app.services import telemetry_events
 from app.services.audit import audit, record_action
-from app.workers import agent_client
 from app.workers.dispatch import dispatch_after_commit
 from app.workers.schedule import schedule_once_after_commit
 
@@ -1609,13 +1609,7 @@ async def generate_jd(
         "reporting_to": body.reporting_to,
         "department": body.department,
     }
-    try:
-        generated = await agent_client.generate_jd_document(brief)
-    except agent_client.AgentInvokeError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="The job description writer could not be reached. Try again in a moment.",
-        ) from exc
+    generated = await jd_generation.generate_jd_document(brief)
 
     # ── STEM classification, at THIS moment (Master Directive Part 3 §3) ────
     # Runs on the raw AI draft before the recruiter sees it, is persisted

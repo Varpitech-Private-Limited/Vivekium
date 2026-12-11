@@ -275,12 +275,6 @@ class Settings(BaseSettings):
     scheduler_role_arn: str = ""
     schedule_target_arn: str = ""
 
-    # How long a synchronous agent invoke may take before the CLIENT gives up.
-    # Deliberately longer than the functions' own timeouts, so the function's
-    # ceiling is what stops the work: a client that times out first abandons a
-    # call that is still running and, with retries enabled, starts a second.
-    agent_invoke_read_timeout_seconds: int = 660
-
     # Auth
     #: Refused in production by `_refuse_an_unconfigured_jwt_secret`.
     jwt_secret: str = DEV_JWT_SECRET
