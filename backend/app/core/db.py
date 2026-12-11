@@ -48,8 +48,7 @@ def get_engine():
     global _engine
     if _engine is None:
         settings = get_settings()
-        _engine = create_async_engine(
-            _database_url(settings),
+        _engine = new_engine(
             pool_size=settings.db_pool_size,
             max_overflow=settings.db_max_overflow,
             pool_timeout=settings.db_pool_timeout_seconds,
@@ -57,9 +56,17 @@ def get_engine():
             pool_pre_ping=True,
             pool_use_lifo=True,
         )
-        if settings.db_iam_user:
-            _sign_each_connection(_engine, settings)
     return _engine
+
+
+def new_engine(**kwargs):
+    """An engine on this environment's database. Every runtime engine is built
+    here: a bare `settings.database_url` is localhost on the functions."""
+    settings = get_settings()
+    engine = create_async_engine(_database_url(settings), **kwargs)
+    if settings.db_iam_user:
+        _sign_each_connection(engine, settings)
+    return engine
 
 
 def _database_url(settings) -> str:
