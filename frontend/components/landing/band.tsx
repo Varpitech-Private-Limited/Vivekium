@@ -42,7 +42,10 @@ export function BandHeading({
   eyebrow,
   title,
   lead,
+  as: Heading = "h2",
 }: {
+  /** "h1" for the band that opens its page. */
+  as?: "h1" | "h2";
   id: string;
   eyebrow?: string;
   title: string;
@@ -51,9 +54,9 @@ export function BandHeading({
   return (
     <div className="max-w-3xl">
       {eyebrow ? <p className="type-eyebrow text-teal-700">{eyebrow}</p> : null}
-      <h2 id={id} className={cn("type-section-title text-ink", eyebrow && "mt-3")}>
+      <Heading id={id} className={cn("type-section-title text-ink", eyebrow && "mt-3")}>
         {title}
-      </h2>
+      </Heading>
       {lead ? <p className="mt-5 type-lead text-ink">{lead}</p> : null}
     </div>
   );

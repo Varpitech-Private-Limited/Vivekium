@@ -133,3 +133,13 @@ resource "aws_sqs_queue_policy" "events" {
   queue_url = aws_sqs_queue.events.id
   policy    = data.aws_iam_policy_document.events_queue.json
 }
+
+# Monitor only (p=none): mailbox providers expect a DMARC record; it changes no
+# delivery of the Google Workspace mail on this domain.
+resource "aws_route53_record" "dmarc" {
+  zone_id = var.zone_id
+  name    = "_dmarc.${var.domain}"
+  type    = "TXT"
+  ttl     = 1800
+  records = ["v=DMARC1; p=none"]
+}

@@ -27,6 +27,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   return [
     { url: `${SITE_URL}/`, lastModified, changeFrequency: "monthly", priority: 1 },
+    { url: `${SITE_URL}/why`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/report`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/company`, lastModified, changeFrequency: "monthly", priority: 0.6 },
+    { url: `${SITE_URL}/investment`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/demo`, lastModified, changeFrequency: "monthly", priority: 0.7 },
     {
       url: `${SITE_URL}/pricing`,
       lastModified,
