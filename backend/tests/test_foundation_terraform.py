@@ -8,6 +8,7 @@ module source (DEVOPS_DELIVERY sections 4 and 9, CLOUD_WORKLOADS).
 """
 from __future__ import annotations
 
+import ast
 import pathlib
 import re
 
@@ -275,3 +276,64 @@ def test_every_queue_has_one_worker_whose_timeout_fits_it():
     [mapping] = list(_blocks(functions, "resource", "aws_lambda_event_source_mapping"))
     assert 'function_response_types = ["ReportBatchItemFailures"]' in mapping
     assert "local.consumer[each.key]" in mapping
+
+
+# What the code asks AWS for against what the deployment gives it (audit of
+# 2026-12-11): none of these showed in CI or in a health check.
+
+APP = REPO / "backend" / "app"
+_PRODUCTION = REPO / "infra" / "production" / "main.tf"
+
+
+def _boto_services() -> set[str]:
+    found = set()
+    for path in APP.rglob("*.py"):
+        if "scripts" in path.parts:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "client"
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "boto3"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+            ):
+                found.add(node.args[0].value)
+    return found
+
+
+def test_the_application_invokes_no_other_function():
+    """The job description and company research writers invoked two Lambdas
+    that exist only in the retired pilot, so both buttons answered 503."""
+    assert "lambda" not in _boto_services()
+
+
+def test_every_aws_service_the_code_calls_is_granted_somewhere():
+    granted = "".join(_source(p) for p in MODULES.rglob("*.tf"))
+    # IAM prefixes where they differ from the boto3 client name.
+    prefix = {"sesv2": "ses", "rds": "rds-db"}
+    missing = {
+        service for service in _boto_services()
+        if not re.search(rf'"{prefix.get(service, service)}:', granted)
+    }
+    # Spoken answers stay off until Whisper replaces Transcribe (A-33).
+    assert missing <= {"transcribe"}, missing
+
+
+def test_the_media_task_gets_the_workers_settings_and_data_access():
+    """It had no variables at all, so it looked for a database on localhost and
+    for no bucket, and its role could read neither."""
+    call = _module_call(_source(_PRODUCTION), "media_task")
+    assert "module.functions.environment" in call
+    assert "module.functions.data_policy_json" in call
+    task = _module_source("media_task")
+    assert re.search(r"environment\s*=\s*\[for k, v in merge\(var\.environment", task)
+    assert "policy = var.data_policy_json" in task
+
+
+def test_the_nightly_sweeps_are_switched_on():
+    """All twenty rules sat DISABLED at the module's phase 2 default."""
+    call = _module_call(_source(_PRODUCTION), "schedules")
+    assert re.search(r"^\s*enabled\s*=\s*true\s*$", call, re.M)

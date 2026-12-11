@@ -91,9 +91,9 @@ Delivery cannot wait behind an LLM chain because the two kinds of work do not sh
 
 The worker handler reads each record body as the dispatch payload (`dispatch.payload_for`: `run_id`, `task`, `args`, `kwargs`), runs it with `runtime.run_task` (or starts the container for the `container=True` task), and returns the message ids that failed; SQS deletes the rest. Each event source mapping takes one message per invocation, so a task has the whole function timeout. All paths converge on `runtime.run_task`: one implementation of "resolve a name, open a session, run it, retry it, record what happened".
 
-## 6. The two synchronous agents
+## 6. The two drafts answered in the request
 
-`readypick-jd-gen` and `readypick-company-profile` produce a draft a recruiter is waiting for, so they are invoked with `InvocationType="RequestResponse"`. JD generation has a 25-second per-attempt and 50-second total model budget; the function moves that wait off the API task. `agent_client` calls the same service function directly under `local` and `record`, so there is one implementation of each agent and it lives in `app/services`. There is no single-candidate resume match function: matching is `pickready.run_matching`, a batch over every candidate linked to a job with stage-by-stage progress, which waits in the bulk queue.
+The job description and the company profile are drafts a recruiter is waiting for, so the API function writes them while answering (`services/jd_generation`, `services/company_research`; CLOUD_WORKLOADS group 1). No other function is invoked. JD generation has a 25-second per-attempt and 50-second total model budget. There is no single-candidate resume match function: matching is `pickready.run_matching`, a batch over every candidate linked to a job with stage-by-stage progress, which waits in the bulk queue.
 
 ## 7. The schedule
 

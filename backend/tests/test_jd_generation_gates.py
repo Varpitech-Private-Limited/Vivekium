@@ -13,7 +13,7 @@ RLS application role:
   relabelled as generation (rule 6).
 
 MUTATION CHECK, recorded: moving `_require_create_gates` below the
-`agent_client.generate_jd_document` call makes both refusal tests fail on the
+`jd_generation.generate_jd_document` call makes both refusal tests fail on the
 "never reached" assertion.
 """
 from __future__ import annotations
@@ -63,7 +63,7 @@ def writer(monkeypatch):
         calls.append(brief)
         return dict(answer)
 
-    monkeypatch.setattr(jobs_api.agent_client, "generate_jd_document", _generate)
+    monkeypatch.setattr(jobs_api.jd_generation, "generate_jd_document", _generate)
     return calls, answer
 
 
