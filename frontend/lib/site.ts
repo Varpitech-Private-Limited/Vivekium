@@ -3,15 +3,27 @@ import type { Metadata } from "next";
 /**
  * The canonical origin, defined once for the whole frontend.
  *
- * The canonical domain is readypick.ai (RBAC section 15). Neither picready.com
- * nor pickready.app is the product's address, and both have appeared in this
- * tree before, which is why this is a constant rather than a string typed out
- * at each call site. `app/robots.ts`, `app/sitemap.ts`, the root layout's
- * `metadataBase` and the site-level structured data all read THIS, so a host
- * change is one edit and cannot leave two files disagreeing about where the
- * product lives.
+ * The business site is vivekium.com (register I-35, I-46) and holds the
+ * sign-in page; the product and its API are app.vivekium.com. Older product
+ * domains have appeared in this tree before, which is why these are constants
+ * rather than strings typed out at each call site. `app/robots.ts`,
+ * `app/sitemap.ts`, the root layout's `metadataBase` and the site-level
+ * structured data all read SITE_URL, so a host change is one edit.
  */
-export const SITE_URL = "https://readypick.ai";
+export const SITE_URL = "https://vivekium.com";
+
+/** The product host: every workspace, the API and the session cookies. */
+export const APP_URL = "https://app.vivekium.com";
+
+/**
+ * Where the product lives, seen from the page running now (V-51): APP_URL on
+ * the business site, whose own host holds no session, and "" (this origin)
+ * everywhere else, including the product host and a laptop.
+ */
+export function productOrigin(): string {
+  if (typeof window === "undefined") return "";
+  return window.location.origin === SITE_URL ? APP_URL : "";
+}
 
 /** The product name, as it appears in a title, a share card and a schema. */
 export const SITE_NAME = "Vivekium";
@@ -78,7 +90,7 @@ export const SHARE_CARD = {
  * measured on the live site, /about, /docs, /insights, /privacy, /terms and
  * /employers all served:
  *
- *     og:url          https://readypick.ai
+ *     og:url          (the home page URL)
  *     og:title        ReadyPick, know every candidate before you meet them
  *     og:description  Rank every applicant against the role, ...
  *
@@ -112,7 +124,7 @@ export function publicPageMetadata({
 }: {
   /** Absolute path on this site, leading slash, no host and no trailing slash. */
   path: string;
-  /** The page name only. The root layout appends "| ReadyPick" to the tab title. */
+  /** The page name only. The root layout appends "| Vivekium" to the tab title. */
   title: string;
   description: string;
 }): Metadata {

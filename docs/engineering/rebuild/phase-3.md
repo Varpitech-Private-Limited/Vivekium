@@ -92,5 +92,5 @@ Each task is one pull request with its tests, merged through the gates and relea
 ## Rulings this phase uses
 
 - **Demo mode (V-50).** Kept and switched off by default; enabling it needs the internal secret a developer sets. Reached in 3.2 (settings) and 3.1 (web image). The port keeps the gate and does not enable it on new paths.
-- **Sign-in across hosts (V-51).** Not needed until the hosts switch (phase 7). Phase 3 serves api and web from one CloudFront domain, so today's cookies work unchanged.
+- **Sign-in across hosts (V-51).** Built: [sign-in-across-hosts.md](sign-in-across-hosts.md).
 - **The analysis service.** It is not in the new stack. The two proctoring calls (`ai_text`, `diarize`) record a degradation instead of failing silently until phase 5 replaces them with browser-only proctoring.

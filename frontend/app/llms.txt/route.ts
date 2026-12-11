@@ -3,7 +3,7 @@ import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 import sitemap from "../sitemap";
 
 /**
- * llms.txt, for an assistant that has been pointed at readypick.ai and needs to
+ * llms.txt, for an assistant that has been pointed at vivekium.com and needs to
  * know which pages are worth reading.
  *
  * WHY IT EXISTS HERE, AND WHAT IT IS NOT. It is NOT a ranking mechanism and no

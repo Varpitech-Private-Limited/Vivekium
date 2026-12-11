@@ -10,7 +10,7 @@ Four things are pinned:
   functions with only the SES client replaced by a fake (`email_log.from_*`
   and the delivery audit row carry the fallback, never a silent one);
 * the boot check that a platform From is on `vivekium.com`;
-* the removal sweep: no SMTP path, no `email_transport`, no `@pickready.app` and no `readypick.ai` sender.
+* the removal sweep: no SMTP path, no `email_transport`, no sender on an old domain.
 """
 from __future__ import annotations
 
@@ -125,8 +125,8 @@ def test_the_default_platform_senders_are_on_the_ses_domain() -> None:
 @pytest.mark.parametrize(
     "field, value",
     [
-        ("platform_sender_email", "noreply@" + "pickready.app"),
-        ("platform_sender_email", "contact@" + "readypick.ai"),
+        ("platform_sender_email", "noreply@" + "pickready" ".app"),
+        ("platform_sender_email", "contact@" + "readypick" ".ai"),
         ("platform_sender_email", "someone@gmail.com"),
         ("platform_sender_email", "contact@mail.vivekium.com"),
         ("platform_sender_email", "vivekium.com"),
@@ -381,8 +381,8 @@ def test_the_sweep_pattern_matches_samples() -> None:
         "email_transport = 'smtp'",
         "SMTP_FROM_EMAIL=x",
         "settings.smtp_user",
-        "noreply@" + "pickready.app",
-        "contact@" + "readypick.ai",
+        "noreply@" + "pickready" ".app",
+        "contact@" + "readypick" ".ai",
         "preflight_delivery_config()",
     ):
         assert GONE.search(sample), sample

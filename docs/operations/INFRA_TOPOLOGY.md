@@ -92,7 +92,7 @@ ElastiCache). The Judge0 host sits in its own subnet with no route out of the
 VPC except a dedicated S3 gateway endpoint limited to ECR layers and the AL2023
 repository; its security group admits port 2358 from the `judge0_client`
 group only, never from the shared `ecs` group. WAF in front of the ALB; ACM and
-DNS for `readypick.ai` (the domain stays; the product name is Vivekium).
+DNS for the pilot's former domain.
 
 ## 5. Schedules
 

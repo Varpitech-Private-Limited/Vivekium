@@ -517,7 +517,7 @@ def test_a_webhook_for_an_unknown_order_grants_nothing(
 # ── The branch the fixture above hid, which is the branch production ran ────
 #
 # `test_an_unsigned_delivery_grants_nothing` has always passed, and the
-# vulnerability it looks like it covers was live on readypick.ai anyway. The
+# vulnerability it looks like it covers was live on the old pilot anyway. The
 # `world` fixture stubs `razorpay.config()` with `webhook_secret =
 # WEBHOOK_SECRET`, so every test in this file exercises the CONFIGURED branch,
 # where the handler correctly refuses. The handler used to read:
@@ -527,7 +527,7 @@ def test_a_webhook_for_an_unknown_order_grants_nothing(
 #             raise HTTPException(400, ...)
 #         log.warning("...accepted in development ONLY.")   # and FELL THROUGH
 #
-# Both conditions were false in the deployment serving readypick.ai:
+# Both conditions were false in the old pilot deployment that served real users:
 # `is_production` is `environment == "production"` and the live environment
 # sets `ENVIRONMENT=pilot`; and `RAZORPAY_WEBHOOK_SECRET` was mounted on no
 # service, because the grant named a `webhook` service that has never existed

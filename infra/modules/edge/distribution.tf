@@ -85,6 +85,15 @@ resource "aws_cloudfront_response_headers_policy" "security" {
   }
 }
 
+# www to the apex, and the viewer's host on every page request (V-51; viewer_host/index.js).
+resource "aws_cloudfront_function" "viewer_host" {
+  name    = "${var.name_prefix}-viewer-host"
+  runtime = "cloudfront-js-2.0"
+  comment = "www to apex; x-viewer-host for the web proxy"
+  publish = true
+  code    = file("${path.module}/viewer_host/index.js")
+}
+
 resource "aws_cloudfront_distribution" "this" {
   # checkov:skip=CKV_AWS_68: no WAF (idle cost rule; owner design CLOUD_WORKLOADS)
   # checkov:skip=CKV2_AWS_47: no WAF (idle cost rule; owner design CLOUD_WORKLOADS)
@@ -144,6 +153,10 @@ resource "aws_cloudfront_distribution" "this" {
     cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.viewer_host.arn
+    }
 
     lambda_function_association {
       event_type   = "origin-request"

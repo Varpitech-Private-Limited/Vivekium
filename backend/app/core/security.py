@@ -24,6 +24,27 @@ AUDIENCE_OWNER = "pickready:owner"          # super_admin (platform owner) conso
 AUDIENCE_ORG = "pickready:org"              # client / hr_manager / recruiter / hiring_manager
 AUDIENCE_CANDIDATE = "pickready:candidate"  # candidate portal — separate session scope
 
+# Browser auth cookies, by base name. `app/api/deps.py` is the one writer.
+ACCESS_COOKIE = "pr_access"
+REFRESH_COOKIE = "pr_refresh"
+SESSION_HINT_COOKIE = "pr_session"
+
+# Over https a name carries the browser's prefix (V-51): `__Host-` makes the
+# browser refuse any copy with a Domain, without Secure or off Path "/", so a
+# sibling host can never plant or widen it; the refresh cookie lives on the auth
+# path, so it gets `__Secure-`. Over plain http (a laptop) a browser drops a
+# prefixed cookie that is not Secure, so the bare name is used there.
+_COOKIE_PREFIX = {
+    ACCESS_COOKIE: "__Host-",
+    SESSION_HINT_COOKIE: "__Host-",
+    REFRESH_COOKIE: "__Secure-",
+}
+
+
+def auth_cookie_name(base: str) -> str:
+    """The name the browser stores an auth cookie under in this deployment."""
+    return _COOKIE_PREFIX[base] + base if get_settings().serves_over_https else base
+
 # Roles that live in the org (tenant) portal. super_admin is deliberately NOT
 # here, it is the owner portal; candidate is its own portal; bd is a platform
 # console that shares the owner audience.

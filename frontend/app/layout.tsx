@@ -57,7 +57,7 @@ export const metadata: Metadata = {
    * The canonical origin, stated once. Every relative `alternates.canonical`
    * and every relative Open Graph URL in the tree is resolved against this, so
    * a page declares its path and never its host. The canonical domain is
-   * readypick.ai (RBAC section 15); picready.com and pickready.app are not the
+   * vivekium.com (register I-35); older product domains are not the
    * product's address and both have appeared in this tree before.
    */
   metadataBase: new URL(SITE_URL),

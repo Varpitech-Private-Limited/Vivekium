@@ -156,10 +156,10 @@ class _FakeSession:
 def test_public_job_url_uses_frontend_base(monkeypatch) -> None:
     monkeypatch.setattr(
         jobs_api, "get_settings",
-        lambda: SimpleNamespace(frontend_url="https://readypick.ai"),
+        lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
     )
     jid = uuid.uuid4()
-    assert jobs_api.public_job_url(jid) == f"https://readypick.ai/apply/{jid}"
+    assert jobs_api.public_job_url(jid) == f"https://app.vivekium.com/apply/{jid}"
 
 
 def test_public_job_url_strips_trailing_slash(monkeypatch) -> None:
@@ -174,7 +174,7 @@ def test_public_job_url_strips_trailing_slash(monkeypatch) -> None:
 def test_with_public_url_only_when_published(monkeypatch) -> None:
     monkeypatch.setattr(
         jobs_api, "get_settings",
-        lambda: SimpleNamespace(frontend_url="https://readypick.ai"),
+        lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
     )
     draft = Job(id=uuid.uuid4(), tenant_id=uuid.uuid4(), title="X",
                 jd_json={}, status=JobStatus.draft, ratified_at=None,
@@ -208,7 +208,7 @@ def _stub_create_deps(monkeypatch) -> dict:
     )
     monkeypatch.setattr(
         jobs_api, "get_settings",
-        lambda: SimpleNamespace(frontend_url="https://readypick.ai"),
+        lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
     )
     # Gate 1 (workflow section 18): job creation is refused until the client
     # has filled in its Company Profile. Satisfied here rather than
@@ -776,7 +776,7 @@ def _stub_publish_deps(monkeypatch) -> dict:
     )
     monkeypatch.setattr(
         jobs_api, "get_settings",
-        lambda: SimpleNamespace(frontend_url="https://readypick.ai"),
+        lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
     )
     return calls
 
@@ -800,7 +800,7 @@ async def test_publish_returns_the_public_application_link(monkeypatch) -> None:
     out = await jobs_api.publish_job(job.id, user=user, session=_PublishSession(job))
 
     assert out.ratified_at is not None
-    expected = f"https://readypick.ai/apply/{job.id}"
+    expected = f"https://app.vivekium.com/apply/{job.id}"
     # Both names carry the same absolute link, for the copy-link popup.
     assert out.public_application_url == expected
     assert out.public_url == expected
@@ -934,7 +934,7 @@ def _stub_databank_deps(monkeypatch) -> dict:
     )
     monkeypatch.setattr(
         jobs_api, "get_settings",
-        lambda: SimpleNamespace(frontend_url="https://readypick.ai"),
+        lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
     )
 
     async def _can_see(session, user):

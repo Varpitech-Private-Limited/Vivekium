@@ -32,7 +32,7 @@ Four steps, none of which can be Terraform. Commands are in [DEPLOY_AWS.md](DEPL
 - **Verify by digest, not by exit code.** A green apply proves Terraform finished. `verify-deployment.sh` reads the running tasks' image digests and compares them to what was built, because a circuit-breaker rollback looks like success from the service definition.
 - **The approval gate is checked, not assumed.** A job declaring `environment: production` against an environment with no required reviewer runs without a gate, silently. `verify-approval-gate.sh` fails the run when the reviewer is missing.
 - **`DATABASE_URL` and `REDIS_URL` are secret mounts**, never plain environment variables; `tests/test_deploy_secret_hygiene.py` asserts no credential appears in `common_environment`. `REDIS_URL` carries an AUTH token on ElastiCache with transit encryption.
-- **The frontend reaches the backend through a same-origin proxy** (`frontend/app/api/[...path]/route.ts`), which is why `NEXT_PUBLIC_API_URL` stays unset and the auth cookie stays same-site (`COOKIE_SAMESITE=strict`).
+- **The frontend reaches the backend through a same-origin proxy** (`frontend/app/api/[...path]/route.ts`), which is why `NEXT_PUBLIC_API_URL` stays unset and the auth cookies stay host-only on one origin.
 - **Fargate does not scale to zero.** There is a floor cost, stated in [DEPLOY_AWS.md](DEPLOY_AWS.md) section 8.
 
 ## Rollback

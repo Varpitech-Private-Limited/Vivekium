@@ -28,6 +28,8 @@ function contentSecurityPolicy() {
     "connect-src": [
       "'self'",
       "blob:",
+      // The sign-in page on the business site calls the API here (V-51).
+      "https://app.vivekium.com",
       "https://*.googleapis.com",
       "https://*.firebaseapp.com",
       "https://accounts.google.com",
@@ -116,8 +118,8 @@ const nextConfig = {
   // the public Web API key, a client identifier and not a secret; the only
   // thing worth removing is the vendor domain. This rewrite serves the helper
   // from OUR origin instead: once NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN is set to
-  // the site's own host (e.g. readypick.ai), the popup opens
-  // readypick.ai/__/auth/handler and this proxies it to Firebase.
+  // the site's own host (e.g. vivekium.com), the popup opens
+  // vivekium.com/__/auth/handler and this proxies it to Firebase.
   //
   // Two console-side prerequisites before flipping the env var, or Google
   // sign-in breaks: the site host must be in Firebase Auth's authorized

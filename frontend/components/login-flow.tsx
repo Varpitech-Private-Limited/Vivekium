@@ -19,6 +19,7 @@ import {
 } from "@/lib/firebase-session";
 import { homePathForRole, useAuth } from "@/lib/auth-context";
 import { currentNextPath, withNext } from "@/lib/next-destination";
+import { productOrigin } from "@/lib/site";
 import type { AuthContextsResponse, AuthSession } from "@/lib/types";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { AuthDivider, AuthLink, AuthShell } from "@/components/auth-shell";
@@ -114,7 +115,12 @@ export function LoginFlow({
       // Read at finish time rather than from a hook: the flow can rewrite the
       // URL between mount and completion. `currentNextPath` is the shared
       // same-origin guard (lib/next-destination).
-      router.replace(currentNextPath() ?? homePathForRole(session.user.role));
+      const path = currentNextPath() ?? homePathForRole(session.user.role);
+      // On the business site the workspace is on the product host (V-51). The
+      // path is appended after a fixed origin, so `next` cannot change host.
+      const product = productOrigin();
+      if (product) window.location.assign(`${product}${path}`);
+      else router.replace(path);
     },
     [router, setSession]
   );

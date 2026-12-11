@@ -452,11 +452,11 @@ async def test_changing_a_bound_account_clears_the_firebase_binding(no_audit) ->
     row.firebase_uid = "firebase-uid-from-an-earlier-sign-in"
     await admin_api.update_bd_user(
         row.id,
-        BDUserUpdateIn(email="moved@readypick.ai"),
+        BDUserUpdateIn(email="moved@vivekium.com"),
         user=_owner(),
         session=_EmailChangeSession([row]),
     )
-    assert row.email == "moved@readypick.ai"
+    assert row.email == "moved@vivekium.com"
     assert row.firebase_uid is None
     assert row.status is UserStatus.invited
 
@@ -469,11 +469,11 @@ async def test_a_disabled_account_is_not_reopened_by_an_email_change(no_audit) -
     row.firebase_uid = "firebase-uid-from-an-earlier-sign-in"
     await admin_api.update_bd_user(
         row.id,
-        BDUserUpdateIn(email="corrected@readypick.ai"),
+        BDUserUpdateIn(email="corrected@vivekium.com"),
         user=_owner(),
         session=_EmailChangeSession([row]),
     )
-    assert row.email == "corrected@readypick.ai"
+    assert row.email == "corrected@vivekium.com"
     assert row.status is UserStatus.disabled
 
 
@@ -486,7 +486,7 @@ async def test_an_address_another_rep_already_holds_is_refused(no_audit) -> None
     with pytest.raises(HTTPException) as caught:
         await admin_api.update_bd_user(
             row.id,
-            BDUserUpdateIn(email="taken@readypick.ai"),
+            BDUserUpdateIn(email="taken@vivekium.com"),
             user=_owner(),
             # The base fake, deliberately: every select answers with `other`, so
             # the duplicate probe finds an account that is not this one.

@@ -21,6 +21,8 @@ export function safeNextPath(raw: string | null | undefined): string | null {
   // URL, which the browser resolves against ANOTHER host, and a backslash is
   // the same trick some parsers normalise into one.
   if (!raw.startsWith("/")) return null;
+  // Browsers drop tabs and newlines from a URL, so "/\t/host" would become "//host".
+  if (/[\u0000-\u001f]/.test(raw)) return null;
   if (raw.startsWith("//") || raw.startsWith("/\\")) return null;
   return raw;
 }

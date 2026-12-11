@@ -11,11 +11,9 @@
  * is valid in every environment.
  *
  * WHY SAME-ORIGIN AT ALL:
- * the browser never learns the backend's address, so the auth cookies stay
- * same-site and COOKIE_SAMESITE can remain "strict". Behind separate hosts the two
- * services land on *.a.run.app, which is on the Public Suffix List, so a split
- * origin is CROSS-site and the browser silently drops every auth cookie.
- * CORS also stops being involved at all.
+ * the browser never learns the backend's address, the auth cookies stay
+ * host-only on one origin and CORS stops being involved. (In production
+ * CloudFront routes /api/* to the API function directly.)
  */
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
