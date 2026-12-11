@@ -158,6 +158,14 @@ export function StatusActions({
 
   return (
     <>
+      {/* Shortlisting is its own action, not a "Move to" entry (client,
+          2026-07-28). It is the only way on from a completed assessment to
+          interview and offer. */}
+      {status === "assessment_completed" ? (
+        <Button size="sm" disabled={busy} onClick={() => void commit("shortlisted")}>
+          Shortlist
+        </Button>
+      ) : null}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="sm" className="gap-1" disabled={busy}>

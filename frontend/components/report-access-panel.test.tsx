@@ -4,12 +4,30 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { apiGet, apiPost } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn() }));
 vi.mock("@/lib/api", () => ({ apiGet, apiPost }));
+vi.mock("@/lib/use-permissions", () => ({ useCan: () => () => true }));
 
 import { ReportAccessPanel } from "./report-access-panel";
 
 afterEach(cleanup);
 
 describe("ReportAccessPanel", () => {
+  it("lets a person decide an employer who never filled the form", async () => {
+    apiGet.mockResolvedValue({
+      consent: { status: null, employer_request: { sent: false, status: null } },
+      access: { download_open: true, message: null, download_opens: null, download_closes: null, copy_flag: null, can_request: false, undertaking: "" },
+      bgv: {
+        state: "In progress",
+        employers: [{ verification_id: "v1", name: "PayLeaf", asked: [], status: "Awaiting response", responded_at: null, late: false, confirmed: null }],
+      },
+    });
+    apiPost.mockResolvedValue({});
+    render(<ReportAccessPanel linkId="l1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark confirmed" }));
+    await waitFor(() =>
+      expect(apiPost).toHaveBeenCalledWith("/bgv/verifications/v1/decision", { verified: true, note: null })
+    );
+  });
+
   it("sends the request only with the undertaking ticked", async () => {
     const access = {
       consent: { status: "Did not consent", employer_request: { sent: false, status: null } },

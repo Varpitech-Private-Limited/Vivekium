@@ -257,14 +257,16 @@ async def _send_email_async(
         if email_log_id:
             await session.execute(
                 text(
-                    "UPDATE email_log SET status = :status, "
+                    # CAST on every use: asyncpg types a name bound twice
+                    # from both places, and varchar versus text is a refusal.
+                    "UPDATE email_log SET status = CAST(:status AS varchar), "
                     " provider_message_id = COALESCE(:mid, provider_message_id), "
                     " transport = :transport, "
                     " from_email = COALESCE(:from_email, from_email), "
                     " from_source = COALESCE(:from_source, from_source), "
-                    " sent_at = CASE WHEN :status = 'sent' THEN now() "
+                    " sent_at = CASE WHEN CAST(:status AS varchar) = 'sent' THEN now() "
                     "            ELSE sent_at END, "
-                    " failed_at = CASE WHEN :status = 'failed' THEN now() "
+                    " failed_at = CASE WHEN CAST(:status AS varchar) = 'failed' THEN now() "
                     "              ELSE failed_at END "
                     "WHERE id = :id"
                 ),

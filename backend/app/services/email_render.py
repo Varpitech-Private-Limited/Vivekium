@@ -347,7 +347,7 @@ def text_to_html(body: str) -> str:
         escaped = _html.escape(value)
         escaped = re.sub(
             r"\*\*(.+?)\*\*",
-            r"<strong style=\"font-weight:700;color:#111827\">\1</strong>",
+            r'<strong style="font-weight:700;color:#111827">\1</strong>',
             escaped,
         )
         escaped = re.sub(

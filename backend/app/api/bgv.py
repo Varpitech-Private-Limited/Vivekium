@@ -1287,7 +1287,8 @@ async def _verification_by_form_token(session: AsyncSession, token: str) -> dict
                     "SELECT v.id, v.tenant_id, v.candidate_id, v.status, "
                     " v.form_token_issued_at, v.form_submitted_at, "
                     " v.delivered_at, "
-                    " e.employer_name, e.hr_email, c.full_name, c.email "
+                    " e.employer_name, e.hr_email, e.designation, e.started_on, e.ended_on, "
+                    " c.full_name, c.email "
                     "FROM bgv_verifications v "
                     "JOIN candidate_employments e "
                     "  ON e.id = v.candidate_employment_id "
@@ -1340,6 +1341,10 @@ async def get_employer_checkbox_form(
     return {
         "candidate_name": row["full_name"],
         "employer_name": row["employer_name"],
+        # The statements below say "stated": these are what was stated.
+        "designation": row["designation"],
+        "started_on": row["started_on"],
+        "ended_on": row["ended_on"],
         "items": bgv_form.items_payload(),
         "expires_at": bgv_delivery.link_expires_at(
             row["delivered_at"], row["form_token_issued_at"]
@@ -1363,13 +1368,13 @@ async def submit_employer_checkbox_form(
     """
     row = await _verification_by_form_token(session, token)
     answers = bgv_form.clean_answers(body.get("answers"))
-    missing = [key for key in bgv_form.ITEM_KEYS if key not in answers]
+    missing = [key for key in bgv_form.REQUIRED_KEYS if key not in answers]
     if missing:
-        # Every item must be ANSWERED (true or false), or an unticked box is
-        # indistinguishable from an unseen one.
+        # Every required item must be ANSWERED (true or false), or an unticked
+        # box is indistinguishable from an unseen one.
         raise HTTPException(
             status_code=422,
-            detail="Every item must be answered before submitting.",
+            detail="Answer every item that is not marked optional before submitting.",
         )
     now = datetime.now(timezone.utc)
     new_status = bgv_form.status_from_answers(answers)
