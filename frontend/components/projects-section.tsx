@@ -18,6 +18,13 @@ import { apiErrorMessage } from "@/lib/validation-errors";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/confirm-button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -134,6 +141,18 @@ export function ProjectsSection() {
       .finally(() => setLoading(false));
   }, []);
 
+  // S-30: a parse that fails while the candidate is here says so in a pop-up.
+  const pendingIds = React.useRef(new Set<string>());
+  const [failed, setFailed] = React.useState<Project | null>(null);
+  React.useEffect(() => {
+    for (const project of data?.projects ?? []) {
+      if (PENDING_STATUSES.has(project.status)) pendingIds.current.add(project.id);
+      else if (pendingIds.current.delete(project.id) && project.status.startsWith("failed")) {
+        setFailed(project);
+      }
+    }
+  }, [data]);
+
   const anyPending = data?.projects.some((p) => PENDING_STATUSES.has(p.status));
   useVisibleInterval(refresh, 5000, Boolean(anyPending));
 
@@ -186,7 +205,7 @@ export function ProjectsSection() {
       return;
     }
     if (files.length === 0 && !repoUrl.trim()) {
-      setError("Add at least one file or a public repository link.");
+      setError("Add a ZIP file or a public GitHub repository link.");
       return;
     }
     const invalid = validateSelection(files);
@@ -415,13 +434,13 @@ export function ProjectsSection() {
                     htmlFor="project-files"
                     className="text-sm font-medium"
                   >
-                    Project files (optional)
+                    Project ZIP file (optional)
                   </label>
                   <Input
                     ref={fileInputRef}
                     id="project-files"
                     type="file"
-                    multiple
+                    accept=".zip"
                     disabled={submitting}
                     onChange={(event) => {
                       const selected = Array.from(event.target.files ?? []);
@@ -430,10 +449,8 @@ export function ProjectsSection() {
                     }}
                   />
                   <p className="text-xs">
-                    Code, documents, drawings, CAD files, spreadsheets,
-                    reports. Up to {limits?.max_files ?? 20} files. Unsupported
-                    formats are recorded so you will know what could not be
-                    analysed.
+                    One ZIP of the project. Formats inside it that cannot be
+                    read are recorded so you will know.
                   </p>
                 </div>
 
@@ -476,6 +493,40 @@ export function ProjectsSection() {
           </>
         )}
       </CardContent>
+      <Dialog open={failed !== null} onOpenChange={(open) => !open && setFailed(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{failed?.name} could not be read</DialogTitle>
+            <DialogDescription>
+              {failed?.status_detail} Retry or remove it: an assessment waits until your
+              projects are read.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            {failed?.can_retry ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  void retry(failed);
+                  setFailed(null);
+                }}
+              >
+                Try again
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                if (failed) void remove(failed);
+                setFailed(null);
+              }}
+            >
+              Remove project
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
