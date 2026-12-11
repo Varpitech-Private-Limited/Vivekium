@@ -196,6 +196,10 @@ def test_the_form_round_trip_and_the_single_use_latch(monkeypatch) -> None:
             assert form["candidate_name"] == "Form Subject"
             assert form["employer_name"] == "Prior Corp"
             assert len(form["items"]) == 7
+            # The statements say "stated", so the form shows what was stated.
+            assert form["designation"] == "Engineer"
+            assert str(form["started_on"]) == "2021-01-01"
+            assert str(form["ended_on"]) == "2023-01-01"
 
             # A submission missing an answer is refused before any write.
             async with factory() as session:
@@ -213,7 +217,10 @@ def test_the_form_round_trip_and_the_single_use_latch(monkeypatch) -> None:
                 async with session.begin():
                     async with superadmin_scope(session):
                         out = await bgv_api.submit_employer_checkbox_form(
-                            w.token, {"answers": _all_true()}, session=session
+                            w.token,
+                            # The one item marked optional may be left alone.
+                            {"answers": {k: True for k in bgv_form.REQUIRED_KEYS}},
+                            session=session,
                         )
             assert out == {"status": "recorded"}
 

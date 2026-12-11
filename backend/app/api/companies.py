@@ -82,6 +82,7 @@ from app.schemas.provider import (
     ComplianceDocumentSlot,
     document_slots,
 )
+from app.services import auth_sessions
 from app.services import capabilities as caps
 from app.services import department_access
 from app.services import departments
@@ -783,6 +784,9 @@ async def update_staff(
     staff_user.role = role
     staff_user.department_id = department.id if department is not None else None
     await session.flush()
+    if role != previous_role:
+        # The role rides in the access token, so the old one must stop now.
+        await auth_sessions.revoke_all(staff_user.id)
     await audit(
         session,
         tenant_id=user.tenant_id,
@@ -909,6 +913,8 @@ async def deactivate_staff(
     ).scalars().all():
         live.revoked_at = now
     await session.flush()
+    # Without this a deactivated person keeps working until the token expires.
+    await auth_sessions.revoke_all(staff_user.id)
     await audit(session, tenant_id=user.tenant_id, actor_user_id=user.user_id,
                 action="staff_deactivated", target_type="user", target_id=staff_user.id,
                 metadata={"role": staff_user.role.value})

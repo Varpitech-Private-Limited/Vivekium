@@ -314,12 +314,12 @@ _FINDINGS: dict[str, str] = {
         "has planned their answer in advance."
     ),
     "LOW_TYPED_RATIO": (
-        "{answers} contained more text than the keystrokes recorded for it "
-        "would produce. This can happen with dictation software or an "
+        "{subject} contained more text than the recorded keystrokes would "
+        "produce. This can happen with dictation software or an "
         "assistive input method as well as with text brought in from elsewhere."
     ),
     "MOUSE_BEHAVIOR_DEVIATION": (
-        "{answers} showed pointer movement very different from the "
+        "{subject} showed pointer movement very different from the "
         "candidate's own pattern earlier in the assessment."
     ),
     "AI_TEXT_SIGNAL": (
@@ -332,6 +332,11 @@ _FINDINGS: dict[str, str] = {
 
 def _answers_phrase(n: int) -> str:
     return "One answer was" if n <= 1 else f"{number_word(n).capitalize()} answers were"
+
+
+def _answers_subject(n: int) -> str:
+    """For a finding whose verb is its own ("contained", not "was contained")."""
+    return "One answer" if n <= 1 else f"{number_word(n).capitalize()} answers"
 
 
 def _answers_lower(n: int) -> str:
@@ -351,6 +356,7 @@ def finding_sentence(event_type: str, *, times: int, duration_ms: int | None) ->
         duration=duration_phrase(duration_ms),
         answers=_answers_phrase(times),
         answers_lower=_answers_lower(times),
+        subject=_answers_subject(times),
     )
 
 

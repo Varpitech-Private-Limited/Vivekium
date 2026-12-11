@@ -7,6 +7,7 @@ import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
+import { useCan } from "@/lib/use-permissions";
 
 export interface ReportAccess {
   consent: {
@@ -53,6 +54,7 @@ export function ReportAccessPanel({
   const [undertaken, setUndertaken] = React.useState(false);
   const [sending, setSending] = React.useState(false);
   const path = `/api/v2/report-access/links/${linkId}`;
+  const canDecide = useCan()("manage_bgv");
 
   const show = React.useCallback(
     (loaded: ReportAccess | null) => {
@@ -86,6 +88,21 @@ export function ReportAccessPanel({
       show(await apiPost<ReportAccess>(`${path}/request`, { undertaking: true }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "The request could not be sent.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // The offer gate reads this job's own requests, and an employer who answers
+  // by email or not at all never fills the form, so a person decides here.
+  const decide = async (verificationId: string, verified: boolean) => {
+    setSending(true);
+    setError(null);
+    try {
+      await apiPost(`/bgv/verifications/${verificationId}/decision`, { verified, note: null });
+      show(await apiGet<ReportAccess>(path));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The decision could not be saved.");
     } finally {
       setSending(false);
     }
@@ -146,9 +163,20 @@ export function ReportAccessPanel({
                     ? `. Experience: ${employer.confirmed.experience}. Pay: ${employer.confirmed.pay}.`
                     : ""}
                 </span>
+                {canDecide && employer.status !== "Employer confirmed" ? (
+                  <span className="mt-1 flex gap-2">
+                    <Button size="sm" disabled={sending} onClick={() => void decide(employer.verification_id, true)}>
+                      Mark confirmed
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={sending} onClick={() => void decide(employer.verification_id, false)}>
+                      Mark not confirmed
+                    </Button>
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>
+          {error ? <p role="alert">{error}</p> : null}
         </section>
       ) : null}
     </div>
