@@ -45,8 +45,8 @@ function contentSecurityPolicy() {
       "https://api.razorpay.com",
       "https://checkout.razorpay.com",
     ],
-    // Assessment video recording plays back from an object URL.
-    "media-src": ["'self'", "blob:", "data:"],
+    // Recordings play back from an object URL or a signed storage link.
+    "media-src": ["'self'", "blob:", "data:", "https://*.s3.ap-south-1.amazonaws.com"],
     // The two proctoring inference workers are same origin.
     "worker-src": ["'self'", "blob:"],
     // Clickjacking. This is the modern half; X-Frame-Options below is the
