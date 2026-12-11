@@ -143,8 +143,8 @@ export function friendlyAuthError(err: unknown): string | null {
     // This is an OPERATOR fault, never the user's: telling them to "check
     // their details" (the default below) sends them round the login form for
     // a failure no retyping can fix. Production hit exactly this on
-    // 2026-09-05, when the apex readypick.ai was serving traffic while only
-    // www.readypick.ai had been authorized. The console line names the origin
+    // 2026-09-05, when the apex vivekium.com was serving traffic while only
+    // www.vivekium.com had been authorized. The console line names the origin
     // so the next operator can see the mismatch in one glance; no token or
     // account information is ever logged.
     case "auth/unauthorized-domain":

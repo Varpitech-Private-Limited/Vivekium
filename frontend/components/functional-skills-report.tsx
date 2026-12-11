@@ -319,7 +319,7 @@ interface ValidationBlock {
 const BAND_FILL: Record<RatingGrade, string> = {
   "Highly Matching": "#065f46",
   Matching: "#15803d",
-  "Moderately Matching": "#d97706",
+  "Partly Matching": "#d97706",
   "Not Matching": "#b91c1c",
 };
 
@@ -786,7 +786,7 @@ function OverallSection({
  *
  * Replaces the suggested-questions list entirely. Three groups in the same
  * Must-have / Nice-to-have / Behavioural order the rest of the report uses,
- * Not Matching before Moderately Matching inside each, and every empty group
+ * Not Matching before Partly Matching inside each, and every empty group
  * says so in words rather than rendering blank space.
  *
  * The retired suggested-questions payload is deliberately never rendered.

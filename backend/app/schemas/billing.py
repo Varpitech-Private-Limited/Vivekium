@@ -181,43 +181,46 @@ class BillingOverviewOut(BaseModel):
 
 # ── Credit-pack purchases (Master Directive Part 5) ──────────────────────────
 
-class CreditPackQuoteOut(BaseModel):
-    """One purchase option, priced for THIS tenant.
+class PlanOut(BaseModel):
+    """One C-11 plan as published (V-48: the billing API is the price source).
 
-    Historical fee fields remain in the shape for existing invoices. New
-    Starter top-up quotes always set them to zero and false.
+    Prices are whole rupees; `price_inr` excludes GST. A plan's figures are
+    prices, never scores, so they are the one place numbers leave billing.
     """
 
-    slug: str
-    #: Resolved server-side so the page, the invoice and an email cannot call
-    #: one pack three things.
-    label: str
-    credits: int
-    bonus_credits: int
-    #: Completed assessments added to the shared employer pool.
-    credits_total: int
-    subtotal_inr: int
-    setup_fee_inr: int
-    setup_fee_waived: bool
+    id: str
+    name: str
+    reports: int
+    price_inr: int
     gst_inr: int
     total_inr: int
-    #: The published Starter top-up is always available to paid employers.
-    available: bool
-    trial: bool
-    #: Months the granted credits stay spendable, stated BEFORE payment.
+    one_time: bool
+    popular: bool
+    #: Months the granted reports stay spendable (C-11 rollover).
     validity_months: int
 
 
-class CreditPacksOut(BaseModel):
-    packs: list[CreditPackQuoteOut]
+class PlanQuoteOut(PlanOut):
+    """A plan priced for THIS tenant: a one-time plan already bought is not
+    available again."""
+
+    available: bool
+
+
+class PublicPlansOut(BaseModel):
+    plans: list[PlanOut]
+    gst_rate_percent: int
+
+
+class PlanQuotesOut(BaseModel):
+    plans: list[PlanQuoteOut]
     gst_rate_percent: int
 
 
 class CreditPurchaseIn(BaseModel):
-    """Exactly one of the two: a named pack, or a custom credit count."""
+    """Buy Now: the plan id from the published list."""
 
-    pack_slug: str | None = Field(default=None, max_length=30)
-    custom_credits: int | None = Field(default=None, ge=1, le=100_000)
+    plan_id: str = Field(min_length=1, max_length=20)
 
 
 class CreditPurchaseCreatedOut(BaseModel):

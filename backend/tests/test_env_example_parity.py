@@ -5,7 +5,7 @@ WHY THIS EXISTS
 `.env.example` is the one place an operator learns what a deployment can set,
 and it had drifted from `app/core/config.Settings` in BOTH directions. Keys
 the product reads were missing (`INBOUND_EMAIL_DOMAIN`,
-`INBOUND_WEBHOOK_SECRET`, `POSTGRES_MIGRATION_ROLE`, `COOKIE_DOMAIN`,
+`INBOUND_WEBHOOK_SECRET`, `POSTGRES_MIGRATION_ROLE`,
 `SES_CONFIGURATION_SET`, the four `TRANSCRIBE_*`), several of which the pilot
 Terraform sets, so a laptop could not reproduce the deployed configuration
 without reading the Python. And keys the product no longer read were still
@@ -117,7 +117,7 @@ INTERNAL_ONLY: dict[str, frozenset[str]] = {
     # Windows promised to candidates. Each moves with an owner decision in a
     # reviewed change, never as a deployment's private setting.
     "retention and consent windows promised to candidates": frozenset({
-        "ASSESSMENT_MEDIA_RETENTION_DAYS", "PROCTORING_EVENT_RETENTION_DAYS",
+        "PROCTORING_EVENT_RETENTION_DAYS",
         "CONSENT_GRACE_DAYS", "CONSENT_INACTIVITY_MONTHS", "CONSENT_RENEWAL_MONTHS",
         "VERIFICATION_LINK_TTL_DAYS",
     }),

@@ -7,8 +7,9 @@ calls `credits.grant` twice with the same key and proves the ledger dedupes.
 `test_credit_packs.py::test_duplicate_settlement_grants_nothing_twice` does the
 same for `settle_purchase`. Both are right and both are about the SERVICE.
 
-This file POSTs to `/billing/webhook/razorpay`, because the PURCHASE is not
-chosen by the service: the ROUTE resolves it from the payload's order id. A
+This file delivers through the webhook receiver and runs the task it queues
+(`tests/webhook_delivery.py`), because the PURCHASE is not chosen by the
+settlement service: the event handler resolves it from the payload's order id. A
 refactor that read the wrong field would leave `settle_purchase` perfectly
 idempotent over a purchase that is the wrong one, and every service-level test
 would still pass. The recurring subscription charge is also delivered here;
@@ -47,14 +48,13 @@ from typing import Iterator
 
 import pytest
 import sqlalchemy as sa
-from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
-from app.main import app
 from app.services import razorpay
+from tests.webhook_delivery import Relay
 
 WEBHOOK = "/api/v1/billing/webhook/razorpay"
 
@@ -66,13 +66,12 @@ WEBHOOK = "/api/v1/billing/webhook/razorpay"
 #: and every test below would pass without the signature ever being checked.
 WEBHOOK_SECRET = "readypick-test-webhook-secret-not-a-real-one"
 
-from app.models.billing import CREDIT_PACKS, SUBUNITS_PER_CREDIT  # noqa: E402
+from app.models.billing import SUBUNITS_PER_CREDIT  # noqa: E402
 
-#: The purchase seeded below: the standard 50-credit pack. DERIVED from the
-#: catalogue rather than typed twice, so the expectation cannot drift away
-#: from the thing it checks.
-PACK_SLUG = "starter_pack_75"
-PACK_CREDITS, PACK_BONUS = CREDIT_PACKS[PACK_SLUG]
+#: The purchase seeded below: the C-11 Starter plan (48 reports, Rs. 24,000
+#: plus GST), as migration 0140 seeds it.
+PACK_SLUG = "starter"
+PACK_CREDITS, PACK_BONUS = 48, 0
 PACK_SUBUNITS = (PACK_CREDITS + PACK_BONUS) * SUBUNITS_PER_CREDIT
 PACK_TOTAL_INR = 28_320
 
@@ -206,12 +205,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
 
 
 @pytest.fixture
-def http(world: World) -> Iterator[TestClient]:
-    # No dependency override: the webhook is a PUBLIC route on
-    # `get_public_db`, and overriding it would replace the very session scope
-    # the handler relies on to reach a tenant it has no session for.
-    with TestClient(app) as client:
-        yield client
+def http(world: World) -> Relay:
+    # The receiver checks the signature and queues; the relay then runs the
+    # queued task on the real worker path, against this database.
+    return Relay()
 
 
 def _captured_payload(
@@ -235,7 +232,7 @@ def _captured_payload(
     }
 
 
-def _deliver(client: TestClient, payload: dict, *, event_id: str):
+def _deliver(client: Relay, payload: dict, *, event_id: str):
     """POST exactly as Razorpay does: raw bytes, signed, with a delivery id.
 
     The body is serialized ONCE and both the signature and the request use
@@ -297,7 +294,7 @@ async def _balance(tenant: uuid.UUID) -> int:
 # ── The ordinary delivery ───────────────────────────────────────────────────
 
 
-def test_one_delivery_grants_exactly_one_pack(http: TestClient, world: World) -> None:
+def test_one_delivery_grants_exactly_one_pack(http: Relay, world: World) -> None:
     """The control. Without it every "did not grant twice" assertion below is
     also satisfied by a handler that never granted at all."""
     payment_id = f"pay_{uuid.uuid4().hex[:14]}"
@@ -322,7 +319,7 @@ def test_one_delivery_grants_exactly_one_pack(http: TestClient, world: World) ->
 
 
 def test_subscription_charge_webhook_grants_one_month_once(
-    http: TestClient, world: World,
+    http: Relay, world: World,
 ) -> None:
     subscription_id = f"sub_{world.tenant.hex[:14]}"
     payment_id = f"pay_{uuid.uuid4().hex[:14]}"
@@ -364,7 +361,7 @@ def test_subscription_charge_webhook_grants_one_month_once(
 # ── The redelivery, both ways it arrives ────────────────────────────────────
 
 
-def test_the_same_delivery_twice_grants_once(http: TestClient, world: World) -> None:
+def test_the_same_delivery_twice_grants_once(http: Relay, world: World) -> None:
     """Razorpay's own retry: identical bytes, identical delivery id.
 
     Caught by the OUTER guard, the unique constraint on
@@ -384,7 +381,7 @@ def test_the_same_delivery_twice_grants_once(http: TestClient, world: World) -> 
 
 
 def test_a_redelivery_with_a_new_delivery_id_still_grants_once(
-    http: TestClient, world: World
+    http: Relay, world: World
 ) -> None:
     """THE TEST THAT MATTERS, AND THE ONE THE OUTER GUARD CANNOT PASS.
 
@@ -417,7 +414,7 @@ def test_a_redelivery_with_a_new_delivery_id_still_grants_once(
 
 
 def test_a_genuinely_different_purchase_does_grant_again(
-    http: TestClient, world: World
+    http: Relay, world: World
 ) -> None:
     """THE DIRECTION THAT LOSES REVENUE.
 
@@ -446,7 +443,7 @@ def test_a_genuinely_different_purchase_does_grant_again(
 # ── The forgery ─────────────────────────────────────────────────────────────
 
 
-def test_an_unsigned_delivery_grants_nothing(http: TestClient, world: World) -> None:
+def test_an_unsigned_delivery_grants_nothing(http: Relay, world: World) -> None:
     """The webhook grants money and takes no session. Its whole authorization
     is the HMAC, so an unsigned POST must write neither a ledger row nor a
     `webhook_events` row -- the second half matters because a recorded event
@@ -467,7 +464,7 @@ def test_an_unsigned_delivery_grants_nothing(http: TestClient, world: World) -> 
 
 
 def test_a_signature_over_different_bytes_is_refused(
-    http: TestClient, world: World
+    http: Relay, world: World
 ) -> None:
     """Signed correctly, then the body swapped for one naming a bigger amount.
 
@@ -500,7 +497,7 @@ def test_a_signature_over_different_bytes_is_refused(
 
 
 def test_a_webhook_for_an_unknown_order_grants_nothing(
-    http: TestClient, world: World
+    http: Relay, world: World
 ) -> None:
     """Correctly signed, but naming an order no purchase of ours carries.
 
@@ -520,7 +517,7 @@ def test_a_webhook_for_an_unknown_order_grants_nothing(
 # ── The branch the fixture above hid, which is the branch production ran ────
 #
 # `test_an_unsigned_delivery_grants_nothing` has always passed, and the
-# vulnerability it looks like it covers was live on readypick.ai anyway. The
+# vulnerability it looks like it covers was live on the old pilot anyway. The
 # `world` fixture stubs `razorpay.config()` with `webhook_secret =
 # WEBHOOK_SECRET`, so every test in this file exercises the CONFIGURED branch,
 # where the handler correctly refuses. The handler used to read:
@@ -530,7 +527,7 @@ def test_a_webhook_for_an_unknown_order_grants_nothing(
 #             raise HTTPException(400, ...)
 #         log.warning("...accepted in development ONLY.")   # and FELL THROUGH
 #
-# Both conditions were false in the deployment serving readypick.ai:
+# Both conditions were false in the old pilot deployment that served real users:
 # `is_production` is `environment == "production"` and the live environment
 # sets `ENVIRONMENT=pilot`; and `RAZORPAY_WEBHOOK_SECRET` was mounted on no
 # service, because the grant named a `webhook` service that has never existed
@@ -555,7 +552,7 @@ def unconfigured(world: World, monkeypatch: pytest.MonkeyPatch) -> World:
 
 
 def test_an_unsigned_delivery_is_refused_when_no_secret_is_configured(
-    http: TestClient, unconfigured: World
+    http: Relay, unconfigured: World
 ) -> None:
     """THE ONE THAT WOULD HAVE CAUGHT IT.
 
@@ -585,7 +582,7 @@ def test_an_unsigned_delivery_is_refused_when_no_secret_is_configured(
 
 
 def test_even_a_correctly_signed_delivery_is_refused_with_no_secret(
-    http: TestClient, unconfigured: World
+    http: Relay, unconfigured: World
 ) -> None:
     """The other direction, and it is not pedantry.
 

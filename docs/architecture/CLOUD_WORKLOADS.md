@@ -1,6 +1,6 @@
 # Cloud workload placement
 
-**Status:** decided, pending (register I-39). **Reviewed:** 2026-11-30 (read against `backend/app`, `frontend/`, `workers/schedule.py` and vendor documentation). Built in code so far: the two polling rows of group 1 (rebuild task 3.6) and the group 4 schedules (rebuild task 3.8), neither yet released; the rest is not built or deployed. Direction: [register](../decisions/REGISTER.md) I-30 to I-38: **serverless first, a few on-demand containers, no conventional always-on servers, idle cost as close to zero as possible.** Delivery is [DEVOPS_DELIVERY.md](DEVOPS_DELIVERY.md).
+**Status:** decided, pending (register I-39). **Reviewed:** 2026-11-30 (read against `backend/app`, `frontend/`, `workers/schedule.py` and vendor documentation). Built in code so far: the two polling rows of group 1 (rebuild task 3.6), the group 3 queues (rebuild task 3.5) and the group 4 schedules (rebuild task 3.8), none yet released; the rest is not built or deployed. Direction: [register](../decisions/REGISTER.md) I-30 to I-38: **serverless first, a few on-demand containers, no conventional always-on servers, idle cost as close to zero as possible.** Delivery is [DEVOPS_DELIVERY.md](DEVOPS_DELIVERY.md).
 
 Evidence marks: **M** measured here, **D** vendor documentation, **C** read from code, **E** estimate, **R** recalled price, not re-read. Prices are US East list prices; no Mumbai price was obtained.
 
@@ -49,13 +49,13 @@ Two things wake the database for nobody today and change: the landing page write
 
 ## 3. Group 3: background work
 
-All work is queued in SQS and keeps the `background_jobs` ledger as the status of record. Each queue has a dead-letter queue with an alarm and its own concurrency cap, so bulk work cannot use up the model quota a candidate is waiting on. Idle queue polling costs cents to about a dollar a month (E).
+All work is queued in SQS and keeps the `background_jobs` ledger as the status of record. Each queue has a dead-letter queue with an alarm and its own concurrency cap, so bulk work cannot use up the model quota a candidate is waiting on. Idle queue polling costs cents to about a dollar a month (E). Built (3.5): two worker functions run one handler, `worker` (120 s) for waiting-person and mail and `worker-long` (900 s) for scoring, bulk and data-duties, one message per invocation. The pinned task-to-queue table is `backend/tests/test_task_registry.py`; it adds `transcribe_voice_answer` to waiting-person and `execute_coding_submission` to scoring.
 
 | Queue | Tasks | Placement | Why |
 |---|---|---|---|
 | **Waiting person** | `send_security_email`, `process_candidate_project`, `generate_candidate_questions`, `generate_job_swot`, `draft_job_skills`, `draft_leadership` | Function | A person watches. A container takes about a minute to start (E). Project parsing ran 13 to 26 s on the old pilot (record of 2026-11-02) |
 | **Scoring** | `run_functional_assessment`, `generate_proctoring_report` | Function, one checkpoint per stage | Mostly waiting on models. Total time is unmeasured; if a stage nears 30 minutes it is split per skill, not moved to a container |
-| **Bulk** | `run_matching`, `yukti_score_profile`, `parse_resume`, `index_document`, `parse_bgv_reply` | Functions; `run_matching` fans out one message per batch of five resumes | One run over many resumes at up to 120 s a batch can exceed any single limit |
+| **Bulk** | `run_matching`, `yukti_score_profile`, `parse_resume`, `index_document`, `parse_bgv_reply`, `process_assessment_video` (starts its container) | Functions; `run_matching` fans out one message per batch of five resumes (decided, pending: today one message runs the whole pool within 900 s) | One run over many resumes at up to 120 s a batch can exceed any single limit |
 | **Mail** | `send_email`, `send_lifecycle_email`, `send_application_confirmation`, `send_assessment_invitation`, `send_assessment_reminder`, `notify_candidate_of_message`, `notify_support_message`, `send_bgv_inquiry`, `send_credit_warning_email`, `send_credit_invoice_email` | Function | Short; capped at the mail send rate |
 | **Data duties** | `cascade_erasure`, `release_held_assessments`, `bgv_auto_maintenance` and the timed jobs of group 4 | Function | Short, retried |
 
@@ -73,7 +73,7 @@ A 5 or 15 minute job keeps the database awake for ever. The replacement is: queu
 | Every 15 min | `reconcile_job_setup`, `reconcile_queued_emails` | Delayed check queued with the work (needs the queue dispatch of rebuild task 3.5, not built); nightly check |
 | Hourly, time-bound | `remind_unsaved_skills`, `reconcile_proctoring_sessions`, `reconcile_assessment_recordings`, `release_held_assessments` | One-time schedule at the due moment: draft landed plus the reminder hours, device pause plus its grace, recording start plus its maximum length and orphan grace; `release_held_assessments` keeps the credit purchase event. Nightly check for all four |
 | Hourly, housekeeping | `reconcile_assessment_credits`, `reconcile_project_intake`, `purge_assessment_media`, `purge_closed_job_assessments`, `reconcile_candidate_erasures`, `reconcile_context_index`, `repair_semantic_index`, `purge_proctoring_events` | Nightly |
-| Daily | `sweep_consent_lifecycle`, `sweep_bgv_reminders`, `expire_credit_lots` | Nightly |
+| Daily | `sweep_consent_lifecycle`, `sweep_bgv_reminders`, `sweep_bgv_runs` (also one-time on days 3, 6, 8 and after a reply), `expire_credit_lots` | Nightly |
 
 Trade-off: a silently lost task is found within a day instead of an hour. Dead-letter alarms cover failures within minutes.
 
@@ -82,7 +82,7 @@ Trade-off: a silently lost task is found within a day instead of an hour. Dead-l
 | Workload | Placement | Why | Start, speed, scale | Cost and trade-off |
 |---|---|---|---|---|
 | Video upload | Browser to S3 in parts; the API only signs | Today each candidate pushes about 448 kbit/s through the API | S3 scales | Removes the heaviest backend load |
-| Video processing (`process_assessment_video`) | **On-demand container (Fargate, ARM)**, started by a queue message, only if measurement justifies re-encoding | A long recording is CPU work for many minutes | About 1 minute to start (E); nobody waits | See below |
+| Video processing (`process_assessment_video`) | **On-demand container (Fargate, ARM)**, started by `worker-long` from its bulk-queue message (built, 3.5), only if measurement justifies re-encoding | A long recording is CPU work for many minutes | About 1 minute to start (E); nobody waits | See below |
 | Watching a video | Browser from a signed link (V-31) | No server decoding | Plays as it loads | Download traffic only |
 | Voice to text | Decided 2026-12-08 (A-33), not built: Whisper small on our own compute, one transcription per answer after upload | Amazon Transcribe is not used; the audio is deleted after the transcript is kept | Compute only; the host is chosen by measurement | Cost to be measured on the chosen host (on CPU, Whisper small ran at about 1 times real time on the test PC) |
 | Project parsing (ZIP, GitHub) | Own function, more disk and memory, least permissions | Candidate waits at upload (S-30); each run is isolated, which suits untrusted files | Cold start seconds (E); 100 MB projects fit | Large repositories need strict size caps |

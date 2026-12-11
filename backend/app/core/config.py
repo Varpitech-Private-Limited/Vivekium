@@ -12,6 +12,11 @@
 #: (`workers/schedule`), so the same single definition still holds both.
 PLATFORM_TIMEZONE = "Asia/Kolkata"
 
+#: The one domain the platform's own From addresses may use (register I-20):
+#: the SES domain identity verified in the account. A company's approved
+#: sender is the only other From domain, and it is checked per message.
+PLATFORM_EMAIL_DOMAIN = "vivekium.com"
+
 #: What an unpopulated secret holds in Secrets Manager, and what this module
 #: turns back into "" before anything reads it.
 #:
@@ -21,8 +26,7 @@ PLATFORM_TIMEZONE = "Asia/Kolkata"
 #: string, so `infra/legacy/modules/secrets` seeds each one with this instead.
 #:
 #: WHY IT IS NORMALISED HERE AND NOWHERE ELSE. Every "is this configured"
-#: check in the product tests for a falsy value: `missing_delivery_keys`,
-#: `llm_router.key_for_model`, `checkout_ready`, the Tavily gate. Handing any of
+#: check in the product tests for a falsy value: `llm_router.key_for_model`, `checkout_ready`, the Tavily gate. Handing any of
 #: them a non-empty sentinel would make an unconfigured credential look
 #: configured and fail later, at a provider, with a 401 that reads like a
 #: revoked key. Turning it into "" at the boundary means the code that runs is
@@ -71,6 +75,7 @@ def _parse_pairs(raw: str, setting: str) -> list[tuple[str, str]]:
 
 import os
 from functools import lru_cache
+from typing import Any
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -210,7 +215,7 @@ class Settings(BaseSettings):
     #
     # `serves_over_https` would be wrong too: it is true of staging, where
     # these diagnostics are wanted. So this is DEPLOYMENT DATA, the shape
-    # `email_transport` and `task_dispatch_backend` already use, with the
+    # `task_dispatch_backend` already uses, with the
     # default chosen so an environment nobody has thought about is safe.
     #
     # What it exposes when on: `Server-Timing` carrying an app and a SQL
@@ -243,14 +248,23 @@ class Settings(BaseSettings):
     # -- Background task dispatch --------------------------------------------
     #
     # Three real deployments, never a fallback chain (see workers/dispatch):
-    #   aws     invoke Lambda, which runs short work directly and starts an
-    #           on-demand Fargate task for long work. Staging and production.
+    #   aws     send one SQS message to the queue the task declares; the
+    #           worker function consuming it runs it. Production.
     #   local   run the task in a thread in this process. The docker-compose
-    #           stack, which has no Lambda.
+    #           stack, which has no queue.
     #   record  accept the dispatch, run nothing, remember it. The test suite,
     #           where executing a task would make every route test depend on a
     #           model provider. Refused outright in production.
     task_dispatch_backend: str = "aws"
+    #: Queue key (`registry.Queue` value) to SQS URL. Terraform sets it on
+    #: every function as JSON (QUEUE_URLS); `aws` dispatch refuses a task whose
+    #: queue is missing here rather than guess.
+    queue_urls: dict[str, str] = {}
+    #: Where the worker starts the one `container=True` task (`workers/
+    #: container.py`): JSON with `cluster`, `task_definition`, `container`,
+    #: `subnets` and `security_groups`. Terraform sets it (MEDIA_TASK) on the
+    #: worker that consumes that task's queue; empty refuses the start.
+    media_task: dict[str, Any] = {}
 
     # One-time schedules (`workers/schedule.schedule_once`, CLOUD_WORKLOADS
     # group 4) under the `aws` backend: the EventBridge Scheduler group, the
@@ -274,22 +288,17 @@ class Settings(BaseSettings):
     jwt_refresh_ttl_days: int = 7
     firebase_service_account_json: str = ""
 
-    # Auth-cookie attributes (app/api/deps.py is the single writer).
-    #
-    # "strict" is correct whenever the browser page and the API are same-site,
-    # which covers local dev (localhost:3000 -> localhost:8000; cookies ignore
-    # the port) and a production deployment on one registrable domain
-    # (app.example.com + api.example.com). It is WRONG when the two live on
-    # different registrable domains (a Vercel frontend calling a Railway API):
-    # the browser then withholds the cookie on every call and the user can never
-    # stay signed in. That deployment must set COOKIE_SAMESITE=none, which the
-    # validator below forces to be paired with a secure (https) cookie.
-    #
-    # COOKIE_DOMAIN is normally empty (host-only cookie, the safest default).
-    # Set it to ".example.com" only when the frontend and API are on different
-    # subdomains of one domain.
-    cookie_samesite: str = "strict"
-    cookie_domain: str = ""
+    # Auth-cookie attributes are fixed in app/api/deps.py, not configured
+    # (V-51, docs/engineering/rebuild/sign-in-across-hosts.md): host-only, no
+    # Domain, SameSite=Lax for access and session, Strict for refresh. The
+    # two cookie settings (same-site mode and domain) were removed on 2026-12-10 so
+    # no deployment can widen a session cookie to a sibling host.
+
+    # Origins besides FRONTEND_URL that may call the API with credentials,
+    # comma separated: the business site that holds the sign-in page
+    # (https://vivekium.com in production). CORS allows exactly these plus
+    # FRONTEND_URL, and so does the Origin check on state-changing requests.
+    cors_allowed_origins: str = ""
 
     # The three login-code settings (ttl, attempts, cooldown) were REMOVED with
     # the code-login flow on 2026-09-24, not left behind as dead settings. A
@@ -358,15 +367,18 @@ class Settings(BaseSettings):
     # message, while "similar to our customers" keeps working.
     tavily_api_key: str = ""
 
-    # Gmail SMTP only. Values come from the environment and are validated below.
-    smtp_host: str = ""
-    smtp_port: int = 587
-    smtp_user: str = ""
-    smtp_password: str = ""
-    smtp_from_email: str = "noreply@pickready.app"
-    smtp_from_name: str = "Vivekium"
-    smtp_starttls: bool = True
-    smtp_ssl: bool = False
+    # ── Outbound email: Amazon SES only (register I-20) ─────────────────────
+    #
+    # The platform's own From identities. A company's approved sender
+    # (`models/email_sender`) overrides the platform one for mail sent on its
+    # behalf; `services/email_sender_resolution` is the one place that decides.
+    # Both addresses must be on `PLATFORM_EMAIL_DOMAIN`, refused at boot
+    # (`validate_platform_senders`), because SES sends only for an identity the
+    # account has verified.
+    #: Every non-security platform email, and the fallback for company mail
+    #: when the company has no active sender.
+    platform_sender_email: str = "contact@vivekium.com"
+    platform_sender_name: str = "Vivekium"
 
     # ── Where a reply comes back to ──────────────────────────────────────────
     #
@@ -384,25 +396,11 @@ class Settings(BaseSettings):
     # the degradation once).
     inbound_email_domain: str = ""
 
-    # THE SHARED SECRET BETWEEN THE INBOUND-MAIL LAMBDA AND THIS API.
-    #
-    # `POST /verification/inbound-email` is a PUBLIC route that writes into
-    # verification requests, BGV threads and conversations. Its only protection
-    # was that a caller had to know a per-thread token, which travels by email
-    # and is therefore in every mailbox that ever received or forwarded one of
-    # these threads. Nothing stopped a POST straight at the API, bypassing SES,
-    # the DKIM and SPF checks, and the Lambda entirely.
-    #
-    # The sibling webhooks already do this properly: the SES event webhook
-    # verifies an SNS RSA signature, and the Razorpay webhook verifies an HMAC.
-    # This one is Lambda to API, so a shared secret is enough; it does not need
-    # to prove SES sent the mail, only that OUR relay made the call.
-    #
-    # EMPTY IS A REAL STATE and is not silently equivalent to configured. With
-    # no secret set the route stays open and SAYS SO in the log, which is the
-    # same shape `inbound_email_domain` already uses: a deployment that has not
-    # been given the value behaves as it did before rather than refusing every
-    # genuine reply, and the operator can see which of the two they are in.
+    # THE SHARED SECRET THE INBOUND-MAIL RELAY PRESENTS to the webhook
+    # receiver (`workers/entrypoints/webhooks`). A per-thread token is in every
+    # mailbox that forwarded the thread, so it cannot be the only check.
+    # Empty refuses every relay call in production and is open (and logged) on
+    # a laptop.
     inbound_webhook_secret: str = ""
 
     # HOW OFTEN A CANDIDATE IS TOLD ABOUT NEW MESSAGES (Phase 6 WP6-C).
@@ -413,15 +411,7 @@ class Settings(BaseSettings):
     # thread re-arms it immediately. Zero notifies on every message.
     candidate_message_notify_debounce_minutes: int = 10
 
-    # ── Outbound email transport (Corporate Email System spec section 6) ────
-    #
-    # ONE transport per deployment, selected by DATA, never a fallback chain
-    # (the same discipline the model layer keeps). "smtp" is the existing Gmail
-    # path, unchanged; "ses" sends through Amazon SES via boto3 with the same
-    # permanent/transient failure taxonomy. Owner decision 2026-09-05: this
-    # narrows "Gmail SMTP is the only outbound mail path" to
-    # transport-as-deployment-data.
-    email_transport: str = "smtp"
+    # ── SES delivery tracking (Corporate Email System spec section 8) ───────
     #: The SNS topic SES publishes delivery/bounce/complaint events to. The
     #: webhook refuses any message whose TopicArn differs (spec section 8).
     #: Empty means the event endpoint refuses everything.
@@ -430,9 +420,8 @@ class Settings(BaseSettings):
     #: DELIVERY TRACKING EXIST: SES publishes an event only for a message sent
     #: under a configuration set carrying an event destination, so a send
     #: without this name attached is one whose outcome nobody ever learns.
-    #: Empty sends without one, which is correct for a deployment that has not
-    #: provisioned the set: the message is still delivered and the row simply
-    #: stays at `sent` rather than pretending to a delivery it cannot observe.
+    #: Production refuses to send without it (`services/ses_service`); a
+    #: development stack sends without one and the row stays at `sent`.
     ses_configuration_set: str = ""
 
     # ── Platform security email (auth hardening, 2026-09-29) ────────────────
@@ -441,10 +430,9 @@ class Settings(BaseSettings):
     # own behalf: a security code for registration or a password change, and
     # the notice that an address already has an account. NEVER a tenant's
     # corporate sender and never an address a request supplied
-    # (`services/security_email`). Under SES the domain must be a verified
-    # identity in the account; in production a non-SES transport is refused
-    # outright rather than falling back to SMTP.
-    platform_security_sender_email: str = "contact@readypick.ai"
+    # (`services/security_email`). The domain must be a verified SES identity
+    # in the account (`PLATFORM_EMAIL_DOMAIN`).
+    platform_security_sender_email: str = "noreply@vivekium.com"
     platform_security_sender_name: str = "Vivekium"
 
     # ── Security codes (registration and password change or reset) ─────────
@@ -503,15 +491,6 @@ class Settings(BaseSettings):
     #: Localstack / MinIO only. None in every real environment, where boto3
     #: resolves the real regional endpoint.
     s3_endpoint_url: str = ""
-    #: The KMS key assessment media is encrypted under (Terraform output
-    #: `aws_kms_key.this.arn`, exported as S3_KMS_KEY_ID). The bucket policy in
-    #: `infra/legacy/modules/s3` DENIES any PutObject whose
-    #: `x-amz-server-side-encryption` header is not `aws:kms`, and a request
-    #: that names `aws:kms` without a key id is encrypted under the AWS-managed
-    #: `aws/s3` key rather than this environment's key. So `video/storage`
-    #: sends both, and REFUSES to write media while this is empty rather than
-    #: writing it under the wrong key or being denied one part at a time.
-    s3_kms_key_id: str = ""
     resume_signed_url_ttl_seconds: int = 300
 
     # ── Proctoring (proctoring-spec-doc.md) ─────────────────────────────────
@@ -672,7 +651,7 @@ class Settings(BaseSettings):
     # only talks to it over HTTP inside the VPC.
     #
     # ONE BACKEND PER DEPLOYMENT, NEVER A FALLBACK CHAIN, the same shape as
-    # `email_transport` and `TASK_DISPATCH_BACKEND`. `disabled` is the default
+    # `TASK_DISPATCH_BACKEND`. `disabled` is the default
     # and a real state: every surface records "code execution unavailable"
     # rather than pretending a program ran. The test double is NOT selectable
     # here; it is installed only through `code_execution.override_provider`,
@@ -917,12 +896,12 @@ class Settings(BaseSettings):
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted. The default is complete and
     # honest, in plain language, with no em dash.
-    assessment_consent_version: str = "2026-09-24"
+    assessment_consent_version: str = "2026-12-11"
     assessment_privacy_policy_version: str = "2026-09-05"
     assessment_terms_version: str = "2026-09-05"
     #: ONE text since 2026-09-24: there is one assessment mode (Appendix B
     #: section 1). It states every collection the session makes, the
-    #: retention both clocks impose (D4), the transcription of spoken answers
+    #: removal of the recording at job closure (V-30), the transcription of spoken answers
     #: with only the text kept, and the paste rule, because a candidate must be
     #: told the rules before they start. No storage vendor is named
     #: (claude.md 2026-07-26); the transcription service is, because it is a
@@ -932,8 +911,7 @@ class Settings(BaseSettings):
         "following. Your camera and microphone record the whole session, audio "
         "and video, while you answer. The recording is compressed and stored "
         "securely, and only the hiring team for this role can view it. It is "
-        "deleted 90 days after your session, or 30 days after the job closes if "
-        "that comes first. If you choose to speak an answer, your speech is "
+        "deleted when the job closes. If you choose to speak an answer, your speech is "
         "converted to text by an automated speech-to-text service (Amazon "
         "Transcribe); only the text is kept, and that text is your final answer. "
         "Vivekium collects what you submit during the assessment: your written "
@@ -1026,15 +1004,6 @@ class Settings(BaseSettings):
     #: cover the click and a slow connection's head start.
     video_preview_url_ttl_seconds: int = 3 * 3600
     video_download_url_ttl_seconds: int = 900
-    #: Owner decision D4, the session half: a recording is purged this many
-    #: days after its session ended, or at the job-closure purge, whichever
-    #: comes first. The value is STAMPED onto each recording as
-    #: `media_purge_due_at` when it is finalized, so changing it here moves
-    #: no deadline a candidate was already given. Must be positive: zero used
-    #: to mean "no time-based purge", and D4 replaced that policy.
-    #: `infra/legacy/modules/s3` carries the same number as the backstop lifecycle
-    #: rule, and `tests/test_media_retention_d4.py` compares the two.
-    assessment_media_retention_days: int = 90
 
     # ── Project Evidence Intelligence limits ────────────────────────────────
     #
@@ -1145,7 +1114,7 @@ class Settings(BaseSettings):
     # ── Retrieval intelligence (RPN-AI-UP-001 W6) ───────────────────────────
     #
     # Deployment data, one value per deployment, never a fallback chain: the
-    # same shape as TASK_DISPATCH_BACKEND and email_transport. Read through a
+    # same shape as TASK_DISPATCH_BACKEND. Read through a
     # validator that RAISES on an unrecognised value, because the failure mode
     # of a wrong one is SILENT -- retrieval keeps working and simply gets
     # worse, which is indistinguishable from a tenant with thin evidence.
@@ -1274,27 +1243,22 @@ class Settings(BaseSettings):
     # (super_admin) role. Enforced in the API layer, not just seed/UI.
     owner_email: str = "manjuchro@gmail.com"
 
-    # Gmail's authenticated mailbox is always the From address.
-
     # Outbound-delivery retry cap. Email retries transient failures after a
     # fixed 60-second delay. Permanent failures never retry.
     delivery_max_retries: int = 3  # initial attempt + up to 3 retries
 
     @model_validator(mode="after")
-    def validate_gmail_smtp(self) -> "Settings":
-        configured = bool(self.smtp_host or self.smtp_user or self.smtp_password)
-        if not configured:
-            return self
-        if self.smtp_host != "smtp.gmail.com":
-            raise ValueError("SMTP_HOST must be smtp.gmail.com")
-        if self.smtp_port != 587 or not self.smtp_starttls or self.smtp_ssl:
-            raise ValueError(
-                "Gmail SMTP requires port 587 with STARTTLS enabled and SSL disabled"
-            )
-        if self.smtp_user and not self.smtp_user.lower().endswith("@gmail.com"):
-            raise ValueError("SMTP_USER must be a Gmail address")
-        if self.smtp_user and self.smtp_from_email.lower() != self.smtp_user.lower():
-            raise ValueError("SMTP_FROM_EMAIL must match SMTP_USER")
+    def validate_platform_senders(self) -> "Settings":
+        """Both platform From addresses are on the verified SES domain, or the
+        process refuses to boot. SES would reject every message from any other
+        domain at send time, one email at a time (register I-20)."""
+        for name, value in (
+            ("PLATFORM_SENDER_EMAIL", self.platform_sender_email),
+            ("PLATFORM_SECURITY_SENDER_EMAIL", self.platform_security_sender_email),
+        ):
+            local, _, domain = (value or "").strip().lower().partition("@")
+            if not local or domain != PLATFORM_EMAIL_DOMAIN:
+                raise ValueError(f"{name} must be an address @{PLATFORM_EMAIL_DOMAIN}")
         return self
 
     @property
@@ -1338,26 +1302,11 @@ class Settings(BaseSettings):
         5 MiB floor would make every multipart upload fail at completion,
         one candidate at a time, instead of at boot.
         """
-        if self.assessment_media_retention_days <= 0:
-            raise ValueError(
-                "ASSESSMENT_MEDIA_RETENTION_DAYS must be positive (owner "
-                "decision D4 keeps a session recording for 90 days)."
-            )
         if self.video_part_max_bytes < S3_MIN_PART_BYTES:
             raise ValueError(
                 "VIDEO_PART_MAX_BYTES must be at least 5 MiB, the smallest "
                 "part S3 accepts in a multipart upload."
             )
-        return self
-
-    @model_validator(mode="after")
-    def validate_email_transport(self) -> "Settings":
-        """Exactly one of the two real transports; a typo must not silently
-        select anything (Corporate Email System spec section 6)."""
-        value = (self.email_transport or "").strip().lower()
-        if value not in {"smtp", "ses"}:
-            raise ValueError("EMAIL_TRANSPORT must be smtp or ses")
-        object.__setattr__(self, "email_transport", value)
         return self
 
     @model_validator(mode="after")
@@ -1370,8 +1319,6 @@ class Settings(BaseSettings):
             raise ValueError("SECURITY_CODE_MAX_ATTEMPTS must be at least 1")
         if self.security_code_resend_seconds < 1:
             raise ValueError("SECURITY_CODE_RESEND_SECONDS must be at least 1")
-        if "@" not in (self.platform_security_sender_email or ""):
-            raise ValueError("PLATFORM_SECURITY_SENDER_EMAIL must be an email address")
         return self
 
     @model_validator(mode="after")
@@ -1595,22 +1542,6 @@ class Settings(BaseSettings):
             parsed[key] = int(value)
         return parsed
 
-    @model_validator(mode="after")
-    def validate_cookie_policy(self) -> "Settings":
-        value = (self.cookie_samesite or "").strip().lower()
-        if value not in {"strict", "lax", "none"}:
-            raise ValueError("COOKIE_SAMESITE must be strict, lax or none")
-        object.__setattr__(self, "cookie_samesite", value)
-        if value == "none" and self.environment != "production":
-            # SameSite=None is only honoured on a Secure (https) cookie, and
-            # `secure` is tied to the production flag. Refuse the combination
-            # rather than shipping a cookie every browser silently drops.
-            raise ValueError(
-                "COOKIE_SAMESITE=none requires ENVIRONMENT=production so the "
-                "cookie is marked Secure"
-            )
-        return self
-
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
@@ -1632,46 +1563,24 @@ class Settings(BaseSettings):
         """
         return self.frontend_url.lower().startswith("https://")
 
-    def missing_delivery_keys(self) -> list[str]:
-        """Names of unset outbound-delivery credentials (for startup preflight).
+    @property
+    def trusted_origins(self) -> list[str]:
+        """Browser origins allowed to call the API with credentials (V-51).
 
-        Gmail SMTP (host/user/password) is the one credential set. The SMS
-        credentials left with the SMS sender on 2026-09-24.
+        FRONTEND_URL (the product host) and CORS_ALLOWED_ORIGINS (the business
+        site). A laptop over http also trusts the local frontend ports; a
+        deployment served over https never does.
         """
-        checks = {
-            "SMTP_HOST": self.smtp_host,
-            "SMTP_USER": self.smtp_user,
-            "SMTP_PASSWORD": self.smtp_password,
-        }
-        return [name for name, value in checks.items() if not value]
-
-
-def preflight_delivery_config() -> list[str]:
-    """Log a loud WARNING for any missing email credential at startup.
-
-    ASSUMPTION: a missing key must NOT hard-crash the container in development:
-    local dev without SMTP keys has to remain possible (the sprint brief only
-    requires that a missing key not fail *silently*). In production the same
-    warning is emitted; enforcement/alerting on it is an ops concern, not a
-    process-exit here. Returns the list of missing key names so callers (or
-    tests) can assert on it.
-    """
-    import logging
-
-    settings = get_settings()
-    missing = settings.missing_delivery_keys()
-    if missing:
-        logging.getLogger(__name__).warning(
-            "delivery.preflight MISSING outbound credentials: %s  -  emails "
-            "using these will fail. Set them in the environment. env=%s",
-            ", ".join(missing),
-            settings.environment,
-        )
-    else:
-        logging.getLogger(__name__).info(
-            "delivery.preflight ok  -  SMTP credentials present"
-        )
-    return missing
+        extra = [part.strip().rstrip("/") for part in self.cors_allowed_origins.split(",")]
+        origins = [self.frontend_url.rstrip("/"), *(o for o in extra if o)]
+        if not self.serves_over_https:
+            origins += [
+                "http://localhost:3000",
+                "http://127.0.0.1:3000",
+                "http://localhost:3001",
+                "http://127.0.0.1:3001",
+            ]
+        return list(dict.fromkeys(origins))
 
 
 @lru_cache

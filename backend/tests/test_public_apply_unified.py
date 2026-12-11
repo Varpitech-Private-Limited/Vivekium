@@ -15,6 +15,8 @@ back at commit is invisible to an assertion on the body.
 """
 from __future__ import annotations
 
+import uuid
+
 import json
 
 import pytest
@@ -28,7 +30,6 @@ from tests.portal_fixtures import (
     drop_employer,
     engine_and_factory,
     fake_asset,
-    resume_file,
     row,
     scalar,
     seed_employer,
@@ -41,10 +42,10 @@ async def world(monkeypatch):
     Profile, and an employer with two published jobs."""
     from app.api import portal as portal_mod
 
-    async def fake_store(_resume):
+    async def fake_store(_upload_id, _user):
         return fake_asset("unified")
 
-    monkeypatch.setattr(portal_mod, "store_resume", fake_store)
+    monkeypatch.setattr(portal_mod, "_claim_resume", fake_store)
     engine, factory = engine_and_factory()
     employer = await seed_employer(factory)
     candidate = await create_candidate_session(factory, full_name="Unified Applicant")
@@ -64,12 +65,16 @@ async def world(monkeypatch):
 
 
 def _apply(candidate, job_id, **data):
-    form = {"validation": VALIDATION_PAYLOAD, "reuse_previous": "false", **data}
+    form = {
+        "validation": VALIDATION_PAYLOAD,
+        "reuse_previous": "false",
+        "resume_upload_id": str(uuid.uuid4()),
+        **data,
+    }
     with TestClient(app, cookies=candidate.cookies()) as http:
         return http.post(
             f"/api/v1/portal/jobs/{job_id}/apply",
             data=form,
-            files={"resume": resume_file()},
             headers=candidate.headers(activity=True),
         )
 

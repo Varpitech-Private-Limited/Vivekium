@@ -792,7 +792,7 @@ Each published job receives a unique public identifier.
 Example:
 
 ```
-https://readypick.ai/jobs/3252463dfbg43t4hfb
+https://app.vivekium.com/jobs/3252463dfbg43t4hfb
 ```
 
 The public job URL MUST be accessible without authentication.
@@ -1500,7 +1500,7 @@ Recruiter A publishes the job.
 Ready Pick Now generates/uses:
 
 ```
-readypick.ai/jobs/{public_job_id}
+app.vivekium.com/jobs/{public_job_id}
 ```
 
 Step 7, Candidate discovers job

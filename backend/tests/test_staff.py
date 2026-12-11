@@ -273,19 +273,19 @@ def test_link_points_at_the_join_page() -> None:
 
 
 def test_link_tolerates_a_trailing_slash_on_the_base_url() -> None:
-    # The host was `picready.com` here until 2026-08-29, missing the `k`. Only
+    # The host was a misspelt domain here until 2026-08-29, missing the `k`. Only
     # a fixture, so it never shipped, but a misspelling in a test is where a
     # misspelling in a config default gets copied from.
-    # RBAC_SPECIFICATION.md 15 gives the canonical public host as
-    # `readypick.ai`. Correctly-spelled `pickready` identifiers elsewhere (the
+    # The canonical public host is
+    # `vivekium.com` (register I-35). Correctly-spelled `pickready` identifiers elsewhere (the
     # Celery namespace, the cache-key prefix, the GCP and JWT names) are
     # deliberate per CLAUDE.md and are NOT the same thing.
-    assert build_invite_link("https://readypick.ai/", "t") == (
-        "https://readypick.ai/join?invite=t"
+    assert build_invite_link("https://app.vivekium.com/", "t") == (
+        "https://app.vivekium.com/join?invite=t"
     )
 
 
-@pytest.mark.parametrize("base", ["", "readypick.ai", "/join"])
+@pytest.mark.parametrize("base", ["", "vivekium.com", "/join"])
 def test_link_refuses_a_non_absolute_base_url(base: str) -> None:
     with pytest.raises(ValueError):
         build_invite_link(base, "t")

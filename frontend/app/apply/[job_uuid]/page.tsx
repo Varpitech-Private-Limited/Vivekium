@@ -168,7 +168,7 @@ function jobPostingSchema(
     educationRequirements: jdText(jd.education) ?? undefined,
     // The application is submitted on this page, not on a third-party board.
     directApply: true,
-    url: `https://readypick.ai/apply/${job.id}`,
+    url: `https://app.vivekium.com/apply/${job.id}`,
   });
 }
 

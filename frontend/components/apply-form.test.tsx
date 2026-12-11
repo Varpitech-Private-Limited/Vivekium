@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const http = vi.hoisted(() => ({
   apiGet: vi.fn(),
-  apiUploadWithProgress: vi.fn(),
+  apiUpload: vi.fn(),
 }));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 function sentForm(): FormData {
-  const [path, form] = http.apiUploadWithProgress.mock.calls[0];
+  const [path, form] = http.apiUpload.mock.calls[0];
   expect(path).toBe("/portal/jobs/job-1/apply");
   return form as FormData;
 }
@@ -70,7 +70,7 @@ describe("already applied", () => {
 describe("submitting", () => {
   it("posts the resume choice, the answers and the source, then points at the application", async () => {
     http.apiGet.mockResolvedValue(context());
-    http.apiUploadWithProgress.mockResolvedValue({
+    http.apiUpload.mockResolvedValue({
       link_id: "link-1",
       job_id: "job-1",
       profile_id: "profile-1",
@@ -109,14 +109,14 @@ describe("submitting", () => {
     render(<ApplyForm jobId="job-1" jobTitle="Data Engineer" source="direct" />);
     fireEvent.click(await screen.findByRole("button", { name: /submit application/i }));
     expect((await screen.findAllByText(/attach a pdf or docx resume/i)).length).toBeGreaterThan(0);
-    expect(http.apiUploadWithProgress).not.toHaveBeenCalled();
+    expect(http.apiUpload).not.toHaveBeenCalled();
   });
 
   it("asks the server what a 409 meant, and shows the already-applied state it answers", async () => {
     http.apiGet
       .mockResolvedValueOnce(context())
       .mockResolvedValueOnce(context({ already_applied: true }));
-    http.apiUploadWithProgress.mockRejectedValue(
+    http.apiUpload.mockRejectedValue(
       new ApiError(409, { detail: "You have already applied to this job" }),
     );
     render(<ApplyForm jobId="job-1" jobTitle="Data Engineer" source="direct" />);

@@ -13,8 +13,9 @@ granted nothing. The customer was charged and the record of the charge was a
 
 The handler now states the no-op in SQL (`ON CONFLICT ON CONSTRAINT
 uq_webhook_events_provider_id DO NOTHING`), so the database absorbs the
-duplicate and nothing else, and every other failure answers 5xx, which is the
-retry that gets the charge granted.
+duplicate and nothing else, and every other failure fails the worker's task,
+so SQS offers the message again, which is the retry that gets the charge
+granted (task 3.10: the receiver has already answered 200 `queued`).
 
 The failure is provoked for real rather than by patching the session: an
 event type longer than `webhook_events.event_type` (80 characters) makes
@@ -23,7 +24,7 @@ old `except` swallowed. Fixtures and the signing helper are the ones
 `test_billing_webhook_idempotency.py` defines, imported rather than copied, so
 the two files cannot disagree about how Razorpay delivers.
 
-A SECOND PROPERTY, SAME ROUTE: the two tasks a settled purchase starts
+A SECOND PROPERTY, SAME DELIVERY: the two tasks a settled purchase starts
 (`release_held_assessments` and `send_credit_invoice_email`) are dispatched
 AFTER THE COMMIT, so a delivery that fails after them sends nothing about a
 state that was never stored. A failed payment on a purchase starts nothing:
@@ -33,15 +34,13 @@ payment-failed email left with the subscriptions, 2026-09-29).
 from __future__ import annotations
 
 import uuid
-from typing import Iterator
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.core.db import superadmin_scope
-from app.main import app
 from app.workers import dispatch as dispatch_module
+from tests.webhook_delivery import Relay
 from tests.test_billing_webhook_idempotency import (  # noqa: F401 -- fixtures
     World,
     _captured_payload,
@@ -54,14 +53,6 @@ from tests.test_billing_webhook_idempotency import (  # noqa: F401 -- fixtures
 
 #: One character wider than `webhook_events.event_type` (String(80)).
 OVERSIZED_EVENT = "payment.captured." + "x" * 70
-
-
-@pytest.fixture
-def http_5xx(world: World) -> Iterator[TestClient]:  # noqa: F811 -- fixture use
-    """A client that reports a server error as a status, the way Razorpay
-    sees it, rather than re-raising it into the test."""
-    with TestClient(app, raise_server_exceptions=False) as client:
-        yield client
 
 
 async def _recorded_events(tenant: uuid.UUID) -> int:
@@ -79,35 +70,28 @@ async def _recorded_events(tenant: uuid.UUID) -> int:
                 ).scalar_one()
 
 
-def test_a_failed_insert_is_a_server_error_not_a_duplicate(
-    http_5xx: TestClient, world: World  # noqa: F811
+def test_a_failed_insert_fails_the_task_and_is_not_a_duplicate(
+    world: World  # noqa: F811
 ) -> None:
     assert len(OVERSIZED_EVENT) > 80
     payload = _captured_payload(world.order_id, f"pay_{uuid.uuid4().hex[:14]}")
     payload["event"] = OVERSIZED_EVENT
-    response = _deliver(
-        http_5xx, payload, event_id=f"evt_{world.tenant.hex[:8]}_oversized"
-    )
-
-    assert response.status_code >= 500, (
-        f"a failure to record the event answered {response.status_code} "
-        f"{response.text[:120]}, so Razorpay would never retry it"
-    )
-    assert "duplicate" not in response.text
+    with pytest.raises(Exception, match="value too long"):
+        _deliver(Relay(), payload, event_id=f"evt_{world.tenant.hex[:8]}_oversized")
     # Nothing was recorded, so a retry is not refused as a redelivery.
     assert _run(_recorded_events(world.tenant)) == 0
 
 
 def test_a_redelivery_is_still_a_duplicate(
-    http_5xx: TestClient, world: World  # noqa: F811
+    world: World  # noqa: F811
 ) -> None:
     """The control. Narrowing the handler must not turn a genuine redelivery
     into a second grant or an error."""
     payment_id = f"pay_{uuid.uuid4().hex[:14]}"
     event_id = f"evt_{world.tenant.hex[:8]}_again"
     payload = _captured_payload(world.order_id, payment_id)
-    first = _deliver(http_5xx, payload, event_id=event_id)
-    second = _deliver(http_5xx, payload, event_id=event_id)
+    first = _deliver(Relay(), payload, event_id=event_id)
+    second = _deliver(Relay(), payload, event_id=event_id)
 
     assert first.status_code == 200 and first.json() == {"status": "ok"}
     assert second.status_code == 200 and second.json() == {"status": "duplicate"}
@@ -131,12 +115,12 @@ async def _purchase_status(order_id: str) -> str:
 
 
 def test_a_settlement_dispatches_its_two_tasks_after_the_commit(
-    http_5xx: TestClient, world: World  # noqa: F811
+    world: World  # noqa: F811
 ) -> None:
     dispatch_module.clear_recorded()
     try:
         response = _deliver(
-            http_5xx,
+            Relay(),
             _captured_payload(world.order_id, f"pay_{uuid.uuid4().hex[:14]}"),
             event_id=f"evt_{world.tenant.hex[:8]}_release",
         )
@@ -154,7 +138,7 @@ def test_a_settlement_dispatches_its_two_tasks_after_the_commit(
 
 
 def test_a_failed_payment_marks_the_purchase_failed_and_grants_nothing(
-    http_5xx: TestClient, world: World  # noqa: F811
+    world: World  # noqa: F811
 ) -> None:
     payload = {
         "event": "payment.failed",
@@ -173,7 +157,7 @@ def test_a_failed_payment_marks_the_purchase_failed_and_grants_nothing(
     dispatch_module.clear_recorded()
     try:
         response = _deliver(
-            http_5xx, payload, event_id=f"evt_{world.tenant.hex[:8]}_failed"
+            Relay(), payload, event_id=f"evt_{world.tenant.hex[:8]}_failed"
         )
         assert response.status_code == 200, response.text
         assert response.json() == {"status": "ok"}

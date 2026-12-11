@@ -122,7 +122,7 @@ CREDENTIAL_NAMES = (
     # definition is readable by anyone holding `ecs:DescribeTaskDefinition`.
     #
     # The RELAY's own copy is a plain Lambda environment variable and cannot be
-    # anything else -- `lambda/inbound_email/handler.py` is standard library and
+    # anything else -- `infra/legacy/lambda/inbound_email/handler.py` is standard library and
     # boto3 with no secret grant at all, deliberately, because it is the one
     # function anything on the open internet can reach. That copy is not in
     # scope here: this sweep reads `common_environment` in the ECS composition.
@@ -367,7 +367,7 @@ def _secret_names() -> list[str]:
 
 
 #: Held and injected into nothing. See `test_a_held_secret_is_granted_to_no_service`.
-HELD_UNGRANTED = "LLM_KEY_ENCRYPTION_SECRET"
+HELD_UNGRANTED = ("LLM_KEY_ENCRYPTION_SECRET", "SMTP_PASSWORD")
 ALL_ENVIRONMENT_ROOTS = [ROOT / "infra" / "legacy" / "environments" / "pilot" / "main.tf", STAGING, PRODUCTION]
 
 
@@ -383,13 +383,14 @@ def test_a_held_secret_is_granted_to_no_service() -> None:
     setting nothing reads (2026-09-24: the setting is deleted), which is reach
     no service's work needs.
     """
-    assert HELD_UNGRANTED in _secret_names()
-    holders = sorted(s for s, names in _service_secrets().items() if HELD_UNGRANTED in names)
-    assert not holders, f"{HELD_UNGRANTED} is granted to {holders}"
-    for root in ALL_ENVIRONMENT_ROOTS:
-        assert HELD_UNGRANTED not in _code(root), (
-            f"{root.relative_to(ROOT)} mounts {HELD_UNGRANTED} into a container"
-        )
+    for held in HELD_UNGRANTED:
+        assert held in _secret_names()
+        holders = sorted(s for s, names in _service_secrets().items() if held in names)
+        assert not holders, f"{held} is granted to {holders}"
+        for root in ALL_ENVIRONMENT_ROOTS:
+            assert held not in _code(root), (
+                f"{root.relative_to(ROOT)} mounts {held} into a container"
+            )
 
 
 def test_the_webhook_path_is_the_only_holder_of_the_webhook_secret() -> None:
@@ -614,21 +615,18 @@ _PUBLIC_BY_DESIGN: dict[str, str] = {
         "onboarding cookie; with no cookie it answers the first step and "
         "discloses nothing."
     ),
-    "/api/v1/company-onboarding/monthly/plans": (
-        "authorized by the signed onboarding cookie; lists the paid Starter "
-        "pilot for the one registration the cookie names."
+    "/api/v1/company-onboarding/purchase": (
+        "authorized by the signed onboarding cookie; Buy Now creates a "
+        "Razorpay Order for one published plan id for the verified "
+        "registration."
     ),
-    "/api/v1/company-onboarding/monthly/subscribe": (
-        "authorized by the signed onboarding cookie; creates a Starter "
-        "subscription for the verified registration."
-    ),
-    "/api/v1/company-onboarding/monthly/verify": (
-        "authorized by the signed onboarding cookie and the Razorpay "
-        "subscription signature; access follows only a captured full charge."
+    "/api/v1/company-onboarding/purchase/verify": (
+        "authorized by the signed onboarding cookie and the Razorpay order "
+        "signature; access follows only the settled purchase."
     ),
     "/api/v1/company-onboarding/activate": (
-        "authorized by the signed onboarding cookie AND a paid monthly "
-        "charge for its company; it creates the "
+        "authorized by the signed onboarding cookie AND a paid plan "
+        "purchase for its company; it creates the "
         "password sign-in for exactly the registered address and opens the "
         "company session."
     ),
@@ -671,11 +669,8 @@ _PUBLIC_BY_DESIGN: dict[str, str] = {
     ),
     # Signature-verified inbound webhooks. They cannot carry a session because
     # the caller is a vendor, and each verifies a signature before it acts.
-    "/api/v1/billing/webhook/razorpay": (
-        "verifies X-Razorpay-Signature against RAZORPAY_WEBHOOK_SECRET, which "
-        "is held by no other service."
-    ),
-    "/api/v1/verification/inbound-email": "the inbound-email parser's webhook.",
+    # (Razorpay and the inbound-mail relay land on the webhook receiver
+    # function, not on the api, since task 3.10.)
     "/api/v1/email-senders/events/ses": (
         "SES delivery/bounce/complaint notifications over SNS (2026-09-05 "
         "spec, Corporate Email System section 8). The handler verifies the "
@@ -693,12 +688,13 @@ _PUBLIC_BY_DESIGN: dict[str, str] = {
     "/api/v1/employers": "the public employer directory search.",
     # The published price list (owner spec 2026-09-29, section 4.2). The
     # public /pricing page renders it, so it is read before any account
-    # exists. It reads no tenant and no table: the catalogue is code, the
-    # figures every checkout quote and GST invoice use, and it carries no
-    # account's setup-fee waiver or trial state. Rate limited.
+    # exists. It reads no tenant: only the global `billing_plans` table the
+    # C-11 seed migration wrote (V-48), the figures every checkout and GST
+    # invoice use, and no account's trial state.
     "/api/v1/billing/public/plans": (
-        "the platform's published monthly plan list for the public pricing "
-        "page, built from code constants; it reads no tenant and no row."
+        "the platform's published C-11 plan list for the landing page and the "
+        "public pricing page, read from the global billing_plans table; it "
+        "reads no tenant row."
     ),
     "/api/v1/employers/{slug}": "one public employer page with its careers list.",
     # Genuinely public, and each returns something already public.

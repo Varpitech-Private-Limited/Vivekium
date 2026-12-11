@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
   apiGet: vi.fn(),
   apiPost: vi.fn(),
   apiDelete: vi.fn(),
-  apiUploadWithProgress: vi.fn(),
+  apiUpload: vi.fn(),
 }));
 vi.mock("@/lib/api", () => api);
 vi.mock("@/components/ui/toast", () => ({

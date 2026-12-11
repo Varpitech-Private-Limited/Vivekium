@@ -48,7 +48,7 @@ Each entry: what it was, why it is obsolete, what replaced it, and the retrieval
 ## G. Operational notes that no longer apply
 
 - `docs/operations/DATABASE_CREDENTIAL_MIGRATION.md`: the 2026-08-24 fix for a `DATABASE_URL` composed at deploy time on Cloud Run. The platform is gone; the finding lives on as the per-service IAM scoping rule ([../engineering/infrastructure.md](../engineering/infrastructure.md)).
-- `docs/operations/PICKREADY_APP_ADDRESSES.md`: the two `pickready.app` mailboxes (`noreply@` as a config default, `hello@` on two billing-page links, and a test fixture). The owner ruled they are obsolete (register I-20); the replacement is Pending change 3.
+- `docs/operations/PICKREADY_APP_ADDRESSES.md`: the two `pickready.app` mailboxes (`noreply@` as a config default, `hello@` on two billing-page links, and a test fixture). The owner ruled them obsolete (register I-20); replaced by `contact@vivekium.com` and `noreply@vivekium.com` in the SES-only change (branch `feat/ses-mail-v2`; the two billing-page links were already gone from the frontend). The SMTP path, `email_transport` and `validate_gmail_outreach` went with them.
 - `docs/operations/TEST_BASELINE.md`: test-suite counts recorded on 2026-08-29 against branch `feat/specdoc6-activation` (then 1755 passed, 10 failed, 51 skipped, all failures environmental). The numbers are long stale; current counts come from a run.
 - The GCP and Cloud Run deployment documents (`DEPLOY_GCP*.md`) were removed with the Cloud Run infrastructure; the AWS runbook replaced them.
 - Celery, Flower, LangSmith, Groq, Gemini and OpenRouter key rosters, the capacity registry, MSG91 SMS, login OTP, phone sign-in and Intercom: all deleted; see [RULINGS.md](RULINGS.md).
@@ -77,3 +77,10 @@ Sections of `docs/product/PRD.md` and `docs/architecture/ESD.md` that described 
 - **Why obsolete:** the serverless rebuild (register I-39, CLOUD_WORKLOADS group 1, decision D1) runs the API as functions that cannot hold a connection, and Redis leaves the stack. The socket only ever said "this thread changed".
 - **Replaced by:** rebuild task 3.6: both chat screens poll the newest message page every 5 s while visible, and every poller waits on `frontend/lib/visible-poll.ts`. `backend/tests/test_websocket_removed.py` keeps the socket out.
 - **Original:** `git show aef162d2:backend/app/services/realtime.py`, `git show aef162d2:backend/app/api/conversations.py` and `git show aef162d2:frontend/lib/conversations.ts`.
+
+## Monthly plan sales and the Starter top-up (retired 2026-12-11, phase 4 step 8)
+
+- **What:** four monthly Razorpay subscriptions sold at onboarding and on the billing page, plan switching, a 30-day Starter pilot and a Starter-only top-up.
+- **Why obsolete:** register C-10, C-11 and V-48: plans of a fixed number of reports, priced by the billing API.
+- **Replaced by:** `billing_plans` and one Razorpay Order per purchase. Renewals and cancellation of existing subscriptions remain until OPEN T-04 is answered.
+- **Original:** `git show e91aba5e:backend/app/services/monthly_plans.py` and `git show e91aba5e:backend/app/services/credit_packs.py`.

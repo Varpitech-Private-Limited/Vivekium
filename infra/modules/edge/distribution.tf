@@ -15,18 +15,23 @@ locals {
   origin_read_timeout = 60
   all_methods         = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
   function_origins = {
-    api = var.api_function_url_domain
-    web = var.web_function_url_domain
+    api      = var.api_function_url_domain
+    web      = var.web_function_url_domain
+    webhooks = var.webhooks_function_url_domain
   }
   function_names = {
-    api = var.api_function_name
-    web = var.web_function_name
+    api      = var.api_function_name
+    web      = var.web_function_name
+    webhooks = var.webhooks_function_name
   }
+  # Razorpay and the inbound-mail relay: the receiver checks and queues (task
+  # 3.10). The paths are the ones the api served, so no sender setting changes.
+  webhook_paths = ["/api/v1/billing/webhook/razorpay", "/api/v1/verification/inbound-email"]
 }
 
 resource "aws_cloudfront_origin_access_control" "lambda" {
   name                              = "${var.name_prefix}-function-urls"
-  description                       = "Signs requests to the api and web function URLs"
+  description                       = "Signs requests to the api, web and webhooks function URLs"
   origin_access_control_origin_type = "lambda"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
@@ -78,6 +83,15 @@ resource "aws_cloudfront_response_headers_policy" "security" {
       override        = true
     }
   }
+}
+
+# www to the apex, and the viewer's host on every page request (V-51; viewer_host/index.js).
+resource "aws_cloudfront_function" "viewer_host" {
+  name    = "${var.name_prefix}-viewer-host"
+  runtime = "cloudfront-js-2.0"
+  comment = "www to apex; x-viewer-host for the web proxy"
+  publish = true
+  code    = file("${path.module}/viewer_host/index.js")
 }
 
 resource "aws_cloudfront_distribution" "this" {
@@ -139,11 +153,39 @@ resource "aws_cloudfront_distribution" "this" {
     cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.viewer_host.arn
+    }
 
     lambda_function_association {
       event_type   = "origin-request"
       lambda_arn   = aws_lambda_function.body_hash.qualified_arn
       include_body = true
+    }
+  }
+
+  # Before "/api/*": CloudFront takes the first pattern that matches.
+  dynamic "ordered_cache_behavior" {
+    for_each = local.webhook_paths
+    content {
+      path_pattern               = ordered_cache_behavior.value
+      target_origin_id           = "webhooks"
+      viewer_protocol_policy     = "https-only"
+      allowed_methods            = local.all_methods
+      cached_methods             = ["GET", "HEAD"]
+      compress                   = false
+      cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+      origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_except_host.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+
+      # Signs the body hash for origin access control; it reads the body and
+      # never changes it, so the Razorpay HMAC still covers the bytes sent.
+      lambda_function_association {
+        event_type   = "origin-request"
+        lambda_arn   = aws_lambda_function.body_hash.qualified_arn
+        include_body = true
+      }
     }
   }
 

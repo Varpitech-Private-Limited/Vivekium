@@ -28,11 +28,16 @@ function contentSecurityPolicy() {
     "connect-src": [
       "'self'",
       "blob:",
+      // The sign-in page on the business site calls the API here (V-51).
+      "https://app.vivekium.com",
       "https://*.googleapis.com",
       "https://*.firebaseapp.com",
       "https://accounts.google.com",
       "https://api.razorpay.com",
       "https://lumberjack.razorpay.com",
+      // Uploads PUT straight to storage on signed links (task 3.7).
+      // shortcut: any bucket in the region; name ours when the build knows them.
+      "https://*.s3.ap-south-1.amazonaws.com",
     ],
     // The Google sign-in popup and the Razorpay checkout iframe.
     "frame-src": [
@@ -42,8 +47,8 @@ function contentSecurityPolicy() {
       "https://api.razorpay.com",
       "https://checkout.razorpay.com",
     ],
-    // Assessment video recording plays back from an object URL.
-    "media-src": ["'self'", "blob:", "data:"],
+    // Recordings play back from an object URL or a signed storage link.
+    "media-src": ["'self'", "blob:", "data:", "https://*.s3.ap-south-1.amazonaws.com"],
     // The two proctoring inference workers are same origin.
     "worker-src": ["'self'", "blob:"],
     // Clickjacking. This is the modern half; X-Frame-Options below is the
@@ -113,8 +118,8 @@ const nextConfig = {
   // the public Web API key, a client identifier and not a secret; the only
   // thing worth removing is the vendor domain. This rewrite serves the helper
   // from OUR origin instead: once NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN is set to
-  // the site's own host (e.g. readypick.ai), the popup opens
-  // readypick.ai/__/auth/handler and this proxies it to Firebase.
+  // the site's own host (e.g. vivekium.com), the popup opens
+  // vivekium.com/__/auth/handler and this proxies it to Firebase.
   //
   // Two console-side prerequisites before flipping the env var, or Google
   // sign-in breaks: the site host must be in Firebase Auth's authorized

@@ -235,7 +235,7 @@ export interface StaffMember {
   invite_sent_at?: string | null;
   invite_expires_at?: string | null;
   invite_link?: string | null;
-  email_dispatch?: "queued" | "not_configured" | null;
+  email_dispatch?: "queued" | null;
 }
 
 /**
@@ -525,7 +525,7 @@ export interface ApplicationStatusResponse {
 export const RATING_GRADES = [
   "Highly Matching",
   "Matching",
-  "Moderately Matching",
+  "Partly Matching",
   "Not Matching",
 ] as const;
 export type RatingGrade = (typeof RATING_GRADES)[number];
@@ -1052,30 +1052,15 @@ export interface BillingOverview {
   transactions: BillingTransaction[];
 }
 
-// ── Credit packs, one-time purchases (directive Part 5 sections 3 and 7) ─────
+// ── C-11 plans, priced for the signed-in company (GET /billing/plans) ───────
 
-/**
- * One purchasable credit pack, PRICED SERVER-SIDE. The server sends every line
- * of the breakdown (subtotal, GST, total) already computed, so the page
- * renders the server's quote. Historical setup fee fields remain in the API.
- */
-export interface CreditPack {
-    slug: string;
-    label: string;
-    credits: number;
-    bonus_credits: number;
-    credits_total: number;
-  subtotal_inr: number;
-  setup_fee_inr: number;
-  setup_fee_waived: boolean;
-  gst_inr: number;
-  total_inr: number;
+export type PlanQuote = import("./billing-plans").BillingPlan & {
+  /** False for a one-time plan this company has already bought. */
   available: boolean;
-  trial: boolean;
-}
+};
 
-export interface CreditPacksResponse {
-  packs: CreditPack[];
+export interface PlanQuotesResponse {
+  plans: PlanQuote[];
   gst_rate_percent: number;
 }
 
@@ -1437,6 +1422,8 @@ export interface AssessmentConsentTerms {
   /** The Stage B per-item catalogue, rendered verbatim on the screen;
    *  acceptance stamps each item individually server-side. */
   items?: ConsentCatalogueItem[];
+  /** The separate download tick (V-13), never one of the items. */
+  report_download_text?: string;
 }
 
 /** GET and POST /assessments/conversations/links/{id}/consent: whether this

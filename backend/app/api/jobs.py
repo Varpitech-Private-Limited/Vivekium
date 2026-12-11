@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import (
-    APIRouter, Depends, File, HTTPException, Query, UploadFile, status,
+    APIRouter, Depends, Form, HTTPException, Query, status,
 )
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -79,6 +79,7 @@ from uuid import uuid4 as _uuid4
 
 from app.services import approval_fsm as fsm
 from app.services import assessment_contract
+from app.services import bgv_runs
 from app.services import capabilities as caps
 from app.services import credits
 from app.services import department_access
@@ -97,6 +98,7 @@ from app.services import telemetry_events
 from app.services.audit import audit, record_action
 from app.workers import agent_client
 from app.workers.dispatch import dispatch_after_commit
+from app.workers.schedule import schedule_once_after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -127,10 +129,10 @@ MAX_DATABANK_FILES = 25
 
 
 def public_job_url(job_id: uuid.UUID) -> str:
-    """The public application link (FR-3.4): readypick.ai/apply/{job_uuid}.
+    """The public application link (FR-3.4): app.vivekium.com/apply/{job_uuid}.
 
     The base comes from settings.frontend_url (env-driven — set it to
-    https://readypick.ai in production; it defaults to http://localhost:3000 in
+    https://app.vivekium.com in production; it defaults to http://localhost:3000 in
     dev). The frontend serves the public application page at /apply/{job_uuid}
     (a bare root catch-all was deliberately avoided), so the link points there."""
     base = get_settings().frontend_url.rstrip("/")
@@ -912,6 +914,12 @@ async def close_job(
         job.closed_at
     )
     await session.flush()
+    # V-12: pending BGV requests stop. V-30: session media goes now, not at
+    # the end of the thirty days; the nightly sweep is the check behind it.
+    await bgv_runs.stop_for_job(session, job.id, job.closed_at)
+    schedule_once_after_commit(
+        session, "pickready.purge_assessment_media", job.closed_at
+    )
     await invalidate_public_job(job.id)
     await audit(
         session,
@@ -1681,42 +1689,38 @@ async def _store_one_databank_resume(
     session: AsyncSession,
     user: CurrentUser,
     job: Job,
-    upload: UploadFile,
+    upload_id: uuid.UUID,
 ) -> DatabankUploadResultOut:
-    """Store one resume and link it to the job. Never raises."""
-    import hashlib
+    """Link one resume, uploaded straight to storage and checked on arrival
+    (rebuild phase 3, task 3.7), to the job. Never raises."""
+    from app.services import direct_uploads, object_storage, resume_parsing, resume_storage
 
-    from app.services import resume_parsing, resume_storage
-
-    filename = upload.filename or "resume"
     try:
-        data, safe_name, _mime = await resume_storage.read_validated_resume(upload)
+        verified = await direct_uploads.claim(upload_id, kind="sourced-resume", user=user)
     except HTTPException as exc:
         return DatabankUploadResultOut(
-            filename=filename, ok=False, error=_detail_message(exc)
+            filename="resume", ok=False, error=_detail_message(exc)
+        )
+    filename = verified.filename
+    asset = resume_storage.asset_from_upload(verified)
+    try:
+        data = await run_in_threadpool(object_storage.get_bytes, verified.key)
+    except object_storage.ObjectStorageError:
+        return DatabankUploadResultOut(
+            filename=filename, ok=False,
+            error="This file could not be read back from storage. Please retry it.",
         )
 
     # Cheap, local identity read so a candidate row can exist NOW. The real
     # parse (LLM extraction + embedding) is still a background task and still runs
     # afterwards; nothing slow happens in this request (claude.md rule 4).
     identity = await run_in_threadpool(
-        resume_parsing.extract_contact_identity, data, safe_name
+        resume_parsing.extract_contact_identity, data, filename
     )
-    sha256 = hashlib.sha256(data).hexdigest()
     email = identity.get("email")
     identified = bool(email)
     if not identified:
-        email = _placeholder_email(job.id, sha256)
-
-    # Rewind so resume_storage re-reads the same bytes it just validated.
-    await upload.seek(0)
-    try:
-        asset = await resume_storage.store_resume(upload)
-    except HTTPException as exc:
-        return DatabankUploadResultOut(
-            filename=filename, ok=False, email=email, identified=identified,
-            error=_detail_message(exc),
-        )
+        email = _placeholder_email(job.id, verified.sha256)
 
     candidate = await candidate_identity.find_canonical_by_email(session, email)
     if candidate is None:
@@ -1810,7 +1814,7 @@ def _detail_message(exc: HTTPException) -> str:
 )
 async def upload_databank_candidates(
     job_id: uuid.UUID,
-    files: list[UploadFile] = File(...),
+    upload_ids: list[uuid.UUID] = Form(...),
     user: CurrentUser = Depends(require_capability(caps.UPLOAD_RESUMES)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> DatabankUploadOut:
@@ -1844,34 +1848,34 @@ async def upload_databank_candidates(
             status_code=409, detail="Restore this job before uploading candidates."
         )
 
-    if not files:
+    if not upload_ids:
         raise HTTPException(status_code=400, detail="Select at least one resume file.")
-    if len(files) > MAX_DATABANK_FILES:
+    if len(upload_ids) > MAX_DATABANK_FILES:
         # Refused whole, before a single byte is stored: a truncated batch that
         # reports success is worse than an honest rejection.
         raise HTTPException(
             status_code=400,
             detail=(
                 f"Upload up to {MAX_DATABANK_FILES} resumes at a time. "
-                f"You selected {len(files)}."
+                f"You selected {len(upload_ids)}."
             ),
         )
 
     results: list[DatabankUploadResultOut] = []
-    for upload in files:
+    for upload_id in upload_ids:
         try:
             async with session.begin_nested():
                 results.append(
-                    await _store_one_databank_resume(session, user, job, upload)
+                    await _store_one_databank_resume(session, user, job, upload_id)
                 )
         except Exception as exc:  # noqa: BLE001 -- one bad file, not a failed batch
             logger.warning(
-                "databank.file_failed job_id=%s file=%s error=%s",
-                job_id, upload.filename, type(exc).__name__,
+                "databank.file_failed job_id=%s upload_id=%s error=%s",
+                job_id, upload_id, type(exc).__name__,
             )
             results.append(
                 DatabankUploadResultOut(
-                    filename=upload.filename or "resume",
+                    filename="resume",
                     ok=False,
                     error="This file could not be processed. Please retry it.",
                 )
@@ -1891,14 +1895,14 @@ async def upload_databank_candidates(
         target_type="job",
         target_id=job.id,
         metadata={
-            "received": len(files),
+            "received": len(upload_ids),
             "created": len(created),
             "failed": len(results) - len(created),
         },
     )
     return DatabankUploadOut(
         job_id=job.id,
-        received=len(files),
+        received=len(upload_ids),
         created=len(created),
         failed=len(results) - len(created),
         results=results,
@@ -2124,7 +2128,7 @@ async def get_public_job(
     session: AsyncSession = Depends(get_public_db),
 ) -> PublicJobOut:
     """Canonical PUBLIC read of a published job — powers the open application
-    page reached via readypick.ai/apply/{job_uuid}. Unauthenticated, but ONLY returns
+    page reached via app.vivekium.com/apply/{job_uuid}. Unauthenticated, but ONLY returns
     PUBLISHED jobs (`ratified_at` set) and ONLY public fields (title, JD,
     company name) — no internal ATS data leaks. 404 for any unpublished or
     unknown id (never reveal existence).

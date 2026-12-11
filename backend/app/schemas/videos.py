@@ -17,7 +17,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class SessionMediaStartOut(BaseModel):
@@ -72,6 +72,22 @@ class SegmentOut(BaseModel):
     #: Operational byte count of what arrived, never an assessment figure.
     bytes_received: int
     final_part_number: int | None = None
+
+
+class PartLinkIn(BaseModel):
+    """The next part the browser has ready: its exact size, and whether it
+    closes the segment."""
+
+    size_bytes: int = Field(gt=0)
+    final: bool = False
+
+
+class PartLinkOut(BaseModel):
+    """A short-lived link signed for one PUT of exactly the declared size
+    (rebuild phase 3, task 3.7). Useless once it expires."""
+
+    url: str
+    segment: SegmentOut
 
 
 class RecordingStatusOut(BaseModel):

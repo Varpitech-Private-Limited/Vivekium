@@ -49,7 +49,7 @@ from app.services import (
     evidence_confidence,
     ppi,
     reference_code,
-    retention_consent,
+    report_access,
 )
 from app.services.rating import GRADES, band_index_for, grade_for_percent
 from app.services.siddhi import ai_score as siddhi_ai_score
@@ -379,7 +379,7 @@ async def report_out(
         radar_series=series,
         synthesized_at=report.synthesized_at,
         immutable=True,
-        report_download_allowed=retention_consent.assessment_download_allowed(candidate),
+        report_download_allowed=await report_access.download_allowed(session, link.id, candidate),
         pdf_available=blocked_reason is None,
         pdf_blocked_reason=blocked_reason,
     )

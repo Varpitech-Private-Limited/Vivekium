@@ -1,13 +1,13 @@
 """The holding page and its launch gate are gone. This keeps them gone.
 
 Owner, 2026-09-28, verbatim: "remove the site under construction page and
-rewire the landing page for readypick.ai".
+rewire the landing page for [the old domain]".
 
 Until then `/` chose between the landing page and a "Site Under Construction"
 holding page on a build-time variable, `NEXT_PUBLIC_LANDING_LIVE`, and the
 public header and footer took a `landingLive` prop so their anchors into the
 landing page rendered only when it was served. The variable was never set in
-any build path, so readypick.ai served the holding page. `app/page.tsx` called
+any build path, so the old domain served the holding page. `app/page.tsx` called
 the gate a one-way door: when the owner flipped it, the holding page and the
 branch would leave in the same change. They did, together with the
 `.env.example` block, its `EXTERNAL` declaration in

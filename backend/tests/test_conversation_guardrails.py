@@ -563,7 +563,7 @@ def test_agent_output_is_idempotent() -> None:
 # number about a candidate never reaches one.
 
 _ASSESSMENT_LINK = (
-    "https://app.readypick.ai/portal/assessments/"
+    "https://app.vivekium.com/portal/assessments/"
     "d7beb3c8-26bb-4d7a-b62b-daaadd53636f"
 )
 

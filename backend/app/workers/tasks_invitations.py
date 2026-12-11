@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import uuid
 
-from app.workers.registry import Route, task
+from app.workers.registry import Queue, task
 from app.workers.runtime import (
     worker_session as _worker_session,
     _run,
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 @task(
     name="pickready.send_assessment_invitation",
-    route=Route.LAMBDA,
+    queue=Queue.MAIL,
     rls="bypass",
     rls_reason=(
         "reads the candidate row, which a tenant session cannot see when a databank "
@@ -38,7 +38,7 @@ def send_assessment_invitation(link_id: str, actor_user_id: str | None = None):
 
     Dispatched AFTER the invitation commits (`services/assessment_invitations`),
     so the conversation row this reads is always visible. Seconds of work: one
-    `email_composition` draft and one outbox row, so Route.LAMBDA. The commit
+    `email_composition` draft and one outbox row, so the mail queue. The commit
     below is what dispatches the send (`email_outbox` uses
     `dispatch_after_commit`).
     """

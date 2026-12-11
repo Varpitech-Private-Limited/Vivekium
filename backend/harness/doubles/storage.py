@@ -83,7 +83,7 @@ class InMemoryObjectStore:
     objects: dict[str, _StoredBytes] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
     #: Key -> (ServerSideEncryption, SSEKMSKeyId) as the last PUT sent them, so
-    #: a scenario can assert a media write carried the bucket policy's aws:kms.
+    #: a scenario can assert a media write asked for server-side encryption.
     encryption: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)
 
     def head_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
@@ -143,6 +143,31 @@ class InMemoryObjectStore:
         # `delete` is a compensation path that never raises, so a double that
         # raised on a missing key would exercise a branch the real store does
         # not take.
+        return {}
+
+    def copy_object(
+        self,
+        *,
+        Bucket: str,
+        Key: str,
+        CopySource: Mapping[str, str],
+        ContentType: str = "application/octet-stream",
+        Metadata: Mapping[str, str] | None = None,
+        MetadataDirective: str | None = None,
+        ServerSideEncryption: str | None = None,
+    ) -> dict[str, Any]:
+        self.calls.append("copy_object")
+        source = self.objects.get(CopySource["Key"])
+        if source is None:
+            raise _client_error("NoSuchKey", "The specified key does not exist.", "CopyObject")
+        self.encryption[Key] = (ServerSideEncryption, None)
+        self.objects[Key] = _StoredBytes(
+            data=source.data,
+            content_type=ContentType,
+            metadata=dict(Metadata or {}),
+            last_modified=self.clock.now(),
+            etag=source.etag,
+        )
         return {}
 
     def generate_presigned_url(

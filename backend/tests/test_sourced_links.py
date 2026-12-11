@@ -15,35 +15,35 @@ upload, `test_the_databank_upload_enters_at_sourced_with_one_history_row`.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import text
 
 from app.core.db import superadmin_scope
-from app.services import hiring_pipeline, resume_storage
+from app.services import hiring_pipeline
 from app.workers import dispatch
+from tests import fake_s3
 from tests import job_setup_api_fixtures as fxapi
 from tests import skills_fixtures as fx
+from tests.direct_upload_fixtures import FakeUploads
 
 PDF = b"%PDF-1.4\n% a resume\n"
 
 
-def _stored(data, sha, filename, mime):
-    return {
-        "object_name": f"resumes/{sha}",
-        "size": len(data),
-        "etag": "d41d8cd98f00b204e9800998ecf8427e",
-        "created_at": datetime.now(timezone.utc),
-    }
+def install_uploads(monkeypatch) -> FakeUploads:
+    """Resumes already uploaded straight to storage and checked on arrival
+    (rebuild phase 3, task 3.7); the bytes sit in a fake store, because the
+    data bank reads each one back for its contact details."""
+    return FakeUploads(store=fake_s3.install(monkeypatch)).install(monkeypatch)
+
+
+def sourced(uploads: FakeUploads, data: bytes = PDF, filename: str = "cv.pdf") -> str:
+    return uploads.add("sourced-resume", data, filename, "application/pdf")
 
 
 @pytest.fixture
 async def world(monkeypatch):
-    monkeypatch.setattr(resume_storage, "_upload_or_get_existing", _stored)
-    monkeypatch.setattr(
-        resume_storage, "_object_uri", lambda name: f"s3://test-private/{name}"
-    )
+    uploads = install_uploads(monkeypatch)
     w = await fx.seed(saved=True)
     async with fx.sessions()() as session:
         async with session.begin():
@@ -55,6 +55,7 @@ async def world(monkeypatch):
                     ),
                     {"j": w.job},
                 )
+    w.uploads = uploads
     try:
         yield w
     finally:
@@ -102,8 +103,11 @@ async def test_the_single_upload_enters_at_sourced_with_one_history_row(world) -
     async with fxapi.api(world) as api:
         response = await api.http.post(
             f"/api/v1/candidates/jobs/{world.job}/upload-resume",
-            data={"email": f"{uuid.uuid4().hex[:10]}@found.test", "full_name": "Found Person"},
-            files={"file": ("cv.pdf", PDF, "application/pdf")},
+            data={
+                "email": f"{uuid.uuid4().hex[:10]}@found.test",
+                "full_name": "Found Person",
+                "resume_upload_id": sourced(world.uploads),
+            },
         )
         names = dispatch.recorded_names()
     assert response.status_code == 201, response.text
@@ -120,10 +124,12 @@ async def test_the_databank_upload_enters_at_sourced_with_one_history_row(world)
     async with fxapi.api(world) as api:
         response = await api.http.post(
             f"/api/v1/jobs/{world.job}/candidates/databank",
-            files=[
-                ("files", ("one.pdf", PDF + b"one", "application/pdf")),
-                ("files", ("two.pdf", PDF + b"two", "application/pdf")),
-            ],
+            data={
+                "upload_ids": [
+                    sourced(world.uploads, PDF + b"one", "one.pdf"),
+                    sourced(world.uploads, PDF + b"two", "two.pdf"),
+                ]
+            },
         )
         names = dispatch.recorded_names()
     assert response.status_code == 201, response.text
@@ -145,9 +151,9 @@ async def test_one_bad_file_costs_that_file_and_not_the_batch(world, monkeypatch
     real = jobs_api._store_one_databank_resume
     calls = {"n": 0}
 
-    async def flaky(session, user, job, upload):
+    async def flaky(session, user, job, upload_id):
         calls["n"] += 1
-        result = await real(session, user, job, upload)
+        result = await real(session, user, job, upload_id)
         if calls["n"] == 1:
             raise RuntimeError("the first file broke after writing its rows")
         return result
@@ -156,10 +162,12 @@ async def test_one_bad_file_costs_that_file_and_not_the_batch(world, monkeypatch
     async with fxapi.api(world) as api:
         response = await api.http.post(
             f"/api/v1/jobs/{world.job}/candidates/databank",
-            files=[
-                ("files", ("one.pdf", PDF + b"one", "application/pdf")),
-                ("files", ("two.pdf", PDF + b"two", "application/pdf")),
-            ],
+            data={
+                "upload_ids": [
+                    sourced(world.uploads, PDF + b"one", "one.pdf"),
+                    sourced(world.uploads, PDF + b"two", "two.pdf"),
+                ]
+            },
         )
     assert response.status_code == 201, response.text
     assert response.json()["created"] == 1

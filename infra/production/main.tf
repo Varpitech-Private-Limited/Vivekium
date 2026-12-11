@@ -30,10 +30,13 @@ module "observability" {
   source            = "../modules/observability"
   name_prefix       = local.name_prefix
   alert_email       = var.alert_email
-  function_names    = { for k, f in module.functions.functions : k => f.name }
+  function_names    = merge({ for k, f in module.functions.functions : k => f.name }, { webhooks = module.webhooks.function.name })
   queues            = module.queues.queues
   db_cluster_id     = module.database.cluster_id
   api_function_name = module.functions.functions["api"].name
+  # Scoring logs the PRISM review tokens; the alarms read the log group of the
+  # worker that consumes the scoring queue.
+  scoring_log_group_name = "/aws/lambda/${module.functions.functions[module.functions.queue_consumers["scoring"]].name}"
 }
 
 module "nat" {
@@ -64,6 +67,8 @@ module "storage" {
   source      = "../modules/storage"
   name_prefix = local.name_prefix
   app_origin  = local.app_origin
+  # A person waits on the check of a file they uploaded (task 3.7).
+  upload_events_queue = module.queues.queues["waiting-person"]
 }
 
 module "queues" {
@@ -75,16 +80,26 @@ module "functions" {
   source                   = "../modules/functions"
   name_prefix              = local.name_prefix
   permissions_boundary_arn = local.workload_boundary_arn
-  images                   = { api = local.python_image, worker = local.python_image, migrate = local.python_image, web = local.node_image }
+  images                   = { api = local.python_image, worker = local.python_image, worker-long = local.python_image, migrate = local.python_image, web = local.node_image }
   # Without these the backend boots as `development`: interactive docs open and
   # development defaults on a public domain. Secrets are SecureString parameters
   # under parameter_path, typed by the owner and read at cold start (task 3.2).
   environment = merge(module.schedules.function_environment, {
     ENVIRONMENT  = "production"
     FRONTEND_URL = local.app_origin
+    # The business site holds the sign-in page and calls the API here (V-51).
+    CORS_ALLOWED_ORIGINS = "https://${var.domain}"
     # The provider sign-in (register I-35); the migrate function seeds its row.
     OWNER_EMAIL = "manjunath@${var.domain}"
+    # The bucket browsers upload to and every application file lives in (task 3.7).
+    S3_BUCKET = module.storage.buckets["uploads"].name
+
+    # Email is SES only (register I-20); every send names the configuration set.
+    SES_CONFIGURATION_SET          = module.mail.configuration_set_name
+    PLATFORM_SENDER_EMAIL          = "contact@${var.domain}"
+    PLATFORM_SECURITY_SENDER_EMAIL = "noreply@${var.domain}"
   })
+  mail_resource_arns     = [module.mail.identity_arn, module.mail.configuration_set_arn]
   parameter_path         = "/vivekium/production/"
   vpc_id                 = module.network.vpc_id
   subnet_ids             = module.network.private_subnet_ids
@@ -95,6 +110,26 @@ module "functions" {
   db_secret_arn          = module.database.master_user_secret_arn
   db_endpoint            = module.database.endpoint
   db_name                = module.database.database_name
+  media_task = {
+    cluster_arn         = module.media_task.cluster_arn
+    task_definition_arn = module.media_task.task_definition_arn
+    container_name      = module.media_task.container_name
+    security_group_id   = module.media_task.security_group_id
+    role_arns           = [module.media_task.task_role_arn, module.media_task.execution_role_arn]
+  }
+}
+
+# Razorpay and inbound-mail webhooks: check, queue, answer; no database (task 3.10).
+# The owner types RAZORPAY_WEBHOOK_SECRET and INBOUND_WEBHOOK_SECRET under its path.
+module "webhooks" {
+  source                   = "../modules/webhooks"
+  name_prefix              = local.name_prefix
+  permissions_boundary_arn = local.workload_boundary_arn
+  image                    = local.python_image
+  queue_key                = "waiting-person"
+  queue                    = module.queues.queues["waiting-person"]
+  parameter_path           = "/vivekium/production/webhooks/"
+  environment              = { ENVIRONMENT = "production" }
 }
 
 module "media_task" {
@@ -113,19 +148,21 @@ module "edge" {
     aws           = aws
     aws.us_east_1 = aws.us_east_1
   }
-  name_prefix                 = local.name_prefix
-  domain_names                = local.domain_names
-  zone_id                     = aws_route53_zone.this.zone_id
-  create_alias_records        = true
-  attach_domain_names         = var.attach_domain_names
-  api_function_url_domain     = module.functions.api_function_url_domain
-  web_function_url_domain     = module.functions.web_function_url_domain
-  api_function_name           = module.functions.functions["api"].name
-  web_function_name           = module.functions.functions["web"].name
-  web_assets_bucket           = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
-  web_assets_base_policy_json = module.storage.web_assets_tls_policy_json
-  firebase_auth_host          = var.firebase_auth_host
-  permissions_boundary_arn    = local.workload_boundary_arn
+  name_prefix                  = local.name_prefix
+  domain_names                 = local.domain_names
+  zone_id                      = aws_route53_zone.this.zone_id
+  create_alias_records         = true
+  attach_domain_names          = var.attach_domain_names
+  api_function_url_domain      = module.functions.api_function_url_domain
+  web_function_url_domain      = module.functions.web_function_url_domain
+  api_function_name            = module.functions.functions["api"].name
+  web_function_name            = module.functions.functions["web"].name
+  webhooks_function_url_domain = module.webhooks.function_url_domain
+  webhooks_function_name       = module.webhooks.function.name
+  web_assets_bucket            = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
+  web_assets_base_policy_json  = module.storage.web_assets_tls_policy_json
+  firebase_auth_host           = var.firebase_auth_host
+  permissions_boundary_arn     = local.workload_boundary_arn
 }
 
 module "mail" {
@@ -142,7 +179,7 @@ module "schedules" {
   target_queue_arn         = module.queues.queues["data-duties"].arn
   # The functions module names each role vivekium-wl-<function name>; reading
   # the name from its output also orders the grant after the role exists.
-  client_role_names = [for k in ["api", "worker"] : "vivekium-wl-${module.functions.functions[k].name}"]
+  client_role_names = [for k in ["api", "worker", "worker-long"] : "vivekium-wl-${module.functions.functions[k].name}"]
 }
 
 # The apex-and-www certificate is replaced by the edge module's certificate for

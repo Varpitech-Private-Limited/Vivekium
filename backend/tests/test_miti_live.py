@@ -845,4 +845,4 @@ def test_a_must_have_probed_only_by_a_resume_line_is_capped_on_the_live_path(
     aggregate = harness.run(item_scores=_SCORES).aggregate
     assert aggregate.unassessed_must_haves == ["Stream processing depth"]
     assert aggregate.delivered_score <= 71
-    assert aggregate.overall_grade in (rating.GRADE_MODERATELY, rating.GRADE_NOT)
+    assert aggregate.overall_grade in (rating.GRADE_PARTLY, rating.GRADE_NOT)

@@ -11,6 +11,7 @@
 // the page also carries delivery statuses that moved since the last read.
 
 import { apiGet, apiPost, apiUpload } from "./api";
+import { uploadDirect } from "./direct-upload";
 
 export interface Attachment {
   id: string;
@@ -172,13 +173,14 @@ export const sendMessage = (
 export const markConversationRead = (conversationId: string) =>
   apiPost<{ ok: boolean }>(`/conversations/${conversationId}/read`);
 
-export function uploadAttachment(
+export async function uploadAttachment(
   conversationId: string,
   file: File,
   caption: string,
 ) {
+  // Straight to storage, checked on arrival (task 3.7); the message names it.
   const form = new FormData();
-  form.append("file", file);
+  form.append("upload_id", await uploadDirect("chat-attachment", file));
   form.append("caption", caption);
   return apiUpload<Message>(`/conversations/${conversationId}/attachments`, form);
 }

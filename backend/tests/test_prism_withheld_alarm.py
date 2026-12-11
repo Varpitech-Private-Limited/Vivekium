@@ -8,7 +8,7 @@ coupling that breaks in silence: rename the token and the filter matches
 nothing, the metric reads zero, and the alarm reports a healthy system.
 
 So both halves are read here and compared, and the filter is checked against
-the log group the scoring task writes to (the on-demand agent, Route.ECS).
+the log group the scoring task writes to (the scoring queue's worker).
 """
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ from pathlib import Path
 
 from app.services.siddhi import report as siddhi_report
 
-_MAIN_TF = (
-    Path(__file__).resolve().parents[2] / "infra" / "legacy" / "modules" / "observability" / "main.tf"
-)
+_REPO = Path(__file__).resolve().parents[2]
+_MAIN_TF = _REPO / "infra" / "legacy" / "modules" / "observability" / "main.tf"
+_NEW_SCORING_TF = _REPO / "infra" / "modules" / "observability" / "scoring.tf"
 
 
 def _block(text: str, kind: str, name: str) -> str:
@@ -49,15 +49,20 @@ def test_the_metric_filter_matches_the_token_siddhi_logs() -> None:
 
 
 def test_the_filter_reads_the_log_group_the_scoring_task_writes_to() -> None:
+    """The new deployment: scoring runs in the worker that consumes the scoring
+    queue (rebuild 3.5), and the alarm reads exactly that worker's log group."""
     from app.workers import registry
 
-    assert registry.resolve("pickready.run_functional_assessment").route is registry.Route.ECS
-    body = _block(
-        _MAIN_TF.read_text(encoding="utf-8"),
-        "aws_cloudwatch_log_metric_filter",
-        "prism_statement_withheld",
+    assert registry.resolve("pickready.run_functional_assessment").queue is registry.Queue.SCORING
+    scoring = _NEW_SCORING_TF.read_text(encoding="utf-8")
+    assert '"prism.statement_withheld_for_review"' in scoring.replace("\\", "")
+    assert re.search(r"log_group_name\s*=\s*var\.scoring_log_group_name\b", scoring)
+    production = (_REPO / "infra" / "production" / "main.tf").read_text(encoding="utf-8")
+    assert re.search(
+        r'scoring_log_group_name\s*=\s*"/aws/lambda/\$\{module\.functions\.functions'
+        r'\[module\.functions\.queue_consumers\["scoring"\]\]\.name\}"',
+        production,
     )
-    assert re.search(r"log_group_name\s*=\s*var\.agent_log_group_name\b", body)
 
 
 def test_one_withheld_statement_pages_somebody() -> None:

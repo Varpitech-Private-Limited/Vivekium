@@ -21,11 +21,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import (
+    ACCESS_COOKIE,
     REFRESH_COOKIE,
     CurrentUser,
     clear_auth_cookies,
     get_current_any,
     is_user_activity,
+    read_auth_cookie,
     set_auth_cookies,
 )
 from app.core.config import get_settings
@@ -776,7 +778,7 @@ async def refresh(
     response: Response,
     session: AsyncSession = Depends(get_identity_session),
 ):
-    token = request.cookies.get(REFRESH_COOKIE)
+    token = read_auth_cookie(request, REFRESH_COOKIE)
     if not token:
         return _dead_session("Missing refresh token")
     payload = None
@@ -828,8 +830,8 @@ async def refresh(
 
 @router.post("/logout")
 async def logout(request: Request, response: Response) -> dict:
-    for name in (REFRESH_COOKIE, "pr_access"):
-        token = request.cookies.get(name)
+    for base in (REFRESH_COOKIE, ACCESS_COOKIE):
+        token = read_auth_cookie(request, base)
         if not token:
             continue
         try:

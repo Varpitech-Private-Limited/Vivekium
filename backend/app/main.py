@@ -42,13 +42,16 @@ from app.api import (
     portal,
     proctoring,
     provider,
+    report_access,
     support,
     telemetry,
-    verification,
+    uploads,
+    vhint,
     videos,
 )
 from app.core.config import get_settings
 from app.core.logging import RequestIdMiddleware, configure_logging
+from app.core.origin_check import OriginCheckMiddleware
 
 # Before anything logs. structlog was previously running unconfigured, beside
 # the stdlib rather than through it; `configure_logging` is the one place that
@@ -66,15 +69,6 @@ async def lifespan(app: FastAPI):
     from app.core.db import get_session_factory
 
     get_session_factory()
-    # Delivery-credential preflight: log a loud WARNING (not a hard crash, dev
-    # without keys must still boot) if the Gmail SMTP config is
-    # missing. Gmail SMTP is the only outbound mail path (claude.md rule 5);
-    # legacy email-provider integrations have been removed from the codebase.
-    from app.core.config import preflight_delivery_config
-
-    missing = preflight_delivery_config()
-    if missing:
-        log.warning("delivery.preflight_missing_keys", missing=missing)
     yield
     # Close the cache's connection pool BEFORE disposing the engine, so the
     # loop is torn down with nothing still awaiting a socket on it. On Windows
@@ -101,7 +95,7 @@ async def lifespan(app: FastAPI):
 #
 # GATED ON `serves_over_https`, NOT ON `is_production`, AND THAT DISTINCTION IS
 # THE WHOLE POINT. `is_production` is `environment == "production"`, and the
-# deployment actually serving readypick.ai sets `ENVIRONMENT=pilot`. Gating on
+# old pilot deployment that served real users set `ENVIRONMENT=pilot`. Gating on
 # `is_production` would therefore have left the docs exposed on the live site
 # while reading, in the diff, as though it had closed them.
 #
@@ -137,8 +131,8 @@ app = FastAPI(
 
 # ── Middleware ───────────────────────────────────────────────────────────────
 # Starlette wraps in reverse order of registration: the LAST one added is the
-# outermost. Registration order below is therefore CORS (innermost), then GZip,
-# then the perf timer, then the request id (outermost).
+# outermost. Registration order below is therefore the Origin check (innermost),
+# then CORS, then GZip, then the perf timer, then the request id (outermost).
 #
 # The request id goes on LAST, and that placement is the point: it binds the
 # contextvar before anything downstream can log, so a line written by the perf
@@ -146,15 +140,14 @@ app = FastAPI(
 # consequently no longer the outermost middleware; what it stops measuring is
 # one dict copy and a uuid4, which is not the latency anybody is chasing.
 
+# CSRF defence for the cookies shared by every *.vivekium.com host (V-51).
+app.add_middleware(OriginCheckMiddleware)
+
+# The business site (CORS_ALLOWED_ORIGINS) calls the API on the product host
+# with credentials; the product host itself is same-origin (V-51).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        get_settings().frontend_url,
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:3001",
-        "http://127.0.0.1:3001",
-    ],
+    allow_origins=get_settings().trusted_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -177,7 +170,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 # GATED ON AN EXPLICIT OPT-IN, NOT ON `is_production`, AND THE REASON IS THAT
 # THE OLD GATE WAS OPEN ON THE LIVE SITE. This read `if not
 # get_settings().is_production`, `is_production` is `environment ==
-# "production"`, and the deployment serving readypick.ai runs
+# "production"`, and the old pilot deployment that served real users ran
 # `ENVIRONMENT=pilot`. So the middleware was installed in production while
 # `instrumentation.py` stated in its own docstring that it could not be:
 # `Server-Timing` carrying a SQL duration on every response, and
@@ -206,7 +199,6 @@ app.include_router(jobs.router, prefix=f"{API_PREFIX}/jobs", tags=["jobs"])
 app.include_router(job_status.router, prefix=f"{API_PREFIX}/job-status", tags=["job-status"])
 app.include_router(candidates.router, prefix=f"{API_PREFIX}/candidates", tags=["candidates"])
 app.include_router(matching.router, prefix=f"{API_PREFIX}/matching", tags=["matching"])
-app.include_router(verification.router, prefix=f"{API_PREFIX}/verification", tags=["verification"])
 app.include_router(outreach.router, prefix=f"{API_PREFIX}/outreach", tags=["outreach"])
 app.include_router(dashboard.router, prefix=f"{API_PREFIX}/dashboard", tags=["dashboard"])
 app.include_router(portal.router, prefix=f"{API_PREFIX}/portal", tags=["portal"])
@@ -226,8 +218,8 @@ app.include_router(provider.router, prefix=f"{API_PREFIX}/provider", tags=["prov
 app.include_router(bd.router, prefix=f"{API_PREFIX}/bd", tags=["bd"])
 # Credits, credit-pack purchases and the ledger. Mounted at one path only
 # (no /api/v2 alias): it is new in this release, so there is no v1 client to keep working
-# and a second prefix would just be a second URL for Razorpay's webhook to be
-# configured against by mistake.
+# and a second prefix would just be a second URL. Razorpay's webhook is not
+# served here: the webhook receiver function takes it (task 3.10).
 app.include_router(billing.router, prefix=f"{API_PREFIX}/billing", tags=["billing"])
 # Company self-registration (owner spec 2026-09-29, section 5): the first
 # Company Super Admin registers, verifies the mailbox, buys the first credit
@@ -287,6 +279,13 @@ app.include_router(
 # spec, sections 15-19): metadata plus the audited preview/download URLs.
 # Mounted at one path only, new in this release with no v1/v2 split to honour.
 app.include_router(videos.router, prefix=f"{API_PREFIX}/videos", tags=["videos"])
+# The V-HINT access panel, its BGV section and the candidate's download
+# consent (Phase 4 steps 5 and 6).
+app.include_router(
+    report_access.router, prefix="/api/v2/report-access", tags=["report-access"]
+)
+# Signed upload links (rebuild phase 3, task 3.7): files go straight to storage.
+app.include_router(uploads.router, prefix=f"{API_PREFIX}/uploads", tags=["uploads"])
 # The PRISM Report, its PDF, its citations and the recruiter's transcript
 # (PLAN-p5 WP5-F). Moved out of `api/assessments.py`, which is gone, under the
 # SAME prefix, so every URL a report link in an inbox carries is unchanged.
@@ -297,6 +296,7 @@ app.include_router(
 # Job SWOT routes, moved out of `assessments` under the same prefix so every
 # URL is unchanged.
 app.include_router(job_setup.router, prefix="/api/v2/assessments", tags=["assessments-v2"])
+app.include_router(vhint.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
 # The candidate side and the recording routes were carved out of the same
 # module on 2026-09-24 (PLAN-p3 WP0). Same prefix and tag, included in the
 # order the routes used to be declared, so every URL is unchanged.

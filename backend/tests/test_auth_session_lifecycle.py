@@ -1,5 +1,4 @@
 """Browser-session cookie lifecycle. The session store independently bounds idle time."""
-import pytest
 from fastapi import Response
 
 from app.api.deps import (
@@ -99,17 +98,30 @@ def test_every_auth_cookie_is_httponly():
         assert attrs["samesite"].lower() in {"lax", "strict"}
 
 
-def test_https_auth_cookies_are_secure(monkeypatch):
-    from types import SimpleNamespace
-    from app.core import config
+def test_https_auth_cookies_follow_v51(monkeypatch):
+    """Over https: prefixed names, Secure, host-only, Lax except refresh (V-51)."""
+    https = Settings(frontend_url="https://app.vivekium.com")
+    from app.core import config, security
 
-    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(
-        serves_over_https=True, cookie_samesite="strict", cookie_domain=None,
-    ))
+    monkeypatch.setattr(config, "get_settings", lambda: https)
+    monkeypatch.setattr(security, "get_settings", lambda: https)
     response = Response()
     set_auth_cookies(response, "access-token", "refresh-token")
-    for attrs in _cookies(response).values():
+    cookies = _cookies(response)
+
+    assert set(cookies) == {"__Host-pr_access", "__Host-pr_session", "__Secure-pr_refresh"}
+    for attrs in cookies.values():
         assert "secure" in attrs
+        assert "domain" not in attrs
+    assert cookies["__Host-pr_access"]["samesite"] == "lax"
+    assert cookies["__Host-pr_session"]["samesite"] == "lax"
+    assert cookies["__Secure-pr_refresh"]["samesite"] == "strict"
+    assert cookies["__Host-pr_access"]["path"] == "/"
+    assert cookies["__Secure-pr_refresh"]["path"] == REFRESH_COOKIE_PATH
+
+    cleared = Response()
+    clear_auth_cookies(cleared)
+    assert set(_cookies(cleared)) == set(cookies)
 
 
 def test_logout_clears_all_three_on_their_own_paths():
@@ -124,17 +136,6 @@ def test_logout_clears_all_three_on_their_own_paths():
     assert cookies[REFRESH_COOKIE]["path"] == REFRESH_COOKIE_PATH
     for attrs in cookies.values():
         assert attrs["max-age"] == "0"
-
-
-def test_cookie_samesite_is_validated():
-    """SameSite=None is meaningless without Secure, and Secure is tied to the
-    production flag. Refuse the combination at startup rather than shipping a
-    cookie every browser drops."""
-    with pytest.raises(ValueError):
-        Settings(cookie_samesite="sideways")
-    with pytest.raises(ValueError):
-        Settings(cookie_samesite="none", environment="development")
-    assert Settings(cookie_samesite="none", environment="production")
 
 
 def test_access_ttl_is_short_and_idle_deadline_is_server_side():

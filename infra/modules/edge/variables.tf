@@ -41,6 +41,15 @@ variable "web_function_name" {
   type = string
 }
 
+variable "webhooks_function_url_domain" {
+  description = "The webhook receiver's function URL host (task 3.10)."
+  type        = string
+}
+
+variable "webhooks_function_name" {
+  type = string
+}
+
 variable "web_assets_bucket" {
   type = object({
     name                 = string

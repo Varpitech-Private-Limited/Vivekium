@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { APP_URL, SITE_URL } from "@/lib/site";
 
 // Cookie-presence gate only, the JWT is verified server-side by the backend;
 // the Next.js edge cannot validate the signature (no shared secret by design).
@@ -7,15 +8,50 @@ import type { NextRequest } from "next/server";
 /**
  * Which cookies count as "this browser still has a session".
  *
- * Both `pr_access` and `pr_session` are browser-session cookies at path "/".
+ * Both `pr_access` and `pr_session` are browser-session cookies at path "/",
+ * named with the `__Host-` prefix over https (V-51).
  * The refresh cookie stays scoped to /api/v1/auth. Presence grants nothing:
  * the page calls /auth/me, which checks the signed JWT and server-side idle
  * deadline. An expired access JWT can refresh while the browser stays open.
  */
-const SESSION_COOKIES = ["pr_access", "pr_session"] as const;
+const SESSION_COOKIES = ["__Host-pr_access", "__Host-pr_session", "pr_access", "pr_session"] as const;
 
 function hasSession(request: NextRequest): boolean {
   return SESSION_COOKIES.some((name) => request.cookies.has(name));
+}
+
+/** What the business site serves itself: marketing pages and the sign-in forms. */
+const SITE_PATHS = [
+  "/login",
+  "/company/login",
+  "/docs",
+  "/pricing",
+  "/about",
+  "/insights",
+  "/privacy",
+  "/terms",
+  "/employers",
+];
+const SIGN_IN_PATHS = ["/login", "/company/login"];
+
+const under = (pathname: string, prefixes: string[]) =>
+  prefixes.some((p) => pathname === p || pathname.startsWith(p + "/"));
+
+/**
+ * V-51: sign-in is on vivekium.com, the product on app.vivekium.com. The
+ * viewer's host arrives in `x-viewer-host` from the CloudFront function
+ * (infra/modules/edge/viewer_host); without it (a laptop) nothing moves.
+ */
+function otherHost(request: NextRequest): string | null {
+  const host = request.headers.get("x-viewer-host");
+  const { pathname, search } = request.nextUrl;
+  if (host === new URL(SITE_URL).host && pathname !== "/" && !under(pathname, SITE_PATHS)) {
+    return APP_URL + pathname + search;
+  }
+  if (host === new URL(APP_URL).host && under(pathname, SIGN_IN_PATHS)) {
+    return SITE_URL + pathname + search;
+  }
+  return null;
 }
 
 const PUBLIC_PREFIXES = [
@@ -125,9 +161,10 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  const isPublic = PUBLIC_PREFIXES.some(
-    (p) => pathname === p || pathname.startsWith(p + "/")
-  );
+  const elsewhere = otherHost(request);
+  if (elsewhere) return NextResponse.redirect(elsewhere);
+
+  const isPublic = under(pathname, PUBLIC_PREFIXES);
   if (pathname === "/") {
     // Forward a signed-in visitor straight to their portal. This needs the
     // ACCESS cookie specifically, because the role lives in it; the presence
@@ -135,7 +172,7 @@ export function proxy(request: NextRequest) {
     // landing page renders as usual and its "Sign in" link resumes the session
     // through the normal refresh path. Guessing a portal here would send an
     // owner to /org and produce a 403 for no reason.
-    const access = request.cookies.get("pr_access")?.value;
+    const access = (request.cookies.get("__Host-pr_access") ?? request.cookies.get("pr_access"))?.value;
     if (!access) return NextResponse.next();
 
     const url = request.nextUrl.clone();

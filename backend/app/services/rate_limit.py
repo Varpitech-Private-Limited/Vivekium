@@ -48,6 +48,8 @@ from app.core.security import (
     AUDIENCE_CANDIDATE,
     AUDIENCE_ORG,
     AUDIENCE_OWNER,
+    ACCESS_COOKIE,
+    auth_cookie_name,
     decode_token,
 )
 
@@ -66,11 +68,6 @@ class Decision:
     retry_after: int
 
 
-# Both places `app.api.deps._extract_token` looks. Duplicated as a constant
-# rather than imported because `app.api.deps` imports this module's siblings and
-# a services module must not depend on the API layer.
-_ACCESS_COOKIE = "pr_access"
-
 # Every audience an access token can legitimately carry. PyJWT accepts a list
 # and matches any one of them, which is the same call `deps._decode_or_401`
 # makes for the two internal audiences.
@@ -84,7 +81,7 @@ def _verified_subject(request: Request) -> str | None:
     the unauthenticated ones, so a malformed cookie must read as "anonymous"
     rather than as a 500 on the sign-in path.
     """
-    token = request.cookies.get(_ACCESS_COOKIE)
+    token = request.cookies.get(auth_cookie_name(ACCESS_COOKIE))
     if not token:
         auth = request.headers.get("Authorization", "")
         if auth.startswith("Bearer "):

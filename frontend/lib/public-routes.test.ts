@@ -152,7 +152,7 @@ describe("llms.txt", () => {
       "/join",
     ]) {
       expect(body, `llms.txt must not name ${secret}`).not.toContain(
-        `(https://readypick.ai${secret}`,
+        `(https://app.vivekium.com${secret}`,
       );
     }
   });

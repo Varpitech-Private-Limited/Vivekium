@@ -124,9 +124,26 @@ def derive_status(
 
 
 async def candidate_status(
-    session: AsyncSession, *, tenant_id: uuid.UUID, candidate_id: uuid.UUID
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    candidate_id: uuid.UUID,
+    link_id: uuid.UUID | None = None,
 ) -> str:
-    """This tenant's view of one candidate's background verification."""
+    """This tenant's view of one candidate's background verification.
+
+    With `link_id`, an application that has a V-HINT BGV run (V-20, per job)
+    is judged on that run's rows alone (V-27); otherwise on the tenant's
+    candidate-level rows, as before.
+    """
+    run_id = None
+    if link_id is not None:
+        run_id = (
+            await session.execute(
+                text("SELECT id FROM bgv_runs WHERE job_candidate_link_id = :lid"),
+                {"lid": str(link_id)},
+            )
+        ).scalar()
     background = (
         await session.execute(
             text("SELECT employment_background FROM candidates WHERE id = :cid"),
@@ -143,10 +160,15 @@ async def candidate_status(
         (
             await session.execute(
                 text(
-                    "SELECT status FROM bgv_verifications "
-                    "WHERE tenant_id = :tid AND candidate_id = :cid"
+                    "SELECT status FROM bgv_verifications WHERE bgv_run_id = :rid"
+                    if run_id is not None
+                    else "SELECT status FROM bgv_verifications "
+                    "WHERE tenant_id = :tid AND candidate_id = :cid "
+                    "AND bgv_run_id IS NULL"
                 ),
-                {"tid": str(tenant_id), "cid": str(candidate_id)},
+                {"rid": str(run_id)}
+                if run_id is not None
+                else {"tid": str(tenant_id), "cid": str(candidate_id)},
             )
         )
         .scalars()
@@ -187,7 +209,11 @@ def blocking_message(status: str) -> str | None:
 
 
 async def offer_blocked(
-    session: AsyncSession, *, tenant_id: uuid.UUID, candidate_id: uuid.UUID
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    candidate_id: uuid.UUID,
+    link_id: uuid.UUID | None = None,
 ) -> str | None:
     """The reason an offer cannot proceed, or None. Never a bare boolean.
 
@@ -196,5 +222,7 @@ async def offer_blocked(
     wording for a rule it did not implement.
     """
     return blocking_message(
-        await candidate_status(session, tenant_id=tenant_id, candidate_id=candidate_id)
+        await candidate_status(
+            session, tenant_id=tenant_id, candidate_id=candidate_id, link_id=link_id
+        )
     )

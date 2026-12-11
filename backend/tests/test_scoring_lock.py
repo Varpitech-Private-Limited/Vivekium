@@ -3,7 +3,8 @@
 RPN-AI-UP-001 named duplicate scoring as a P1, and the finding behind it was
 that `pg_advisory_lock`, `FOR UPDATE` and `with_for_update` appeared nowhere in
 the tree. `services/coalescing` is not a counter-example and says so itself: it
-is in-process by design, and `Route.ECS` gives every dispatch its own container.
+is in-process by design, and every dispatch is its own message and worker
+instance.
 
 The properties below are the ones that would each independently make the lock
 useless while leaving every single-process test green.

@@ -69,7 +69,7 @@ async def _owner(session) -> CurrentUser:
             "INSERT INTO users (id, tenant_id, role, email, full_name, status) "
             "VALUES (:id, NULL, 'super_admin', :email, 'Owner', 'active')"
         ),
-        {"id": actor_id, "email": f"owner-{actor_id.hex[:8]}@readypick.ai"},
+        {"id": actor_id, "email": f"owner-{actor_id.hex[:8]}@vivekium.com"},
     )
     return CurrentUser(
         user_id=actor_id, tenant_id=None, role=Role.super_admin, audience="owner"

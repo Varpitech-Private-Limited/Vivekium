@@ -61,7 +61,7 @@ function page(overrides: Partial<DashboardPage> = {}): DashboardPage {
     ai_match_grades: [
       "Highly Matching",
       "Matching",
-      "Moderately Matching",
+      "Partly Matching",
       "Not Matching",
     ],
     stages: ["Applied", "Screening", "Shortlisted", "Interview", "Offer", "Closed"],
@@ -232,7 +232,7 @@ describe("the candidate dashboard table", () => {
     render(<CandidateDashboard />);
     // Served words, so wait for the RESPONSE to render them (the same race
     // as the source filter above).
-    for (const label of ["Highly Matching", "Matching", "Moderately Matching", "Not Matching"]) {
+    for (const label of ["Highly Matching", "Matching", "Partly Matching", "Not Matching"]) {
       await waitFor(() =>
         expect(screen.getByRole("option", { name: label })).toBeTruthy(),
       );

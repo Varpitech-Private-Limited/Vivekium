@@ -263,7 +263,7 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # 2026-09-05, Candidate Verification). A FIXED template by design: the
     # inquiry states facts and asks for facts, no generation involved. The
     # reference line carries the reply token the inbound-email webhook
-    # matches the employer's reply on (api/verification.py), so it must stay
+    # matches the employer's reply on (services/inbound_mail.py), so it must stay
     # in the body in the exact "Reference: BGV-<token>" form.
     "bgv_inquiry": (
         "Employment verification request regarding {{candidate_name}}",

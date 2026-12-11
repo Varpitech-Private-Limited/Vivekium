@@ -540,7 +540,7 @@ def _confidence(similarity: float, possible: int | None = None) -> str:
     if similarity >= 0.86:
         return "Matching"
     if similarity >= SIMILARITY_THRESHOLD:
-        return "Moderately Matching"
+        return "Partly Matching"
     return "Not Matching"
 
 

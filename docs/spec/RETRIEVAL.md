@@ -79,8 +79,8 @@ Every chunk `rag/index` embeds now carries `embedding_model`,
 vector. A chunk with no vector, or with a vector from the development fallback
 (no `VOYAGE_CONTEXT_4`), carries NULL for all three.
 
-`pickready.repair_semantic_index` (hourly, `Route.LAMBDA`, in
-`workers/schedule.py` and all three environments' scheduler maps) selects
+`pickready.repair_semantic_index` (nightly, data-duties queue, in
+`workers/schedule.py` and `infra/modules/schedules`) selects
 chunks whose vector is NULL, whose model or contract stamp is not current, or
 whose width is wrong, oldest write first, capped by
 `RETRIEVAL_REPAIR_SWEEP_BATCH` (default 200; 0 pauses it). It re-embeds the

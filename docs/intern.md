@@ -89,7 +89,7 @@ flowchart TB
     Workers --> DB
     Workers --> AI["AI models: OpenAI, embeddings: Voyage"]
     Workers --> Web["Web search: Tavily"]
-    Workers --> Mail["Email: Amazon SES (target)"]
+    Workers --> Mail["Email: Amazon SES"]
     Workers --> Voice["Voice-to-text: Amazon Transcribe today, Whisper small decided"]
     API --> Pay["Payments: Razorpay"]
     Schedules["Scheduled sweeps: EventBridge"] --> Workers
@@ -271,9 +271,9 @@ Gates: **G1** checks that the job's Skills are locked and adequate. **G2** and *
 ## 13. Payments and email
 
 - **Payments:** Razorpay. Monthly plans run through Razorpay subscriptions. A top-up uses Razorpay Orders. Webhooks are verified and de-duplicated. A credit ledger in whole sub-units records every credit, with idempotency keys.
-- **Decided, pending (C-10):** replace the monthly plans with per-credit pricing. Price, GST, expiry and refunds still need the owner's settlement.
+- **Decided, pending (C-10):** move companies still on a retired monthly plan to the C-11 plans at renewal. The terms still need the owner (OPEN T-04).
 - **Email:** one writer, `email_outbox.queue_candidate_email`. It picks the sender, claims the row before sending, and is idempotent per stage.
-- **Email transport:** today the code can use SMTP or SES. **Decided, pending (I-20, item 3):** Amazon SES only, with platform mail from `contact@vivekium.com`. Security codes always come from the platform sender.
+- **Email transport:** Amazon SES only (I-20), sesv2 under the configuration set. Platform mail from `contact@vivekium.com`, security codes from `noreply@vivekium.com`, company mail from the company's active sender (else `contact@` under the company name, recorded as a fallback).
 
 ---
 
@@ -325,7 +325,6 @@ This table lists each outside service, what it is for, and its status. **"Set lo
 | Voyage | Embeddings `voyage-4` and reranking (A-32) | Yes (embedding and rerank keys) | Not in production secrets yet |
 | Tavily | Web research | Yes | Not in production secrets yet |
 | Razorpay | Payments | Key ID and secret yes; webhook secret no | Not yet |
-| SMTP password | Current email transport | Yes | Replaced by SES (decided, pending, I-20) |
 | Amazon Web Services | Hosting, storage, queues, email (SES), current speech (Transcribe) | Via SSO profile, no keys (I-52) | Account `646145579297` |
 | Amazon Transcribe | Voice-to-text today | No key; uses the AWS account | To be replaced by Whisper small (A-33) |
 | Whisper small (open model) | Voice-to-text, decided | Not in code yet; tested on a PC | No key needed; runs on our compute |
@@ -339,7 +338,7 @@ This table lists each outside service, what it is for, and its status. **"Set lo
 
 ## 17. Known gaps and open items
 
-- **Not built, decided:** Whisper small for voice (A-33); removal of camera and microphone analysis (P-32); SES-only email (I-20); the job approval states of pending item 1; per-credit pricing (C-10); the coding checker (S-20); the retrieval injection screen (A-20).
+- **Not built, decided:** Whisper small for voice (A-33); removal of camera and microphone analysis (P-32); the job approval states of pending item 1; per-credit pricing (C-10); the coding checker (S-20); the retrieval injection screen (A-20).
 - **Not built, to be designed:** durable execution for long workflows; shadow evaluation and drift detection.
 - **Quality is not measured yet:** retrieval quality is unmeasured. The gate blocks releases until human-labelled data exists.
 - **Open questions** are in [decisions/OPEN.md](decisions/OPEN.md). An unanswered question is never treated as approved.

@@ -102,7 +102,7 @@ async def timing_middleware(request, call_next):
     # middleware is not installed there", AND THAT WAS FALSE ON THE LIVE SITE
     # for as long as it was written. The guard in `main.py` was
     # `not is_production`, which is `environment != "production"`, and the
-    # deployment serving readypick.ai runs `ENVIRONMENT=pilot`. So this header
+    # old pilot deployment that served real users ran `ENVIRONMENT=pilot`. So this header
     # was accepted from anonymous callers in production while the code asserted
     # it could not be. Reachability is now
     # `Settings.expose_request_diagnostics`, which defaults to off and is set

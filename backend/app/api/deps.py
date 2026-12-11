@@ -23,14 +23,16 @@ from app.core.security import (
     AUDIENCE_CANDIDATE,
     AUDIENCE_ORG,
     AUDIENCE_OWNER,
+    ACCESS_COOKIE,
+    REFRESH_COOKIE,
+    SESSION_HINT_COOKIE,
+    auth_cookie_name,
     decode_token,
 )
 from app.models.enums import Role
 from app.services import auth_sessions, department_access, rbac
 from app.services.audit import audit
 
-ACCESS_COOKIE = "pr_access"
-REFRESH_COOKIE = "pr_refresh"
 # The refresh cookie is scoped to the auth router so it is never sent to (and
 # can't leak from) ordinary API calls.
 REFRESH_COOKIE_PATH = "/api/v1/auth"
@@ -48,7 +50,6 @@ REFRESH_COOKIE_PATH = "/api/v1/auth"
 # The hint cookie lives for the browser session, is path "/", stays
 # HttpOnly (Next middleware reads request cookies server-side, so it never needs
 # JavaScript access), and its value is a constant. Knowing it grants nothing.
-SESSION_HINT_COOKIE = "pr_session"
 SESSION_HINT_VALUE = "1"
 
 # ── Real user activity ───────────────────────────────────────────────────────
@@ -69,73 +70,54 @@ def is_user_activity(request) -> bool:
 
 
 # ── Cookie hardening (single source of truth) ────────────────────────────────
-# SameSite=Strict + httponly + secure-in-prod for both auth cookies.
-# ASSUMPTION: secure is disabled in development so the cookies work over plain
-# http://localhost; it is forced on in production. SameSite=Strict is acceptable
-# because this is a first-party SPA (no cross-site POST-back flow needs the
-# cookie). JWT access expires in fifteen minutes; Redis expires the session
-# after thirty minutes idle, regardless of browser cookie lifetime. Refresh
-# rotation is checked atomically by the server-side session store.
+# V-51 (docs/engineering/rebuild/sign-in-across-hosts.md). Every auth cookie is
+# HttpOnly, host-only (never a Domain, so no sibling host such as the business
+# site or the demo ever receives it) and Secure whenever the site is https. The
+# access cookie and the hint are SameSite=Lax, so a link in an email that opens
+# the product arrives signed in; the refresh cookie stays SameSite=Strict, since
+# nothing from outside ever needs it. Over https the names carry the `__Host-`
+# and `__Secure-` prefixes (`app.core.security.auth_cookie_name`). A cookie's
+# presence grants nothing: the JWT and its server-side session are verified.
+_SAMESITE = {ACCESS_COOKIE: "lax", SESSION_HINT_COOKIE: "lax", REFRESH_COOKIE: "strict"}
+_PATH = {ACCESS_COOKIE: "/", SESSION_HINT_COOKIE: "/", REFRESH_COOKIE: REFRESH_COOKIE_PATH}
 
 
-def _cookie_kwargs() -> dict:
-    """Shared attributes for every auth cookie, from settings (one source)."""
+def _cookie_kwargs(base: str) -> dict:
+    """Attributes of one auth cookie, shared by its writer and its deletion."""
     from app.core.config import get_settings  # local: avoid import cycle at module load
 
-    settings = get_settings()
-    kwargs = {
+    return {
+        "key": auth_cookie_name(base),
+        "path": _PATH[base],
         "httponly": True,
         # `Secure` follows the ORIGIN, not the environment name. See
-        # `Settings.serves_over_https`: tying it to `is_production` sent the
-        # auth cookie without it from every non-production HTTPS deployment.
-        "secure": settings.serves_over_https,
-        "samesite": settings.cookie_samesite,
+        # `Settings.serves_over_https`.
+        "secure": get_settings().serves_over_https,
+        "samesite": _SAMESITE[base],
     }
-    if settings.cookie_domain:
-        kwargs["domain"] = settings.cookie_domain
-    return kwargs
 
 
 def set_access_cookie(response, access: str) -> None:
-    response.set_cookie(
-        ACCESS_COOKIE, access,
-        path="/", **_cookie_kwargs(),
-    )
+    response.set_cookie(value=access, **_cookie_kwargs(ACCESS_COOKIE))
 
 
 def set_auth_cookies(response, access: str, refresh: str) -> None:
     """Set three browser-session cookies on login and refresh."""
     set_access_cookie(response, access)
-    response.set_cookie(
-        REFRESH_COOKIE, refresh,
-        path=REFRESH_COOKIE_PATH, **_cookie_kwargs(),
-    )
-    response.set_cookie(
-        SESSION_HINT_COOKIE, SESSION_HINT_VALUE,
-        path="/", **_cookie_kwargs(),
-    )
+    response.set_cookie(value=refresh, **_cookie_kwargs(REFRESH_COOKIE))
+    response.set_cookie(value=SESSION_HINT_VALUE, **_cookie_kwargs(SESSION_HINT_COOKIE))
 
 
 def clear_auth_cookies(response) -> None:
-    from app.core.config import get_settings
+    # A deletion must repeat the original name and path; SameSite and Secure are
+    # carried so the deletion is not itself dropped by a policy the cookie met.
+    for base in (ACCESS_COOKIE, REFRESH_COOKIE, SESSION_HINT_COOKIE):
+        response.delete_cookie(**_cookie_kwargs(base))
 
-    settings = get_settings()
-    # The deletion must repeat the ORIGINAL attributes. A browser matches a
-    # cookie by name + domain + path, so those three have to be identical;
-    # samesite/secure are carried through so the deletion is not itself dropped
-    # by a policy the original cookie satisfied.
-    common = {
-        "domain": settings.cookie_domain or None,
-        # `Secure` follows the ORIGIN, not the environment name. See
-        # `Settings.serves_over_https`: tying it to `is_production` sent the
-        # auth cookie without it from every non-production HTTPS deployment.
-        "secure": settings.serves_over_https,
-        "samesite": settings.cookie_samesite,
-        "httponly": True,
-    }
-    response.delete_cookie(ACCESS_COOKIE, path="/", **common)
-    response.delete_cookie(REFRESH_COOKIE, path=REFRESH_COOKIE_PATH, **common)
-    response.delete_cookie(SESSION_HINT_COOKIE, path="/", **common)
+
+def read_auth_cookie(request, base: str) -> str | None:
+    """The value of one auth cookie under this deployment's name."""
+    return request.cookies.get(auth_cookie_name(base))
 
 
 @dataclass(frozen=True)
@@ -150,7 +132,7 @@ class CurrentUser:
 
 
 def _extract_token(request: Request) -> str | None:
-    token = request.cookies.get(ACCESS_COOKIE)
+    token = read_auth_cookie(request, ACCESS_COOKIE)
     if token:
         return token
     auth = request.headers.get("Authorization", "")
@@ -195,7 +177,7 @@ async def _authenticated_user(
             sid, user.user_id, touch=is_user_activity(request)
         ):
             raise _unauthorized("Session expired or revoked")
-    elif request.cookies.get(ACCESS_COOKIE) == token:
+    elif read_auth_cookie(request, ACCESS_COOKIE) == token:
         # Existing cookie JWTs without a server record cannot be revoked.
         # Explicit Authorization bearer tokens remain for service clients.
         raise _unauthorized("Session expired or revoked")

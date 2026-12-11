@@ -107,7 +107,7 @@ def test_a_stated_grade_miti_never_decided_fails() -> None:
 
 
 def test_the_overall_grade_is_compared_too() -> None:
-    verdict = _verdict(AGREEING, miti_overall="Moderately Matching")
+    verdict = _verdict(AGREEING, miti_overall="Partly Matching")
     assert "overall_grade_disagrees_with_scoring" in _issues(verdict)
     assert not verdict.passed
 
@@ -181,7 +181,7 @@ def test_an_overall_miti_decided_that_the_document_omits_fails() -> None:
 
 def test_the_gap_section_states_mitis_grade_word_not_one_rederived_from_the_score() -> None:
     """One grading authority. A row carrying Miti's word is read, never
-    re-derived: a score of 70 re-derives to Moderately Matching, and a gap
+    re-derived: a score of 70 re-derives to Partly Matching, and a gap
     section that said so beside a rated section stating Miti's Not Matching
     would restate one skill two ways."""
     from app.services import gap_analysis
@@ -191,7 +191,7 @@ def test_the_gap_section_states_mitis_grade_word_not_one_rederived_from_the_scor
     assert gap_analysis.must_have_cap_applies([row]) is True
     assert gap_analysis.gap_items([row], "must_have") == [row]
     # A row with no word (the pre-release scoring path) reads the one scale.
-    assert gap_analysis.row_grade({"score": 70}) == "Moderately Matching"
+    assert gap_analysis.row_grade({"score": 70}) == "Partly Matching"
 
 
 def test_a_not_assessed_skill_is_neither_a_gap_nor_a_failed_must_have() -> None:
