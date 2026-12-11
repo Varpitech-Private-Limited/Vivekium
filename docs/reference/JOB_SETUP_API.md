@@ -54,7 +54,7 @@ Additive. Every existing field keeps its name and meaning, except that
 whose first application predated saved skills, from the first assessment
 start). Frozen means: the JD document, the title, the experience band, the
 grade and the skills are read-only. The company narrative sections (About,
-Work Life, Benefits), the proctoring warning policy, department and
+Work Life, Benefits), department and
 requirement period, the compensation and the SWOT stay editable.
 
 ## 3. `GET /api/v2/assessments/jobs/{id}/posting-preview` (NEW, `PostingPreviewOut`)

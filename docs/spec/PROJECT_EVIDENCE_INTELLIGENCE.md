@@ -7,22 +7,21 @@
 > persisted. Original project retention is a future capability and is out of
 > scope for the current implementation.**
 
-## Decided, pending (owner, 2026-11-30)
+## Sources and the start gate (S-30)
 
-Not built. Today project evidence never blocks an assessment, accepts loose files, and parsing is described below.
+- **Sources.** A public GitHub repository or a ZIP file, nothing else (`intake.declare_upload`).
+- **Parse at upload.** Processing is dispatched when the candidate adds the project. A failure while they are on the page appears in a pop-up with retry and remove.
+- **Start gate (`gate.py`).** On a technical job (STEM) the assessment does not start, and its questions are not written, until every project of the candidate is parsed. With none given nothing waits. A project still being read shows the preparing screen; a failed one refuses the start with one sentence telling the candidate to retry or remove it.
+- **Questions know the project.** A parse newer than the questions of an unstarted assessment rewrites them, once per parse and never faster than `assessment_question_redispatch_seconds`.
+- **Storage.** Parsed results stay in PostgreSQL; original files are deleted after parsing. Moving results to S3 after the assessment work is permitted and not built.
 
-- **Sources (S-30).** A public GitHub repository or a ZIP file only. For technical jobs.
-- **Parse at upload (S-30).** Parsing runs when the candidate uploads. A failure appears in a pop-up on that screen.
-- **Start gate (S-30).** The assessment starts only after the projects given are parsed; with none given it starts straight away. A candidate must always be able to retry or remove a failed project, so nobody is stranded.
-- **Storage (S-30).** Parsed results stay in PostgreSQL until the assessment work is done, then may move to S3. Original files are still deleted after parsing.
-- **Stronger parsers and parsed context only (S-32).** Open-source parsers where useful; agents receive only parsed information. Library choice belongs to the implementation plan and keeps the security model below.
-- **Use (S-31).** The context grounds questions about understanding, architecture, infrastructure, stack and concepts, never file, line, function or bug recall.
+**Decided, pending (S-32).** Stronger open-source parsers, and agents receive only parsed information. Library choice belongs to the implementation plan and keeps the security model below.
 
 ## What it is
 
 Candidates may OPTIONALLY add projects to their profile (Validation Profile,
 My Profile in the candidate portal): a name, a description of at most 100
-words, project files and/or a public repository link. The platform processes
+words, a ZIP file and/or a public repository link. The platform processes
 the submission into a structured Project Evidence Record and deletes the
 original artifacts. Evidence, not artifacts, is the product.
 
