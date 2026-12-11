@@ -780,6 +780,14 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
         },
     )
     _expect("proctoring_event", status, body, 200)
+    # The paste is an attempt (P-33): its warning holds the clock until the
+    # candidate acknowledges it, as the browser does.
+    status, body = client.call(
+        "proctoring_warning_ack",
+        "POST",
+        f"{V2}/proctoring/sessions/{state.proctoring_session}/warnings/ack",
+    )
+    _expect("proctoring_warning_ack", status, body, 200)
 
     _answer_every_turn(client, state, opened, gate)
     gate("completed", state)
