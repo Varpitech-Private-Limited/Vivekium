@@ -224,8 +224,7 @@ VALIDATION = {
     ),
 }
 
-#: A system check every browser passed, and a face descriptor: a vector, never
-#: an image, at the width the database CHECK accepts.
+#: A system check every browser passed.
 PROCTORING_SESSION = {
     "consent": True,
     "device_context": {
@@ -240,15 +239,11 @@ PROCTORING_SESSION = {
         "microphone": True,
         "browser_supported": True,
         "fullscreen_supported": True,
-        "face_detected": True,
-        "inference_adequate": True,
-        "measured_fps": 24.0,
     },
-    "face_descriptor": [round(0.01 * (index % 50), 2) for index in range(128)],
 }
 
-#: One logged-only proctoring event: the candidate tried to paste once. It
-#: warns nobody and must still reach the report, in words.
+#: One attempt: the candidate tried to paste once. It takes a warning and must
+#: reach the report, in words.
 PROCTORING_EVENT = "BLOCKED_ACTION_ATTEMPTED"
 
 #: A ceiling on turns, never the loop condition: the SERVER's status ends the

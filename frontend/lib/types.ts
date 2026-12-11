@@ -406,7 +406,6 @@ export interface Job {
   closed_reason?: string | null;
   /** What happens at the third monitoring warning (proctoring spec 6).
    *  Absent on responses from a backend without proctoring. */
-  proctoring_warning_policy?: ProctoringWarningPolicy;
 }
 
 /**
@@ -1142,19 +1141,6 @@ export interface MatchingTaskStatus {
 }
 
 // ---- Proctoring (proctoring spec sections 6 and 7) ----
-
-/**
- * The recruiter's one monitoring setting, per job. `terminate` stops the
- * assessment at the third warning; `continue_and_note` lets it finish and
- * says so in the report. The default is never to terminate without an
- * explicit choice.
- */
-export type ProctoringWarningPolicy = "terminate" | "continue_and_note";
-
-export const PROCTORING_WARNING_POLICIES: ProctoringWarningPolicy[] = [
-  "terminate",
-  "continue_and_note",
-];
 
 export interface ProctoringReportFindings {
   screen_browser: string[];

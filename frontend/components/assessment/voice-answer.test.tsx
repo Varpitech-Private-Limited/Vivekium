@@ -240,29 +240,6 @@ describe("VoiceAnswer", () => {
   });
 });
 
-describe("VoiceAnswer recording flag for the proctoring audio detector", () => {
-  it("is on only while recording, and off once the recording is sent", async () => {
-    const { isVoiceRecordingActive } = await import("@/lib/assessment/voice-activity");
-    const fake = media();
-    mount(fake);
-    expect(isVoiceRecordingActive()).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Answer by speaking" }));
-    await screen.findByTestId("voice-recording");
-    expect(isVoiceRecordingActive()).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Stop and send" }));
-    await waitFor(() => expect(isVoiceRecordingActive()).toBe(false));
-  });
-
-  it("is cleared when the control unmounts mid-recording", async () => {
-    const { isVoiceRecordingActive } = await import("@/lib/assessment/voice-activity");
-    mount(media());
-    fireEvent.click(screen.getByRole("button", { name: "Answer by speaking" }));
-    await screen.findByTestId("voice-recording");
-    cleanup();
-    expect(isVoiceRecordingActive()).toBe(false);
-  });
-});
-
 describe("VoiceAnswer recovery", () => {
   it("picks up a spoken answer already being transcribed instead of recording again", async () => {
     const fake = media();

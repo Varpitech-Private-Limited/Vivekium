@@ -25,7 +25,7 @@ import { type ClientEventType, isImmediate } from "./catalog";
 import {
   type EventIn,
   type IngestOut,
-  type PauseState,
+  type PauseState, type HoldState,
   type TerminationOut,
   type WarningOut,
   isClientFault,
@@ -60,6 +60,8 @@ export interface EventQueueOptions {
   onSessionEnded: (message: string) => void;
   /** The pause state a response carried, when it carried one. */
   onPause?: (pause: PauseState) => void;
+  /** The third attempt held the exam (P-33). */
+  onHold?: (hold: HoldState) => void;
   flushIntervalMs?: number;
   now?: () => number;
 }
@@ -117,6 +119,7 @@ export class EventQueue {
       const result = await this.options.post(batch);
       this.backoffMs = 0;
       if (result.pause) this.options.onPause?.(result.pause);
+      if (result.hold) this.options.onHold?.(result.hold);
       if (result.warning) {
         this.options.onWarning(result.warning, result.warnings_used);
       }

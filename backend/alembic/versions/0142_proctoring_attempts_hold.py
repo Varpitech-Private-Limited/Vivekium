@@ -7,15 +7,15 @@
 2. `jobs.proctoring_warning_policy` is dropped: nothing is chosen per job in
    advance any more. The downgrade restores the column at its old default.
 
-Revision ID: 0140_proctoring_attempts_hold
-Revises: 0139_iam_app_user
+Revision ID: 0142_proctoring_attempts_hold
+Revises: 0140_credits_billing_plans
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0140_proctoring_attempts_hold"
-down_revision = "0139_iam_app_user"
+revision = "0142_proctoring_attempts_hold"
+down_revision = "0140_credits_billing_plans"
 branch_labels = None
 depends_on = None
 

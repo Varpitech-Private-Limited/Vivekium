@@ -25,7 +25,6 @@ type Handler<T> = ((value: T) => void) | null;
 const hoisted = vi.hoisted(() => ({
   postEvents: vi.fn(),
   acknowledgeWarning: vi.fn(),
-  postAudioChunk: vi.fn(),
   camera: {
     options: null as null | { onLost: (kind: LossKind) => void; onRecovered: (stream: MediaStream) => void },
     live: true,
@@ -59,36 +58,23 @@ vi.mock("./api", async () => {
     postEvents: hoisted.postEvents,
     acknowledgeWarning: hoisted.acknowledgeWarning,
     postHeartbeat: vi.fn(),
-    postAudioChunk: hoisted.postAudioChunk,
   };
 });
 
-vi.mock("./camera", () => ({
-  CameraMonitor: class {
-    constructor(options: typeof hoisted.camera.options) {
-      hoisted.camera.options = options;
+vi.mock("./devices", () => ({
+  DeviceMonitor: class {
+    private readonly held: typeof hoisted.camera;
+    constructor(options: { device: "camera" | "microphone" } & NonNullable<typeof hoisted.camera.options>) {
+      this.held = options.device === "camera" ? hoisted.camera : hoisted.audio;
+      this.held.options = options;
     }
-    start = () => Promise.resolve();
+    start = () => undefined;
     stop = () => undefined;
-    status = () => ({ live: hoisted.camera.live });
-    currentStream = () => hoisted.camera.stream;
-    reacquire = hoisted.camera.reacquire;
+    live = () => this.held.live;
+    currentStream = () => this.held.stream;
+    reacquire = () => this.held.reacquire();
   },
 }));
-
-vi.mock("./audio", () => ({
-  AudioMonitor: class {
-    constructor(options: typeof hoisted.audio.options) {
-      hoisted.audio.options = options;
-    }
-    start = () => Promise.resolve();
-    stop = () => undefined;
-    live = () => hoisted.audio.live;
-    currentStream = () => hoisted.audio.stream;
-    reacquire = hoisted.audio.reacquire;
-  },
-}));
-
 vi.mock("./recorder", () => ({
   SessionRecorder: class {
     start = hoisted.recorder.start;
@@ -136,33 +122,11 @@ import { pauseScreenOpen, SessionRuntime, type PauseView } from "./session";
 
 const CONFIG = {
   max_warnings: 3,
-  object_confidence_threshold: 0.65,
-  object_consecutive_frames: 3,
-  face_distance_threshold: 0.6,
-  identity_check_interval_seconds: 30,
-  obstruction_seconds: 60,
-  obstruction_variance_threshold: 12,
-  face_absent_moderate_seconds: 20,
-  face_absent_extended_seconds: 90,
   focus_loss_ignore_under_seconds: 2,
   display_check_interval_seconds: 60,
-  audio_chunk_seconds: 15,
-  audio_max_chunk_bytes: 2_097_152,
   heartbeat_interval_seconds: 10,
   integrity_failure_termination_seconds: 60,
   device_glitch_seconds: 5,
-  sampling_fps_normal: 2,
-  sampling_fps_confirming: 6,
-  confirming_window_seconds: 5,
-  sampling_fps_degraded: 1,
-  low_light_luminance_threshold: 40,
-  low_light_cooldown_seconds: 300,
-  loud_threshold_dbfs: -20,
-  loud_margin_db: 25,
-  loud_hysteresis_db: 6,
-  loud_sustained_seconds: 6,
-  loud_cooldown_seconds: 120,
-  loud_calibration_seconds: 10,
   mouse_sample_hz: 10,
   max_keystroke_samples: 20000,
   event_batch_max: 200,
@@ -174,10 +138,8 @@ const SESSION: SessionOut = {
   status: "active",
   warnings_used: 0,
   max_warnings: 3,
-  warning_policy: "continue_and_note",
   consented_at: "2026-09-24T10:00:00Z",
   config: CONFIG,
-  audio_analysis_available: true,
 };
 
 const RECORDING = {
@@ -228,14 +190,13 @@ function build(session: SessionOut = SESSION) {
     {
       camera: { id: "camera-0" } as unknown as MediaStream,
       microphone: { id: "microphone-0" } as unknown as MediaStream,
-      inference: { responsive: () => true, terminate: () => undefined } as never,
     },
     {
       onWarning: () => undefined,
       onTermination: () => undefined,
       onSessionEnded: (message) => ended.push(message),
       onPauseChange: (view) => views.push(view),
-      onAdvisory: () => undefined,
+      onHold: () => undefined,
     },
     RECORDING
   );
@@ -386,16 +347,6 @@ describe("the pause picture", () => {
     );
     await vi.advanceTimersByTimeAsync(0);
     expect(posted()).toEqual([]);
-    runtime.stop();
-  });
-});
-
-describe("the audio chunk", () => {
-  it("goes to the session's audio route with nothing but the audio", () => {
-    const { runtime } = build();
-    const chunk = new Blob(["speech"]);
-    hoisted.audio.options?.upload(chunk);
-    expect(hoisted.postAudioChunk).toHaveBeenCalledWith("session-1", chunk);
     runtime.stop();
   });
 });

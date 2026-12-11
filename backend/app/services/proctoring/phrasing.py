@@ -48,7 +48,6 @@ __all__ = [
     "DECISION_STOPPED",
     "pause_message",
     "pause_summary",
-    "speech_highlight",
     "candidate_rules",
     "blocked_kind",
     "blocked_item_sentence",
@@ -58,7 +57,6 @@ __all__ = [
     "CLOSING",
     "INFORMATIONAL_NOTE",
     "BLOCKED_ACTIONS_NOTE",
-    "AUDIO_UNAVAILABLE",
     "MONITORING_REDUCED_RATE",
     "CAMERA_ANALYSIS_FAILING",
     "MONITORING_COMPONENT_STOPPED",
@@ -114,10 +112,6 @@ INFORMATIONAL_NOTE = (
 BLOCKED_ACTIONS_NOTE = (
     "Copy-paste, right-click, and developer tools are blocked during the "
     "assessment. The candidate attempted these {times}."
-)
-AUDIO_UNAVAILABLE = (
-    "Audio monitoring was not available for this assessment, so a second "
-    "voice could not have been detected."
 )
 MONITORING_REDUCED_RATE = (
     "The candidate's device could not keep up with the usual monitoring rate, "
@@ -207,20 +201,20 @@ def duration_phrase(total_ms: int | None) -> str:
 # (more than one screen is connected or it is not).
 
 _FINDINGS: dict[str, str] = {
-    "FULLSCREEN_EXITED": "Left the assessment screen {times}, for about {duration}.",
-    "WINDOW_FOCUS_LOST": "Left the assessment screen {times}, for about {duration}.",
-    "DEVICE_DETECTED_PHONE": "A phone was visible on camera {times}, for about {duration}.",
-    "DEVICE_DETECTED_LAPTOP": "A laptop was visible on camera {times}, for about {duration}.",
+    "FULLSCREEN_EXITED": "Left the assessment screen {times}, for {duration}.",
+    "WINDOW_FOCUS_LOST": "Left the assessment screen {times}, for {duration}.",
+    "DEVICE_DETECTED_PHONE": "A phone was visible on camera {times}, for {duration}.",
+    "DEVICE_DETECTED_LAPTOP": "A laptop was visible on camera {times}, for {duration}.",
     "DEVICE_DETECTED_SCREEN": (
         "A second screen or television was visible on camera {times}, for "
-        "about {duration}."
+        "{duration}."
     ),
-    "SECOND_PERSON_DETECTED": "Another person appeared on camera {times}, for about {duration}.",
+    "SECOND_PERSON_DETECTED": "Another person appeared on camera {times}, for {duration}.",
     "SECOND_VOICE_DETECTED": "Another voice was heard {times} during the assessment.",
-    "FACE_ABSENT_BRIEF": "The candidate was out of camera view {times}, for about {duration}.",
-    "FACE_ABSENT_MODERATE": "The candidate was out of camera view {times}, for about {duration}.",
+    "FACE_ABSENT_BRIEF": "The candidate was out of camera view {times}, for {duration}.",
+    "FACE_ABSENT_MODERATE": "The candidate was out of camera view {times}, for {duration}.",
     "FACE_ABSENT_EXTENDED": (
-        "The candidate was out of camera view for about {duration}, and the "
+        "The candidate was out of camera view for {duration}, and the "
         "assessment was ended."
     ),
     "MULTIPLE_DISPLAYS_DETECTED": (
@@ -236,7 +230,7 @@ _FINDINGS: dict[str, str] = {
         "the angle of the camera."
     ),
     "CAMERA_OBSTRUCTED": (
-        "The camera was covered for about {duration}, and the assessment was "
+        "The camera was covered for {duration}, and the assessment was "
         "ended."
     ),
     # The four losses PAUSE the assessment (catalog Path P, 2026-09-24). The
@@ -256,11 +250,11 @@ _FINDINGS: dict[str, str] = {
         "The microphone stopped working {times} during the assessment."
     ),
     "CAMERA_STREAM_INTERRUPTED": (
-        "The camera stream was interrupted {times}, for about {duration}, and "
+        "The camera stream was interrupted {times}, for {duration}, and "
         "recovered."
     ),
     "MIC_STREAM_INTERRUPTED": (
-        "The microphone stream was interrupted {times}, for about {duration}, "
+        "The microphone stream was interrupted {times}, for {duration}, "
         "and recovered."
     ),
     "DEVICE_RECOVERED": (
@@ -277,13 +271,13 @@ _FINDINGS: dict[str, str] = {
     ),
     "SPEECH_DURING_NON_AUDIO_QUESTION": (
         "The candidate spoke {times} while answering questions that do not "
-        "take a spoken answer, for about {duration} in total. Speaking is "
+        "take a spoken answer, for {duration} in total. Speaking is "
         "noted and never ends an assessment; it can be the candidate thinking "
         "aloud or reading a question to themselves."
     ),
     "SUSTAINED_HIGH_SOUND_LEVEL": (
         "The microphone picked up a sustained high sound level {times}, for "
-        "about {duration} in total. This is a rough reading of the microphone "
+        "{duration} in total. This is a rough reading of the microphone "
         "and cannot tell shouting from a loud room, a fan, music or the "
         "microphone's own volume settings, so it is noted for context only. "
         "It never earns a warning and never ends an assessment."
@@ -293,11 +287,11 @@ _FINDINGS: dict[str, str] = {
         "the assessment could not continue."
     ),
     "INTEGRITY_CHECK_WARNING": (
-        "The monitoring components stopped responding {times}, for about "
+        "The monitoring components stopped responding {times}, for "
         "{duration}, and recovered."
     ),
     "MONITORING_INTERRUPTED": (
-        "Monitoring was interrupted for about {duration} during the assessment."
+        "Monitoring was interrupted for {duration} during the assessment."
     ),
     "SESSION_QUALITY_DEGRADED": MONITORING_REDUCED_RATE,
     "LOW_LIGHT": (
@@ -419,11 +413,6 @@ _ACTIVITY: dict[str, str] = {
     "AI_TEXT_SIGNAL": "An answer showed some characteristics of AI-generated text",
 }
 
-#: Once per session the audio note is the one degraded-quality event that is
-#: about the platform rather than the device.
-AUDIO_UNAVAILABLE_NOTE = "audio_analysis_unavailable"
-AUDIO_FAILED_NOTE = "audio_analysis_failed"
-AUDIO_ACTIVITY = "Audio monitoring was not available"
 #: The browser's camera analysis failed on frame after frame (`camera.ts`). A
 #: phone or a second person could have gone unnoticed for that stretch, so the
 #: report says so rather than reading as an all-clear.
@@ -435,8 +424,6 @@ def activity_description(event_type: str, metadata: dict | None = None) -> str:
     if event_type not in catalog.CATALOG:
         raise KeyError(f"{event_type!r} is not a proctoring event type")
     note = (metadata or {}).get("note")
-    if event_type == "SESSION_QUALITY_DEGRADED" and note in (AUDIO_UNAVAILABLE_NOTE, AUDIO_FAILED_NOTE):
-        return AUDIO_ACTIVITY
     if event_type == "SESSION_QUALITY_DEGRADED" and note == CAMERA_ANALYSIS_FAILING_NOTE:
         return CAMERA_ANALYSIS_FAILING_ACTIVITY
     if event_type == "BLOCKED_ACTION_ATTEMPTED":
@@ -548,16 +535,6 @@ def pause_summary(*, pauses: int, resumed: int, ended: bool) -> str | None:
             return base + ", and it resumed."
         return base + ", and it resumed each time."
     return base + "."
-
-
-def speech_highlight(times: int) -> str:
-    """The summary line for speaking during questions that do not take a
-    spoken answer, once it has happened often enough to be highlighted."""
-    return (
-        f"The candidate spoke {count_word(times)} during questions that do not "
-        "take a spoken answer, which is highlighted because it happened "
-        "repeatedly. It did not affect whether the assessment continued."
-    )
 
 
 # ── Outcome (section 7.3) ────────────────────────────────────────────────────

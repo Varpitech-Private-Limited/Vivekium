@@ -21,18 +21,12 @@ from datetime import datetime, timezone
 import pytest
 
 from app.models.proctoring import (
-    FACE_DESCRIPTOR_WIDTH,
     OUTCOME_TECHNICAL_FAILURE,
     OUTCOME_TERMINATED_INTEGRITY,
-    POLICY_CONTINUE_AND_NOTE,
-    POLICY_TERMINATE,
-    QUALITY_DEGRADED,
-    QUALITY_GOOD,
-    QUALITY_POOR,
 )
 from app.schemas.assessments import AnswerBehaviourIn
 from app.schemas.proctoring import EventIn
-from app.services.proctoring import behaviour, catalog, identity, ingestion
+from app.services.proctoring import behaviour, catalog, ingestion
 from app.services.proctoring.config import get_config
 
 CONFIG = get_config()
@@ -52,16 +46,6 @@ def _event(event_type: str, duration_ms: int | None = None, **metadata) -> Event
 # ══════════════════════════════════════════════════════════════════════════
 # 1. SERVER-SIDE CLASSIFICATION
 # ══════════════════════════════════════════════════════════════════════════
-
-
-def test_an_event_the_browser_timed_correctly_keeps_its_path() -> None:
-    """The healthy path first: a check that downgraded everything would pass
-    every test below and terminate nobody."""
-    result = ingestion.classify(
-        _event("FACE_ABSENT_EXTENDED", CONFIG.face_absent_extended_seconds * MS), CONFIG
-    )
-    assert result.event_type == "FACE_ABSENT_EXTENDED"
-    assert result.path == catalog.PATH_A
 
 
 def test_a_focus_loss_under_the_ignore_window_is_logged_not_warned() -> None:
@@ -144,117 +128,41 @@ def test_an_untimed_device_loss_pauses_rather_than_terminating(loss: str) -> Non
     assert loss not in catalog.TERMINATING
 
 
-def test_an_obstruction_shorter_than_the_rule_is_not_an_obstruction() -> None:
-    """Section 4.6: obstruction escalates to Path A far faster than absence
-    BECAUSE it is deliberate. A lens covered for two seconds is a hand
-    passing the camera."""
-    result = ingestion.classify(
-        _event("CAMERA_OBSTRUCTED", CONFIG.obstruction_seconds * MS - 1), CONFIG
-    )
-    assert result.event_type == "FACE_ABSENT_BRIEF"
-    assert result.path == catalog.PATH_C
-
-
-def test_absence_is_graded_by_how_long_it_lasted() -> None:
-    """The three absence bands are one rule at three durations, and the
-    server holds the browser to each of them."""
-    brief = ingestion.classify(
-        _event("FACE_ABSENT_EXTENDED", CONFIG.face_absent_moderate_seconds * MS - 1), CONFIG
-    )
-    assert brief.event_type == "FACE_ABSENT_BRIEF"
-    assert brief.path == catalog.PATH_C
-
-    moderate = ingestion.classify(
-        _event("FACE_ABSENT_EXTENDED", CONFIG.face_absent_moderate_seconds * MS), CONFIG
-    )
-    assert moderate.event_type == "FACE_ABSENT_MODERATE"
-    assert moderate.path == catalog.PATH_B
-
-    extended = ingestion.classify(
-        _event("FACE_ABSENT_EXTENDED", CONFIG.face_absent_extended_seconds * MS), CONFIG
-    )
-    assert extended.event_type == "FACE_ABSENT_EXTENDED"
-    assert extended.path == catalog.PATH_A
-
-
-def test_a_moderate_absence_below_its_own_rule_becomes_brief() -> None:
-    result = ingestion.classify(
-        _event("FACE_ABSENT_MODERATE", CONFIG.face_absent_moderate_seconds * MS - 1), CONFIG
-    )
-    assert result.event_type == "FACE_ABSENT_BRIEF"
-
-
-def test_an_untimed_event_is_trusted_as_the_browser_sent_it() -> None:
-    """The browser is the only party that saw the camera. Refusing every
-    event that omits a duration would make the rules depend on a field the
-    specification does not require, and the failure would be silent."""
-    for event_type in ("CAMERA_OBSTRUCTED", "FACE_ABSENT_EXTENDED"):
-        assert ingestion.classify(_event(event_type), CONFIG).path == catalog.PATH_A
-
-
 def test_a_browser_cannot_escalate_by_claiming_a_longer_duration() -> None:
     """Classification only ever moves an event DOWN. A Path C identifier with
     an enormous duration is still Path C."""
-    result = ingestion.classify(_event("LOW_LIGHT", 10 * 60 * 60 * MS), CONFIG)
+    result = ingestion.classify(_event("MULTIPLE_DISPLAYS_DETECTED", 10 * 60 * 60 * MS), CONFIG)
     assert result.path == catalog.PATH_C
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# 2. THE WARNING STATE MACHINE, BOTH POLICY BRANCHES
+# 2. THREE ATTEMPTS (P-33)
 # ══════════════════════════════════════════════════════════════════════════
 
 
-@pytest.mark.parametrize("policy", [POLICY_TERMINATE, POLICY_CONTINUE_AND_NOTE])
-@pytest.mark.parametrize("number", [1, 2])
-def test_the_first_two_warnings_never_terminate_under_either_policy(
-    policy: str, number: int
-) -> None:
-    """The policy is consulted at the THIRD warning and nowhere else."""
-    decision = ingestion.decide_warning(number, CONFIG.max_warnings, policy)
-    assert decision.number == number
-    assert not decision.final
-    assert not decision.terminate
+@pytest.mark.parametrize("number,final", [(1, False), (2, False), (3, True), (4, True)])
+def test_only_the_last_attempt_is_final(number: int, final: bool) -> None:
+    decision = ingestion.decide_warning(number, CONFIG.max_warnings)
+    assert decision.number == number and decision.final is final
 
 
-def test_the_third_warning_terminates_only_under_the_terminate_policy() -> None:
-    stopped = ingestion.decide_warning(3, CONFIG.max_warnings, POLICY_TERMINATE)
-    noted = ingestion.decide_warning(3, CONFIG.max_warnings, POLICY_CONTINUE_AND_NOTE)
-    assert stopped.final and stopped.terminate
-    assert noted.final and not noted.terminate
+@pytest.mark.parametrize("action", ["copy", "cut", "paste", "drop"])
+def test_a_blocked_clipboard_action_is_an_attempt(action: str) -> None:
+    result = ingestion.classify(_event("BLOCKED_ACTION_ATTEMPTED", action=action), CONFIG)
+    assert result.path == catalog.PATH_B
 
 
-def test_the_default_policy_is_the_one_that_does_not_terminate() -> None:
-    """Section 6: "Never terminate by default without an explicit choice."
-    Asserted against the column default, not against a literal here."""
-    from app.models.proctoring import DEFAULT_WARNING_POLICY
-
-    assert DEFAULT_WARNING_POLICY == POLICY_CONTINUE_AND_NOTE
-    assert not ingestion.decide_warning(
-        CONFIG.max_warnings, CONFIG.max_warnings, DEFAULT_WARNING_POLICY
-    ).terminate
+def test_a_refused_right_click_is_not_an_attempt() -> None:
+    result = ingestion.classify(
+        _event("BLOCKED_ACTION_ATTEMPTED", action="context_menu"), CONFIG
+    )
+    assert result.path == catalog.PATH_C
 
 
-def test_the_counter_is_shared_across_every_path_b_type() -> None:
-    """Section 4.0: "A candidate who switches tabs once, is seen with a phone
-    once, and has a second person appear once has used all three warnings.
-    This is deliberate: separate counters would allow twelve incidents before
-    any consequence."
-
-    Asserted as a property of the DECISION function: the third warning is
-    final whatever produced it, because the number is the only input.
-    """
-    for number, event_type in enumerate(
-        ("WINDOW_FOCUS_LOST", "DEVICE_DETECTED_PHONE", "SECOND_PERSON_DETECTED"), start=1
-    ):
-        decision = ingestion.decide_warning(number, CONFIG.max_warnings, POLICY_TERMINATE)
-        assert decision.terminate == (number == CONFIG.max_warnings), event_type
-
-
-def test_a_warning_past_the_limit_is_still_final_rather_than_wrapping() -> None:
-    """A fourth warning cannot exist (the row's CHECK forbids it), and the
-    decision must not read as a fresh first warning if one is ever asked for."""
-    decision = ingestion.decide_warning(CONFIG.max_warnings + 1, CONFIG.max_warnings, POLICY_TERMINATE)
-    assert decision.final and decision.terminate
+def test_camera_and_sound_observations_are_never_an_attempt_or_sent_by_a_browser() -> None:
+    for kind in ("DEVICE_DETECTED_PHONE", "SECOND_PERSON_DETECTED", "SECOND_VOICE_DETECTED"):
+        assert kind not in catalog.WARNING_EVENTS
+        assert kind not in catalog.CLIENT_EMITTABLE
 
 
 # ── Which outcome a termination produces ─────────────────────────────────────
@@ -287,14 +195,6 @@ def test_an_integrity_failure_after_warnings_is_not_written_off_as_technical() -
     )
 
 
-@pytest.mark.parametrize(
-    "reason", ["IDENTITY_MISMATCH", "CAMERA_OBSTRUCTED", "FACE_ABSENT_EXTENDED"]
-)
-def test_a_candidate_side_termination_is_an_integrity_outcome(reason: str) -> None:
-    for warnings in (0, 2):
-        assert ingestion.outcome_for_termination(reason, warnings) == OUTCOME_TERMINATED_INTEGRITY
-
-
 def test_only_a_path_a_reason_can_terminate_a_session() -> None:
     """`terminate` is the one function that ends a session on an event, and a
     Path B identifier reaching it would be a bug that ended assessments."""
@@ -305,15 +205,6 @@ def test_only_a_path_a_reason_can_terminate_a_session() -> None:
 
 
 # ── Session quality (section 3.6) ────────────────────────────────────────────
-
-
-def test_a_slow_device_is_recorded_rather_than_refused() -> None:
-    """"Do not block the candidate from taking the assessment because their
-    laptop is slow." Every band is a recorded quality, never a refusal."""
-    assert ingestion.session_quality_for(CONFIG.sampling_fps_normal, CONFIG) == QUALITY_GOOD
-    assert ingestion.session_quality_for(CONFIG.sampling_fps_degraded, CONFIG) == QUALITY_DEGRADED
-    assert ingestion.session_quality_for(CONFIG.sampling_fps_degraded - 0.5, CONFIG) == QUALITY_POOR
-    assert ingestion.session_quality_for(None, CONFIG) == QUALITY_GOOD
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -484,12 +375,19 @@ def test_pauses_are_counted_against_the_configured_gap() -> None:
     assert summary.pause_ms_total >= gap
 
 
-def test_every_behaviour_finding_is_path_c() -> None:
-    """Section 4.3. Nothing about how somebody typed may cost them a warning,
-    let alone their assessment."""
-    for event_type in ("FAST_TEXT_ENTRY", "UNIFORM_TEXT_ENTRY", "LOW_TYPED_RATIO",
-                       "MOUSE_BEHAVIOR_DEVIATION"):
+def test_only_the_two_timing_rules_of_p33_are_attempts() -> None:
+    for event_type in ("FAST_TEXT_ENTRY", "QUICK_ANSWER_AFTER_GAP"):
+        assert catalog.spec_for(event_type).path == catalog.PATH_B
+    for event_type in ("UNIFORM_TEXT_ENTRY", "LOW_TYPED_RATIO", "MOUSE_BEHAVIOR_DEVIATION"):
         assert catalog.spec_for(event_type).path == catalog.PATH_C
+
+
+def test_a_long_gap_then_a_whole_answer_at_once_is_noted() -> None:
+    gap = (CONFIG.quick_answer_gap_seconds + 1) * MS
+    after = [gap + i * 50 for i in range(CONFIG.quick_answer_min_chars)]
+    data = AnswerBehaviourIn(keydown_offsets_ms=[0, *after], focus_ms=after[-1])
+    found = dict(behaviour.evaluate(behaviour.summarise(data, len(after) + 1, CONFIG), None, CONFIG))
+    assert "QUICK_ANSWER_AFTER_GAP" in found
 
 
 def test_the_aggregates_carry_no_raw_offsets() -> None:
@@ -515,56 +413,3 @@ def test_the_stored_profile_holds_rates_and_never_offsets() -> None:
 # ══════════════════════════════════════════════════════════════════════════
 # 4. FACE DESCRIPTOR DISTANCE (section 3.3)
 # ══════════════════════════════════════════════════════════════════════════
-
-
-def _descriptor(value: float = 0.0) -> list[float]:
-    return [value] * FACE_DESCRIPTOR_WIDTH
-
-
-def test_a_descriptor_compared_with_itself_is_at_zero_distance() -> None:
-    assert identity.descriptor_distance(_descriptor(0.1), _descriptor(0.1)) == 0.0
-
-
-def test_distance_is_euclidean() -> None:
-    a = _descriptor(0.0)
-    b = _descriptor(0.0)
-    b[0] = 3.0
-    b[1] = 4.0
-    assert identity.descriptor_distance(a, b) == pytest.approx(5.0)
-
-
-def test_distance_is_symmetric() -> None:
-    a, b = _descriptor(0.2), _descriptor(0.9)
-    assert identity.descriptor_distance(a, b) == identity.descriptor_distance(b, a)
-
-
-def test_a_descriptor_of_the_wrong_width_is_refused_rather_than_truncated() -> None:
-    """A vector from a different network compared against a face-api.js
-    baseline gives a number that means nothing, and a meaningless number below
-    the threshold reads as a match."""
-    with pytest.raises(ValueError) as caught:
-        identity.descriptor_distance([0.0] * 64, _descriptor())
-    assert str(FACE_DESCRIPTOR_WIDTH) in str(caught.value)
-
-
-def test_a_distance_inside_the_threshold_is_not_a_mismatch() -> None:
-    assert not identity.is_mismatch(CONFIG.face_distance_threshold, CONFIG)
-    assert not identity.is_mismatch(0.0, CONFIG)
-
-
-def test_a_distance_beyond_the_threshold_is_a_mismatch() -> None:
-    assert identity.is_mismatch(CONFIG.face_distance_threshold + 0.01, CONFIG)
-
-
-def test_a_check_with_no_reported_distance_is_trusted_as_sent() -> None:
-    """The browser is the only party that saw the face. Refusing an event that
-    omits a diagnostic would make the rule depend on a field the specification
-    does not require."""
-    assert identity.is_mismatch(None, CONFIG)
-
-
-def test_one_mismatch_is_never_enough_to_end_an_assessment() -> None:
-    """Section 3.3: "Require two consecutive mismatches, never one, a single
-    bad reading from lighting or angle must not end someone's assessment."
-    The consecutive count is the configured one, and it is above one."""
-    assert CONFIG.identity_consecutive_mismatches > 1

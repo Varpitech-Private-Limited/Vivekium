@@ -38,7 +38,7 @@ import Link from "next/link";
 import { MonitoringIndicator } from "@/components/proctoring/monitoring-indicator";
 import { PauseOverlay } from "@/components/proctoring/pause-overlay";
 import { ProctoringProvider } from "@/components/proctoring/proctoring-context";
-import { AdvisoryNotice } from "@/components/proctoring/advisory-notice";
+import { HoldOverlay } from "@/components/proctoring/hold-overlay";
 import { ConsentScreen } from "@/components/proctoring/consent-screen";
 import { SystemCheckScreen } from "@/components/proctoring/system-check-screen";
 import { WarningModal } from "@/components/proctoring/warning-modal";
@@ -104,7 +104,7 @@ export function ProctoringShell({
   const [endedMessage, setEndedMessage] = React.useState<string | null>(null);
   const [pause, setPause] = React.useState<PauseView>(NO_PAUSE);
   const [retrying, setRetrying] = React.useState(false);
-  const [advisory, setAdvisory] = React.useState<string | null>(null);
+  const [hold, setHold] = React.useState<string | null>(null);
 
   const config = loaded?.config ?? null;
   const runtime = React.useRef<SessionRuntime | null>(null);
@@ -164,7 +164,7 @@ export function ProctoringShell({
       outcome.current = null;
     }
     try {
-      const result = await runSystemCheck(config);
+      const result = await runSystemCheck();
       outcome.current = result;
       setRows(result.rows);
     } catch (error) {
@@ -199,15 +199,13 @@ export function ProctoringShell({
    */
   const start = React.useCallback(async () => {
     const result = outcome.current;
-    if (!result || !result.allPassed || !result.camera || !result.microphone || !result.inference) return;
-    if (result.faceDescriptor === null) return;
+    if (!result || !result.allPassed || !result.camera || !result.microphone) return;
     setStartError(null);
     try {
       const created = await createSession(linkId, {
         consent: true,
         device_context: result.deviceContext,
         system_check: result.payload,
-        face_descriptor: result.faceDescriptor,
       });
       // The stored record of this session (owner ruling, 2026-09-22). Opened
       // AFTER the monitoring session, because the proctoring gate is what
@@ -225,7 +223,7 @@ export function ProctoringShell({
       }
       const started = new SessionRuntime(
         created,
-        { camera: result.camera, microphone: result.microphone, inference: result.inference },
+        { camera: result.camera, microphone: result.microphone },
         {
           onWarning: (issued, used) => {
             setWarningsUsed(used);
@@ -234,17 +232,18 @@ export function ProctoringShell({
           onTermination: (termination: TerminationOut) => finish(termination.message),
           onSessionEnded: (message) => finish(message),
           onPauseChange: setPause,
-          onAdvisory: setAdvisory,
+          onHold: (held) => {
+            // The hold replaces the warning that was on screen.
+            if (held) setWarning(null);
+            setHold(held?.message ?? null);
+          },
         },
         mediaRecording
       );
-      // The media and the workers now belong to the runtime, which stops them.
+      // The media now belongs to the runtime, which stops it.
       outcome.current = null;
       runtime.current = started;
       started.start();
-      // The baseline the check took is what later checks compare against, and
-      // it lives in the worker rather than on this thread.
-      result.inference.setBaseline(result.faceDescriptor);
       void started.requestFullscreen();
       setSession(created);
       setWarningsUsed(created.warnings_used);
@@ -283,8 +282,6 @@ export function ProctoringShell({
     runtime.current?.checkNow();
   }, []);
 
-  const dismissAdvisory = React.useCallback(() => setAdvisory(null), []);
-
   const pauseOpen = pauseScreenOpen(pause);
 
   const bridge = React.useMemo<ProctoringBridge>(() => {
@@ -294,10 +291,10 @@ export function ProctoringShell({
       warningsUsed,
       maxWarnings: session?.max_warnings ?? config?.max_warnings ?? 0,
       endedMessage,
-      // Held still: a warning on screen or the device pause. The player
+      // Held still: a warning on screen, the device pause or the hold. The player
       // freezes its countdown and refuses input while this is true, and
       // re-reads the server's clock when it turns false.
-      paused: warning !== null || pauseOpen,
+      paused: warning !== null || pauseOpen || hold !== null,
       fieldHooksFor: (questionKey: string) => runtime.current?.fieldHooksFor(questionKey) ?? NO_HOOKS,
       collectAnswerBehaviour: (questionKey: string): AnswerBehaviour | null =>
         runtime.current?.collectAnswerBehaviour(questionKey) ?? null,
@@ -319,7 +316,7 @@ export function ProctoringShell({
     // carry `paused` for the player that reads it while the contract it is
     // checked against here still declares the member it replaces.
     return value;
-  }, [config, endedMessage, finish, pauseOpen, phase, session, warning, warningsUsed]);
+  }, [config, endedMessage, finish, hold, pauseOpen, phase, session, warning, warningsUsed]);
 
   if (phase === "consenting") {
     return (
@@ -378,8 +375,8 @@ export function ProctoringShell({
         maxWarnings={session.max_warnings}
         paused={pauseOpen}
       />
+      <HoldOverlay message={hold} />
       <WarningModal message={warning?.message ?? null} onAcknowledge={acknowledge} />
-      <AdvisoryNotice message={advisory} onDismiss={dismissAdvisory} />
       <PauseOverlay
         view={pause}
         open={pauseOpen}

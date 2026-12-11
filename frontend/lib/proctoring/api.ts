@@ -18,7 +18,7 @@
  * from: this client never decides that a session is paused, how long the grace
  * is, or how many pauses remain.
  */
-import { apiFetch, apiGet, apiPost, ApiError, NETWORK_ERROR } from "@/lib/api";
+import { apiGet, apiPost, ApiError, NETWORK_ERROR } from "@/lib/api";
 
 import type { ClientEventType } from "./catalog";
 import { parseClientConfig, type ProctoringClientConfig } from "./config";
@@ -56,7 +56,6 @@ export interface PauseState {
 export interface ClientConfigOut {
   config: ProctoringClientConfig;
   max_warnings: number;
-  audio_analysis_available: boolean;
   candidate_rules: string[];
 }
 
@@ -69,7 +68,6 @@ export interface DeviceContextIn {
   camera_width: number | null;
   camera_height: number | null;
   hardware_concurrency: number | null;
-  webgl: boolean | null;
 }
 
 /** The six checks of spec 8.2, plus the measured inference rate so a slow
@@ -79,9 +77,6 @@ export interface SystemCheckIn {
   microphone: boolean;
   browser_supported: boolean;
   fullscreen_supported: boolean;
-  face_detected: boolean;
-  inference_adequate: boolean;
-  measured_fps: number | null;
 }
 
 export interface SessionCreateIn {
@@ -89,10 +84,7 @@ export interface SessionCreateIn {
   device_context: DeviceContextIn;
   system_check: SystemCheckIn;
   /** The 128-float descriptor from the system check. A vector, not an image. */
-  face_descriptor: number[];
 }
-
-export type WarningPolicy = "terminate" | "continue_and_note";
 
 export interface SessionOut {
   session_id: string;
@@ -100,14 +92,18 @@ export interface SessionOut {
   status: string;
   warnings_used: number;
   max_warnings: number;
-  warning_policy: WarningPolicy;
   consented_at: string;
   config: ProctoringClientConfig;
-  audio_analysis_available: boolean;
   /** The device pause as it stands when the session is (re)opened, so a page
    *  reloaded in the middle of a pause shows the pause screen at once rather
    *  than a question the server will refuse to accept an answer to. */
   pause?: PauseState | null;
+  /** Present while the exam waits for the hiring team (P-33). */
+  hold?: HoldState | null;
+}
+
+export interface HoldState {
+  message: string;
 }
 
 export interface EventIn {
@@ -142,29 +138,18 @@ export interface IngestOut {
   /** Absent means the response said nothing about the pause, which is not
    *  the same as "not paused": the last statement stands. */
   pause?: PauseState | null;
+  /** Present while the exam waits for the hiring team (P-33). */
+  hold?: HoldState | null;
 }
 
 export interface MonitoringStatus {
   camera: boolean;
   microphone: boolean;
-  models: boolean;
   handlers: boolean;
 }
 
-/** Mirrors `schemas/proctoring.DetectionStatsIn`: counts and two summary
- *  figures for one heartbeat interval, never a frame. */
-export interface DetectionStats {
-  frames_processed: number;
-  frames_failed: number;
-  measured_fps: number | null;
-  inference_ms_mean: number | null;
-  phone_best_score: number | null;
-}
-
 export interface HeartbeatIn {
-  identity_matched: boolean | null;
   monitoring: MonitoringStatus;
-  detection?: DetectionStats | null;
 }
 
 export interface HeartbeatOut {
@@ -174,14 +159,8 @@ export interface HeartbeatOut {
   interval_seconds: number;
   termination: TerminationOut | null;
   pause?: PauseState | null;
-}
-
-export interface AudioChunkOut {
-  analysed: boolean;
-  status: string;
-  warnings_used: number;
-  warning: WarningOut | null;
-  termination: TerminationOut | null;
+  /** Present while the exam waits for the hiring team (P-33). */
+  hold?: HoldState | null;
 }
 
 /**
@@ -200,13 +179,12 @@ export async function fetchClientConfig(): Promise<ClientConfigOut> {
   ) {
     throw new Error("The assessment rules could not be loaded. Please try again.");
   }
-  if (typeof raw.max_warnings !== "number" || typeof raw.audio_analysis_available !== "boolean") {
+  if (typeof raw.max_warnings !== "number") {
     throw new Error("The monitoring settings could not be loaded. Please try again.");
   }
   return {
     config: parseClientConfig(raw.config),
     max_warnings: raw.max_warnings,
-    audio_analysis_available: raw.audio_analysis_available,
     candidate_rules: rules as string[],
   };
 }
@@ -233,31 +211,6 @@ export function postHeartbeat(sessionId: string, body: HeartbeatIn): Promise<Hea
  */
 export async function acknowledgeWarning(sessionId: string): Promise<void> {
   await apiPost<unknown>(`${BASE}/sessions/${sessionId}/warnings/ack`);
-}
-
-/**
- * The audio chunk, as multipart. `apiFetch` rather than `apiUpload` because the
- * response has to be read whether or not it was 2xx: a 409 here means the
- * session ended and the caller needs the message, not a generic failure.
- *
- * Nothing but the audio travels. Whether speech in it overlapped a spoken
- * answer is judged by the SERVER against its own voice-answer stamps, over a
- * window wide enough to cover the chunk's own length and its trip here, so no
- * time this device measured decides it.
- */
-export async function postAudioChunk(sessionId: string, chunk: Blob): Promise<AudioChunkOut> {
-  const form = new FormData();
-  form.append("chunk", chunk, "chunk.webm");
-  const response = await apiFetch(`${BASE}/sessions/${sessionId}/audio`, {
-    method: "POST",
-    body: form,
-  });
-  const text = await response.text();
-  const payload: unknown = text ? JSON.parse(text) : null;
-  if (!response.ok) {
-    throw new ApiError(response.status, payload);
-  }
-  return payload as AudioChunkOut;
 }
 
 /** A 409 from any session route: the session is over on the server. */

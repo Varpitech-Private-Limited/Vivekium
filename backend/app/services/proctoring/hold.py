@@ -22,8 +22,9 @@ counter stays at its limit and `ingestion` notes each further act as
 `no_warning_left`. Engineering choice recorded in `docs/spec/PROCTORING.md`.
 
 The recruiter is told by email (`pickready.notify_proctoring_hold`, after the
-commit) and in the workspace: the V-HINT Analysis's proctoring state reads
-`awaiting_decision` with the two buttons (`report.state_of`).
+commit) and on the job page, which lists the held assessments with Continue and
+Stop (`GET /proctoring/jobs/{job_id}/held`). The report state of a held exam
+reads `awaiting_decision` (`report.state_of`).
 """
 from __future__ import annotations
 

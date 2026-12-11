@@ -20,9 +20,6 @@ from app.services.proctoring import catalog
 #: integrity check), MINUS the three device losses the master prompt moved to
 #: the pause path, PLUS the two server-derived ways that path ends a session.
 SPEC_PATH_A = {
-    "IDENTITY_MISMATCH",
-    "CAMERA_OBSTRUCTED",
-    "FACE_ABSENT_EXTENDED",
     "INTEGRITY_CHECK_FAILED",
     "DEVICE_PAUSE_LIMIT_EXCEEDED",
     "DEVICE_RECOVERY_TIMED_OUT",
@@ -35,55 +32,62 @@ SPEC_PATH_P = {
     "CAMERA_STREAM_FAILED",
     "MIC_STREAM_FAILED",
 }
-#: Section 4.2.
+#: P-33: the five malpractice attempts.
 SPEC_PATH_B = {
     "FULLSCREEN_EXITED",
     "WINDOW_FOCUS_LOST",
+    "BLOCKED_ACTION_ATTEMPTED",
+    "FAST_TEXT_ENTRY",
+    "QUICK_ANSWER_AFTER_GAP",
+}
+#: Camera and sound observations (P-32): read from older sessions, produced by
+#: nothing now.
+RETIRED = {
     "DEVICE_DETECTED_PHONE",
     "DEVICE_DETECTED_LAPTOP",
     "DEVICE_DETECTED_SCREEN",
     "SECOND_PERSON_DETECTED",
     "SECOND_VOICE_DETECTED",
-    "FACE_ABSENT_MODERATE",
-    "MULTIPLE_DISPLAYS_DETECTED",
-}
-#: Sections 4.3, 4.4 and 9.
-SPEC_PATH_C = {
     "FACE_ABSENT_BRIEF",
+    "FACE_ABSENT_MODERATE",
+    "FACE_ABSENT_EXTENDED",
+    "CAMERA_OBSTRUCTED",
+    "IDENTITY_MISMATCH",
     "IDENTITY_CHECK_MISMATCH",
     "LOW_LIGHT",
-    "BLOCKED_ACTION_ATTEMPTED",
-    "FAST_TEXT_ENTRY",
+    "SPEECH_DURING_NON_AUDIO_QUESTION",
+    "SUSTAINED_HIGH_SOUND_LEVEL",
+    "AI_TEXT_SIGNAL",
+}
+SPEC_PATH_C = RETIRED | {
+    "MULTIPLE_DISPLAYS_DETECTED",
     "UNIFORM_TEXT_ENTRY",
     "LOW_TYPED_RATIO",
     "MOUSE_BEHAVIOR_DEVIATION",
-    "AI_TEXT_SIGNAL",
     "SESSION_QUALITY_DEGRADED",
     "MONITORING_INTERRUPTED",
     "INTEGRITY_CHECK_WARNING",
     "CAMERA_STREAM_INTERRUPTED",
     "MIC_STREAM_INTERRUPTED",
     "DEVICE_RECOVERED",
-    "SPEECH_DURING_NON_AUDIO_QUESTION",
-    # Advisory, owner mission 2026-11-01 item B: deliberately NOT Path B.
-    "SUSTAINED_HIGH_SOUND_LEVEL",
+    "RECRUITER_CONTINUED",
+    "RECRUITER_STOPPED",
+    "HOLD_ENDED_AT_CLOSURE",
 }
 
-#: Derived by the SERVER (section 9: "The client requests a warning; the
-#: server decides"). A client that sends one of these is refused at the
-#: schema, before any rule runs.
-SERVER_ONLY = {
-    "IDENTITY_MISMATCH",
-    "SECOND_VOICE_DETECTED",
+#: Derived by the SERVER. A client that sends one is refused at the schema.
+SERVER_ONLY = RETIRED | {
     "FAST_TEXT_ENTRY",
+    "QUICK_ANSWER_AFTER_GAP",
     "UNIFORM_TEXT_ENTRY",
     "LOW_TYPED_RATIO",
     "MOUSE_BEHAVIOR_DEVIATION",
-    "AI_TEXT_SIGNAL",
     "MONITORING_INTERRUPTED",
     "DEVICE_PAUSE_LIMIT_EXCEEDED",
     "DEVICE_RECOVERY_TIMED_OUT",
-    "SPEECH_DURING_NON_AUDIO_QUESTION",
+    "RECRUITER_CONTINUED",
+    "RECRUITER_STOPPED",
+    "HOLD_ENDED_AT_CLOSURE",
 }
 
 
@@ -138,15 +142,6 @@ def test_every_pausing_loss_has_a_logged_interruption_of_the_same_device() -> No
         assert ("MIC" in loss) == ("MIC" in interruption), (loss, interruption)
 
 
-def test_the_speech_rule_can_never_warn_or_end_an_assessment() -> None:
-    """Master prompt: speaking during a non-audio question "never counts
-    toward termination". Pinned on the catalog entry, because the path is the
-    whole of what an event can do."""
-    spec = catalog.spec_for("SPEECH_DURING_NON_AUDIO_QUESTION")
-    assert spec.path == catalog.PATH_C
-    assert not spec.client_emittable
-
-
 def test_every_entry_belongs_to_exactly_one_findings_group() -> None:
     groups = {
         catalog.GROUP_SCREEN, catalog.GROUP_CAMERA, catalog.GROUP_AUDIO,
@@ -154,25 +149,6 @@ def test_every_entry_belongs_to_exactly_one_findings_group() -> None:
     }
     for spec in catalog.CATALOG.values():
         assert spec.group in groups, spec.event_type
-
-
-def test_the_cooldowns_the_spec_names_exist_and_point_at_config_fields() -> None:
-    """Section 4.2: object and second-person detections cool down for thirty
-    seconds, moderate absence for sixty, and the multiple-display check is
-    reported once. Without them a phone on the desk burns three warnings in
-    six seconds."""
-    from app.services.proctoring.config import ProctoringConfig
-
-    for event_type in ("DEVICE_DETECTED_PHONE", "DEVICE_DETECTED_LAPTOP", "DEVICE_DETECTED_SCREEN"):
-        assert catalog.spec_for(event_type).cooldown == "object_cooldown_seconds"
-    assert catalog.spec_for("SECOND_PERSON_DETECTED").cooldown == "second_person_cooldown_seconds"
-    assert catalog.spec_for("FACE_ABSENT_MODERATE").cooldown == "face_absent_moderate_cooldown_seconds"
-    assert catalog.spec_for("MULTIPLE_DISPLAYS_DETECTED").once_per_session
-    field_names = {f for f in ProctoringConfig.__dataclass_fields__}
-    for spec in catalog.CATALOG.values():
-        if spec.cooldown:
-            assert spec.cooldown in field_names, spec.event_type
-            assert spec.cooldown_key, spec.event_type
 
 
 @pytest.mark.parametrize("event_type", sorted(SERVER_ONLY))

@@ -110,19 +110,12 @@ GROUP_SYSTEM = "system"
 
 @dataclass(frozen=True)
 class EventSpec:
-    """One catalog entry.
-
-    `cooldown` names the `ProctoringConfig` field holding the seconds during
-    which a repeat of this type (or of its `cooldown_key` family) is logged
-    but does not warn again. None means no cooldown applies.
-    """
+    """One catalog entry."""
 
     event_type: str
     path: str
     group: str
     client_emittable: bool
-    cooldown: str | None = None
-    cooldown_key: str | None = None
 
     @property
     def terminates(self) -> bool:
@@ -161,22 +154,20 @@ _ENTRIES: tuple[EventSpec, ...] = (
     EventSpec("FAST_TEXT_ENTRY", PATH_B, GROUP_ANSWERS, client_emittable=False),
     EventSpec("QUICK_ANSWER_AFTER_GAP", PATH_B, GROUP_ANSWERS, client_emittable=False),
     # ── Path C: logged only ──────────────────────────────────────────────────
-    # Camera and sound observations are never an attempt and never end an
-    # exam (P-32). The browser still sends them until register pending change
-    # 10 removes the camera and microphone monitoring; until then they are
-    # recorded for context only.
-    EventSpec("DEVICE_DETECTED_PHONE", PATH_C, GROUP_CAMERA, client_emittable=True),
-    EventSpec("DEVICE_DETECTED_LAPTOP", PATH_C, GROUP_CAMERA, client_emittable=True),
-    EventSpec("DEVICE_DETECTED_SCREEN", PATH_C, GROUP_CAMERA, client_emittable=True),
-    EventSpec("SECOND_PERSON_DETECTED", PATH_C, GROUP_CAMERA, client_emittable=True),
+    # Camera and sound observations (P-32): nothing produces them any more.
+    # The identifiers stay so a session recorded before still reads.
+    EventSpec("DEVICE_DETECTED_PHONE", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("DEVICE_DETECTED_LAPTOP", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("DEVICE_DETECTED_SCREEN", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("SECOND_PERSON_DETECTED", PATH_C, GROUP_CAMERA, client_emittable=False),
     EventSpec("SECOND_VOICE_DETECTED", PATH_C, GROUP_AUDIO, client_emittable=False),
-    EventSpec("FACE_ABSENT_BRIEF", PATH_C, GROUP_CAMERA, client_emittable=True),
-    EventSpec("FACE_ABSENT_MODERATE", PATH_C, GROUP_CAMERA, client_emittable=True),
-    EventSpec("FACE_ABSENT_EXTENDED", PATH_C, GROUP_CAMERA, client_emittable=True),
-    EventSpec("CAMERA_OBSTRUCTED", PATH_C, GROUP_CAMERA, client_emittable=True),
+    EventSpec("FACE_ABSENT_BRIEF", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("FACE_ABSENT_MODERATE", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("FACE_ABSENT_EXTENDED", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("CAMERA_OBSTRUCTED", PATH_C, GROUP_CAMERA, client_emittable=False),
     EventSpec("IDENTITY_MISMATCH", PATH_C, GROUP_CAMERA, client_emittable=False),
-    EventSpec("IDENTITY_CHECK_MISMATCH", PATH_C, GROUP_CAMERA, client_emittable=True),
-    EventSpec("LOW_LIGHT", PATH_C, GROUP_CAMERA, client_emittable=True),
+    EventSpec("IDENTITY_CHECK_MISMATCH", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("LOW_LIGHT", PATH_C, GROUP_CAMERA, client_emittable=False),
     # A connected second screen is not one of the five attempts.
     EventSpec("MULTIPLE_DISPLAYS_DETECTED", PATH_C, GROUP_SCREEN, client_emittable=True),
     EventSpec("UNIFORM_TEXT_ENTRY", PATH_C, GROUP_ANSWERS, client_emittable=False),
@@ -192,13 +183,8 @@ _ENTRIES: tuple[EventSpec, ...] = (
     # recovery is never a consequence; the SERVER decides whether it came
     # inside the grace.
     EventSpec("DEVICE_RECOVERED", PATH_C, GROUP_SYSTEM, client_emittable=True),
-    EventSpec(
-        "SPEECH_DURING_NON_AUDIO_QUESTION", PATH_C, GROUP_AUDIO, client_emittable=False
-    ),
-    EventSpec(
-        "SUSTAINED_HIGH_SOUND_LEVEL", PATH_C, GROUP_AUDIO, client_emittable=True,
-        cooldown="loud_cooldown_seconds", cooldown_key="SUSTAINED_HIGH_SOUND_LEVEL",
-    ),
+    EventSpec("SPEECH_DURING_NON_AUDIO_QUESTION", PATH_C, GROUP_AUDIO, client_emittable=False),
+    EventSpec("SUSTAINED_HIGH_SOUND_LEVEL", PATH_C, GROUP_AUDIO, client_emittable=False),
     # The recruiter's decision on a held exam (P-33, `hold.py`). Server only.
     EventSpec("RECRUITER_CONTINUED", PATH_C, GROUP_SYSTEM, client_emittable=False),
     EventSpec("RECRUITER_STOPPED", PATH_C, GROUP_SYSTEM, client_emittable=False),
@@ -216,7 +202,6 @@ LOGGED_ONLY: frozenset[str] = frozenset(e.event_type for e in _ENTRIES if e.path
 PAUSING: frozenset[str] = frozenset(e.event_type for e in _ENTRIES if e.pauses)
 
 DEVICE_RECOVERED = "DEVICE_RECOVERED"
-SOUND_LEVEL = "SUSTAINED_HIGH_SOUND_LEVEL"
 #: The four acts the browser itself reports as an attempt; the fifth and the
 #: typing rule are server-derived. A blocked action counts only when it is one
 #: of these (copy, cut, paste or a drop); a refused right-click does not.

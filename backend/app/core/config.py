@@ -521,69 +521,13 @@ class Settings(BaseSettings):
     # down. What is still true of every setting in THIS block is that no
     # module in the proctoring pipeline carries a literal.
     proctoring_max_warnings: int = 3
-    # Object detection (section 3.1, 4.2).
-    proctoring_object_confidence_threshold: float = 0.65
-    proctoring_object_consecutive_frames: int = 3
-    proctoring_object_cooldown_seconds: int = 30
-    proctoring_second_person_cooldown_seconds: int = 30
-    # Face identity (section 3.3, 4.1).
-    proctoring_face_distance_threshold: float = 0.6
-    proctoring_identity_check_interval_seconds: int = 30
-    proctoring_identity_consecutive_mismatches: int = 2
-    # Camera obstruction versus face absence (section 4.1, 4.2, 4.6).
-    proctoring_obstruction_seconds: int = 60
-    #: Per-frame greyscale standard deviation below which a frame with no face
-    #: is an obstruction (covered lens, tape, closed shutter) rather than an
-    #: absence. Computed in the browser from the frame it then discards.
-    proctoring_obstruction_variance_threshold: float = 12.0
-    proctoring_face_absent_moderate_seconds: int = 20
-    proctoring_face_absent_moderate_cooldown_seconds: int = 60
-    proctoring_face_absent_extended_seconds: int = 90
     # Browser lockdown and focus (section 4.2).
     proctoring_focus_loss_ignore_under_seconds: float = 2.0
     proctoring_display_check_interval_seconds: int = 60
-    # Audio (section 3.4, 4.2).
-    proctoring_audio_chunk_seconds: int = 15
-    proctoring_audio_max_chunk_bytes: int = 2 * 1024 * 1024
-    proctoring_second_voice_consecutive_chunks: int = 2
-    #: A second voice is flagged only when it is STRONG (master prompt, Phase
-    #: 3): the second-loudest speaker the diarizer separates must have spoken
-    #: for at least this many seconds of one chunk. A split of the
-    #: candidate's own voice, a cough or a passing voice in the corridor is
-    #: shorter than this and counts for nothing.
-    proctoring_second_voice_min_seconds: float = 3.0
-    #: Speech in a chunk at or above this many seconds, while no spoken answer
-    #: is being captured, is "speaking during a question that does not take a
-    #: spoken answer". Logged every time, never a warning, never a
-    #: termination.
-    proctoring_speech_min_seconds: float = 2.0
-    #: From this many occurrences the report lifts the speaking finding into
-    #: its summary.
-    proctoring_speech_highlight_threshold: int = 3
-    # Sustained high sound level (Path C, advisory; never a warning and never
-    # counted toward the three-warning limit). Browser-side microphone level in
-    # dBFS, NOT a calibrated sound pressure level: a level counts as high when
-    # it is above `threshold_dbfs` AND `margin_db` above the room's own noise
-    # floor (measured during the first `calibration_seconds`), for
-    # `sustained_seconds` without a break; it ends once the level falls
-    # `hysteresis_db` below the line. The same advisory is not repeated for
-    # `cooldown_seconds`. The server refuses a report shorter than the sustained
-    # window, one inside the cooldown, and one overlapping a spoken answer.
-    proctoring_loud_threshold_dbfs: float = -20.0
-    proctoring_loud_margin_db: float = 25.0
-    proctoring_loud_hysteresis_db: float = 6.0
-    proctoring_loud_sustained_seconds: int = 6
-    proctoring_loud_cooldown_seconds: int = 120
-    proctoring_loud_calibration_seconds: int = 10
     # A session that ended without a Proctoring Report for this long is shown
     # as "report could not be produced yet" and is re-dispatched by the hourly
     # reconciler.
     proctoring_report_overdue_minutes: int = 30
-    #: The analysis service (speaker diarization, AI-text detection). Empty
-    #: means audio analysis is UNAVAILABLE, which the report states plainly;
-    #: it is never silently treated as "no second voice".
-    proctoring_analysis_service_url: str = ""
-    proctoring_analysis_timeout_seconds: float = 20.0
     # Anti-tamper (section 9).
     proctoring_heartbeat_interval_seconds: int = 10
     proctoring_heartbeat_gap_seconds: int = 30
@@ -598,13 +542,6 @@ class Settings(BaseSettings):
     proctoring_device_max_pauses: int = 2
     proctoring_device_grace_seconds: int = 120
     proctoring_device_glitch_seconds: int = 5
-    # In-browser inference performance (section 3.6).
-    proctoring_sampling_fps_normal: int = 2
-    proctoring_sampling_fps_confirming: int = 6
-    proctoring_confirming_window_seconds: int = 5
-    proctoring_sampling_fps_degraded: int = 1
-    proctoring_low_light_luminance_threshold: float = 40.0
-    proctoring_low_light_cooldown_seconds: int = 300
     # Behavioural capture (section 4.5). Thresholds compare the candidate
     # against THEIR OWN baseline from their first answers, never a population.
     proctoring_baseline_answers: int = 2
@@ -630,13 +567,6 @@ class Settings(BaseSettings):
     proctoring_mouse_sample_hz: int = 10
     proctoring_max_keystroke_samples: int = 20_000
     proctoring_event_batch_max: int = 200
-    # AI-generated-text detection (section 3.5). INFORMATIONAL ONLY and
-    # disabled by default: the detectors are unreliable against current
-    # models, and the signal never contributes to a warning, a termination, a
-    # score or a ranking whatever this flag says.
-    proctoring_ai_text_detection_enabled: bool = False
-    proctoring_ai_text_threshold: float = 0.9
-    proctoring_ai_text_min_chars: int = 200
     #: Event retention (section 5). ZERO means "the platform's existing
     #: candidate-data policy", which is deletion by cascade when the candidate
     #: or application is deleted; the platform has no time-based purge and
@@ -1323,7 +1253,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_proctoring_pause_rules(self) -> "Settings":
-        """Refuse a device-pause or audio rule that cannot mean anything.
+        """Refuse a device-pause rule that cannot mean anything.
 
         These numbers are read to a candidate before they start ("you have
         about two minutes to fix it") and decide whether their assessment
@@ -1340,12 +1270,6 @@ class Settings(BaseSettings):
                 "PROCTORING_DEVICE_GRACE_SECONDS must be longer than "
                 "PROCTORING_DEVICE_GLITCH_SECONDS"
             )
-        if self.proctoring_second_voice_min_seconds <= 0:
-            raise ValueError("PROCTORING_SECOND_VOICE_MIN_SECONDS must be positive")
-        if self.proctoring_speech_min_seconds <= 0:
-            raise ValueError("PROCTORING_SPEECH_MIN_SECONDS must be positive")
-        if self.proctoring_speech_highlight_threshold < 1:
-            raise ValueError("PROCTORING_SPEECH_HIGHLIGHT_THRESHOLD must be at least one")
         if self.assessment_warning_pause_max_seconds <= 0:
             raise ValueError("ASSESSMENT_WARNING_PAUSE_MAX_SECONDS must be positive")
         if self.assessment_voice_max_seconds <= 0:

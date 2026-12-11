@@ -173,15 +173,6 @@ class EventView:
             and self.metadata.get("note") == phrasing.CAMERA_ANALYSIS_FAILING_NOTE
         )
 
-    @property
-    def audio_note(self) -> str | None:
-        note = self.metadata.get("note")
-        if self.event_type == "SESSION_QUALITY_DEGRADED" and note in (
-            phrasing.AUDIO_UNAVAILABLE_NOTE, phrasing.AUDIO_FAILED_NOTE
-        ):
-            return str(note)
-        return None
-
 
 @dataclass
 class _Finding:
@@ -221,23 +212,15 @@ def _date_line(started: datetime, ended: datetime | None, zone: ZoneInfo) -> str
     return f"{day}, {_clock(started, zone)} to {_clock(ended, zone)}"
 
 
-def _group_of(event: EventView) -> str:
-    if event.audio_note:
-        return catalog.GROUP_AUDIO
-    return catalog.spec_for(event.event_type).group
-
-
 def _fold(events: list[EventView]) -> dict[str, _Finding]:
     """One finding per family, counts and durations folded in."""
     findings: dict[str, _Finding] = {}
     for event in sorted(events, key=lambda e: e.occurred_at):
-        if event.audio_note:
-            continue
         family = _FAMILY.get(event.event_type, event.event_type)
         finding = findings.get(family)
         if finding is None:
             finding = _Finding(
-                family=family, group=_group_of(event), first_at=event.occurred_at
+                family=family, group=catalog.spec_for(event.event_type).group, first_at=event.occurred_at
             )
             findings[family] = finding
         if not event.is_repeat:
@@ -273,10 +256,6 @@ def _blocked_sentences(events: list[EventView]) -> list[str]:
     ]
 
 
-def _speech_count(events: list[EventView]) -> int:
-    return sum(1 for e in events if e.event_type == "SPEECH_DURING_NON_AUDIO_QUESTION")
-
-
 def _system_sentences(events: list[EventView], ps_quality: str) -> list[str]:
     """Pauses, monitoring gaps and device quality notes, stated plainly."""
     sentences: list[str] = []
@@ -292,7 +271,6 @@ def _system_sentences(events: list[EventView], ps_quality: str) -> list[str]:
         sentences.append(phrasing.finding_sentence(gap.event_type, times=1, duration_ms=gap.duration_ms))
     degraded = any(
         e.event_type == "SESSION_QUALITY_DEGRADED"
-        and not e.audio_note
         and not e.camera_analysis_failing
         for e in events
     )
@@ -304,18 +282,6 @@ def _system_sentences(events: list[EventView], ps_quality: str) -> list[str]:
     if any(e.event_type == "INTEGRITY_CHECK_WARNING" for e in events):
         sentences.append(phrasing.MONITORING_COMPONENT_STOPPED)
     return sentences
-
-
-def _audio_sentence(events: list[EventView], audio_available: bool) -> str | None:
-    """What to say about audio when it could not be listened to."""
-    if not audio_available or any(e.audio_note == phrasing.AUDIO_UNAVAILABLE_NOTE for e in events):
-        return phrasing.AUDIO_UNAVAILABLE
-    if any(e.audio_note == phrasing.AUDIO_FAILED_NOTE for e in events):
-        return (
-            "Audio monitoring stopped working during the assessment, so a second "
-            "voice may not have been detected."
-        )
-    return None
 
 
 def _warned_sentence(ps_outcome: str, warnings: int, findings: list[_Finding]) -> str:
@@ -345,7 +311,6 @@ def compose(
     assessment_name: str,
     ps: ProctoringSession,
     events: list[EventView],
-    audio_available: bool,
 ) -> dict[str, Any]:
     """The report content, from the session row and its events. Pure."""
     zone = ZoneInfo(REPORT_TIMEZONE)
@@ -357,7 +322,6 @@ def compose(
         and f.family != "BLOCKED_ACTION_ATTEMPTED"
     ]
     system = _system_sentences(events, ps.session_quality)
-    audio_note = _audio_sentence(events, audio_available)
 
     groups: dict[str, list[str]] = {
         catalog.GROUP_SCREEN: [],
@@ -376,23 +340,18 @@ def compose(
         # Then one line per kind, so a paste is never hidden inside a total.
         groups[catalog.GROUP_SCREEN].append(blocked.sentence)
         groups[catalog.GROUP_SCREEN].extend(_blocked_sentences(events))
-    if audio_note is not None:
-        groups[catalog.GROUP_AUDIO].append(audio_note)
     for key, sentences in groups.items():
         if not sentences:
             groups[key] = [phrasing.NO_ISSUES]
 
     # The summary: the overall picture in two to four sentences.
-    gaps = [*system, *([audio_note] if audio_note else [])]
+    gaps = list(system)
     summary_parts: list[str] = []
     if substantive:
         lead = substantive[0].sentence
         summary_parts.append("The most notable thing detected: " + lead[0].lower() + lead[1:])
     else:
         summary_parts.append(phrasing.NO_EVENTS_AT_ALL)
-    spoke = _speech_count(events)
-    if spoke >= get_config().speech_highlight_threshold:
-        summary_parts.append(phrasing.speech_highlight(spoke))
     summary_parts.append(_warned_sentence(ps.outcome, ps.warnings_used, findings))
     summary_parts.extend(gaps[:2])
 
@@ -473,7 +432,6 @@ async def generate(session: AsyncSession, ps: ProctoringSession) -> ProctoringRe
         assessment_name=f"Tatva Assessment for {job.title}",
         ps=ps,
         events=[EventView.of(row) for row in rows],
-        audio_available=get_config().audio_analysis_available,
     )
     now = datetime.now(timezone.utc)
     # ON CONFLICT DO NOTHING: the report task, the hourly reconciler and a

@@ -43,7 +43,7 @@ async def _job(w: fx.World) -> dict:
     return (
         await http.read(
             "SELECT assessment_grade, title, experience_min_years, experience_max_years, "
-            "jd_markdown, about_company, department, proctoring_warning_policy "
+            "jd_markdown, about_company, department "
             "FROM jobs WHERE id = :j",
             j=w.job,
         )
@@ -112,14 +112,12 @@ async def test_unfrozen_fields_and_unchanged_values_stay_editable_after_the_free
                 "experience_min_years": 5,
                 "about_company": "We run payment rails for lenders across India.",
                 "department": "Data",
-                "proctoring_warning_policy": "terminate",
             },
         )
     assert response.status_code == 200, response.text
     stored = await _job(w)
     assert stored["about_company"] == "We run payment rails for lenders across India."
     assert stored["department"] == "Data"
-    assert stored["proctoring_warning_policy"] == "terminate"
     assert (stored["assessment_grade"], stored["title"]) == ("managerial", "Senior Data Engineer")
 
 

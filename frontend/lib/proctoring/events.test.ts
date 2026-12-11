@@ -64,7 +64,7 @@ describe("event queue", () => {
     const post = vi.fn<Post>(async () => ingest());
     const { queue } = build(post);
     queue.enqueue({ event_type: "WINDOW_FOCUS_LOST", duration_ms: 4000 });
-    queue.enqueue({ event_type: "FACE_ABSENT_EXTENDED", duration_ms: 92_000 });
+    queue.enqueue({ event_type: "INTEGRITY_CHECK_FAILED", duration_ms: 92_000 });
     await vi.advanceTimersByTimeAsync(0);
     expect(post).toHaveBeenCalledTimes(1);
     // The waiting Path B event rides along; what matters is that nothing
@@ -72,7 +72,7 @@ describe("event queue", () => {
     const sent = post.mock.calls[0]?.[0] ?? [];
     expect(sent.map((event) => event.event_type)).toEqual([
       "WINDOW_FOCUS_LOST",
-      "FACE_ABSENT_EXTENDED",
+      "INTEGRITY_CHECK_FAILED",
     ]);
     vi.useRealTimers();
   });
@@ -97,14 +97,14 @@ describe("event queue", () => {
         warning: {
           number: 2,
           max_warnings: 3,
-          event_type: "DEVICE_DETECTED_PHONE",
+          event_type: "FULLSCREEN_EXITED",
           message: "A phone was detected on camera. Please move it out of view.",
           final: false,
         },
       })
     );
     const { queue, warnings } = build(post);
-    queue.enqueue({ event_type: "DEVICE_DETECTED_PHONE", confidence: 0.9 });
+    queue.enqueue({ event_type: "FULLSCREEN_EXITED", confidence: 0.9 });
     await vi.advanceTimersByTimeAsync(1000);
     expect(warnings).toEqual([{ number: 2, used: 2 }]);
     vi.useRealTimers();
@@ -113,12 +113,12 @@ describe("event queue", () => {
   it("stops the moment the server terminates, and posts nothing after", async () => {
     vi.useFakeTimers();
     const post = vi.fn<Post>(async () =>
-      ingest({ termination: { reason_code: "IDENTITY_MISMATCH", message: "Your assessment has ended." } })
+      ingest({ termination: { reason_code: "DEVICE_PAUSE_LIMIT_EXCEEDED", message: "Your assessment has ended." } })
     );
     const { queue, terminations } = build(post);
-    queue.enqueue({ event_type: "IDENTITY_CHECK_MISMATCH" });
+    queue.enqueue({ event_type: "INTEGRITY_CHECK_WARNING" });
     await vi.advanceTimersByTimeAsync(1000);
-    expect(terminations).toEqual(["IDENTITY_MISMATCH"]);
+    expect(terminations).toEqual(["DEVICE_PAUSE_LIMIT_EXCEEDED"]);
     queue.enqueue({ event_type: "WINDOW_FOCUS_LOST", duration_ms: 3000 });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(post).toHaveBeenCalledTimes(1);
@@ -188,7 +188,7 @@ describe("event queue", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(post).toHaveBeenCalledTimes(2);
     // A plain Path C note still waits for its batch window.
-    queue.enqueue({ event_type: "LOW_LIGHT" });
+    queue.enqueue({ event_type: "SESSION_QUALITY_DEGRADED" });
     await vi.advanceTimersByTimeAsync(0);
     expect(post).toHaveBeenCalledTimes(2);
     vi.useRealTimers();

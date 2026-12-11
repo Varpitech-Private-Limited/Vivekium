@@ -255,27 +255,6 @@ def test_the_column_detector_would_catch_one() -> None:
     assert not any(word in "face_descriptor_baseline" for word in MEDIA_COLUMN_WORDS)
 
 
-def test_the_descriptor_is_documented_as_not_an_image() -> None:
-    """Section 10 requires the non-reversibility to be documented, because
-    "we store a face vector" reads as "we store a face" to everybody who has
-    not been told otherwise."""
-    text = MODELS.read_text(encoding="utf-8")
-    assert "NOT an image" in text or "not an image" in text
-    assert "128" in text
-
-
-def test_the_audio_path_reads_into_memory_and_deletes_the_buffer() -> None:
-    """The analysis chunk is still a transient. It goes to a service that
-    counts speakers and comes back as a number; it is not the stored
-    recording, and nothing may quietly make it one."""
-    source = (PACKAGE / "audio.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    deletes = [node for node in ast.walk(tree) if isinstance(node, ast.Delete)]
-    assert len(deletes) >= 3, "every exit from analyse_chunk must drop the buffer"
-    api_source = API.read_text(encoding="utf-8")
-    assert "del data" in api_source, "the route must drop the chunk it read"
-
-
 def test_no_proctoring_module_logs_a_payload() -> None:
     """A log line that interpolated the chunk or an answer would persist
     content in a file nobody thinks of as storage, with no retention clock on

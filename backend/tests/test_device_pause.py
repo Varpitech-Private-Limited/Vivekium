@@ -25,7 +25,6 @@ from app.models.assessment_pause import AssessmentPause
 from app.models.proctoring import (
     OUTCOME_ACTIVE,
     OUTCOME_TECHNICAL_FAILURE,
-    POLICY_CONTINUE_AND_NOTE,
     ProctoringEvent,
     ProctoringSession,
 )
@@ -93,7 +92,7 @@ async def _ingest(factory, fx: _Fx, batch: EventBatchIn, now: datetime):
             async with superadmin_scope(s):
                 ps = await _load(s, fx)
                 return await ingestion.ingest(
-                    s, ps, POLICY_CONTINUE_AND_NOTE, batch, now=now, enqueue=fx.enqueue
+                    s, ps, batch, now=now, enqueue=fx.enqueue
                 )
 
 
@@ -252,7 +251,7 @@ async def test_a_heartbeat_after_the_grace_ends_the_session_and_it_stays_ended()
                 async with superadmin_scope(s):
                     ps = await _load(s, fx)
                     out = await ingestion.heartbeat(
-                        s, ps, identity_matched=None, monitoring={}, now=late,
+                        s, ps, monitoring={}, now=late,
                         enqueue=fx.enqueue,
                     )
         assert out.termination is not None

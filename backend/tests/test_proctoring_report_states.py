@@ -1,23 +1,8 @@
-"""Mission 2026-11-01, items A, B and F on the server side.
-
-B. SUSTAINED HIGH SOUND LEVEL is an advisory. The server stores it on Path C
-   only when the duration clears the sustained window, it is not inside the
-   cooldown and no spoken answer was being captured; it never reaches the
-   warning counter; the report words it with its hedge.
-A. A camera analysis that kept failing, or monitoring that stopped responding,
-   makes the Proctoring Report say so (`monitoring_was_incomplete`) rather than
-   read as an all-clear.
-F. The PRISM Report states WHY a Proctoring Report is absent (`state_of`,
-   `load_state`), the hourly reconciler re-dispatches an ended session that
-   has no report, and a late or duplicated report writes exactly one row.
-
-Database and store tests run against the real thing, like the pipeline tests
-they borrow their fixtures from.
-"""
+"""The Proctoring Report: what it states about a session, the states it can be
+in, and the sweep that writes a missing one."""
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -31,11 +16,9 @@ from app.models.proctoring import (
     OUTCOME_COMPLETED,
     ProctoringReport,
     ProctoringSession,
-    POLICY_CONTINUE_AND_NOTE,
     QUALITY_GOOD,
 )
 from app.schemas.proctoring import EventBatchIn, EventIn
-from app.services.proctoring import audio as proctoring_audio
 from app.services.proctoring import catalog, ingestion, phrasing, state
 from app.services.proctoring import report as proctoring_report
 from app.services.proctoring.config import get_config
@@ -52,38 +35,8 @@ from tests.test_proctoring_pipeline import (
 
 CONFIG = get_config()
 MS = 1000
-LOUD = catalog.SOUND_LEVEL
 NOW = datetime(2026, 11, 1, 10, 0, 0, tzinfo=timezone.utc)
 OVERDUE = timedelta(minutes=CONFIG.report_overdue_minutes)
-
-
-def _audio_service_configured(monkeypatch) -> None:
-    """The test deployment has no analysis service, so every report would
-    (correctly) say audio monitoring was unavailable. A test about a report
-    with COMPLETE monitoring needs one configured."""
-    configured = dataclasses.replace(CONFIG, analysis_service_url="http://analysis.test")
-    monkeypatch.setattr(proctoring_report, "get_config", lambda: configured)
-
-
-async def _no_spoken_answer(*_args, **_kwargs) -> bool:
-    return False
-
-
-async def _spoken_answer_open(*_args, **_kwargs) -> bool:
-    return True
-
-
-def _loud_batch(duration_s: float, **metadata) -> EventBatchIn:
-    return EventBatchIn(
-        events=[
-            EventIn(
-                event_type=LOUD,
-                occurred_at=datetime.now(timezone.utc),
-                duration_ms=int(duration_s * MS),
-                metadata=metadata,
-            )
-        ]
-    )
 
 
 async def _ingest(factory, fx, batch, *, now=None):
@@ -94,7 +47,7 @@ async def _ingest(factory, fx, batch, *, now=None):
             async with superadmin_scope(s):
                 ps = await _load(s, fx)
                 return await ingestion.ingest(
-                    s, ps, POLICY_CONTINUE_AND_NOTE, batch,
+                    s, ps, batch,
                     now=now or datetime.now(timezone.utc), enqueue=fx.enqueue,
                 )
 
@@ -110,129 +63,6 @@ async def _stored(factory, fx) -> list:
 # ══════════════════════════════════════════════════════════════════════════
 # B. The sound-level advisory
 # ══════════════════════════════════════════════════════════════════════════
-
-
-def test_the_advisory_is_path_c_and_can_never_reach_the_warning_counter() -> None:
-    spec = catalog.spec_for(LOUD)
-    assert spec.path == catalog.PATH_C
-    assert not spec.warns and not spec.terminates and not spec.pauses
-    assert LOUD not in catalog.WARNING_EVENTS
-    assert LOUD in catalog.CLIENT_EMITTABLE
-
-
-@pytest.mark.asyncio
-async def test_a_sustained_level_is_stored_as_an_advisory_and_never_warns(monkeypatch) -> None:
-    monkeypatch.setattr(proctoring_audio, "voice_capture_open", _no_spoken_answer)
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        result = await _ingest(
-            factory, fx,
-            _loud_batch(
-                CONFIG.loud_sustained_seconds + 2,
-                peak_dbfs=-9.87, floor_dbfs=-61.24, character="voice_like",
-                transcript="must not be kept", peak_db_spl=110,
-            ),
-        )
-        assert result.warning is None and result.termination is None
-        assert result.warnings_used == 0
-        rows = await _stored(factory, fx)
-        assert [r.event_type for r in rows] == [LOUD]
-        assert rows[0].path == catalog.PATH_C
-        assert rows[0].warning_issued is False
-        # Only the whitelisted fields, rounded, and the record's own caveat.
-        assert rows[0].metadata_json == {
-            "measure": ingestion.LOUD_MEASURE,
-            "peak_dbfs": -9.9,
-            "floor_dbfs": -61.2,
-            "character": "voice_like",
-        }
-        assert await state.warnings_used(fx.ps_id) == 0
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_a_level_shorter_than_the_sustained_window_is_refused(monkeypatch) -> None:
-    monkeypatch.setattr(proctoring_audio, "voice_capture_open", _no_spoken_answer)
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        await _ingest(factory, fx, _loud_batch(CONFIG.loud_sustained_seconds - 1))
-        # A report with no duration at all is refused too: nothing is trusted
-        # to be "sustained" on the browser's word alone.
-        await _ingest(
-            factory, fx,
-            EventBatchIn(events=[EventIn(event_type=LOUD, occurred_at=datetime.now(timezone.utc))]),
-        )
-        assert await _stored(factory, fx) == []
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_a_second_advisory_inside_the_cooldown_is_refused(monkeypatch) -> None:
-    monkeypatch.setattr(proctoring_audio, "voice_capture_open", _no_spoken_answer)
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        for _ in range(3):
-            await _ingest(factory, fx, _loud_batch(CONFIG.loud_sustained_seconds + 1))
-        assert len(await _stored(factory, fx)) == 1
-        # Three advisories later the session still has every warning left.
-        assert await state.warnings_used(fx.ps_id) == 0
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_a_level_during_a_spoken_answer_is_refused(monkeypatch) -> None:
-    monkeypatch.setattr(proctoring_audio, "voice_capture_open", _spoken_answer_open)
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        await _ingest(factory, fx, _loud_batch(CONFIG.loud_sustained_seconds + 5))
-        assert await _stored(factory, fx) == []
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_the_report_words_the_advisory_with_its_hedge_and_no_accusation(monkeypatch) -> None:
-    monkeypatch.setattr(proctoring_audio, "voice_capture_open", _no_spoken_answer)
-    _audio_service_configured(monkeypatch)
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        await _ingest(factory, fx, _loud_batch(CONFIG.loud_sustained_seconds + 4))
-        from app.core.db import superadmin_scope
-
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    ps.outcome = OUTCOME_COMPLETED
-                    ps.ended_at = datetime.now(timezone.utc)
-                    await s.flush()
-                    content = (await proctoring_report.generate(s, ps)).report_content
-        audio = " ".join(content["findings"]["audio"])
-        assert "sustained high sound level" in audio
-        assert "never earns a warning" in audio
-        assert "cannot tell shouting from a loud room" in audio
-        assert "The candidate was not warned at any point." in content["summary"]
-        assert content["monitoring_was_incomplete"] is False
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -262,10 +92,10 @@ def _view(event_type: str, *, at_minutes: int = 1, **metadata) -> proctoring_rep
     )
 
 
-def _compose(events, *, audio_available=True, **ps):
+def _compose(events, **ps):
     return proctoring_report.compose(
         candidate_name="Test Candidate", assessment_name="Tatva Assessment for Tester",
-        ps=_ps(**ps), events=events, audio_available=audio_available,
+        ps=_ps(**ps), events=events,
     )
 
 
@@ -297,22 +127,6 @@ def test_a_slow_device_is_still_stated_as_a_reduced_rate() -> None:
     content = _compose([_view("SESSION_QUALITY_DEGRADED", note="inference_below_normal_rate")])
     assert phrasing.MONITORING_REDUCED_RATE in content["summary"]
     assert content["monitoring_was_incomplete"] is True
-
-
-def test_no_speaker_analysis_is_surfaced_in_the_audio_findings() -> None:
-    content = _compose([], audio_available=False)
-    assert phrasing.AUDIO_UNAVAILABLE in content["findings"]["audio"]
-    assert content["monitoring_was_incomplete"] is True
-
-
-def test_the_phone_is_in_the_report_when_the_server_kept_it() -> None:
-    event = proctoring_report.EventView(
-        event_type="DEVICE_DETECTED_PHONE", occurred_at=NOW + timedelta(minutes=2),
-        duration_ms=None, path=catalog.PATH_B, warning_issued=True, warning_number=1, metadata={},
-    )
-    content = _compose([event], warnings_used=1)
-    assert "phone" in " ".join(content["findings"]["camera"]).lower()
-    assert "warned once" in content["summary"]
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -361,36 +175,6 @@ def test_the_state_messages_carry_no_digit_and_no_em_dash() -> None:
     for message in phrasing.REPORT_STATE_MESSAGES.values():
         assert not any(ch.isdigit() for ch in message), message
         assert "—" not in message
-
-
-@pytest.mark.asyncio
-async def test_load_state_follows_the_session_through_its_life(monkeypatch) -> None:
-    _audio_service_configured(monkeypatch)
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        from app.core.db import superadmin_scope
-
-        await _seed(factory, fx)
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    assert (await proctoring_report.load_state(s, uuid.uuid4())).state == "no_session"
-                    assert (await proctoring_report.load_state(s, fx.link_id)).state == "in_progress"
-                    ps = await _load(s, fx)
-                    ps.outcome = OUTCOME_COMPLETED
-                    ps.ended_at = datetime.now(timezone.utc)
-                    await s.flush()
-                    assert (await proctoring_report.load_state(s, fx.link_id)).state == "generating"
-                    ps.ended_at = datetime.now(timezone.utc) - OVERDUE - timedelta(minutes=5)
-                    await s.flush()
-                    failed = await proctoring_report.load_state(s, fx.link_id)
-                    assert failed.state == "failed" and failed.message
-                    await proctoring_report.generate(s, ps)
-                    assert (await proctoring_report.load_state(s, fx.link_id)).state == "no_events"
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -627,29 +411,3 @@ def test_the_report_task_closes_a_completed_assessment_and_writes_its_report_onc
         assert _run_with_factory(_check) == (OUTCOME_COMPLETED, 1)
     finally:
         _clean(fx)
-
-
-@pytest.mark.asyncio
-async def test_without_an_analysis_service_the_stored_report_says_so(monkeypatch) -> None:
-    """The deployed state of an unconfigured or scaled-down analysis service:
-    the report is `partially_unavailable`, never a clean-looking `no_events`."""
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        from app.core.db import superadmin_scope
-
-        await _seed(factory, fx)
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    ps.outcome = OUTCOME_COMPLETED
-                    ps.ended_at = datetime.now(timezone.utc)
-                    await s.flush()
-                    content = (await proctoring_report.generate(s, ps)).report_content
-                    out = await proctoring_report.load_state(s, fx.link_id)
-        assert phrasing.AUDIO_UNAVAILABLE in content["findings"]["audio"]
-        assert out.state == proctoring_report.STATE_PARTIAL
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()

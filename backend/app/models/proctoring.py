@@ -2,17 +2,12 @@
 
 THE FOUR RULES THIS SCHEMA EXISTS TO KEEP
 -----------------------------------------
-1. NO MEDIA IS EVER STORED. Not a frame, not an image, not an audio buffer, not
-   in any column here, not in object storage, not on disk. Camera frames are
-   inferred over in the candidate's browser and discarded; audio chunks are
-   analysed in memory by the analysis service and destroyed. What reaches these
-   tables is identifiers, timings, aggregates and model confidences.
+1. NO MEDIA IS STORED HERE. What reaches these tables is identifiers, timings
+   and aggregates; the session recording is `video_recordings`.
    `tests/test_proctoring_no_media.py` fails the build if a write path for a
-   frame, an image or an audio file appears anywhere in the proctoring module.
-2. A FACE DESCRIPTOR IS NOT AN IMAGE. `face_descriptor_baseline` is a
-   128-float vector produced by a recognition network. It cannot be inverted
-   into a photograph and is stored only so a later descriptor can be compared
-   against it by Euclidean distance.
+   frame, an image or an audio file appears in the proctoring module.
+2. `face_descriptor_baseline` is no longer written (P-32); the column holds
+   only what sessions recorded before.
 3. PROCTORING NEVER TOUCHES A SCORE. Nothing here is read by any scorer, by the
    Tatva matrix, by Miti, by the dashboard's triage number or by any ranking
    query. The report is appended to the PRISM Report as its final,
@@ -65,10 +60,6 @@ QUALITY_GOOD = "good"
 QUALITY_DEGRADED = "degraded"
 QUALITY_POOR = "poor"
 SESSION_QUALITIES: tuple[str, ...] = (QUALITY_GOOD, QUALITY_DEGRADED, QUALITY_POOR)
-
-#: The width of a face-api.js recognition descriptor. Pinned by a database
-#: CHECK as well, so a client sending a different network's vector is refused.
-FACE_DESCRIPTOR_WIDTH = 128
 
 REPORT_VERSION = "1"
 
