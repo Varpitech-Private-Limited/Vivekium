@@ -1,4 +1,4 @@
-# version: 2
+# version: 3
 # Anchor a batch of evidence-based questions to quotable resume items.
 # services/assessment_formats/generation.anchor_evidence.
 #
@@ -14,7 +14,8 @@ $no_evaluation
 FOR EVERY SLOT:
 - Choose ONE specific, quotable item from the resume: a sentence or phrase the candidate wrote about a project, a role, a technology, a decision or an outcome. Copy it into `resume_anchor` EXACTLY as it appears in the resume, word for word. Do not paraphrase it, do not shorten it to one word, and do not invent one. If the resume genuinely contains nothing quotable for a slot, omit that slot from your answer rather than inventing an anchor.
 - Every slot must have a DIFFERENT anchor. Two questions probing the same resume item is a duplicate the candidate will notice.
-- Write a question that could only be asked of this candidate: it names the anchored item and asks what they personally did, why, and what happened. Ask ONE thing. Never ask for knowledge that could be looked up.
+- Write a question that could only be asked of this candidate: it names the anchored item and asks what they personally did, why, and what happened. Ask ONE thing.
+- Test real understanding: of the candidate's project, its architecture and infrastructure, its technology stack, and useful concepts and fundamentals of the languages, frameworks and tools they claim. A hard question is fine. Never ask the candidate to recall a particular file, line, function, parameter or bug, and never ask obscure or dead documentation trivia. Keep the tone friendly.
 - Choose the sub-type that fits the anchor, from: project_deep_dive (actual involvement in a claimed project), decision_justification (reasoning behind a stated choice), claim_substantiation (how a stated outcome was measured and what the candidate contributed), failure_trade_off (what they would do differently), scope_clarification (their own contribution versus the team's).
 - `anchor_source` is where in the resume the anchor came from, as a short locator such as "employment_history[1]", "projects[0]" or "summary".
 - Never state the skill's name as a heading, never repeat the evidence line to the candidate, never say which bucket the skill belongs to, and never mention how the answer will be scored.
