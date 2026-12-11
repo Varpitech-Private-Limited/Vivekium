@@ -19,11 +19,12 @@ const EVERY_PLAN = [
   "Unused reports roll over for three months.",
 ] as const;
 
-/** Investment (#investment): plans and prices. */
+/** Investment (/investment): plans and prices. */
 export function InvestmentSection() {
   return (
     <Band id="investment" tone="dark" labelledBy="investment-title">
       <BandHeading
+        as="h1"
         id="investment-title"
         eyebrow="Investment"
         title="Capacity for the reports you actually need."

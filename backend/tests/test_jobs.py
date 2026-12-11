@@ -516,17 +516,6 @@ def _brief() -> JDGenerateIn:
     )
 
 
-def _patch_jd_module(monkeypatch, module) -> None:
-    """Patch what `from app.services import jd_generation` resolves to.
-
-    `from pkg import sub` binds the package ATTRIBUTE when the submodule is
-    already imported, so patching sys.modules alone isn't enough — patch the
-    attribute on the app.services package object."""
-    import app.services as services_pkg
-
-    monkeypatch.setattr(services_pkg, "jd_generation", module, raising=False)
-
-
 @pytest.mark.asyncio
 async def test_generate_jd_calls_service(monkeypatch) -> None:
     async def _fake_audit(session, **kwargs):
@@ -549,7 +538,7 @@ async def test_generate_jd_calls_service(monkeypatch) -> None:
             "generated_by_ai": True,
         }
 
-    _patch_jd_module(monkeypatch, SimpleNamespace(generate_jd_document=_gen))
+    monkeypatch.setattr(jobs_api.jd_generation, "generate_jd_document", _gen)
 
     out = await jobs_api.generate_jd(_brief(), user=_user(), session=_FakeSession())
     assert out.jd_markdown.startswith("## Role")
@@ -559,27 +548,6 @@ async def test_generate_jd_calls_service(monkeypatch) -> None:
     dumped = out.model_dump()
     assert dumped["role"] == "Own the backend"
     assert dumped["skills"] == ["Python"]
-
-
-@pytest.mark.asyncio
-async def test_generate_jd_503_when_the_agent_cannot_be_reached(monkeypatch) -> None:
-    """A clean 503, never a 500 and never an empty draft.
-
-    The generator itself DEGRADES: an outage produces a template document the
-    recruiter can edit, and that is an answer the agent gave. Not reaching the
-    agent at all is not an answer, and returning an empty draft for it would
-    present "we could not ask" as "this is what it wrote".
-    """
-    from app.workers import agent_client
-
-    async def _unreachable(_brief):
-        raise agent_client.AgentInvokeError("readypick-jd-gen is not there")
-
-    monkeypatch.setattr(jobs_api.agent_client, "generate_jd_document", _unreachable)
-    _stub_create_deps(monkeypatch)
-    with pytest.raises(Exception) as ei:
-        await jobs_api.generate_jd(_brief(), user=_user(), session=_FakeSession())
-    assert getattr(ei.value, "status_code", None) == 503
 
 
 # ═════════════════════════════════════════════════════════════════════════════

@@ -3,13 +3,14 @@ import Link from "next/link";
 import { Band, BandHeading } from "./band";
 import { DemoForm } from "./demo-form";
 
-/** Book Demo (#demo): the request form. */
+/** Book Demo (/demo): the request form. */
 export function DemoSection() {
   return (
     <Band id="demo" tone="canvas" labelledBy="demo-title">
       <div className="grid gap-10 min-[920px]:grid-cols-[.8fr_1.2fr] min-[920px]:gap-16">
         <div>
           <BandHeading
+        as="h1"
             id="demo-title"
             eyebrow="Book Demo"
             title="Thirty minutes. One role."
@@ -27,7 +28,7 @@ export function DemoSection() {
   );
 }
 
-/** Log in (#login): existing customers continue to their workspace. */
+/** Log in: existing customers continue to their workspace. */
 export function LoginSection() {
   return (
     <Band id="login" tone="dark" labelledBy="login-title" className="border-b border-border">

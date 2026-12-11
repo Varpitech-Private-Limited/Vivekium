@@ -68,11 +68,12 @@ function DetailCard({ candidate }: { candidate: SampleCandidate }) {
   );
 }
 
-/** V-HINT Analysis (#report): two fictional candidates, switched with tabs. */
+/** V-HINT Analysis (/report): two fictional candidates, switched with tabs. */
 export function AnalysisSection() {
   return (
     <Band id="report" tone="dark" labelledBy="report-title">
       <BandHeading
+        as="h1"
         id="report-title"
         eyebrow="V-HINT Analysis"
         title="One analysis per candidate, in words your leaders can use."

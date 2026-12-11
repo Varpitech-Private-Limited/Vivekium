@@ -32,6 +32,8 @@ const SITE_PATHS = [
   "/terms",
   "/employers",
 ];
+/** Exact paths: /company is marketing, /company/register belongs to the product host. */
+const SITE_PAGES = ["/", "/why", "/report", "/company", "/investment", "/demo"];
 const SIGN_IN_PATHS = ["/login", "/company/login"];
 
 const under = (pathname: string, prefixes: string[]) =>
@@ -45,7 +47,7 @@ const under = (pathname: string, prefixes: string[]) =>
 function otherHost(request: NextRequest): string | null {
   const host = request.headers.get("x-viewer-host");
   const { pathname, search } = request.nextUrl;
-  if (host === new URL(SITE_URL).host && pathname !== "/" && !under(pathname, SITE_PATHS)) {
+  if (host === new URL(SITE_URL).host && !SITE_PAGES.includes(pathname) && !under(pathname, SITE_PATHS)) {
     return APP_URL + pathname + search;
   }
   if (host === new URL(APP_URL).host && under(pathname, SIGN_IN_PATHS)) {
@@ -61,7 +63,11 @@ const PUBLIC_PREFIXES = [
   "/register", // candidate self sign-up (register first, log in later)
   "/docs", // public product and technical documentation
   "/pricing", // the public credit price list (GET /billing/public/credit-packs)
-  "/company", // covers /company/login and /company/register, which stay listed above; /company itself redirects to /#company
+  "/why", // the public case for Vivekium
+  "/report", // the public V-HINT Analysis page
+  "/company", // the public company page; also covers /company/login and /company/register, which stay listed above
+  "/investment", // the public plans page
+  "/demo", // the public book-a-demo page
   // THE REST OF THE PUBLIC SITE, WHICH WAS BEING REDIRECTED TO SIGN-IN.
   //
   // This list is a deny-by-default allowlist, and five genuinely public pages

@@ -214,7 +214,7 @@ The owner pre-approved every decision needed to complete the production defect m
 | ID | Decision | Status | Where |
 |---|---|---|---|
 | U-01 | No entrance animation: no text or section appears on scroll or fades in on load. Content is there at once. | Implemented, not deployed | `components/motion/`, `components/landing/` |
-| U-02 | The landing cover keeps the approved Home copy word for word, over original corporate line art in the style of the supplied city hero. No three.js hero. | Implemented, not deployed | `components/landing/home-hero.tsx`, `scripts/draw-hero-city.mjs` |
+| U-02 | The landing cover keeps the approved Home copy word for word, over original corporate line art in the style of the supplied city hero. No three.js hero. The copy is now the 7 December rule book's (L-01); the drawing stands (U-11). | Implemented, not deployed | `components/landing/landing-hero.tsx`, `scripts/draw-hero-city.mjs` |
 | U-04 | The public navigation spans the page edge to edge with plain links (Why, The Report, Company, Investment, Log in, Book Demo). | Implemented, not deployed | `app/(public)/site-header.tsx` |
 | U-05 | The product walkthrough is one full-width card showing whole screens in turn, company workspace first. | Implemented, not deployed | `components/landing/product-showcase.tsx` |
 | U-06 | The footer keeps its text on the left over a gradient ASCII city on the right, and carries the theme switch. Never a theme switch in a navigation bar. Dark is black and white, not navy and teal. | Implemented, not deployed | `app/(public)/site-footer.tsx` |
@@ -222,6 +222,7 @@ The owner pre-approved every decision needed to complete the production defect m
 | U-08 | Sign-in offers all four entrances (company, candidate, Provider, business development) as one visible selector. | Implemented, not deployed | `components/portal-switch.tsx` |
 | U-09 | The public footer, demo requests, Privacy and Terms use `contact@vivekium.com`. | Implemented, not deployed | `frontend/lib/site.ts`, `app/(public)/privacy/`, `app/(public)/terms/` |
 | U-10 | No progress bar anywhere in the product or the public site: no scroll bar, timed tab bar, exam bar or stage track, capacity or funnel bar, upload or job bar. State the same fact in words or figures. | Implemented, not deployed | `frontend/` |
+| U-11 | **Owner, 2026-12-11: "I don't know why the hell you removed my building art and rotation carousel in my landing page and everything in vivekium landing is just in one scroll with no sub pages except login or book demo change that too."** The city drawing and the rotating screens (the curved band and the U-05 walkthrough) are back on `/`; `/why`, `/report`, `/company`, `/investment` and `/demo` are pages again. Replaces the one-page, anchors part of L-01; the rule book's wording and U-01, U-10 stand. Agent choice: the hero sample card (V-15) sits lower on `/`. | Implemented, not deployed | [../product/LANDING_PAGE.md](../product/LANDING_PAGE.md) |
 
 ## Product and naming
 

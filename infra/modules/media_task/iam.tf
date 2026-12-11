@@ -46,14 +46,6 @@ data "aws_iam_policy_document" "execution" {
   }
 }
 
-data "aws_iam_policy_document" "task" {
-  statement {
-    sid       = "Objects"
-    actions   = ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
-    resources = [for arn in values(var.bucket_arns) : "${arn}/*"]
-  }
-}
-
 resource "aws_iam_role_policy" "execution" {
   name   = "pull-and-log"
   role   = aws_iam_role.execution.id
@@ -61,7 +53,7 @@ resource "aws_iam_role_policy" "execution" {
 }
 
 resource "aws_iam_role_policy" "task" {
-  name   = "media-objects"
+  name   = "media-objects" # the name predates the data access; renaming would replace the policy
   role   = aws_iam_role.task.id
-  policy = data.aws_iam_policy_document.task.json
+  policy = var.data_policy_json
 }
