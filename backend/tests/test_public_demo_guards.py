@@ -25,8 +25,6 @@ from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.billing import (
     PURCHASE_PAID,
-    STARTER_PACK_SLUG,
-    STARTER_PACK_TOTAL_CREDITS,
     SUBUNITS_PER_CREDIT,
     CreditPurchase,
 )
@@ -41,7 +39,9 @@ from app.services.password_policy import PASSWORD_RULE_DETAIL
 DUMMY_PROOF = "x" * 16
 SHORT_PASSWORD = "short"
 PASSWORD = "Join-The-Team-7"
-PACK_SUBUNITS = STARTER_PACK_TOTAL_CREDITS * SUBUNITS_PER_CREDIT
+#: The C-11 Starter plan as migration 0140 seeds it.
+STARTER_PLAN_ID = "starter"
+PACK_SUBUNITS = 48 * SUBUNITS_PER_CREDIT
 PURCHASE_PATH = "/api/v1/billing/demo/purchase"
 
 
@@ -175,7 +175,7 @@ class World:
         self.token = token
 
     async def purchase(self) -> httpx.Response:
-        return await self.http.post(PURCHASE_PATH, json={"pack_slug": STARTER_PACK_SLUG})
+        return await self.http.post(PURCHASE_PATH, json={"plan_id": STARTER_PLAN_ID})
 
     async def setup(self, *, password: str, proof: str, name: str = "Asha Rao") -> httpx.Response:
         return await self.http.post(
@@ -336,7 +336,7 @@ async def test_public_demo_purchase_settles_the_starter_pack_without_razorpay(wo
     rows = await world.purchase_rows()
     assert len(rows) == 1
     assert rows[0]["status"] == PURCHASE_PAID
-    assert rows[0]["pack_slug"] == STARTER_PACK_SLUG
+    assert rows[0]["pack_slug"] == STARTER_PLAN_ID
     assert rows[0]["order_id"] is not None
     assert rows[0]["order_id"].startswith("demo_")
     assert await world.balance() - before == PACK_SUBUNITS

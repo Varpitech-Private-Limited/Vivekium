@@ -65,7 +65,6 @@ vi.mock("@/lib/auth-context", () => ({
 
 const checkout = vi.hoisted(() => ({
   openOrderCheckout: vi.fn(),
-  openSubscriptionCheckout: vi.fn(),
 }));
 vi.mock("@/lib/razorpay", () => checkout);
 
@@ -370,7 +369,7 @@ const COMPANY_SESSION = {
 function installCompany() {
   http.apiGet.mockImplementation(async (path: string) => {
     if (path === "/company-onboarding/state") return { stage: "details" };
-    if (path === "/company-onboarding/monthly/plans") return { plans: [] };
+    if (path === "/billing/public/plans") return { plans: [], gst_rate_percent: 18 };
     throw new Error(`unexpected GET ${path}`);
   });
   http.apiPost.mockImplementation(async (path: string) => {
@@ -489,27 +488,16 @@ const OVERVIEW = {
 function installBilling() {
   http.apiGet.mockImplementation(async (path: string) => {
     if (path === "/billing/overview") return OVERVIEW;
-    if (path === "/billing/credit-packs") {
+    if (path === "/billing/plans") {
       return {
         gst_rate_percent: 18,
-        packs: [{
-          slug: "starter-75",
-          label: "Starter 75",
-          credits: 75,
-          bonus_credits: 0,
-          credits_total: 75,
-          subtotal_inr: 1000,
-          setup_fee_inr: 0,
-          setup_fee_waived: true,
-          gst_inr: 180,
-          total_inr: 1180,
-          available: true,
-          trial: false,
+        plans: [{
+          id: "starter", name: "Starter", reports: 48, price_inr: 1000, gst_inr: 180,
+          total_inr: 1180, one_time: false, popular: false, validity_months: 3, available: true,
         }],
       };
     }
     if (path === "/billing/purchases") return [];
-    if (path === "/billing/public/plans") return { plans: [] };
     if (path === "/billing/monthly/current") {
       return { plan_slug: null, pending_plan_slug: null, status: null, current_end: null };
     }
@@ -527,15 +515,10 @@ function installBilling() {
     trace.push("razorpay-order");
     return true;
   });
-  checkout.openSubscriptionCheckout.mockImplementation(async () => {
-    trace.push("razorpay-subscription");
-    return true;
-  });
 }
 
 async function buyStarterPack() {
-  fireEvent.click(await screen.findByRole("button", { name: /Starter 75/i }));
-  fireEvent.click(await screen.findByRole("button", { name: "Proceed to Payment" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Buy Starter" }));
 }
 
 describe("demo billing purchase", () => {
@@ -546,15 +529,13 @@ describe("demo billing purchase", () => {
     await buyStarterPack();
 
     await waitFor(() => expect(paths()).toContain("/billing/demo/purchase"));
-    expect(http.apiPost).toHaveBeenCalledWith("/billing/demo/purchase", { pack_slug: "starter-75" });
+    expect(http.apiPost).toHaveBeenCalledWith("/billing/demo/purchase", { plan_id: "starter" });
     expect(paths()).not.toContain("/billing/purchase");
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Credits added" })),
     );
     expect(checkout.openOrderCheckout).not.toHaveBeenCalled();
-    expect(checkout.openSubscriptionCheckout).not.toHaveBeenCalled();
     expect(trace).not.toContain("razorpay-order");
-    expect(trace).not.toContain("razorpay-subscription");
   });
 
   it("posts /billing/purchase when the flag is off", async () => {
@@ -564,7 +545,7 @@ describe("demo billing purchase", () => {
     await buyStarterPack();
 
     await waitFor(() => expect(checkout.openOrderCheckout).toHaveBeenCalled());
-    expect(http.apiPost).toHaveBeenCalledWith("/billing/purchase", { pack_slug: "starter-75" });
+    expect(http.apiPost).toHaveBeenCalledWith("/billing/purchase", { plan_id: "starter" });
     expect(paths()).not.toContain("/billing/demo/purchase");
     expect(checkout.openOrderCheckout).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -574,6 +555,5 @@ describe("demo billing purchase", () => {
       }),
     );
     expect(trace.indexOf("/billing/purchase")).toBeLessThan(trace.indexOf("razorpay-order"));
-    expect(checkout.openSubscriptionCheckout).not.toHaveBeenCalled();
   });
 });

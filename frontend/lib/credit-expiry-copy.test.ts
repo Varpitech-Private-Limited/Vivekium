@@ -63,10 +63,9 @@ describe("credit expiry copy", () => {
       join(frontendRoot, "app", "(public)", "pricing", "pricing-catalogue.tsx"),
       "utf-8",
     );
-    expect(billing).toContain("credit_validity_months");
-    expect(billing).toContain("rollover_months");
-    expect(pricing).toContain("then expire");
-    // The public page states the term the SERVER publishes, never a literal.
-    expect(pricing).toContain("rollover_months");
+    // Both state the term the SERVER publishes, never a literal.
+    for (const source of [billing, pricing]) {
+      expect(source).toContain("validity_months} months, then expire");
+    }
   });
 });

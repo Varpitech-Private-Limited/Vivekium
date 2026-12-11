@@ -1,18 +1,21 @@
-"""Monthly plans, Starter top-ups and the completed-assessment ledger API.
+"""C-11 plans, legacy monthly subscriptions and the credit ledger API.
 
 Route shape:
 
-    GET  /billing/public/plans        anyone: published monthly prices
+    GET  /billing/public/plans        anyone: the C-11 price list (V-48)
     GET  /billing/overview             customer: balance, usage, history
     GET  /billing/ledger               customer: paginated credit statement
-    GET  /billing/credit-packs         customer: every pack priced for them
-    POST /billing/purchase             customer: create a Razorpay Order
+    GET  /billing/plans                customer: every plan priced for them
+    POST /billing/purchase             customer: Buy Now with a plan id
     POST /billing/purchase/verify      customer: verify the Checkout handler
     GET  /billing/purchases            customer: purchase history
     GET  /billing/purchases/{id}/invoice  customer: the GST invoice PDF
     GET  /billing/provider/overview    Provider Portal: balances across customers
 
-Monthly charges and Starter top-ups each have one idempotent settlement path.
+Plan purchases and legacy monthly charges each have one idempotent
+settlement path. New monthly subscriptions are no longer sold (C-10, C-11);
+an existing subscription keeps its paid period and its management routes
+until the transition terms are decided (OPEN T-04).
 
 The browser receives the Razorpay KEY ID on the response that opens Checkout
 (`/purchase`) and on `/overview`. There is no separate public config route.
@@ -24,7 +27,6 @@ import uuid
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +36,7 @@ from app.api.deps import (
     get_tenant_db,
     require_capability,
 )
+from app.core.db import get_session
 from app.models.billing import (
     CREDIT_VALIDITY_MONTHS,
     GST_RATE_PERCENT,
@@ -48,8 +51,10 @@ from app.schemas.billing import (
     BillingOverviewOut,
     CreditLedgerEntryOut,
     CreditLotOut,
-    CreditPackQuoteOut,
-    CreditPacksOut,
+    PlanOut,
+    PlanQuoteOut,
+    PlanQuotesOut,
+    PublicPlansOut,
     CreditPurchaseCreatedOut,
     CreditPurchaseIn,
     CreditPurchaseOut,
@@ -69,30 +74,24 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 
-class MonthlyPlanChoice(BaseModel):
-    plan_slug: str
-
-
-class MonthlyCheckoutProof(BaseModel):
-    razorpay_subscription_id: str
-    razorpay_payment_id: str
-    razorpay_signature: str
-
-
-@router.get("/public/plans")
-async def public_monthly_plans(response: Response) -> dict:
+@router.get("/public/plans", response_model=PublicPlansOut)
+async def public_plans(
+    response: Response, session: AsyncSession = Depends(get_session)
+) -> PublicPlansOut:
+    """The published C-11 price list: the one source every price shown reads."""
     response.headers["Cache-Control"] = "public, max-age=300"
-    return {
-        "plans": [
-            {**plan.__dict__, "gst_inr": plan.gst_inr, "total_inr": plan.total_inr,
-             "rollover_months": plan.rollover_months}
-            for plan in monthly_plans.PLANS
+    return PublicPlansOut(
+        plans=[
+            PlanOut(
+                id=plan.id, name=plan.name, reports=plan.reports,
+                price_inr=plan.price_inr, gst_inr=plan.gst_inr,
+                total_inr=plan.total_inr, one_time=plan.one_time,
+                popular=plan.popular, validity_months=CREDIT_VALIDITY_MONTHS,
+            )
+            for plan in await credit_packs.plans(session)
         ],
-        "gst_rate_percent": GST_RATE_PERCENT,
-        "pilot_days": 30,
-        "pilot_plan_slug": "starter",
-        "topup_plan_slug": "starter",
-    }
+        gst_rate_percent=GST_RATE_PERCENT,
+    )
 
 
 @router.get("/monthly/current")
@@ -152,76 +151,6 @@ async def download_monthly_invoice(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{charge.invoice_number}.pdf"'},
     )
-
-
-@router.post("/monthly/subscribe")
-async def subscribe_monthly(
-    body: MonthlyPlanChoice,
-    user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> dict:
-    tenant = await _tenant_or_404(session, user.tenant_id)
-    _refuse_public_demo_gateway(tenant)
-    try:
-        return await monthly_plans.begin_subscription(session, tenant, body.plan_slug)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except (razorpay.RazorpayError, razorpay.RazorpayNotConfigured) as exc:
-        raise _razorpay_or_503(exc) from exc
-
-
-@router.post("/monthly/verify")
-async def verify_monthly_checkout(
-    body: MonthlyCheckoutProof,
-    user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> dict:
-    if not razorpay.verify_subscription_signature(
-        subscription_id=body.razorpay_subscription_id,
-        payment_id=body.razorpay_payment_id,
-        signature=body.razorpay_signature,
-    ):
-        raise HTTPException(status_code=400, detail="Payment could not be verified")
-    tenant = await _tenant_or_404(session, user.tenant_id)
-    _refuse_public_demo_gateway(tenant)
-    if tenant.razorpay_subscription_id != body.razorpay_subscription_id:
-        raise HTTPException(status_code=403, detail="Payment belongs to another company")
-    payment = await razorpay.fetch_payment(body.razorpay_payment_id)
-    if payment.get("status") != "captured" or payment.get("currency") != "INR":
-        raise HTTPException(status_code=409, detail="Payment has not been captured")
-    plan = monthly_plans.BY_SLUG[tenant.current_plan_slug]
-    amount_paise = int(payment["amount"])
-    granted = False
-    if amount_paise == plan.total_inr * razorpay.PAISE_PER_RUPEE:
-        granted = await monthly_plans.settle_charge(
-            session, tenant=tenant, subscription_id=body.razorpay_subscription_id,
-            payment_id=body.razorpay_payment_id, amount_inr=plan.total_inr,
-        )
-    else:
-        if tenant.subscription_status != "active":
-            tenant.subscription_status = "pending"
-    return {"granted": granted, "status": tenant.subscription_status}
-
-
-@router.post("/monthly/change-plan")
-async def change_monthly_plan(
-    body: MonthlyPlanChoice,
-    user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> dict:
-    tenant = await _tenant_or_404(session, user.tenant_id)
-    _refuse_public_demo_gateway(tenant)
-    plan = monthly_plans.BY_SLUG.get(body.plan_slug)
-    if not plan:
-        raise HTTPException(status_code=404, detail="Unknown monthly plan")
-    if not tenant.razorpay_subscription_id or tenant.subscription_status != "active":
-        raise HTTPException(status_code=409, detail="No active subscription")
-    if tenant.current_plan_slug == plan.slug:
-        raise HTTPException(status_code=409, detail="Already on this plan")
-    gateway_id = await monthly_plans.gateway_plan_id(session, plan)
-    await razorpay.change_subscription_plan(tenant.razorpay_subscription_id, gateway_id)
-    tenant.pending_plan_slug = plan.slug
-    return {"plan_slug": tenant.current_plan_slug, "pending_plan_slug": plan.slug}
 
 
 @router.post("/monthly/cancel")
@@ -437,18 +366,18 @@ def _razorpay_or_503(exc: Exception) -> HTTPException:
     return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
 
 
-# ── The published catalogue (the public /pricing page) ───────────────────────
+# ── The published plans, priced for the signed-in company ───────────────────
 
-@router.get("/credit-packs", response_model=CreditPacksOut)
-async def credit_pack_quotes(
+@router.get("/plans", response_model=PlanQuotesOut)
+async def plan_quotes(
     user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
     session: AsyncSession = Depends(get_tenant_db),
-) -> CreditPacksOut:
-    """The Starter top-up quote, computed on the server before checkout."""
+) -> PlanQuotesOut:
+    """Every published plan priced for this company, before checkout."""
     tenant = await _tenant_or_404(session, user.tenant_id)
     quotes = await credit_packs.quote(session, tenant)
-    return CreditPacksOut(
-        packs=[CreditPackQuoteOut(**q.__dict__) for q in quotes],
+    return PlanQuotesOut(
+        plans=[PlanQuoteOut(**q.__dict__) for q in quotes],
         gst_rate_percent=GST_RATE_PERCENT,
     )
 
@@ -459,12 +388,12 @@ async def create_credit_purchase(
     user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> CreditPurchaseCreatedOut:
-    """Validate the purchase and mint its Razorpay Order.
+    """Buy Now: validate the plan id and mint its Razorpay Order.
 
     Credits are NOT granted here: a created Order is an intent to pay, and
-    the grant happens on payment confirmation (§3.3 step 5). The rule
-    violations (trial reuse, sub-50 amounts) are 422s with the service's own
-    message, so the form can show the reason verbatim.
+    the grant happens on payment confirmation. The rule violations (unknown
+    plan, a second Trial) are 422s with the service's own message, so the
+    page can show the reason verbatim.
     """
     tenant = await _tenant_or_404(session, user.tenant_id)
     _refuse_public_demo_gateway(tenant)
@@ -473,8 +402,7 @@ async def create_credit_purchase(
             session,
             tenant,
             user.user_id,
-            pack_slug=body.pack_slug,
-            custom_credits=body.custom_credits,
+            plan_id=body.plan_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -511,7 +439,7 @@ async def demo_credit_purchase(
     user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> BillingOverviewOut:
-    """Settle a catalogue pack without calling Razorpay.
+    """Settle a published plan without calling Razorpay.
 
     404 while demo mode is off. 409 for any tenant that is not a public
     demo workspace. The grant is the same settle_purchase path as a paid pack.
@@ -523,11 +451,9 @@ async def demo_credit_purchase(
             status_code=409,
             detail="Demo workspaces do not use a payment gateway.",
         )
-    if not body.pack_slug:
-        raise HTTPException(status_code=422, detail="Unknown credit pack.")
     try:
         purchase = await credit_packs.simulate_demo_purchase(
-            session, tenant, user.user_id, body.pack_slug
+            session, tenant, user.user_id, body.plan_id
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -635,7 +561,9 @@ async def download_credit_invoice(
     ):
         raise HTTPException(status_code=404, detail="No invoice for this purchase")
     tenant = await _tenant_or_404(session, user.tenant_id)
-    pdf = credit_packs.render_invoice_pdf(purchase, tenant)
+    pdf = credit_packs.render_invoice_pdf(
+        purchase, tenant, await credit_packs.plan_name(session, purchase.pack_slug)
+    )
     filename = f"{purchase.invoice_number or purchase.id}.pdf"
     return Response(
         content=pdf,

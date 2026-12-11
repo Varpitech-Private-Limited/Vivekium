@@ -5,9 +5,8 @@
     POST /code/verify          the code -> onboarding tenant, invited client, cookie
     POST /code/resend          a new code for a registration already started
     GET  /state                where this browser's registration stands (derived)
-    GET  /monthly/plans        the paid Starter pilot
-    POST /monthly/subscribe    create its Razorpay subscription
-    POST /monthly/verify       verify captured charge before activation
+    POST /purchase             Buy Now: a C-11 plan id -> a Razorpay Order
+    POST /purchase/verify      verify the paid Order before activation
     POST /activate             password (or an existing sign-in) -> org session
 
 WHO IS ASKING, AND HOW THAT IS PROVEN
@@ -31,10 +30,11 @@ never by anything else in the body. Writes commit EXPLICITLY before the
 response is built, so a cookie or a session is never handed out for a row
 that rolled back afterwards.
 
-ONE MONTHLY SETTLEMENT PATH
----------------------------
-The onboarding verification and Razorpay webhook both call
-`monthly_plans.settle_charge`; its payment id guard grants one month once.
+ONE PURCHASE SETTLEMENT PATH
+----------------------------
+The first payment is a C-11 plan bought with its plan id (Buy Now, V-48).
+The onboarding verification and the Razorpay webhook both call
+`credit_packs.settle_purchase`; its status flip grants the plan once.
 
 ENUMERATION
 -----------
@@ -50,7 +50,7 @@ from datetime import datetime, timedelta, timezone
 from typing import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -60,7 +60,7 @@ from app.api.admin import _seed_permissions, next_free_domain
 from app.core.config import get_settings
 from app.core.db import get_session_factory, superadmin_scope
 from app.core.security import AUDIENCE_ORG
-from app.models.billing import SUBUNITS_PER_CREDIT, BillingTransaction
+from app.models.billing import SUBUNITS_PER_CREDIT, BillingTransaction, CreditPurchase
 from app.models.company_registration import (
     OPEN_STATUSES,
     REGISTRATION_ACTIVATED,
@@ -87,7 +87,7 @@ from app.services import (
     company_onboarding as onboarding,
     credits,
     demo_access,
-    monthly_plans,
+    credit_packs,
     employer_pages,
     firebase_auth,
     password_policy,
@@ -104,14 +104,14 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 
-class MonthlyChoiceIn(BaseModel):
-    plan_slug: str
+class PlanChoiceIn(BaseModel):
+    plan_id: str = Field(min_length=1, max_length=20)
 
 
-class MonthlyProofIn(BaseModel):
-    razorpay_subscription_id: str
-    razorpay_payment_id: str
-    razorpay_signature: str
+class OrderProofIn(BaseModel):
+    razorpay_order_id: str = Field(min_length=1, max_length=100)
+    razorpay_payment_id: str = Field(min_length=1, max_length=100)
+    razorpay_signature: str = Field(min_length=1, max_length=200)
 
 CODE_PURPOSE = "company_register"
 
@@ -643,53 +643,45 @@ async def registration_state(
     return await _state(session, await _registration(session, registration_id))
 
 
-@router.get("/monthly/plans")
-async def onboarding_monthly_plans(
+@router.post("/purchase")
+async def onboarding_purchase(
+    body: PlanChoiceIn,
     registration_id: uuid.UUID = Depends(require_onboarding_cookie),
     session: AsyncSession = Depends(get_onboarding_db),
 ) -> dict:
-    await _verified_registration(session, registration_id)
-    return {"plans": [
-        {**plan.__dict__, "gst_inr": plan.gst_inr, "total_inr": plan.total_inr,
-         "rollover_months": plan.rollover_months}
-        for plan in monthly_plans.PLANS if plan.slug == "starter"
-    ]}
-
-
-@router.post("/monthly/subscribe")
-async def onboarding_monthly_subscribe(
-    body: MonthlyChoiceIn,
-    registration_id: uuid.UUID = Depends(require_onboarding_cookie),
-    session: AsyncSession = Depends(get_onboarding_db),
-) -> dict:
+    """Buy Now during registration: the plan id from the published list."""
     registration, tenant = await _verified_registration(session, registration_id, lock=True)
     if tenant.public_demo:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Demo workspaces do not use a payment gateway.",
         )
-    if body.plan_slug != "starter":
-        raise HTTPException(status_code=422, detail="The 30-day pilot starts on Starter")
     if await onboarding.has_paid(session, tenant.id):
         raise HTTPException(status_code=409, detail=ALREADY_PAID_DETAIL)
     try:
-        checkout = await monthly_plans.begin_subscription(session, tenant, body.plan_slug)
+        purchase = await credit_packs.create_purchase(
+            session, tenant, registration.user_id, plan_id=body.plan_id
+        )
     except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (razorpay.RazorpayError, razorpay.RazorpayNotConfigured) as exc:
         raise _razorpay_or_503(exc) from exc
     await audit(
         session, tenant_id=tenant.id, actor_user_id=registration.user_id,
         action=onboarding.AUDIT_PAYMENT_CREATED, target_type="tenant",
-        target_id=tenant.id, metadata={"plan_slug": body.plan_slug},
+        target_id=tenant.id, metadata={"plan_id": purchase.pack_slug},
     )
     await session.commit()
-    return checkout
+    return {
+        "razorpay_order_id": purchase.razorpay_order_id,
+        "razorpay_key_id": razorpay.config().key_id,
+        "total_inr": purchase.total_inr,
+    }
 
 
-@router.post("/monthly/verify", response_model=OnboardingStateOut)
-async def onboarding_monthly_verify(
-    body: MonthlyProofIn,
+@router.post("/purchase/verify", response_model=OnboardingStateOut)
+async def onboarding_purchase_verify(
+    body: OrderProofIn,
     registration_id: uuid.UUID = Depends(require_onboarding_cookie),
     session: AsyncSession = Depends(get_onboarding_db),
 ) -> OnboardingStateOut:
@@ -699,30 +691,22 @@ async def onboarding_monthly_verify(
             status_code=status.HTTP_409_CONFLICT,
             detail="Demo workspaces do not use a payment gateway.",
         )
-    if not razorpay.verify_subscription_signature(
-        subscription_id=body.razorpay_subscription_id,
+    if not razorpay.verify_order_signature(
+        order_id=body.razorpay_order_id,
         payment_id=body.razorpay_payment_id,
         signature=body.razorpay_signature,
     ):
         raise HTTPException(status_code=400, detail=PAYMENT_UNVERIFIED_DETAIL)
-    if tenant.razorpay_subscription_id != body.razorpay_subscription_id:
-        raise HTTPException(status_code=403, detail="Payment belongs to another company")
-    payment = await razorpay.fetch_payment(body.razorpay_payment_id)
-    if payment.get("status") != "captured" or payment.get("currency") != "INR":
-        raise HTTPException(status_code=409, detail="Payment has not been captured")
-    plan = monthly_plans.BY_SLUG[tenant.current_plan_slug]
-    amount_paise = int(payment["amount"])
-    settled = False
-    if amount_paise == plan.total_inr * razorpay.PAISE_PER_RUPEE:
-        settled = await monthly_plans.settle_charge(
-            session, tenant=tenant, subscription_id=body.razorpay_subscription_id,
-            payment_id=body.razorpay_payment_id, amount_inr=plan.total_inr,
+    purchase = (await session.execute(
+        select(CreditPurchase).where(
+            CreditPurchase.razorpay_order_id == body.razorpay_order_id
         )
-    else:
-        # Checkout may return a nominal mandate authorization before the
-        # first subscription charge. It is never a paid Starter month.
-        if tenant.subscription_status != "active":
-            tenant.subscription_status = "pending"
+    )).scalars().first()
+    if purchase is None or purchase.tenant_id != tenant.id:
+        raise HTTPException(status_code=403, detail="Payment belongs to another company")
+    settled = await credit_packs.settle_purchase(
+        session, purchase, body.razorpay_payment_id
+    )
     await audit(
         session, tenant_id=tenant.id, actor_user_id=registration.user_id,
         action=onboarding.AUDIT_PAYMENT_VERIFIED, target_type="tenant",
