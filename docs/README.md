@@ -119,6 +119,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 |---|---|
 | [VERIFICATION_RESULTS.md](verification/VERIFICATION_RESULTS.md) | Live vendor runs that succeeded, with dates |
 | [VERIFICATION_PENDING.md](verification/VERIFICATION_PENDING.md) | What remains unproven, stated plainly |
+| [VHINT_ACCEPTANCE_2026-12-12.md](verification/VHINT_ACCEPTANCE_2026-12-12.md) | V-HINT phase 4 step 10: the 18 acceptance criteria against tests, with the gaps (current) |
 | [PRODUCTION_WIRING_AUDIT_2026-12-11.md](verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) | Code against live AWS configuration: findings, severity, what is still owed |
 | [JOURNEY_TEST_2026-12-11.md](verification/JOURNEY_TEST_2026-12-11.md) | Every journey driven locally: what passed, what was fixed, what is open or not run |
 | [PRODUCTION_DEFECTS_2026-11-01.md](verification/PRODUCTION_DEFECTS_2026-11-01.md) | The ten production defects traced to root cause, with the live task, image and quota state of 2026-11-01 (measurement) |
