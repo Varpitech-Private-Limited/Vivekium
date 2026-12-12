@@ -1,8 +1,8 @@
 # Run progress, 2026-12-10 (live log)
 
-**Status:** live log of the run under register I-57 (owner away from 2026-12-10 09:00 IST). `OVERNIGHT_REPORT.md` is rewritten when the run ends.
+**Status:** finished 2026-12-13 01:25 IST. Log of the run under register I-57 (owner away from 2026-12-10 09:00 IST); summary in `OVERNIGHT_REPORT.md`.
 
-**Heartbeat:** 2026-12-13 01:12 IST
+**Heartbeat:** 2026-12-13 01:25 IST
 
 05:10 IST resume (scheduled task): #85 two LOW Trivy threads answered and resolved, merged as `e56069a9`, release running. #86 Terms paragraph restored (`3b562fe4`), main merged (`c7a47a29`), CI running. Razorpay key in production is a test key.
 
@@ -81,3 +81,4 @@ Released #89 workers, run 48699132495 success, live digest sha256:ed622fdb95643b
 2026-12-12 23:09 IST resume (scheduled task): heartbeat stale (20:30). PR #98 all checks green; reviewing its diff before merge and release.
 2026-12-12 23:12 IST: PR #98 merged as 59e3fb7b, release run 49005138048 building. Meanwhile V-HINT step 10 check written on branch test/vhint-acceptance (two new assertions).
 2026-12-13 01:08 IST resume (scheduled task): heartbeat stale (23:12). Release run 49005138048 (#98 downloads) had finished with success; health 200 on both hosts. PR #99 (step 10 acceptance record, test only) all checks green, merged as 8e8d7b6b; release run 49017330636 building.
+2026-12-13 01:22 IST: release run 49017330636 approved after plan review (1 add, 7 change, 1 destroy), success; health and wake 200 on both hosts, 15 of 15 scripts 200, /pricing 200. V-HINT step 11 (rename, 519 places) left for a supervised session. Run finished; report rewritten.
