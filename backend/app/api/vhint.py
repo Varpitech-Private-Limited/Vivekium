@@ -11,29 +11,48 @@ requirement (to people who may set it) and the candidate's own stated facts.
 """
 from __future__ import annotations
 
+import re
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.assessment_reports import _application_in_tenant
+from app.api.assessment_reports import (
+    _application_in_scope,
+    _application_in_tenant,
+    _require_assessment_records_readable,
+)
 from app.api.deps import CurrentUser, get_tenant_db, require_capability
 from app.api.job_setup import _decide, _require, _resource, _staff_job
+from app.models.assessment import FunctionalSkillsReport
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
+from app.models.tenant import Tenant
 from app.models.vhint import VHintAnalysis, VHintDecision
 from app.services import capabilities as caps
-from app.services import job_assessment_retention, rating
-from app.services.vhint import job_settings, spec
+from app.services import (
+    audit,
+    bgv_runs,
+    job_assessment_retention,
+    rating,
+    report_access,
+)
+from app.services.siddhi import delivery
+from app.services.vhint import job_settings, pdf, spec
 from app.services.vhint.text_rules import EM_DASH, word_count
 from app.workers.dispatch import dispatch_after_commit
 
 router = APIRouter()
 
 NOT_READY = "The V-HINT Analysis is not ready yet."
+HELD_MESSAGE = (
+    "A person with integrity review authority must record a decision on this "
+    "candidate before this download is available."
+)
 
 #: The decision each recommendation agrees with; any other needs a reason.
 _AGREES = {
@@ -251,6 +270,98 @@ async def get_analysis(
 ) -> dict[str, Any]:
     link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
     return await _report_out(session, user, link, await _latest(session, link))
+
+
+async def _download(
+    session: AsyncSession,
+    user: CurrentUser,
+    request: Request,
+    link_id: uuid.UUID,
+    *,
+    document: str,
+) -> Response:
+    """One file leaving the product: the department check, the consent and
+    window rules (V-13, V-21), the integrity gate, the bytes, then the row.
+
+    An application with the download tick follows its own window, which stays
+    open for the 30 days after closure. One without it keeps the closure
+    withholding and the earlier consent rule, as the report it was written
+    from does.
+    """
+    link = await _application_in_scope(session, user, link_id, not_found=NOT_READY)
+    if not await report_access.governs(session, link.id):
+        await _require_assessment_records_readable(session, user, link)
+    candidate = await session.get(Candidate, link.candidate_id)
+    await report_access.require_download(session, link.id, candidate)
+    analysis = await _latest(session, link)
+    source = await session.get(FunctionalSkillsReport, analysis.source_report_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail=NOT_READY)
+    try:
+        clearance = await delivery.gate_delivery(session, source)
+    except delivery.DeliveryBlocked:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=HELD_MESSAGE) from None
+    report = await _report_out(session, user, link, analysis)
+    tenant = await session.get(Tenant, link.tenant_id)
+    words = {
+        "tenant_name": (tenant.name if tenant else None) or "Vivekium customer",
+        "generated_at": datetime.now(timezone.utc),
+    }
+    if document == "analysis":
+        section = await bgv_runs.section(session, link.id)
+        payload = pdf.render_analysis_pdf(report, section, **words)
+    else:
+        payload = pdf.render_qa_pdf(report, **words)
+    # Written only once the bytes exist: a refused or failed render downloaded
+    # nothing.
+    await audit.record_action(
+        session,
+        action=audit.VHINT_PDF_DOWNLOADED,
+        actor_user_id=user.user_id,
+        actor_role=getattr(user.role, "value", user.role),
+        tenant_id=user.tenant_id,
+        resource_type="vhint_analysis",
+        resource_id=analysis.id,
+        job_id=link.job_id,
+        application_id=link.id,
+        candidate_id=link.candidate_id,
+        request_method=request.method,
+        request_path=request.url.path,
+        metadata={"document": document, "gate": clearance.as_dict()},
+    )
+    name = report["candidate"].get("name") or "candidate"
+    safe_name = re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-") or "candidate"
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="v-hint-{document}-{safe_name}.pdf"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/links/{link_id}/pdf")
+async def download_analysis_pdf(
+    link_id: uuid.UUID,
+    request: Request,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> Response:
+    """The Analysis with its BGV section."""
+    return await _download(session, user, request, link_id, document="analysis")
+
+
+@router.get("/links/{link_id}/qa-pdf")
+async def download_qa_pdf(
+    link_id: uuid.UUID,
+    request: Request,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> Response:
+    """The Q and A report: each answer with its V-HINT remark."""
+    return await _download(session, user, request, link_id, document="qa")
 
 
 @router.post("/links/{link_id}/manager-decision")

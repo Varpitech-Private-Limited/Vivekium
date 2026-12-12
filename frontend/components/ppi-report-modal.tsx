@@ -37,7 +37,8 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import { Download, Loader2, Lock } from "lucide-react";
 
-import { apiFetch, apiGet } from "@/lib/api";
+import { apiGet } from "@/lib/api";
+import { downloadFile } from "@/lib/download";
 import { useToast } from "@/components/ui/toast";
 import {
   Dialog,
@@ -65,22 +66,6 @@ export const VIEW_ONLY_NOTICE =
   "The candidate chose view-only access to this assessment, so the PDF cannot be downloaded. You can read the full report here.";
 export const G4_FALLBACK_NOTICE =
   "A person with integrity review authority must record a decision on this candidate before the PRISM Report can be downloaded.";
-
-/** The server's sentence for a refused download, else a plain one. */
-async function refusalSentence(res: Response): Promise<string> {
-  try {
-    const body = (await res.json()) as { detail?: unknown };
-    if (typeof body.detail === "string" && body.detail) return body.detail;
-  } catch (e) {
-    if (!(e instanceof SyntaxError)) throw e;
-  }
-  return `The PDF could not be downloaded (status ${res.status}). Please try again.`;
-}
-
-function filenameFromDisposition(header: string | null): string {
-  const match = header?.match(/filename="([^"]+)"/);
-  return match ? match[1] : "prism-report.pdf";
-}
 
 export function PPIReportModal({
   open,
@@ -114,17 +99,7 @@ export function PPIReportModal({
     if (!linkId) return;
     setDownloading(true);
     try {
-      const res = await apiFetch(`/api/v2/assessments/reports/links/${linkId}/pdf`);
-      if (!res.ok) throw new Error(await refusalSentence(res));
-      const blob = await res.blob();
-      const href = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = href;
-      anchor.download = filenameFromDisposition(res.headers.get("Content-Disposition"));
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(href);
+      await downloadFile(`/api/v2/assessments/reports/links/${linkId}/pdf`);
     } catch (e) {
       toast({
         title: "PDF not downloaded",

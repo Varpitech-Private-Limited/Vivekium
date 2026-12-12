@@ -138,7 +138,7 @@ Specified in [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md); summary o
 - **Recording.** Segments, a stored purge date, access for the job's hiring team only.
 - **Scoring.** `functional_assessment.run_assessment` orchestrates four stages in `services/assessment_pipeline`: load evidence, Miti grades (sole authority), Siddhi composes (withholds uncited statements), persist an insert-only report. One run per application, serialized by an advisory lock.
 - **Coding.** Today the code can run candidate code in a sandbox, switched off. **Decided, pending (S-20):** no sandbox; a static checker and AI review ([../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md)).
-- **Report.** `services/prism_view` is the one serializer for screen and PDF; the PDF leaves through gate G4 and the candidate's retention consent.
+- **Report.** `services/prism_view` is the one serializer for screen and PDF; the PDF leaves through gate G4 and the candidate's retention consent. The V-HINT Analysis and its Q and A leave through `api/vhint.py` (rendered by `services/vhint/pdf.py`), under the same gate and the download consent of `services/report_access`.
 - **Agents and gates.** Bodha (SWOT), Sutra (Skills), Yukti, Vaada, Miti, Siddhi; gates G1 (a locked, adequate contract), G2 and G3 (loud, non-blocking), G4 (a recorded human decision). Evaluator isolation is a field set, the aggregator calls no model, citation enforcement has no bypass ([../engineering/ai-runtime.md](../engineering/ai-runtime.md)).
 
 ## 13. Hiring pipeline
