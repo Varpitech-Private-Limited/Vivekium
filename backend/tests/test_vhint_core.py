@@ -18,7 +18,8 @@ from sqlalchemy.exc import DBAPIError
 
 from app.core.db import superadmin_scope
 from app.models.enums import Role
-from app.services import llm_router, rating
+from app.services import audit, llm_router, rating, report_access
+from app.services.siddhi import delivery
 from app.services.vhint import facts, generation, grading, job_settings, spec, text_rules
 from app.workers import dispatch, tasks
 from tests import job_setup_api_fixtures as http
@@ -237,6 +238,49 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
         )
         assert decided.json()["decision"]["choice"] == "Do not proceed"
 
+        # The downloads (spec section 11). This application carries no download
+        # tick, so the earlier retention consent governs it.
+        pdf_url = f"/api/v2/vhint/links/{link}/pdf"
+        qa_url = f"/api/v2/vhint/links/{link}/qa-pdf"
+        for download in (pdf_url, qa_url):
+            assert (await api.http.get(download)).status_code == 403
+        await fx.run_as(
+            w,
+            lambda s, job: s.execute(
+                text(
+                    "UPDATE candidates SET retain_assessment_consent = true WHERE id = "
+                    "(SELECT candidate_id FROM job_candidate_links WHERE id = :l)"
+                ),
+                {"l": link},
+            ),
+        )
+        for download in (pdf_url, qa_url):
+            got = await api.http.get(download)
+            assert got.status_code == 200, got.text
+            assert got.content.startswith(b"%PDF")
+            assert got.headers["content-disposition"].startswith("attachment;")
+
+        async def held(*_args):
+            raise delivery.DeliveryBlocked(("held for review",))
+
+        with monkeypatch.context() as gate:
+            gate.setattr(delivery, "gate_delivery", held)
+            assert (await api.http.get(pdf_url)).status_code == 409
+
+    # Each file that left is a row, and it marks the copy for the access panel.
+    async with fx.sessions()() as session:
+        async with session.begin():
+            async with superadmin_scope(session):
+                rows = await session.execute(
+                    text(
+                        "SELECT metadata_json->>'document' FROM audit_log WHERE "
+                        "application_id = :l AND action = :a ORDER BY 1"
+                    ),
+                    {"l": link, "a": audit.VHINT_PDF_DOWNLOADED},
+                )
+                assert rows.scalars().all() == ["analysis", "qa"]
+                assert (await report_access.load_facts(session, link, None)).downloaded
+
     # The single report and the decision carry the list's gates: another
     # department reads a missing report, a closed job's data is gone.
     head = await _head_of_another_department(w)
@@ -246,6 +290,8 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
     async with http.api(w) as api:
         api.user = replace(api.user, user_id=head, role=Role.functional_head)
         assert (await api.http.get(report_url)).status_code == 404
+        assert (await api.http.get(f"{report_url}/pdf")).status_code == 404
+        assert (await api.http.get(f"{report_url}/qa-pdf")).status_code == 404
         assert (await api.http.get(list_url)).status_code == 404
         refused = await api.http.post(f"{report_url}/manager-decision", json=decision)
         assert refused.status_code in (403, 404), refused.text
@@ -261,6 +307,8 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
         )
         api.acting_as("client", Role.client)
         assert (await api.http.get(report_url)).status_code == 410
+        assert (await api.http.get(f"{report_url}/pdf")).status_code == 410
+        assert (await api.http.get(f"{report_url}/qa-pdf")).status_code == 410
         assert (await api.http.get(list_url)).status_code == 410
         gone = await api.http.post(f"{report_url}/manager-decision", json=decision)
         assert gone.status_code == 410, gone.text

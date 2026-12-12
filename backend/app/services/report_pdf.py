@@ -22,6 +22,7 @@ from xml.sax.saxutils import escape
 
 from PIL import Image as PILImage
 from PIL import ImageDraw
+from PIL import ImageFont
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
@@ -160,6 +161,8 @@ def radar_png(chart: Any, *, size: int = 720) -> bytes:
     axes = list(_value(chart, "axes", []))
     image = PILImage.new("RGB", (size, size), "white")
     draw = ImageDraw.Draw(image)
+    # The default bitmap font is about 3pt once the image is on the page.
+    font = ImageFont.load_default(size=size / 44)
     center = size / 2
     radius = size * 0.31
     count = max(1, len(axes))
@@ -208,10 +211,10 @@ def radar_png(chart: Any, *, size: int = 720) -> bytes:
             )
         )
         label = str(_value(axis, "axis", ""))[:24]
-        bounds = draw.textbbox((0, 0), label)
+        bounds = draw.textbbox((0, 0), label, font=font)
         x = center + (radius + 48) * math.cos(angle) - (bounds[2] - bounds[0]) / 2
         y = center + (radius + 48) * math.sin(angle) - (bounds[3] - bounds[1]) / 2
-        draw.text((x, y), label, fill="#172033")
+        draw.text((x, y), label, fill="#172033", font=font)
 
     if len(requirement) >= 3:
         draw.polygon(requirement, outline="#64748B", width=5)
@@ -219,9 +222,9 @@ def radar_png(chart: Any, *, size: int = 720) -> bytes:
         draw.polygon(candidate, outline="#5028E0", width=6)
     if draws_requirement:
         draw.rectangle((32, size - 52, 72, size - 42), fill="#64748B")
-        draw.text((82, size - 58), "Job Requirement", fill="#172033")
+        draw.text((82, size - 58), "Job Requirement", fill="#172033", font=font)
     draw.rectangle((300, size - 52, 340, size - 42), fill="#5028E0")
-    draw.text((350, size - 58), "Candidate Assessment", fill="#172033")
+    draw.text((350, size - 58), "Candidate Assessment", fill="#172033", font=font)
     output = io.BytesIO()
     image.save(output, format="PNG", optimize=True)
     return output.getvalue()

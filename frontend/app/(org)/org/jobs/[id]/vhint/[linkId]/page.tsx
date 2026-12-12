@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { ErrorState, LoadingRows } from "@/components/page-primitives";
-import { ReportAccessPanel } from "@/components/report-access-panel";
+import { type ReportAccess, ReportAccessPanel } from "@/components/report-access-panel";
+import { VHintDownloads } from "@/components/vhint/downloads";
 import { VHintReportView } from "@/components/vhint/report";
 import type { VHintReport } from "@/components/vhint/types";
 import { api } from "@/lib/api";
@@ -14,6 +15,7 @@ export default function VHintReportPage() {
   const { id, linkId } = useParams<{ id: string; linkId: string }>();
   const [report, setReport] = React.useState<VHintReport | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [access, setAccess] = React.useState<ReportAccess | null>(null);
   const url = `/api/v2/vhint/links/${linkId}`;
 
   React.useEffect(() => {
@@ -47,8 +49,9 @@ export default function VHintReportPage() {
         <LoadingRows />
       )}
       {/* Access, and the BGV section as the report's last part (V-12). */}
-      <div className="mt-6">
-        <ReportAccessPanel linkId={linkId} />
+      <div className="mt-6 space-y-4">
+        {report ? <VHintDownloads linkId={linkId} access={access} /> : null}
+        <ReportAccessPanel linkId={linkId} onLoad={setAccess} />
       </div>
     </div>
   );
