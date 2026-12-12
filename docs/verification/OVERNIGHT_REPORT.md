@@ -1,6 +1,6 @@
 # Run report, 2026-12-10 to 2026-12-12 (I-57)
 
-**Status:** the run stopped at 17:05 IST on 2026-12-12. Everything built so far is released. Large items remain (see "Not done").
+**Status:** the run stopped at 19:20 IST on 2026-12-12. Everything built so far is released. Large items remain (see "Not done").
 
 ## Live address
 
@@ -44,8 +44,11 @@
 | Fixes found by driving every journey | #94 | 48852500911 |
 | NAT image pinned (a release no longer replaces it) | #95 | 48852500911 |
 | Phase 5 assessment rules (browser-only proctoring, recruiter decision, project gate, question style) | #93 | 48967597832 |
+| Security patch: next 16.4.3 to 16.5.1, protobufjs, postcss-selector-parser (`npm audit --omit=dev` 3 moderate to 0) | #96 | 48980418836 |
 
-**Latest release, run 48967597832** (merged `7340b6ef`): plan was 1 add, 7 change, 1 destroy (media task definition replaced, Lambdas updated in place, no NAT, no data change). Migration log: `alembic upgrade head: 0142_proctoring_attempts_hold`. Live python digest `sha256:c2d108309dfba1c1e0eb90f708df42a6932ffa79f0fdb90a6a59af8f4664a1a5`, node digest `sha256:0f01c7b61289d6fc09d79acc9e30579ec4424262bd8f800bb7b065f8d956bcbe`. Lambda `vivekium-api` code hash matches the python digest.
+**Latest release, run 48980418836** (#96, merged 19:04 IST): plan 1 add, 7 change, 1 destroy (same shape: media task definition replaced, Lambdas updated in place). Live python digest `sha256:840c7c3174543ce65accd88af5c800db1350bef1a7f022b606f245147c820481` (vivekium-api matches), web function digest `sha256:ca601ab3b911ef0fa26b8f698e58117d621782feb36b6ebbefe50f5b391d0474`. Checked 19:15 IST: health and wake 200 on both hosts, 15 of 15 scripts 200 on `vivekium.com/login`, `/pricing` 200. One CI test (`assessments/[link_id]/page.test.tsx`, posts each ticked item) failed once and passed on re-run: flaky, not caused by the change.
+
+**Previous release, run 48967597832** (merged `7340b6ef`): plan was 1 add, 7 change, 1 destroy (media task definition replaced, Lambdas updated in place, no NAT, no data change). Migration log: `alembic upgrade head: 0142_proctoring_attempts_hold`. Live python digest `sha256:c2d108309dfba1c1e0eb90f708df42a6932ffa79f0fdb90a6a59af8f4664a1a5`, node digest `sha256:0f01c7b61289d6fc09d79acc9e30579ec4424262bd8f800bb7b065f8d956bcbe`. Lambda `vivekium-api` code hash matches the python digest.
 
 ## A serious fault found and repaired earlier
 
