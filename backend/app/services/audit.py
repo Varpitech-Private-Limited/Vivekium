@@ -256,6 +256,8 @@ ACTIVITY_ACTIONS: tuple[str, ...] = (
 #: statements back to those answers; each read is a row, written in the ONE
 #: insert `record_action` makes, in the request's own transaction.
 PRISM_PDF_DOWNLOADED = "prism_report.pdf_downloaded"
+#: The V-HINT Analysis or its Q and A; `metadata.document` says which.
+VHINT_PDF_DOWNLOADED = "vhint_analysis.pdf_downloaded"
 ASSESSMENT_TRANSCRIPT_VIEWED = "assessment_transcript.viewed"
 PRISM_CITATIONS_VIEWED = "prism_report.citations_viewed"
 
