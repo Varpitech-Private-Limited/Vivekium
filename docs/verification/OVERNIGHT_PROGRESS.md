@@ -2,7 +2,7 @@
 
 **Status:** live log of the run under register I-57 (owner away from 2026-12-10 09:00 IST). `OVERNIGHT_REPORT.md` is rewritten when the run ends.
 
-**Heartbeat:** 2026-12-11 06:27 IST
+**Heartbeat:** 2026-12-12 17:05 IST
 
 05:10 IST resume (scheduled task): #85 two LOW Trivy threads answered and resolved, merged as `e56069a9`, release running. #86 Terms paragraph restored (`3b562fe4`), main merged (`c7a47a29`), CI running. Razorpay key in production is a test key.
 
@@ -53,7 +53,9 @@ Released #86 credits, run 48677138056 success, live digest sha256:508412060b8cb6
 
 Released #88, run 48683639078 success, live digest sha256:ea2e98bb2424bf12d7d8d54a9ac727a24451cc9bf69ff5cf183e23f2f1a6c033. The release log shows the site serving its scripts; 16 of 16 scripts on `/login` answer 200 on both hosts; `media-src` lists the storage origin.
 
-**State now.** Open: #87 hosts (checks were green; behind main). **Do not merge or release #87 without the owner:** it signs everyone out once and no real sign-in has been tried with it. Proctoring: saved wip commit on `feat/phase5-proctoring` (worktree agent-abd8a4360d82ad6e9). Webhook secrets `RAZORPAY_WEBHOOK_SECRET` and `INBOUND_WEBHOOK_SECRET` under `/vivekium/production/webhooks/` are the owner's to add.
+Released #87 hosts on the owner's "Release it", run 48694298612 success, live digest sha256:43c643dc2b19d99818bfd8f8f40a81a79001dcb3a849cc0137e5170d782404e8. Checked: health and wake ok; 15 of 15 scripts answer 200 on /login on both hosts; app/login redirects to vivekium.com/login; www redirects to apex; a cookie POST from a foreign Origin gets 403; the sign-in page renders and "Create one" lands on app.vivekium.com/register. Minor: Next prefetch of /register logs a CORS error on vivekium.com (the click still works). A real sign-in is NOT yet tried: the owner tests it.
+
+**State now.** No release PR open. Proctoring: saved wip commit on `feat/phase5-proctoring` (worktree agent-abd8a4360d82ad6e9). Webhook secrets `RAZORPAY_WEBHOOK_SECRET` and `INBOUND_WEBHOOK_SECRET` under `/vivekium/production/webhooks/` are the owner's to add.
 
 ## Blockers
 
@@ -61,3 +63,14 @@ Released #88, run 48683639078 success, live digest sha256:ea2e98bb2424bf12d7d8d5
 - No `RAZORPAY_WEBHOOK_SECRET` parameter in production yet.
 
 - Wave 1 sign-in, job, apply and assessment checks need a signed-in person on production (see `WAVE1_RELEASES_2026-12-10.md`).
+
+Released #89 workers, run 48699132495 success, live digest sha256:ed622fdb95643b44eac28c09b32868032303f20bd9d6351106b45156281a4042. Verified live 02:48 UTC: a password reset for the provider admin logged `security_email.sent` and `taskrun.succeeded` with no `audit_failed` (so the worker wrote to Aurora). Inbox arrival not seen by me. Running: landing restore (fix/landing-restore) and production wiring audit (fix/production-wiring). SES: appeal drafted in chat, waiting for the owner; `_dmarc.vivekium.com` has no record.
+
+08:33 IST owner: replied to the AWS SES case from their own browser; "besides that, fix everything else". Releasing #92, then #90, then #91 (one at a time). Running: wiring audit, journey testing (fix/journeys, uses Docker), phase 5 proctoring.
+08:59 IST released #92 DMARC. #90 then #91 ship by scratchpad chain-ship.sh.
+10:02 IST released #90 landing and #91 wiring fixes, live digest sha256:c2aa11db38f8270b35f1589e502afe463da32f2b57e08c7fbc9d04d95aea4293; /, /why, /report, /company, /investment, /demo answer 200 with scripts 200. Usage limit stopped two helpers; both resumed at 10:01 (journeys, proctoring PR #93).
+
+23:18 IST resume (scheduled task): #94 journey fixes had merged at 10:31 and its release (run 48717621316) waited at `Production` approval; approved. #93: stale report test fixed; its migration `0142` no longer drops a column (register pending change 31, owner's yes needed). CI running.
+
+16:48 IST resume (scheduled task): #93 phase 5 checks all green, merged as `7340b6ef`; release run 48967597832 started. #94 and #95 were released earlier (run 48852500911 success).
+17:05 IST: release run 48967597832 (#93 phase 5) approved after plan review (1 add, 7 change, 1 destroy), success; migrated_to 0142_proctoring_attempts_hold; health and wake 200 on both hosts, 15 of 15 scripts 200, 10 public pages 200. OVERNIGHT_REPORT.md rewritten. No open release PR. Next (unstarted, large): media task access to uploads bucket and database, phase 4 AI layer, BGV PDF section, V-HINT steps 10 and 11, restore rehearsal, security review.
