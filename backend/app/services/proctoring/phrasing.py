@@ -29,7 +29,6 @@ from app.models.proctoring import (
     OUTCOME_TECHNICAL_FAILURE,
     OUTCOME_TERMINATED_INTEGRITY,
     OUTCOME_TERMINATED_WARNINGS,
-    POLICY_TERMINATE,
 )
 from app.services.proctoring import catalog
 from app.services.proctoring.config import ProctoringConfig
@@ -44,9 +43,11 @@ __all__ = [
     "outcome_sentence",
     "warning_message",
     "termination_message",
+    "HOLD_MESSAGE",
+    "DECISION_CONTINUED",
+    "DECISION_STOPPED",
     "pause_message",
     "pause_summary",
-    "speech_highlight",
     "candidate_rules",
     "blocked_kind",
     "blocked_item_sentence",
@@ -56,7 +57,6 @@ __all__ = [
     "CLOSING",
     "INFORMATIONAL_NOTE",
     "BLOCKED_ACTIONS_NOTE",
-    "AUDIO_UNAVAILABLE",
     "MONITORING_REDUCED_RATE",
     "CAMERA_ANALYSIS_FAILING",
     "MONITORING_COMPONENT_STOPPED",
@@ -112,10 +112,6 @@ INFORMATIONAL_NOTE = (
 BLOCKED_ACTIONS_NOTE = (
     "Copy-paste, right-click, and developer tools are blocked during the "
     "assessment. The candidate attempted these {times}."
-)
-AUDIO_UNAVAILABLE = (
-    "Audio monitoring was not available for this assessment, so a second "
-    "voice could not have been detected."
 )
 MONITORING_REDUCED_RATE = (
     "The candidate's device could not keep up with the usual monitoring rate, "
@@ -205,20 +201,20 @@ def duration_phrase(total_ms: int | None) -> str:
 # (more than one screen is connected or it is not).
 
 _FINDINGS: dict[str, str] = {
-    "FULLSCREEN_EXITED": "Left the assessment screen {times}, for about {duration}.",
-    "WINDOW_FOCUS_LOST": "Left the assessment screen {times}, for about {duration}.",
-    "DEVICE_DETECTED_PHONE": "A phone was visible on camera {times}, for about {duration}.",
-    "DEVICE_DETECTED_LAPTOP": "A laptop was visible on camera {times}, for about {duration}.",
+    "FULLSCREEN_EXITED": "Left the assessment screen {times}, for {duration}.",
+    "WINDOW_FOCUS_LOST": "Left the assessment screen {times}, for {duration}.",
+    "DEVICE_DETECTED_PHONE": "A phone was visible on camera {times}, for {duration}.",
+    "DEVICE_DETECTED_LAPTOP": "A laptop was visible on camera {times}, for {duration}.",
     "DEVICE_DETECTED_SCREEN": (
         "A second screen or television was visible on camera {times}, for "
-        "about {duration}."
+        "{duration}."
     ),
-    "SECOND_PERSON_DETECTED": "Another person appeared on camera {times}, for about {duration}.",
+    "SECOND_PERSON_DETECTED": "Another person appeared on camera {times}, for {duration}.",
     "SECOND_VOICE_DETECTED": "Another voice was heard {times} during the assessment.",
-    "FACE_ABSENT_BRIEF": "The candidate was out of camera view {times}, for about {duration}.",
-    "FACE_ABSENT_MODERATE": "The candidate was out of camera view {times}, for about {duration}.",
+    "FACE_ABSENT_BRIEF": "The candidate was out of camera view {times}, for {duration}.",
+    "FACE_ABSENT_MODERATE": "The candidate was out of camera view {times}, for {duration}.",
     "FACE_ABSENT_EXTENDED": (
-        "The candidate was out of camera view for about {duration}, and the "
+        "The candidate was out of camera view for {duration}, and the "
         "assessment was ended."
     ),
     "MULTIPLE_DISPLAYS_DETECTED": (
@@ -234,7 +230,7 @@ _FINDINGS: dict[str, str] = {
         "the angle of the camera."
     ),
     "CAMERA_OBSTRUCTED": (
-        "The camera was covered for about {duration}, and the assessment was "
+        "The camera was covered for {duration}, and the assessment was "
         "ended."
     ),
     # The four losses PAUSE the assessment (catalog Path P, 2026-09-24). The
@@ -254,11 +250,11 @@ _FINDINGS: dict[str, str] = {
         "The microphone stopped working {times} during the assessment."
     ),
     "CAMERA_STREAM_INTERRUPTED": (
-        "The camera stream was interrupted {times}, for about {duration}, and "
+        "The camera stream was interrupted {times}, for {duration}, and "
         "recovered."
     ),
     "MIC_STREAM_INTERRUPTED": (
-        "The microphone stream was interrupted {times}, for about {duration}, "
+        "The microphone stream was interrupted {times}, for {duration}, "
         "and recovered."
     ),
     "DEVICE_RECOVERED": (
@@ -275,13 +271,13 @@ _FINDINGS: dict[str, str] = {
     ),
     "SPEECH_DURING_NON_AUDIO_QUESTION": (
         "The candidate spoke {times} while answering questions that do not "
-        "take a spoken answer, for about {duration} in total. Speaking is "
+        "take a spoken answer, for {duration} in total. Speaking is "
         "noted and never ends an assessment; it can be the candidate thinking "
         "aloud or reading a question to themselves."
     ),
     "SUSTAINED_HIGH_SOUND_LEVEL": (
         "The microphone picked up a sustained high sound level {times}, for "
-        "about {duration} in total. This is a rough reading of the microphone "
+        "{duration} in total. This is a rough reading of the microphone "
         "and cannot tell shouting from a loud room, a fan, music or the "
         "microphone's own volume settings, so it is noted for context only. "
         "It never earns a warning and never ends an assessment."
@@ -291,11 +287,11 @@ _FINDINGS: dict[str, str] = {
         "the assessment could not continue."
     ),
     "INTEGRITY_CHECK_WARNING": (
-        "The monitoring components stopped responding {times}, for about "
+        "The monitoring components stopped responding {times}, for "
         "{duration}, and recovered."
     ),
     "MONITORING_INTERRUPTED": (
-        "Monitoring was interrupted for about {duration} during the assessment."
+        "Monitoring was interrupted for {duration} during the assessment."
     ),
     "SESSION_QUALITY_DEGRADED": MONITORING_REDUCED_RATE,
     "LOW_LIGHT": (
@@ -307,6 +303,22 @@ _FINDINGS: dict[str, str] = {
         "{answers} completed far faster than the candidate's own typing "
         "elsewhere in the assessment makes likely. This can also happen when a "
         "candidate has planned their answer in advance."
+    ),
+    "QUICK_ANSWER_AFTER_GAP": (
+        "{answers} typed in a very short time after a long stretch with no "
+        "typing. This can also happen when a candidate thinks an answer "
+        "through before writing it."
+    ),
+    "RECRUITER_CONTINUED": (
+        "After the third attempt the hiring team chose to let the assessment "
+        "continue."
+    ),
+    "RECRUITER_STOPPED": (
+        "After the third attempt the hiring team chose to stop the assessment."
+    ),
+    "HOLD_ENDED_AT_CLOSURE": (
+        "After the third attempt the assessment waited for a decision and ended "
+        "when the job closed."
     ),
     "UNIFORM_TEXT_ENTRY": (
         "{answers} entered in a single uninterrupted stretch with almost no "
@@ -397,17 +409,16 @@ _ACTIVITY: dict[str, str] = {
     "LOW_LIGHT": "Lighting was poor",
     "BLOCKED_ACTION_ATTEMPTED": "A blocked action was attempted",
     "FAST_TEXT_ENTRY": "An answer was typed much faster than the candidate's usual pace",
+    "QUICK_ANSWER_AFTER_GAP": "An answer was typed very quickly after a long stretch with no typing",
+    "RECRUITER_CONTINUED": "The hiring team chose to continue the assessment",
+    "RECRUITER_STOPPED": "The hiring team chose to stop the assessment",
+    "HOLD_ENDED_AT_CLOSURE": "The job closed while the assessment waited for a decision",
     "UNIFORM_TEXT_ENTRY": "An answer was typed in one uninterrupted stretch",
     "LOW_TYPED_RATIO": "An answer contained more text than was typed",
     "MOUSE_BEHAVIOR_DEVIATION": "Pointer movement differed from the candidate's usual pattern",
     "AI_TEXT_SIGNAL": "An answer showed some characteristics of AI-generated text",
 }
 
-#: Once per session the audio note is the one degraded-quality event that is
-#: about the platform rather than the device.
-AUDIO_UNAVAILABLE_NOTE = "audio_analysis_unavailable"
-AUDIO_FAILED_NOTE = "audio_analysis_failed"
-AUDIO_ACTIVITY = "Audio monitoring was not available"
 #: The browser's camera analysis failed on frame after frame (`camera.ts`). A
 #: phone or a second person could have gone unnoticed for that stretch, so the
 #: report says so rather than reading as an all-clear.
@@ -419,8 +430,6 @@ def activity_description(event_type: str, metadata: dict | None = None) -> str:
     if event_type not in catalog.CATALOG:
         raise KeyError(f"{event_type!r} is not a proctoring event type")
     note = (metadata or {}).get("note")
-    if event_type == "SESSION_QUALITY_DEGRADED" and note in (AUDIO_UNAVAILABLE_NOTE, AUDIO_FAILED_NOTE):
-        return AUDIO_ACTIVITY
     if event_type == "SESSION_QUALITY_DEGRADED" and note == CAMERA_ANALYSIS_FAILING_NOTE:
         return CAMERA_ANALYSIS_FAILING_ACTIVITY
     if event_type == "BLOCKED_ACTION_ATTEMPTED":
@@ -492,10 +501,13 @@ def system_action(
     terminated: bool,
     paused: bool = False,
     resumed: bool = False,
+    held: bool = False,
 ) -> str:
     """The "What the system did" cell."""
     if terminated:
         return "Ended the assessment"
+    if held:
+        return "Paused the assessment for the hiring team's decision"
     if warning_issued and warning_number is not None:
         return f"Issued the {ordinal_word(warning_number)} warning"
     if paused:
@@ -531,16 +543,6 @@ def pause_summary(*, pauses: int, resumed: int, ended: bool) -> str | None:
     return base + "."
 
 
-def speech_highlight(times: int) -> str:
-    """The summary line for speaking during questions that do not take a
-    spoken answer, once it has happened often enough to be highlighted."""
-    return (
-        f"The candidate spoke {count_word(times)} during questions that do not "
-        "take a spoken answer, which is highlighted because it happened "
-        "repeatedly. It did not affect whether the assessment continued."
-    )
-
-
 # ── Outcome (section 7.3) ────────────────────────────────────────────────────
 
 _CAMERA_REASONS = frozenset(
@@ -557,9 +559,14 @@ def outcome_sentence(outcome: str, *, warnings: int, termination_reason: str | N
             f"{count_word(warnings)} during the session."
         )
     if outcome == OUTCOME_TERMINATED_WARNINGS:
+        if termination_reason == catalog.HOLD_ENDED_AT_CLOSURE:
+            return (
+                "Assessment ended early. After the third attempt it waited for a "
+                "decision, and it ended when the job closed."
+            )
         return (
-            "Assessment ended early. The candidate crossed the warning limit "
-            "and, per your setting for this role, the assessment was stopped."
+            "Assessment ended early. After the third attempt the hiring team "
+            "chose to stop it."
         )
     if outcome == OUTCOME_TERMINATED_INTEGRITY:
         if termination_reason == "IDENTITY_MISMATCH":
@@ -612,62 +619,64 @@ _WARNINGS: dict[str, tuple[str, str]] = {
         "You left the assessment window",
         "keep this window in front until you finish",
     ),
-    "DEVICE_DETECTED_PHONE": (
-        "A phone was detected on camera",
-        "move it out of view",
+    "BLOCKED_ACTION_ATTEMPTED": (
+        "Copying and pasting are blocked in this assessment",
+        "type your answers yourself",
     ),
-    "DEVICE_DETECTED_LAPTOP": (
-        "A laptop was detected on camera",
-        "move it out of view",
+    "FAST_TEXT_ENTRY": (
+        "Your last answer was entered much faster than your own typing earlier",
+        "type your answers yourself as you think them through",
     ),
-    "DEVICE_DETECTED_SCREEN": (
-        "A second screen was detected on camera",
-        "move it out of view or switch it off",
-    ),
-    "SECOND_PERSON_DETECTED": (
-        "Another person was detected on camera",
-        "make sure you are alone in the room",
-    ),
-    "SECOND_VOICE_DETECTED": (
-        "Another voice was heard",
-        "make sure nobody else is speaking near you",
-    ),
-    "FACE_ABSENT_MODERATE": (
-        "Your face was out of camera view",
-        "stay in front of the camera",
-    ),
-    "MULTIPLE_DISPLAYS_DETECTED": (
-        "More than one screen is connected to your computer",
-        "disconnect the extra screen",
+    "QUICK_ANSWER_AFTER_GAP": (
+        "Your last answer was entered very quickly after a long pause",
+        "type your answers yourself as you think them through",
     ),
 }
 
+#: What the candidate reads while the exam waits for the recruiter (P-33).
+HOLD_MESSAGE = (
+    "This is the third time a rule of this assessment was broken, so the "
+    "assessment is paused and its clock has stopped. The hiring team has been "
+    "asked whether it continues. Your answers so far are saved. You can wait "
+    "here or close this page and come back later; the assessment will be "
+    "where you left it."
+)
+#: What the recruiter is told their decision did.
+DECISION_CONTINUED = (
+    "The assessment continues. The candidate can carry on where they left off."
+)
+DECISION_STOPPED = (
+    "The assessment has been stopped. What the candidate answered is assessed."
+)
 
-def warning_message(
-    event_type: str, *, number: int, max_warnings: int, policy: str
-) -> str:
+
+def warning_message(event_type: str, *, number: int, max_warnings: int) -> str:
     """The whole warning, composed server-side so the client never words it.
 
-    First and second warnings tell the candidate where they stand; the last
-    one says what the recruiter's setting decided.
+    Only the attempts before the last are warnings: the last one holds the
+    exam (`HOLD_MESSAGE`).
     """
     if event_type not in _WARNINGS:
         raise KeyError(f"{event_type!r} is not a warning event")
+    if number >= max_warnings:
+        raise ValueError("the last attempt holds the exam; it is not a warning")
     what, do = _WARNINGS[event_type]
     total = number_word(max_warnings)
-    if number >= max_warnings:
-        if policy == POLICY_TERMINATE:
-            return f"{what}. Your assessment has ended."
-        return f"{what}. You may continue, but this has been noted in your report."
-    if number == 1:
-        return f"{what}. Please {do}. This is your first of {total} warnings."
     remaining = max_warnings - number
     if remaining == 1:
-        tail = "one more and your assessment may end"
+        tail = (
+            "one more and your assessment will be paused while the hiring team "
+            "decides whether it continues"
+        )
     else:
-        tail = f"{number_word(remaining)} more and your assessment may end"
+        tail = (
+            f"{number_word(remaining)} more and your assessment will be paused "
+            "while the hiring team decides whether it continues"
+        )
+    if number == 1:
+        return f"{what}. Please {do}. This is your first of {total} warnings, {tail}."
     return (
-        f"{what} again. Please {do}. This is your {ordinal_word(number)} of "
+        f"{what}. Please {do}. This is your {ordinal_word(number)} of "
         f"{total} warnings, {tail}."
     )
 
@@ -709,10 +718,16 @@ _TERMINATIONS: dict[str, str] = {
         "working again within the time allowed."
     ),
 }
-_TERMINATION_WARNINGS = (
-    "Your assessment has ended because the warning limit for this role was "
-    "reached."
-)
+_TERMINATION_STOPPED: dict[str, str] = {
+    catalog.RECRUITER_STOPPED: (
+        "Your assessment has ended because the hiring team decided to stop it "
+        "after the third time a rule was broken."
+    ),
+    catalog.HOLD_ENDED_AT_CLOSURE: (
+        "Your assessment has ended because the role closed before the hiring "
+        "team decided whether it continues."
+    ),
+}
 _TERMINATION_TAIL = (
     " Your answers up to this point have been saved, and the hiring team has "
     "been told why the assessment ended."
@@ -721,7 +736,9 @@ _TERMINATION_TAIL = (
 
 def termination_message(reason_code: str, *, outcome: str) -> str:
     if outcome == OUTCOME_TERMINATED_WARNINGS:
-        return _TERMINATION_WARNINGS + _TERMINATION_TAIL
+        if reason_code not in _TERMINATION_STOPPED:
+            raise KeyError(f"{reason_code!r} is not a stop reason")
+        return _TERMINATION_STOPPED[reason_code] + _TERMINATION_TAIL
     if reason_code not in _TERMINATIONS:
         raise KeyError(f"{reason_code!r} is not a termination reason")
     return _TERMINATIONS[reason_code] + _TERMINATION_TAIL
@@ -810,39 +827,25 @@ def candidate_rules(config: ProctoringConfig) -> list[str]:
             "If your camera or microphone stops, the assessment ends, so check "
             "both before you start."
         )
-    sources = "Leaving the window, and a phone or another person on camera,"
-    if config.audio_analysis_available:
-        sources = (
-            "Leaving the window, a phone or another person on camera, and "
-            "another voice nearby"
-        )
     rules = [
-        "Your camera and microphone must stay on for the whole assessment.",
+        (
+            "Your camera and microphone record the session for the hiring team "
+            "and must stay on for the whole assessment. Nothing is judged from "
+            "the picture or the sound."
+        ),
         (
             "Stay in fullscreen and keep this window in front until you finish. "
-            f"{sources} each earn a warning. You have {warnings} warnings, and "
-            "the hiring team has decided what happens at the last one."
+            "Each of these counts as one attempt to break the rules: leaving "
+            "fullscreen, switching tab or leaving the window, trying to copy or "
+            "paste, typing far faster than you did earlier, and entering an "
+            f"answer very quickly after a long pause. You have {warnings} "
+            "attempts. At the last one the assessment pauses with its clock "
+            "stopped until the hiring team decides whether it continues."
         ),
         pause_rule,
     ]
-    if config.audio_analysis_available:
-        rules.append(
-            "Make sure nobody else is speaking near you. Another voice heard "
-            "clearly earns a warning; your own voice never does."
-        )
-        rules.append(
-            "Speak only when a question asks for a spoken answer. Speaking at "
-            "other times is noted in the report, but it never ends your "
-            "assessment."
-        )
     rules.extend(
         [
-            (
-                "If the sound level around you stays high for a while, a short "
-                "reminder appears on screen and the report notes it. It is a "
-                "note only and never earns a warning. Your spoken answers are "
-                "not counted."
-            ),
             (
                 "Copying, cutting, pasting and dragging text are blocked, and "
                 "every attempt is noted in the report."
@@ -873,6 +876,11 @@ REPORT_STATE_MESSAGES: dict[str, str] = {
     "in_progress": (
         "The monitored session has not ended yet. The Proctoring Report is "
         "written once it does."
+    ),
+    "awaiting_decision": (
+        "The candidate broke the assessment rules for the third time, so the "
+        "assessment is paused with its clock stopped. Choose whether it "
+        "continues or stops. The video recording is available to watch first."
     ),
     "generating": (
         "The Proctoring Report is being prepared and will appear here shortly."

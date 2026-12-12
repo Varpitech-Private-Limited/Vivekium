@@ -1,4 +1,4 @@
-# version: 2
+# version: 3
 # Write one fill-in-the-blank question for one skill.
 # services/assessment_formats/generation.write_structured.
 #
@@ -20,5 +20,7 @@ RULES:
 - The `prompt` is the one-line instruction shown above the template, such as "Complete the sentence."
 - Ground it in the kind of work the role summary and this candidate's resume describe.
 - Never mention scores, grades or how the answer will be marked.
+
+STYLE: test understanding of concepts and fundamentals the candidate can use at work. Never ask them to recall a particular file, line, function, parameter or bug, and never ask obscure or dead documentation trivia. Keep the tone friendly.
 
 Return JSON {"prompt":"...","payload":{"template":"The ___ pattern is used for ___.","blanks":[{"index":0,"accepted":["observer"],"case_sensitive":false},{"index":1,"accepted":["event notification","events"],"case_sensitive":false}]}}.

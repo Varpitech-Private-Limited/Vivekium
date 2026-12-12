@@ -39,6 +39,7 @@ def generate_candidate_questions(link_id: str):
     """
     from app.models.candidate import JobCandidateLink
     from app.models.job import Job
+    from app.services.projects import gate as project_gate
     from app.services.assessment_questions.generate import (
         generate_candidate_questions as _generate,
     )
@@ -51,6 +52,14 @@ def generate_candidate_questions(link_id: str):
             job = await session.get(Job, link.job_id)
             if job is None:
                 raise ValueError(f"Job {link.job_id} not found")
+            waiting = await project_gate.waiting_on(session, job, link.candidate_id)
+            if waiting is not None:
+                # S-30: the start asks again once the projects are parsed.
+                logger.warning(
+                    "assessment_questions.waiting_for_projects link_id=%s state=%s",
+                    link_id, waiting,
+                )
+                return
             result = await _generate(session, job, link)
             await session.commit()
             logger.info(

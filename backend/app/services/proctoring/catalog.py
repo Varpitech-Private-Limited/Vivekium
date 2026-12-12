@@ -3,13 +3,14 @@
 FOUR PATHS (proctoring-spec-doc.md section 4.0, and the master prompt's
 Phase 3 for the fourth), decided HERE and only here:
 
-    A   immediate termination. Proctoring itself has been defeated, so the
-        assessment can no longer be considered valid. No warning, no
-        recruiter preference consulted.
-    B   the shared three-warning counter. Shared across every Path B type:
-        a tab switch, a phone and a second person together use all three,
-        deliberately, because separate counters would allow twelve incidents
-        before any consequence.
+    A   immediate termination. Monitoring itself stopped and did not come
+        back, or the device pause ran out. Since P-32 nothing seen by the
+        camera or heard by the microphone is on this path.
+    B   a malpractice attempt (P-33, 2026-11-30): the shared counter of
+        three. Only the five browser-detected acts are on it, and one act
+        counts once (`ingestion`, the merge window). The third holds the exam
+        until the recruiter chooses continue or stop (`hold.py`); nothing
+        ends an exam at the third attempt on its own.
     C   logged only. Never a warning, never a termination.
     P   a PAUSE (2026-09-24). The camera or the microphone stopped. The
         assessment and its clock stop, the candidate is told what to fix and
@@ -79,6 +80,10 @@ __all__ = [
     "DEVICE_RECOVERED",
     "SOUND_LEVEL",
     "DEVICE_REASONS",
+    "ATTEMPT_BLOCKED_ACTIONS",
+    "RECRUITER_CONTINUED",
+    "RECRUITER_STOPPED",
+    "HOLD_ENDED_AT_CLOSURE",
     "INTERRUPTED_FORM",
     "GROUP_SCREEN",
     "GROUP_CAMERA",
@@ -105,23 +110,12 @@ GROUP_SYSTEM = "system"
 
 @dataclass(frozen=True)
 class EventSpec:
-    """One catalog entry.
-
-    `cooldown` names the `ProctoringConfig` field holding the seconds during
-    which a repeat of this type (or of its `cooldown_key` family) is logged
-    but does not warn again. None means no cooldown applies.
-    `once_per_session` means the first occurrence takes the path and every
-    later one is recorded on Path C; that is how "more than one display" is
-    reported without burning three warnings in three minutes.
-    """
+    """One catalog entry."""
 
     event_type: str
     path: str
     group: str
     client_emittable: bool
-    cooldown: str | None = None
-    cooldown_key: str | None = None
-    once_per_session: bool = False
 
     @property
     def terminates(self) -> bool:
@@ -137,57 +131,45 @@ class EventSpec:
 
 
 _ENTRIES: tuple[EventSpec, ...] = (
-    # ── Path A: immediate termination (section 4.1) ──────────────────────────
-    EventSpec("IDENTITY_MISMATCH", PATH_A, GROUP_CAMERA, client_emittable=False),
-    EventSpec("CAMERA_OBSTRUCTED", PATH_A, GROUP_CAMERA, client_emittable=True),
-    EventSpec("FACE_ABSENT_EXTENDED", PATH_A, GROUP_CAMERA, client_emittable=True),
+    # ── Path A: immediate termination. Monitoring itself stopped. ───────────
     EventSpec("INTEGRITY_CHECK_FAILED", PATH_A, GROUP_SYSTEM, client_emittable=True),
     # Server-derived ends of the pause path. Always a technical failure
     # (`ingestion._ALWAYS_TECHNICAL`); the report says which device stopped.
     EventSpec("DEVICE_PAUSE_LIMIT_EXCEEDED", PATH_A, GROUP_SYSTEM, client_emittable=False),
     EventSpec("DEVICE_RECOVERY_TIMED_OUT", PATH_A, GROUP_SYSTEM, client_emittable=False),
-    # ── Path P: the device pause (master prompt, Phase 3) ────────────────────
+    # ── Path P: the device pause (kept by P-32 so recordings stay complete) ──
     EventSpec("CAMERA_PERMISSION_LOST", PATH_P, GROUP_CAMERA, client_emittable=True),
     EventSpec("MIC_PERMISSION_LOST", PATH_P, GROUP_AUDIO, client_emittable=True),
     EventSpec("CAMERA_STREAM_FAILED", PATH_P, GROUP_CAMERA, client_emittable=True),
     EventSpec("MIC_STREAM_FAILED", PATH_P, GROUP_AUDIO, client_emittable=True),
-    # ── Path B: the shared warning counter (section 4.2) ─────────────────────
+    # ── Path B: the five malpractice attempts (P-33) ─────────────────────────
+    # Leaving full screen; switching tab or leaving the window; trying to copy
+    # or paste (blocked; `ingestion.classify` keeps only clipboard and drop
+    # attempts here); typing implausibly fast; answering in a very short time
+    # after a long gap. The last two are derived by the server from the answer
+    # field's timings (`behaviour.py`) and never from a spoken answer.
     EventSpec("FULLSCREEN_EXITED", PATH_B, GROUP_SCREEN, client_emittable=True),
     EventSpec("WINDOW_FOCUS_LOST", PATH_B, GROUP_SCREEN, client_emittable=True),
-    EventSpec(
-        "DEVICE_DETECTED_PHONE", PATH_B, GROUP_CAMERA, client_emittable=True,
-        cooldown="object_cooldown_seconds", cooldown_key="DEVICE_DETECTED_PHONE",
-    ),
-    EventSpec(
-        "DEVICE_DETECTED_LAPTOP", PATH_B, GROUP_CAMERA, client_emittable=True,
-        cooldown="object_cooldown_seconds", cooldown_key="DEVICE_DETECTED_LAPTOP",
-    ),
-    EventSpec(
-        "DEVICE_DETECTED_SCREEN", PATH_B, GROUP_CAMERA, client_emittable=True,
-        cooldown="object_cooldown_seconds", cooldown_key="DEVICE_DETECTED_SCREEN",
-    ),
-    EventSpec(
-        "SECOND_PERSON_DETECTED", PATH_B, GROUP_CAMERA, client_emittable=True,
-        cooldown="second_person_cooldown_seconds", cooldown_key="SECOND_PERSON_DETECTED",
-    ),
-    EventSpec("SECOND_VOICE_DETECTED", PATH_B, GROUP_AUDIO, client_emittable=False),
-    EventSpec(
-        "FACE_ABSENT_MODERATE", PATH_B, GROUP_CAMERA, client_emittable=True,
-        cooldown="face_absent_moderate_cooldown_seconds", cooldown_key="FACE_ABSENT_MODERATE",
-    ),
-    EventSpec(
-        "MULTIPLE_DISPLAYS_DETECTED", PATH_B, GROUP_SCREEN, client_emittable=True,
-        once_per_session=True,
-    ),
-    # ── Path C: logged only (section 4.3, 4.4, 9) ────────────────────────────
-    EventSpec("FACE_ABSENT_BRIEF", PATH_C, GROUP_CAMERA, client_emittable=True),
-    EventSpec("IDENTITY_CHECK_MISMATCH", PATH_C, GROUP_CAMERA, client_emittable=True),
-    EventSpec(
-        "LOW_LIGHT", PATH_C, GROUP_CAMERA, client_emittable=True,
-        cooldown="low_light_cooldown_seconds", cooldown_key="LOW_LIGHT",
-    ),
-    EventSpec("BLOCKED_ACTION_ATTEMPTED", PATH_C, GROUP_SCREEN, client_emittable=True),
-    EventSpec("FAST_TEXT_ENTRY", PATH_C, GROUP_ANSWERS, client_emittable=False),
+    EventSpec("BLOCKED_ACTION_ATTEMPTED", PATH_B, GROUP_SCREEN, client_emittable=True),
+    EventSpec("FAST_TEXT_ENTRY", PATH_B, GROUP_ANSWERS, client_emittable=False),
+    EventSpec("QUICK_ANSWER_AFTER_GAP", PATH_B, GROUP_ANSWERS, client_emittable=False),
+    # ── Path C: logged only ──────────────────────────────────────────────────
+    # Camera and sound observations (P-32): nothing produces them any more.
+    # The identifiers stay so a session recorded before still reads.
+    EventSpec("DEVICE_DETECTED_PHONE", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("DEVICE_DETECTED_LAPTOP", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("DEVICE_DETECTED_SCREEN", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("SECOND_PERSON_DETECTED", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("SECOND_VOICE_DETECTED", PATH_C, GROUP_AUDIO, client_emittable=False),
+    EventSpec("FACE_ABSENT_BRIEF", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("FACE_ABSENT_MODERATE", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("FACE_ABSENT_EXTENDED", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("CAMERA_OBSTRUCTED", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("IDENTITY_MISMATCH", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("IDENTITY_CHECK_MISMATCH", PATH_C, GROUP_CAMERA, client_emittable=False),
+    EventSpec("LOW_LIGHT", PATH_C, GROUP_CAMERA, client_emittable=False),
+    # A connected second screen is not one of the five attempts.
+    EventSpec("MULTIPLE_DISPLAYS_DETECTED", PATH_C, GROUP_SCREEN, client_emittable=True),
     EventSpec("UNIFORM_TEXT_ENTRY", PATH_C, GROUP_ANSWERS, client_emittable=False),
     EventSpec("LOW_TYPED_RATIO", PATH_C, GROUP_ANSWERS, client_emittable=False),
     EventSpec("MOUSE_BEHAVIOR_DEVIATION", PATH_C, GROUP_ANSWERS, client_emittable=False),
@@ -201,18 +183,12 @@ _ENTRIES: tuple[EventSpec, ...] = (
     # recovery is never a consequence; the SERVER decides whether it came
     # inside the grace.
     EventSpec("DEVICE_RECOVERED", PATH_C, GROUP_SYSTEM, client_emittable=True),
-    EventSpec(
-        "SPEECH_DURING_NON_AUDIO_QUESTION", PATH_C, GROUP_AUDIO, client_emittable=False
-    ),
-    # A sustained, uncalibrated microphone level above the room's own floor.
-    # An ADVISORY, never a warning: it is not Path B on purpose, so it can
-    # never reach the three-warning counter whatever the policy (owner mission
-    # 2026-11-01, item B). The browser measures it; `ingestion._loud` refuses
-    # a report that is too short, inside the cooldown or during a spoken answer.
-    EventSpec(
-        "SUSTAINED_HIGH_SOUND_LEVEL", PATH_C, GROUP_AUDIO, client_emittable=True,
-        cooldown="loud_cooldown_seconds", cooldown_key="SUSTAINED_HIGH_SOUND_LEVEL",
-    ),
+    EventSpec("SPEECH_DURING_NON_AUDIO_QUESTION", PATH_C, GROUP_AUDIO, client_emittable=False),
+    EventSpec("SUSTAINED_HIGH_SOUND_LEVEL", PATH_C, GROUP_AUDIO, client_emittable=False),
+    # The recruiter's decision on a held exam (P-33, `hold.py`). Server only.
+    EventSpec("RECRUITER_CONTINUED", PATH_C, GROUP_SYSTEM, client_emittable=False),
+    EventSpec("RECRUITER_STOPPED", PATH_C, GROUP_SYSTEM, client_emittable=False),
+    EventSpec("HOLD_ENDED_AT_CLOSURE", PATH_C, GROUP_SYSTEM, client_emittable=False),
 )
 
 CATALOG: dict[str, EventSpec] = {entry.event_type: entry for entry in _ENTRIES}
@@ -226,7 +202,14 @@ LOGGED_ONLY: frozenset[str] = frozenset(e.event_type for e in _ENTRIES if e.path
 PAUSING: frozenset[str] = frozenset(e.event_type for e in _ENTRIES if e.pauses)
 
 DEVICE_RECOVERED = "DEVICE_RECOVERED"
-SOUND_LEVEL = "SUSTAINED_HIGH_SOUND_LEVEL"
+#: The four acts the browser itself reports as an attempt; the fifth and the
+#: typing rule are server-derived. A blocked action counts only when it is one
+#: of these (copy, cut, paste or a drop); a refused right-click does not.
+ATTEMPT_BLOCKED_ACTIONS: frozenset[str] = frozenset({"copy", "cut", "paste", "drop"})
+RECRUITER_CONTINUED = "RECRUITER_CONTINUED"
+RECRUITER_STOPPED = "RECRUITER_STOPPED"
+HOLD_ENDED_AT_CLOSURE = "HOLD_ENDED_AT_CLOSURE"
+
 #: The two ways the pause path ends a session.
 DEVICE_REASONS: frozenset[str] = frozenset(
     {"DEVICE_PAUSE_LIMIT_EXCEEDED", "DEVICE_RECOVERY_TIMED_OUT"}

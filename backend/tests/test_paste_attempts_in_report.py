@@ -24,7 +24,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.models.proctoring import POLICY_TERMINATE
 from app.schemas.proctoring import EventBatchIn, EventIn
 from app.services.proctoring import catalog, ingestion, phrasing
 from app.services.proctoring import report as proctoring_report
@@ -66,15 +65,12 @@ def _compose(actions: list[str | None]) -> dict:
         assessment_name="Tatva Assessment for a role",
         ps=_Ps(),
         events=[_blocked(minute, action) for minute, action in enumerate(actions)],
-        audio_available=True,
     )
 
 
-def test_blocking_is_path_c_and_the_browser_may_report_it() -> None:
+def test_a_blocked_action_is_an_attempt_the_browser_reports() -> None:
     spec = catalog.spec_for("BLOCKED_ACTION_ATTEMPTED")
-    assert spec.path == catalog.PATH_C
-    assert spec.client_emittable
-    assert not spec.warns and not spec.terminates
+    assert spec.path == catalog.PATH_B and spec.client_emittable
 
 
 def test_each_kind_is_itemised_in_a_fixed_order_after_the_blocked_sentence() -> None:
@@ -140,16 +136,15 @@ def test_no_attempt_means_no_blocked_lines() -> None:
 
 
 @pytest.mark.asyncio
-async def test_every_attempt_is_stored_and_none_warns_even_under_terminate() -> None:
-    """Through the real ingestion path and the real table: five attempts in
-    one batch are five rows on Path C, no warning is issued, the session
-    carries on, and the generated report itemises them."""
+async def test_every_attempt_is_stored_and_one_batch_takes_one_warning() -> None:
+    """Five blocked actions in one batch are five rows, one warning (P-33),
+    and the report itemises them."""
     from app.core.db import superadmin_scope
 
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
-        await _seed(factory, fx, policy=POLICY_TERMINATE)
+        await _seed(factory, fx)
         now = datetime.now(timezone.utc)
         batch = EventBatchIn(
             events=[
@@ -166,14 +161,14 @@ async def test_every_attempt_is_stored_and_none_warns_even_under_terminate() -> 
                 async with superadmin_scope(s):
                     ps = await _load(s, fx)
                     out = await ingestion.ingest(
-                        s, ps, POLICY_TERMINATE, batch, now=now, enqueue=fx.enqueue
+                        s, ps, batch, now=now, enqueue=fx.enqueue
                     )
                     assert out.accepted == 5
-                    assert out.warning is None and out.termination is None
-                    assert out.warnings_used == 0
+                    assert out.warning is not None and out.termination is None
+                    assert out.warnings_used == 1
                     rows = await _events(s, fx)
                     assert [row.event_type for row in rows] == ["BLOCKED_ACTION_ATTEMPTED"] * 5
-                    assert {row.path for row in rows} == {catalog.PATH_C}
+                    assert sum(row.warning_issued for row in rows) == 1
                     assert sorted(row.metadata_json["action"] for row in rows) == [
                         "copy", "drop", "paste", "paste", "print",
                     ]

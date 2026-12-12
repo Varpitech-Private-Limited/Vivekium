@@ -88,8 +88,14 @@ def declare_upload(
     limits: ProjectLimits,
 ) -> str:
     """The checks one project file passes before its signed upload link is
-    issued. Unsupported FORMATS are accepted and recorded downstream."""
+    issued. A ZIP only (S-30); unsupported formats INSIDE it are recorded
+    downstream."""
     name = _normalise_filename(filename)
+    if not name.lower().endswith(".zip"):
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Upload your project as a ZIP file, or give a public GitHub link.",
+        )
     if size_bytes > limits.max_file_bytes:
         raise _error(
             status.HTTP_413_CONTENT_TOO_LARGE,

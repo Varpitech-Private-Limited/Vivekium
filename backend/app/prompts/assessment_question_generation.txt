@@ -1,4 +1,4 @@
-# version: 2
+# version: 3
 # Write one open question per slot for ONE candidate on ONE job, against the
 # job's locked skills contract. services/assessment_questions/generate, task
 # type question_generation.
@@ -20,7 +20,8 @@ Write exactly one question for every slot index, in the same order.
 - The question probes THAT slot's skill and invites exactly the kind of evidence its evidence line describes: a concrete situation, what the candidate personally decided or did, and what happened.
 - Anchor it in something specific from this candidate's resume (a named employer, project, tool or responsibility) whenever the resume offers one, so it could not have been asked of a different candidate unchanged. A behavioural slot asks about a real situation the candidate faced; do not assume what they did.
 - Two slots may name the same skill. Give each a different angle: a different project, a different decision, or a different part of the skill.
-- Ask ONE thing per question. No yes or no questions, no multi-part lists, and nothing that could be answered by looking something up.
+- Ask ONE thing per question. No yes or no questions and no multi-part lists.
+- Test real understanding: of the candidate's project, its architecture and infrastructure, its technology stack, and useful concepts and fundamentals of the languages, frameworks and tools they claim. A hard question is fine. Never ask the candidate to recall a particular file, line, function, parameter or bug, and never ask obscure or dead documentation trivia. Keep the tone friendly.
 - Never state the skill's name as a heading, never repeat the evidence line to the candidate, never say which bucket a skill belongs to, and never mention scores, grades, marks or how an answer is judged.
 - Never use an em dash. Write about the candidate's work only; never describe the information you were given, how complete it is, or how sure you are.
 

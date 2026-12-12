@@ -1,4 +1,4 @@
-# version: 2
+# version: 3
 # Write one single-correct multiple-choice question for one skill.
 # services/assessment_formats/generation.write_structured.
 #
@@ -20,5 +20,7 @@ RULES:
 - Options must be similar in length and register so the correct one cannot be picked by its shape.
 - Ground the question in the kind of work the role summary and this candidate's resume describe, so it reads as part of this assessment rather than a quiz bank; do not reuse a well-known textbook question.
 - Never mention scores, grades or how the answer will be marked.
+
+STYLE: test understanding of concepts and fundamentals the candidate can use at work. Never ask them to recall a particular file, line, function, parameter or bug, and never ask obscure or dead documentation trivia. Keep the tone friendly.
 
 Return JSON {"prompt":"...","payload":{"options":[{"id":"a","text":"..."}],"correct_option_id":"a"},"misconceptions":{"b":"...","c":"...","d":"..."}}.

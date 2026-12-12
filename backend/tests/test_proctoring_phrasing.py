@@ -27,10 +27,7 @@ from app.models.proctoring import (
     OUTCOME_TECHNICAL_FAILURE,
     OUTCOME_TERMINATED_INTEGRITY,
     OUTCOME_TERMINATED_WARNINGS,
-    POLICY_CONTINUE_AND_NOTE,
-    POLICY_TERMINATE,
     SESSION_OUTCOMES,
-    WARNING_POLICIES,
 )
 from app.services.proctoring import catalog, phrasing
 
@@ -96,7 +93,6 @@ def _every_recruiter_sentence() -> list[tuple[str, str]]:
         produced.append((f"duration:{duration}", phrasing.duration_phrase(duration)))
     for name in (
         "NO_ISSUES", "NO_EVENTS_AT_ALL", "CLOSING", "INFORMATIONAL_NOTE",
-        "AUDIO_UNAVAILABLE", "MONITORING_REDUCED_RATE",
         "CAMERA_ANALYSIS_FAILING", "MONITORING_COMPONENT_STOPPED",
     ):
         produced.append((name, getattr(phrasing, name)))
@@ -109,16 +105,14 @@ def _every_recruiter_sentence() -> list[tuple[str, str]]:
 def _every_candidate_sentence() -> list[tuple[str, str]]:
     produced: list[tuple[str, str]] = []
     for event_type in WARNABLE:
-        for number in (1, 2, 3):
-            for policy in WARNING_POLICIES:
-                produced.append(
-                    (
-                        f"warning:{event_type}:{number}:{policy}",
-                        phrasing.warning_message(
-                            event_type, number=number, max_warnings=3, policy=policy
-                        ),
-                    )
+        for number in (1, 2):
+            produced.append(
+                (
+                    f"warning:{event_type}:{number}",
+                    phrasing.warning_message(event_type, number=number, max_warnings=3),
                 )
+            )
+    produced.append(("hold", phrasing.HOLD_MESSAGE))
     for reason in sorted(catalog.TERMINATING):
         produced.append(
             (
@@ -129,7 +123,7 @@ def _every_candidate_sentence() -> list[tuple[str, str]]:
     produced.append(
         (
             "termination:warnings",
-            phrasing.termination_message("FULLSCREEN_EXITED", outcome=OUTCOME_TERMINATED_WARNINGS),
+            phrasing.termination_message(catalog.RECRUITER_STOPPED, outcome=OUTCOME_TERMINATED_WARNINGS),
         )
     )
     return produced
@@ -256,15 +250,6 @@ def test_a_completion_with_warnings_states_how_many_in_words() -> None:
     assert "completed" in sentence and "twice" in sentence
 
 
-def test_a_warning_termination_names_the_recruiters_own_setting() -> None:
-    """The recruiter chose this. A sentence that did not say so reads as the
-    product having made the decision for them."""
-    sentence = phrasing.outcome_sentence(
-        OUTCOME_TERMINATED_WARNINGS, warnings=3, termination_reason="FULLSCREEN_EXITED"
-    )
-    assert "your setting for this role" in sentence
-
-
 def test_an_identity_termination_says_what_could_not_be_confirmed() -> None:
     sentence = phrasing.outcome_sentence(
         OUTCOME_TERMINATED_INTEGRITY, warnings=0, termination_reason="IDENTITY_MISMATCH"
@@ -305,52 +290,26 @@ def test_every_outcome_has_a_sentence(outcome: str) -> None:
 
 @pytest.mark.parametrize("event_type", WARNABLE)
 def test_a_first_warning_says_what_happened_and_what_to_do(event_type: str) -> None:
-    message = phrasing.warning_message(
-        event_type, number=1, max_warnings=3, policy=POLICY_CONTINUE_AND_NOTE
-    )
+    message = phrasing.warning_message(event_type, number=1, max_warnings=3)
     assert "Please" in message, message
     assert "first of three warnings" in message, message
 
 
 @pytest.mark.parametrize("event_type", WARNABLE)
-def test_a_second_warning_warns_that_one_more_may_end_it(event_type: str) -> None:
-    message = phrasing.warning_message(
-        event_type, number=2, max_warnings=3, policy=POLICY_CONTINUE_AND_NOTE
-    )
+def test_a_second_warning_says_the_next_one_pauses_for_the_hiring_team(event_type: str) -> None:
+    message = phrasing.warning_message(event_type, number=2, max_warnings=3)
     assert "second of three warnings" in message, message
-    assert "one more and your assessment may end" in message, message
+    assert "one more and your assessment will be paused" in message, message
 
 
-@pytest.mark.parametrize("event_type", WARNABLE)
-def test_the_third_warning_states_the_consequence_the_policy_chose(event_type: str) -> None:
-    """The two branches say different things, and the difference is the whole
-    reason the setting exists."""
-    stopped = phrasing.warning_message(
-        event_type, number=3, max_warnings=3, policy=POLICY_TERMINATE
-    )
-    noted = phrasing.warning_message(
-        event_type, number=3, max_warnings=3, policy=POLICY_CONTINUE_AND_NOTE
-    )
-    assert "Your assessment has ended." in stopped
-    assert "You may continue" in noted and "noted in your report" in noted
-    assert stopped != noted
-
-
-def test_a_warning_is_specific_rather_than_vague() -> None:
-    """Section 8.3: "A phone was detected on camera. Please move it out of
-    view." Never vague, never accusatory."""
-    message = phrasing.warning_message(
-        "DEVICE_DETECTED_PHONE", number=1, max_warnings=3, policy=POLICY_CONTINUE_AND_NOTE
-    )
-    assert "phone" in message.lower()
-    assert "move it out of view" in message
+def test_the_last_attempt_is_a_hold_and_never_a_warning() -> None:
+    with pytest.raises(ValueError):
+        phrasing.warning_message(WARNABLE[0], number=3, max_warnings=3)
 
 
 def test_an_event_with_no_candidate_message_raises_rather_than_inventing_one() -> None:
     with pytest.raises(KeyError):
-        phrasing.warning_message(
-            "LOW_LIGHT", number=1, max_warnings=3, policy=POLICY_CONTINUE_AND_NOTE
-        )
+        phrasing.warning_message("LOW_LIGHT", number=1, max_warnings=3)
 
 
 # ── Terminations the candidate reads (section 4.1) ───────────────────────────
@@ -363,13 +322,6 @@ def test_every_path_a_reason_has_a_plain_language_screen(reason: str) -> None:
     message = phrasing.termination_message(reason, outcome=OUTCOME_TERMINATED_INTEGRITY)
     assert "Your assessment has ended because" in message
     assert "answers up to this point have been saved" in message
-
-
-def test_a_warning_termination_reads_as_the_limit_rather_than_a_fault() -> None:
-    message = phrasing.termination_message(
-        "FULLSCREEN_EXITED", outcome=OUTCOME_TERMINATED_WARNINGS
-    )
-    assert "warning limit for this role was reached" in message
 
 
 def test_an_unknown_termination_reason_raises() -> None:

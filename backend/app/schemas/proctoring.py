@@ -16,11 +16,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.models.proctoring import FACE_DESCRIPTOR_WIDTH
 from app.services.proctoring import catalog
 
 __all__ = [
@@ -39,7 +38,6 @@ __all__ = [
     "MonitoringStateIn",
     "HeartbeatIn",
     "HeartbeatOut",
-    "AudioChunkOut",
     "ProctoringFindingsOut",
     "ActivityLogRowOut",
     "ProctoringReportOut",
@@ -63,13 +61,11 @@ class DeviceContextIn(BaseModel):
     camera_width: int | None = Field(default=None, ge=1, le=10_000)
     camera_height: int | None = Field(default=None, ge=1, le=10_000)
     hardware_concurrency: int | None = Field(default=None, ge=1, le=256)
-    webgl: bool | None = None
 
 
 class SystemCheckIn(BaseModel):
-    """The six pre-start checks (section 8.2), each pass or fail. The server
-    refuses to create a session unless every one passed; a failed check is the
-    client's screen to resolve, with fix instructions, before it retries."""
+    """The pre-start checks, each pass or fail. The server refuses to create a
+    session unless every one passed."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -77,23 +73,11 @@ class SystemCheckIn(BaseModel):
     microphone: bool
     browser_supported: bool
     fullscreen_supported: bool
-    face_detected: bool
-    inference_adequate: bool
-    #: The measured inference rate, so a slow device is recorded as degraded
-    #: rather than refused (section 3.6).
-    measured_fps: float | None = Field(default=None, ge=0, le=120)
 
     @property
     def all_passed(self) -> bool:
         return all(
-            (
-                self.camera,
-                self.microphone,
-                self.browser_supported,
-                self.fullscreen_supported,
-                self.face_detected,
-                self.inference_adequate,
-            )
+            (self.camera, self.microphone, self.browser_supported, self.fullscreen_supported)
         )
 
 
@@ -106,10 +90,6 @@ class SessionCreateIn(BaseModel):
     consent: bool
     device_context: DeviceContextIn
     system_check: SystemCheckIn
-    #: The 128-float face descriptor captured at the system check. A vector,
-    #: not an image, and refused at any other width.
-    face_descriptor: list[float] = Field(min_length=FACE_DESCRIPTOR_WIDTH, max_length=FACE_DESCRIPTOR_WIDTH)
-
     @field_validator("consent")
     @classmethod
     def _consent_is_explicit(cls, value: bool) -> bool:
@@ -135,6 +115,38 @@ class PauseOut(BaseModel):
     max_pauses: int
 
 
+class HoldOut(BaseModel):
+    """The exam is held for the recruiter's decision (P-33). Words only: what
+    happened, that the clock is stopped, and that the candidate may close the
+    page and come back. Present while held; absent otherwise."""
+
+    message: str
+
+
+class HeldAssessmentOut(BaseModel):
+    """One assessment of a job waiting for the recruiter's decision."""
+
+    link_id: uuid.UUID
+    candidate_name: str | None
+    held_since: datetime
+
+
+class DecisionIn(BaseModel):
+    """POST /proctoring/links/{link_id}/hold: the recruiter's choice on a
+    held exam."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["continue", "stop"]
+
+
+class DecisionOut(BaseModel):
+    """What the decision did, in words."""
+
+    decision: str
+    message: str
+
+
 class WarningAckOut(BaseModel):
     """POST /proctoring/sessions/{id}/warnings/ack. `resumed` is true when a
     warning pause was open and this acknowledgement closed it."""
@@ -148,18 +160,13 @@ class SessionOut(BaseModel):
     status: str
     warnings_used: int
     max_warnings: int
-    #: The job's third-warning policy, so the client can word the final
-    #: warning correctly. `terminate` or `continue_and_note`.
-    warning_policy: str
     consented_at: datetime
     #: The browser-side thresholds (`services/proctoring/config.CLIENT_FIELDS`).
     config: dict[str, Any]
-    #: Whether a second voice can be detected in this deployment. When false
-    #: the client does not upload audio, and the report says so.
-    audio_analysis_available: bool
-    #: The device pause as it stands, so a page reloaded in the middle of a
-    #: pause shows the pause screen rather than the question.
     pause: PauseOut
+    #: The recruiter-decision hold, so a candidate who closed the page while
+    #: held comes back to the waiting screen.
+    hold: HoldOut | None = None
 
 
 class ProctoringConfigOut(BaseModel):
@@ -167,7 +174,6 @@ class ProctoringConfigOut(BaseModel):
 
     config: dict[str, Any]
     max_warnings: int
-    audio_analysis_available: bool
     #: The monitoring rules in plain language, composed by the server from
     #: the same numbers it enforces (`phrasing.candidate_rules`). The consent
     #: screen renders these; it never words a rule itself.
@@ -219,7 +225,9 @@ class WarningOut(BaseModel):
     event_type: str
     #: The whole message, specific and actionable, composed server-side.
     message: str
-    #: True on the third warning: the session either ended or was noted.
+    #: True on the last attempt. Since P-33 the last attempt holds the exam
+    #: (`hold`) instead of being returned as a warning, so this is False on
+    #: every warning a candidate sees; kept for the client contract.
     final: bool
 
 
@@ -238,6 +246,7 @@ class IngestOut(BaseModel):
     termination: TerminationOut | None = None
     #: None only when the session has ended.
     pause: PauseOut | None = None
+    hold: HoldOut | None = None
 
 
 class MonitoringStateIn(BaseModel):
@@ -249,39 +258,15 @@ class MonitoringStateIn(BaseModel):
 
     camera: bool = True
     microphone: bool = True
-    models: bool = True
     handlers: bool = True
 
 
-class DetectionStatsIn(BaseModel):
-    """Camera-analysis telemetry for one heartbeat interval: counts and two
-    summary figures, never a frame, a label list or a candidate's image.
-    `phone_best_score` is the highest phone confidence seen even when it stayed
-    under the event threshold, so a phone the model half-saw can be measured
-    in a staged session instead of guessed at."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    frames_processed: int = Field(ge=0, le=100_000)
-    frames_failed: int = Field(ge=0, le=100_000)
-    measured_fps: float | None = Field(default=None, ge=0.0, le=1000.0)
-    inference_ms_mean: float | None = Field(default=None, ge=0.0, le=600_000.0)
-    phone_best_score: float | None = Field(default=None, ge=0.0, le=1.0)
-
-
 class HeartbeatIn(BaseModel):
-    """POST /proctoring/sessions/{id}/heartbeat.
-
-    `identity_matched` true resets the server's consecutive-mismatch run: a
-    mismatch is only confirmed by two IN A ROW, and the browser reports its
-    matches here rather than as events, because a match is not an event.
-    """
+    """POST /proctoring/sessions/{id}/heartbeat."""
 
     model_config = ConfigDict(extra="forbid")
 
-    identity_matched: bool | None = None
     monitoring: MonitoringStateIn = Field(default_factory=MonitoringStateIn)
-    detection: DetectionStatsIn | None = None
 
 
 class HeartbeatOut(BaseModel):
@@ -293,18 +278,7 @@ class HeartbeatOut(BaseModel):
     termination: TerminationOut | None = None
     #: None only when the session has ended.
     pause: PauseOut | None = None
-
-
-class AudioChunkOut(BaseModel):
-    """What the audio route answers. The chunk itself is gone by the time this
-    is built: analysed in memory and destroyed."""
-
-    analysed: bool
-    #: `unavailable` when no analysis service is configured.
-    status: str
-    warnings_used: int
-    warning: WarningOut | None = None
-    termination: TerminationOut | None = None
+    hold: HoldOut | None = None
 
 
 # ── The report (section 7) ───────────────────────────────────────────────────

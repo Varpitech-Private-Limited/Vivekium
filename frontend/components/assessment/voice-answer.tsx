@@ -45,7 +45,6 @@ import { apiGet, apiPost } from "@/lib/api";
 import { putToStorage, type SignedUpload } from "@/lib/direct-upload";
 import { whenVisible } from "@/lib/visible-poll";
 import type { VoiceAnswerOut } from "@/lib/assessment/contracts";
-import { setVoiceRecordingActive } from "@/lib/assessment/voice-activity";
 
 export type VoicePhase =
   | "idle"
@@ -185,7 +184,6 @@ export const VoiceAnswer = React.forwardRef<VoiceAnswerHandle, Props>(function V
 
   const setPhase = React.useCallback((next: VoicePhase) => {
     phaseRef.current = next;
-    setVoiceRecordingActive(next === "recording");
     setPhaseState(next);
     callbacks.current.onPhaseChange(next);
   }, []);
@@ -199,7 +197,6 @@ export const VoiceAnswer = React.forwardRef<VoiceAnswerHandle, Props>(function V
     mounted.current = true;
     return () => {
       mounted.current = false;
-      setVoiceRecordingActive(false);
       if (recorder.current && recorder.current.state !== "inactive") {
         recorder.current.ondataavailable = null;
         recorder.current.onstop = null;

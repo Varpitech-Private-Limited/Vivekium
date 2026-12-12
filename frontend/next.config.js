@@ -177,9 +177,9 @@ const nextConfig = {
   // cannot be hijacked to re-point every relative URL, and `form-action`
   // cannot be pointed at an attacker's collector.
   //
-  // `unsafe-eval` is required and is not negotiable here: the proctoring
-  // workers run TensorFlow.js, which compiles kernels through `new Function`.
-  // `wasm-unsafe-eval` is listed for the same pipeline's WASM backend.
+  // shortcut: `unsafe-eval` and `wasm-unsafe-eval` were added for in-browser
+  // inference that is gone (P-32); tighten once the coding editor and checkout
+  // are verified in a real browser without them.
   //
   // Every origin below is one this app genuinely contacts. Fonts are absent on
   // purpose: they are self-hosted through next/font, so `font-src 'self'` is

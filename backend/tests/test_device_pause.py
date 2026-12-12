@@ -25,7 +25,6 @@ from app.models.assessment_pause import AssessmentPause
 from app.models.proctoring import (
     OUTCOME_ACTIVE,
     OUTCOME_TECHNICAL_FAILURE,
-    POLICY_CONTINUE_AND_NOTE,
     ProctoringEvent,
     ProctoringSession,
 )
@@ -49,6 +48,21 @@ CONFIG = get_config()
 MS = 1000
 GRACE = timedelta(seconds=CONFIG.device_grace_seconds)
 T0 = datetime(2026, 9, 24, 10, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _no_merge_window(monkeypatch):
+    """Tests drive separate acts back to back; the merge window runs on the
+    store's own clock (`test_proctoring_pipeline` covers it)."""
+    from app.services.proctoring import ingestion, state
+
+    real = state.start_cooldown
+
+    async def _start_cooldown(session_id, key, seconds):
+        if key != ingestion._ATTEMPT_WINDOW:
+            await real(session_id, key, seconds)
+
+    monkeypatch.setattr(state, "start_cooldown", _start_cooldown)
 
 
 def _loss(kind: str = "CAMERA_STREAM_FAILED", duration_ms: int | None = None, at=T0) -> EventBatchIn:
@@ -93,7 +107,7 @@ async def _ingest(factory, fx: _Fx, batch: EventBatchIn, now: datetime):
             async with superadmin_scope(s):
                 ps = await _load(s, fx)
                 return await ingestion.ingest(
-                    s, ps, POLICY_CONTINUE_AND_NOTE, batch, now=now, enqueue=fx.enqueue
+                    s, ps, batch, now=now, enqueue=fx.enqueue
                 )
 
 
@@ -252,7 +266,7 @@ async def test_a_heartbeat_after_the_grace_ends_the_session_and_it_stays_ended()
                 async with superadmin_scope(s):
                     ps = await _load(s, fx)
                     out = await ingestion.heartbeat(
-                        s, ps, identity_matched=None, monitoring={}, now=late,
+                        s, ps, monitoring={}, now=late,
                         enqueue=fx.enqueue,
                     )
         assert out.termination is not None

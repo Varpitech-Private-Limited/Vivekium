@@ -14,8 +14,7 @@
  * from a blob that imports a same-origin script) and `font-src data:` for the
  * icon font, which the stylesheet inlines.
  *
- * WHY A COPY RATHER THAN A BUNDLER FEATURE. The same reason as
- * `build-proctoring-workers.mjs`: Next 16 builds with Turbopack, and the
+ * WHY A COPY RATHER THAN A BUNDLER FEATURE. Next 16 builds with Turbopack, and the
  * editor's ESM build needs worker and CSS handling this project does not
  * configure. The AMD build is complete as shipped and needs nothing but a
  * static path.

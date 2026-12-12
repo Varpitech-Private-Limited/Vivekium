@@ -543,7 +543,11 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
               <div className="flex justify-center py-12 text-sm" data-testid="preparing">
                 <VivekiumAiThinking
                   size={34}
-                  label="Your questions are being prepared. This page will carry on by itself in a moment."
+                  label={`${
+                    conversation.progress_label === "Preparing your assessment"
+                      ? "Your questions are being prepared"
+                      : conversation.progress_label
+                  }. This page will carry on by itself in a moment.`}
                 />
               </div>
             ) : null}

@@ -6,11 +6,10 @@
  * stays a state machine over four phases. Everything here is started by
  * `start()` and released by `stop()`, and `stop()` is the only place media is
  * released: a session that ends for any reason, completion, termination or a
- * closed tab, stops every track and terminates both workers.
+ * closed tab, stops every track.
  *
- * The self-check's four answers come from the parts themselves: the camera's
- * track state, the microphone's track state, the inference client having
- * answered within one heartbeat interval, and the lockdown and focus handles
+ * The self-check's three answers come from the parts themselves: the camera's
+ * track state, the microphone's track state, and the lockdown and focus handles
  * still being installed. Each is a check on the machinery, not on the
  * candidate; the header of lockdown.ts says what that is worth.
  *
@@ -26,8 +25,6 @@
  *     termination, sixty seconds into a two-minute grace, and the candidate
  *     who was promised two minutes would get one. The HEARTBEAT still reports
  *     the device down, because it is down.
- *   - THE DETECTORS FORGET THE OUTAGE (`DetectionRules.resetPresence`), for
- *     the same reason: time without a camera is not time without a face.
  *   - THE SERVER'S CLOCK. The grace deadline is a server timestamp, placed on
  *     this device's clock with the offset each heartbeat measures, so a
  *     candidate whose clock is wrong still sees the true time left.
@@ -52,11 +49,11 @@ import {
   finalizeRecording,
   isSessionEnded,
   openRecordingSegment,
-  postAudioChunk,
   postEvents,
   postHeartbeat,
   uploadRecordingPart,
   type HeartbeatOut,
+  type HoldState,
   type MonitoringStatus,
   type PauseState,
   type SessionMediaStartOut,
@@ -64,12 +61,10 @@ import {
   type TerminationOut,
   type WarningOut,
 } from "./api";
-import { AudioMonitor } from "./audio";
-import { CameraMonitor } from "./camera";
 import { BehaviourCapture } from "./capture";
 import { seconds } from "./config";
-import { DetectionRules } from "./detections";
 import { DeviceWatch, type Device } from "./device-watch";
+import { DeviceMonitor } from "./devices";
 import { watchDisplays, type DisplaysHandle } from "./displays";
 import { EventQueue, type EventDraft } from "./events";
 import { watchFocus, type FocusHandle } from "./focus";
@@ -77,12 +72,10 @@ import { startHeartbeat, type HeartbeatHandle } from "./heartbeat";
 import { startIntegrityCheck, type IntegrityHandle } from "./integrity";
 import { installLockdown, type BlockedAction, type BlockedVia, type LockdownHandle } from "./lockdown";
 import { SessionRecorder } from "./recorder";
-import type { InferenceClient } from "./worker-client";
 
 export interface SessionMedia {
   camera: MediaStream;
   microphone: MediaStream;
-  inference: InferenceClient;
 }
 
 /**
@@ -142,18 +135,16 @@ export interface SessionCallbacks {
   onSessionEnded: (message: string) => void;
   /** The pause picture changed. */
   onPauseChange: (view: PauseView) => void;
-  /** A non-blocking reminder for the candidate (the sound-level advisory). It
-   *  is not a warning: it holds no clock and counts toward nothing. */
-  onAdvisory: (message: string) => void;
+  /** The exam is held for the hiring team's decision, or (null) released. */
+  onHold: (hold: HoldState | null) => void;
 }
 
 export class SessionRuntime {
   private readonly queue: EventQueue;
-  private readonly rules: DetectionRules;
   private readonly capture: BehaviourCapture;
   private readonly devices: DeviceWatch;
-  private camera: CameraMonitor | null = null;
-  private audio: AudioMonitor | null = null;
+  private camera: DeviceMonitor | null = null;
+  private microphone: DeviceMonitor | null = null;
   private lockdown: LockdownHandle | null = null;
   private focus: FocusHandle | null = null;
   private displays: DisplaysHandle | null = null;
@@ -186,7 +177,6 @@ export class SessionRuntime {
     private readonly mediaRecording: SessionMediaStartOut | null = null
   ) {
     const { config } = session;
-    this.rules = new DetectionRules(config);
     this.capture = new BehaviourCapture({
       maxKeystrokeSamples: config.max_keystroke_samples,
       mouseSampleHz: config.mouse_sample_hz,
@@ -203,6 +193,7 @@ export class SessionRuntime {
       onTermination: (termination) => this.terminated(termination),
       onSessionEnded: (message) => this.ended(message),
       onPause: (pause) => this.serverSaid(pause),
+      onHold: callbacks.onHold,
     });
     this.devices = new DeviceWatch({
       glitchMs: seconds(config.device_glitch_seconds),
@@ -221,42 +212,20 @@ export class SessionRuntime {
     this.focus = watchFocus({ ignoreUnderMs: seconds(config.focus_loss_ignore_under_seconds), onEvent: this.emit });
     this.displays = watchDisplays({ intervalMs: seconds(config.display_check_interval_seconds), onEvent: this.emit });
 
-    this.camera = new CameraMonitor({
-      config,
-      inference: this.media.inference,
-      rules: this.rules,
-      onEvent: this.emit,
-      identityChecks: true,
-      onLost: (kind) => {
-        this.rules.resetPresence();
-        this.devices.lost("camera", kind);
-      },
-      onRecovered: () => {
-        this.rules.resetPresence();
-        this.devices.recovered("camera");
-        this.afterRecovery();
-      },
-    });
-    void this.camera.start(this.media.camera);
-
-    this.audio = new AudioMonitor({
-      chunkSeconds: config.audio_chunk_seconds,
-      maxChunkBytes: config.audio_max_chunk_bytes,
-      uploadEnabled: this.session.audio_analysis_available,
-      upload: (chunk) => postAudioChunk(this.session.session_id, chunk),
-      sound: config,
-      emit: this.emit,
-      onAdvisory: this.callbacks.onAdvisory,
-      onLost: (kind) => this.devices.lost("microphone", kind),
-      onRecovered: () => {
-        this.devices.recovered("microphone");
-        this.afterRecovery();
-      },
-      onWarning: this.callbacks.onWarning,
-      onTermination: (termination) => this.terminated(termination),
-      onSessionEnded: (message) => this.ended(message),
-    });
-    void this.audio.start(this.media.microphone);
+    const monitor = (device: Device, stream: MediaStream) => {
+      const held = new DeviceMonitor({
+        device,
+        onLost: (kind) => this.devices.lost(device, kind),
+        onRecovered: () => {
+          this.devices.recovered(device);
+          this.afterRecovery();
+        },
+      });
+      held.start(stream);
+      return held;
+    };
+    this.camera = monitor("camera", this.media.camera);
+    this.microphone = monitor("microphone", this.media.microphone);
 
     // The stored record of the session (owner ruling, 2026-09-22). It rides
     // on the streams the monitors already hold rather than asking for a
@@ -293,8 +262,6 @@ export class SessionRuntime {
         this.integrity?.check();
         return this.probe();
       },
-      detection: () => this.camera?.takeDetectionStats() ?? null,
-      identityMatched: () => this.rules.identityMatched,
       onTermination: (termination) => this.terminated(termination),
       onSessionEnded: (message) => this.ended(message),
       onResult: (result, sentAt, receivedAt) => this.heartbeatAnswered(result, sentAt, receivedAt),
@@ -306,16 +273,15 @@ export class SessionRuntime {
     // passed), so the resume check below lifts the pause at once rather than
     // leaving it to run out.
     if (this.session.pause) this.serverSaid(this.session.pause);
+    if (this.session.hold) this.callbacks.onHold(this.session.hold);
   }
 
   /** What each part of the machinery says about itself, device loss included:
    *  the heartbeat reports this as it is. */
   probe(): MonitoringStatus {
-    const withinMs = seconds(this.session.config.heartbeat_interval_seconds);
     return {
-      camera: this.camera?.status().live ?? false,
-      microphone: this.audio?.live() ?? false,
-      models: this.media.inference.responsive(withinMs),
+      camera: this.camera?.live() ?? false,
+      microphone: this.microphone?.live() ?? false,
       handlers: Boolean(this.lockdown?.installed() && this.focus?.installed()),
     };
   }
@@ -352,7 +318,7 @@ export class SessionRuntime {
   async retryDevices(): Promise<boolean> {
     const attempts: Array<Promise<boolean>> = [];
     if (this.devices.isLost("camera") && this.camera) attempts.push(this.camera.reacquire());
-    if (this.devices.isLost("microphone") && this.audio) attempts.push(this.audio.reacquire());
+    if (this.devices.isLost("microphone") && this.microphone) attempts.push(this.microphone.reacquire());
     await Promise.all(attempts);
     return this.devices.lostDevices().length === 0;
   }
@@ -424,12 +390,11 @@ export class SessionRuntime {
     // over the recording of it.
     this.recorder?.stop();
     this.camera?.stop();
-    this.audio?.stop();
+    this.microphone?.stop();
     this.displays?.release();
     this.focus?.release();
     this.lockdown?.release();
     this.capture.release();
-    this.media.inference.terminate();
     // Truthy rather than `!== null`: a browser without the fullscreen API has
     // no element to report and no `exitFullscreen` to call.
     if (typeof document !== "undefined" && document.fullscreenElement) {
@@ -452,7 +417,7 @@ export class SessionRuntime {
   private afterRecovery(): void {
     if (this.devices.lostDevices().length > 0) return;
     const camera = this.camera?.currentStream() ?? null;
-    const microphone = this.audio?.currentStream() ?? null;
+    const microphone = this.microphone?.currentStream() ?? null;
     // A new segment on the new tracks: the old recorder is bound to tracks
     // that ended. Both streams must be live, or the segment would record one
     // device on the tracks of a session that has not recovered.
@@ -467,6 +432,9 @@ export class SessionRuntime {
       this.clockOffsetMs = serverNow - (sentAt + receivedAt) / 2;
     }
     if (result.pause) this.serverSaid(result.pause);
+    // Every beat says whether the exam is still held, so a "continue" lifts
+    // the waiting screen without a reload.
+    if (!this.stopped) this.callbacks.onHold(result.hold ?? null);
   }
 
   private serverSaid(pause: PauseState): void {

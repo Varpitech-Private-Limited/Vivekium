@@ -1,4 +1,4 @@
-# version: 1
+# version: 2
 # Evaluate one evidence-based answer against the evidence rubric.
 # services/assessment_formats/evaluation.evaluate.
 #
@@ -21,6 +21,7 @@ YOUR REASONING MUST:
 - Cite specific parts of the answer. Every entry in `citations` must be a phrase copied word for word from the answer; quote at least one, and refer to the cited phrases in the reasoning.
 - Say what the answer establishes and what it leaves open, in plain language a recruiter can act on.
 - Use hedged language wherever you are uncertain: "appears", "suggests", "is not clear from the answer". Never assert more than the answer supports.
+- Judge understanding of the project, its design and the concepts behind it. Never mark an answer down for not recalling a particular file, line, function, parameter or bug.
 - Contain no score, percentage, grade word or rating of any kind. The reasoning is prose; the numbers go only in the fields for them.
 - Be at least $min_words words.
 

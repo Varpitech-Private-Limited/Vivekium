@@ -262,7 +262,7 @@ Gates: **G1** checks that the job's Skills are locked and adequate. **G2** and *
 - **Conversation:** the candidate sees a chat window with a text box and a microphone button. Each turn has a server-held clock and pauses. Every answer carries a turn number, so late or duplicate answers are detected.
 - **Proctoring today (built):** signals from the browser: leaving full screen, switching tabs or windows, attempts to copy or paste (blocked), typing implausibly fast, and very short answers after long gaps. The server decides every threshold.
 - **Three strikes:** after the third browser-detected malpractice, the clock holds and the **recruiter** decides whether the candidate continues or the exam stops. Nothing happens automatically.
-- **Decided, pending (P-32):** remove camera and microphone analysis (object, face, voice and loudness detection, plus the analysis service). Until that is built, the analysis service still exists in code and infrastructure.
+- **No picture or sound analysis (P-32):** the camera and microphone only record. The old analysis service is no longer called; deleting its folder and infrastructure is pending.
 - **Recording (built):** video with audio is saved as one compressed MP4 in private storage, with a purge date. Only the job's hiring team can watch it, and each watch loads the video again. Nothing decompressed is stored.
 - **Coding questions:** a code sandbox exists in code but is switched off. The decided replacement is a static checker plus AI review (S-20, decided, pending).
 
@@ -329,7 +329,6 @@ This table lists each outside service, what it is for, and its status. **"Set lo
 | Amazon Transcribe | Voice-to-text today | No key; uses the AWS account | To be replaced by Whisper small (A-33) |
 | Whisper small (open model) | Voice-to-text, decided | Not in code yet; tested on a PC | No key needed; runs on our compute |
 | Groq | Judge models for offline evaluation only | Yes (three key slots) | Not in production; evaluation only, not in the product |
-| Hugging Face token | Analysis service (diarization) | No | Goes with the proctoring change (P-32) |
 | GitHub token | Optional, for project parsing | No | Optional |
 | Judge0 | Code sandbox | Not used | Decided removal (S-20) |
 | Squarespace and Google Workspace | Domain registrar, DNS and company email | DNS only | Certificate validation records added; web records pending |
@@ -338,7 +337,7 @@ This table lists each outside service, what it is for, and its status. **"Set lo
 
 ## 17. Known gaps and open items
 
-- **Not built, decided:** Whisper small for voice (A-33); removal of camera and microphone analysis (P-32); the job approval states of pending item 1; per-credit pricing (C-10); the coding checker (S-20); the retrieval injection screen (A-20).
+- **Not built, decided:** Whisper small for voice (A-33); the job approval states of pending item 1; per-credit pricing (C-10); the coding checker (S-20); the retrieval injection screen (A-20).
 - **Not built, to be designed:** durable execution for long workflows; shadow evaluation and drift detection.
 - **Quality is not measured yet:** retrieval quality is unmeasured. The gate blocks releases until human-labelled data exists.
 - **Open questions** are in [decisions/OPEN.md](decisions/OPEN.md). An unanswered question is never treated as approved.

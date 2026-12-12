@@ -85,8 +85,8 @@ vi.mock("@/components/ai-activity", () => ({
   AiActivityIndicator: () => null,
   useAiActivity: () => activity,
 }));
-vi.mock("@/components/proctoring/monitoring-policy-card", () => ({
-  MonitoringPolicyCard: () => <section aria-label="Monitoring stub" />,
+vi.mock("@/components/proctoring/held-assessments-card", () => ({
+  HeldAssessmentsCard: () => <section aria-label="Monitoring stub" />,
 }));
 vi.mock("@/components/job-publish-card", () => ({
   JobPublishCard: ({ onSetup }: { onSetup?: (setup: JobSetupStatus) => void }) => {

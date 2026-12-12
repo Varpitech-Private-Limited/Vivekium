@@ -1500,7 +1500,7 @@ async def add_project(
     if not file_upload_ids and not repo_url:
         raise HTTPException(
             status_code=422,
-            detail="Add at least one file or a public repository link.",
+            detail="Add a ZIP file or a public GitHub repository link.",
         )
     # Each file went straight to storage and passed its own checks on arrival
     # (task 3.7); the count and total are checked over the set here.

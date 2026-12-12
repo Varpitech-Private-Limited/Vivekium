@@ -2,7 +2,7 @@
  * The heartbeat (proctoring spec section 9).
  *
  * Every `heartbeat_interval_seconds` the client tells the server it is still
- * there, whether the last identity check matched, and what its own
+ * there and what its own
  * monitoring self-check found. A gap longer than the server's allowance is
  * recorded there as a monitoring interruption and appears in the report,
  * which is the honest alternative to a clean report for a period nobody was
@@ -19,18 +19,13 @@
  * on this device's clock: the countdown a candidate watches is the server's
  * deadline, not one this client started.
  */
-import type { DetectionStats, HeartbeatIn, HeartbeatOut, MonitoringStatus, TerminationOut } from "./api";
+import type { HeartbeatIn, HeartbeatOut, MonitoringStatus, TerminationOut } from "./api";
 import { isSessionEnded } from "./api";
 
 export interface HeartbeatOptions {
   intervalMs: number;
   post: (body: HeartbeatIn) => Promise<HeartbeatOut>;
   monitoring: () => MonitoringStatus;
-  /** Camera-analysis telemetry for the interval just ended, when there is a
-   *  camera monitor to ask. */
-  detection?: () => DetectionStats | null;
-  /** The most recent identity comparison, or null when none has run. */
-  identityMatched: () => boolean | null;
   onTermination: (termination: TerminationOut) => void;
   onSessionEnded: (message: string) => void;
   /** Every successful answer, with this device's clock when the request was
@@ -56,9 +51,7 @@ export function startHeartbeat(options: HeartbeatOptions): HeartbeatHandle {
     try {
       const sentAt = now();
       const result = await options.post({
-        identity_matched: options.identityMatched(),
         monitoring: options.monitoring(),
-        detection: options.detection?.() ?? null,
       });
       if (stopped) return;
       options.onResult?.(result, sentAt, now());

@@ -1,11 +1,12 @@
 """Proctoring routes (proctoring-spec-doc.md sections 5, 8 and 9).
 
-Candidate routes: the session, its events, its heartbeat, its audio and the
+Candidate routes: the session, its events, its heartbeat and the
 acknowledgement of a warning. Each one proves the caller is the candidate the
 application belongs to before it reads a row: the signed-in person is resolved
 to their candidate record by `services/candidate_identity`, the one resolver,
-and the application must be theirs. The one staff route serves the report to a
-recruiter who may view the review screen, answers 404 for a link outside the
+and the application must be theirs. Two staff routes: the recruiter's continue
+or stop on an exam held after the third attempt (P-33, `decide_profile`), and
+the report, served to a recruiter who may view the review screen; both answers 404 for a link outside the
 tenant rather than 403, because a cross-tenant read must not confirm the row
 exists, and answers 410 once the job's assessment records are withheld by its
 closure (`job_assessment_retention.require_readable`), exactly as the PRISM
@@ -25,7 +26,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,12 +38,15 @@ from app.api.deps import (
     require_capability,
 )
 from app.models.assessment import AssessmentConversation
-from app.models.candidate import JobCandidateLink
+from app.models.assessment_pause import AssessmentPause
+from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
 from app.models.proctoring import OUTCOME_ACTIVE, ProctoringEvent, ProctoringSession
 from app.schemas.proctoring import (
-    AudioChunkOut,
+    DecisionIn,
+    DecisionOut,
     EventBatchIn,
+    HeldAssessmentOut,
     HeartbeatIn,
     HeartbeatOut,
     IngestOut,
@@ -53,13 +57,14 @@ from app.schemas.proctoring import (
     WarningAckOut,
 )
 from app.services import candidate_identity, job_assessment_retention
+from app.services.assessment_conversation import pauses as assessment_pauses
+from app.services.audit import audit
 from app.services import capabilities as caps
 from app.services import department_access
 from app.services.assessment_conversation import turns as assessment_turns
-from app.services.proctoring import audio as proctoring_audio
 from app.services.proctoring import catalog
 from app.services.proctoring import gate as proctoring_gate
-from app.services.proctoring import identity as proctoring_identity
+from app.services.proctoring import hold as proctoring_hold
 from app.services.proctoring import ingestion, phrasing
 from app.services.proctoring import report as proctoring_report
 from app.services.proctoring import state as proctoring_state
@@ -71,7 +76,6 @@ router = APIRouter()
 
 #: The chunk types the browser's MediaRecorder produces and the analysis
 #: service decodes in memory.
-AUDIO_CONTENT_TYPES: frozenset[str] = frozenset({"audio/webm", "audio/wav"})
 
 STATE_UNAVAILABLE_DETAIL = (
     "Monitoring could not be recorded just now. Your answers are safe; the "
@@ -128,11 +132,10 @@ async def _session_out(
         status=ps.outcome,
         warnings_used=ps.warnings_used,
         max_warnings=config.max_warnings,
-        warning_policy=job.proctoring_warning_policy,
         consented_at=ps.consented_at,
         config=client_config(),
-        audio_analysis_available=config.audio_analysis_available,
         pause=pause,
+        hold=await proctoring_hold.hold_out(session, ps),
     )
 
 
@@ -146,7 +149,6 @@ async def get_client_config(
     return ProctoringConfigOut(
         config=client_config(),
         max_warnings=config.max_warnings,
-        audio_analysis_available=config.audio_analysis_available,
         candidate_rules=phrasing.candidate_rules(config),
     )
 
@@ -161,7 +163,7 @@ async def create_session(
     """Record consent and open the proctoring session (sections 8.1, 8.2).
 
     Idempotent: an existing active session for this conversation is returned
-    with its descriptor and context refreshed, so a reload of the consent
+    with its context refreshed, so a reload of the consent
     page does not open a second session or reset the warning count.
     """
     link, job = await _candidate_link(session, user, link_id)
@@ -190,7 +192,6 @@ async def create_session(
         )
     now = _now()
     config = get_config()
-    quality = ingestion.session_quality_for(body.system_check.measured_fps, config)
     existing = await proctoring_gate.load_for_conversation(session, conversation.id)
     if existing is not None:
         if existing.outcome != OUTCOME_ACTIVE:
@@ -198,44 +199,8 @@ async def create_session(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=proctoring_gate.SESSION_ENDED_DETAIL,
             )
-        # THE BASELINE IS NOT OVERWRITTEN, and that is the whole point of it.
-        #
-        # This branch is reached when the consent page is reopened on a session
-        # that is already running. Writing the incoming descriptor over the
-        # stored one would let a different person install their own face as the
-        # baseline and pass every later identity check, which defeats section
-        # 3.3 completely and leaves no trace. So the first descriptor captured
-        # for a session is the identity that session is anchored to, and a
-        # later one is COMPARED against it, which is what the row is stored
-        # for (`models/proctoring.py`). A mismatch is recorded on the ordinary
-        # Path C event, so it feeds the same consecutive-mismatch rule a
-        # mid-assessment check does rather than inventing a second rule.
-        if existing.face_descriptor_baseline:
-            distance = proctoring_identity.descriptor_distance(
-                body.face_descriptor, existing.face_descriptor_baseline
-            )
-            if proctoring_identity.is_mismatch(distance, config):
-                session.add(
-                    ProctoringEvent(
-                        tenant_id=existing.tenant_id,
-                        proctoring_session_id=existing.id,
-                        event_type="IDENTITY_CHECK_MISMATCH",
-                        occurred_at=now,
-                        path=catalog.PATH_C,
-                        metadata_json={
-                            proctoring_identity.MISMATCH_DISTANCE_KEY: round(distance, 4),
-                            "source": "session_reopened",
-                        },
-                    )
-                )
-                logger.info(
-                    "proctoring.reopened_with_a_different_face session_id=%s", existing.id
-                )
-        else:
-            existing.face_descriptor_baseline = list(body.face_descriptor)
         existing.device_context = body.device_context.model_dump()
         existing.system_check = body.system_check.model_dump()
-        existing.session_quality = quality
         existing.updated_at = now
         await session.flush()
         return await _session_out(session, existing, job)
@@ -249,18 +214,16 @@ async def create_session(
         started_at=now,
         outcome=OUTCOME_ACTIVE,
         warnings_used=0,
-        face_descriptor_baseline=list(body.face_descriptor),
         device_context=body.device_context.model_dump(),
         system_check=body.system_check.model_dump(),
-        session_quality=quality,
         last_heartbeat_at=now,
         updated_at=now,
     )
     session.add(ps)
     await session.flush()
     logger.info(
-        "proctoring.session_created session_id=%s link_id=%s quality=%s",
-        ps.id, link.id, quality,
+        "proctoring.session_created session_id=%s link_id=%s",
+        ps.id, link.id,
     )
     return await _session_out(session, ps, job)
 
@@ -272,11 +235,9 @@ async def post_events(
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db),
 ) -> IngestOut:
-    ps, job = await _candidate_session(session, user, session_id)
+    ps, _job = await _candidate_session(session, user, session_id)
     try:
-        return await ingestion.ingest(
-            session, ps, job.proctoring_warning_policy, body, now=_now()
-        )
+        return await ingestion.ingest(session, ps, body, now=_now())
     except ingestion.SessionEnded:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=proctoring_gate.SESSION_ENDED_DETAIL
@@ -302,9 +263,7 @@ async def post_heartbeat(
     try:
         return await ingestion.heartbeat(
             session, ps,
-            identity_matched=body.identity_matched,
             monitoring=body.monitoring.model_dump(),
-            detection=body.detection.model_dump() if body.detection else None,
             now=_now(),
         )
     except proctoring_state.StateUnavailable as exc:
@@ -326,49 +285,100 @@ async def acknowledge_warning(
     return WarningAckOut(resumed=resumed)
 
 
-@router.post("/sessions/{session_id}/audio", response_model=AudioChunkOut)
-async def post_audio_chunk(
-    session_id: uuid.UUID,
-    chunk: UploadFile = File(...),
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
-) -> AudioChunkOut:
-    """One audio chunk, read into memory, analysed, destroyed. Never written
-    anywhere (section 10)."""
-    ps, job = await _candidate_session(session, user, session_id)
-    config = get_config()
-    content_type = (chunk.content_type or "").split(";")[0].strip().lower()
-    if content_type not in AUDIO_CONTENT_TYPES:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="Audio chunks are accepted as audio/webm or audio/wav.",
+async def _staff_link(
+    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID, *, not_found: str
+) -> tuple[JobCandidateLink, Job]:
+    """The application in this tenant and the caller's department scope, or a
+    404 that does not confirm the row exists."""
+    link = await session.get(JobCandidateLink, link_id)
+    if link is None or link.tenant_id != user.tenant_id:
+        raise HTTPException(status_code=404, detail=not_found)
+    job = await session.get(Job, link.job_id)
+    if job is None or not department_access.in_scope(
+        # The department boundary (spec 2.11), before any other gate.
+        await department_access.department_scope(session, user),
+        job.department_id,
+    ):
+        raise HTTPException(status_code=404, detail=not_found)
+    return link, job
+
+
+@router.get("/jobs/{job_id}/held", response_model=list[HeldAssessmentOut])
+async def list_held_assessments(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.DECIDE_PROFILE)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> list[HeldAssessmentOut]:
+    """This job's assessments held for a decision (P-33), oldest first."""
+    job = await session.get(Job, job_id)
+    if job is None or job.tenant_id != user.tenant_id or not department_access.in_scope(
+        await department_access.department_scope(session, user), job.department_id
+    ):
+        raise HTTPException(status_code=404, detail="Job not found")
+    rows = await session.execute(
+        select(
+            ProctoringSession.job_candidate_link_id,
+            Candidate.full_name,
+            AssessmentPause.started_at,
         )
-    data = await chunk.read()
-    if len(data) > config.audio_max_chunk_bytes:
-        del data
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="This audio chunk is larger than the assessment accepts.",
+        .join(
+            AssessmentPause,
+            AssessmentPause.conversation_id == ProctoringSession.conversation_id,
         )
-    # The question on screen now, from the engine that owns turn identity, so a
-    # derived event (speaking during a non-spoken question, a second voice) is
-    # filed against it. Resolved here rather than inside the proctoring
-    # package, which reads no question-writing code.
-    question_id = (
-        await assessment_turns.current_question_id(session, ps.conversation_id)
-        if ps.outcome == OUTCOME_ACTIVE
-        else None
+        .outerjoin(Candidate, Candidate.id == ProctoringSession.candidate_id)
+        .where(
+            ProctoringSession.job_id == job.id,
+            ProctoringSession.outcome == OUTCOME_ACTIVE,
+            AssessmentPause.reason == assessment_pauses.PAUSE_RECRUITER_DECISION,
+            AssessmentPause.ended_at.is_(None),
+        )
+        .order_by(AssessmentPause.started_at)
     )
-    try:
-        result = await proctoring_audio.analyse_chunk(
-            session, ps, job.proctoring_warning_policy, data, content_type, now=_now(),
-            question_id=question_id,
+    return [
+        HeldAssessmentOut(link_id=link_id, candidate_name=name, held_since=since)
+        for link_id, name, since in rows
+    ]
+
+
+@router.post("/links/{link_id}/hold", response_model=DecisionOut)
+async def decide_held_assessment(
+    link_id: uuid.UUID,
+    body: DecisionIn,
+    user: CurrentUser = Depends(require_capability(caps.DECIDE_PROFILE)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> DecisionOut:
+    """The recruiter's continue or stop on an exam held after the third
+    malpractice attempt (P-33). 409 when nothing is waiting for a decision,
+    so two recruiters pressing different buttons produce one decision."""
+    link, _job = await _staff_link(session, user, link_id, not_found="Assessment not found")
+    ps = (
+        await session.execute(
+            select(ProctoringSession).where(ProctoringSession.job_candidate_link_id == link.id)
         )
-    except proctoring_state.StateUnavailable as exc:
-        raise _state_unavailable(exc) from exc
-    finally:
-        del data
-    return result
+    ).scalars().first()
+    if ps is None:
+        raise HTTPException(status_code=404, detail="Assessment not found")
+    try:
+        message = await proctoring_hold.decide(
+            session, ps, body.decision,
+            actor_user_id=user.user_id, now=_now(),
+            enqueue=ingestion.enqueue_after_commit(session),
+        )
+    except proctoring_hold.NotHeld:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This assessment is not waiting for a decision.",
+        )
+    await audit(
+        session,
+        tenant_id=user.tenant_id,
+        actor_user_id=user.user_id,
+        action="proctoring_hold_decided",
+        target_type="job_candidate_link",
+        target_id=link.id,
+        metadata={"decision": body.decision},
+    )
+    return DecisionOut(decision=body.decision, message=message)
 
 
 @router.get("/links/{link_id}/report", response_model=ProctoringReportOut)
@@ -385,16 +395,7 @@ async def get_proctoring_report(
     loaded: a refusal that read the row first has already read what it was
     refusing to show. The report is part of the job's assessment record, so a
     closed job withholds it exactly as it withholds the PRISM Report."""
-    link = await session.get(JobCandidateLink, link_id)
-    if link is None or link.tenant_id != user.tenant_id:
-        raise HTTPException(status_code=404, detail="Report not found")
-    job = await session.get(Job, link.job_id)
-    if job is None or not department_access.in_scope(
-        # The department boundary (spec 2.11), before the closure gate.
-        await department_access.department_scope(session, user),
-        job.department_id,
-    ):
-        raise HTTPException(status_code=404, detail="Report not found")
+    link, job = await _staff_link(session, user, link_id, not_found="Report not found")
     await job_assessment_retention.require_readable(session, user, job)
     report = await proctoring_report.load_report_out(session, link.id)
     if report is None:

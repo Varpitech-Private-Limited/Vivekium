@@ -52,11 +52,6 @@ def test_the_client_projection_is_a_subset_and_agrees_with_the_server() -> None:
     assert "max_warnings" in client
 
 
-def test_audio_availability_follows_the_service_url() -> None:
-    config = proctoring_config.get_config()
-    assert config.audio_analysis_available == bool(config.analysis_service_url)
-
-
 def _numeric(node: ast.AST) -> int | float | None:
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
         return node.value

@@ -81,13 +81,12 @@ def _event(
     )
 
 
-def _compose(session: _Session, events: list, *, audio: bool = True) -> dict:
+def _compose(session: _Session, events: list) -> dict:
     return proctoring_report.compose(
         candidate_name="Priya Raman",
         assessment_name="Tatva Assessment for Platform Engineer",
         ps=session,
         events=events,
-        audio_available=audio,
     )
 
 
@@ -232,20 +231,17 @@ def test_the_most_significant_finding_leads_the_summary() -> None:
         _event("LOW_LIGHT", minute=1, duration_ms=60_000),
         _event("BLOCKED_ACTION_ATTEMPTED", minute=2),
         _event("WINDOW_FOCUS_LOST", minute=3, duration_ms=9_000, warning_number=1),
-        _event("CAMERA_OBSTRUCTED", minute=40, duration_ms=70_000),
+        _event("INTEGRITY_CHECK_FAILED", minute=40, duration_ms=70_000),
     ]
     content = _compose(
         _Session(
             outcome=OUTCOME_TERMINATED_INTEGRITY,
             warnings_used=1,
-            termination_reason="CAMERA_OBSTRUCTED",
+            termination_reason="INTEGRITY_CHECK_FAILED",
         ),
         events,
     )
-    assert "camera was covered" in content["summary"].lower()
-    camera = content["findings"]["camera"]
-    assert "covered" in camera[0].lower(), camera
-
+    assert "left the assessment screen" in content["summary"].lower()
 
 def test_a_warned_finding_precedes_an_unwarned_one_in_its_group() -> None:
     events = [
@@ -316,67 +312,44 @@ def test_a_degraded_device_is_recorded_as_context_not_as_misconduct() -> None:
     assert content["monitoring_was_incomplete"] is True
 
 
-def test_unavailable_audio_says_so_rather_than_saying_nothing_was_heard() -> None:
-    """A deployment with no diarization must not report a clean audio
-    section: "no issues detected" would be a claim it never checked."""
-    content = _compose(_Session(), [], audio=False)
-    assert content["findings"]["audio"] == [phrasing.AUDIO_UNAVAILABLE]
-    assert content["monitoring_was_incomplete"] is True
-
-
-def test_available_audio_with_nothing_heard_reads_as_no_issues() -> None:
-    content = _compose(_Session(), [], audio=True)
-    assert content["findings"]["audio"] == [phrasing.NO_ISSUES]
-
-
-def test_an_audio_service_failure_is_distinguished_from_never_having_one() -> None:
-    events = [
-        _event("SESSION_QUALITY_DEGRADED", minute=5,
-               metadata={"note": phrasing.AUDIO_FAILED_NOTE})
-    ]
-    content = _compose(_Session(), events, audio=True)
-    joined = " ".join(content["findings"]["audio"])
-    assert "stopped working" in joined
-    assert content["monitoring_was_incomplete"] is True
-
-
 def test_the_activity_log_is_chronological_and_says_what_the_system_did() -> None:
     content = _compose(_Session(warnings_used=3), _busy_events())
     times = [row["time"] for row in content["activity_log"]]
     assert times == sorted(times)
     actions = {row["what_the_system_did"] for row in content["activity_log"]}
     assert "Issued the first warning" in actions
-    assert "Issued the third warning" in actions
+    assert "Paused the assessment for the hiring team's decision" in actions
     assert "Noted it" in actions
 
 
 def test_the_terminating_event_says_the_assessment_was_ended() -> None:
-    events = [_event("IDENTITY_MISMATCH", minute=30)]
+    events = [_event("INTEGRITY_CHECK_FAILED", minute=30)]
     content = _compose(
         _Session(
-            outcome=OUTCOME_TERMINATED_INTEGRITY, termination_reason="IDENTITY_MISMATCH"
+            outcome=OUTCOME_TERMINATED_INTEGRITY, termination_reason="INTEGRITY_CHECK_FAILED"
         ),
         events,
     )
     assert content["activity_log"][0]["what_the_system_did"] == "Ended the assessment"
 
 
-def test_the_third_warning_under_a_terminate_policy_shows_as_the_ending() -> None:
+def test_a_recruiters_stop_shows_as_the_ending() -> None:
     events = [
         _event("WINDOW_FOCUS_LOST", minute=2, duration_ms=9_000, warning_number=1),
-        _event("DEVICE_DETECTED_PHONE", minute=5, duration_ms=9_000, warning_number=2),
-        _event("SECOND_PERSON_DETECTED", minute=8, duration_ms=9_000, warning_number=3),
+        _event("FULLSCREEN_EXITED", minute=5, duration_ms=9_000, warning_number=2),
+        _event("BLOCKED_ACTION_ATTEMPTED", minute=8, warning_number=3),
+        _event("RECRUITER_STOPPED", minute=20),
     ]
     content = _compose(
         _Session(
             outcome=OUTCOME_TERMINATED_WARNINGS,
             warnings_used=3,
-            termination_reason="SECOND_PERSON_DETECTED",
+            termination_reason="RECRUITER_STOPPED",
         ),
         events,
     )
     assert content["activity_log"][-1]["what_the_system_did"] == "Ended the assessment"
-    assert "your setting for this role" in content["outcome"]
+    assert "chose to stop it" in content["outcome"]
 
 
 def test_the_date_line_carries_the_start_and_end_times() -> None:

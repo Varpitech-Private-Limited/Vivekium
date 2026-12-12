@@ -87,7 +87,7 @@ import {
   JobPublishCard,
   type JobSetupStatus,
 } from "@/components/job-publish-card";
-import { MonitoringPolicyCard } from "@/components/proctoring/monitoring-policy-card";
+import { HeldAssessmentsCard } from "@/components/proctoring/held-assessments-card";
 import { PPIReportModal } from "@/components/ppi-report-modal";
 import {
   MatchingReasoning,
@@ -1191,7 +1191,7 @@ export default function OrgJobDetailPage() {
           (CONTRACT v10), so it sits after the posting chain, not inside it. */}
       {job ? (
         <div className={cn("mb-6", tab !== "jd" && "hidden")}>
-          <MonitoringPolicyCard jobId={job.id} />
+          <HeldAssessmentsCard jobId={job.id} />
         </div>
       ) : null}
 

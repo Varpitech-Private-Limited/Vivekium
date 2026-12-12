@@ -96,6 +96,7 @@ from app.services.assessment_formats import types as question_types
 # PROCTORING IS MANDATORY (proctoring-spec-doc.md, principle P4). The gate is
 # this module's only import-time dependency on the proctoring package, so the
 # scoring isolation the package promises stays visible in the import graph.
+from app.services.projects import gate as project_gate
 from app.services.proctoring import gate as proctoring_gate
 from app.services.rate_limit import rate_limit
 # The sanctioned media package: a spoken answer is stored and transcribed
@@ -436,6 +437,7 @@ async def _regenerate(
     link: JobCandidateLink,
     *,
     now: datetime,
+    paced: bool = False,
 ) -> None:
     """Throw away questions written against a contract that is not the one
     this start would lock, and ask for them again.
@@ -472,7 +474,7 @@ async def _regenerate(
         "assessment_start.questions_regenerated conversation_id=%s stamped=%s",
         conversation.id, stamped,
     )
-    _request_generation(session, conversation, link, now=now, force=stamped)
+    _request_generation(session, conversation, link, now=now, force=stamped and not paced)
 
 
 async def _lock_and_start(
@@ -517,12 +519,14 @@ async def _lock_and_start(
     return True
 
 
-def _preparing(conversation: AssessmentConversation) -> ConversationOut:
+def _preparing(
+    conversation: AssessmentConversation, label: str = PREPARING_LABEL
+) -> ConversationOut:
     return ConversationOut(
         conversation_id=conversation.id,
         status=STATUS_PREPARING,
         prompt=None,
-        progress_label=PREPARING_LABEL,
+        progress_label=label,
         answered_questions=0,
         total_questions=0,
     )
@@ -694,11 +698,27 @@ async def start_conversation(
             )
             raise HTTPException(status_code=402, detail=refused)
 
+    if conversation.started_at is None:
+        # S-30: the projects given are parsed before anything starts.
+        waiting = await project_gate.waiting_on(session, job, link.candidate_id)
+        if waiting == project_gate.FAILED:
+            raise HTTPException(status_code=409, detail=project_gate.FAILED_DETAIL)
+        if waiting == project_gate.READING:
+            return _preparing(conversation, project_gate.READING_LABEL)
+
     rows = await turns.conversation_prompts(session, job, link)
     if not rows:
         _request_generation(session, conversation, link, now=now, force=False)
         return _preparing(conversation)
     if conversation.started_at is None:
+        if await project_gate.parsed_after(
+            session, job, link.candidate_id, min(question.created_at for *_, question in rows),
+            conversation.questions_requested_at,
+        ):
+            # Paced: a candidate can cause a parse at will (retry), so it never
+            # skips the redispatch window.
+            await _regenerate(session, conversation, link, now=now, paced=True)
+            return _preparing(conversation)
         if not await _lock_and_start(session, job, link, conversation, now=now):
             return _preparing(conversation)
 

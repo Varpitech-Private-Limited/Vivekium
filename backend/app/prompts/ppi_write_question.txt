@@ -1,4 +1,4 @@
-# version: 4
+# version: 5
 # Write one PPI question and, for a rubric-scored item, its rubric.
 # services/ppi_interview.write_question.
 #
@@ -56,7 +56,7 @@ $evidence_anchor
 WRITE THE QUESTION SO IT ACTUALLY PROBES THIS ITEM:
 - Ground it in this candidate's own resume and in what they have already said, so it is a question for this person and not a generic prompt.
 - Ask for a concrete situation, decision or piece of work, and for what they personally did.
-- Ask about specifics only a participant would know. Never ask for knowledge that could be looked up.
+- Test real understanding: of the candidate's project, its architecture and infrastructure, its technology stack, and useful concepts and fundamentals of the languages, frameworks and tools they claim. A hard question is fine. Never ask the candidate to recall a particular file, line, function, parameter or bug, and never ask obscure or dead documentation trivia. Keep the tone friendly.
 - Never repeat a question already asked in this conversation.
 - Never state or hint at the item's name as a heading, and never tell the candidate which aspect it belongs to or how it will be scored.
 

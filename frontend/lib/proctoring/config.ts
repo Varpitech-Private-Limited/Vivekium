@@ -14,7 +14,7 @@
  * lives on the server, and the two would disagree the first time an operator
  * moved one of them.
  *
- * `lib/proctoring/model-assets.test.ts` reads the Python `CLIENT_FIELDS`
+ * `lib/proctoring/server-contract.test.ts` reads the Python `CLIENT_FIELDS`
  * tuple and asserts `CLIENT_CONFIG_FIELDS` names the same set.
  *
  * `device_glitch_seconds` REPLACED `camera_recovery_seconds` (Phase 3,
@@ -29,33 +29,11 @@
 
 export const CLIENT_CONFIG_FIELDS = [
   "max_warnings",
-  "object_confidence_threshold",
-  "object_consecutive_frames",
-  "face_distance_threshold",
-  "identity_check_interval_seconds",
-  "obstruction_seconds",
-  "obstruction_variance_threshold",
-  "face_absent_moderate_seconds",
-  "face_absent_extended_seconds",
   "focus_loss_ignore_under_seconds",
   "display_check_interval_seconds",
-  "audio_chunk_seconds",
-  "audio_max_chunk_bytes",
   "heartbeat_interval_seconds",
   "integrity_failure_termination_seconds",
   "device_glitch_seconds",
-  "sampling_fps_normal",
-  "sampling_fps_confirming",
-  "confirming_window_seconds",
-  "sampling_fps_degraded",
-  "low_light_luminance_threshold",
-  "low_light_cooldown_seconds",
-  "loud_threshold_dbfs",
-  "loud_margin_db",
-  "loud_hysteresis_db",
-  "loud_sustained_seconds",
-  "loud_cooldown_seconds",
-  "loud_calibration_seconds",
   "mouse_sample_hz",
   "max_keystroke_samples",
   "event_batch_max",

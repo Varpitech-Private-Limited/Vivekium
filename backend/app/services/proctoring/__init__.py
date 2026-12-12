@@ -13,9 +13,6 @@ Package map, in pipeline order:
                    termination decisions
     behaviour.py   keystroke and mouse aggregates against the candidate's own
                    baseline, evaluated at submission
-    audio.py       the in-memory hand-off of an audio chunk to the analysis
-                   service and the second-voice rule
-    ai_text.py     the flagged, informational AI-text signal
     phrasing.py    the recruiter-facing sentence library and the candidate
                    warning messages
     report.py      the report generator and the PRISM Report join

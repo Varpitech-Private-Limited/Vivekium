@@ -316,6 +316,15 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "Open it here:\n\n{{support_url}}\n\n"
         "Regards,\nVivekium",
     ),
+    "proctoring_hold_for_recruiter": (
+        "An assessment is waiting for your decision: {{job_title}}",
+        "Hello,\n\n"
+        "A candidate's assessment for {{job_title}} broke the assessment rules "
+        "three times. It is paused with its clock stopped until you choose to "
+        "continue or stop it.\n\n"
+        "Open the candidate's V-HINT Analysis from the job:\n\n{{job_link}}\n\n"
+        "Regards,\nVivekium",
+    ),
 }
 
 

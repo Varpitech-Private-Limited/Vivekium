@@ -67,7 +67,7 @@ from app.models.proctoring import (
     ProctoringSession,
 )
 from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
-from app.services.proctoring import catalog, ingestion, phrasing
+from app.services.proctoring import catalog, hold, ingestion, phrasing
 from app.services.proctoring.config import get_config
 
 logger = logging.getLogger(__name__)
@@ -105,8 +105,13 @@ _REPEAT_NOTES = frozenset(
         # A second device loss while the assessment was already paused is the
         # same interruption, not a new one.
         ingestion.NOTE_ALREADY_PAUSED,
+        # Leaving full screen by switching tab is one act (P-33).
+        ingestion.NOTE_SAME_ACT,
     }
 )
+
+#: The rows that record the end of a held exam (P-33).
+_STOP_EVENTS = frozenset({catalog.RECRUITER_STOPPED, catalog.HOLD_ENDED_AT_CLOSURE})
 
 _RANK_TERMINATED = 0
 _RANK_WARNED = 1
@@ -168,15 +173,6 @@ class EventView:
             and self.metadata.get("note") == phrasing.CAMERA_ANALYSIS_FAILING_NOTE
         )
 
-    @property
-    def audio_note(self) -> str | None:
-        note = self.metadata.get("note")
-        if self.event_type == "SESSION_QUALITY_DEGRADED" and note in (
-            phrasing.AUDIO_UNAVAILABLE_NOTE, phrasing.AUDIO_FAILED_NOTE
-        ):
-            return str(note)
-        return None
-
 
 @dataclass
 class _Finding:
@@ -216,23 +212,15 @@ def _date_line(started: datetime, ended: datetime | None, zone: ZoneInfo) -> str
     return f"{day}, {_clock(started, zone)} to {_clock(ended, zone)}"
 
 
-def _group_of(event: EventView) -> str:
-    if event.audio_note:
-        return catalog.GROUP_AUDIO
-    return catalog.spec_for(event.event_type).group
-
-
 def _fold(events: list[EventView]) -> dict[str, _Finding]:
     """One finding per family, counts and durations folded in."""
     findings: dict[str, _Finding] = {}
     for event in sorted(events, key=lambda e: e.occurred_at):
-        if event.audio_note:
-            continue
         family = _FAMILY.get(event.event_type, event.event_type)
         finding = findings.get(family)
         if finding is None:
             finding = _Finding(
-                family=family, group=_group_of(event), first_at=event.occurred_at
+                family=family, group=catalog.spec_for(event.event_type).group, first_at=event.occurred_at
             )
             findings[family] = finding
         if not event.is_repeat:
@@ -268,10 +256,6 @@ def _blocked_sentences(events: list[EventView]) -> list[str]:
     ]
 
 
-def _speech_count(events: list[EventView]) -> int:
-    return sum(1 for e in events if e.event_type == "SPEECH_DURING_NON_AUDIO_QUESTION")
-
-
 def _system_sentences(events: list[EventView], ps_quality: str) -> list[str]:
     """Pauses, monitoring gaps and device quality notes, stated plainly."""
     sentences: list[str] = []
@@ -287,7 +271,6 @@ def _system_sentences(events: list[EventView], ps_quality: str) -> list[str]:
         sentences.append(phrasing.finding_sentence(gap.event_type, times=1, duration_ms=gap.duration_ms))
     degraded = any(
         e.event_type == "SESSION_QUALITY_DEGRADED"
-        and not e.audio_note
         and not e.camera_analysis_failing
         for e in events
     )
@@ -301,24 +284,11 @@ def _system_sentences(events: list[EventView], ps_quality: str) -> list[str]:
     return sentences
 
 
-def _audio_sentence(events: list[EventView], audio_available: bool) -> str | None:
-    """What to say about audio when it could not be listened to."""
-    if not audio_available or any(e.audio_note == phrasing.AUDIO_UNAVAILABLE_NOTE for e in events):
-        return phrasing.AUDIO_UNAVAILABLE
-    if any(e.audio_note == phrasing.AUDIO_FAILED_NOTE for e in events):
-        return (
-            "Audio monitoring stopped working during the assessment, so a second "
-            "voice may not have been detected."
-        )
-    return None
-
-
 def _warned_sentence(ps_outcome: str, warnings: int, findings: list[_Finding]) -> str:
     if ps_outcome == OUTCOME_TERMINATED_WARNINGS:
         return (
-            "The candidate was warned "
-            f"{phrasing.count_word(warnings)} and the assessment was stopped when "
-            "the warning limit was crossed, as set for this role."
+            f"The candidate broke the assessment rules {phrasing.count_word(warnings)}; "
+            "the assessment then waited for the hiring team and did not continue."
         )
     if any(f.rank == _RANK_TERMINATED for f in findings):
         if warnings > 0:
@@ -341,7 +311,6 @@ def compose(
     assessment_name: str,
     ps: ProctoringSession,
     events: list[EventView],
-    audio_available: bool,
 ) -> dict[str, Any]:
     """The report content, from the session row and its events. Pure."""
     zone = ZoneInfo(REPORT_TIMEZONE)
@@ -353,7 +322,6 @@ def compose(
         and f.family != "BLOCKED_ACTION_ATTEMPTED"
     ]
     system = _system_sentences(events, ps.session_quality)
-    audio_note = _audio_sentence(events, audio_available)
 
     groups: dict[str, list[str]] = {
         catalog.GROUP_SCREEN: [],
@@ -372,23 +340,18 @@ def compose(
         # Then one line per kind, so a paste is never hidden inside a total.
         groups[catalog.GROUP_SCREEN].append(blocked.sentence)
         groups[catalog.GROUP_SCREEN].extend(_blocked_sentences(events))
-    if audio_note is not None:
-        groups[catalog.GROUP_AUDIO].append(audio_note)
     for key, sentences in groups.items():
         if not sentences:
             groups[key] = [phrasing.NO_ISSUES]
 
     # The summary: the overall picture in two to four sentences.
-    gaps = [*system, *([audio_note] if audio_note else [])]
+    gaps = list(system)
     summary_parts: list[str] = []
     if substantive:
         lead = substantive[0].sentence
         summary_parts.append("The most notable thing detected: " + lead[0].lower() + lead[1:])
     else:
         summary_parts.append(phrasing.NO_EVENTS_AT_ALL)
-    spoke = _speech_count(events)
-    if spoke >= get_config().speech_highlight_threshold:
-        summary_parts.append(phrasing.speech_highlight(spoke))
     summary_parts.append(_warned_sentence(ps.outcome, ps.warnings_used, findings))
     summary_parts.extend(gaps[:2])
 
@@ -407,13 +370,11 @@ def compose(
                     warning_issued=event.warning_issued,
                     warning_number=event.warning_number,
                     terminated=event.path == catalog.PATH_A
-                    or (
-                        ps.outcome == OUTCOME_TERMINATED_WARNINGS
-                        and event.warning_issued
-                        and event.warning_number == ps.warnings_used
-                    ),
+                    or event.event_type in _STOP_EVENTS,
                     paused=event.opened_pause,
                     resumed=event.resumed_pause,
+                    held=event.warning_issued
+                    and (event.warning_number or 0) >= get_config().max_warnings,
                 ),
             }
         )
@@ -471,7 +432,6 @@ async def generate(session: AsyncSession, ps: ProctoringSession) -> ProctoringRe
         assessment_name=f"Tatva Assessment for {job.title}",
         ps=ps,
         events=[EventView.of(row) for row in rows],
-        audio_available=get_config().audio_analysis_available,
     )
     now = datetime.now(timezone.utc)
     # ON CONFLICT DO NOTHING: the report task, the hourly reconciler and a
@@ -520,6 +480,8 @@ async def load_report_out(
 
 STATE_NO_SESSION = "no_session"
 STATE_IN_PROGRESS = "in_progress"
+#: Held after the third attempt for the recruiter's continue or stop (P-33).
+STATE_AWAITING_DECISION = "awaiting_decision"
 STATE_GENERATING = "generating"
 STATE_FAILED = "failed"
 STATE_READY = "ready"
@@ -533,6 +495,7 @@ def state_of(
     *,
     now: datetime,
     overdue: timedelta,
+    held: bool = False,
 ) -> tuple[str, str | None]:
     """The state of one application's Proctoring Report and, when it is not
     simply a finished report, the sentence that says so. Pure.
@@ -552,6 +515,8 @@ def state_of(
         if not content.get("activity_log"):
             return STATE_NO_EVENTS, phrasing.REPORT_STATE_MESSAGES[STATE_NO_EVENTS]
         return STATE_READY, None
+    if ps.outcome == OUTCOME_ACTIVE and held:
+        return STATE_AWAITING_DECISION, phrasing.REPORT_STATE_MESSAGES[STATE_AWAITING_DECISION]
     if ps.outcome == OUTCOME_ACTIVE:
         return STATE_IN_PROGRESS, phrasing.REPORT_STATE_MESSAGES[STATE_IN_PROGRESS]
     ended = ps.ended_at or ps.updated_at or ps.consented_at
@@ -572,5 +537,6 @@ async def load_state(session: AsyncSession, link_id: uuid.UUID) -> ProctoringSta
         row,
         now=datetime.now(timezone.utc),
         overdue=timedelta(minutes=get_config().report_overdue_minutes),
+        held=ps is not None and await hold.is_held(session, ps),
     )
     return ProctoringStateOut(state=state, message=message)

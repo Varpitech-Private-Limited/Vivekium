@@ -29,7 +29,6 @@ from fastapi import HTTPException
 from app.api import proctoring as proctoring_api
 from app.api.deps import CurrentUser
 from app.models.enums import Role
-from app.models.proctoring import POLICY_CONTINUE_AND_NOTE
 from app.services import job_assessment_retention
 from app.services.proctoring import ingestion
 from app.services.proctoring import report as proctoring_report
@@ -65,8 +64,7 @@ async def _with_report(factory, fx: _Fx) -> None:
             async with superadmin_scope(s):
                 ps = await _load(s, fx)
                 await ingestion.ingest(
-                    s, ps, POLICY_CONTINUE_AND_NOTE,
-                    _batch(("FACE_ABSENT_EXTENDED", CONFIG.face_absent_extended_seconds * MS)),
+                    s, ps,                     _batch(("INTEGRITY_CHECK_FAILED", CONFIG.integrity_failure_termination_seconds * MS)),
                     now=datetime.now(timezone.utc), enqueue=fx.enqueue,
                 )
                 await proctoring_report.generate(s, ps)

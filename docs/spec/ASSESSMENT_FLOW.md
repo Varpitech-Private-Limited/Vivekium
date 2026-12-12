@@ -63,9 +63,9 @@ after the commit; it never dispatches and then raises.
 
 **Decided (J-16, J-19, J-20), not built:** the SWOT must be complete before assessment invitations are sent, and it freezes when the first assessment begins. Invitations are therefore refused with one server sentence when no SWOT is saved.
 
-**Decided (S-30), not built:** when the candidate gave project files or a repository, the assessment does not start, and its questions are not written, until they are parsed ([PROJECT_EVIDENCE_INTELLIGENCE.md](PROJECT_EVIDENCE_INTELLIGENCE.md)).
+**Project gate (S-30).** On a technical job the assessment does not start, and its questions are not written, until the candidate's projects are parsed ([PROJECT_EVIDENCE_INTELLIGENCE.md](PROJECT_EVIDENCE_INTELLIGENCE.md)).
 
-**Decided (S-31), not built:** questions test understanding of the candidate's project, architecture, infrastructure and stack, and the concepts and fundamentals of the languages, frameworks and tools claimed. Difficult is fine and the tone is friendly. Never recall of a file, line, function, parameter or bug; no obscure documentation trivia. Today's prompts ask for "specifics only a participant would know", which this replaces.
+**Question style (S-31).** Questions test understanding of the candidate's project, architecture, infrastructure and stack, and the concepts and fundamentals of the languages, frameworks and tools claimed. Difficult is fine and the tone is friendly. Never recall of a file, line, function, parameter or bug; no obscure documentation trivia. The question, follow-up and grading prompts in `backend/app/prompts/` say so.
 
 **Decided (S-33), not built:** the conversation works like ChatGPT or Claude: a text box and a microphone button; transcribed speech goes into the conversation like a typed answer. Today a spoken answer is transcribed after recording and shown read-only (section 5).
 

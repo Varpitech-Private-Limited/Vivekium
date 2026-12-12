@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
+from app.models.candidate import JobCandidateLink
 from app.workers.dispatch import dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
 from app.workers.runtime import (
@@ -53,8 +54,6 @@ def generate_proctoring_report(link_id: str):
     the reconciler settles it later as abandoned, on the credit reconciler's
     clock, and reporting it now would date the report before the session
     ended.
-
-    The AI-text observation runs here, post-submission, never in a request.
     """
     from app.models.assessment import AssessmentConversation
     from app.models.proctoring import (
@@ -62,7 +61,6 @@ def generate_proctoring_report(link_id: str):
         OUTCOME_COMPLETED,
         ProctoringSession,
     )
-    from app.services.proctoring import ai_text
     from app.services.proctoring import report as proctoring_report
 
     async def _task():
@@ -92,9 +90,66 @@ def generate_proctoring_report(link_id: str):
                 ps.ended_at = conversation.completed_at
                 ps.updated_at = now
                 await session.flush()
-            await ai_text.scan_conversation(session, ps, conversation, now=now)
             await proctoring_report.generate(session, ps)
             await session.commit()
+    _run(_task())
+
+
+@task(
+    name="pickready.notify_proctoring_hold",
+    queue=Queue.MAIL,
+    rls="bypass",
+    rls_reason="starts from a proctoring session id with no tenant in the payload",
+    max_attempts=2,
+)
+def notify_proctoring_hold(proctoring_session_id: str):
+    """Tell the hiring team an assessment is held for their decision (P-33).
+
+    The job's creator, when the permission rows still let them decide; otherwise
+    every active user of the tenant who may. Nothing about the candidate is in
+    the email: it names the job and links to it.
+    """
+    from app.core.config import get_settings
+    from app.models.job import Job
+    from app.models.proctoring import ProctoringSession
+    from app.models.user import User
+    from app.services import rbac
+    from app.services.capabilities import DECIDE_PROFILE
+    from app.services.proctoring import hold
+
+    async def _task():
+        async with _worker_session() as session:
+            ps = await session.get(ProctoringSession, uuid.UUID(str(proctoring_session_id)))
+            if ps is None or not await hold.is_held(session, ps):
+                logger.info("proctoring.hold_notice_skipped session_id=%s", proctoring_session_id)
+                return
+            link = await session.get(JobCandidateLink, ps.job_candidate_link_id)
+            job = await session.get(Job, link.job_id)
+            rows = await session.execute(
+                select(User.id, User.email, User.role).where(
+                    User.tenant_id == ps.tenant_id,
+                    User.status != "disabled",
+                    User.email.isnot(None),
+                )
+            )
+            holders = [
+                (user_id, email)
+                for user_id, email, role in rows.all()
+                if await rbac.has_capability(session, ps.tenant_id, role, DECIDE_PROFILE, user_id)
+            ]
+            recipients = [e for u, e in holders if u == job.created_by] or [e for _, e in holders]
+            if not recipients:
+                logger.error("proctoring.hold_notice_no_recipient session_id=%s", ps.id)
+                return
+            context = {
+                "job_title": job.title,
+                "job_link": f"{get_settings().frontend_url}/org/jobs/{job.id}",
+            }
+            for email in recipients:
+                dispatch(
+                    "pickready.send_email",
+                    args=[str(ps.tenant_id), email, "proctoring_hold_for_recruiter", context],
+                )
     _run(_task())
 
 
@@ -107,7 +162,9 @@ def generate_proctoring_report(link_id: str):
 def reconcile_proctoring_sessions():
     """Hourly: close the sessions nothing else will close, and report them.
 
-    Four states, and only four:
+    A held exam (P-33) is never abandoned; it ends only if its job has closed.
+
+    Otherwise four states, and only four:
 
     1. The conversation completed but the session is still active. The report
        task was enqueued and lost (broker hiccup, worker restart). Re-enqueue
@@ -148,7 +205,9 @@ def reconcile_proctoring_sessions():
         ProctoringReport,
         ProctoringSession,
     )
+    from app.models.job import Job
     from app.services import credit_reconciliation
+    from app.services.proctoring import hold as proctoring_hold
     from app.services.proctoring import ingestion as proctoring_ingestion
     from app.services.proctoring.config import get_config
 
@@ -176,6 +235,15 @@ def reconcile_proctoring_sessions():
                         args=[str(ps.job_candidate_link_id)],
                     )
                     completed += 1
+                    continue
+                if await proctoring_hold.is_held(session, ps):
+                    link = await session.get(JobCandidateLink, ps.job_candidate_link_id)
+                    job = await session.get(Job, link.job_id)
+                    if job.closed_at is not None:
+                        await proctoring_hold.end_at_closure(
+                            session, ps, now=now,
+                            enqueue=proctoring_ingestion.enqueue_after_commit(session),
+                        )
                     continue
                 if await proctoring_ingestion.enforce_pause(session, ps, now=now) is not None:
                     timed_out += 1

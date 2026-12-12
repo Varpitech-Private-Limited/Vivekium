@@ -88,33 +88,11 @@ import { CHECK_LABELS, buildRows, type SystemCheckOutcome } from "@/lib/proctori
 
 const CONFIG = {
   max_warnings: 3,
-  object_confidence_threshold: 0.65,
-  object_consecutive_frames: 3,
-  face_distance_threshold: 0.6,
-  identity_check_interval_seconds: 30,
-  obstruction_seconds: 60,
-  obstruction_variance_threshold: 12,
-  face_absent_moderate_seconds: 20,
-  face_absent_extended_seconds: 90,
   focus_loss_ignore_under_seconds: 2,
   display_check_interval_seconds: 60,
-  audio_chunk_seconds: 15,
-  audio_max_chunk_bytes: 2_097_152,
   heartbeat_interval_seconds: 10,
   integrity_failure_termination_seconds: 60,
   device_glitch_seconds: 5,
-  sampling_fps_normal: 2,
-  sampling_fps_confirming: 6,
-  confirming_window_seconds: 5,
-  sampling_fps_degraded: 1,
-  low_light_luminance_threshold: 40,
-  low_light_cooldown_seconds: 300,
-  loud_threshold_dbfs: -20,
-  loud_margin_db: 25,
-  loud_hysteresis_db: 6,
-  loud_sustained_seconds: 6,
-  loud_cooldown_seconds: 120,
-  loud_calibration_seconds: 10,
   mouse_sample_hz: 10,
   max_keystroke_samples: 20000,
   event_batch_max: 200,
@@ -126,9 +104,6 @@ function outcome(passed: boolean): SystemCheckOutcome {
     microphone: true,
     browser_supported: true,
     fullscreen_supported: true,
-    face_detected: true,
-    inference_adequate: true,
-    measured_fps: 2,
   };
   return {
     rows: buildRows(payload, passed ? {} : { camera: "Allow camera access for this site." }),
@@ -136,8 +111,6 @@ function outcome(passed: boolean): SystemCheckOutcome {
     allPassed: passed,
     camera: {} as MediaStream,
     microphone: {} as MediaStream,
-    inference: { setBaseline: vi.fn(), terminate: vi.fn() } as never,
-    faceDescriptor: Array.from({ length: 128 }, () => 0.1),
     deviceContext: {
       user_agent: "test",
       platform: "test",
@@ -147,7 +120,6 @@ function outcome(passed: boolean): SystemCheckOutcome {
       camera_width: 640,
       camera_height: 480,
       hardware_concurrency: 8,
-      webgl: true,
     },
   };
 }
@@ -161,7 +133,6 @@ beforeEach(() => {
   fetchClientConfig.mockResolvedValue({
     config: CONFIG,
     max_warnings: 3,
-    audio_analysis_available: true,
     candidate_rules: RULES,
   });
   startSessionMedia.mockRejectedValue(new Error("no recording in this test"));
@@ -173,10 +144,8 @@ beforeEach(() => {
     status: "active",
     warnings_used: 0,
     max_warnings: 3,
-    warning_policy: "continue_and_note",
     consented_at: "2026-09-02T10:00:00Z",
     config: CONFIG,
-    audio_analysis_available: true,
   });
 });
 
@@ -260,7 +229,6 @@ describe("consent", () => {
       .mockResolvedValueOnce({
         config: CONFIG,
         max_warnings: 3,
-        audio_analysis_available: true,
         candidate_rules: RULES,
       });
     renderShell();
@@ -312,12 +280,11 @@ describe("system check", () => {
     expect(sessionStart).toHaveBeenCalled();
   });
 
-  it("sends the descriptor and nothing resembling an image", async () => {
+  it("sends consent, the device context and the checks, and nothing about the face", async () => {
     await startSession();
     const body = createSession.mock.calls[0][1] as Record<string, unknown>;
-    expect(body.face_descriptor).toHaveLength(128);
     expect(Object.keys(body).sort()).toEqual(
-      ["consent", "device_context", "face_descriptor", "system_check"].sort()
+      ["consent", "device_context", "system_check"].sort()
     );
   });
 

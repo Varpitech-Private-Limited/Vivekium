@@ -47,10 +47,6 @@ services:
       # test-suite posture rather than a development one.
       TASK_DISPATCH_BACKEND: local
       FRONTEND_URL: http://localhost:3000
-      # Where the proctoring pipeline posts audio chunks. Empty in .env means
-      # audio analysis is UNAVAILABLE, which the report states plainly; inside
-      # the compose network the service is reachable by its own name.
-      PROCTORING_ANALYSIS_SERVICE_URL: http://analysis:8100
     ports:
       - "8000:8000"
     depends_on:

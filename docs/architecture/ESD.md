@@ -26,7 +26,6 @@ flowchart TB
     Razorpay["Razorpay"]
     SES["Amazon SES"]
     Transcribe["Amazon Transcribe"]
-    Analysis["Analysis service (diarization)"]
 
     Browser -->|HTTPS, secure session cookies| API
     Browser -->|sign-in| Firebase
@@ -44,7 +43,6 @@ flowchart TB
     Lambda --> Tavily
     Lambda --> SES
     Lambda --> Transcribe
-    API --> Analysis
 ```
 
 Four authenticated workspaces (Provider, Company, Candidate, Business Development) plus public token and link workflows. Email goes through Amazon SES only (register I-20). What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md).
@@ -63,7 +61,7 @@ Four authenticated workspaces (Provider, Company, Candidate, Business Developmen
 | Files | Private S3, content-addressed, KMS-encrypted |
 | Payments | Razorpay Orders (C-11 plans); subscription webhooks for the retired monthly plans; webhooks deduplicated |
 | Email | Amazon SES (platform and company senders); see section 14 |
-| Speech and analysis | Amazon Transcribe for spoken answers; a separate analysis service (pyannote diarization, flagged AI-text detector) |
+| Speech | Amazon Transcribe for spoken answers |
 | Web research | Tavily |
 | Containers and IaC | Docker, Docker Compose for local, Terraform in `infra/`, GitHub Actions |
 
@@ -73,7 +71,7 @@ Four authenticated workspaces (Provider, Company, Candidate, Business Developmen
 pickready/
 ├── backend/            FastAPI app (app/api, core, models, schemas, services, prompts, workers, evaluation, scripts), alembic/versions, tests, harness/
 ├── frontend/           Next.js app (app/ route groups, components, lib, public)
-├── analysis-service/   proctoring analysis service: own image, tests, one secret
+├── analysis-service/   unused since P-32; removal pending (REGISTER pending item 10)
 ├── lambda/             the two zip functions: assessment_trigger, inbound_email
 ├── infra/              Terraform modules and environments (pilot is the live composition)
 ├── scripts/            test, harness, build, deploy and hygiene scripts
