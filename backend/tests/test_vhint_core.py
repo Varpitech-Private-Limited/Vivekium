@@ -18,7 +18,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.core.db import superadmin_scope
 from app.models.enums import Role
-from app.services import audit, llm_router, rating, report_access
+from app.services import audit, erasure, llm_router, rating, report_access
 from app.services.siddhi import delivery
 from app.services.vhint import facts, generation, grading, job_settings, spec, text_rules
 from app.workers import dispatch, tasks
@@ -238,6 +238,12 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
         )
         assert decided.json()["decision"]["choice"] == "Do not proceed"
 
+        # With a reason the locked grade changes, as a new version.
+        changed = await api.http.put(
+            _settings_url(w), json={"job_grade": "Senior", "reason": "The role grew."}
+        )
+        assert changed.status_code == 200, changed.text
+
         # The downloads (spec section 11). This application carries no download
         # tick, so the earlier retention consent governs it.
         pdf_url = f"/api/v2/vhint/links/{link}/pdf"
@@ -317,6 +323,20 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
         await fx.run_as(
             w, lambda s, job: s.execute(text("UPDATE job_vhint_settings SET locked_at = NULL"))
         )
+
+    # Closure removal takes the insert-only rows with the report they were
+    # written from (spec section 15, criterion 14).
+    counts = text(
+        "SELECT (SELECT count(*) FROM vhint_analyses WHERE job_candidate_link_id = :l), "
+        "(SELECT count(*) FROM vhint_decisions WHERE job_candidate_link_id = :l)"
+    )
+    async with fx.sessions()() as session:
+        async with session.begin():
+            async with superadmin_scope(session):
+                before = (await session.execute(counts, {"l": link})).one()
+                assert min(before) > 0, before
+                await erasure.job_closure_erasure(session, job_id=w.job)
+                assert tuple((await session.execute(counts, {"l": link})).one()) == (0, 0)
 
 
 async def _head_of_another_department(w: fx.World) -> uuid.UUID:
