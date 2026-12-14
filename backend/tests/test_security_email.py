@@ -2,6 +2,7 @@
 SES only, and a context that is never logged (auth spec 9.3, 10)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import pytest
@@ -136,3 +137,130 @@ def test_the_task_never_logs_the_context(settings, monkeypatch, caplog) -> None:
     assert "918273" not in caplog.text
     assert "918273" not in repr(audited)
     assert audited[0][:3] == ("person@x.test", "security_code_password", "sent")
+
+
+@pytest.fixture
+def memory_kv(monkeypatch):
+    """The short-lived store as a dict, for the undeliverable flag."""
+    from app.core import kv
+
+    store: dict[tuple[str, str], str] = {}
+
+    async def _set(pk, value, ttl, sk=kv.NO_SUB):
+        store[(pk, sk)] = value
+
+    async def _take(pk, sk=kv.NO_SUB):
+        return store.pop((pk, sk), None)
+
+    monkeypatch.setattr(kv, "set", _set)
+    monkeypatch.setattr(kv, "get_and_delete", _take)
+    return store
+
+
+def _refuse(monkeypatch, settings):
+    import app.workers.tasks  # noqa: F401
+    from app.services.delivery_errors import PermanentDeliveryError
+    from app.workers import tasks_security_email
+
+    object.__setattr__(settings, "environment", "development")
+
+    async def _deliver(**kwargs):
+        raise PermanentDeliveryError(
+            "ses", 400, "MessageRejected",
+            "Email address is not verified. The following identities failed the check",
+            hint="SES sandbox",
+        )
+
+    async def _record(*args):
+        return None
+
+    monkeypatch.setattr(security_email, "deliver", _deliver)
+    monkeypatch.setattr(tasks_security_email, "_record_delivery", _record)
+    return tasks_security_email
+
+
+def test_a_refused_send_is_logged_plainly_and_remembered_once(
+    settings, monkeypatch, caplog, memory_kv
+) -> None:
+    """The SES code and message reach the log in one line (never the code),
+    and the next password-change request can hear it, exactly once."""
+    from app.services.delivery_errors import PermanentDeliveryError
+
+    tasks_security_email = _refuse(monkeypatch, settings)
+    caplog.set_level(logging.ERROR)
+    with pytest.raises(PermanentDeliveryError):
+        tasks_security_email.send_security_email(
+            "Person@X.test", "security_code_password", {"code": "918273", "action": "change"}
+        )
+    assert "security_email.undeliverable" in caplog.text
+    assert "error_name=MessageRejected" in caplog.text
+    assert "918273" not in caplog.text
+    assert asyncio.run(security_email.take_undeliverable("password_change", "person@x.test"))
+    assert not asyncio.run(security_email.take_undeliverable("password_change", "person@x.test"))
+
+
+def test_a_refused_password_reset_is_never_remembered(settings, monkeypatch, memory_kv) -> None:
+    """A reset is written only to an address with an account, so its failure
+    must not be readable by anyone (enumeration safe)."""
+    from app.services.delivery_errors import PermanentDeliveryError
+
+    tasks_security_email = _refuse(monkeypatch, settings)
+    with pytest.raises(PermanentDeliveryError):
+        tasks_security_email.send_security_email(
+            "person@x.test", "security_code_password", {"code": "918273", "action": "reset"}
+        )
+    assert memory_kv == {}
+
+
+def test_a_permanent_ses_refusal_names_its_cause() -> None:
+    """IAM, the sandbox and anything else each get their own cause and ACTION."""
+    from app.services.ses_service import _cause, _permanent_hint
+
+    sender = "noreply@vivekium.test"
+    assert _cause("AccessDeniedException", "not authorized", sender) == "iam_denied"
+    assert _cause("MessageRejected", "Email address is not verified: a@b.test", sender) == "recipient_not_verified"
+    assert _cause("MessageRejected", f"Email address is not verified: {sender}", sender) == "sender_not_verified"
+    assert _cause("MessageRejected", "Illegal header", sender) == "other"
+    assert "IAM refused" in _permanent_hint("iam_denied")
+    assert "sandbox" in _permanent_hint("recipient_not_verified")
+    assert "From identity" in _permanent_hint("other")
+
+
+def test_no_address_in_an_ses_refusal_reaches_the_error_or_the_log(settings, monkeypatch, caplog) -> None:
+    """SES quotes the recipient (alone or inside an identity ARN); the raised
+    error, its chain and the task's log line carry none of it."""
+    import app.workers.tasks  # noqa: F401
+    from botocore.exceptions import ClientError
+
+    from app.services import ses_service
+    from app.services.delivery_errors import PermanentDeliveryError
+    from app.workers import tasks_security_email
+
+    object.__setattr__(settings, "environment", "development")
+    object.__setattr__(settings, "ses_configuration_set", "set")
+    message = (
+        "User 'arn:aws:sts::1:assumed-role/w/w' is not authorized to perform "
+        "'ses:SendRawEmail' on resource 'arn:aws:ses:ap-south-1:1:identity/secret.person@mail.test'"
+    )
+
+    class _Client:
+        def send_email(self, **kwargs):
+            raise ClientError({"Error": {"Code": "AccessDeniedException", "Message": message},
+                               "ResponseMetadata": {"HTTPStatusCode": 403}}, "SendEmail")
+
+    async def _record(*args):
+        return None
+
+    monkeypatch.setattr(ses_service, "_ses_client", lambda: _Client())
+    monkeypatch.setattr(tasks_security_email, "_record_delivery", _record)
+    monkeypatch.setattr(security_email, "mark_undeliverable", lambda *a: _record())
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(PermanentDeliveryError) as raised:
+        tasks_security_email.send_security_email(
+            "secret.person@mail.test", "security_code_registration", {"code": "918273"}
+        )
+    assert raised.value.cause == "iam_denied"
+    assert raised.value.__cause__ is None
+    assert "secret.person" not in str(raised.value)
+    assert "cause=iam_denied" in caplog.text
+    assert "secret.person" not in caplog.text

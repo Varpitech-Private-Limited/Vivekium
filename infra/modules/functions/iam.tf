@@ -134,6 +134,22 @@ data "aws_iam_policy_document" "worker" {
     actions   = ["ses:SendEmail", "ses:SendRawEmail"]
     resources = var.mail_resource_arns
   }
+
+  # While the SES account is in the sandbox, SES also authorises the send
+  # against each RECIPIENT's identity ARN, verified or not (refused live
+  # 2026-12-11 on identity/<recipient>; docs/verification/EMAIL_DELIVERY_2026-12-14.md).
+  # So any identity of this account and region, but only when the From is one
+  # of the platform senders: the sender stays pinned, only the recipient varies.
+  statement {
+    sid       = "SandboxRecipients"
+    actions   = ["ses:SendEmail", "ses:SendRawEmail"]
+    resources = ["arn:${local.partition}:ses:${local.region}:${local.account}:identity/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "ses:FromAddress"
+      values   = var.mail_from_addresses
+    }
+  }
 }
 
 # migrate only: the master secret, to run DDL. The applications sign in as the

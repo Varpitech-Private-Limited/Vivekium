@@ -45,8 +45,11 @@ class DeliveryError(Exception):
         error_name: str | None,
         message: str,
         hint: str = "",
+        cause: str = "other",
     ) -> None:
         self.provider = provider
+        #: A fixed word (for example `recipient_not_verified`), safe to log.
+        self.cause = cause
         self.status = status
         self.error_name = error_name or ""
         self.provider_message = message

@@ -290,6 +290,17 @@ def _razorpay_or_503(exc: Exception) -> HTTPException:
     return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
 
 
+async def _refuse_if_undeliverable(email: str) -> None:
+    """422 with a plain sentence when SES refused the last registration email
+    to this address. Every registration sends one email to every address, so
+    this says nothing about whether an account exists."""
+    if await security_email.take_undeliverable("registration", email):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=security_email.UNDELIVERABLE_DETAIL,
+        )
+
+
 async def _send_code(session: AsyncSession, registration: CompanyRegistration, code: str) -> None:
     security_email.dispatch_security_email(
         registration.email, "security_code_registration", {"code": code}, session=session
@@ -319,6 +330,7 @@ async def register(
     A proof on the body is not read (A-24). The route stays rate limited.
     """
     email = body.email
+    await _refuse_if_undeliverable(email)
     registration = await _open_registration(session, email, lock=True)
     if registration is None or registration.status == REGISTRATION_PENDING:
         if await _name_taken(session, body.company_name, registration):
@@ -540,6 +552,7 @@ async def resend_code(
     """A new code for a registration already started (and the way back in for
     one whose cookie expired). The newest code replaces the last one; the
     resend window runs for every address alike."""
+    await _refuse_if_undeliverable(body.email)
     code = await security_codes.issue_code(CODE_PURPOSE, body.email)
     registration = await _open_registration(session, body.email)
     if registration is not None and not await _other_accounts(session, body.email, registration):
