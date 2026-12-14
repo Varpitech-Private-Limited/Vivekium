@@ -38,6 +38,8 @@ CASES = [
     ("project-file", CANDIDATE, "code.zip", "application/zip", ZIP, b"Rar!" + ZIP,
      "does not match its declared format"),
     ("chat-attachment", RECRUITER, "note.pdf", "application/pdf", PDF, None, None),
+    ("kpi-file", RECRUITER, "kpis.pdf", "application/pdf", PDF, b"MZ" + PDF,
+     "not a readable PDF or DOCX"),
 ]
 
 

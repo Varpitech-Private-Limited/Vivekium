@@ -8,6 +8,7 @@ in `test_vhint_core.py`.
 from __future__ import annotations
 
 import io
+import re
 from datetime import datetime, timezone
 
 from pypdf import PdfReader
@@ -190,3 +191,14 @@ def test_join_and_stay_sits_after_the_decision_and_before_bgv() -> None:
 def test_an_analysis_without_join_and_stay_has_no_section() -> None:
     words = _words(pdf.render_analysis_pdf(_report(), BGV, tenant_name="Acme", generated_at=NOW))
     assert "Join and Stay" not in words
+
+
+def test_no_grade_is_printed_as_a_number() -> None:
+    """Criterion 2 for the downloads: grades print as words, and nothing reads
+    as a percentage, a fraction or a score."""
+    report = _report() | {"join_stay": JOIN_STAY}
+    words = _words(pdf.render_analysis_pdf(report, BGV, tenant_name="Acme", generated_at=NOW))
+    words += " " + _words(pdf.render_qa_pdf(report, tenant_name="Acme", generated_at=NOW))
+    assert not re.search(r"\d\s*%|\b\d+\s*/\s*\d+\b|\bscore", words, re.IGNORECASE), words
+    for grade in ("Matching", "High", "Medium"):
+        assert grade in words, grade

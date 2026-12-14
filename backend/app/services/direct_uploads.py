@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -101,6 +102,36 @@ def _declare_attachment(filename: str | None, content_type: str | None, size: in
     return ((filename or "").strip() or "attachment")[:300]
 
 
+#: A hiring manager's KPI or KRA file (V-HINT section 6): read once for the
+#: outcome suggestion, then deleted at the lock. Text is extracted, so only
+#: the two formats `resume_parsing.extract_text` reads.
+MAX_KPI_BYTES = 10 * 1024 * 1024
+KPI_TYPES = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+_KPI_SIGNATURES = {".pdf": b"%PDF-", ".docx": b"PK"}
+
+
+def _declare_kpi(filename: str | None, _content_type: str | None, size: int) -> str:
+    name = os.path.basename((filename or "").strip())[:300] or "kpi"
+    if os.path.splitext(name.lower())[1] not in KPI_TYPES:
+        raise HTTPException(status_code=415, detail="Attach the KPI or KRA file as a PDF or DOCX.")
+    if size > MAX_KPI_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"KPI or KRA files are limited to {MAX_KPI_BYTES // (1024 * 1024)}MB.",
+        )
+    return name
+
+
+def _check_kpi(data: bytes, filename: str, _content_type: str) -> str:
+    extension = os.path.splitext(filename.lower())[1]
+    if extension not in KPI_TYPES or not data.startswith(_KPI_SIGNATURES[extension]):
+        raise HTTPException(status_code=422, detail="The file is not a readable PDF or DOCX.")
+    return KPI_TYPES[extension]
+
+
 @dataclass(frozen=True)
 class Kind:
     """One kind of upload: its checks before signing, on arrival, and its key."""
@@ -159,6 +190,12 @@ KINDS: dict[str, Kind] = {
             durable_key=lambda record: (
                 f"conversations/{record['tenant_id']}/{record['sha256']}"
             ),
+        ),
+        Kind(
+            name="kpi-file",
+            declare=_declare_kpi,
+            check=_check_kpi,
+            durable_key=lambda record: f"vhint-kpi/{record['tenant_id']}/{record['id']}",
         ),
     )
 }

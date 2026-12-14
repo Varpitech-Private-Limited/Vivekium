@@ -37,6 +37,7 @@ from app.services import capabilities as caps
 from app.services import (
     audit,
     bgv_runs,
+    direct_uploads,
     job_assessment_retention,
     rating,
     report_access,
@@ -74,6 +75,10 @@ class SettingsIn(BaseModel):
     #: Join and Stay manager inputs (V-55): a partial patch, merged.
     join_stay: dict[str, Any] | None = None
     reason: str | None = None
+
+
+class KpiFileIn(BaseModel):
+    upload_id: uuid.UUID
 
 
 class DecisionIn(BaseModel):
@@ -173,6 +178,29 @@ async def suggest_outcomes(
         idempotent=True,
     )
     return {"task_id": str(handle.id)}
+
+
+@router.post("/jobs/{job_id}/settings/kpi-file", status_code=status.HTTP_202_ACCEPTED)
+async def attach_kpi_file(
+    job_id: uuid.UUID,
+    body: KpiFileIn,
+    user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> dict[str, str]:
+    """Attach the job's KPIs or KRAs (spec section 6, step 2): the outcome
+    suggestion condenses the file to five, and the lock deletes it."""
+    job = await _editable_job(session, user, job_id)
+    row = await job_settings.get(session, job.id)
+    if row is None or row.job_grade is None:
+        raise HTTPException(status_code=409, detail="Save the job grade first.")
+    if row.locked_at is not None:
+        raise HTTPException(status_code=409, detail="The settings are already locked.")
+    upload = await direct_uploads.claim(body.upload_id, kind="kpi-file", user=user)
+    if row.kpi_file_key not in (None, upload.key):
+        await job_settings.discard_kpi_file(row)
+    row.kpi_file_key = upload.key
+    await session.flush()
+    return await suggest_outcomes(job_id, user, session)
 
 
 @router.post("/jobs/{job_id}/settings/suggest-join-stay", status_code=status.HTTP_202_ACCEPTED)

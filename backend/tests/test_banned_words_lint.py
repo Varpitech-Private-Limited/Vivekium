@@ -4,7 +4,8 @@ One list: `vhint.text_rules._BANNED`, the same pattern that refuses a generated
 V-HINT Analysis (generated text is linted there, at generation). This test
 applies it, plus the em dash, to the two surfaces a release ships verbatim:
 
-* the string constants of the modules that render emails (docstrings excluded);
+* the string constants of the modules that render emails, and of the V-HINT
+  and BGV modules that send emails or print report words (docstrings excluded);
 * frontend copy: JSX text and string literals that contain a space (a sentence,
   not a status code such as "verified"), with comments stripped.
 
@@ -32,6 +33,13 @@ EMAIL_MODULES = (
     "app/services/lifecycle_email.py",
     "app/services/security_email.py",
     "app/services/candidate_message_notifications.py",
+    # V-HINT and BGV: the emails they send and the words the report prints.
+    "app/services/bgv_runs.py",
+    "app/services/bgv_autostart.py",
+    "app/services/report_access.py",
+    "app/services/vhint/spec.py",
+    "app/services/vhint/facts.py",
+    "app/services/vhint/pdf.py",
 )
 
 #: Owner-decided lines that contain a guarded word, allowed by phrase only

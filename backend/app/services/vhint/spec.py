@@ -107,6 +107,10 @@ DECISIONS: tuple[str, ...] = (
 #: Section 9: the job's work mode choices.
 WORK_MODES: tuple[str, ...] = ("Work from office", "Work from home", "Hybrid")
 
+#: Section 7 and V-14 rule 7: the only words a proof note may use. Never
+#: "verified", "authentic" or "genuine".
+PROOF_NOTE = "Consistent with the candidate's account."
+
 #: Section 3, header: lock status words.
 LOCKED = "Locked"
 NOT_LOCKED = "Not locked"

@@ -94,6 +94,7 @@ export interface VHintSettings {
   work_mode: string | null;
   work_location: string | null;
   join_stay?: JoinStayInputs;
+  kpi_file_attached?: boolean;
   lock_status: string;
   can_edit: boolean;
 }

@@ -3,10 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/api";
+import { uploadDirect } from "@/lib/direct-upload";
 import { VHintJobPanel } from "./job-panel";
 import type { VHintSettings } from "./types";
 
 vi.mock("@/lib/api", () => ({ api: vi.fn() }));
+vi.mock("@/lib/direct-upload", () => ({ uploadDirect: vi.fn(async () => "u1") }));
 
 const settings: VHintSettings = {
   job_title: "Data Engineer",
@@ -83,5 +85,28 @@ describe("Join and Stay settings", () => {
     await screen.findByLabelText(/up to how much/);
     expect(screen.queryByText("Suggest answers")).toBeNull();
     expect(screen.getByLabelText("Reason for a change after the lock")).toBeTruthy();
+  });
+});
+
+describe("KPI or KRA attachment", () => {
+  it("uploads the file, names it to the job, and says it goes at the lock", async () => {
+    serve(settings);
+    render(<VHintJobPanel jobId="j" />);
+    const input = await screen.findByLabelText(/Attach the job's KPIs or KRAs/);
+    const file = new File(["%PDF-"], "kpis.pdf", { type: "application/pdf" });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith("/api/v2/vhint/jobs/j/settings/kpi-file", {
+        method: "POST",
+        body: { upload_id: "u1" },
+      })
+    );
+    expect(uploadDirect).toHaveBeenCalledWith("kpi-file", file);
+    cleanup();
+
+    serve({ ...settings, kpi_file_attached: true, lock_status: "Locked" });
+    render(<VHintJobPanel jobId="j" />);
+    await screen.findByText(/A KPI or KRA file is attached/);
+    expect(screen.queryByLabelText(/Attach the job's KPIs or KRAs/)).toBeNull();
   });
 });

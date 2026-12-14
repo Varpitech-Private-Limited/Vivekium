@@ -1360,8 +1360,10 @@ def generate_vhint_analysis(link_id: str):
     backoff_seconds=5.0,
 )
 def suggest_vhint_outcomes(job_id: str):
-    """Fill an UNLOCKED job's five outcomes with suggestions (V-06)."""
+    """Fill an UNLOCKED job's five outcomes with suggestions (V-06), condensed
+    from the attached KPI or KRA file when there is one (spec section 6)."""
     from app.models.job import Job
+    from app.services import object_storage, resume_parsing
     from app.services.vhint import generation, job_settings
 
     async def _task():
@@ -1375,15 +1377,26 @@ def suggest_vhint_outcomes(job_id: str):
             if row is None or row.job_grade is None or row.locked_at is not None:
                 logger.info("vhint.suggest_not_due job_id=%s", job_id)
                 return
-            texts = await generation.suggest_outcomes(session, job=job, job_grade=row.job_grade)
+            kpi_text = ""
+            if row.kpi_file_key is not None:
+                kpi_text = resume_parsing.extract_text(
+                    object_storage.get_bytes(row.kpi_file_key), ""
+                )
+                if not kpi_text:
+                    # Recorded: the outcomes then carry "ai", not "kpi".
+                    logger.warning("vhint.kpi_unreadable job_id=%s", job_id)
+            texts = await generation.suggest_outcomes(
+                session, job=job, job_grade=row.job_grade, kpi_text=kpi_text
+            )
             # Locked while the model was writing: the confirmed five stand.
             await session.refresh(row, with_for_update=True)
             if row.locked_at is not None:
                 return
+            source = "kpi" if kpi_text else "ai"
             await job_settings.save(
                 session, job=job, user_id=None,
                 change=job_settings.SettingsInput(
-                    outcomes=[{"text": text, "source": "ai"} for text in texts]
+                    outcomes=[{"text": text, "source": source} for text in texts]
                 ),
             )
             await session.commit()
