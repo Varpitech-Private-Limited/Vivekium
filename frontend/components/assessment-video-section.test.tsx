@@ -4,19 +4,20 @@
 // (Phase 3, 2026-09-24): there is no "mode" to report for a new session, and
 // a recording made as a video interview before that says what it is.
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { VideoAccess } from "@/lib/types";
 
-const { apiGet, toastApi } = vi.hoisted(() => ({
+const { apiGet, apiPost, toastApi } = vi.hoisted(() => ({
   apiGet: vi.fn(),
+  apiPost: vi.fn(),
   // Stable across renders, as the real hook's `toast` is: the section lists it
   // in an effect's dependency array.
   toastApi: { toast: vi.fn() },
 }));
 
-vi.mock("@/lib/api", () => ({ apiGet, apiPost: vi.fn() }));
+vi.mock("@/lib/api", () => ({ apiGet, apiPost }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toastApi }));
 
 import { AssessmentVideoSection, LEGACY_FORMAT_NOTE } from "./assessment-video-section";
@@ -45,6 +46,7 @@ function access(overrides: Partial<VideoAccess> = {}): VideoAccess {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("AssessmentVideoSection", () => {
@@ -122,5 +124,47 @@ describe("AssessmentVideoSection", () => {
     render(<AssessmentVideoSection linkId="link-1" />);
     expect(await screen.findByText("view-only retention")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Download video/i })).toBeNull();
+  });
+
+  it("loads the video into memory, shows the wait, plays the blob and revokes it on unmount", async () => {
+    apiGet.mockResolvedValue(access());
+    apiPost.mockResolvedValue({ url: "https://s3.example/v.mp4", expires_in_seconds: 60, disposition: "inline" });
+    let finish: (r: Response) => void = () => undefined;
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => (finish = resolve)));
+    vi.stubGlobal("fetch", fetchMock);
+    const createObjectURL = vi.fn(() => "blob:video-1");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+
+    const { container, unmount } = render(<AssessmentVideoSection linkId="link-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Preview video/i }));
+
+    expect(await screen.findByText(/Loading the video/)).toBeTruthy();
+    expect(apiPost).toHaveBeenCalledWith("/videos/links/link-1/preview");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://s3.example/v.mp4",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+
+    finish(new Response(new Blob(["mp4"], { type: "video/mp4" })));
+    await waitFor(() => expect(container.querySelector("video")?.getAttribute("src")).toBe("blob:video-1"));
+    expect(screen.queryByText(/Loading the video/)).toBeNull();
+
+    unmount();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:video-1");
+  });
+
+  it("says the video could not be loaded when the fetch is refused", async () => {
+    apiGet.mockResolvedValue(access());
+    apiPost.mockResolvedValue({ url: "https://s3.example/v.mp4", expires_in_seconds: 60, disposition: "inline" });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 403 })));
+    const { container } = render(<AssessmentVideoSection linkId="link-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Preview video/i }));
+    await waitFor(() =>
+      expect(toastApi.toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "The video could not be loaded." }),
+      ),
+    );
+    expect(container.querySelector("video")).toBeNull();
   });
 });

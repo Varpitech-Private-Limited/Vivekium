@@ -1113,10 +1113,13 @@ class Settings(BaseSettings):
     #: Set by terraform on the containers that SIGN (the API service and the
     #: task worker). See `_refuse_an_unconfigured_jwt_secret`.
     require_jwt_secret: bool = False
-    # Public demo is off unless DEMO_MODE is set. Production also needs
-    # DEMO_MODE_CONFIRM=public-demo, enforced by the validator below.
+    # Public demo is off unless DEMO_MODE is set AND the developer-set
+    # internal secret matches its SHA-256 (V-50). Both values live only in a
+    # developer's environment or parameter store, never in the repository.
+    # Either value absent means demo off. The check is `demo_access.enabled`.
     demo_mode: bool = False
-    demo_mode_confirm: str = ""
+    demo_mode_secret: str = ""
+    demo_mode_secret_sha256: str = ""
     demo_initial_credits: int = Field(default=25, ge=1, le=10000)
 
     @model_validator(mode="after")
@@ -1165,24 +1168,6 @@ class Settings(BaseSettings):
                 "session cookies and every signed link, so a "
                 "default or empty value is a full platform compromise. Set it "
                 "in Secrets Manager and redeploy."
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _refuse_demo_mode_without_confirm(self) -> "Settings":
-        """Production and pilot cannot turn the public demo on by accident.
-
-        The live task sets ENVIRONMENT=production. A process that boots with
-        ENVIRONMENT=pilot is held to the same confirm phrase. Development
-        and test may set DEMO_MODE without it.
-        """
-        if (
-            self.is_production
-            and self.demo_mode
-            and self.demo_mode_confirm != "public-demo"
-        ):
-            raise ValueError(
-                "DEMO_MODE on production requires DEMO_MODE_CONFIRM=public-demo."
             )
         return self
 

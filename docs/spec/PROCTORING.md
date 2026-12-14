@@ -174,7 +174,8 @@ removed when its job closes (V-30). Closing the job schedules
 `pickready.purge_assessment_media`, and the nightly run is the check behind
 it. A recording stamped with `media_purge_due_at` before V-30 is also removed
 at that date, whichever is earlier; nothing stamps one now. The preview URL
-tells the browser not to store the file (V-49).
+tells the browser not to store the file, and the page plays it from memory
+and releases it when the player closes (V-49).
 
 What a reviewer sees of the recording (`GET /videos/links/{link_id}`): the four dashboard words plus `video_stage` (recording, uploaded, compressing, storing, ready, missing, failed, stalled), a sentence saying what it means and what to do, and when the pipeline last reported. `stalled` uses the repair sweep's own bounds (`video_orphan_grace_minutes`, `processing_stall_after`). The page polls while the stage is in progress and the tab is visible. Preview needs the hiring team and `view_review_screen`; download additionally re-reads the candidate's `retain_video_consent` on every request; each minted URL writes an audit row; deleted media answers 409 with the deletion sentence; no bucket or key leaves the API.
 
