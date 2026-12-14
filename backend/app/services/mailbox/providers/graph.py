@@ -41,6 +41,7 @@ from app.services.mailbox.base import (
     TokenSet,
     TransientError,
     WatchState,
+    dmarc_failed,
 )
 
 logger = logging.getLogger(__name__)
@@ -211,6 +212,7 @@ def _parse_inbound(item: dict) -> InboundMessage:
         text=_strip_quoted((item.get("body") or {}).get("content") or "")[:_MAX_TEXT],
         received_at=_parse_time(item["receivedDateTime"]),
         reference=_clamp(headers.get("x-vivekium-ref"), 200) or None,
+        unverified=dmarc_failed(item.get("internetMessageHeaders") or []),
     )
 
 

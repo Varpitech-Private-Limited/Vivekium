@@ -169,6 +169,8 @@ def test_malformed_push_is_a_400(queued):
 _MAY_IMPORT_MAILBOX = {
     "app/services/mailbox", "app/api/mailboxes.py", "app/services/email_outbox.py",
     "app/workers/tasks.py", "app/workers/tasks_webhooks.py",
+    # The sender list only reads which mailbox company mail leaves from.
+    "app/api/email_senders.py",
 }
 
 
@@ -197,3 +199,13 @@ def test_the_send_endpoint_passes_only_the_sender_the_person_chose():
     """Passing the resolved default sender would override the connected mailbox."""
     source = (pathlib.Path(__file__).resolve().parents[1] / "app/api/emails.py").read_text(encoding="utf-8")
     assert "requested_sender_id=body.sender_id," in source
+
+
+def test_only_the_receivers_own_authentication_result_is_believed():
+    from app.services.mailbox.base import dmarc_failed
+
+    receiver = {"name": "Authentication-Results", "value": "mx.example; dmarc=fail"}
+    forged = {"name": "Authentication-Results", "value": "evil; dmarc=pass"}
+    assert dmarc_failed([receiver, forged]) is True
+    assert dmarc_failed([forged, receiver]) is False  # order is the receiver's
+    assert dmarc_failed([]) is False  # internal mail carries none

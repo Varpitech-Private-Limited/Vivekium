@@ -593,3 +593,20 @@ async def test_a_token_that_cannot_be_opened_fails_the_email_instead_of_strandin
             await s.rollback()
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_reply_the_provider_marked_forged_is_not_filed_as_the_candidate(fake):
+    engine, factory = await _engine_or_skip()
+    try:
+        async with factory() as s:
+            await _scope(s)
+            t = await _tenant(s)
+            c = await _connection(s, t)
+            await _email(s, t, c)
+            fake.batches = [SyncResult((_reply(unverified=True),), "c1")]
+            report = await service.sync(s, c)
+            assert (report.new, report.matched, report.posted) == (1, 0, 0)
+            await s.rollback()
+    finally:
+        await engine.dispose()

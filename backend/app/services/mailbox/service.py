@@ -551,10 +551,13 @@ async def _ingest(
     if (
         log is not None
         and not message.is_outbound
-        and message.from_email.strip().lower() != (log.recipient_email or "").strip().lower()
+        and (
+            message.unverified
+            or message.from_email.strip().lower() != (log.recipient_email or "").strip().lower()
+        )
     ):
-        # A CC'd colleague, a forwardee, or a different person landing in the
-        # same provider thread is not the candidate: kept as unmatched.
+        # A CC'd colleague, a forwardee, a different person in the same provider
+        # thread, or a forged From is not the candidate: kept as unmatched.
         matched_by, log = MATCH_NONE, None
     inserted = (
         await session.execute(

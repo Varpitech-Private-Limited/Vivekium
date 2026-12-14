@@ -161,6 +161,19 @@ class InboundMessage:
     #: records it for threading but never treats it as a candidate reply.
     is_outbound: bool = False
     labels: tuple[str, ...] = ()
+    #: The receiving provider judged the sender forged or unwanted: the message
+    #: is ledgered and stays in the company's mailbox, never filed as a reply.
+    unverified: bool = False
+
+
+def dmarc_failed(headers) -> bool:
+    """Whether the RECEIVER's check of the From domain failed. Only the first
+    `Authentication-Results` counts: the receiver prepends its own, and any
+    later one arrived with the message and can claim anything."""
+    for header in headers:
+        if str(header.get("name", "")).lower() == "authentication-results":
+            return "dmarc=fail" in str(header.get("value", "")).lower()
+    return False
 
 
 @dataclass(frozen=True)
