@@ -72,7 +72,7 @@ PyYAML>=6.0
 # Typing for the strict-mode gate (spec-doc6 §10.3). PyYAML ships no py.typed, so
 # --strict reports missing stubs without this.
 types-PyYAML>=6.0
-mypy>=1.11
+mypy>=2.4.1
 
 # ── AI upgrade, RPN-AI-UP-001 ───────────────────────────────────────────────
 
