@@ -8,7 +8,7 @@ right file.
 ## One command, from a clean clone, to a green suite
 
 ```
-git clone <repo> && cd pickready
+git clone <repo> && cd Vivekium
 ./scripts/test.sh
 ```
 
@@ -45,12 +45,12 @@ and nothing is lost.
 ## The test stack
 
 `docker-compose.test.yml`, project name `readypick-test`. Four services, and
-their versions track `infra/` rather than being chosen:
+the last column says how each relates to production:
 
 | Service | Image | Host port | Tracks |
 |---|---|---|---|
-| Postgres + pgvector | `pgvector/pgvector:pg16` | **55432** | `infra/legacy/modules/rds/variables.tf`: `engine_version = "16"`, `parameter_group_family = "postgres16"`. RDS pins the major only and lets the minor move under `auto_minor_version_upgrade`, so the major is the only thing there is to match. |
-| Redis | `redis:7.2-alpine` | **6381** | `infra/legacy/modules/elasticache/variables.tf`: `engine_version = "7.1"`, family `redis7`. There is no `redis:7.1` image; see below. |
+| Postgres + pgvector | `pgvector/pgvector:pg16` | **55432** | Production runs Aurora PostgreSQL `17.11` (`infra/modules/database`); the test stack has not been moved to 17 |
+| Redis | `redis:7.2-alpine` | **6381** | Nothing in production: `infra/production` creates no Redis. The code still holds a Redis client (the `/health` readiness probe), which is why the stack keeps it |
 | MinIO (S3) | `minio/minio:RELEASE.2025-04-22T22-12-26Z` | **9101** API, **9102** console | The `s3` module. `app/core/config.py` already declares `s3_endpoint_url` for exactly this. |
 | DynamoDB Local | `amazon/dynamodb-local:3.1.0`, pinned by digest | **8101** | `infra/modules/tables` (`vivekium-state`, `pk`/`sk`, TTL `expires_at`). In memory; the suite creates the table (`tests/conftest.py`, `state_table`). |
 
@@ -66,22 +66,6 @@ by a CHECK constraint for every candidate on every tenant. See
 
 6380 is the local dev stack's Redis (`infra/docker-compose.yml`), so the test
 stack takes 6381. The two stacks can run side by side.
-
-### Two version notes worth knowing
-
-**Redis 7.1 does not exist as an image.** ElastiCache's `7.1` is an
-AWS-only version designation; the open-source line carrying its feature set
-shipped as 7.2, and `docker manifest inspect redis:7.1-alpine` returns nothing.
-The test stack runs `redis:7.2-alpine`, inside the same `redis7` parameter-group
-family the module declares. This is a naming mismatch and not a defect, and it
-is recorded here so the next person does not go looking for a 7.1 image.
-
-**Redis is `noeviction`, not `allkeys-lru`.** It carries a live assessment's
-proctoring warning counter and the run-status record a recruiter is watching, not just a
-cache, and the test stack carries production's semantics
-(`infra/legacy/modules/elasticache/main.tf` sets the same). Under memory pressure the
-LRU default silently evicts queued TASKS, and the symptom is work that was
-accepted and never happened with nothing recording the drop.
 
 ### MinIO rather than LocalStack
 

@@ -1,7 +1,7 @@
 # Phase 4: V-HINT Analysis, landing page and legal pages (plan)
 
-**Status:** steps 1 to 8 and 12 are built in code, not deployed, with these parts still owed: KPI or KRA attachment (step 2), proofs and the per-grade sample comparison (step 3, V-42), and the lawyer's check of the consent and undertaking wording (step 5). Step 9 (landing page) is built. Every other step is decided, pending. Build, test and deploy happen in that order (build-before-deploy rule).
-**Owners of the decisions:** [../../decisions/REGISTER.md](../../decisions/REGISTER.md) rows V-01 to V-15 (7 December), V-16 to V-51 (9 December), C-11 and L-01 to L-02. **Open questions:** none. [../../decisions/OPEN.md](../../decisions/OPEN.md) holds technical debt only.
+**Status:** steps 1 to 8 and 12 are built in code, not deployed, with these parts still owed: KPI or KRA attachment (step 2), proofs and the per-grade sample comparison (step 3, V-42), and the lawyer's check of the consent and undertaking wording (step 5). Step 9 (landing page) is built. Every other step is decided, pending; step 14 (Join and Stay) is being built on branch `feat/join-and-stay`, with no release recorded. Build, test and deploy happen in that order (build-before-deploy rule).
+**Owners of the decisions:** [../../decisions/REGISTER.md](../../decisions/REGISTER.md) rows V-01 to V-15 (7 December), V-16 to V-51 (9 December), V-53 to V-58 (11 December, Join and Stay), C-11 and L-01 to L-02. **Open questions:** O-J1 to O-J5 (Join and Stay), built with the draft default and labelled so. Otherwise [../../decisions/OPEN.md](../../decisions/OPEN.md) holds technical debt only.
 
 ## 1. What this phase delivers
 
@@ -14,7 +14,7 @@ It does not include the deployment itself until step 13, which needs the owner's
 
 ## 2. Rulings each step uses, and the inputs still to arrive
 
-Every ruling below is decided. Three inputs are not owner questions but still have to arrive or be done before the matching step closes.
+Every ruling below is decided. The inputs for steps 3 to 9 are not owner questions but still have to arrive or be done before the matching step closes. Step 14's inputs are open owner items, built with the draft default.
 
 | Step | Rulings | Input still to arrive |
 |---|---|---|
@@ -26,6 +26,7 @@ Every ruling below is decided. Three inputs are not owner questions but still ha
 | 8 | V-39 (one credit), V-48 (billing API is the single price source), C-11 | T-04 pricing transition |
 | 9 | V-14 (banned words), V-35 to V-37 (palette, words-only BGV progress, no animation on load), V-40, V-41 | T-03 (mail stack) for the Book Demo request; each founder and engineer confirms their text and consents to photographs, until then initials (V-41) |
 | 9 | V-22 to V-27, V-32 to V-34, V-44 for the legal text | Placeholders in LEGAL_PAGES.md section 2 filled; lawyer's review recorded in docs/verification/ before publication |
+| 14 | V-53 to V-58, V-39 (one credit), S-01 (grades in code), A-09 (no pay to a model), V-14 (banned words) | O-J1 grading rules, O-J2 no extra credit, O-J3 lawyer's consent wording, O-J4 founder's cost re-measure before launch, O-J5 founder's wording check |
 
 ## 3. Steps
 
@@ -42,10 +43,11 @@ Each step ends with its tests passing. A step that is blocked by an input in sec
 | 7 | Removal at job closure after the 30-day window (V-21): session media removed at closure (V-30), viewing copy removed when the browser session ends (V-49); removal log without personal content | V-21, V-30, V-31, V-49 | A closed job's data is gone after the window; the log holds no personal content |
 | 8 | Credits: one V-HINT Analysis with its BGV section is one credit (V-39); C-11 prices seeded as plans; Buy Now passes the plan id; prices read from the billing API (V-48) | V-39, V-48, C-11, T-04 | Price test against the list; credit spend test |
 | 9 | Landing page to the rule book (V-35 to V-37, V-40, V-41, L-01, L-02); banned-word lint on templates, emails and generated text (V-14); legal pages in the agreed form | Section 2, step 9 inputs | Lint passes; page text search finds no banned words; both legal surfaces carry the same agreed text |
-| 10 | Acceptance run: the 18 acceptance criteria in V-HINT section 15 | Steps 1 to 9 | Each criterion has a test or a recorded check in docs/verification |
+| 10 | Acceptance run: acceptance criteria 1 to 18 in V-HINT section 15 | Steps 1 to 9 | Each criterion has a test or a recorded check in docs/verification |
 | 11 | Code rename to V-HINT (V-16): classes, functions, modules, test files, API field names, frontend types, comments and user-facing text. Last count before the documents were renamed: 519 occurrences in 188 files of PRISM, Prism, prism and the Vivekium Profile and Vivekium Report names, most in `backend/app/`, `backend/tests/`, `frontend/` and the docs. Excluded: applied migrations (`backend/alembic/versions/`), `infra/legacy/`, and persisted values (audit action codes such as `prism_report.pdf_downloaded`, stored report-kind values, database tables and columns). Renaming persisted values needs a migration and a data decision, raised separately | None blocked. Run in its own change, not mixed with step 3 | A search for the retired names finds only the excluded items above; `test_user_facing_copy_names.py` and the full backend and frontend suites pass |
 | 12 | Phrase and grade words in code: `services/rating.py` and its tests use Partly Matching (V-17) and Very High, High, Medium, Low for parameters (V-18); the next-round labels (V-29) and the PRD and report text follow | V-17, V-18, V-29 | `test_grade_scale_consistency.py` rewritten to the two word sets; no "Moderately Matching" left in code or docs |
-| 13 | Deploy, after steps 1 to 12 pass and the owner approves the release (I-34). See section 6 | Steps 1 to 12; I-34 | Verification record in `docs/verification/` shows the release live and every check below passed |
+| 13 | Deploy, after steps 1 to 12 and 14 pass and the owner approves the release (I-34). See section 6 | Steps 1 to 12 and 14; I-34 | Verification record in `docs/verification/` shows the release live and every check below passed |
+| 14 | **Join and Stay (V-53 to V-58)**, built to V-HINT section 18, in the owner's order of work: (a) fields and role lock inputs: migration `0143_join_and_stay` (the settings field in the locked set, the `join_stay_answers` table under row-level security, removal at job closure), the settings route, the lock refused until the required inputs and the pay range are set, the AI suggestion of the six role offer levels for an unlocked job; (b) candidate questions: the skippable Join and Stay step after consent and before the timed questions, listening only, protected-topic sentences removed on write, horizon and needed-by date never shown; (c) report section: grades in code (draft, O-J1), the two paragraphs and next-round questions with the paragraph rule and the 75-word check, regenerated never truncated, on screen and in the PDF after the decision panel and before BGV, footnote under both lines, tenure tag resolved at read time; (d) sample report page: the Priya N. section with both paragraphs and the four items under stay; (e) landing page: the "What you get" line, the How it works line and the "Will they join? Will they stay?" block, no FAQ section; (f) the founder re-measures the cost per report with the added questions before launch (O-J4). Rulings: V-53 to V-58, V-39, S-01, A-09, V-14; build decisions 1 to 8 in V-HINT section 18.9 | Steps 2 to 5 and 9; O-J1 to O-J5 built with the draft default | The ten acceptance checks (V-HINT section 15, criteria 19 to 28) pass with tests |
 
 ## 4. Tests that must exist
 
@@ -57,6 +59,18 @@ Each step ends with its tests passing. A step that is blocked by an input in sec
 - BGV scheduler test: days 0, 3, 6, 7 and 8, plus late replies and closure.
 - Removal test: at closure the session media goes (V-30); after the 30-day window the download closes (V-21).
 - Banned-word lint (fails the build on a hit).
+- Join and Stay (step 14):
+  - The lock is refused until every required Join and Stay input and the pay range are set.
+  - The candidate is never shown the horizon or the needed-by date.
+  - Both grades are words only, never a number.
+  - The 75-word check blocks a longer paragraph.
+  - The footnote is under both lines, on screen and in the PDF.
+  - Join and Stay never changes the Overall phrase or any parameter grade.
+  - The tenure tag changes from "From the candidate" only on an employer confirmation in the BGV section.
+  - No question touches a protected topic (marital status, family plans, age, health, religion).
+  - The Join and Stay data is removed at job closure.
+  - The landing page and the sample report use the locked wording (V-54).
+  - The new prompt calls are registered in `test_ctc_never_in_prompt.py`; no pay amount or buy-out limit reaches a prompt.
 
 ## 5. Risks
 
@@ -70,7 +84,7 @@ Each step ends with its tests passing. A step that is blocked by an input in sec
 
 **Preconditions, all required before any deploy command runs:**
 
-1. Steps 1 to 12 are built, and the full backend suite and frontend suite pass on the commit to be released (`./scripts/test.sh` and the frontend checks).
+1. Steps 1 to 12 and 14 are built, and the full backend suite and frontend suite pass on the commit to be released (`./scripts/test.sh` and the frontend checks).
 2. The end-to-end harness passes at the smoke tier (`./scripts/harness.sh run --tier smoke`).
 3. The owner has approved the release in writing (I-34). The release approval is the owner's, not the agent's (I-47 stop list still applies: no merge into `main` while it deploys, no Terraform apply to production, no DNS or mail record change, no payment or spend without approval).
 4. The demo-mode secret for the target environment is set by a developer there (V-50). It is not written into a file or pasted into chat.

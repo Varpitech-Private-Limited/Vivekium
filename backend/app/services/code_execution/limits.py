@@ -3,10 +3,8 @@
 TWO FENCES, AND THIS IS THE FIRST ONE. Every submission carries explicit CPU,
 wall, memory, stack, process and file-size limits, so a candidate program is
 bounded by what the application asked for. The sandbox host carries its own
-MAX_* caps (`infra/legacy/modules/code_sandbox/judge0.conf.tftpl`), which bound it
-again if a request ever asked for more. `HOST_MAXIMA` mirrors those caps and
-`tests/test_code_execution_provider.py` parses the template and compares, so
-the two cannot drift into a state where every request is refused by the host.
+MAX_* caps, which bound it again if a request ever asked for more.
+`HOST_MAXIMA` mirrors those caps so a request is never refused by the host.
 
 A limit that exceeds a ceiling is REFUSED, never clamped: clamping would run
 the program under limits nobody configured and report the result as if they

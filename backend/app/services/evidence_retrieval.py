@@ -76,6 +76,7 @@ from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.safety import content as safety_content
 from app.services.tools import executor, permissions, policy, schemas
 from app.services.tools.errors import ToolError, ToolNotFound, ToolPolicyError
 
@@ -107,6 +108,8 @@ _SEMANTIC = "semantic"
 
 #: Reasons, as the log line and `Passages.reason` carry them.
 REASON_SEMANTIC_UNAVAILABLE = "semantic_unavailable"
+#: A-20: the project evidence block was instruction-shaped and was quarantined.
+REASON_QUARANTINED = "quarantined"
 
 #: The object kind the policy engine checks the tenant of.
 _APPLICATION = "application"
@@ -385,6 +388,15 @@ async def project_evidence_for_candidate(
         return ProjectEvidenceText(degraded=True, reason=reason)
     evidence = result.value
     assert isinstance(evidence, schemas.ProjectEvidence)
+    # A-20: derived from candidate-supplied repositories, so screened like a
+    # retrieved chunk. A hit is quarantined (excluded from the prompt) and
+    # recorded as a degradation; question writing continues without it.
+    if not safety_content.screen_text(evidence.text):
+        logger.warning(
+            "safety.project_evidence_quarantined agent=%s link_id=%s", agent, link_id
+        )
+        _degraded_log(agent=agent, tool=tool, link_id=link_id, reason=REASON_QUARANTINED)
+        return ProjectEvidenceText(degraded=True, reason=REASON_QUARANTINED)
     return ProjectEvidenceText(text=evidence.text)
 
 
@@ -394,6 +406,7 @@ __all__ = [
     "PassageRef",
     "Passages",
     "ProjectEvidenceText",
+    "REASON_QUARANTINED",
     "REASON_SEMANTIC_UNAVAILABLE",
     "TOP_K",
     "project_evidence_for_candidate",

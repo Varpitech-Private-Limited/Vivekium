@@ -56,6 +56,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.services.embeddings import EmbeddingError, embed_query
 from app.services.rag import chunking, reranker
+from app.services.safety import content as safety_content
 
 logger = logging.getLogger(__name__)
 
@@ -409,6 +410,12 @@ async def retrieve_with_record(
         )
         for row in rows
     ]
+    # A-20: every retrieved chunk is screened before any caller can put it in a
+    # prompt. Instruction-shaped chunks are quarantined (dropped, each one
+    # logged as `safety.chunk_quarantined`), before reranking so top_k is
+    # filled from clean chunks. This is the one choke point every retrieval
+    # path (`retrieve`, `acquisition`, the `retrieve_context` tool) runs through.
+    candidates = list(safety_content.screen_chunks(candidates).kept)
     outcome = await reranker.rerank_chunks(
         query, candidates, top_k=top_k, lexical_scorer=scorer
     )

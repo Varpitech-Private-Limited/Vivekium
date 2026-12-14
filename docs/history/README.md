@@ -19,9 +19,14 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [2026-12-08-ai-vendor-bedrock-withdrawn.md](2026-12-08-ai-vendor-bedrock-withdrawn.md) | The 2026-11-30 decision that Bedrock replaces OpenAI and Voyage, withdrawn on 2026-12-08 by A-32 |
 | [2026-12-09-superseded-and-resolved.md](2026-12-09-superseded-and-resolved.md) | Superseded decisions and resolved questions removed from the current documents on 2026-12-09, with the commit that still holds each text |
 | [2026-12-10-lambda-invoke-dispatch.md](2026-12-10-lambda-invoke-dispatch.md) | Dispatch by Lambda invoke, `Route.LAMBDA` and `Route.ECS`, and the trigger and inbound-email zips, retired by rebuild task 3.5 |
+| [2026-12-14-readypick-pilot-operations.md](2026-12-14-readypick-pilot-operations.md) | The pilot runbooks, topology, restore, demo-mode facts and stack rows removed from current documents on 2026-12-14, with the commit that holds each |
+| [removal-analysis-service-2026-12-14.md](removal-analysis-service-2026-12-14.md) | The proctoring analysis service, its compose service, CI job and image builds (register row 10, P-32) |
+| [removal-pilot-infra-2026-12-14.md](removal-pilot-infra-2026-12-14.md) | `infra/legacy/`, `deploy.yml` and the pilot deploy scripts (register row 17, code part) |
+| [removal-dead-code-2026-12-14.md](removal-dead-code-2026-12-14.md) | `services/coalescing.py`, `workers/entrypoints/agents.py`, `RequestTrace.add_cost`, the `lambda/` residue (Q-26) |
+| [removal-codex-graphify-hooks-2026-12-14.md](removal-codex-graphify-hooks-2026-12-14.md) | The Graphify hooks in `.codex/hooks.json` (register row 5) |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
 | [LEGACY_RESET_SURVEY.md](LEGACY_RESET_SURVEY.md) | Brief record kept at the path the reset script writes to |
-| `diagnostics/`, `baseline/` | Binary and raw evidence only: screenshots, one PDF, a raw SQL audit, the two original specdoc4 `.docx` baselines |
+| `diagnostics/`, `baseline/` | Raw evidence only: screenshots, one PDF, a raw SQL audit, the two original specdoc4 `.docx` baselines, and two pilot measurements kept whole (the 2026-09-09 AI upgrade baseline, the 2026-11-01 production defects matrix) |
 
 ## Moved or removed paths
 
@@ -43,6 +48,10 @@ Code comments and older documents cite these paths. Use this table to find where
 | `docs/history/CONTRADICTIONS.md`, `GAP_MATRIX*.md`, `PHASE0_FINDINGS.md`, `RUNBOOK_*.md`, `COMBINED_AUDIT_2026-09-23.md`, `diagnostics/*.md` | [AUDITS.md](AUDITS.md) |
 | `docs/history/build-log.md` | [RELEASES.md](RELEASES.md) |
 | `.claude/CLAUDE.md` | Folded into the root [../../CLAUDE.md](../../CLAUDE.md) |
+| `docs/operations/SETUP.md` | [2026-12-14-readypick-pilot-operations.md](2026-12-14-readypick-pilot-operations.md); release steps in [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md) |
+| `docs/operations/DEPLOY_AWS.md` sections by number (pilot runbook, cited by old code comments) | [2026-12-14-readypick-pilot-operations.md](2026-12-14-readypick-pilot-operations.md) |
+| `docs/verification/AI_UPGRADE_BASELINE.md` | [baseline/AI_UPGRADE_BASELINE.md](baseline/AI_UPGRADE_BASELINE.md) |
+| `docs/verification/PRODUCTION_DEFECTS_2026-11-01.md` | [diagnostics/PRODUCTION_DEFECTS_2026-11-01.md](diagnostics/PRODUCTION_DEFECTS_2026-11-01.md) |
 
 ## Writing a record
 

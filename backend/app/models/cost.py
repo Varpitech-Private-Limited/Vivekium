@@ -32,7 +32,7 @@ and it is the same discipline `/admin/llm/stats` already states in its payload.
 WHAT IS NULL AND WHY IT STAYS NULL
 ------------------------------------
 `media_cost_usd` and `proctoring_cost_usd` are nullable and are NOT defaulted
-to zero. The analysis service is a standing ECS service with a flat bill; there
+to zero. Media processing is billed per account per month; there
 is no per-assessment figure to read, so the honest value is absent. A zero
 would be read as "this assessment used no media", which for a video interview
 is simply false. A metric that cannot be computed reports unavailable.

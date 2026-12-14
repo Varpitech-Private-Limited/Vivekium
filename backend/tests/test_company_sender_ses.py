@@ -28,7 +28,7 @@ from app.services import email_sender_resolution as resolution
 from app.services import email_outbox, ses_service
 from app.workers import tasks
 from tests import comms_world
-from tests.removal_sweep import BACKEND, REPO, sweep
+from tests.removal_sweep import BACKEND, sweep
 
 TENANT = SimpleNamespace(id=uuid.uuid4(), name="Acme Corp")
 
@@ -371,7 +371,6 @@ EXEMPT = (
     BACKEND / "tests" / "test_company_sender_ses.py",
     BACKEND / "tests" / "test_deploy_secret_hygiene.py",
     BACKEND / "tests" / "test_placeholder_secret.py",
-    REPO / "infra" / "legacy" / "modules" / "secrets",
 )
 
 

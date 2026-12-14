@@ -14,8 +14,8 @@ Six files stay at the repository root because a tool or a convention resolves th
 | Know what is decided, what is owed, what is open | [decisions/REGISTER.md](decisions/REGISTER.md), [decisions/OPEN.md](decisions/OPEN.md) |
 | Change code without breaking a rule | [../CLAUDE.md](../CLAUDE.md), then the page in [engineering/](engineering/) for the area |
 | Find where a change goes | [engineering/where-to-change.md](engineering/where-to-change.md) |
-| Run it locally and test it | [../CONTRIBUTING.md](../CONTRIBUTING.md), [operations/SETUP.md](operations/SETUP.md) |
-| Deploy it, or get the data back | [operations/DEPLOY_AWS.md](operations/DEPLOY_AWS.md), [operations/DISASTER_RECOVERY.md](operations/DISASTER_RECOVERY.md) |
+| Run it locally and test it | [../CONTRIBUTING.md](../CONTRIBUTING.md) |
+| Release it, or get the data back | [operations/DEPLOY_AWS.md](operations/DEPLOY_AWS.md), [operations/DISASTER_RECOVERY.md](operations/DISASTER_RECOVERY.md) |
 | Know what runs where on AWS | [operations/INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md) |
 | Know who may do what | [spec/RBAC_SPECIFICATION.md](spec/RBAC_SPECIFICATION.md), [reference/RBAC.md](reference/RBAC.md) |
 | Know how candidates are evaluated | [product/Readypick Hiring Philosophy.md](product/Readypick%20Hiring%20Philosophy.md) |
@@ -101,12 +101,11 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 
 | File | Holds |
 |---|---|
-| [SETUP.md](operations/SETUP.md) | File map, one-time CI/CD setup, what is not obvious |
-| [DEPLOY_AWS.md](operations/DEPLOY_AWS.md) | The AWS deployment runbook |
-| [INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md) | What runs where on pilot: compute, data, object store, network, schedules, alarms, switches |
+| [DEPLOY_AWS.md](operations/DEPLOY_AWS.md) | Releasing to production: the release workflow step by step, the other workflows, rollback, secrets |
+| [INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md) | What runs where in production: edge, compute, data, object store, queues and schedules, network, mail, alarms |
 | [AWS_BOOTSTRAP.md](operations/AWS_BOOTSTRAP.md) | The AWS account, how GitHub signs in, repository variables, bootstrap apply and recovery |
-| [DEMO_MODE.md](operations/DEMO_MODE.md) | Public demo mode: flags, confirm gate, who is refused, credits, email allowlist, cleanup. As of 2026-10-30 the pilot API task definition `readypick-pilot-api:56` sets `DEMO_MODE=true` and `DEMO_MODE_CONFIRM=public-demo`. The frontend image `readypick-pilot-frontend:46` (tag `sha-cdf9b73d358a`) was built with `NEXT_PUBLIC_DEMO_MODE=true`. tfvars were not changed and must not say `demo_mode=true` |
-| [DISASTER_RECOVERY.md](operations/DISASTER_RECOVERY.md) | Restoring the database; written, never rehearsed |
+| [DEMO_MODE.md](operations/DEMO_MODE.md) | Public demo mode in the code: flags, confirm gate, who is refused, credits, rollback. Off on production (I-36) |
+| [DISASTER_RECOVERY.md](operations/DISASTER_RECOVERY.md) | What is kept and how to get data back; never rehearsed |
 | [BRANCH_PROTECTION.md](operations/BRANCH_PROTECTION.md) | The protection on `main` (applied) and its ten required checks |
 | [BGV_LEGACY_DOCUMENTS.md](operations/BGV_LEGACY_DOCUMENTS.md) | Candidate verification-document upload is retired; retention and erasure plan for the legacy files (purge decided, pending) |
 | [LEGACY_TABLES.md](operations/LEGACY_TABLES.md) | Every table and column dropped or kept as history, with the reason |
@@ -122,14 +121,12 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [VHINT_ACCEPTANCE_2026-12-12.md](verification/VHINT_ACCEPTANCE_2026-12-12.md) | V-HINT phase 4 step 10: the 18 acceptance criteria against tests, with the gaps (current) |
 | [PRODUCTION_WIRING_AUDIT_2026-12-11.md](verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) | Code against live AWS configuration: findings, severity, what is still owed |
 | [JOURNEY_TEST_2026-12-11.md](verification/JOURNEY_TEST_2026-12-11.md) | Every journey driven locally: what passed, what was fixed, what is open or not run |
-| [PRODUCTION_DEFECTS_2026-11-01.md](verification/PRODUCTION_DEFECTS_2026-11-01.md) | The ten production defects traced to root cause, with the live task, image and quota state of 2026-11-01 (measurement) |
 | [DNS_DELEGATION_2026-12-02.md](verification/DNS_DELEGATION_2026-12-02.md) | Route 53 zone, Google Workspace records, certificate and the Squarespace nameserver change, as read from public DNS and the AWS CLI (measurement) |
 | [DNS_MAIL_LOSS_2026-12-09.md](verification/DNS_MAIL_LOSS_2026-12-09.md) | Why moving the name servers cost mail, the DNS state since, and the pending certificate (measurement) |
 | [ACCOUNT_CHECKS_2026-12-02.md](verification/ACCOUNT_CHECKS_2026-12-02.md) | Bedrock model access as measured (record only), quotas, SES state and tool versions at the start of the rebuild, plus the quota requests filed (measurement) |
 | [GITHUB_AWS_OIDC_2026-12-05.md](verification/GITHUB_AWS_OIDC_2026-12-05.md) | Bootstrap of account `646145579297` and the runs that prove GitHub can sign in (measurement) |
 | [GITHUB_AWS_OIDC_2026-12-02.md](verification/GITHUB_AWS_OIDC_2026-12-02.md) | Historical: the same proof for the suspended account `589885114704` |
 | [PHASE2_RELEASE_2026-12-03.md](verification/PHASE2_RELEASE_2026-12-03.md) | First release of the new foundation: the two failed runs and their fixes, the digest served, the database asleep, DNS unchanged (measurement) |
-| [AI_UPGRADE_BASELINE.md](verification/AI_UPGRADE_BASELINE.md) | The 2026-09-09 measurement later work is compared against; never edited to match new behaviour |
 
 ### `history/`: provenance, never instructions
 

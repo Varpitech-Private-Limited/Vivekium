@@ -2,7 +2,7 @@
 
 WHY THIS EXISTS: THE 2026-09-11 OUTAGE
 ---------------------------------------
-`infra/legacy/modules/rds` has said from the first line of its header that "THE
+The pilot RDS module said from the first line of its header that "THE
 APPLICATION DOES NOT USE THE MASTER CREDENTIAL. `DATABASE_URL` is a separate
 secret holding a least-privileged application role; the master exists to create
 that role and to run migrations." That role was never created. `DATABASE_URL`
@@ -70,15 +70,14 @@ It is generated here, inside the task, and goes straight into the secret. It is
 not an argument, so it is not in a `RunTask` API call, not in CloudTrail, not in
 a shell history and not in this process's own logs. That is also why the target
 secret is named by ARN in the environment rather than composed from a prefix:
-the task role's grant is one enumerated ARN (`service_secret_writers` in
-`infra/legacy/modules/secrets`), so the blast radius of this script is one secret.
+the task role's grant is one enumerated ARN, so the blast radius of this
+script is one secret.
 
 RE-RUNNING IT IS A ROTATION
 ----------------------------
 Every run mints a new password. The second and later runs connect AS
 `pickready_app` and escalate through the membership granted by the first, so
-rotating the application credential needs the master exactly once, ever. See
-`scripts/rotate-app-db-credential.sh`.
+rotating the application credential needs the master exactly once, ever.
 
 The services keep the old password until they restart, which is correct and is
 the operator's next step rather than this script's: a running task holding a
@@ -370,8 +369,7 @@ async def main() -> int:
     print(f"app_db_role.rotated role={_app_role()} secret_version={version}")
     print(
         "The services keep their existing connections until they restart. "
-        "Roll them with scripts/deploy-services.sh, and recycle the Lambdas "
-        "with scripts/update-lambda-code.sh."
+        "Restart them to pick up the new password."
     )
     return 0
 

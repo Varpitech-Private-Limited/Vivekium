@@ -13,8 +13,7 @@ Firebase owns identity (claude.md rule 2), so a live sign-in needs a real
 Firebase credential this script never holds. What it CAN prove without one is
 the contract around that exchange: the retired one-time-code routes are not
 mounted, a protected route refuses an anonymous caller, and the session route
-rejects a bogus or empty token. `scripts/mint-smoke-token.py` and
-`scripts/smoke-test.sh` are the authenticated live probes.
+rejects a bogus or empty token.
 
 Until 2026-09-24 this file also carried a full code-login walkthrough (seed
 discovery, a Redis counter reset, per-role logins), unreachable behind an early

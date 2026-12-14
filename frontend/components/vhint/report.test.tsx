@@ -70,4 +70,44 @@ describe("VHintReportView", () => {
     expect(container.textContent).not.toMatch(/\d/);
     expect(container.querySelector("input, textarea, button")).toBeNull();
   });
+
+  it("shows Join and Stay after the decision, with the footnote under both lines", () => {
+    const section = {
+      title: "Join and Stay",
+      footnote: "Based on what the candidate told us. Not a promise.",
+      join: { line: "Likely to join", grade: "High", paragraph: "Open to a buy-out." },
+      stay: {
+        line: "Likely to stay for 3 years",
+        grade: "Not assessed",
+        paragraph: "Wants growth.",
+        own_words: "A clear path.",
+        drivers: [{ key: "growth", label: "Growth", fit: "Partly fits" }],
+        tenure: [
+          {
+            employer: "Acme",
+            from: "2021-01",
+            to: "2023-02",
+            reason: "For growth.",
+            source: "Confirmed by employer",
+          },
+        ],
+        next_round_questions: ["What would growth look like to you?"],
+      },
+    };
+    render(<VHintReportView report={{ ...report, join_stay: section }} onDecide={vi.fn()} />);
+    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(titles.slice(-2)).toEqual(["Hiring manager's decision", "Join and Stay"]);
+    expect(screen.getAllByText(section.footnote)).toHaveLength(2);
+    for (const text of [
+      "Likely to join",
+      "Likely to stay for 3 years",
+      "Not assessed",
+      "Partly fits",
+      "A clear path.",
+      "Confirmed by employer",
+      "As the candidate stated them. Not verified.",
+      "What would growth look like to you?",
+    ])
+      expect(screen.getByText(text)).toBeTruthy();
+  });
 });

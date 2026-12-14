@@ -237,18 +237,14 @@ ENTRY_POINTS_WITHOUT_CALLERS: dict[tuple[str, str], str] = {
         "assessment and grading phases."
     ),
     # ORPHANED BY A DELETION, AND RECORDED RATHER THAN LEFT TO BE FOUND. The
-    # reasoning runner was the only thing that built a `RequestTrace`, charged
-    # it and persisted it into `agent_execution_traces`. It was unreachable and
-    # was deleted in the Vivekium release, so these two lost their only caller
-    # in the same change. They are kept because the tool layer the grading
-    # phase wires may record through them; if it does not, the module goes.
+    # reasoning runner was the only thing that built a `RequestTrace` and
+    # persisted it into `agent_execution_traces`. It was unreachable and was
+    # deleted in the Vivekium release, so this lost its only caller in the same
+    # change. It is kept because the tool layer the grading phase wires may
+    # record through it; if it does not, the module goes.
     ("app/services/observability/trace.py", "persist"): (
         "the only writer of agent_execution_traces; its one caller was the "
         "deleted reasoning runner. Wire it from the tool layer or delete it."
-    ),
-    ("app/services/observability/trace.py", "add_cost"): (
-        "prices a trace from cost_telemetry's per-call usage; its one caller "
-        "was the deleted reasoning runner."
     ),
 }
 

@@ -1,6 +1,6 @@
 # Continuous integration (DEVOPS_DELIVERY section 5). No cloud access.
 #
-# The jobs that used to open deploy.yml moved here unchanged in substance, and
+# The test, scan and Terraform gates live here, and
 # their `name:` values are the required check names in branch protection: do
 # not rename them. Each heavy job runs on every pull request and skips its own
 # steps when its area did not change, so a required check is never absent.
@@ -42,22 +42,8 @@ env:
   # construction instead of asserting timeouts. Deployment gating reads the
   # VARIABLE (`vars.AWS_REGION != ''`), never this env default.
   AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-2' }}
-  TF_VERSION: "1.9.8"
   PYTHON_VERSION: "3.12"
   NODE_VERSION: "20"
-
-  # THE OFFLINE PLAN'S DUMMY CREDENTIALS ARE NOT SET HERE, DELIBERATELY.
-  #
-  # spec-doc6 §13.3 asks for "dummy static credentials supplied from environment
-  # variables in CI", and `infra/legacy/plan-offline.sh` exports them itself, defaulting
-  # only when the environment does not already carry a value.
-  #
-  # Naming an AWS credential variable in this file, even with an obviously fake
-  # value, is the wrong habit and this repository already has a test that says
-  # so: `test_the_workflow_stores_no_aws_access_key` refuses the NAME, not just a
-  # real value. A checker that has to distinguish a real key from a fake one is a
-  # checker that will eventually get it wrong. Keeping the name out entirely
-  # means it cannot.
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -129,7 +115,6 @@ jobs:
           filters: |
             area:
               - '!frontend/**'
-              - '!analysis-service/**'
 
       # A required check must report, so the job always runs; an untouched
       # area skips its steps instead of leaving the check absent.
@@ -166,6 +151,12 @@ jobs:
         if: env.RUN == 'true'
         working-directory: backend
         run: alembic upgrade head
+
+      # V-14: a banned word in an email template or frontend copy fails the build.
+      - name: Banned-word lint
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: pytest tests/test_banned_words_lint.py -q --no-header
 
       - name: Unit and integration suite
         if: env.RUN == 'true'
@@ -314,7 +305,6 @@ jobs:
           filters: |
             area:
               - '!frontend/**'
-              - '!analysis-service/**'
 
       # A required check must report, so the job always runs; an untouched
       # area skips its steps instead of leaving the check absent.
@@ -537,7 +527,6 @@ jobs:
           filters: |
             area:
               - '!frontend/**'
-              - '!analysis-service/**'
 
       # A required check must report, so the job always runs; an untouched
       # area skips its steps instead of leaving the check absent.
@@ -684,78 +673,6 @@ jobs:
         run: npm run build
 
   # ---------------------------------------------------------------------------
-  # The analysis service is a separate image with a separate suite, and it runs
-  # in about a minute because it installs NEITHER torch NOR a model weight.
-  #
-  # That is the deliberate part. Every test injects a fake pipeline and a fake
-  # decoder, so what is under test is the HTTP contract, the speaker-count
-  # mapping, the settings parsing and the in-memory guarantee, none of which
-  # needs an inference library. A job that pulled several gigabytes of wheels to
-  # prove that a 415 is returned for a PDF would be a job people learn to
-  # ignore when it is slow, and it would also make this gate able to fail
-  # because an index was down.
-  #
-  # THE GUARANTEE THIS JOB EXISTS FOR is `tests/test_no_disk.py`: audio never
-  # touches a filesystem. It proves it twice, by making every write path raise
-  # during a real request and by reading the service source for the names.
-  analysis-service-tests:
-    name: Analysis service tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - name: Did this area change
-        id: changes
-        if: github.event_name == 'pull_request'
-        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
-        with:
-          predicate-quantifier: some
-          filters: |
-            area:
-              - 'analysis-service/**'
-              - '.github/workflows/ci.yml'
-
-      # A required check must report, so the job always runs; an untouched
-      # area skips its steps instead of leaving the check absent.
-      - name: Run or short-circuit
-        env:
-          IS_PR: ${{ github.event_name == 'pull_request' }}
-          AREA_CHANGED: ${{ steps.changes.outputs.area }}
-        run: |
-          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
-            echo "RUN=true" >> "$GITHUB_ENV"
-          else
-            echo "RUN=false" >> "$GITHUB_ENV"
-            echo "::notice::No change in this area; its checks are skipped."
-          fi
-
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        if: env.RUN == 'true'
-
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        if: env.RUN == 'true'
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: analysis-service/requirements-test.txt
-
-      - name: Install
-        if: env.RUN == 'true'
-        working-directory: analysis-service
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-test.txt
-
-      - name: Suite
-        if: env.RUN == 'true'
-        working-directory: analysis-service
-        # DELIBERATELY UNSET: HUGGINGFACE_TOKEN. The suite must pass with no
-        # credential at all, and it must keep the no-token path covered: a job
-        # that had a token would stop exercising the branch every deployment
-        # without one actually takes.
-        run: python -m pytest -q --no-header
-
-  # ---------------------------------------------------------------------------
   # STATIC GATES: typing, structure and vendor honesty (spec-doc6 §10.3, §11.3,
   # §12.4).
   #
@@ -776,8 +693,8 @@ jobs:
   #     Running them a second time here would be one rule with two owners,
   #     which is the fault this codebase spent a phase removing from
   #     `services/tiers.py`.
-  #   * `terraform fmt`, `validate`, `tflint`, `checkov` and the offline plan
-  #     are the `terraform` job below.
+  #   * `tflint`, `checkov` and the wildcard IAM check are the `terraform`
+  #     job below; `terraform fmt` and `validate` are `terraform-foundation`.
   #   * `impeccable detect` and the frontend build are `frontend-checks`.
   #   * The secret scan is `security-scan`.
   code-quality:
@@ -795,7 +712,6 @@ jobs:
           filters: |
             area:
               - '!frontend/**'
-              - '!analysis-service/**'
 
       # A required check must report, so the job always runs; an untouched
       # area skips its steps instead of leaving the check absent.
@@ -971,12 +887,8 @@ jobs:
           exit-code: '1'
 
   # ---------------------------------------------------------------------------
-  # THE FIVE TERRAFORM GATES (spec-doc6 §11.3), all blocking, all offline.
+  # STATIC TERRAFORM GATES over the whole of `infra/`, all blocking, all offline.
   #
-  # They ask five different questions and running all five is not redundancy:
-  #
-  #   fmt        Is it formatted the way the repository formats Terraform?
-  #   validate   Is the configuration internally consistent?
   #   tflint     Is it valid Terraform that AWS will nonetheless refuse?
   #              An invalid instance type or an over-length resource name passes
   #              validate AND plan and fails at APPLY, halfway through creating
@@ -984,18 +896,9 @@ jobs:
   #   checkov    Does it configure something insecurely? Blocking, with an
   #              exception list in `infra/.checkov.yml` where every skip carries
   #              its reason.
-  #   plan       Does the graph resolve and do the arguments type-check?
+  #   IAM        No wildcard grant (`infra/check-no-wildcard-iam.py`).
   #
-  # THE PLAN IS THE ONE THAT CHANGED IN THIS PHASE. The previous pipeline said a
-  # plan "cannot complete without credentials". True by default, avoidable in
-  # fact: the four provider pre-flight calls have `skip_*` arguments, and
-  # `var.planning_profile` wires all four. It is not a formality either. The
-  # first offline plan run on this repository failed with `Invalid index` on
-  # `var.secret_policy_arns["frontend"]`, an apply-time failure that every
-  # module's `terraform validate` had reported as clean.
-  #
-  # READ `infra/legacy/plan-offline.sh` FOR WHAT A GREEN PLAN PROVES AND WHAT IT DOES
-  # NOT. It has never spoken to AWS. "Plan succeeds" is not "ready to run".
+  # `terraform fmt` and `validate` run in `terraform-foundation` below.
   terraform:
     name: Terraform gates
     runs-on: ubuntu-latest
@@ -1030,24 +933,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: env.RUN == 'true'
 
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        if: env.RUN == 'true'
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-
-      - name: fmt and validate, every module and every environment
-        if: env.RUN == 'true'
-        # `init -backend=false` plus `validate` resolves every module, variable
-        # type, output reference and expression without touching AWS.
-        run: ./infra/legacy/validate.sh
-
       - name: No wildcard IAM
         if: env.RUN == 'true'
         # spec-doc6 §10.1 rule 7. A parser rather than a grep: a wildcard looks
         # identical whether it is over-broad or exactly right, and a check whose
         # output is entirely false positives is one everybody scrolls past.
-        run: python infra/legacy/check-no-wildcard-iam.py
+        run: python infra/check-no-wildcard-iam.py
 
       - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4.1.1
         if: env.RUN == 'true'
@@ -1088,23 +979,6 @@ jobs:
           framework: terraform
           quiet: true
           soft_fail: false
-
-      - name: Offline plan, pilot, staging and production
-        if: env.RUN == 'true'
-        # No credentials, no account, no network. See the script's header.
-        run: ./infra/legacy/plan-offline.sh --artifact
-
-      - name: Publish the plans
-        if: env.RUN == 'true' && always()
-        # spec-doc6 §13.3: "uploads the plan output as an artifact, so a human
-        # can read what would be created". A plan nobody can read is a plan that
-        # did not happen.
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: terraform-plan-${{ github.sha }}
-          path: infra/legacy/plan-output/
-          retention-days: 30
-          if-no-files-found: error
 
   # ---------------------------------------------------------------------------
   # THE GATE THAT CHECKS THE GATE.
@@ -1158,8 +1032,8 @@ jobs:
 
 
   # ---------------------------------------------------------------------------
-  # The new Terraform (infra/production and infra/modules), on the version the
-  # release uses. The legacy gates above stay on the old version until launch.
+  # fmt and validate for infra/production and infra/modules, on the Terraform
+  # version the release uses.
   terraform-foundation:
     name: Terraform foundation
     runs-on: ubuntu-latest

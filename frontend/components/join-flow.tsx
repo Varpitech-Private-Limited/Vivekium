@@ -151,7 +151,7 @@ export function JoinFlow({ token }: { token: string }) {
       );
       if (!target) {
         throw new Error(
-          "Your account was verified, but this company workspace was not available. Ask the company admin to resend the invitation."
+          "Your account is confirmed, but this company workspace was not available. Ask the company admin to resend the invitation."
         );
       }
       session = await selectContext(result.context_token, target.user_id);

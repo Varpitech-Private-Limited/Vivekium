@@ -1,9 +1,9 @@
 # Vivekium Engineering and System Design
 
-**Status:** current. **Reviewed:** 2026-10-14 against the decision register, the specs it links and the module, table and test names it cites (names were checked to exist; behaviour is described from the specs and prior records, not re-run). **Updated:** 2026-10-30 (A-24). Sections that rest on an owner decision not yet built say so.
+**Status:** current. **Reviewed:** 2026-10-14 against the decision register, the specs it links and the module, table and test names it cites (names were checked to exist; behaviour is described from the specs and prior records, not re-run). **Updated:** 2026-10-30 (A-24); 2026-12-14 (deployment, storage and background sections read against `infra/production/`). Sections that rest on an owner decision not yet built say so.
 **Authority:** the latest dated owner decisions ([../decisions/REGISTER.md](../decisions/REGISTER.md)) and the specifications in [../spec/](../spec/); code, migrations and tests are the evidence of what exists. Removed designs are in [../history/](../history/).
 
-**Decided, pending (2026-11-30):** a rebuild replaces much of this page: serverless AWS in Mumbai, OpenAI models and Voyage embeddings behind a model layer (A-32), new assessment and proctoring rules. See [workload placement](CLOUD_WORKLOADS.md), [AI design](AI_DESIGN.md) and the [register](../decisions/REGISTER.md).
+The serverless deployment in Mumbai is live ([../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md)). **Decided, pending:** the model layer (A-32) and the new assessment and proctoring rules. See [AI design](AI_DESIGN.md) and the [register](../decisions/REGISTER.md).
 
 ## 1. Purpose
 
@@ -13,13 +13,13 @@ How Vivekium (formerly ReadyPick) is built today: the shape of the system, the i
 
 ```mermaid
 flowchart TB
-    Browser["Next.js web application"]
-    API["FastAPI application (ECS Fargate)"]
-    Lambda["Lambda task worker and drafting agents"]
-    Agent["On-demand Fargate agent task"]
-    DB[("PostgreSQL 16 + pgvector")]
-    Cache[("DynamoDB and Redis 7")]
-    S3[("Private S3 bucket, KMS")]
+    Browser["Next.js web application (web function behind CloudFront)"]
+    API["FastAPI application (api function behind CloudFront)"]
+    Lambda["Queue workers: worker and worker-long functions"]
+    Agent["On-demand Fargate media task"]
+    DB[("Aurora PostgreSQL + pgvector")]
+    Cache[("DynamoDB short-lived store")]
+    S3[("Private S3 buckets, SSE-S3")]
     Firebase["Firebase Identity"]
     AI["OpenAI terra and luna, Voyage embeddings"]
     Tavily["Tavily search"]
@@ -35,11 +35,10 @@ flowchart TB
     API --> S3
     API --> Razorpay
     API -->|dispatch after commit| Lambda
-    API -->|dispatch after commit| Agent
+    Lambda -->|recording processing| Agent
     Lambda --> DB
     Agent --> DB
     Lambda --> AI
-    Agent --> AI
     Lambda --> Tavily
     Lambda --> SES
     Lambda --> Transcribe
@@ -52,28 +51,26 @@ Four authenticated workspaces (Provider, Company, Candidate, Business Developmen
 | Layer | Technology |
 |---|---|
 | Frontend | Next.js 16 App Router, React 18, TypeScript strict, Tailwind CSS 3, shadcn/Radix primitives, Framer Motion, Recharts, Monaco (self-hosted), Firebase client SDK, Vitest |
-| API | Python 3.12, FastAPI, Pydantic v2, Gunicorn with Uvicorn workers |
-| Persistence | SQLAlchemy async, asyncpg, Alembic; PostgreSQL 16 with pgvector (1024-dimension vectors) |
-| Background work | `app/workers/dispatch` to AWS Lambda (seconds) and on-demand Fargate (minutes); no Celery. EventBridge Scheduler for sweeps |
-| Cache and state | DynamoDB on demand (`core/kv.py`, table `vivekium-state`): tenant-keyed caches, auth sessions, context tokens, security codes, rate limits, the web-search breaker, proctoring state and run status (rebuild task 3.4). Redis 7 remains only for the health check's ping until it is retired |
+| API | Python 3.12, FastAPI, Pydantic v2, Uvicorn, run as a Lambda function behind CloudFront |
+| Persistence | SQLAlchemy async, asyncpg, Alembic; Aurora PostgreSQL 17 Serverless v2 in production, PostgreSQL 16 locally, with pgvector (1024-dimension vectors) |
+| Background work | `app/workers/dispatch` to five SQS queues consumed by two Lambda worker functions; one on-demand Fargate task for recording processing; no Celery. EventBridge Scheduler for sweeps |
+| Cache and state | DynamoDB on demand (`core/kv.py`, table `vivekium-state`): tenant-keyed caches, auth sessions, context tokens, security codes, rate limits, the web-search breaker, proctoring state and run status (rebuild task 3.4). No Redis in production; the readiness route `/health` still pings Redis at its localhost default (audit L3), and local Compose still runs Redis |
 | Models | OpenAI `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), Voyage `voyage-4` (every embedding) plus a Voyage rerank model; closed mapping, no fallback chain |
 | Identity | Firebase Authentication (Google, email and password) plus application-issued JWT sessions |
-| Files | Private S3, content-addressed, KMS-encrypted |
+| Files | Private S3, content-addressed, SSE-S3 (AES256) |
 | Payments | Razorpay Orders (C-11 plans); subscription webhooks for the retired monthly plans; webhooks deduplicated |
 | Email | Amazon SES (platform and company senders); see section 14 |
-| Speech | Amazon Transcribe for spoken answers |
+| Speech | Amazon Transcribe in code, switched off on production (`TRANSCRIBE_ENABLED` unset); Whisper small is decided, pending (A-33) |
 | Web research | Tavily |
 | Containers and IaC | Docker, Docker Compose for local, Terraform in `infra/`, GitHub Actions |
 
 ## 4. Repository structure
 
 ```text
-pickready/
+Vivekium/
 ├── backend/            FastAPI app (app/api, core, models, schemas, services, prompts, workers, evaluation, scripts), alembic/versions, tests, harness/
 ├── frontend/           Next.js app (app/ route groups, components, lib, public)
-├── analysis-service/   unused since P-32; removal pending (REGISTER pending item 10)
-├── lambda/             the two zip functions: assessment_trigger, inbound_email
-├── infra/              Terraform modules and environments (pilot is the live composition)
+├── infra/              Terraform: bootstrap/, modules/, production/ (the live composition); local Compose
 ├── scripts/            test, harness, build, deploy and hygiene scripts
 └── docs/               all documentation (index: docs/README.md)
 ```
@@ -106,7 +103,7 @@ Migrations: linear chain, head `0137_public_demo`; additive and guarded; run as 
 
 ## 7. Authentication and sessions
 
-The browser signs in with Firebase (Google, or email and password) and sends the ID token to `/api/v1/auth/firebase/session`. No challenge is drawn and no proof is checked (A-24). The field `captcha_purpose` is only the portal filter (candidate, org, owner, bd). `captcha_proof` may still be sent by an old client and is not read. The API verifies the token, resolves the account's workspace from its own record (the sign-in form never asks; a chooser appears only when one identity holds several memberships) and issues application sessions with distinct JWT audiences for provider owner, company and candidate; BD sessions use the owner audience with no tenant context. Google never signs in a company role. The CAPTCHA removal is deployed on `readypick-pilot-api:56` and `readypick-pilot-frontend:46`.
+The browser signs in with Firebase (Google, or email and password) and sends the ID token to `/api/v1/auth/firebase/session`. No challenge is drawn and no proof is checked (A-24). The field `captcha_purpose` is only the portal filter (candidate, org, owner, bd). `captcha_proof` may still be sent by an old client and is not read. The API verifies the token, resolves the account's workspace from its own record (the sign-in form never asks; a chooser appears only when one identity holds several memberships) and issues application sessions with distinct JWT audiences for provider owner, company and candidate; BD sessions use the owner audience with no tenant context. Google never signs in a company role.
 
 Cookies (access, refresh, session hint) are httpOnly, Secure on HTTPS, SameSite=Strict, with no Max-Age, so a session ends with the browser. The access JWT lives 15 minutes; a session record on the short-lived store enforces 30 minutes idle, moved only by real user activity. Refresh rotation is atomic (one compare-and-set); logout or password change revokes the server record; a cookie with no session id is refused. Firebase identity is held only in memory. Password reset and change are server-side behind a security code and a single-use ticket. `tenants` and `users` have forced RLS; login, refresh and workspace resolution use the documented identity-resolution bypass. Candidate identity: one person, one record, resolved by `candidates.user_id`. Rules: [../engineering/security.md](../engineering/security.md).
 
@@ -164,7 +161,7 @@ The offer gate (a declared employer must be verified by a person before an offer
 
 One writer of candidate email (`email_outbox.queue_candidate_email`) resolves the sender (a named active company sender, else the tenant default, else `contact@vivekium.com` under the company name as a recorded fallback), claims the row before sending, and is idempotent per stage. Content is AI-drafted with a deterministic fallback and editable where composition is offered. The transport is Amazon SES only; `services/email_sender_resolution` decides the From (security codes `noreply@vivekium.com`, other platform mail `contact@vivekium.com`) and the fallback is recorded on `email_log`.
 
-Background verification: the candidate's employment history is submitted once and immutable; each hiring tenant runs its own verifications; a request carries a reply address; a person marks the result. Inbound reply threading is inert on pilot. Candidate chat is native: written to Postgres, and both chat screens poll the message list every 5 s while their tab is visible (no socket, rebuild task 3.6).
+Background verification: the candidate's employment history is submitted once and immutable; each hiring tenant runs its own verifications; a request carries a reply address; a person marks the result. Inbound reply threading is inert on production: `INBOUND_WEBHOOK_SECRET` and `INBOUND_EMAIL_DOMAIN` are not set (audit M1). Candidate chat is native: written to Postgres, and both chat screens poll the message list every 5 s while their tab is visible (no socket, rebuild task 3.6).
 
 ## 15. Billing
 
@@ -184,7 +181,7 @@ Routes are grouped by domain (authentication, companies and staff, jobs, job set
 
 ## 19. Background processing and schedules
 
-Every task is `@task(name, queue, rls)`: one of five SQS queues (waiting-person, scoring, bulk, mail, data-duties) consumed by two worker functions; only recording processing starts an on-demand Fargate task (rebuild 3.5, built, not released). Requests dispatch with `dispatch_after_commit`. Retries live in `runtime.run_task` only. Sweeps run nightly from EventBridge Scheduler (`infra/modules/schedules`, mirrored in `workers/schedule.py`; a parity test compares them), and work due at a known moment gets a one-time schedule created by the code. Spec: [../spec/BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
+Every task is `@task(name, queue, rls)`: one of five SQS queues (waiting-person, scoring, bulk, mail, data-duties) consumed by two worker functions; only recording processing starts an on-demand Fargate task (rebuild 3.5). Requests dispatch with `dispatch_after_commit`. Retries live in `runtime.run_task` only. Sweeps run nightly from EventBridge Scheduler (`infra/modules/schedules`, mirrored in `workers/schedule.py`; a parity test compares them), and work due at a known moment gets a one-time schedule created by the code. Spec: [../spec/BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
 
 ## 20. Caching, pagination and performance
 
@@ -192,19 +189,19 @@ Tenant-keyed caches on DynamoDB (tool results, public jobs, dashboards), GZip ab
 
 ## 21. Security and privacy
 
-Controls are listed in [../engineering/security.md](../engineering/security.md): Firebase verification, httpOnly cookies and audience separation, capability checks, forced RLS, audited bypass, signed webhooks, tokenized public workflows, authenticated document routes, sanitized DOCX preview, compensation never reaching a model, hostile-input handling, KMS on every write, rate limits, append-only audit. Open: the retrieval injection screen is mandatory and not wired (A-20); malware scanning on upload is not deployed; tested data-subject export workflows do not exist. Secrets live in AWS Secrets Manager and developer-local files are never committed or copied into documents.
+Controls are listed in [../engineering/security.md](../engineering/security.md): Firebase verification, httpOnly cookies and audience separation, capability checks, forced RLS, audited bypass, signed webhooks, tokenized public workflows, authenticated document routes, sanitized DOCX preview, compensation never reaching a model, hostile-input handling, server-side encryption on every write, rate limits, append-only audit. Open: the retrieval injection screen is mandatory and not wired (A-20); malware scanning on upload is not deployed; tested data-subject export workflows do not exist. Production secrets are SecureString parameters under `/vivekium/production/` and developer-local files are never committed or copied into documents.
 
 ## 22. Testing and verification
 
-About 480 backend test modules plus Vitest, the agent evaluations, the golden journey, and the resilience harness. How to run and what each rule is pinned by: [../engineering/testing.md](../engineering/testing.md). Gaps: no comprehensive browser end-to-end suite across all four workspaces, no load-test baseline, no chaos tests for Redis or object storage beyond the harness faults, no accessibility audit in CI.
+About 480 backend test modules plus Vitest, the agent evaluations, the golden journey, and the resilience harness. How to run and what each rule is pinned by: [../engineering/testing.md](../engineering/testing.md). Gaps: no comprehensive browser end-to-end suite across all four workspaces, no load-test baseline, no chaos tests for the short-lived store or object storage beyond the harness faults, no accessibility audit in CI.
 
 ## 23. Storage
 
-One private S3 bucket per environment, default `aws:kms`, bucket policy refusing any other key; objects content-addressed by sha256; no raw bucket URL or key ever reaches a browser; durable database values are `s3://` references read through authenticated, tenant-scoped, capability-checked routes. Prefixes and lifecycle (resumes and compliance durable; `project-intake/` temporary and HEAD-verified deleted; assessment recordings segmented with a stored purge date; voice answers one day; noncurrent versions expire after a day on media prefixes): [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md). Not deployed: malware scanning on upload.
+Private S3 buckets (`uploads` for application files, `media` for session media, `web_assets` for static web files), SSE-S3 on every write; objects content-addressed by sha256; no raw bucket URL or key ever reaches a browser; durable database values are `s3://` references read through authenticated, tenant-scoped, capability-checked routes. Prefixes and lifecycle (resumes and compliance durable; `project-intake/` temporary and HEAD-verified deleted; assessment recordings segmented with a stored purge date; voice answers one day; noncurrent versions expire after 30 days; unclaimed `incoming/` uploads after 2 days): [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md). Not deployed: malware scanning on upload.
 
 ## 24. Deployment
 
-AWS: ALB with WAF in front of ECS Fargate services (api, frontend, analysis), on-demand Fargate tasks (agent, migrate), Lambda functions (task worker, drafting agents, the one zip trigger holding `iam:PassRole`), RDS PostgreSQL, ElastiCache, S3, Secrets Manager, EventBridge Scheduler, CloudWatch alarms, CodeBuild for native arm64 image builds. Pilot is the live site; staging and production are defined, never applied. Data subnets have no route to the internet in either direction. IAM is per service and enumerated. Procedures and the digest-verified deploy: [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md), [../engineering/infrastructure.md](../engineering/infrastructure.md).
+AWS account `646145579297`, `ap-south-1`, one environment composed by `infra/production/`: CloudFront in front of the api and web Lambda functions (function URLs signed by CloudFront), two queue worker functions, a migrate function, a webhooks function, one on-demand Fargate media task, Aurora PostgreSQL Serverless v2 with IAM sign-in, DynamoDB, S3, SQS, EventBridge Scheduler, SES, CloudWatch alarms and a NAT instance. No load balancer, no standing container, no WAF. Images are built natively for ARM in GitHub Actions and promoted by digest; a release moves the `live` alias after a direct smoke test. Procedures: [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md), [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md), [../engineering/infrastructure.md](../engineering/infrastructure.md).
 
 ## 25. Known gaps
 

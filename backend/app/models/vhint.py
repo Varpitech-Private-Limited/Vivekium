@@ -1,4 +1,4 @@
-"""V-HINT Analysis tables (migration 0140_vhint_core_data_model).
+"""V-HINT Analysis tables (migrations 0140_vhint_core_data_model, 0143_join_and_stay).
 
 The CHECK constraints, the one-way lock trigger and the insert-only triggers
 live in the migration; these mappings mirror its columns.
@@ -45,6 +45,12 @@ class JobVHintSettings(Base, UUIDPKMixin, CreatedAtMixin):
     pay_min_inr: Mapped[int | None] = mapped_column(BigInteger)
     pay_max_inr: Mapped[int | None] = mapped_column(BigInteger)
     joining_window_days: Mapped[int | None] = mapped_column(Integer)
+    #: Join and Stay manager inputs (migration 0143, V-55). Part of the locked
+    #: set; shape and rules in `services/vhint/join_stay.py`. Contains the
+    #: buy-out limit in rupees: money, never sent to a model (A-09).
+    join_stay_json: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     work_mode: Mapped[str | None] = mapped_column(String(24))
     work_location: Mapped[str | None] = mapped_column(Text)
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -118,4 +124,30 @@ class VHintDecision(Base, UUIDPKMixin, CreatedAtMixin):
     reason: Mapped[str | None] = mapped_column(Text)
     decided_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+
+class JoinStayAnswers(Base, UUIDPKMixin, CreatedAtMixin):
+    """The candidate's Join and Stay answers: one row per application (V-56).
+
+    `answers_json` maps a question key to its answer, or `{"skipped": true}`.
+    Removed at job closure (`services/erasure.job_closure_erasure`, V-21).
+    """
+
+    __tablename__ = "join_stay_answers"
+
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    job_id: Mapped[uuid.UUID] = _job()
+    job_candidate_link_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("job_candidate_links.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    answers_json: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
     )

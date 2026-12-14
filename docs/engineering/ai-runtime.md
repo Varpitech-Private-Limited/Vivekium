@@ -32,11 +32,11 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 - **Reproducibility is repeats with dispersion, never a seed alone.** `temperature` 0 is refused by the vendor; the aggregator is deterministic arithmetic with no model call.
 - **The judge is outside the closed model mapping**, in `app/evaluation/` only. A judge result reports MCC, Cohen's kappa, the confusion matrix and the protocol, or it is not reported. An abstaining judge yields an interval or `unavailable`, never 0.0. `unavailable` is never a pass.
 - **A sensitive action requires a human at any confidence.** Enforcement is the absence of a write tool; no flag auto-rejects.
+- **Retrieved text is screened (A-20).** `rag.retrieval.retrieve_with_record` quarantines instruction-shaped chunks before reranking and logs each as `safety.chunk_quarantined`; derived project evidence is screened in `evidence_retrieval` (degraded, reason `quarantined`). Built in code 2026-12-14, not yet released.
 - **Embedding index provenance.** Every chunk records its model, contract version and time in the statement that writes the vector. `pickready.repair_semantic_index` re-embeds NULL, retired or wrong-width vectors.
 - **Evaluation honesty.** Human-labelled sets are never synthesised; quality metrics are `unavailable` until they exist. Never imply a live vendor call succeeded unless `docs/verification/VERIFICATION_RESULTS.md` records it (`test_no_live_vendor_claims.py`).
 
 ## Pending or proposed (do not describe as built)
 
-- Retrieval-time injection screen wired on every path (A-20).
 - Coding answers: static checker plus AI review, no sandbox (S-20).
 - Yukti five-part model 45/15/20/15/5 (S-21): approved, decided and not built.

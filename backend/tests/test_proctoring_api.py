@@ -3,7 +3,7 @@
 Session creation is the one route with real rules in it (consent, the system
 check, the invitation, idempotency), so it is driven against the database
 here. The audio path is driven with an injected poster rather than a live
-analysis service: what is being tested is the second-voice rule and the
+HTTP service: what is being tested is the second-voice rule and the
 in-memory contract, not somebody else's HTTP server.
 """
 from __future__ import annotations

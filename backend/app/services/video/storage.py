@@ -300,7 +300,7 @@ def delete_verified(key: str) -> bool:
     of an object a worker had no permission to touch.
 
     The bucket keeps a noncurrent version for one day under the lifecycle
-    rule for these prefixes (`infra/legacy/modules/s3`), which is what turns this
+    rule for these prefixes (`infra/modules/storage`), which is what turns this
     delete into a purge.
     """
     from botocore.exceptions import ClientError  # noqa: PLC0415

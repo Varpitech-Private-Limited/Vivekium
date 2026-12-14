@@ -16,6 +16,7 @@ const EVERY_PLAN = [
   "Every feature and all seven agents on every plan.",
   "No seats. No limits on jobs, recruiters or candidates.",
   "One report covers a V-HINT Analysis and its BGV section.",
+  "Join and Stay: how likely the person is to join, and to stay for the years you choose.",
   "Unused reports roll over for three months.",
 ] as const;
 

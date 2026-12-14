@@ -1,32 +1,32 @@
 # Public demo mode
 
-**Status:** current. **Reviewed:** 2026-10-30 against the owner statements of that date (register A-23 and A-24). The behavior below is specified. The code default for the flag is off. As of 2026-10-30 the pilot task definition for the API (`readypick-pilot-api:56`) sets `DEMO_MODE=true` and `DEMO_MODE_CONFIRM=public-demo`. The frontend image (`readypick-pilot-frontend:46`, tag `sha-cdf9b73d358a`) was built with `NEXT_PUBLIC_DEMO_MODE=true`. tfvars were not changed and must not say `demo_mode=true`. The CAPTCHA removal (A-24) is deployed on `readypick-pilot-api:56` and `readypick-pilot-frontend:46`. September 2026 account cost was about $116.60 unblended, including tax, measured from Cost Explorer for account 016617990245. October was still estimated and is not a bill.
+**Status:** current for the code; **off on production**. **Reviewed:** 2026-12-14 against `infra/production/main.tf` and `.github/workflows/release.yml`: production sets no `DEMO_MODE`, and the release builds the web image without `NEXT_PUBLIC_DEMO_MODE`, so the live site has no demo mode (register I-36).
 
 **Decided, pending build (V-50, 2026-12-09):** demo mode is kept and switched off by default. It is enabled only by an internal secret that a developer sets in their own environment; the secret is never written into the repository or chat. The confirm gate below is the current code check and changes to V-50 in the build. The live site has no demo mode (I-36).
 
-A-23 amends A-05 only while `DEMO_MODE` is on. A-25 (2026-10-31) makes demo users persistent and demo mail real. A-24 removed the server-drawn CAPTCHA from every auth surface, including when the flag is off. Register: [../decisions/REGISTER.md](../decisions/REGISTER.md). What runs on AWS: [INFRA_TOPOLOGY.md](INFRA_TOPOLOGY.md). Image rollback: [DEPLOY_AWS.md](DEPLOY_AWS.md) section 7.
+A-23 amends A-05 only while `DEMO_MODE` is on. A-25 (2026-10-31) makes demo users persistent and demo mail real. A-24 removed the server-drawn CAPTCHA from every auth surface, including when the flag is off. Register: [../decisions/REGISTER.md](../decisions/REGISTER.md). What runs on AWS: [INFRA_TOPOLOGY.md](INFRA_TOPOLOGY.md). Rollback: [DEPLOY_AWS.md](DEPLOY_AWS.md).
 
 `public_demo` is a new column (migration head `0137_public_demo`). It is not `is_demo`. `is_demo` remains the C-07 billing-exemption flag.
 
 ## Enable
 
-The code default is off unless an operator turns it on. The pilot task definition named in the status line carries the flag. Do not write `demo_mode=true` into tfvars.
+The code default is off. Turning it on is a developer's action in their own environment, never on production (I-36).
 
 | Setting | Role |
 |---|---|
 | `DEMO_MODE` | Backend gate. Default off. |
-| `NEXT_PUBLIC_DEMO_MODE` | Frontend gate. Default off. Next inlines it at image build, so the frontend image must be built with `--build-arg NEXT_PUBLIC_DEMO_MODE=true` (the remote builder's `--public-demo`). A task environment variable does not turn the UI on. An empty value is off. Set it in the same release as `DEMO_MODE`. |
+| `NEXT_PUBLIC_DEMO_MODE` | Frontend gate. Default off. Next inlines it at image build, so the frontend image must be built with `--build-arg NEXT_PUBLIC_DEMO_MODE=true` `release.yml` passes no such argument. A runtime environment variable does not turn the UI on. An empty value is off. Set it together with `DEMO_MODE`. |
 | `DEMO_MODE_CONFIRM` | Required only when `DEMO_MODE` is on and `ENVIRONMENT=production`. The value must be `public-demo`. |
 
-The live pilot sets `ENVIRONMENT=production`, even though the Terraform composition is named pilot. Turning the flag on there without the confirm refuses to boot (below). Other environments do not require the confirm. The code default is off. As of 2026-10-30 the pilot API task definition `readypick-pilot-api:56` sets `DEMO_MODE=true` and `DEMO_MODE_CONFIRM=public-demo`. The frontend image `readypick-pilot-frontend:46` (tag `sha-cdf9b73d358a`) was built with `NEXT_PUBLIC_DEMO_MODE=true`. tfvars were not changed and must not say `demo_mode=true`.
+Production sets `ENVIRONMENT=production` (`infra/production/main.tf`), so turning the flag on there without the confirm refuses to boot (below). Other environments do not require the confirm.
 
-When the flag is off, existing Firebase and Razorpay routes stay unchanged. A-24 removed the CAPTCHA everywhere, including when the flag is off. The skips below do not run. The CAPTCHA removal is deployed on `readypick-pilot-api:56` and `readypick-pilot-frontend:46`.
+When the flag is off, existing Firebase and Razorpay routes stay unchanged. A-24 removed the CAPTCHA everywhere, including when the flag is off. The skips below do not run.
 
 ## Confirm gate
 
 On `ENVIRONMENT=production`, `DEMO_MODE` also requires `DEMO_MODE_CONFIRM=public-demo`. A missing confirm refuses to boot. A value other than `public-demo` does not satisfy the gate.
 
-While `DEMO_MODE` is unset or false, production boots without this confirm. The pilot API task definition named above carries both `DEMO_MODE=true` and `DEMO_MODE_CONFIRM=public-demo`. Do not treat an arbitrary running task as proof the confirm is set. tfvars were not changed and must not say `demo_mode=true`.
+While `DEMO_MODE` is unset or false, production boots without this confirm.
 
 ## Who can be created or retrieved
 
@@ -80,17 +80,14 @@ AI agents, assessments, rankings, workers, row-level security and capabilities s
 
 ## Limits
 
-- The code default is off. As of 2026-10-30 the pilot task definition for the API (`readypick-pilot-api:56`) sets `DEMO_MODE=true` and `DEMO_MODE_CONFIRM=public-demo`. The frontend image (`readypick-pilot-frontend:46`, tag `sha-cdf9b73d358a`) was built with `NEXT_PUBLIC_DEMO_MODE=true`. tfvars were not changed and must not say `demo_mode=true`. The CAPTCHA removal (A-24) is deployed on `readypick-pilot-api:56` and `readypick-pilot-frontend:46`.
-- Do not commit `demo_mode = true` in tfvars. `DEMO_*` can stay as application defaults so a later apply does not roll tasks just to set false. Enabling the flag is an operator action.
-- September 2026 Cost Explorer (account 016617990245, unblended, estimated false, grouped by service) was about $116.60 including $17.78 tax. The largest lines were EC2 Other $35.22 (NAT and endpoints), RDS $26.45, ELB $15.05, and ElastiCache $12.56. October was still Estimated and is not reported as a bill. The live composition in [INFRA_TOPOLOGY.md](INFRA_TOPOLOGY.md) is Postgres on `db.t4g.medium`, Fargate services, Lambda and NAT. Judge0 was destroyed (S-20) and is not part of this mode.
-- Fargate on-demand vCPU quota in ap-south-2 is 2 (L-3032A538). On 2026-10-30 the analysis service (2 vCPU) was scaled to desired count 0 with the AWS CLI so the API task could place. The ECS module rejects a standing service at 0, so pilot Terraform keeps `desired_count = local.service_count` and `ignore_changes` on desired count holds the CLI value. Do not raise the running count until the quota is raised. Proctoring analysis stays off while the count is 0. Lambda concurrent execution quota is 1000, not 10.
+- Never set `DEMO_MODE` or `NEXT_PUBLIC_DEMO_MODE` in `infra/production` or the release workflow (I-36).
 
 ## Rollback
 
-Set `DEMO_MODE=false` on the API and on every worker that sends mail, and roll those tasks. The UI goes off only when the frontend image is rebuilt without `--public-demo` (`NEXT_PUBLIC_DEMO_MODE=false`, the Dockerfile default). A task environment variable does not change the UI. Columns and demo rows stay.
+Set `DEMO_MODE=false` on the API and on every worker that sends mail, and restart them. The UI goes off only when the frontend image is rebuilt with `NEXT_PUBLIC_DEMO_MODE` unset or false (the Dockerfile default). A runtime environment variable does not change the UI. Columns and demo rows stay.
 
 Do not drop the `public_demo` columns on a database that may already hold demo rows unless a counted check shows that drop is safe. This page does not give that drop.
 
 ## Rollback of a bad deploy
 
-Roll back to the previous image tag by [DEPLOY_AWS.md](DEPLOY_AWS.md) section 7. This page does not name a tag. A schema migration does not roll back with the image. Leave the columns in place, as in the flag rollback above.
+Move `live` back with `rollback.yml` ([DEPLOY_AWS.md](DEPLOY_AWS.md)). This page does not name a version. A schema migration does not roll back with the code. Leave the columns in place, as in the flag rollback above.

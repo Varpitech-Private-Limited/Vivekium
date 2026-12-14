@@ -80,8 +80,8 @@ The first candidate start calls `lock_contract`, the idempotent backstop: it bin
 |---|---|---|---|
 | `pickready.generate_job_swot` | Lambda | SWOT generate, after commit | overwrite a human save made while it ran |
 | `pickready.draft_job_skills` | Lambda | create with a JD, a JD save with no skill rows, "Draft skills" or a confirmed redraft, the sweep | write a template, or replace the team's skills without confirmation |
-| `pickready.reconcile_job_setup` | Lambda, every 15 min | schedule | select a job whose rows the team emptied |
-| `pickready.remind_unsaved_skills` | Lambda, every 60 min | schedule | mail anybody who cannot save (recipients by capability) |
+| `pickready.reconcile_job_setup` | worker-long, nightly | schedule | select a job whose rows the team emptied |
+| `pickready.remind_unsaved_skills` | worker-long, nightly, plus a one-time schedule when a skills draft lands | schedule | mail anybody who cannot save (recipients by capability) |
 
 The sweep selects a job only when it has a JD, is not frozen, and either no draft was ever asked for and it has zero rows of any kind, or a draft was asked for and never reported back. A set a person emptied is a decision, not a missing draft. Newest first, in batches of at most 25 per run.
 

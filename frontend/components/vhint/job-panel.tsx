@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { RatingLabel } from "@/components/rating-label";
 import { api } from "@/lib/api";
+import { JoinStayFields, joinStayBody, joinStayForm } from "./join-stay-fields";
 import type { VHintListRow, VHintSettings } from "./types";
 
 const JOB_GRADES = ["Junior", "Mid", "Senior", "Leadership", "CXO"];
@@ -31,6 +32,7 @@ const form = (settings: VHintSettings) => ({
   joining_window_days: settings.joining_window_days?.toString() ?? "",
   work_mode: settings.work_mode ?? "",
   work_location: settings.work_location ?? "",
+  join: joinStayForm(settings.join_stay),
   reason: "",
 });
 type Draft = ReturnType<typeof form>;
@@ -90,6 +92,10 @@ function SettingsCard({ jobId }: { jobId: string }) {
         joining_window_days: amount(draft.joining_window_days),
         work_mode: draft.work_mode || null,
         work_location: draft.work_location || null,
+        // Sent only when changed, so a save elsewhere never versions these.
+        ...(JSON.stringify(draft.join) !== JSON.stringify(joinStayForm(settings.join_stay))
+          ? { join_stay: joinStayBody(draft.join) }
+          : {}),
         reason: draft.reason || null,
       },
     });
@@ -158,8 +164,24 @@ function SettingsCard({ jobId }: { jobId: string }) {
           {choose("Work mode", "work_mode", WORK_MODES)}
           {field("Work location", "work_location")}
         </div>
+        <JoinStayFields
+          draft={draft.join}
+          onChange={(join) => set({ join })}
+          canEdit={settings.can_edit}
+          busy={busy}
+          onSuggest={
+            locked
+              ? undefined
+              : () =>
+                  run(async () => {
+                    await save();
+                    await api(`${url}/suggest-join-stay`, { method: "POST" });
+                    return "Suggestions are being written. Choose Show latest in a moment.";
+                  })
+          }
+        />
         {locked && settings.can_edit
-          ? field("Reason for changing the grade or outcomes", "reason")
+          ? field("Reason for a change after the lock", "reason")
           : null}
         {settings.can_edit ? (
           <div className="flex flex-wrap gap-2">
@@ -195,7 +217,7 @@ function SettingsCard({ jobId }: { jobId: string }) {
                   variant="outline"
                   disabled={busy}
                   onClick={() => {
-                    if (!window.confirm("Lock the grade and outcomes? The lock cannot be removed.")) return;
+                    if (!window.confirm("Lock the grade, outcomes and Join and Stay answers? The lock cannot be removed.")) return;
                     void run(async () => {
                       await save();
                       await api(`${url}/lock`, { method: "POST" });

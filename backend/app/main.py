@@ -96,7 +96,7 @@ async def lifespan(app: FastAPI):
 # attacker the map for free and it is a one-line thing to stop.
 #
 # GATED ON `serves_over_https`, NOT ON `is_production`, AND THAT DISTINCTION IS
-# THE WHOLE POINT. `is_production` is `environment == "production"`, and the
+# THE WHOLE POINT. `is_production` was `environment == "production"` until A-22, and the
 # old pilot deployment that served real users set `ENVIRONMENT=pilot`. Gating on
 # `is_production` would therefore have left the docs exposed on the live site
 # while reading, in the diff, as though it had closed them.
@@ -116,19 +116,9 @@ app = FastAPI(
     lifespan=lifespan,
     docs_url="/docs" if _docs_enabled else None,
     redoc_url="/redoc" if _docs_enabled else None,
-    # `/openapi.json` DELIBERATELY STAYS OPEN, and this is the one place the
-    # rule is not carried all the way. `scripts/smoke-test.sh` probes it
-    # unauthenticated after every deploy and FAILS the deploy if it is not 200,
-    # because the registered route list is how this project verifies that the
-    # image it just shipped actually serves the contract it claims to. Closing
-    # it here would break deployment verification silently, which trades a real
-    # capability for a modest one: the schema names routes, and every one of
-    # them still authorizes, whereas `/docs` additionally hands over a
+    # `/openapi.json` DELIBERATELY STAYS OPEN: the schema names routes, and every
+    # one of them still authorizes, whereas `/docs` additionally hands over a
     # point-and-click client for them.
-    #
-    # If the owner decides the schema should close too, `smoke-test.sh` around
-    # lines 169 to 174 has to change IN THE SAME COMMIT, or the next deploy
-    # fails for a reason nobody will connect to this line.
 )
 
 # ── Middleware ───────────────────────────────────────────────────────────────
@@ -171,7 +161,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 #
 # GATED ON AN EXPLICIT OPT-IN, NOT ON `is_production`, AND THE REASON IS THAT
 # THE OLD GATE WAS OPEN ON THE LIVE SITE. This read `if not
-# get_settings().is_production`, `is_production` is `environment ==
+# get_settings().is_production`, `is_production` was `environment ==
 # "production"`, and the old pilot deployment that served real users ran
 # `ENVIRONMENT=pilot`. So the middleware was installed in production while
 # `instrumentation.py` stated in its own docstring that it could not be:
@@ -374,9 +364,9 @@ async def health_live() -> dict:
 
     A degraded assessment surface is strictly better than that.
 
-    SO THE DEPLOY GATE IS NOT LOST, IT MOVED. `scripts/smoke-test.sh` runs
-    after the rollout, probes `/health` (the deep one), and FAILS THE DEPLOY
-    when it is not 200. The property the authors of `/health` cared about,
+    SO THE DEPLOY GATE IS NOT LOST, IT MOVED. The release smoke test
+    (`release.yml`) probes `/api/health` (the deep one) on the new version and
+    STOPS THE RELEASE when it is not 200. The property the authors of `/health` cared about,
     that a release with a broken dependency does not ship, still holds. What
     no longer holds is that a dependency blip can take the running product
     down with it.
@@ -394,7 +384,7 @@ async def health() -> dict:
 
     NOT the ALB target group's ongoing health check any more; `/health/live`
     above is, and that docstring explains why. This one is what
-    `scripts/smoke-test.sh` probes after a rollout, which is where a release
+    the release smoke test probes on the new version, which is where a release
     with a broken dependency is now stopped.
 
     The probes live in `app/api/health.py`; read the module docstring there for

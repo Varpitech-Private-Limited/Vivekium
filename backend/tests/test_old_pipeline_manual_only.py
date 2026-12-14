@@ -1,5 +1,5 @@
-"""The old pipeline is manual only, and its pull request gates live in ci.yml
-(rebuild tasks 2.12 and 2.13). A merge to main runs `release`, never `deploy`.
+"""The pull request gates live in ci.yml (rebuild tasks 2.12 and 2.13) and a
+merge to main runs `release`. The old `deploy` workflow is removed (2026-12-14).
 
 The check names are the ones branch protection requires, so ci.yml must keep
 them exactly.
@@ -19,7 +19,6 @@ REQUIRED_CHECKS = {
     "Harness (smoke, regression, integration, adversarial, safety)",
     "Golden end-to-end journey",
     "Frontend tests, design gate and build",
-    "Analysis service tests",
     "Typing, structure and vendor honesty",
     "Security scan",
     "Terraform gates",
@@ -35,11 +34,6 @@ def _triggers(workflow: dict) -> dict:
     # PyYAML reads YAML 1.1, where the bare key `on` is the boolean True.
     triggers = workflow.get(True, workflow.get("on"))
     return {triggers: None} if isinstance(triggers, str) else dict(triggers)
-
-
-def test_deploy_runs_only_by_hand() -> None:
-    triggers = _triggers(_load("deploy.yml"))
-    assert set(triggers) == {"workflow_dispatch"}, triggers
 
 
 def test_ci_carries_every_required_check_name() -> None:

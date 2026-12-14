@@ -22,8 +22,7 @@ def enabled() -> bool:
     settings = get_settings()
     if not settings.demo_mode:
         return False
-    environment = (settings.environment or "").strip().lower()
-    if environment in {"production", "pilot"}:
+    if settings.is_production:
         return settings.demo_mode_confirm == "public-demo"
     return True
 

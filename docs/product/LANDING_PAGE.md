@@ -1,6 +1,6 @@
 # Landing page (vivekium.com)
 
-**Status:** built in the repository; not deployed from this change. The wording is the 7 December rule book; the shape (home page with the city drawing and the screen carousels, plus sub-pages) is U-11, 2026-12-11.
+**Status:** built in the repository; not deployed from this change. The wording is the 7 December rule book; the shape (home page with the city drawing and the screen carousels, plus sub-pages) is U-11, 2026-12-11. Section 10 (Join and Stay, 2026-12-11) is decided, pending: being built on branch `feat/join-and-stay`.
 **Source:** the landing page guidelines dated 7 December 2026, with the landing prototype (export) and the V-HINT Analysis sample page. Where the rule book and the prototype differ, the rule book wins (the guidelines say so). The guidelines are the owner's document; this page keeps the rules a builder needs and the rulings that apply to them.
 **Precedence:** the later dated owner statement wins. Items that conflict with an earlier owner statement are listed in section 6 with the ruling that settles them.
 
@@ -8,7 +8,7 @@
 
 One job: make a leader want to book a demo. Everything on the page either builds that wish or removes a doubt. The reader is a CEO, MD, functional head, CHRO or hiring manager at a company that fills roles regularly: busy, sceptical of AI claims, not technical. Tone: calm, plain and confident, short sentences, no hype, no jargon.
 
-Promise: **Acquire Human Intelligence. Autonomously.** Launch: December 2026. Site: vivekium.com.
+Promise: **Acquire Human Intelligence. Autonomously.** Launch: December 2026; the page itself says "Launching soon" and shows no month (section 10). Site: vivekium.com.
 
 ## 2. Wording rules (every line on the page)
 
@@ -116,3 +116,58 @@ Rulings: the pricing copy's "End-to-end talent acquisition tool" is replaced by 
 | 6 | Privacy and Terms pages | LEGAL_PAGES.md; the lawyer's review is recorded before publication |
 | 7 | Demo and log-in back end | Build step 9 of the phase 4 plan; waits for T-03 (email) |
 | 8 | Palette, fonts, progress and motion | V-35 to V-37 |
+| 9 | Join and Stay: the finished product and the sample page checked against the page wording | O-J5, open (not checked) |
+
+## 10. Join and Stay (V-53, V-54, V-58)
+
+**Status:** decided, pending: being built on branch `feat/join-and-stay`. The page on `main` has none of the lines below. **Source:** the owner's "Join and Stay: landing page and product embedding", 2026-12-11. The locked wording of V-54 is used exactly; the product rules are in [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) section 18.
+
+| Place | Change |
+|---|---|
+| "What you get" list | Add one line: "Join and Stay: how likely the person is to join, and to stay for the years you choose." |
+| How it works | After the step where the client gets the analysis, add: "The analysis also shows Join and Stay." |
+| New block | Titled "Will they join? Will they stay?", with the paragraph and three points below, and a drawn report picture |
+| Sample report page (`/report`) | The Join and Stay section for the sample candidate, below |
+| Pricing | No change. Same report, same credit (O-J2 open; built as one credit, V-39) |
+| FAQ | None: the page has no FAQ section. The three answers are kept below for later (V-58) |
+
+"What you get" and "How it works" are the names on the owner's page; this repository's page had no section by either name on 2026-12-14, so each line goes where the page does that job.
+
+**The new block.**
+
+> Will they join? Will they stay?
+>
+> Every V-HINT Analysis shows how likely the person is to join, and how likely to stay for the years you choose. You set the years. We grade both in words, using what the candidate told us. It is a guide for your decision, not a promise.
+>
+> - You choose how long you want the person to stay: 1, 2, 3, 5 years or your own number.
+> - We ask each candidate what keeps them in a job, and why they left past jobs.
+> - You see where the role fits what the candidate needs, and where it falls short.
+
+The report picture is drawn in the site's style (standing palette, V-35; no animation on load, V-37): the title "Join and Stay", the two lines with their word grades, and the footnote "Based on what the candidate told us. Not a promise." under both. No number anywhere.
+
+**Sample report page.** The Join and Stay section for Priya N. sits after the decision and before the BGV section, drawn from the same sample data object (section 8). The two paragraphs are the owner's, word for word:
+
+> Likely to join: High
+>
+> Priya’s notice period is longer than the date you need, but she is open to a buy-out. She has no other offer in progress and calls this role her first choice. Her pay ask is within your range. Her current employer may counter-offer, and she has not ruled it out. Confirm her decision in the final round.
+>
+> Likely to stay for 3 years: Medium
+>
+> Priya wants growth into a team lead role and a strong manager. This role offers the team lead path in about two years, and the manager style she describes is offered. The pay path is only partly offered. She says she left her last two jobs after about two years, both times for growth. A clear growth plan in the first year will matter for her.
+
+The footnote sits under both lines. Under the stay paragraph, four items:
+
+| Item | What it shows | In the sample |
+|---|---|---|
+| Top three drivers | The candidate's own words, each marked Fits, Partly fits or Falls short against what the role offers | Growth: Fits. Manager style: Fits. Pay path: Partly fits |
+| Tenure pattern | From the candidate's account, tagged "From the candidate" until a BGV reply changes it to "Confirmed by employer" | The last two jobs, about two years each, "From the candidate" |
+| Reasons for leaving | As the candidate stated them. Not verified | Growth, both times |
+| Next-round questions | Two or three plain questions for the interviewers | Two or three, from the facts above |
+
+**Rules for this block and the sample.** Always "Likely to", always with the footnote. Never the words prediction, match or score in the new copy. No agent names, no cost or margin figure. Grades in words only. The page keeps the words "Launching soon" and shows no month.
+
+**FAQ answers, kept for later.** Not on the page (V-58).
+
+- Is it a promise? No. It is based on what the candidate told us.
+- Who sets the number of years? You do, when the role is locked.
+- Does the candidate see the years? No. The candidate is never told the years or the date you need them.

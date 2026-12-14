@@ -651,8 +651,8 @@ async def assessment_cost_summary(
     `status: "unavailable"` with a reason and carries no number at all, and the
     Rs threshold flag then answers `exceeded: null` rather than `false`: a
     month nobody measured has not been shown to be under the line. Media and
-    proctoring cost report unavailable permanently, because the analysis
-    service is billed per account and proctoring stores no media, so there is
+    proctoring cost report unavailable permanently, because media
+    processing is billed per account and proctoring stores no media, so there is
     no per-assessment figure to read.
     """
     settings = get_settings()

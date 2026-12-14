@@ -1,6 +1,6 @@
 # Cloud workload placement
 
-**Status:** decided, pending (register I-39). **Reviewed:** 2026-11-30 (read against `backend/app`, `frontend/`, `workers/schedule.py` and vendor documentation). Built in code so far: the two polling rows of group 1 (rebuild task 3.6), the group 3 queues (rebuild task 3.5) and the group 4 schedules (rebuild task 3.8), none yet released; the rest is not built or deployed. Direction: [register](../decisions/REGISTER.md) I-30 to I-38: **serverless first, a few on-demand containers, no conventional always-on servers, idle cost as close to zero as possible.** Delivery is [DEVOPS_DELIVERY.md](DEVOPS_DELIVERY.md).
+**Status:** current for what `infra/production/` composes, which is released and live ([INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md)); a row that composition does not build is decided, pending (register I-39). **Reviewed:** 2026-11-30 (design, against `backend/app`, `frontend/`, `workers/schedule.py` and vendor documentation); 2026-12-14 (this status line). Direction: [register](../decisions/REGISTER.md) I-30 to I-38: **serverless first, a few on-demand containers, no conventional always-on servers, idle cost as close to zero as possible.** Delivery is [DEVOPS_DELIVERY.md](DEVOPS_DELIVERY.md).
 
 Evidence marks: **M** measured here, **D** vendor documentation, **C** read from code, **E** estimate, **R** recalled price, not re-read. Prices are US East list prices; no Mumbai price was obtained.
 

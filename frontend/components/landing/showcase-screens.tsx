@@ -335,7 +335,7 @@ export const SCREENS: Screen[] = [
     id: "analysis",
     side: "company",
     tab: "V-HINT Analysis",
-    summary: "a fictional candidate's V-HINT Analysis, graded in words.",
+    summary: "a fictional candidate's V-HINT Analysis, graded in words. The analysis also shows Join and Stay.",
     render: () => {
       const candidate = SAMPLE_CANDIDATES[0];
       return (
@@ -347,6 +347,7 @@ export const SCREENS: Screen[] = [
           <div className="mt-4">
             <TileList items={PARAMETERS.map((p) => [p.name, candidate.grades[p.key].remark, candidate.grades[p.key].grade])} />
           </div>
+          <p className="mt-4 text-[13px] font-semibold">The analysis also shows Join and Stay.</p>
         </Window>
       );
     },

@@ -4,6 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { Band, BandHeading } from "./band";
 import { GradeMeter } from "./grade-visuals";
+import { JoinStayDetail } from "./join-stay";
 import { OverallCard } from "./landing-hero";
 import { PARAMETERS, SAMPLE_CANDIDATES, type SampleCandidate } from "./sample-analysis";
 
@@ -16,7 +17,7 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-/** The right-hand card: parameters, probing questions, facts, the decision, then BGV. */
+/** The right-hand card: parameters, probing questions, facts, the decision, Join and Stay, then BGV. */
 function DetailCard({ candidate }: { candidate: SampleCandidate }) {
   return (
     <article className="grid gap-5 rounded-xl border border-border bg-surface p-5 sm:p-6">
@@ -53,6 +54,11 @@ function DetailCard({ candidate }: { candidate: SampleCandidate }) {
       <Block title="Decision">
         <p className="text-sm text-ink">{candidate.decision}</p>
       </Block>
+      {candidate.joinStay ? (
+        <Block title="Join and Stay">
+          <JoinStayDetail sample={candidate.joinStay} />
+        </Block>
+      ) : null}
       <Block title="Background verification">
         <p className="text-sm font-semibold text-ink">{candidate.bgv.day}</p>
         <dl className="mt-2 grid gap-2 text-sm">

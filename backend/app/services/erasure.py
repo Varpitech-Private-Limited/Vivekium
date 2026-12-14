@@ -287,6 +287,8 @@ async def job_closure_erasure(
 
     * the job's BGV runs, with their verifications and threads, and the BGV
       and download-request mail (V-21).
+    * the job's Join and Stay answers (V-57); the section inside each analysis
+      goes with the report.
 
     WHAT IT DELIBERATELY KEEPS. The `job_candidate_links` rows and their
     pipeline history (the process happened; consent item 3 scopes the
@@ -366,6 +368,12 @@ async def job_closure_erasure(
             {"job_id": str(job_id)},
         )
     ).rowcount
+    # Join and Stay answers (V-53, V-57: removed at job closure). The analyses
+    # carrying the section go with their reports above.
+    await session.execute(
+        text("DELETE FROM join_stay_answers WHERE job_id = :job_id"),
+        {"job_id": str(job_id)},
+    )
 
     receipt = JobClosureReceipt(
         job_id=job_id,

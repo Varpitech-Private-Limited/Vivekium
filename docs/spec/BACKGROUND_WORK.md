@@ -1,8 +1,8 @@
 # Background work
 
-**Status:** current. **Reviewed:** 2026-12-10. How background work is dispatched, routed, retried and scheduled, and what a person needs to know before adding a task, adding a sweep, or debugging one that did not run. Rules in short form: [../engineering/backend.md](../engineering/backend.md).
+**Status:** current. **Reviewed:** 2026-12-14 (sections 1, 5, 7 to 9 against `infra/modules/` and `infra/production/`). How background work is dispatched, routed, retried and scheduled, and what a person needs to know before adding a task, adding a sweep, or debugging one that did not run. Rules in short form: [../engineering/backend.md](../engineering/backend.md).
 
-**Built in code, not released (rebuild tasks 3.5 and 3.8):** five SQS queues replace direct function invocation and the trigger function; only video processing keeps a container; frequent sweeps became nightly and one-time schedules (section 7). [Groups 3 and 4](../architecture/CLOUD_WORKLOADS.md). The pilot (`infra/legacy`) still runs the earlier invoke-and-trigger release: [history record](../history/2026-12-10-lambda-invoke-dispatch.md).
+**Released (rebuild tasks 3.5 and 3.8):** five SQS queues replace direct function invocation and the trigger function; only video processing keeps a container; frequent sweeps became nightly and one-time schedules (section 7). [Groups 3 and 4](../architecture/CLOUD_WORKLOADS.md). The earlier invoke-and-trigger design: [history record](../history/2026-12-10-lambda-invoke-dispatch.md).
 
 ## 1. Shape
 
@@ -87,7 +87,6 @@ Delivery cannot wait behind an LLM chain because the two kinds of work do not sh
 |---|---|---|
 | `app.workers.entrypoints.lambda_worker.lambda_handler` | `worker` and `worker-long`: SQS batches, `ReportBatchItemFailures` | Python image |
 | `app.workers.entrypoints.ecs_task` (`docker-entrypoint.sh agent`) | the on-demand Fargate media task | Python image |
-| `app.workers.entrypoints.agents.jd_generation_handler`, `company_profile_handler` | the legacy pilot's `readypick-jd-gen` and `readypick-company-profile` | Python image |
 
 The worker handler reads each record body as the dispatch payload (`dispatch.payload_for`: `run_id`, `task`, `args`, `kwargs`), runs it with `runtime.run_task` (or starts the container for the `container=True` task), and returns the message ids that failed; SQS deletes the rest. Each event source mapping takes one message per invocation, so a task has the whole function timeout. All paths converge on `runtime.run_task`: one implementation of "resolve a name, open a session, run it, retry it, record what happened".
 
@@ -101,8 +100,6 @@ The job description and the company profile are drafts a recruiter is waiting fo
 
 - **Nightly.** Every sweep in `SCHEDULE` runs once a night at 02:00 India time. `infra/modules/schedules` has one rule per entry, and `backend/tests/test_schedule_parity.py` reads both, fails on drift, and refuses any rule more frequent than nightly.
 - **One-time.** Work due at a known moment calls `schedule_once_after_commit(session, task, at)`. After the commit it creates an EventBridge Scheduler one-time schedule in the module's group, firing one minute after `at` and deleted after it fires. Set today when a skills draft lands (`remind_unsaved_skills`), a device pause opens (`reconcile_proctoring_sessions`) and a recording opens (`reconcile_assessment_recordings`). Under `local` it is a timer thread; under `record` it is remembered for tests. A failure after the commit is logged at ERROR; the nightly rule is the check behind it.
-
-The legacy pilot environment (`infra/legacy`) still runs the earlier `rate()` rules until it is retired.
 
 The two halves fail differently:
 
@@ -122,17 +119,19 @@ docker compose -f infra/docker-compose.yml exec backend \
 
 `app/workers/status.py`. **The database decides, the short-lived store only describes** (changed 2026-11-01). A run's state comes from its `background_jobs` row; the short-lived store (`core/kv.py`, DynamoDB, since rebuild task 3.4(d); six-hour TTL) carries the stage payload and the task's return value that a row should not hold (a leadership draft is text).
 
-- **Ledger row present:** the state is the row's, mapped to `PENDING` (queued, accepted, capacity_blocked, retrying), `PROGRESS` (running, waiting_external), `SUCCESS` or `FAILURE`. Redis supplies the payload only when it agrees about the phase, so a stale `PROGRESS` record never decorates a finished run. A `SUCCESS` whose Redis result expired is `SUCCESS` with `result_expired=True` and an empty payload.
-- **No row, Redis record present:** Redis's (an untracked `dispatch()`).
+- **Ledger row present:** the state is the row's, mapped to `PENDING` (queued, accepted, capacity_blocked, retrying), `PROGRESS` (running, waiting_external), `SUCCESS` or `FAILURE`. The store supplies the payload only when it agrees about the phase, so a stale `PROGRESS` record never decorates a finished run. A `SUCCESS` whose stored result expired is `SUCCESS` with `result_expired=True` and an empty payload.
+- **No row, store record present:** the store's (an untracked `dispatch()`).
 - **Neither:** `UNKNOWN`, not `PENDING`. Nothing in the system says that run is waiting, so nothing claims it is. `UNKNOWN` is not terminal, so pollers keep polling as they did, and a screen can say "status unavailable".
 - **A `FAILURE` records the exception class name and an empty payload.** A message can quote a row, and this payload is read by a recruiter's browser.
 - **Reading the outreach state needs both halves.** `send_email` returns `{"status": "failed"}` for a permanent failure it deliberately did not retry: a run that succeeded and an email that did not arrive.
 
 The permanent record of what happened is elsewhere: `email_log` for delivery, `audit_log` for the trigger, and the rows the task itself wrote.
 
-## 9. Redis and the health probe
+## 9. The short-lived store and the health probes
 
-| What Redis carries | What losing it costs |
+The short-lived store is the DynamoDB table `vivekium-state` (`core/kv.py`, rebuild task 3.4). Each caller decides its own degradation when the store is unreachable (`KvUnavailable`):
+
+| What the store carries | What losing it costs |
 |---|---|
 | The proctoring warning counter | `proctoring/gate` answers 503 rather than silently not warning, so every assessment turn is refused |
 | Auth sessions | 503, never fail-open |
@@ -140,7 +139,7 @@ The permanent record of what happened is elsewhere: `email_log` for delivery, `a
 | The run-status record | The stage payload and a task's return value; the state itself is read from `background_jobs` |
 | The caches | A slower read |
 
-`/health` probes Redis as well as the database, so a task that has lost it leaves the target group instead of serving assessments it cannot monitor. `maxmemory-policy` stays `noeviction` while Redis holds sign-in sessions and rate limits. The warning counter and the run-status record are on DynamoDB since rebuild task 3.4(d), which never evicts a live item; expiry is checked on every read.
+DynamoDB never evicts a live item; expiry is checked on every read because its TTL deletion lags. The release smoke test reads `/api/health`, which touches no dependency. The readiness route `/health` still probes the database and Redis (`api/health.py`); production has no Redis and CloudFront does not route to `/health` ([audit](../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) finding L3).
 
 ## 10. The job ledger and the outbox
 
@@ -196,4 +195,4 @@ SQS delivery is at-least-once, the sweep may re-drive a slow start, and SQS rede
 
 ### 10.8 Runbook: workers will not start
 
-Symptom: jobs sit `capacity_blocked`, the bulk dead-letter alarm is in ALARM, and `container.refused class=capacity` appears in the `worker-long` log. Cause: the Fargate On-Demand vCPU quota (L-3032A538) is lower than one media task (1 vCPU) plus whatever else runs. Read-only checks: `aws service-quotas get-service-quota --service-code fargate --quota-code L-3032A538`, `aws ecs list-tasks --desired-status STOPPED`. Options, cheapest first: request a quota increase (no charge until used); reduce the media task size. See `docs/verification/PRODUCTION_DEFECTS_2026-11-01.md` for the 2026-11-01 numbers. Nothing here applies infrastructure; the owner approves any change.
+Symptom: jobs sit `capacity_blocked`, the bulk dead-letter alarm is in ALARM, and `container.refused class=capacity` appears in the `worker-long` log. Cause: the Fargate On-Demand vCPU quota (L-3032A538) is lower than one media task (1 vCPU) plus whatever else runs. Read-only checks: `aws service-quotas get-service-quota --service-code fargate --quota-code L-3032A538`, `aws ecs list-tasks --desired-status STOPPED`. Options, cheapest first: request a quota increase (no charge until used); reduce the media task size. The pilot's 2026-11-01 quota numbers are in `docs/history/diagnostics/PRODUCTION_DEFECTS_2026-11-01.md`. Nothing here applies infrastructure; the owner approves any change.

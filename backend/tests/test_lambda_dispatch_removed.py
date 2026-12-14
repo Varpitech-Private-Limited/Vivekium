@@ -5,9 +5,7 @@ SQS message to it; the worker functions consume the queues and the worker that
 receives the video task's message starts its Fargate task
 (`workers/container.py`). So nothing may bring back the route enum, the invoke
 of a named worker or trigger function, the trigger's redrive counter, or the
-two zip functions as live code. Their sources live on only under
-`infra/legacy/lambda/`, packaged by the old pilot Terraform until that
-deployment retires.
+two zip functions. Their sources left with the pilot Terraform (2026-12-14).
 """
 from __future__ import annotations
 
@@ -21,15 +19,10 @@ GONE = re.compile(
     r"\bRoute\.(?:LAMBDA|ECS)\b|\broute=Route\b|\bimport (?:Route\b|\(?\s*Route,)"
     r"|\b(?:TRIGGER|WORKER)_FUNCTION\b|\b_lambda_client\b|\bdispatch_attempt\b"
     r"|readypick-assessment-trigger|readypick-task-worker"
-    r"|(?<!legacy/)\blambda/(?:assessment_trigger|inbound_email)\b"
+    r"|\blambda/(?:assessment_trigger|inbound_email)\b"
 )
 
-#: The old pilot deployment, live until it retires, and its own deploy script.
-EXEMPT = (
-    THIS_FILE,
-    REPO / "infra" / "legacy",
-    REPO / "scripts" / "update-lambda-code.sh",
-)
+EXEMPT = (THIS_FILE,)
 
 
 def test_the_pattern_matches_samples() -> None:
@@ -45,7 +38,6 @@ def test_the_pattern_matches_samples() -> None:
     ):
         assert GONE.search(normalised(sample)[0]), sample
     for sample in (
-        "infra/legacy/lambda/inbound_email/handler.py",
         "row.dispatch_attempts",
         "APIRoute",
         "from tests.test_yukti_run_matching_db import Router, _drop",
@@ -61,7 +53,6 @@ def test_the_sweep_walks_real_trees() -> None:
 
 def test_the_zip_functions_left_the_application_tree() -> None:
     assert not (REPO / "lambda").exists()
-    assert (REPO / "infra" / "legacy" / "lambda" / "assessment_trigger" / "handler.py").is_file()
 
 
 def test_nothing_dispatches_through_a_named_function() -> None:

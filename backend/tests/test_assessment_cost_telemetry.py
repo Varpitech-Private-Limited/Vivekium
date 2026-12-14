@@ -4,8 +4,7 @@ WHAT IS AND IS NOT PROVEN HERE, STATED FIRST
 ----------------------------------------------
 Every assertion below is about THIS CODEBASE's behaviour: what
 `parse_response` does with a body, what `estimate_cost_usd` computes from a
-table, what order `prompt_cache` writes fields in, and whether
-`RequestTrace.add_cost` has a caller.
+table, and what order `prompt_cache` writes fields in.
 
 NOTHING HERE IS EVIDENCE ABOUT THE VENDOR. Whether the configured endpoint
 reports `usage.prompt_tokens_details.cached_tokens` for `gpt-6.1-terra` or
@@ -14,23 +13,6 @@ cache hit on it, are UNPROVEN: neither model id has been sent a request from
 this repository, and `docs/verification/VERIFICATION_PENDING.md` carries the
 row. The fixtures below are shapes this code must handle, not transcripts of a
 call that happened.
-
-THE DEFECT THESE TESTS EXIST FOR
-----------------------------------
-`RequestTrace.add_cost` was defined on the day the trace was written and had NO
-CALLER anywhere in the tree, so `agent_execution_traces.cost_usd` was 0.0 on
-every row ever written. It was also wrong in a way that would have survived
-being called: it passed a PROVIDER string to a price table keyed by MODEL, so
-it would have returned 0.0 -- a wrong number that looks exactly like a free
-one. Both halves are pinned below, and the second is pinned in the mutation
-direction as well: the test asserts that the provider name prices to nothing,
-because that is the bug and an assertion that only checks the happy path would
-not have caught it.
-
-The caller the 2026-09-22 fix gave it was the reasoning runner, which nothing
-on the live path reached; it was deleted in the Vivekium release, so `add_cost`
-and `persist` are recorded as uncalled in `test_ai_reachability.py` rather than
-claimed as wired here.
 """
 from __future__ import annotations
 
@@ -41,7 +23,6 @@ import pytest
 
 from app.config import llm_providers
 from app.services import cost_telemetry, llm_router, prompt_cache
-from app.services.observability import trace as tracing
 
 
 # ── 28A: reading the vendor's cache report ───────────────────────────────────
@@ -315,38 +296,15 @@ def test_the_question_writer_payload_leads_with_its_stable_half() -> None:
     }
 
 
-# ── The two defects in `RequestTrace.add_cost` ───────────────────────────────
+# ── Pricing is keyed by model ────────────────────────────────────────────────
 
 
-def test_add_cost_prices_by_model_and_a_provider_name_prices_to_nothing() -> None:
-    """The mutation direction is the assertion that matters.
-
-    `add_cost(provider, ...)` was the original signature and the price table is
-    keyed by MODEL, so the method would have contributed 0.0 for every call
-    even once somebody called it. Asserting only that the model works would
-    pass against the broken version too, because the broken version also
-    "works" when you hand it a model.
-    """
+def test_a_provider_name_prices_to_nothing() -> None:
+    """The price table is keyed by MODEL; a provider string must price to 0.0
+    and say it is unpriced, never pass for a free call."""
     assert llm_providers.estimate_cost_usd(llm_providers.PROVIDER, 1_000_000, 0) == 0.0
     assert not llm_providers.is_priced(llm_providers.PROVIDER)
-
-    trace = tracing.RequestTrace(agent_type="siddhi", task_type="report_synthesis")
-    trace.add_cost(llm_providers.MODEL_TERRA, 1_000_000, 100_000)
-    assert trace.cost_usd == pytest.approx(3.00 + 1.50)
-    assert trace.measured_prompt_tokens == 1_000_000
-    assert trace.measured_completion_tokens == 100_000
-
-
-def test_a_trace_keeps_the_estimate_and_the_measurement_apart() -> None:
-    trace = tracing.RequestTrace(agent_type="siddhi", task_type="report_synthesis")
-    trace.generated_tokens = 42
-    trace.add_cost(llm_providers.MODEL_LUNA, 1000, 100, cached_prompt_tokens=800)
-    body = trace.as_dict()
-    assert body["generated_tokens"] == 42
-    assert body["measured_prompt_tokens"] == 1000
-    assert body["measured_cached_prompt_tokens"] == 800
-    assert "heuristic" in body["generated_tokens_basis"]
-    assert "not an invoice" in body["cost_basis"]
+    assert llm_providers.estimate_cost_usd(llm_providers.MODEL_TERRA, 1_000_000, 100_000) == pytest.approx(3.00 + 1.50)
 
 
 # ── The tally ────────────────────────────────────────────────────────────────

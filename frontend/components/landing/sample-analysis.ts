@@ -42,6 +42,19 @@ export const PARAMETERS = [
 ] as const;
 export type ParameterKey = (typeof PARAMETERS)[number]["key"];
 
+/** The locked Join and Stay wording (V-54). */
+export const JOIN_STAY_FOOTNOTE = "Based on what the candidate told us. Not a promise.";
+
+export interface JoinStaySample {
+  horizon: string;
+  join: { grade: GradeWord; paragraph: string };
+  stay: { grade: GradeWord; paragraph: string };
+  drivers: Array<{ name: string; fit: "Fits" | "Partly fits" | "Falls short" }>;
+  tenure: { pattern: string; source: "From the candidate" | "Confirmed by employer" };
+  leaving: string;
+  questions: string[];
+}
+
 export interface SampleCandidate {
   id: string;
   name: string;
@@ -54,6 +67,7 @@ export interface SampleCandidate {
   questions: string[];
   facts: Array<{ label: string; value: string }>;
   decision: string;
+  joinStay?: JoinStaySample;
   bgv: { day: string; replies: Array<{ employer: string; status: BgvStatus }> };
 }
 
@@ -85,6 +99,31 @@ export const SAMPLE_CANDIDATES: SampleCandidate[] = [
       { label: "Documents available", value: "PAN, Aadhaar, PF/UAN: Yes" },
     ],
     decision: "Proceed to next round, recorded by the hiring manager.",
+    joinStay: {
+      horizon: "3 years",
+      join: {
+        grade: "High",
+        paragraph:
+          "Priya’s notice period is longer than the date you need, but she is open to a buy-out. She has no other offer in progress and calls this role her first choice. Her pay ask is within your range. Her current employer may counter-offer, and she has not ruled it out. Confirm her decision in the final round.",
+      },
+      stay: {
+        grade: "Medium",
+        paragraph:
+          "Priya wants growth into a team lead role and a strong manager. This role offers the team lead path in about two years, and the manager style she describes is offered. The pay path is only partly offered. She says she left her last two jobs after about two years, both times for growth. A clear growth plan in the first year will matter for her.",
+      },
+      drivers: [
+        { name: "Growth", fit: "Fits" },
+        { name: "Manager style", fit: "Fits" },
+        { name: "Pay path", fit: "Partly fits" },
+      ],
+      tenure: { pattern: "The last two jobs, about two years each", source: "From the candidate" },
+      leaving: "Growth, both times",
+      questions: [
+        "If your current employer makes a counter-offer, what will you decide?",
+        "A year in, what would show you that you are growing?",
+        "What do you expect from the pay path here?",
+      ],
+    },
     bgv: {
       day: "Day 4 of 7",
       replies: [

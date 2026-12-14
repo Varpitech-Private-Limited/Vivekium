@@ -1,9 +1,7 @@
 # Branch protection on `main`
-**Status:** current, **applied**. **Measured:** 2026-10-14 by `gh api repos/HanuLisa-Technologies-LLP/pickready/branches/main/protection` (read-only).
+**Status:** current, **applied**. **Measured:** 2026-12-14 by `gh api repos/Varpitech-Private-Limited/Vivekium/branches/main/protection` (read-only); unchanged since the 2026-10-14 reading. Protection stays unenforced for administrators (I-42).
 
-**Decided, pending (2026-11-30):** the checks change with the new pipelines ([delivery](../architecture/DEVOPS_DELIVERY.md)); the repository is `Varpitech-Private-Limited/Vivekium`; protection stays unenforced for administrators (I-42).
-
-`main` is the only deployable branch (owner ruling, CONTRACT v7, 2026-09-25). A pull request into `main` runs the checks below and deploys nothing; a push to `main` starts the deploy pipeline.
+`main` is the only deployable branch (owner ruling, CONTRACT v7, 2026-09-25). A pull request into `main` runs the checks below and deploys nothing; a push to `main` starts `release.yml`.
 
 ## Live settings
 
@@ -19,7 +17,7 @@
 
 ## Required checks
 
-Each is a job in `.github/workflows/deploy.yml`. Renaming a job makes the old required name wait for ever: rename the job and the required check in the same change.
+Each is a job in `.github/workflows/ci.yml`. Renaming a job makes the old required name wait for ever: rename the job and the required check in the same change.
 
 | Check name (exactly as GitHub reports it) | Source app |
 |---|---|
@@ -27,7 +25,7 @@ Each is a job in `.github/workflows/deploy.yml`. Renaming a job makes the old re
 | `Harness (smoke, regression, integration, adversarial, safety)` | github-actions (15368) |
 | `Golden end-to-end journey` | github-actions (15368) |
 | `Frontend tests, design gate and build` | github-actions (15368) |
-| `Analysis service tests` | github-actions (15368) |
+| `Analysis service tests` | github-actions (15368); the job is removed with `analysis-service/` (register pending item 10), so this required check must be removed in the same change or every pull request waits for ever |
 | `Typing, structure and vendor honesty` | github-actions (15368) |
 | `Security scan` | github-actions (15368) |
 | `Terraform gates` | github-actions (15368) |
@@ -39,7 +37,7 @@ Each is a job in `.github/workflows/deploy.yml`. Renaming a job makes the old re
 ## Reading it back
 
 ```bash
-gh api repos/HanuLisa-Technologies-LLP/pickready/branches/main/protection \
+gh api repos/Varpitech-Private-Limited/Vivekium/branches/main/protection \
   --jq '{checks: [.required_status_checks.checks[].context],
          strict: .required_status_checks.strict,
          reviews: .required_pull_request_reviews.required_approving_review_count,

@@ -159,12 +159,11 @@ async def test_health_gives_up_on_a_hanging_redis(monkeypatch) -> None:
     A server that accepts the TCP connection and then never answers produces no
     error at all. Without a bound, the probe waits forever and the load balancer
     reports a timeout it cannot distinguish from a slow one. The bound must stay
-    below the target group's own `health_timeout_seconds`, which the Terraform
-    sets to 10.
+    below a 10 second health check timeout.
     """
     assert health_module.PROBE_TIMEOUT_SECONDS < 10, (
         "the probe may not outlast the load balancer's health check timeout, "
-        "which infra/legacy/environments/*/main.tf sets to 10 seconds"
+        "of 10 seconds"
     )
 
     monkeypatch.setattr("app.core.db.get_session_factory", lambda: lambda: _Session())
@@ -227,8 +226,8 @@ async def test_health_does_not_reuse_the_degrading_cache_client() -> None:
 # same check, which is a restart loop. There was nothing to route around TO,
 # because the dependency is shared.
 #
-# The deploy gate did not disappear, it moved: `scripts/smoke-test.sh` probes
-# `/health` after the rollout and fails the deploy when it is not 200.
+# The deploy gate did not disappear, it moved: the release smoke test probes
+# `/api/health` on the new version and stops the release when it is not 200.
 
 
 @pytest.mark.asyncio

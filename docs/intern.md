@@ -82,8 +82,8 @@ flowchart TB
     Browser["Browser: Next.js web app"] -->|HTTPS, secure cookies| API["Backend API: FastAPI (Python)"]
     Browser -->|sign-in| Firebase["Firebase Authentication"]
     API -->|checks identity| Firebase
-    API --> DB[("PostgreSQL 16 with pgvector")]
-    API --> Cache[("Caches and short-lived state: DynamoDB, Redis")]
+    API --> DB[("PostgreSQL with pgvector (Aurora)")]
+    API --> Cache[("Caches and short-lived state: DynamoDB")]
     API --> Files[("Private file storage: S3, encrypted")]
     API -->|after commit| Workers["Background workers: Lambda (short), on-demand containers (long)"]
     Workers --> DB
@@ -113,11 +113,11 @@ flowchart TB
 
 ## 6. Backend (what does the work)
 
-- **Language and framework:** Python 3.12, FastAPI, Pydantic v2 for data shapes, SQLAlchemy (async) with asyncpg, Alembic for database migrations, served by Gunicorn with Uvicorn workers.
+- **Language and framework:** Python 3.12, FastAPI, Pydantic v2 for data shapes, SQLAlchemy (async) with asyncpg, Alembic for database migrations, served by Uvicorn inside the `api` Lambda function.
 - **Layout** (under `backend/app/`):
   - `api/`: the HTTP routes, one file per area (auth, jobs, candidates, pipeline, assessments, billing, BD, and so on). Routes check access and transport, then call services.
   - `services/`: the business rules and lifecycle. This is where most logic lives (for example `services/hiring/`, `services/assessment_pipeline/`, `services/llm_router.py`).
-  - `workers/`: background tasks and the dispatch code that sends them to Lambda or to containers.
+  - `workers/`: background tasks and the dispatch code that sends them to the SQS queues.
   - `models/` and `schemas/`: database tables and request/response shapes.
   - `prompts/`: the instructions given to AI models, stored as text files.
   - `config/` and `core/`: settings, database sessions, security helpers.
@@ -133,7 +133,7 @@ flowchart TB
 
 ## 7. Data and storage
 
-- **Database:** PostgreSQL 16 with the pgvector extension. Vectors are 1024 numbers wide. Migrations form one linear chain and run once, as a separate job, before traffic moves.
+- **Database:** PostgreSQL with the pgvector extension: Aurora Serverless v2 (version 17) in production, which pauses when idle; PostgreSQL 16 locally. Vectors are 1024 numbers wide. Migrations form one linear chain and run once, as a separate job, before traffic moves.
 - **Row-level security:** the database itself refuses to show one company's rows to another. A cross-tenant read returns "not found".
 - **Main table groups** (see [ESD.md section 6](architecture/ESD.md)):
   - Identity and tenancy: users, tenants, roles, capabilities, audit log.
@@ -141,9 +141,9 @@ flowchart TB
   - Candidates: candidates, applications (`job_candidate_links`), pipeline history, interview rounds.
   - Assessments: conversations, questions, answers, voice answers, recordings, proctoring events, evidence, evaluations, reports.
   - Verification, commercial (credits, billing) and business development.
-- **Files:** one private S3 bucket per environment, encrypted with a KMS key. Files are named by their SHA-256 hash. No raw bucket link ever reaches a browser; files are served through authenticated, tenant-checked routes.
+- **Files:** private S3 buckets (application files, session media, static web files), encrypted by S3 (SSE-S3). Files are named by their SHA-256 hash. No raw bucket link ever reaches a browser; files are served through authenticated, tenant-checked routes.
 - **Retention:** voice audio is deleted after the transcript is kept. Recordings carry a purge date. Some tables are insert-only (for example reports and contract snapshots), so history cannot be rewritten.
-- **Caches:** tenant-keyed caches live in DynamoDB. Redis still holds rate limits, sessions and run status until the rebuild moves them. (Phase 3 of the rebuild is in progress.)
+- **Caches and short-lived state:** tenant-keyed caches, sessions, rate limits, proctoring state and run status live in DynamoDB (`core/kv.py`). Production has no Redis; the local test stack still runs one.
 
 ---
 
@@ -155,15 +155,15 @@ flowchart TB
 4. The backend issues its own session cookies: httpOnly, Secure on HTTPS, SameSite=Strict, no fixed expiry, so they end when the browser closes.
 5. The access token lasts 15 minutes. A server-side session expires after 30 minutes of no real activity. Logout or a password change revokes the server record at once.
 6. Separate audiences (provider, company, candidate) mean a token for one workspace cannot be used in another.
-7. Production secrets are meant to live in AWS Secrets Manager, with each service able to read only what it needs. No secret goes into the code, the repository or a document.
+7. Production secrets are SSM SecureString parameters under `/vivekium/production/`, typed by the owner and read when a function starts. Each function has its own narrow role. The database is reached with IAM sign-in, not a password. No secret goes into the code, the repository or a document.
 8. Uploaded files are treated as hostile input. They are never executed. Resume previews are sanitised.
 
 ---
 
 ## 9. Background work
 
-- **Short tasks** (seconds) run on **AWS Lambda**: for example, parsing a resume or sending an email.
-- **Long tasks** (minutes) run on **on-demand Fargate containers**: for example, scoring a whole assessment or processing a recording. The container starts for the task and stops when it ends.
+- **Every task is a message** in one of five SQS queues. **Short tasks** (seconds) run on the `worker` Lambda function: for example, parsing a resume or sending an email.
+- **Long tasks** (up to 15 minutes) run on a second worker function, `worker-long`: for example, scoring a whole assessment. Only processing a recording starts an **on-demand Fargate container**, which stops when it ends.
 - **Scheduled sweeps** (for example, re-checking the search index every hour) are run by **EventBridge Scheduler**.
 - **No Celery.** Work is dispatched with `dispatch_after_commit`: it starts only after the database write it depends on has been committed.
 - **Retries** live in one place (`runtime.run_task`). Lambda's own automatic retries are turned off, so nothing is retried twice.
@@ -262,7 +262,7 @@ Gates: **G1** checks that the job's Skills are locked and adequate. **G2** and *
 - **Conversation:** the candidate sees a chat window with a text box and a microphone button. Each turn has a server-held clock and pauses. Every answer carries a turn number, so late or duplicate answers are detected.
 - **Proctoring today (built):** signals from the browser: leaving full screen, switching tabs or windows, attempts to copy or paste (blocked), typing implausibly fast, and very short answers after long gaps. The server decides every threshold.
 - **Three strikes:** after the third browser-detected malpractice, the clock holds and the **recruiter** decides whether the candidate continues or the exam stops. Nothing happens automatically.
-- **No picture or sound analysis (P-32):** the camera and microphone only record. The old analysis service is no longer called; deleting its folder and infrastructure is pending.
+- **No picture or sound analysis (P-32):** the camera and microphone only record. The old analysis service is no longer called and is being removed (register pending item 10).
 - **Recording (built):** video with audio is saved as one compressed MP4 in private storage, with a purge date. Only the job's hiring team can watch it, and each watch loads the video again. Nothing decompressed is stored.
 - **Coding questions:** a code sandbox exists in code but is switched off. The decided replacement is a static checker plus AI review (S-20, decided, pending).
 
@@ -279,24 +279,13 @@ Gates: **G1** checks that the job's Skills are locked and adequate. **G2** and *
 
 ## 14. Where it runs in the cloud
 
-### 14.1 What exists today (as of this page)
-
-- **AWS account `646145579297`** is the current account. Owner decision: production stays in this account for now.
-- **Built and applied in this account:**
-  - Bootstrap roles for GitHub to AWS (OIDC, no long-lived keys): a read-only plan role, a release role, and a permissions boundary.
-  - The image registry and the account activity trail.
-  - The Route 53 DNS zone for `vivekium.com` with the Google Workspace records, and a certificate. The domain's DNS stays at Squarespace, so the zone is not in use (I-53).
-- **Not yet deployed in this account:** the application itself (API, workers, database, cache, storage, queues, schedules, CDN). It has been designed and the modules exist in `infra/modules/`, but no environment has been applied here.
-- **Region:** Mumbai, `ap-south-1`.
-- **People sign in to AWS** through IAM Identity Center (SSO), not with access keys.
-
-### 14.2 The target design (decided, pending)
-
-- **Serverless-first with a few on-demand containers.** The aim is near-zero cost while idle. Services sleep, a request wakes them, and slow work waits in queues.
-- **Parts:** CloudFront and WAF at the front; ECS Fargate for the always-needed services; Lambda for short tasks; on-demand Fargate for long tasks; RDS PostgreSQL; ElastiCache Redis and DynamoDB; S3 with KMS; SQS queues; EventBridge schedules; Secrets Manager; CloudWatch; SES for email.
-- **Known constraint:** a database can only pause when no connection is open, so frequent sweeps keep it awake. Always-on pieces (load balancer, NAT gateway) cost money while idle.
+- **One environment, production,** in AWS account `646145579297`, Mumbai (`ap-south-1`), live at `vivekium.com` and `app.vivekium.com` since the releases of 2026-12-10 ([verification/WAVE1_RELEASES_2026-12-10.md](verification/WAVE1_RELEASES_2026-12-10.md)). There is no staging site.
+- **Serverless, near-zero idle cost.** No load balancer, no standing server. A request wakes what it needs; slow work waits in queues.
+- **Parts:** CloudFront at the front (no WAF); Lambda functions for the API, the web app, two queue workers, migrations and webhooks; one on-demand Fargate task for recordings; Aurora PostgreSQL Serverless v2, which pauses after five idle minutes; DynamoDB; S3; five SQS queues; EventBridge schedules (nightly); SES for email; CloudWatch alarms; one small NAT instance.
+- **Known gaps on production** (SES still in the sandbox, missing webhook secrets, transcription off): [verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md](verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md).
+- **People sign in to AWS** through IAM Identity Center (SSO), not with access keys. GitHub signs in through OIDC roles ([operations/AWS_BOOTSTRAP.md](operations/AWS_BOOTSTRAP.md)).
 - **Load target:** 100 people using the platform at once (not 100 simultaneous assessments).
-- Full detail: [architecture/CLOUD_WORKLOADS.md](architecture/CLOUD_WORKLOADS.md), [architecture/DEVOPS_DELIVERY.md](architecture/DEVOPS_DELIVERY.md), [architecture/RELIABILITY_PERFORMANCE.md](architecture/RELIABILITY_PERFORMANCE.md).
+- Full detail: [operations/INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md), [architecture/CLOUD_WORKLOADS.md](architecture/CLOUD_WORKLOADS.md), [architecture/DEVOPS_DELIVERY.md](architecture/DEVOPS_DELIVERY.md), [architecture/RELIABILITY_PERFORMANCE.md](architecture/RELIABILITY_PERFORMANCE.md).
 
 ---
 
@@ -308,30 +297,30 @@ The team rule is: **build first, then deploy.** A decision in the register is no
 2. **Test** it locally and in the test suite.
 3. **Update the documents** that describe it, the register row, and any index.
 4. **Ask for approval** before any deployment. Approval is per step, unless the owner has given a standing instruction.
-5. **Release** through GitHub Actions (`.github/workflows/release.yml`). The production environment needs an approval. Images are built on ARM64 with CodeBuild, and deploys check image digests.
+5. **Release** by merging to `main`: `.github/workflows/release.yml` builds the images once for ARM in GitHub Actions, plans, waits for the owner's approval, snapshots the database, migrates, smoke tests the new versions by image digest, then moves them live. Rollback is `rollback.yml` ([operations/DEPLOY_AWS.md](operations/DEPLOY_AWS.md)).
 
-Nothing is deployed yet for the current decisions. The Whisper change (A-33) and the OpenAI and Voyage setup (A-32) must be built and tested before the first release.
+Decided but not built: the Whisper change (A-33) and the model layer (A-32).
 
 ---
 
 ## 16. External services and keys
 
-This table lists each outside service, what it is for, and its status. **"Set locally"** means the value exists in the developer's own environment or `.env` file (never committed). It does **not** mean production has it. **Never write a key value into a file, a document or a chat.** Names only.
+This table lists each outside service, what it is for, and its status. **"Set locally"** means the value exists in the developer's own environment or `.env` file (never committed). It does **not** mean production has it. **Never write a key value into a file, a document or a chat.** Names only. Production secrets are parameters the owner types under `/vivekium/production/`; whether each one works on production is not verified unless [verification/](verification/) says so.
 
 | Service | Used for | Set locally? | Production status |
 |---|---|---|---|
-| Firebase Authentication | Sign-in identity | Yes (service account) | Needs production setup |
-| OpenAI | Models `gpt-6.1-terra` and `gpt-6-luna` (A-32) | Yes (two key slots) | Not in production secrets yet |
-| Voyage | Embeddings `voyage-4` and reranking (A-32) | Yes (embedding and rerank keys) | Not in production secrets yet |
-| Tavily | Web research | Yes | Not in production secrets yet |
-| Razorpay | Payments | Key ID and secret yes; webhook secret no | Not yet |
-| Amazon Web Services | Hosting, storage, queues, email (SES), current speech (Transcribe) | Via SSO profile, no keys (I-52) | Account `646145579297` |
-| Amazon Transcribe | Voice-to-text today | No key; uses the AWS account | To be replaced by Whisper small (A-33) |
+| Firebase Authentication | Sign-in identity | Yes (service account) | Sign-in page served; a real production sign-in not yet recorded |
+| OpenAI | Models `gpt-6.1-terra` and `gpt-6-luna` (A-32) | Yes (two key slots) | Not verified live |
+| Voyage | Embeddings `voyage-4` and reranking (A-32) | Yes (embedding and rerank keys) | Not verified live |
+| Tavily | Web research | Yes | Not verified live |
+| Razorpay | Payments | Key ID and secret yes; webhook secret no | Webhook secret missing on production (audit H3) |
+| Amazon Web Services | Hosting, storage, queues, email (SES), current speech (Transcribe) | Via SSO profile, no keys (I-52) | Account `646145579297`; SES in the sandbox (audit C2) |
+| Amazon Transcribe | Voice-to-text in code | No key; uses the AWS account | Off on production (audit L2); to be replaced by Whisper small (A-33) |
 | Whisper small (open model) | Voice-to-text, decided | Not in code yet; tested on a PC | No key needed; runs on our compute |
 | Groq | Judge models for offline evaluation only | Yes (three key slots) | Not in production; evaluation only, not in the product |
 | GitHub token | Optional, for project parsing | No | Optional |
-| Judge0 | Code sandbox | Not used | Decided removal (S-20) |
-| Squarespace and Google Workspace | Domain registrar, DNS and company email | DNS only | Certificate validation records added; web records pending |
+| Judge0 | Code sandbox | Not used | Not deployed; removal decided (S-20) |
+| Squarespace and Google Workspace | Domain registrar and company email | Registrar only | Name servers moved to Route 53 on 2026-12-10; mail stays on Google Workspace |
 
 ---
 

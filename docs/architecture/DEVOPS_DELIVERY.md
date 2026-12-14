@@ -1,23 +1,10 @@
 # DevOps and delivery design
 
-**Status:** decided, pending (register I-39; access per I-42). **Reviewed:** 2026-11-30 (read against `.github/workflows/deploy.yml`, `infra/`, `scripts/`, `backend/tests` and the repository settings). Section 2 and this review date are history. Built since: `infra/bootstrap/` (applied to the current account 2026-12-05, [AWS_BOOTSTRAP.md](../operations/AWS_BOOTSTRAP.md)) and the phase 2 foundation and pipelines, which no account runs today. What runs where is [CLOUD_WORKLOADS.md](CLOUD_WORKLOADS.md). Direction: [register](../decisions/REGISTER.md) I-30 to I-38.
+**Status:** current (register I-39; access per I-42). Built and released: `infra/bootstrap/`, `infra/modules/`, `infra/production/` and the workflows `ci`, `plan`, `release`, `scheduled` and `rollback` (releases: [PHASE2_RELEASE_2026-12-03.md](../verification/PHASE2_RELEASE_2026-12-03.md), [WAVE1_RELEASES_2026-12-10.md](../verification/WAVE1_RELEASES_2026-12-10.md)). Not yet done: the restore rehearsal (section 10) and the temporary load-test copy (section 11). **Reviewed:** 2026-11-30 (design); 2026-12-14 (this status line against `.github/workflows/` and `infra/`). Runbook: [DEPLOY_AWS.md](../operations/DEPLOY_AWS.md). What runs where is [CLOUD_WORKLOADS.md](CLOUD_WORKLOADS.md). Direction: [register](../decisions/REGISTER.md) I-30 to I-38.
 
 ## 1. Fixed by the owner
 
 New AWS account, nothing carried over. Mumbai. One production product, not staging. GitHub Actions and Terraform, designed from scratch. Serverless first with a few on-demand containers; idle cost close to zero. The owner is the GitHub administrator and approves releases. The repository stays public until the owner says otherwise.
-
-## 2. Today (measured 2026-11-30)
-
-| Item | State |
-|---|---|
-| Pipeline | One workflow, about 1,500 lines. Last 20 runs: 4 to 50 minutes, median 24 |
-| `main` protection | Pull request and ten checks required, branch up to date, no force push, zero reviews, not enforced for administrators |
-| `Production` environment | Required reviewers configured: `manjuchro`, `SaravanKumarMK` |
-| Repository secrets | Left over from earlier platforms (`GCP_*`, `TEST_BEARER_TOKEN`) beside the public Firebase settings; no AWS entry |
-| Actions | 55 referenced by version tag, none by commit; no dependency update bot |
-| Releases | The last pilot releases were applied by scripts beside Terraform, which left drift ([record](../verification/PRODUCTION_DEFECTS_2026-11-01.md)) |
-
-The lesson carried forward: **one path changes production.**
 
 ## 3. Account setup, once
 

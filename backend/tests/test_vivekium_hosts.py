@@ -102,11 +102,7 @@ OLD_DOMAIN = re.compile(r"readypick" + r"\.ai|pickready" + r"\.app|picready" + r
 FRONTEND_ROOT_FILES = tuple(REPO / "frontend" / n for n in ("proxy.ts", "next.config.js", ".env.local.example"))
 REMOVED_COOKIE_SETTINGS = re.compile(r"\b(?:COOKIE_|cookie_)(?:SAMESITE|DOMAIN|samesite|domain)\b")
 
-EXEMPT = (
-    # The retired pilot deployment that served the old domain. Its SES identity
-    # and sender defaults are real for that deployment while it still runs.
-    REPO / "infra" / "legacy",
-)
+EXEMPT: tuple = ()
 
 
 def test_the_old_domain_is_gone():

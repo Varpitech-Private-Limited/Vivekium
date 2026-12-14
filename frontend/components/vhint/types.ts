@@ -21,7 +21,39 @@ interface ComparedFact {
   vs_requirement: string;
 }
 
+export interface JoinStayLine {
+  line: string;
+  grade: string;
+  paragraph: string;
+}
+
+export interface JoinStaySection {
+  title: string;
+  footnote: string;
+  join: JoinStayLine;
+  stay: JoinStayLine & {
+    own_words: string | null;
+    drivers: { key: string; label: string; fit: string }[];
+    tenure: { employer: string; from: string; to: string; reason: string; source: string }[];
+    next_round_questions: string[];
+  };
+}
+
+/** The manager's answers (V-55). Partial until the lock. */
+export interface JoinStayInputs {
+  stay_horizon_years?: number;
+  needed_by_date?: string;
+  max_notice_days?: number;
+  notice_buyout_allowed?: boolean;
+  notice_buyout_limit_inr?: number | null;
+  decision_days_after_final_round?: number;
+  role_offer?: Record<string, { level: string; example: string | null }>;
+  past_leavers_note?: string | null;
+  retention_note?: string | null;
+}
+
 export interface VHintReport {
+  join_stay?: JoinStaySection | null;
   job_id: string;
   job: { title: string; grade: string };
   candidate: { name: string | null };
@@ -61,6 +93,7 @@ export interface VHintSettings {
   joining_window_days: number | null;
   work_mode: string | null;
   work_location: string | null;
+  join_stay?: JoinStayInputs;
   lock_status: string;
   can_edit: boolean;
 }

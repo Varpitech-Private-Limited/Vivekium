@@ -95,9 +95,11 @@ def test_no_executable_source_still_names_the_vendor() -> None:
 def test_no_infrastructure_still_declares_the_rule() -> None:
     """The Python half and the Terraform half are two places, and this codebase
     has already shipped a schedule that existed in one and not the other."""
-    infra = REPO.parent / "infra" / "legacy" / "environments"
+    infra = REPO.parent / "infra"
     offending: list[str] = []
     for path in infra.rglob("*.tf"):
+        if ".terraform" in path.parts:
+            continue
         for number, line in enumerate(
             path.read_text(encoding="utf-8").split("\n"), 1
         ):

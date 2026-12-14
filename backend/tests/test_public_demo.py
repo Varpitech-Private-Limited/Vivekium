@@ -94,6 +94,7 @@ def test_enabled_stays_false_on_production_without_the_phrase(monkeypatch) -> No
         lambda: type("S", (), {
             "demo_mode": True,
             "environment": "production",
+            "is_production": True,
             "demo_mode_confirm": "",
         })(),
     )

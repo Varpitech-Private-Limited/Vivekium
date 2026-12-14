@@ -118,6 +118,8 @@ The **Tatva Assessment** is the process; the **V-HINT Analysis** is the document
 
 **On a job with locked V-HINT settings** ([spec](../spec/V_HINT_ANALYSIS.md)): the hiring manager sets the job grade and five performance outcomes (suggested by the model, edited by the hiring manager) and locks them one way; a later change needs a reason and writes a new version. After the assessment an analysis is written with one Overall phrase, a next-round recommendation, four parameters graded **Very High, High, Medium, Low**, probing questions and facts compared in code. The hiring manager's decision is logged beside it. Consent, download, the BGV section and removal for this structure are decided, pending.
 
+**Join and Stay (V-53 to V-58, decided, pending: being built on branch `feat/join-and-stay`):** a separate section after the decision panel and before the BGV section, with two lines, "Likely to join" and "Likely to stay for" the years the hiring manager set at the lock, each graded in words with a paragraph of 75 words at most and the footnote "Based on what the candidate told us. Not a promise." It is built from the hiring manager's inputs at the lock and the candidate's own answers, informs the decision and never makes it: it is not a parameter and never changes a grade or the Overall phrase. Rules: [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) section 18.
+
 ## 11. Pipeline, communications and verification
 
 - **Stages** (server-validated): Sourced, Applied, Assessment Invited, Assessment In Progress, Assessment Completed, Shortlisted, Interview Scheduled, Interview Completed, Offer Extended, Joined, Rejected, Hold. Rejected and Joined are terminal; the system alone moves a candidate to In Progress and Completed. Every move writes append-only history and a candidate Update. Shortlisting is its own button on a completed assessment, not a "Move to" entry (client, 2026-07-28).
@@ -141,7 +143,7 @@ Personal and social leads share one lead model with six milestones (three intera
 
 ## 14. Authentication and the public site
 
-Google or email and password through Firebase; the backend exchanges the verified identity for secure session cookies that die with the browser, with a 30-minute idle deadline moved only by real activity. No auth surface draws or checks a server CAPTCHA (A-24, 2026-10-30). `captcha_purpose` on the session exchange is only the portal filter. `captcha_proof` may still be sent by an old client and is not read. The removal is deployed on `readypick-pilot-api:56` and `readypick-pilot-frontend:46`. Company registration and password reset or change use a security code, not a login OTP. Google never signs in a company role; staff are invite-only. Sign-in asks for no workspace; the backend routes by the account's own record.
+Google or email and password through Firebase; the backend exchanges the verified identity for secure session cookies that die with the browser, with a 30-minute idle deadline moved only by real activity. No auth surface draws or checks a server CAPTCHA (A-24, 2026-10-30). `captcha_purpose` on the session exchange is only the portal filter. `captcha_proof` may still be sent by an old client and is not read. Company registration and password reset or change use a security code, not a login OTP. Google never signs in a company role; staff are invite-only. Sign-in asks for no workspace; the backend routes by the account's own record.
 
 ## 15. Quality requirements
 

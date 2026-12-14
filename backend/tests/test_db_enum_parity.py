@@ -415,7 +415,7 @@ def test_the_migration_chain_resolves_end_to_end() -> None:
         KeyError: '0057_report_needs_human_review'
 
     having executed nothing. No fresh database could be created: not in CI, not
-    on a new engineer's machine, and not by `scripts/run-migration.sh` against
+    on a new engineer's machine, and not by the migration job against
     RDS. It survived review because the two strings differ by four words in the
     middle of a file nobody diffs after it merges, and because every test that
     would have caught it needs the database the broken chain prevents.

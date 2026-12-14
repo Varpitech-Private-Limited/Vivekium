@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from tests.removal_sweep import BACKEND, REPO, sweep
+from tests.removal_sweep import BACKEND, sweep
 
 GONE = re.compile(
     r"face-api|coco-ssd|@mediapipe|tensorflow-models|face_descriptor\b(?!_baseline)"
@@ -19,5 +19,4 @@ def test_the_pattern_matches_a_sample() -> None:
 
 def test_nothing_names_the_removed_monitoring() -> None:
     here = BACKEND / "tests" / "test_camera_sound_monitoring_removed.py"
-    # infra/legacy is the retiring pilot deployment, removed at launch.
-    assert not sweep(GONE, exempt=(here, REPO / "infra" / "legacy"))
+    assert not sweep(GONE, exempt=(here,))
