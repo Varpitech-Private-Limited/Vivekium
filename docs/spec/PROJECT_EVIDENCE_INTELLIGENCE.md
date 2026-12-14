@@ -15,7 +15,7 @@
 - **Questions know the project.** A parse newer than the questions of an unstarted assessment rewrites them, once per parse and never faster than `assessment_question_redispatch_seconds`.
 - **Storage.** Parsed results stay in PostgreSQL; original files are deleted after parsing. Moving results to S3 after the assessment work is permitted and not built.
 
-**Stronger parsers (S-32), built in code 2026-12-14, ships with the next release.** ZIP extraction refuses encrypted entries, control characters in names and unreadable members, and one byte and file budget covers an archive and every archive nested in it. GitHub is read through the REST API only (`api.github.com`: metadata, tree, and file content by blob sha), bounded by file count, per-file size and the project total size. Agents receive only parsed information: the AI context block carries the deterministic Evidence Record (domain, stack, observed units, gaps) and never the candidate's project name or description or the model's interpretation. No third-party parser library was added; the standard library covers the formats in scope.
+**Stronger parsers (S-32), built in code 2026-12-14, ships with the next release.** ZIP extraction refuses encrypted entries, control characters in names and unreadable members, and one byte and file budget covers an archive and every archive nested in it. GitHub is read through the REST API only (`api.github.com`: metadata, tree, and file content by blob sha), with owner and name checked against GitHub's characters and each encoded as one path segment, bounded by file count, per-file size and the project total size. Agents receive only parsed information: the AI context block carries the deterministic Evidence Record (domain, stack, observed units cut to their fixed template words, gaps) and never a heading, column or service name from a file, nor the candidate's project name or description or the model's interpretation. No third-party parser library was added; the standard library covers the formats in scope.
 
 ## What it is
 
@@ -177,7 +177,8 @@ retry/budget/breaker discipline.
 - **AI context**: `services/projects/context.candidate_project_context` joins
   the per-candidate PPI question-generation payload, so the interviewer can
   probe project evidence. Parsed information only (S-32): domain, observed
-  stack, observed evidence units and gaps; never the candidate's project name
+  stack, observed evidence units in their fixed template words, and gaps;
+  never file-derived text (headings, columns, service names), the candidate's project name
   or description and never the model's interpretation. It moves no weight, no
   grade, and no report section; the V-HINT section order is untouched.
 

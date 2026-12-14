@@ -18,6 +18,7 @@ intelligence does with less evidence is the wider intelligence's decision
 """
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any, Callable
 
@@ -78,6 +79,14 @@ _OBSERVED_SECTIONS = (
 )
 
 
+def _template(statement: str) -> str:
+    """The fixed template part of a unit statement. Every evidence unit puts
+    any file-derived text (a heading, column or service name) after a colon or
+    an opening parenthesis, so cutting there leaves only the parser's own
+    words."""
+    return re.split(r":| \(", statement, maxsplit=1)[0].strip()
+
+
 def _project_block(
     number: int, project: CandidateProject, redact: Redactor = _identity
 ) -> str:
@@ -99,7 +108,7 @@ def _project_block(
     statements: list[str] = []
     for section in _OBSERVED_SECTIONS:
         for unit in record.get(section) or []:
-            statement = str((unit or {}).get("statement") or "")
+            statement = _template(str((unit or {}).get("statement") or ""))
             if statement and statement not in statements:
                 statements.append(statement)
     for statement in statements[:8]:

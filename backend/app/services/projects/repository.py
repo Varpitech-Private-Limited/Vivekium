@@ -95,6 +95,7 @@ SUPPORTED_HOSTS: dict[str, str] = {
 }
 
 
+_OWNER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 _SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -137,7 +138,7 @@ def validate_repository_url(url: str) -> RepositoryRef:
         raise RepositoryRejected("The repository owner or name is missing.")
     # Both segments are spliced into API paths, so only the characters GitHub
     # itself allows in an owner or repository name get through.
-    if not (_NAME.fullmatch(owner) and _NAME.fullmatch(name)) or name in {".", ".."}:
+    if not _OWNER.fullmatch(owner) or not _NAME.fullmatch(name) or not name.strip("."):
         raise RepositoryRejected("The repository owner or name is not valid.")
     return RepositoryRef(
         provider=provider,
@@ -240,7 +241,7 @@ async def _fetch_github(ref: RepositoryRef, limits: ProjectLimits) -> Repository
     headers = _github_headers()
     async with egress.build_client(headers=headers) as client:
         meta_response = await egress.get(
-            client, f"https://api.github.com/repos/{ref.owner}/{ref.name}"
+            client, f"https://api.github.com/repos/{_repo_path(ref)}"
         )
         _raise_for_github(meta_response, ref)
         meta = meta_response.json()
@@ -250,7 +251,7 @@ async def _fetch_github(ref: RepositoryRef, limits: ProjectLimits) -> Repository
 
         tree_response = await egress.get(
             client,
-            f"https://api.github.com/repos/{ref.owner}/{ref.name}"
+            f"https://api.github.com/repos/{_repo_path(ref)}"
             f"/git/trees/{quote(branch, safe='')}?recursive=1",
         )
         _raise_for_github(tree_response, ref)
@@ -321,7 +322,7 @@ async def _fetch_blob(
     provider does not serve it as a base64 blob."""
     response = await egress.get(
         client,
-        f"https://api.github.com/repos/{ref.owner}/{ref.name}/git/blobs/{sha}",
+        f"https://api.github.com/repos/{_repo_path(ref)}/git/blobs/{sha}",
     )
     if response.status_code != 200:
         return None
@@ -332,6 +333,10 @@ async def _fetch_blob(
         return base64.b64decode(str(payload.get("content") or ""), validate=False)
     except (ValueError, AttributeError, binascii.Error):
         return None
+
+
+def _repo_path(ref: RepositoryRef) -> str:
+    return f"{quote(ref.owner, safe='')}/{quote(ref.name, safe='')}"
 
 
 _FETCHERS = {
