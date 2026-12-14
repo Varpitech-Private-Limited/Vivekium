@@ -8,18 +8,8 @@ source, so the two cannot drift apart silently.
 from __future__ import annotations
 
 import pathlib
-import re
-
-from app.services.video import transcribe
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-
-
-def test_job_name_prefix_is_inside_the_iam_grant() -> None:
-    main_tf = (REPO / "infra" / "legacy" / "environments" / "pilot" / "main.tf").read_text(encoding="utf-8")
-    patterns = re.findall(r"transcription-job/([A-Za-z0-9._-]*)\*", main_tf)
-    assert patterns, "the Transcribe IAM grant moved; update this test with it"
-    assert any(transcribe.JOB_NAME_PREFIX.startswith(prefix) for prefix in patterns)
 
 
 def test_the_task_names_its_job_with_the_prefix() -> None:

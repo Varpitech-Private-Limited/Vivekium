@@ -1,7 +1,0 @@
-models/
-tests/
-__pycache__/
-*.pyc
-.pytest_cache/
-README.md
-.gitignore

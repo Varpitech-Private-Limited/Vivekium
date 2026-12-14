@@ -64,6 +64,7 @@ CONVERTED = {
     # Proven by `test_vhint_core.py`, which runs both for real.
     "pickready.generate_vhint_analysis",
     "pickready.suggest_vhint_outcomes",
+    "pickready.suggest_vhint_join_stay",
 }
 
 _TENANT_OPENERS = {"tenant_worker_session", "_tenant_worker_session"}

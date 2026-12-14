@@ -24,8 +24,7 @@ WHAT REPLACED WHAT
   experience memory. It was never dispatched and never scheduled, so there was
   no schedule entry and no Terraform rule to remove. The `agent_learnings` and
   `agent_actions` TABLES stay, as history.
-* `services/coalescing` and the tool layer are KEPT: the grading phase wires
-  them through `tools.executor`.
+* The tool layer is KEPT: the grading phase wires it through `tools.executor`.
 
 The sweep is whitespace-normalised through `tests/removal_sweep.py`, the shared
 helper every removal sweep uses since 2026-09-23, so a mention wrapped across a

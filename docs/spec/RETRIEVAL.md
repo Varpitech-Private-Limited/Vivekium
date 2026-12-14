@@ -88,7 +88,7 @@ chunk's own stored text through `rag/contextual.embedding_input`, and the
 UPDATE is guarded on `content_sha256` so a chunk the indexer rewrote mid-pass
 keeps the indexer's vector. It refuses to run without an embedding key. Every
 pass logs `rag.repair.swept`; a pass that could not embed also logs
-`rag.repair.degraded`, which a CloudWatch metric filter on the task worker log
+`rag.repair.degraded`, which a CloudWatch metric filter on the worker log
 group alarms on after three consecutive hours.
 
 The first passes after this ships re-embed every chunk written before the

@@ -105,7 +105,7 @@ _DELETED_JOBS = re.compile(
 def test_the_code_execution_jobs_are_gone() -> None:
     """S-20: no sandbox in the new stack, so nothing probes or reconciles it."""
     from app.workers.registry import UnknownTask, resolve
-    from tests.removal_sweep import REPO as SWEPT_REPO, sweep
+    from tests.removal_sweep import sweep
 
     for name in ("pickready.probe_code_execution", "pickready.reconcile_coding_submissions"):
         with pytest.raises(UnknownTask):
@@ -113,8 +113,6 @@ def test_the_code_execution_jobs_are_gone() -> None:
     hits = sweep(
         _DELETED_JOBS,
         exempt=(
-            # The old Terraform still mirrors the old schedule; it retires with it.
-            SWEPT_REPO / "infra" / "legacy",
             # This file names what it sweeps for.
             pathlib.Path(__file__),
         ),

@@ -27,8 +27,7 @@ scoring job has exactly one scope for its whole life.
 TWO LAYERS, AND ONLY ONE OF THEM TOUCHES A DATABASE
 -----------------------------------------------------
 `collect()` is an in-memory tally over a block of work. It needs no ids and no
-session, and it is what lets `RequestTrace.add_cost` finally be called with
-real numbers rather than not at all.
+session.
 
 `record_for()` is the durable half: it carries the tenant, the job and the
 application, and on exit it accumulates its tally into `assessment_cost_records`
@@ -770,12 +769,11 @@ async def owner_cost_summary(
             ),
         },
         # NOT MEASURABLE PER ASSESSMENT, and absent rather than zero. The
-        # analysis service is a standing ECS service with a flat bill and the
-        # vendor invoices per account per month. A zero here would read as
+        # media vendor invoices per account per month. A zero here would read as
         # "this assessment used no media", which for a video interview is
         # simply false.
         "media_cost": _unavailable(
-            "the analysis service is billed per account, not per assessment"
+            "media processing is billed per account, not per assessment"
         ),
         "proctoring_cost": _unavailable(
             "proctoring runs in the candidate's browser and stores no media, "
@@ -849,8 +847,7 @@ async def finalize(
 
     Nothing calls this yet, and that is deliberate rather than an oversight.
     The two costs it exists to carry are not measurable per assessment today:
-    the analysis service is a standing ECS service with a flat bill and the
-    vendor's invoice arrives per account per month, not per candidate. What
+    the media vendor's invoice arrives per account per month, not per candidate. What
     this provides is the SHAPE that makes those figures writable the day
     somebody has them, without a migration and without the estimate having been
     presented as a fact in the meantime.

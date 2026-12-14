@@ -1210,7 +1210,7 @@ def run_functional_assessment(link_id: str):
     ingestion, the video pipeline, the credit-hold release sweep and the
     reconciler. Every dispatch is its own message and worker instance, so two of
     them firing for one application are two processes sharing nothing but the
-    database, and `services/coalescing` cannot see across that boundary by its
+    database, and `services/tools/executor` cannot see across that boundary by its
     own stated design.
 
     `uq_functional_report_link` already stops two REPORTS existing. What it does
@@ -1385,6 +1385,46 @@ def suggest_vhint_outcomes(job_id: str):
                 change=job_settings.SettingsInput(
                     outcomes=[{"text": text, "source": "ai"} for text in texts]
                 ),
+            )
+            await session.commit()
+    _run(_task())
+
+
+@task(
+    name="pickready.suggest_vhint_join_stay",
+    queue=Queue.WAITING_PERSON,
+    rls="tenant",
+    max_attempts=2,
+    backoff_seconds=5.0,
+)
+def suggest_vhint_join_stay(job_id: str):
+    """Fill ONLY the six Join and Stay role offers of an UNLOCKED job with
+    suggestions (spec section 18.3). Every other input is the manager's."""
+    from app.models.job import Job
+    from app.services.vhint import generation, job_settings
+
+    async def _task():
+        tenant_id = await _resolve_tenant_id("job", job_id)
+        if tenant_id is None:
+            logger.warning("vhint.job_missing job_id=%s", job_id)
+            return
+        async with _tenant_worker_session(tenant_id) as session:
+            job = await session.get(Job, uuid.UUID(str(job_id)))
+            row = await job_settings.get(session, job.id)
+            if row is not None and row.locked_at is not None:
+                logger.info("vhint.suggest_join_stay_not_due job_id=%s", job_id)
+                return
+            offers = await generation.suggest_role_offer(
+                session, job=job, job_grade=row.job_grade if row else None
+            )
+            # Locked while the model was writing: the confirmed inputs stand.
+            if row is not None:
+                await session.refresh(row, with_for_update=True)
+                if row.locked_at is not None:
+                    return
+            await job_settings.save(
+                session, job=job, user_id=None,
+                change=job_settings.SettingsInput(join_stay={"role_offer": offers}),
             )
             await session.commit()
     _run(_task())

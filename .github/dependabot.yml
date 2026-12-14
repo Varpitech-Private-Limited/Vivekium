@@ -12,7 +12,6 @@ updates:
   - package-ecosystem: pip
     directories:
       - /backend
-      - /analysis-service
     schedule:
       interval: weekly
     groups:
@@ -31,7 +30,6 @@ updates:
     directories:
       - /backend
       - /frontend
-      - /analysis-service
     schedule:
       interval: weekly
     groups:

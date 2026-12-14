@@ -216,7 +216,7 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "Regards,\nVivekium",
     ),
     "bgv_no_response": (
-        "Your previous employer has not responded yet",
+        "Awaiting response from your previous employer",
         "Hello {{candidate_name}},\n\n"
         "We asked your previous employer's HR team ({{masked_hr_email}}) to "
         "verify your employment three days ago and have not received a "

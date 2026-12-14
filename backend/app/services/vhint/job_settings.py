@@ -10,6 +10,10 @@ so the emphasis and weighting (V-38 derives both from the grade). Once locked:
   caller then re-runs the analysis for candidates not yet decided;
 * the fact requirements (pay range, joining window, work mode and location)
   are not part of the lock: they feed facts, which are never graded (V-10).
+  The lock still needs the pay range set (V-55);
+* the Join and Stay inputs (`join_stay_json`, V-55) ARE part of the lock: the
+  lock needs every required one, and a change after lock is a new version
+  with a reason, like the grade and the outcomes.
 """
 from __future__ import annotations
 
@@ -24,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.assessment import FunctionalSkillsReport
 from app.models.job import Job
 from app.models.vhint import JobVHintSettings, JobVHintSettingsChange, VHintDecision
-from app.services.vhint import spec
+from app.services.vhint import join_stay, spec
 from app.services.vhint.text_rules import EM_DASH, word_count
 
 _UNSET = object()
@@ -43,6 +47,8 @@ class SettingsInput:
     joining_window_days: int | None | object = _UNSET
     work_mode: str | None | object = _UNSET
     work_location: str | None | object = _UNSET
+    #: A partial patch, merged by `join_stay.merge_inputs`.
+    join_stay: dict[str, Any] | None | object = _UNSET
     reason: str | None = None
 
 
@@ -75,7 +81,11 @@ def clean_outcomes(raw: list[dict[str, Any]]) -> list[dict[str, str]]:
 
 
 def _locked_view(row: JobVHintSettings) -> dict[str, Any]:
-    return {"job_grade": row.job_grade, "outcomes": list(row.outcomes_json or [])}
+    return {
+        "job_grade": row.job_grade,
+        "outcomes": list(row.outcomes_json or []),
+        "join_stay": dict(row.join_stay_json or {}),
+    }
 
 
 async def save(
@@ -85,7 +95,9 @@ async def save(
     locked grade or outcome set changed, so the caller re-runs the analysis."""
     row = await get(session, job.id)
     if row is None:
-        row = JobVHintSettings(tenant_id=job.tenant_id, job_id=job.id, version=1, outcomes_json=[])
+        row = JobVHintSettings(
+            tenant_id=job.tenant_id, job_id=job.id, version=1, outcomes_json=[], join_stay_json={}
+        )
         session.add(row)
 
     if change.job_grade is not _UNSET and change.job_grade is not None and change.job_grade not in spec.JOB_GRADES:
@@ -110,7 +122,19 @@ async def save(
     new_outcomes = (
         list(row.outcomes_json or []) if change.outcomes is _UNSET else clean_outcomes(change.outcomes)
     )
-    locked_changed = new_grade != row.job_grade or new_outcomes != list(row.outcomes_json or [])
+    current_join_stay = dict(row.join_stay_json or {})
+    try:
+        new_join_stay = (
+            current_join_stay if change.join_stay is _UNSET or change.join_stay is None
+            else join_stay.merge_inputs(current_join_stay, change.join_stay)
+        )
+    except join_stay.JoinStayRefused as exc:
+        raise SettingsRefused(str(exc)) from None
+    locked_changed = (
+        new_grade != row.job_grade
+        or new_outcomes != list(row.outcomes_json or [])
+        or new_join_stay != current_join_stay
+    )
     versioned = False
     if locked_changed and row.locked_at is not None:
         reason = (change.reason or "").strip()
@@ -126,9 +150,15 @@ async def save(
             raise SettingsRefused(
                 f"Locked settings keep a job grade and exactly {spec.OUTCOME_COUNT} outcomes."
             )
+        # A job locked before Join and Stay may carry none; once added, the
+        # inputs stay complete.
+        missing = join_stay.missing_for_lock(new_join_stay, row.pay_min_inr, row.pay_max_inr)
+        if new_join_stay and missing:
+            raise SettingsRefused(join_stay.lock_refusal(missing))
         before = _locked_view(row)
         row.job_grade = new_grade
         row.outcomes_json = new_outcomes
+        row.join_stay_json = new_join_stay
         session.add(
             JobVHintSettingsChange(
                 tenant_id=job.tenant_id,
@@ -146,6 +176,7 @@ async def save(
     else:
         row.job_grade = new_grade
         row.outcomes_json = new_outcomes
+        row.join_stay_json = new_join_stay
     row.updated_at = datetime.now(timezone.utc)
     await session.flush()
     return row, versioned
@@ -160,6 +191,9 @@ async def lock(session: AsyncSession, *, job: Job, user_id: uuid.UUID | None) ->
         )
     if row.locked_at is not None:
         raise SettingsRefused("The settings are already locked.")
+    missing = join_stay.missing_for_lock(row.join_stay_json, row.pay_min_inr, row.pay_max_inr)
+    if missing:
+        raise SettingsRefused(join_stay.lock_refusal(missing))
     row.locked_at = datetime.now(timezone.utc)
     row.locked_by = user_id
     row.updated_at = row.locked_at
@@ -193,7 +227,7 @@ def as_view(row: JobVHintSettings | None) -> dict[str, Any]:
             "job_grade": None, "emphasis": None, "outcomes": [],
             "pay_min_inr": None, "pay_max_inr": None, "joining_window_days": None,
             "work_mode": None, "work_location": None,
-            "lock_status": spec.NOT_LOCKED, "locked_at": None,
+            "lock_status": spec.NOT_LOCKED, "locked_at": None, "join_stay": {},
         }
     return {
         "job_grade": row.job_grade,
@@ -206,4 +240,5 @@ def as_view(row: JobVHintSettings | None) -> dict[str, Any]:
         "work_location": row.work_location,
         "lock_status": spec.LOCKED if row.locked_at else spec.NOT_LOCKED,
         "locked_at": row.locked_at,
+        "join_stay": dict(row.join_stay_json or {}),
     }

@@ -11,9 +11,8 @@ no route to the internet in either direction, so there is no psql from a
 laptop, and the only thing that had ever run inside that boundary was
 `alembic upgrade head`.
 
-So this is the read side of `scripts/run-migration.sh`, and `scripts/pilot-
-baseline.sh` is its runner. It runs as a one-shot task on the `migrate` task
-definition, which holds ONE secret, the DSN, and nothing else -- a probe that
+So this ran as a one-shot task on the pilot's `migrate` task definition (its
+runner script left with the pilot Terraform on 2026-12-14), which holds ONE secret, the DSN, and nothing else -- a probe that
 could read the model credential would be a probe with more reach than its work
 needs.
 

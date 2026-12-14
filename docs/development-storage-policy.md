@@ -1,7 +1,7 @@
 # Development storage and workspace hygiene policy
-**Status:** current (permanent policy). **Reviewed:** 2026-10-14.
+**Status:** current (permanent policy). **Reviewed:** 2026-12-14 (repository path).
 
-Permanent policy, adopted 2026-10-07. `CLAUDE.md` and `docs/engineering/infrastructure.md` carry the short form that
+Permanent policy, adopted 2026-10-07. The repository moved from `C:\pickready` to `C:\Vivekium` after that. `CLAUDE.md` and `docs/engineering/infrastructure.md` carry the short form that
 every session reads; this file holds the reasons and the commands.
 
 ## Why this exists
@@ -25,7 +25,7 @@ work that made them. None of it was data. All of it was reproducible.
 
 ### Git and Claude worktrees
 
-- `C:\pickready` is the canonical repository. Work in the current checkout.
+- `C:\Vivekium` is the canonical repository. Work in the current checkout.
 - Create a worktree only when parallel isolated work genuinely needs one. Never
   trade tens of GB of storage for agent parallelism without the user's approval.
 - Every worktree has an owner and a purpose and is temporary.
@@ -74,9 +74,9 @@ work that made them. None of it was data. All of it was reproducible.
   safely.
 - `docker-compose.test.yml` is the one sanctioned second file (`scripts/test.sh`
   drives it). Bring it down with `down -v` after a run.
-- Every canonical resource comes from `C:\pickready`. Check with
+- Every canonical resource comes from `C:\Vivekium`. Check with
   `docker ps -a --format '{{.Names}} {{.Label "com.docker.compose.project.working_dir"}}'`.
-  Anything labelled with another path (for example `C:\dev\pickready`) is stale.
+  Anything labelled with another path (for example `C:\pickready` or `C:\dev\pickready`) is stale.
 - Create no new persistent volume unless the architecture needs one.
 - Never delete a PostgreSQL, MinIO or user-data volume without verifying and
   backing it up first (tar it from a throwaway container).

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { AnalysisSection } from "@/components/landing/analysis-section";
+import { JoinStaySection } from "@/components/landing/join-stay";
 import { TrustSection } from "@/components/landing/trust-section";
 import { publicPageMetadata } from "@/lib/site";
 
@@ -14,6 +15,7 @@ export default function ReportPage() {
   return (
     <main id="main">
       <AnalysisSection />
+      <JoinStaySection />
       <TrustSection />
     </main>
   );

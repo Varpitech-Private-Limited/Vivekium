@@ -50,7 +50,6 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import cache
-from app.services.coalescing import TenantScopeMissing
 from app.services.tools import approvals, policy, registry, telemetry
 from app.services.tools.errors import (
     ToolApprovalRequired,
@@ -93,6 +92,10 @@ class ToolResult:
         return self.value.model_dump(mode="json")
 
 
+class TenantScopeMissing(ValueError):
+    """A cache key was requested without a tenant. Refused rather than defaulted."""
+
+
 def _cache_key(tool: str, payload: BaseModel, tenant_id: Any) -> str:
     """Stable key over the TENANT and the VALIDATED input.
 
@@ -116,9 +119,7 @@ def _cache_key(tool: str, payload: BaseModel, tenant_id: Any) -> str:
     inside the DIGEST so the segment cannot be spoofed by a tool name that
     carries the separator.
 
-    Refused rather than defaulted, and `coalescing.TenantScopeMissing` is
-    imported rather than restated because a second name for one failure is a
-    second thing to grep for. A builder that raises cannot be evaded by a
+    Refused rather than defaulted. A builder that raises cannot be evaded by a
     caller that forgot; a sweep over the source can.
 
     Provenance: RPN-AI-UP-001 W4.3 ("every cache key contains the tenant id"),

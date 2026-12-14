@@ -37,16 +37,16 @@ Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvecto
 |---|---|
 | Frontend | Next.js 16, React 18, TypeScript, Tailwind, shadcn/ui |
 | Backend | FastAPI, Python 3.12, Pydantic v2, async SQLAlchemy |
-| Database | PostgreSQL 16 + pgvector, row-level security per tenant |
-| Shared state | Redis 7: rate limiting, auth sessions, the proctoring counter, background run status, caches |
+| Database | PostgreSQL with pgvector (Aurora Serverless v2 in production, 16 locally), row-level security per tenant |
+| Shared state | DynamoDB (`core/kv.py`): rate limiting, auth sessions, the proctoring counter, background run status, caches |
 | AI | One vendor, three endpoints: `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), `voyage-4` (embeddings), routed through `services/llm_router` with per-task timeouts, budgets and a circuit breaker |
-| Auth | Firebase Authentication (Google or email and password) plus session cookies backed by a Redis session record |
+| Auth | Firebase Authentication (Google or email and password) plus session cookies backed by a server-side session record |
 | Payments | Razorpay Orders for the plans; the price list comes from the billing API |
 | Email | Amazon SES only, with a company's own approved sender per tenant (`noreply@vivekium.com` for security codes, `contact@vivekium.com` for other platform mail and as the recorded fallback) |
-| Object storage | Private S3 bucket, content-addressed, served through authenticated routes |
-| Deployment | AWS: ECS Fargate, Lambda, RDS PostgreSQL, ElastiCache, S3, ECR, Secrets Manager, Terraform in [infra/](infra/) |
+| Object storage | Private S3 buckets, content-addressed, served through authenticated routes |
+| Deployment | AWS in Mumbai: CloudFront, Lambda, one on-demand Fargate task, Aurora PostgreSQL, DynamoDB, SQS, S3, ECR, SES; Terraform in [infra/production/](infra/production/) |
 
-One backend image runs the API service, the on-demand `agent` and `migrate` tasks, and (as a `-fn` sibling of the same bytes) the task-worker and drafting Lambdas. Background work is dispatched, never Celery. The frontend proxies `/api/*` to the backend through a same-origin route handler, which keeps auth cookies `SameSite=Strict`.
+One Python image runs the api, worker, worker-long, migrate and webhooks functions and the on-demand media task; one Node image runs the web function. Background work is dispatched to SQS, never Celery. The frontend proxies `/api/*` to the backend through a same-origin route handler, which keeps auth cookies `SameSite=Strict`.
 
 Two rules shape most of the code. **Every tenant-scoped query goes through the RLS-aware session**, because the Postgres policy is the boundary. **Permissions are data, never a role branch**: `require_capability(...)`.
 
@@ -60,7 +60,7 @@ docker compose -f infra/docker-compose.yml up --build
 docker compose -f infra/docker-compose.yml exec backend alembic upgrade head
 ```
 
-Frontend on http://localhost:3000, API docs on http://localhost:8000/docs. Detail, including the Firebase web config and seeded accounts: [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/operations/SETUP.md](docs/operations/SETUP.md).
+Frontend on http://localhost:3000, API docs on http://localhost:8000/docs. Detail, including the Firebase web config and seeded accounts: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Tests
 
@@ -72,12 +72,12 @@ The script brings up `docker-compose.test.yml` (Postgres, Redis and MinIO on non
 
 ## Deployment
 
-Pilot (`readypick-pilot`, `ap-south-2`) is the live site; `staging` and `production` are defined and never applied. Workloads: an API and a frontend service, an analysis service, on-demand `agent` and `migrate` Fargate tasks, and Lambda functions for short tasks. IAM is per service and enumerated. Procedures and what is and is not verified: [docs/operations/DEPLOY_AWS.md](docs/operations/DEPLOY_AWS.md); what runs where: [docs/operations/INFRA_TOPOLOGY.md](docs/operations/INFRA_TOPOLOGY.md).
+One environment, production, in AWS account `646145579297`, `ap-south-1`, composed by `infra/production/`. A merge to `main` runs `.github/workflows/release.yml`: build once, plan, owner approval, snapshot, migrate, smoke test, move `live`. No standing server, no load balancer. How to release and roll back: [docs/operations/DEPLOY_AWS.md](docs/operations/DEPLOY_AWS.md); what runs where: [docs/operations/INFRA_TOPOLOGY.md](docs/operations/INFRA_TOPOLOGY.md).
 
 ## Security
 
-- **Secrets** live in AWS Secrets Manager and are injected at runtime, never baked into an image and never committed.
+- **Secrets** are SecureString parameters under `/vivekium/production/`, read at cold start, never baked into an image and never committed. The database is reached with IAM sign-in, not a password.
 - **Tenant isolation** is a Postgres row-level-security policy on every tenant-scoped table.
-- **Credentials** are Firebase's; the application stores no password. Company registration, password reset and change use a server-side security code. No CAPTCHA challenge is drawn and no proof is checked (A-24). The removal is deployed on `readypick-pilot-api:56` and `readypick-pilot-frontend:46`.
+- **Credentials** are Firebase's; the application stores no password. Company registration, password reset and change use a server-side security code. No CAPTCHA challenge is drawn and no proof is checked (A-24).
 - **Candidate uploads are untrusted input.** Resumes and projects are validated and never executed; archives are inspected before extraction.
 - **No number reaches a client.** Scores exist internally and become words server-side.

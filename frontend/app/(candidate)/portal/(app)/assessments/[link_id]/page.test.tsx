@@ -131,6 +131,33 @@ describe("the assessment page", () => {
     expect(screen.queryByTestId("proctoring-shell")).toBeNull();
   });
 
+  it("asks the due Join and Stay questions before the shell, after consent", async () => {
+    apiGet.mockImplementation(async (path: string) =>
+      path === CONSENT
+        ? consentState(true)
+        : { intro: "Intro line.", questions: [], answers: {}, finished: false, due: true }
+    );
+    apiPost.mockResolvedValue({});
+    render(<AssessmentPage />);
+    await screen.findByText("Intro line.");
+    expect(screen.queryByTestId("proctoring-shell")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Finish and continue" }));
+    await screen.findByTestId("proctoring-shell");
+  });
+
+  it("does not block the assessment when the questions cannot be loaded", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    apiGet.mockImplementation(async (path: string) => {
+      if (path === CONSENT) return consentState(true);
+      throw new Error("down");
+    });
+    render(<AssessmentPage />);
+    await screen.findByTestId("proctoring-shell");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it("posts each ticked item and only then opens the shell", async () => {
     apiGet.mockResolvedValue(consentState(false));
     apiPost.mockResolvedValue(consentState(true));

@@ -1,10 +1,10 @@
 # The AI runtime, as built
 
-**Status:** current. **Reviewed:** 2026-10-14. A description of what exists, not a plan. Where something is not built or is only decided, it says so in the same section. Rules that must not break: [../engineering/ai-runtime.md](../engineering/ai-runtime.md). The retrieval specification: [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md). History of the upgrade programme that produced it: [../history/SUPERSEDED.md](../history/SUPERSEDED.md) section B.
+**Status:** current. **Reviewed:** 2026-10-14; deployment references 2026-12-14. A description of what exists, not a plan. Where something is not built or is only decided, it says so in the same section. Rules that must not break: [../engineering/ai-runtime.md](../engineering/ai-runtime.md). The retrieval specification: [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md). History of the upgrade programme that produced it: [../history/SUPERSEDED.md](../history/SUPERSEDED.md) section B.
 
 Read it beside:
 
-- [../verification/AI_UPGRADE_BASELINE.md](../verification/AI_UPGRADE_BASELINE.md): the W0 measurement, taken 2026-09-09 and never edited to match new behaviour.
+- [../history/baseline/AI_UPGRADE_BASELINE.md](../history/baseline/AI_UPGRADE_BASELINE.md): the W0 measurement, taken 2026-09-09 on the retired pilot database, kept as history.
 - [../verification/VERIFICATION_RESULTS.md](../verification/VERIFICATION_RESULTS.md): the log of live vendor runs that succeeded, with dates. `backend/tests/test_no_live_vendor_claims.py` reads it, so a claim about a live call that is not evidenced there fails the suite.
 
 ## Decided, pending (owner, 2026-11-30)
@@ -45,7 +45,7 @@ Miti and Siddhi import neither `evidence_retrieval` nor `services.rag`; the orch
 
 ### The reranker
 
-`services/rag/reranker.py`. One backend per deployment, selected by `RETRIEVAL_RERANKER` and validated against a closed set by `configured_backend()`, which raises rather than defaulting. Pilot runs `voyage` (set 2026-09-10); other environments keep the `lexical` default. **A degradation is recorded, never silent:** when a `voyage` deployment cannot reach the cross-encoder, the lexical pass runs and the outcome carries `reranker="lexical", degraded=true` with a reason. A deployment that chose `lexical` is not degraded.
+`services/rag/reranker.py`. One backend per deployment, selected by `RETRIEVAL_RERANKER` and validated against a closed set by `configured_backend()`, which raises rather than defaulting. `infra/production` does not set it, so production runs whatever a parameter under `/vivekium/production/` names, else the `lexical` default; no live value is recorded in `docs/verification/`. **A degradation is recorded, never silent:** when a `voyage` deployment cannot reach the cross-encoder, the lexical pass runs and the outcome carries `reranker="lexical", degraded=true` with a reason. A deployment that chose `lexical` is not degraded.
 
 ### What retrieval must never do
 
@@ -86,4 +86,4 @@ A judge result reports MCC, Cohen's kappa, the confusion matrix and the protocol
 - **EEO reporting and impact ratios: refused** (owner, 2026-09-10): no jurisdiction was named, customers are Indian entities, and impact ratios would require the protected-attribute data the layer invariants refuse to infer. A published position, not a gap.
 - **Retrieval quality is unmeasured.** The harness self check gates; quality does not (60 of 300 cases, none human verified, the only run a reference fixture).
 - **`agent_actions` and `agent_execution_traces` have no live writer**, and every registered tool is a bounded read, so the first tool with a side effect must bring its own idempotency key and read-back resolution.
-- **The only environment's data volume is not documented here.** The 2026-09-09 statement that the pilot held no candidates was a dated measurement; check the database before assuming either way, and keep seeded worked examples visible as such.
+- **Production's data volume is not documented here.** Check the database before assuming either way, and keep seeded worked examples visible as such.

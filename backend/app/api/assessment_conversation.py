@@ -50,6 +50,7 @@ from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import MODE_CONVERSATIONAL
 from app.models.job import Job
 from app.models.tenant import Tenant
+from app.models.vhint import JoinStayAnswers
 from app.models.user import User
 from app.models.assessment_pause import PAUSE_TRANSCRIPTION
 from app.models.voice import (
@@ -70,6 +71,7 @@ from app.schemas.assessment_conversation import (
     DraftIn,
     HistoryEntryOut,
     InvitationResolveOut,
+    JoinStayAnswerIn,
     TurnOut,
     VoiceAnswerOut,
     VoiceUploadLinkIn,
@@ -101,6 +103,7 @@ from app.services.proctoring import gate as proctoring_gate
 from app.services.rate_limit import rate_limit
 # The sanctioned media package: a spoken answer is stored and transcribed
 # there, and nothing here reads media back.
+from app.services.vhint import join_stay
 from app.services.video import transcribe, voice
 from app.services.skills import READY_FOR_CANDIDATES
 from app.workers.dispatch import dispatch_after_commit
@@ -1189,3 +1192,104 @@ async def accept_assessment_consent(
         report_download=body.report_download,
     )
     return _consent_state(consent)
+
+
+# ── Join and Stay: the candidate's questions (spec section 18.4, V-56) ───────
+#
+# A step after consent and before the timed questions: untimed, unproctored,
+# never graded by Miti, every question skippable. The employer's inputs (the
+# horizon, the needed-by date, the role offer) never cross these routes.
+
+
+async def _join_stay_row(
+    session: AsyncSession, link: JobCandidateLink, *, lock: bool = False
+) -> JoinStayAnswers | None:
+    query = select(JoinStayAnswers).where(JoinStayAnswers.job_candidate_link_id == link.id)
+    if lock:
+        query = query.with_for_update()
+    return (await session.execute(query)).scalars().first()
+
+
+def _join_stay_state(
+    row: JoinStayAnswers | None, conversation: AssessmentConversation
+) -> dict[str, Any]:
+    finished = row is not None and row.finished_at is not None
+    return {
+        "intro": join_stay.INTRO,
+        "questions": join_stay.questions(),
+        "answers": dict(row.answers_json or {}) if row is not None else {},
+        "finished": finished,
+        # Never a hard gate: once the first turn is open the candidate is
+        # never interrupted (build decision 1).
+        "due": not finished and not conversation.turn_seq,
+    }
+
+
+def _refuse_when_complete(conversation: AssessmentConversation) -> None:
+    if conversation.completed_at is not None or conversation.status in ("completed", "terminated"):
+        raise HTTPException(
+            status_code=409, detail="The assessment is complete. These answers can no longer change."
+        )
+
+
+async def _join_stay_row_for_write(
+    session: AsyncSession, link: JobCandidateLink
+) -> JoinStayAnswers:
+    row = await _join_stay_row(session, link, lock=True)
+    if row is None:
+        row = JoinStayAnswers(
+            tenant_id=link.tenant_id, job_id=link.job_id, job_candidate_link_id=link.id,
+            answers_json={},
+        )
+        session.add(row)
+    return row
+
+
+@router.get("/conversations/links/{link_id}/join-stay")
+async def get_join_stay(
+    link_id: uuid.UUID,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> dict[str, Any]:
+    """The questions, the candidate's own answers so far, and whether the step
+    is due."""
+    link, _job, conversation = await _candidate_conversation(session, user, link_id)
+    return _join_stay_state(await _join_stay_row(session, link), conversation)
+
+
+@router.put("/conversations/links/{link_id}/join-stay")
+async def save_join_stay_answer(
+    link_id: uuid.UUID,
+    body: JoinStayAnswerIn,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> dict[str, Any]:
+    """Save one answer, or a skip. Free text is stored with any sentence on a
+    protected topic removed (V-57)."""
+    link, _job, conversation = await _candidate_conversation(session, user, link_id)
+    _refuse_when_complete(conversation)
+    try:
+        cleaned = join_stay.clean_answer(body.key, body.answer)
+    except join_stay.JoinStayRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    row = await _join_stay_row_for_write(session, link)
+    row.answers_json = {**(row.answers_json or {}), body.key: cleaned}
+    row.updated_at = datetime.now(timezone.utc)
+    await session.flush()
+    return _join_stay_state(row, conversation)
+
+
+@router.post("/conversations/links/{link_id}/join-stay/finish")
+async def finish_join_stay(
+    link_id: uuid.UUID,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> dict[str, Any]:
+    """Close the step. Unanswered questions stay unanswered, never guessed."""
+    link, _job, conversation = await _candidate_conversation(session, user, link_id)
+    row = await _join_stay_row_for_write(session, link)
+    if row.finished_at is None:
+        row.finished_at = datetime.now(timezone.utc)
+        row.updated_at = row.finished_at
+    await session.flush()
+    return _join_stay_state(row, conversation)

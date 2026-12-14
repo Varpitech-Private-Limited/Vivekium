@@ -12,7 +12,7 @@ updates only its own copy and the middleware reads back a zero. Handing every
 context a reference to the same small object sidesteps that entirely, while two
 concurrent requests still get one object each.
 
-Enabled outside production only (``settings.environment != "production"``), so a
+Enabled only when ``settings.expose_request_diagnostics`` is set, so a
 production deployment pays nothing for it.
 """
 from __future__ import annotations
@@ -101,7 +101,7 @@ async def timing_middleware(request, call_next):
     # THIS COMMENT USED TO SAY "and unreachable in production because the
     # middleware is not installed there", AND THAT WAS FALSE ON THE LIVE SITE
     # for as long as it was written. The guard in `main.py` was
-    # `not is_production`, which is `environment != "production"`, and the
+    # `not is_production`, which was `environment != "production"`, and the
     # old pilot deployment that served real users ran `ENVIRONMENT=pilot`. So this header
     # was accepted from anonymous callers in production while the code asserted
     # it could not be. Reachability is now

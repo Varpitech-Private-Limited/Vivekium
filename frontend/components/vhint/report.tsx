@@ -10,7 +10,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { RatingLabel } from "@/components/rating-label";
 import { EvidencePie, KiteChart, Meter, OutcomeTiles } from "./visuals";
-import type { VHintReport } from "./types";
+import type { JoinStayLine, JoinStaySection, VHintReport } from "./types";
 
 export const DECISIONS = [
   "Proceed to next round",
@@ -94,6 +94,81 @@ function DecisionPanel({
             </p>
           ) : null}
         </>
+      ) : null}
+    </Section>
+  );
+}
+
+function Line({ line, footnote }: { line: JoinStayLine; footnote: string }) {
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-semibold">{line.line}</h3>
+      <Meter grade={line.grade} />
+      <p className="text-sm">{line.paragraph}</p>
+      <p className="text-sm text-muted-foreground">{footnote}</p>
+    </div>
+  );
+}
+
+// Every word here is the server's (V-54), apart from the item headings.
+function JoinStay({ section }: { section: JoinStaySection }) {
+  const { join, stay, footnote } = section;
+  const reasons = stay.tenure.filter((job) => job.reason);
+  return (
+    <Section title={section.title}>
+      <Line line={join} footnote={footnote} />
+      <Line line={stay} footnote={footnote} />
+      {stay.drivers.length ? (
+        <div>
+          <h4 className="text-sm font-semibold">Top drivers</h4>
+          <ul className="space-y-1 text-sm">
+            {stay.drivers.map((driver) => (
+              <li key={driver.key}>
+                {driver.label}: <span className="font-semibold">{driver.fit}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {stay.own_words ? (
+        <div>
+          <h4 className="text-sm font-semibold">In the candidate&apos;s own words</h4>
+          <p className="whitespace-pre-wrap text-sm">{stay.own_words}</p>
+        </div>
+      ) : null}
+      {stay.tenure.length ? (
+        <div>
+          <h4 className="text-sm font-semibold">Tenure pattern</h4>
+          <ul className="space-y-1 text-sm">
+            {stay.tenure.map((job, index) => (
+              <li key={index}>
+                {job.employer}, {job.from} to {job.to}.{" "}
+                <span className="text-muted-foreground">{job.source}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {reasons.length ? (
+        <div>
+          <h4 className="text-sm font-semibold">Reasons for leaving</h4>
+          <p className="text-sm text-muted-foreground">
+            As the candidate stated them. Not verified.
+          </p>
+          <ul className="space-y-1 text-sm">
+            {reasons.map((job, index) => (
+              <li key={index}>
+                {job.employer}: {job.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {stay.next_round_questions.length ? (
+        <div>
+          <h4 className="text-sm font-semibold">Questions for the next round</h4>
+          <List items={stay.next_round_questions} />
+        </div>
       ) : null}
     </Section>
   );
@@ -230,6 +305,7 @@ export function VHintReportView({
       </Section>
 
       <DecisionPanel report={report} onDecide={onDecide} />
+      {report.join_stay ? <JoinStay section={report.join_stay} /> : null}
     </div>
   );
 }

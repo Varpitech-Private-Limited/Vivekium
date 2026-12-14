@@ -603,6 +603,38 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
             None, job=SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY),
             job_grade="Mid",
         ),
+        lambda: generation.suggest_role_offer(
+            None, job=SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY),
+            job_grade="Mid",
+        ),
+        # Join and Stay: the buy-out limit is money and the candidate's own
+        # words may carry pay; neither reaches the model.
+        lambda: generation._join_stay_section(
+            None,
+            answers={
+                "notice": {"notice_days": 90, "negotiable": "Yes"},
+                "reason_looking_now": {"text": f"My current CTC is {AMOUNT} {SENTINEL}."},
+                "keep_words": {"text": f"A CTC above {AMOUNT} {SENTINEL}."},
+                "top_drivers": {"drivers": ["growth", "pay_path"]},
+                "past_jobs": {"jobs": [{
+                    "employer": "Acme", "from": "2020-01", "to": "2022-01",
+                    "reason": f"My CTC was {AMOUNT} {SENTINEL}.", "ended_by": "My choice",
+                }]},
+            },
+            job_title="Data Engineer",
+            inputs={
+                "stay_horizon_years": 3, "needed_by_date": "2027-01-31", "max_notice_days": 30,
+                "notice_buyout_allowed": True, "notice_buyout_limit_inr": 7319000,
+                "decision_days_after_final_round": 5,
+                "role_offer": {
+                    key: {"level": "Offered", "example": None}
+                    for key in ("growth", "scope", "pay_path", "manager_style", "learning",
+                                "location_flexibility")
+                },
+                "past_leavers_note": f"Two left over CTC {AMOUNT} {SENTINEL}.",
+            },
+            pay_fit="Within range",
+        ),
     ):
         with pytest.raises(generation.VHintGenerationFailed):
             await call()

@@ -49,15 +49,14 @@ celerybeat-schedule*
 *.tfstate.*
 # Saved binary plans (`terraform plan -out=tfplan*`) and locally-built Lambda
 # zips. Both are reproducible build artifacts, and a saved plan can embed
-# resolved secret values.
+# resolved secret values. The `infra/legacy/` line covers plans still on the
+# owner's disk after the pilot Terraform was removed (2026-12-14); delete it
+# with them.
 infra/legacy/environments/*/tfplan*
 **/.terraform-build/
 # REAL VALUES. Every account-specific input lives here and none of it is
 # committed: the account id, the globally-unique bucket names, the domain.
-# `infra/legacy/environments/offline-plan.tfvars` is the exception and IS committed,
-# because every value in it is deliberately impossible.
 *.tfvars
-!infra/legacy/environments/offline-plan.tfvars
 *.tfvars.json
 
 # ---------------------------------------------------------------------------
@@ -110,10 +109,6 @@ backend/coverage-full.json
 backend/.coverage
 backend/.coverage.*
 backend/htmlcov/
-
-# Offline-plan scratch copies (infra/plan-offline.sh). Siblings of the real
-# environment roots because the module paths are relative; removed on exit.
-infra/legacy/environments/.*-offline-plan/
 
 # Generated knowledge graph. Reproduced by `graphify update .`, and graph.json
 # alone is 800k+ lines: a build artifact, never a source of truth.

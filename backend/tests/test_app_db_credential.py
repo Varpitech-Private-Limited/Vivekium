@@ -9,7 +9,7 @@ rotated it. The copy went stale and every database connection in the product
 failed at once: the API, the health probe, and therefore sign-in. No deploy, no
 code change, no warning.
 
-`infra/legacy/modules/rds` had documented the correct design in its header from the
+The RDS module had documented the correct design in its header from the
 first day -- the application uses a least-privileged role, the master exists to
 create that role and to run migrations -- and the role had never been created.
 
@@ -42,10 +42,7 @@ import pytest
 from app.scripts import provision_app_db_role as provision
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
-REPO = BACKEND.parent
 ENV_PY = BACKEND / "alembic" / "env.py"
-ENVIRONMENTS = sorted((REPO / "infra" / "legacy" / "environments").glob("*/main.tf"))
-SECRETS_MODULE = REPO / "infra" / "legacy" / "modules" / "secrets"
 
 
 # ── Composing the rotated DSN ────────────────────────────────────────────────
@@ -263,112 +260,6 @@ def test_no_route_service_or_worker_names_the_migration_role() -> None:
         f"{offenders} can escalate to the object owner. Only the migration "
         "path may, and it is not reachable from a request."
     )
-
-
-# ── The deployment shape ─────────────────────────────────────────────────────
-
-
-def _terraform_service_block(text: str, service: str) -> str:
-    """The `<service> = {` block from a services map, brace-matched."""
-    start = text.index(f"\n    {service} = {{")
-    depth = 0
-    for index in range(start, len(text)):
-        if text[index] == "{":
-            depth += 1
-        elif text[index] == "}":
-            depth -= 1
-            if depth == 0:
-                return text[start : index + 1]
-    raise AssertionError(f"unbalanced braces around the {service} service block")
-
-
-@pytest.mark.parametrize("main_tf", ENVIRONMENTS, ids=lambda p: p.parent.name)
-def test_only_the_migration_job_can_escalate_or_rewrite_the_dsn(main_tf) -> None:
-    """Both powers are set on the `migrate` container and on no other.
-
-    Swept over the whole file rather than checked at one service, because the
-    failure being prevented is somebody copying a services block and taking the
-    environment map with it.
-    """
-    text = main_tf.read_text(encoding="utf-8")
-    for variable in ("POSTGRES_MIGRATION_ROLE", "APP_DSN_SECRET_ID"):
-        occurrences = text.count(variable)
-        if occurrences == 0:
-            continue  # an environment that has not adopted the split yet
-        migrate_block = _terraform_service_block(text, "migrate")
-        assert migrate_block.count(variable) == occurrences, (
-            f"{variable} appears {occurrences} times in {main_tf.parent.name} "
-            f"but only {migrate_block.count(variable)} inside the migrate "
-            "service. Any other container carrying it can become the object "
-            "owner or rewrite the application's credential."
-        )
-
-
-def test_the_only_secret_anything_may_write_is_the_dsn_and_only_migrate_may() -> None:
-    """The write grant is new and narrow, and it must stay both."""
-    variables = (SECRETS_MODULE / "variables.tf").read_text(encoding="utf-8")
-    block = variables[variables.index('variable "service_secret_writers"') :]
-    block = block[: block.index("\nvariable ")]
-    default = block[block.index("default") :]
-    assert re.search(r'"migrate"\s*=\s*\["DATABASE_URL"\]', default), default
-    named = set(re.findall(r'"([A-Z_]{3,})"', default))
-    assert named == {"DATABASE_URL"}, (
-        f"service_secret_writers now grants writes to {sorted(named)}. "
-        "PutSecretValue on anything but the DSN needs its own argument."
-    )
-
-
-def test_the_write_grant_is_put_secret_value_and_nothing_else() -> None:
-    """Not DeleteSecret, not UpdateSecret, not RestoreSecret. Replacing a value
-    is the operation; removing the container is not something a rotation job
-    should be able to do."""
-    main = (SECRETS_MODULE / "main.tf").read_text(encoding="utf-8")
-    actions = re.findall(r'"secretsmanager:(\w+)"', main)
-    assert set(actions) <= {
-        "GetSecretValue",
-        "DescribeSecret",
-        "PutSecretValue",
-    }, actions
-
-
-def test_the_jwt_guard_is_declared_by_the_signers() -> None:
-    """REQUIRE_JWT_SECRET is set on exactly the containers that SIGN.
-
-    The guard is opt-in per container because secrets are enumerated per
-    service: the drafting lambdas and the migrate one-shot rightly hold no
-    signing key, and the first production roll proved an unconditional guard
-    refuses them at boot. The API service signs sessions and links; the task
-    worker mints assessment invite links. Both must declare, both must hold
-    the key, and nothing else may declare.
-    """
-    import re
-    from pathlib import Path
-
-    infra = Path(__file__).resolve().parents[2] / "infra" / "legacy" / "environments"
-    pilot = (infra / "pilot" / "main.tf").read_text(encoding="utf-8")
-
-    assignments = [
-        m.start() for m in re.finditer(r"REQUIRE_JWT_SECRET\s*=\s*\"1\"", pilot)
-    ]
-    assert len(assignments) == 2, (
-        f"REQUIRE_JWT_SECRET is assigned {len(assignments)} times in pilot; "
-        "exactly the api service and the task worker sign"
-    )
-    api_at = pilot.index("api = {")
-    worker_at = pilot.index('"task-worker" = {')
-    assert any(api_at < a < worker_at for a in assignments), "api must declare"
-    assert any(a > worker_at for a in assignments), "task worker must declare"
-    # A declarer must HOLD the key: the worker secrets map includes it.
-    worker_block = pilot[worker_at : worker_at + 4000]
-    assert 'JWT_SECRET' in worker_block, (
-        "the task worker declares REQUIRE_JWT_SECRET but is granted no "
-        "JWT_SECRET; it would refuse to boot in production"
-    )
-    # The old opt-out is gone everywhere.
-    for env_dir in sorted(q for q in infra.iterdir() if q.is_dir()):
-        tf = env_dir / "main.tf"
-        if tf.exists():
-            assert "ALLOW_MISSING_JWT_SECRET" not in tf.read_text(encoding="utf-8")
 
 
 def test_the_jwt_guard_fires_only_for_declared_signers() -> None:

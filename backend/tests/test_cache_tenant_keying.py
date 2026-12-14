@@ -178,7 +178,6 @@ def test_the_sweep_actually_finds_key_builders() -> None:
     """
     sites = _key_builder_sites()
     assert len(sites) >= 5, f"only {sorted(sites)} matched; the sweep is not working"
-    assert "services/coalescing.py" in sites
     assert "services/rbac.py" in sites
 
 
@@ -266,8 +265,8 @@ def test_the_tool_result_cache_key_is_tenant_scoped() -> None:
     import pytest
     from pydantic import BaseModel
 
-    from app.services.coalescing import TenantScopeMissing
     from app.services.tools import executor
+    from app.services.tools.executor import TenantScopeMissing
 
     class _In(BaseModel):
         job_id: str
@@ -292,18 +291,3 @@ def test_the_tool_result_cache_key_is_tenant_scoped() -> None:
     for absent in (None, "", "   "):
         with pytest.raises(TenantScopeMissing):
             executor._cache_key("extract_jd", payload, absent)
-
-
-def test_the_shared_key_builder_cannot_be_called_without_a_tenant() -> None:
-    """The sweep above is the net; this is the structure underneath it.
-
-    `coalescing.request_key` is the builder every new derived-representation
-    cache is meant to use, and it REFUSES rather than defaulting. A sweep can be
-    evaded by spelling a key inline; a builder that raises cannot.
-    """
-    import pytest
-
-    from app.services import coalescing
-
-    with pytest.raises(coalescing.TenantScopeMissing):
-        coalescing.request_key(tenant_id=None, kind="anything", payload={})

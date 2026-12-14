@@ -14,9 +14,8 @@ values are readable in the console, in `GetFunctionConfiguration`, and in the
 Terraform state that set them.
 
 So the function fetches them itself, at cold start, using the policy it already
-holds. It is the same enumerated per-consumer policy the ECS tasks use, built
-once by `infra/legacy/modules/secrets`, so there is one answer to "what may this thing
-read" and it is not restated here.
+holds, so there is one answer to "what may this thing read" and it is not
+restated here.
 
 The symptom when this is missing is unhelpful, which is why it is worth naming:
 `Settings.database_url` falls back to its localhost default and the function
@@ -124,8 +123,7 @@ def load_into_environment() -> int:
     if failures:
         raise SecretsUnavailable(
             "could not read " + ", ".join(failures) + ". The execution role's "
-            "policy is built from `service_secrets` in infra/legacy/modules/secrets; a "
-            "secret named here and absent there is the usual cause."
+            "policy does not grant a secret named here; that is the usual cause."
         )
 
     # `Settings` is `lru_cache`d, so anything that read it before now holds the

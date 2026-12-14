@@ -268,8 +268,6 @@ def test_the_api_no_longer_serves_either_webhook() -> None:
         GONE,
         exempt=(
             BACKEND / "tests" / "test_webhook_receiver.py",
-            # The retired ECS-era Terraform, kept as a record; nothing applies it.
-            BACKEND.parent / "infra" / "legacy",
         ),
     )
     assert not hits, hits

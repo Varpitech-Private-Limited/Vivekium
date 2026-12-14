@@ -75,7 +75,7 @@ asleep with no traffic), a release needs only my approval, and no document descr
 as current.
 
 ASK ME (only when the work reaches them)
-No owner question is open; docs/decisions/OPEN.md holds technical debt only. Ask me only when a task
+docs/decisions/OPEN.md holds technical debt and the open Join and Stay owner questions (O-J1 to O-J5). Ask me only when a task
 reaches a decision that docs/decisions/REGISTER.md does not settle. Older pending changes 1, 2, 5, 6 and 8
 in the register are outside this rebuild unless I add them.
 ```

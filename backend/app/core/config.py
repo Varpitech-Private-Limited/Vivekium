@@ -23,7 +23,7 @@ PLATFORM_EMAIL_DOMAIN = "vivekium.com"
 #: WHY IT EXISTS AT ALL. ECS fetches every secret in a task definition before
 #: the container starts, so a secret with no version stops the whole service
 #: rather than degrading one feature. Secrets Manager will not accept an empty
-#: string, so `infra/legacy/modules/secrets` seeds each one with this instead.
+#: string, so the pilot Terraform (removed 2026-12-14) seeded each one with this.
 #:
 #: WHY IT IS NORMALISED HERE AND NOWHERE ELSE. Every "is this configured"
 #: check in the product tests for a falsy value: `llm_router.key_for_model`, `checkout_ready`, the Tavily gate. Handing any of
@@ -40,6 +40,9 @@ PLACEHOLDER_SECRET = "PLACEHOLDER_NOT_CONFIGURED"
 #: production guard can refuse it BY IDENTITY rather than guessing at length or
 #: entropy -- and so the default and the thing that rejects it cannot drift.
 DEV_JWT_SECRET = "dev-only-secret-change-me"
+
+#: ENVIRONMENT values that serve real users (A-22): `Settings.is_production`.
+REAL_USER_ENVIRONMENTS = frozenset({"production", "pilot"})
 
 #: The coding languages the product knows how to offer. A deployment chooses a
 #: subset in `CODE_EXECUTION_LANGUAGES`; a key outside this set is refused at
@@ -112,8 +115,7 @@ class Settings(BaseSettings):
     # every database connection in the product failed at once: the API, the
     # health probe, and therefore sign-in. The DSN now carries the least
     # privileged application role (`postgres_rls_app_role`), which owns no
-    # object and whose password nothing else rotates, exactly as
-    # `infra/legacy/modules/rds` has documented the design from the start.
+    # object and whose password nothing else rotates.
     #
     # That role deliberately has no DDL rights, so the migration job, and ONLY
     # the migration job, escalates to the object owner for the length of its
@@ -206,8 +208,8 @@ class Settings(BaseSettings):
     # OPT IN, DEFAULT OFF, AND NOT DERIVED FROM `is_production`. It used to be
     # `if not get_settings().is_production`, and `instrumentation.py` still
     # said in place that the middleware was "unreachable in production because
-    # [it] is not installed there". It was installed there. `is_production` is
-    # `environment == "production"` and the live deployment runs
+    # [it] is not installed there". It was installed there. `is_production` was
+    # `environment == "production"` and the live deployment ran
     # `ENVIRONMENT=pilot`, so the gate was open on the one environment it was
     # written to close. That is the same root cause as the unsigned-webhook
     # hole and the exposed API docs, which is why this one is not fixed by
@@ -344,8 +346,8 @@ class Settings(BaseSettings):
     # that roster, and migration 0128 drops the roster's table (only when it is
     # empty). A setting kept "as key material" is a setting that reads as live.
     # The KEY MATERIAL is not here and never was: it is the
-    # `LLM_KEY_ENCRYPTION_SECRET` container in Secrets Manager, which
-    # `infra/legacy/modules/secrets` still creates and grants to no service, because
+    # `LLM_KEY_ENCRYPTION_SECRET` container in Secrets Manager, granted to no
+    # service and kept, because
     # destroying a secret is irreversible once its recovery window passes and
     # is the owner's decision (CONTRACT v2), not a side effect of a cleanup.
 
@@ -473,8 +475,8 @@ class Settings(BaseSettings):
     # audit trail once it has been copied out of a page.
     #
     # No access key or secret lives here. In a deployed environment boto3
-    # resolves the ECS task role, which is scoped to exactly this bucket by the
-    # per-service IAM policy in `infra/legacy/modules/secrets`. A long-lived key in an
+    # resolves the function's execution role, which is scoped to exactly this
+    # bucket. A long-lived key in an
     # env var is precisely what that scoping exists to avoid.
     s3_bucket: str = ""
     # ap-south-2 (Hyderabad). The deployment region is a locked decision;
@@ -584,9 +586,8 @@ class Settings(BaseSettings):
     #: The languages a coding question may be written in. Keys only; every key
     #: must be one of `CODE_EXECUTION_LANGUAGE_KEYS`.
     code_execution_languages: str = "python,java,cpp,javascript"
-    #: Per-run limits sent with EVERY submission. The sandbox's own MAX_* caps
-    #: (`infra/legacy/modules/code_sandbox/judge0.conf.tftpl`) are the second fence;
-    #: `code_execution.limits.HOST_MAXIMA` mirrors them and a test pins both.
+    #: Per-run limits sent with EVERY submission. The sandbox host's own MAX_*
+    #: caps are the second fence; `code_execution.limits.HOST_MAXIMA` mirrors them.
     code_execution_cpu_seconds: float = 2.0
     code_execution_cpu_extra_seconds: float = 0.5
     code_execution_wall_seconds: float = 5.0
@@ -613,8 +614,7 @@ class Settings(BaseSettings):
     #: take the API down. `code_execution.is_enabled()` answers False instead.
     judge0_url: str = ""
     #: Mounted from Secrets Manager as `JUDGE0_AUTH_TOKEN`
-    #: (`<project>-<environment>/JUDGE0_AUTH_TOKEN`, created by
-    #: `infra/legacy/modules/code_sandbox`). Sent as both the authentication and the
+    #: (`<project>-<environment>/JUDGE0_AUTH_TOKEN`). Sent as both the authentication and the
     #: authorization header; never logged.
     judge0_auth_token: str = ""
     #: Adapter-only language ids ("key:id,..."). Checked against the sandbox's
@@ -1103,7 +1103,7 @@ class Settings(BaseSettings):
         the two states it found. Development and test are unaffected: the
         default is what lets a fresh clone run.
         """
-        if (self.environment or "").strip().lower() != "production":
+        if not self.is_production:
             return self
         # FIRES ONLY WHERE THE PROCESS DECLARES IT SIGNS. The first
         # production roll (SEC-24, 2026-09-19) proved the unconditional form
@@ -1137,9 +1137,8 @@ class Settings(BaseSettings):
         ENVIRONMENT=pilot is held to the same confirm phrase. Development
         and test may set DEMO_MODE without it.
         """
-        environment = (self.environment or "").strip().lower()
         if (
-            environment in {"production", "pilot"}
+            self.is_production
             and self.demo_mode
             and self.demo_mode_confirm != "public-demo"
         ):
@@ -1153,9 +1152,8 @@ class Settings(BaseSettings):
         """Turn every placeholder back into "not configured".
 
         Applied to EVERY string field rather than a named list, because the
-        list would be the thing that drifts: a secret added to
-        `infra/legacy/modules/secrets` without a matching entry here would arrive as a
-        non-empty sentinel and read as configured.
+        list would be the thing that drifts: a secret added without a matching
+        entry here would arrive as a non-empty sentinel and read as configured.
         """
         for name, field in type(self).model_fields.items():
             if getattr(self, name, None) == PLACEHOLDER_SECRET:
@@ -1462,7 +1460,13 @@ class Settings(BaseSettings):
 
     @property
     def is_production(self) -> bool:
-        return self.environment == "production"
+        """Whether this deployment serves real users (A-22, 2026-10-14).
+
+        Production-grade guards apply whatever the environment is called, so
+        `pilot` counts: the old pilot served real users as `ENVIRONMENT=pilot`
+        while five guards keyed on the literal "production" stayed inert.
+        """
+        return (self.environment or "").strip().lower() in REAL_USER_ENVIRONMENTS
 
     @property
     def serves_over_https(self) -> bool:

@@ -6,9 +6,6 @@ caller relies on WITHOUT knowing which sandbox answers.
 """
 from __future__ import annotations
 
-import pathlib
-import re
-
 import pytest
 from pydantic import ValidationError
 
@@ -30,9 +27,6 @@ from app.services.code_execution.provider import (
     outputs_match,
     override_provider,
 )
-
-REPO = pathlib.Path(__file__).resolve().parents[2]
-JUDGE0_CONF = REPO / "infra" / "legacy" / "modules" / "code_sandbox" / "judge0.conf.tftpl"
 
 
 @pytest.fixture
@@ -206,26 +200,6 @@ def test_every_language_fits_the_sandbox_under_the_default_settings() -> None:
     assert defaults.code_execution_memory_mb * 1024 <= limits.HOST_MAXIMA["memory_kb"]
     assert defaults.code_execution_max_file_kb <= limits.HOST_MAXIMA["max_file_kb"]
     assert defaults.code_execution_max_processes <= limits.HOST_MAXIMA["max_processes"]
-
-
-def test_host_maxima_mirror_the_sandbox_configuration_template() -> None:
-    """Two fences, one set of numbers. If the host caps move, this moves too."""
-    text = JUDGE0_CONF.read_text(encoding="utf-8")
-
-    def value(name: str) -> float:
-        match = re.search(rf"^{name}=([0-9.]+)\s*$", text, re.MULTILINE)
-        assert match, f"{name} is not set in {JUDGE0_CONF.name}"
-        return float(match.group(1))
-
-    assert limits.HOST_MAXIMA == {
-        "cpu_seconds": value("MAX_CPU_TIME_LIMIT"),
-        "cpu_extra_seconds": value("MAX_CPU_EXTRA_TIME"),
-        "wall_seconds": value("MAX_WALL_TIME_LIMIT"),
-        "memory_kb": value("MAX_MEMORY_LIMIT"),
-        "stack_kb": value("MAX_STACK_LIMIT"),
-        "max_processes": value("MAX_MAX_PROCESSES_AND_OR_THREADS"),
-        "max_file_kb": value("MAX_MAX_FILE_SIZE"),
-    }
 
 
 # ── The double ────────────────────────────────────────────────────────────────

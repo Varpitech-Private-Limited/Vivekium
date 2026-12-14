@@ -147,3 +147,46 @@ def test_the_q_and_a_report_carries_each_answer_and_its_remark() -> None:
     ):
         assert expected in words, expected
     assert "Overall summary line." not in words
+
+
+JOIN_STAY = {
+    "title": "Join and Stay",
+    "footnote": "Based on what the candidate told us. Not a promise.",
+    "join": {"line": "Likely to join", "grade": "High", "paragraph": "Open to a buy-out."},
+    "stay": {
+        "line": "Likely to stay for 3 years",
+        "grade": "Medium",
+        "paragraph": "Wants growth into a team lead role.",
+        "own_words": "A manager who teaches.",
+        "drivers": [{"key": "growth", "label": "Growth", "fit": "Fits"}],
+        "tenure": [{"employer": "Gamma Ltd", "from": "2021-01", "to": "2023-02",
+                    "reason": "Wanted a bigger scope.", "source": "Confirmed by employer"}],
+        "next_round_questions": ["What growth plan would keep you?", "When can you resign?"],
+    },
+}
+
+
+def test_join_and_stay_sits_after_the_decision_and_before_bgv() -> None:
+    words = _words(
+        pdf.render_analysis_pdf(
+            _report() | {"join_stay": JOIN_STAY}, BGV, tenant_name="Acme", generated_at=NOW
+        )
+    )
+    order = ["Hiring manager's decision", "Join and Stay", "Likely to join",
+             "Likely to stay for 3 years", "Background verification"]
+    positions = [words.index(heading) for heading in order]
+    assert positions == sorted(positions), words
+    # The footnote sits under both lines.
+    assert words.count(JOIN_STAY["footnote"]) == 2, words
+    for expected in (
+        "Open to a buy-out.", "Growth: Fits", "A manager who teaches.",
+        "Gamma Ltd, 2021-01 to 2023-02. Confirmed by employer",
+        "As the candidate stated them. Not verified.", "Gamma Ltd: Wanted a bigger scope.",
+        "What growth plan would keep you?",
+    ):
+        assert expected in words, expected
+
+
+def test_an_analysis_without_join_and_stay_has_no_section() -> None:
+    words = _words(pdf.render_analysis_pdf(_report(), BGV, tenant_name="Acme", generated_at=NOW))
+    assert "Join and Stay" not in words

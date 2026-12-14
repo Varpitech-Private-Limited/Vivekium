@@ -6,11 +6,8 @@ host reached over HTTP through `code_execution.judge0`; this module asks the
 other half of the question: can ANY process this repository ships start a
 program or evaluate a string?
 
-The processes are the backend image (API, worker functions, the on-demand
-Fargate task all run `backend/app`), the legacy pilot's two zip functions
-(`infra/legacy/lambda/`) and the
-proctoring analysis service (`analysis-service/`). Every module under those
-roots is parsed, and every EXECUTION CAPABILITY is found: an import of a
+The process is the backend image (API, worker functions and the on-demand
+Fargate task all run `backend/app`). Every module under it is parsed, and every EXECUTION CAPABILITY is found: an import of a
 module that starts processes or runs code (`subprocess`, `pty`, `runpy`,
 `multiprocessing`, `ctypes`, `pexpect`, `code`, `codeop`), a process call on
 `os`, an asyncio subprocess, or the `exec`/`eval`/`compile`/`__import__`
@@ -41,7 +38,7 @@ import ast
 import pathlib
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-ROOTS = (REPO / "backend" / "app", REPO / "infra" / "legacy" / "lambda", REPO / "analysis-service")
+ROOTS = (REPO / "backend" / "app",)
 
 MEDIA_RUNNER = "backend/app/services/video/processing.py"
 

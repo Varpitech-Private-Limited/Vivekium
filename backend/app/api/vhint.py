@@ -42,7 +42,7 @@ from app.services import (
     report_access,
 )
 from app.services.siddhi import delivery
-from app.services.vhint import job_settings, pdf, spec
+from app.services.vhint import job_settings, join_stay, pdf, spec
 from app.services.vhint.text_rules import EM_DASH, word_count
 from app.workers.dispatch import dispatch_after_commit
 
@@ -71,6 +71,8 @@ class SettingsIn(BaseModel):
     joining_window_days: int | None = None
     work_mode: str | None = None
     work_location: str | None = None
+    #: Join and Stay manager inputs (V-55): a partial patch, merged.
+    join_stay: dict[str, Any] | None = None
     reason: str | None = None
 
 
@@ -86,6 +88,8 @@ async def _settings_out(session: AsyncSession, user: CurrentUser, job: Job) -> d
     view = job_settings.as_view(await job_settings.get(session, job.id))
     if not can_edit:
         view["pay_min_inr"] = view["pay_max_inr"] = None
+        # The buy-out limit is money, shown only to people who may see pay.
+        view["join_stay"] = view["join_stay"] | {"notice_buyout_limit_inr": None}
     return view | {"job_title": job.title, "can_edit": can_edit}
 
 
@@ -171,6 +175,27 @@ async def suggest_outcomes(
     return {"task_id": str(handle.id)}
 
 
+@router.post("/jobs/{job_id}/settings/suggest-join-stay", status_code=status.HTTP_202_ACCEPTED)
+async def suggest_join_stay(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> dict[str, str]:
+    """Suggest the six role offer levels and examples of an unlocked job
+    (spec section 18.3). The hiring manager edits them before the lock."""
+    job = await _editable_job(session, user, job_id)
+    row = await job_settings.get(session, job.id)
+    if row is not None and row.locked_at is not None:
+        raise HTTPException(status_code=409, detail="The settings are already locked.")
+    handle = dispatch_after_commit(
+        session, "pickready.suggest_vhint_join_stay", args=[str(job.id)],
+        resource_type="job", resource_id=job.id,
+        required_capability=caps.EDIT_JOB_PHILOSOPHY, owner_user_id=user.user_id,
+        idempotent=True,
+    )
+    return {"task_id": str(handle.id)}
+
+
 @router.get("/jobs/{job_id}/analyses")
 async def list_analyses(
     job_id: uuid.UUID,
@@ -249,7 +274,14 @@ async def _report_out(
     can_decide = (
         await _decide(session, user, caps.DECIDE_PROFILE, await _resource(session, job))
     ).allowed
-    return analysis.content_json | {
+    content = dict(analysis.content_json)
+    if content.get(join_stay.SECTION_KEY) is not None:
+        # Tenure tags are resolved now: the analysis row is insert-only and a
+        # BGV confirmation can arrive later (build decision 7).
+        content[join_stay.SECTION_KEY] = join_stay.resolve_tenure_sources(
+            content[join_stay.SECTION_KEY], await bgv_runs.section(session, link.id)
+        )
+    return content | {
         "job_id": str(link.job_id),
         "lock_status": spec.LOCKED,
         "date": analysis.created_at.date().isoformat(),

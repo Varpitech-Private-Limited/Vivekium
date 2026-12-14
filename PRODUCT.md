@@ -149,7 +149,7 @@ Condensed from the seven confirmed principles in `docs/product/PRD.md` §3:
 - **No production customer data exists anywhere.** The only deployed
   environment (AWS pilot) holds three demo tenants and thirty demo jobs, and
   zero real candidates, profiles, applications, reports, evaluations or
-  matrices (`docs/verification/AI_UPGRADE_BASELINE.md`, measured 2026-09-09).
+  matrices (`docs/history/baseline/AI_UPGRADE_BASELINE.md`, measured 2026-09-09 on the retired pilot).
   Do not design or write copy as if real usage volume or real candidate
   content exists to draw on.
 - **Live vendor integration is proven, not assumed.** OpenAI (`gpt-6-terra`,

@@ -6,8 +6,12 @@ WHAT DECIDES WHAT
   immutable PRISM-structure report and Miti's must-have predicate. A model
   never chooses a grade (S-01).
 * Facts: code (`vhint.facts`). No model receives pay (A-09).
-* The five suggested outcomes (`suggest_outcomes`) come from the job
-  description and grade, before the lock.
+* The five suggested outcomes (`suggest_outcomes`) and the six Join and Stay
+  role offers (`suggest_role_offer`) come from the job description and grade,
+  before the lock.
+* Join and Stay (spec section 18): grades in code (`vhint.join_stay`); one
+  more model call writes its two paragraphs and next-round questions. No pay
+  amount and no buy-out limit is sent.
 * Two more model calls through `llm_router.invoke_llm`, all bounded loops:
   1. `_tag`: which sub-parameter each assessed item tests, and each outcome's
      status (Reached, Not clear, Not reached) from the answers.
@@ -29,6 +33,7 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -45,11 +50,11 @@ from app.models.assessment import (
 )
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
-from app.models.vhint import JobVHintSettings, VHintAnalysis
+from app.models.vhint import JobVHintSettings, JoinStayAnswers, VHintAnalysis
 from app.prompts import registry
 from app.services import agent_loop, compensation_guard, llm_router, rating
-from app.services.vhint import facts, grading, spec, text_rules
-from app.services.vhint.text_rules import check_probes, check_text
+from app.services.vhint import facts, grading, join_stay, spec, text_rules
+from app.services.vhint.text_rules import check_join_stay, check_probes, check_text
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +62,8 @@ TASK_TYPE = "report_synthesis"
 TAG_PROMPT = "vhint_tagging"
 WRITE_PROMPT = "vhint_writing"
 OUTCOMES_PROMPT = "vhint_outcomes"
+ROLE_OFFER_PROMPT = "vhint_role_offer"
+JOIN_STAY_PROMPT = "vhint_join_stay"
 
 #: Bounds on what one prompt carries.
 _MAX_EXCHANGES = 40
@@ -349,6 +356,130 @@ async def suggest_outcomes(session: AsyncSession, *, job: Job, job_grade: str) -
     return [str(t).strip() for t in (await _run("vhint_outcomes", execute, evaluate))["outcomes"]]
 
 
+async def suggest_role_offer(
+    session: AsyncSession, *, job: Job, job_grade: str | None
+) -> dict[str, dict[str, Any]]:
+    """The six Join and Stay role offers, suggested from the job title, grade
+    and description (spec section 18.3). The hiring manager edits them."""
+    payload = {
+        "job": {
+            "title": job.title,
+            "grade": job_grade,
+            "description": _redact(job.jd_markdown, 6000),
+        }
+    }
+
+    async def execute(reflection: str) -> dict:
+        return await _invoke(ROLE_OFFER_PROMPT, payload, reflection, session)
+
+    def evaluate(value: dict) -> agent_loop.Critique:
+        offers = value.get("role_offer")
+        if not isinstance(offers, dict) or set(offers) != set(join_stay.DRIVER_KEYS):
+            return agent_loop.reject_defects(agent_loop.Defect(
+                "missing", "role_offer",
+                f"return role_offer with exactly these keys: {', '.join(join_stay.DRIVER_KEYS)}",
+            ))
+        try:
+            join_stay.merge_inputs({}, {"role_offer": offers})
+        except join_stay.JoinStayRefused as exc:
+            return agent_loop.reject_defects(agent_loop.Defect("invalid", "role_offer", str(exc)))
+        defects = [
+            defect
+            for key, entry in offers.items()
+            if entry.get("example")
+            for defect in check_text(
+                entry["example"], location=f"role_offer.{key}.example",
+                limit=join_stay.EXAMPLE_WORD_LIMIT,
+            )
+        ]
+        return agent_loop.reject_defects(*defects) if defects else agent_loop.ok()
+
+    value = await _run("vhint_role_offer", execute, evaluate)
+    return join_stay.merge_inputs({}, {"role_offer": value["role_offer"]})["role_offer"]
+
+
+async def _join_stay_section(
+    session: AsyncSession,
+    *,
+    answers: dict[str, Any],
+    job_title: str,
+    inputs: dict[str, Any],
+    pay_fit: str | None,
+) -> dict[str, Any]:
+    """The Join and Stay section (spec section 18.5). Grades from code; the
+    paragraphs and questions from one model call, checked and regenerated."""
+    join = join_stay.grade_join(
+        answers, inputs, pay_fit=pay_fit, today=datetime.now(timezone.utc).date()
+    )
+    stay = join_stay.grade_stay(answers, inputs)
+    stay_line = join_stay.stay_line(inputs["stay_horizon_years"])
+    own_words = join_stay.own_words(answers)
+
+    def words(key: str) -> str | None:
+        text = (join_stay.answered(answers, key) or {}).get("text")
+        return _redact(text) if text else None
+
+    # Words only: no pay amount, no buy-out limit (A-09).
+    payload = {
+        "job": {"title": job_title},
+        "join": {
+            "line": join_stay.JOIN_LINE,
+            "grade": join.grade,
+            "facts": [fact.word for fact in join.facts],
+            "reason_looking_now": words("reason_looking_now"),
+            "interest_in_role": words("interest_in_role"),
+        },
+        "stay": {
+            "line": stay_line,
+            "grade": stay.grade,
+            "facts": [fact.word for fact in stay.facts],
+            "drivers": [{"label": d["label"], "fit": d["fit"]} for d in stay.drivers],
+            "own_words": _redact(own_words) if own_words else None,
+            "want_next_3_years": words("want_next_3_years"),
+            "leave_in_first_year": words("leave_in_first_year"),
+            "past_jobs": [
+                {"employer": _redact(row["employer"]), "from": row["from"], "to": row["to"],
+                 "reason": _redact(row["reason"])}
+                for row in join_stay.tenure_rows(answers)
+            ],
+            "manager_notes": [
+                _redact(inputs[key]) for key in ("past_leavers_note", "retention_note")
+                if inputs.get(key)
+            ],
+        },
+    }
+
+    async def execute(reflection: str) -> dict:
+        return await _invoke(JOIN_STAY_PROMPT, payload, reflection, session)
+
+    def evaluate(value: dict) -> agent_loop.Critique:
+        defects = check_join_stay(
+            value.get("join_paragraph"), value.get("stay_paragraph"),
+            value.get("next_round_questions"), location="",
+        )
+        return agent_loop.reject_defects(*defects) if defects else agent_loop.ok()
+
+    prose = await _run("vhint_join_stay", execute, evaluate)
+    return {
+        "title": join_stay.TITLE,
+        "footnote": join_stay.FOOTNOTE,
+        "join": {
+            "line": join_stay.JOIN_LINE,
+            "grade": join.grade,
+            "paragraph": prose["join_paragraph"].strip(),
+        },
+        "stay": {
+            "line": stay_line,
+            "grade": stay.grade,
+            "paragraph": prose["stay_paragraph"].strip(),
+            "own_words": own_words,
+            "drivers": list(stay.drivers),
+            "tenure": join_stay.tenure_rows(answers),
+            "next_round_questions": [q.strip() for q in prose["next_round_questions"]],
+        },
+    }
+
+
 def _first_questions(grades: grading.Grades, probes: dict[str, list[str]]) -> list[str]:
     """Three questions from the weakest parameters first (spec section 7)."""
 
@@ -495,6 +626,32 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
         "probes": d_block["probes"],
     }
     probes = {key: parameters[key]["probes"] for key in spec.PARAMETER_KEYS}
+    fact_block = facts.compute(
+        application=link.validation_json,
+        profile=candidate.profile_form_json if candidate else None,
+        pay_min_inr=settings.pay_min_inr,
+        pay_max_inr=settings.pay_max_inr,
+        joining_window_days=settings.joining_window_days,
+        work_mode=settings.work_mode,
+        work_location=settings.work_location,
+    ) | {"requirements": _requirements(settings)}
+    prompts = [TAG_PROMPT, WRITE_PROMPT]
+    # A job locked before Join and Stay has no inputs: no section (build
+    # decision 4).
+    section = None
+    if join_stay.is_complete(settings.join_stay_json):
+        answers = (
+            await session.execute(
+                select(JoinStayAnswers.answers_json).where(
+                    JoinStayAnswers.job_candidate_link_id == link.id
+                )
+            )
+        ).scalar() or {}
+        section = await _join_stay_section(
+            session, answers=answers, job_title=job.title, inputs=settings.join_stay_json,
+            pay_fit=fact_block["expected_pay"]["vs_requirement"],
+        )
+        prompts.append(JOIN_STAY_PROMPT)
     content = {
         "report_version": spec.REPORT_VERSION,
         "report_type": spec.REPORT_TYPE,
@@ -517,16 +674,7 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
         # Proofs (V-19) arrive with Vaada's proof step, not built yet: nothing
         # attached shows nothing and changes no grade (spec section 7).
         "proof": {"attached": False, "note": None},
-        "facts": facts.compute(
-            application=link.validation_json,
-            profile=candidate.profile_form_json if candidate else None,
-            pay_min_inr=settings.pay_min_inr,
-            pay_max_inr=settings.pay_max_inr,
-            joining_window_days=settings.joining_window_days,
-            work_mode=settings.work_mode,
-            work_location=settings.work_location,
-        )
-        | {"requirements": _requirements(settings)},
+        "facts": fact_block,
         "qa": {
             key: [
                 {"question": e.question, "answer": e.answer,
@@ -536,6 +684,8 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
             for key, rows in qa.items()
         },
     }
+    if section is not None:
+        content[join_stay.SECTION_KEY] = section
     text_rules.assert_writable(content)
     row = VHintAnalysis(
         tenant_id=link.tenant_id,
@@ -548,7 +698,7 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
         recommendation=grades.recommendation,
         content_json=content,
         model_id=llm_providers.model_for(TASK_TYPE),
-        prompt_version=f"{registry.load(TAG_PROMPT).label};{registry.load(WRITE_PROMPT).label}",
+        prompt_version=";".join(registry.load(name).label for name in prompts),
     )
     session.add(row)
     await session.flush()

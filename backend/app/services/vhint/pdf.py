@@ -23,7 +23,7 @@ from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Table, Table
 
 from app.services import rating
 from app.services.report_pdf import INK, MUTED, PURPLE, radar_png
-from app.services.vhint import spec
+from app.services.vhint import join_stay, spec
 
 #: The tick the candidate gave is for this job only (section 11).
 FOOTER = "Confidential. For this job only."
@@ -173,6 +173,28 @@ def _decision(decision: dict | None) -> list[Any]:
     return [_p("Hiring manager's decision", "section"), _p(line)]
 
 
+def _join_stay(section: dict | None) -> list[Any]:
+    """Join and Stay (spec section 18.5): both lines, each with the footnote
+    under it; the items under the stay line as the screen shows them."""
+    if not section:
+        return []
+    join, stay, footnote = section["join"], section["stay"], section["footnote"]
+    story: list[Any] = [_p(section["title"], "section")]
+    for line in (join, stay):
+        story += [_p(line["line"], "sub"), *_meter(line["grade"]), _p(line["paragraph"]), _p(footnote, "meta")]
+    story += _bullets("Top drivers", [f"{d['label']}: {d['fit']}" for d in stay["drivers"]])
+    if stay.get("own_words"):
+        story += [_p("In the candidate's own words", "sub"), _p(stay["own_words"])]
+    story += _bullets(
+        "Tenure pattern",
+        [f"{job['employer']}, {job['from']} to {job['to']}. {job['source']}" for job in stay["tenure"]],
+    )
+    reasons = [f"{job['employer']}: {job['reason']}" for job in stay["tenure"] if job["reason"]]
+    if reasons:
+        story += [_p(join_stay.REASONS_LABEL, "meta"), *_bullets("Reasons for leaving", reasons)]
+    return story + _bullets("Questions for the next round", stay["next_round_questions"])
+
+
 def _bgv(section: dict) -> list[Any]:
     """The last part of the report (V-03)."""
     story: list[Any] = [_p("Background verification", "section"), _p(section["state"])]
@@ -229,7 +251,12 @@ def render_analysis_pdf(
         story += _parameter(report["parameters"][key])
     if report["proof"]["attached"] and report["proof"]["note"]:
         story.append(_p(f"Proof reviewed: {report['proof']['note']}"))
-    story += _facts(report["facts"]) + _decision(report.get("decision")) + _bgv(bgv)
+    story += (
+        _facts(report["facts"])
+        + _decision(report.get("decision"))
+        + _join_stay(report.get(join_stay.SECTION_KEY))
+        + _bgv(bgv)
+    )
     return _build(story, title=title)
 
 

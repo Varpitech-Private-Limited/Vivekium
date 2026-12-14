@@ -79,7 +79,6 @@ def test_every_task_name_is_namespaced() -> None:
         "app.workers.runtime",
         "app.workers.entrypoints.lambda_worker",
         "app.workers.entrypoints.ecs_task",
-        "app.workers.entrypoints.agents",
     ],
 )
 def test_every_deferred_import_in_a_worker_module_resolves(module_name: str) -> None:
@@ -223,6 +222,7 @@ EXPECTED_QUEUE = {
     "pickready.notify_proctoring_hold": Queue.MAIL,
     "pickready.generate_vhint_analysis": Queue.SCORING,
     "pickready.suggest_vhint_outcomes": Queue.WAITING_PERSON,
+    "pickready.suggest_vhint_join_stay": Queue.WAITING_PERSON,
     "pickready.execute_coding_submission": Queue.SCORING,
     "pickready.run_matching": Queue.BULK,
     "pickready.yukti_score_profile": Queue.BULK,

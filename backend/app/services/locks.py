@@ -4,15 +4,11 @@ A tree-wide search for `pg_advisory_lock`, `FOR UPDATE` and `with_for_update`
 returned nothing before this module: every concurrency guarantee in the product
 rested either on a UNIQUE constraint refusing the second write, or on nothing.
 
-WHY `coalescing.py` DOES NOT COVER THIS
+WHY AN IN-PROCESS GUARD CANNOT COVER THIS
 -----------------------------------------
-It says so itself, in its own docstring: "IN PROCESS, NOT DISTRIBUTED, AND THAT
-IS THE WHOLE DESIGN ... a plain dict of asyncio tasks that cannot outlive the
-process holding it." It removes N concurrent calls inside ONE process, which is
-the common waste. The duplicate this module prevents is not in one process at
-all: every dispatch is its own queue message and its own worker instance, so
-two dispatches for one application are two processes that share nothing but
-the database.
+Every dispatch is its own queue message and its own worker instance, so two
+dispatches for one application are two processes that share nothing but the
+database.
 
 WHAT A UNIQUE CONSTRAINT ALREADY BUYS, AND WHAT IT DOES NOT
 -------------------------------------------------------------

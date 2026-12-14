@@ -89,6 +89,15 @@ class ConsentTermsOut(BaseModel):
     report_download_text: str = ""
 
 
+class JoinStayAnswerIn(BaseModel):
+    """One Join and Stay answer (spec section 18.4). `answer` null is a skip."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    answer: dict[str, Any] | None = None
+
+
 class AssessmentConsentIn(BaseModel):
     """The Stage B items the candidate actually ticked.
 

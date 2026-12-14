@@ -11,6 +11,7 @@ import pathlib
 import re
 import uuid
 from dataclasses import replace
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import text
@@ -18,12 +19,14 @@ from sqlalchemy.exc import DBAPIError
 
 from app.core.db import superadmin_scope
 from app.models.enums import Role
-from app.services import audit, erasure, llm_router, rating, report_access
+from app.services import audit, bgv_runs, erasure, llm_router, rating, report_access
 from app.services.siddhi import delivery
-from app.services.vhint import facts, generation, grading, job_settings, spec, text_rules
+from app.services.vhint import facts, generation, grading, job_settings, join_stay, spec, text_rules
 from app.workers import dispatch, tasks
+from tests import conversation_world as cw
 from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
+from tests.candidate_session import close_candidate_session, create_candidate_session
 
 OUTCOMES = [
     {"text": "Keep the nightly pipelines on time"},
@@ -32,6 +35,38 @@ OUTCOMES = [
     {"text": "Keep month-end close on schedule"},
     {"text": "Coach the junior engineers"},
 ]
+
+#: The hiring manager's Join and Stay inputs (spec section 18.3), less the
+#: role offer, which the suggestion fills and the manager then edits.
+JOIN_STAY = {
+    "stay_horizon_years": 3,
+    "needed_by_date": "2031-07-19",
+    "max_notice_days": 30,
+    "notice_buyout_allowed": True,
+    "notice_buyout_limit_inr": 150000,
+    "decision_days_after_final_round": 5,
+}
+ROLE_OFFER = {
+    key: {"level": "Offered", "example": None} for key in join_stay.DRIVER_KEYS
+} | {"pay_path": {"level": "Partly", "example": "Reviewed once a year"}}
+PAY = {"pay_min_inr": 1_000_000, "pay_max_inr": 1_400_000}
+
+#: The owner's sample shape (spec section 18.6): two jobs of about two years
+#: left by choice, growth and manager style offered, pay path partly.
+ANSWERS = {
+    "notice": {"notice_days": 90, "negotiable": "Yes"},
+    "other_offers": {"status": "None", "decision_date": None},
+    "counter_offer": {"stance": "Would consider"},
+    "interest_in_role": {"text": "The team lead path."},
+    "keep_words": {"text": "A manager who teaches and a clear path."},
+    "top_drivers": {"drivers": ["growth", "manager_style", "pay_path"]},
+    "past_jobs": {"jobs": [
+        {"employer": "Acme Labs", "from": "2019-01", "to": "2021-01",
+         "reason": "Wanted to grow.", "ended_by": "My choice"},
+        {"employer": "Beta Works", "from": "2021-02", "to": "2023-02",
+         "reason": "No growth path left.", "ended_by": "My choice"},
+    ]},
+}
 
 
 # ── Pure rules ───────────────────────────────────────────────────────────────
@@ -87,15 +122,35 @@ def test_facts_compare_in_words() -> None:
 
 
 class Model:
-    """Answers the three V-HINT prompts from what each was sent. The first
-    writing draft is one word over the sub-parameter limit."""
+    """Answers the five V-HINT prompts from what each was sent. The first
+    writing draft is one word over the sub-parameter limit; the first Join and
+    Stay draft uses a banned word."""
 
     def __init__(self, *, long_drafts: int = 1) -> None:
         self.long_drafts = long_drafts
         self.writes = 0
+        self.join_stay_writes = 0
 
     async def __call__(self, task_type, messages, *args, **kwargs):
         payload = json.loads(messages[1]["content"])
+        if "join" in payload:
+            self.join_stay_writes += 1
+            opening = "A strong match." if self.join_stay_writes == 1 else "Open to a buy-out."
+            return json.dumps({
+                "join_paragraph": f"{opening} No other offer in progress.",
+                "stay_paragraph": "Wants growth and a strong manager; the pay path is partly offered.",
+                "next_round_questions": [
+                    "What would a counter-offer need to include?",
+                    "What growth plan would keep you here?",
+                ],
+            })
+        if "six things" in messages[0]["content"]:
+            return json.dumps({
+                "role_offer": {
+                    key: {"level": "Offered", "example": "Named in the description."}
+                    for key in join_stay.DRIVER_KEYS
+                }
+            })
         if "evidence" in payload:
             return json.dumps(
                 {
@@ -209,21 +264,89 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
         await asyncio.to_thread(tasks.suggest_vhint_outcomes, str(w.job))
         suggested = (await api.http.get(_settings_url(w))).json()["outcomes"]
         assert [o["source"] for o in suggested] == ["ai"] * spec.OUTCOME_COUNT
+
+        # Join and Stay (V-55): the lock waits for the pay range and the inputs.
+        refused = await api.http.post(_settings_url(w, "/lock"))
+        assert refused.status_code == 409
+        assert refused.json()["detail"].startswith(
+            "Answer the Join and Stay questions before locking: the pay range,"
+        ), refused.text
+        bad = await api.http.put(_settings_url(w), json={"join_stay": {"max_notice_days": 400}})
+        assert bad.status_code == 422, bad.text
+        queued = await api.http.post(_settings_url(w, "/suggest-join-stay"))
+        assert queued.status_code == 202, queued.text
+        await asyncio.to_thread(tasks.suggest_vhint_join_stay, str(w.job))
+        offered = (await api.http.get(_settings_url(w))).json()["join_stay"]["role_offer"]
+        assert set(offered) == set(join_stay.DRIVER_KEYS)
+        assert {entry["level"] for entry in offered.values()} == {"Offered"}
+        filled = await api.http.put(
+            _settings_url(w), json=PAY | {"join_stay": JOIN_STAY | {"role_offer": ROLE_OFFER}}
+        )
+        assert filled.status_code == 200, filled.text
+        assert filled.json()["join_stay"]["notice_buyout_limit_inr"] == 150000
+        # Money stays with the people who may see pay.
+        api.acting_as("recruiter", Role.recruiter)
+        seen = await api.http.get(_settings_url(w))
+        if seen.status_code == 200:
+            assert seen.json()["join_stay"]["notice_buyout_limit_inr"] is None
+            assert seen.json()["pay_min_inr"] is None
+        api.acting_as("client", Role.client)
+
         locked = await api.http.post(_settings_url(w, "/lock"))
-        assert locked.json()["lock_status"] == "Locked"
-        assert [name for name, *_ in _recorded()] == ["pickready.generate_vhint_analysis"]
-        # A grade change after lock needs a reason.
+        assert locked.json()["lock_status"] == "Locked", locked.text
+        assert [name for name, *_ in _recorded()][-1] == "pickready.generate_vhint_analysis"
+        assert (await api.http.post(_settings_url(w, "/suggest-join-stay"))).status_code == 409
+        # A grade or Join and Stay change after lock needs a reason.
         refused = await api.http.put(_settings_url(w), json={"job_grade": "Senior"})
         assert refused.status_code == 422, refused.text
+        refused = await api.http.put(
+            _settings_url(w), json={"join_stay": {"stay_horizon_years": 5}}
+        )
+        assert refused.status_code == 422, refused.text
 
+        await fx.run_as(
+            w,
+            lambda s, job: s.execute(
+                text(
+                    "INSERT INTO join_stay_answers (id, tenant_id, job_id, "
+                    "job_candidate_link_id, answers_json, finished_at) VALUES "
+                    "(:i, :t, :j, :l, CAST(:a AS jsonb), now())"
+                ),
+                {"i": uuid.uuid4(), "t": w.tenant, "j": w.job, "l": link,
+                 "a": json.dumps(ANSWERS)},
+            ),
+        )
         monkeypatch.setattr(llm_router, "invoke_llm", model := Model())
         await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
         assert model.writes == 2, "the over-limit draft was regenerated once"
+        assert model.join_stay_writes == 2, "the draft with a banned word was regenerated"
 
         report = await api.http.get(f"/api/v2/vhint/links/{link}")
         assert report.status_code == 200, report.text
         body = report.json()
         _no_numbers(body)
+        section = body["join_stay"]
+        assert section["footnote"] == join_stay.FOOTNOTE
+        # Pay is "Not answered" here (open), so join reads Medium, not High.
+        assert (section["join"]["line"], section["join"]["grade"]) == ("Likely to join", "Medium")
+        assert (section["stay"]["line"], section["stay"]["grade"]) == (
+            "Likely to stay for 3 years", "Medium"
+        )
+        assert [d["fit"] for d in section["stay"]["drivers"]] == ["Fits", "Fits", "Partly fits"]
+        assert section["stay"]["own_words"] == ANSWERS["keep_words"]["text"]
+        assert {row["source"] for row in section["stay"]["tenure"]} == {join_stay.SOURCE_CANDIDATE}
+        assert "match" not in section["join"]["paragraph"].lower()
+
+        # An employer's BGV confirmation retags that job when the report is read.
+        async def confirmed(_session, _link_id, **_kwargs):
+            return {"employers": [{"name": " acme labs ", "status": bgv_runs.EMPLOYER_CONFIRMED}]}
+
+        with monkeypatch.context() as bgv:
+            bgv.setattr(bgv_runs, "section", confirmed)
+            retagged = (await api.http.get(f"/api/v2/vhint/links/{link}")).json()
+        assert [row["source"] for row in retagged["join_stay"]["stay"]["tenure"]] == [
+            join_stay.SOURCE_EMPLOYER, join_stay.SOURCE_CANDIDATE,
+        ]
         assert body["overall"]["recommendation"] in rating.NEXT_ROUND_LABELS
         assert len(body["parameters"]["D"]["outcomes"]) == spec.OUTCOME_COUNT
         listed = (await api.http.get(f"/api/v2/vhint/jobs/{w.job}/analyses")).json()
@@ -328,7 +451,8 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
     # written from (spec section 15, criterion 14).
     counts = text(
         "SELECT (SELECT count(*) FROM vhint_analyses WHERE job_candidate_link_id = :l), "
-        "(SELECT count(*) FROM vhint_decisions WHERE job_candidate_link_id = :l)"
+        "(SELECT count(*) FROM vhint_decisions WHERE job_candidate_link_id = :l), "
+        "(SELECT count(*) FROM join_stay_answers WHERE job_candidate_link_id = :l)"
     )
     async with fx.sessions()() as session:
         async with session.begin():
@@ -336,7 +460,7 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
                 before = (await session.execute(counts, {"l": link})).one()
                 assert min(before) > 0, before
                 await erasure.job_closure_erasure(session, job_id=w.job)
-                assert tuple((await session.execute(counts, {"l": link})).one()) == (0, 0)
+                assert tuple((await session.execute(counts, {"l": link})).one()) == (0, 0, 0)
 
 
 async def _head_of_another_department(w: fx.World) -> uuid.UUID:
@@ -373,7 +497,10 @@ async def test_a_draft_that_never_fits_writes_nothing(world, monkeypatch) -> Non
     async def _settings(session, job):
         await job_settings.save(
             session, job=job, user_id=None,
-            change=job_settings.SettingsInput(job_grade="Mid", outcomes=OUTCOMES),
+            change=job_settings.SettingsInput(
+                job_grade="Mid", outcomes=OUTCOMES, **PAY,
+                join_stay=JOIN_STAY | {"role_offer": ROLE_OFFER},
+            ),
         )
         await job_settings.lock(session, job=job, user_id=None)
 
@@ -388,3 +515,83 @@ async def test_suggested_outcomes_are_five_plain_lines(monkeypatch) -> None:
     job = type("J", (), {"title": "Data Engineer", "jd_markdown": "Run pipelines."})()
     texts = await generation.suggest_outcomes(None, job=job, job_grade="Mid")
     assert texts == [o["text"] for o in OUTCOMES]
+
+
+# ── Join and Stay: the candidate's step (spec section 18.4) ──────────────────
+
+
+@pytest.fixture
+async def candidate():
+    if not await cw.reachable():
+        pytest.skip("no database reachable")
+    factory = cw.sessions()
+    person = await create_candidate_session(factory)
+    try:
+        yield person
+    finally:
+        await close_candidate_session(factory, person)
+
+
+async def test_the_candidate_answers_join_and_stay_without_seeing_the_employer_inputs(
+    candidate,
+) -> None:
+    factory = cw.sessions()
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id)
+    url = f"{cw.BASE}/conversations/links/{world.link}/join-stay"
+    try:
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    await s.execute(
+                        text(
+                            "INSERT INTO job_vhint_settings (id, tenant_id, job_id, "
+                            "join_stay_json) VALUES (:i, :t, :j, CAST(:js AS jsonb))"
+                        ),
+                        {"i": uuid.uuid4(), "t": world.tenant, "j": world.job,
+                         "js": json.dumps(JOIN_STAY | {"role_offer": ROLE_OFFER})},
+                    )
+        with cw.client(candidate) as client:
+            got = client.get(url)
+            assert got.status_code == 200, got.text
+            body = got.json()
+            assert body["due"] and not body["finished"] and body["answers"] == {}
+            assert body["intro"] == join_stay.INTRO
+            assert [q["key"] for q in body["questions"]] == list(join_stay.QUESTION_KEYS)
+            assert {q["section"] for q in body["questions"]} == {"About joining", "About staying"}
+            counter = next(q for q in body["questions"] if q["key"] == "counter_offer")
+            assert counter["options"] == ["Would stay", "Would consider", "Would leave"]
+            # Never the horizon, the needed-by date or the role offer (V-55).
+            for secret in ("2031-07-19", "stay_horizon", "needed_by", "role_offer",
+                           "Reviewed once a year", "150000"):
+                assert secret not in got.text, secret
+
+            saved = client.put(url, json={"key": "notice", "answer": {"notice_days": 60, "negotiable": "Yes"}})
+            assert saved.status_code == 200, saved.text
+            assert client.put(url, json={"key": "notice", "answer": {"notice_days": 900}}).status_code == 422
+            assert client.put(url, json={"key": "salary", "answer": None}).status_code == 422
+            skipped = client.put(url, json={"key": "other_offers", "answer": None})
+            assert skipped.json()["answers"]["other_offers"] == {"skipped": True}
+            scrubbed = client.put(
+                url, json={"key": "keep_words", "answer": {"text": "I got married last year. Growth keeps me."}}
+            )
+            assert scrubbed.json()["answers"]["keep_words"] == {"text": "Growth keeps me."}
+            assert "2031-07-19" not in scrubbed.text
+
+            # Once the first turn is open the step is no longer due.
+            await cw.set_conversation(factory, world, turn_seq=1)
+            assert client.get(url).json()["due"] is False
+            done = client.post(f"{url}/finish")
+            assert done.status_code == 200 and done.json()["finished"] is True
+
+            await cw.set_conversation(factory, world, completed_at=datetime.now(timezone.utc))
+            late = client.put(url, json={"key": "counter_offer", "answer": {"stance": "Would leave"}})
+            assert late.status_code == 409, late.text
+        rows = await cw.committed(
+            factory,
+            "SELECT answers_json, finished_at FROM join_stay_answers WHERE job_candidate_link_id = :l",
+            l=str(world.link),
+        )
+        assert rows[0].finished_at is not None
+        assert set(rows[0].answers_json) == {"notice", "other_offers", "keep_words"}
+    finally:
+        await cw.cleanup(factory, world)

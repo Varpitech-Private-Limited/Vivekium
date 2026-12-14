@@ -1,7 +1,19 @@
 # Open technical work and debt
 
-**Status:** current. **Reviewed:** 2026-12-09. No owner question is open: every owner question was answered and recorded in [REGISTER.md](REGISTER.md) (V-16 to V-51) or in the earlier rows of the register. This page lists only technical work and debt that no owner answer decides.
+**Status:** current. **Reviewed:** 2026-12-14. Five owner questions are open: O-J1 to O-J5, from the owner's Join and Stay document of 2026-12-11 (register rows V-53 to V-58). Every other owner question was answered and is recorded in [REGISTER.md](REGISTER.md). The rest of this page lists technical work and debt that no owner answer decides.
 **Rule:** an item here is not decided and is never approved. When the work is done, move the outcome to [REGISTER.md](REGISTER.md) or to [../history/RULINGS.md](../history/RULINGS.md) and delete the row here.
+
+## Owner questions
+
+Each is built with the default beside it, and that default is labelled as a default wherever it is described. The default is not an answer.
+
+| ID | Open question | Default built today |
+|---|---|---|
+| O-J1 | Confirm the draft grading rules for Join and Stay (Very High, High, Medium, Low from the facts that line up, are open or conflict). | The draft rules as written in [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) section 18. |
+| O-J2 | Confirm there is no extra credit for Join and Stay. | No extra credit: one credit per analysis (V-39). |
+| O-J3 | Lawyer review of the consent wording, which now also covers the Join and Stay answers. | The existing consent tick wording, unchanged. |
+| O-J4 | The founder re-measures the cost per report with the added questions before launch. | Not measured. |
+| O-J5 | The founder checks the finished product and the sample page against the landing page wording. | Not checked. |
 
 ## A. Unresolved technical work
 

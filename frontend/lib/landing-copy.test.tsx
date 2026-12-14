@@ -66,6 +66,11 @@ const ALLOWED_PHRASES = [
   "The role you would run first",
   "One job only",
   "Only your candidates",
+  // The owner's Join and Stay sample and item label (LANDING_PAGE.md section 10).
+  "calls this role her first choice",
+  "A clear growth plan in the first year will matter for her",
+  "The pay path is only partly offered",
+  "As the candidate stated them. Not verified",
 ];
 
 function hits(text: string): string[] {
@@ -175,7 +180,12 @@ describe("the sample analyses", () => {
 
   it("carry no number about a candidate", () => {
     const words = JSON.stringify([
-      SAMPLE_CANDIDATES.map(({ bgv, ...rest }) => ({ ...rest, replies: bgv.replies })),
+      SAMPLE_CANDIDATES.map(({ bgv, joinStay, ...rest }) => ({
+        ...rest,
+        replies: bgv.replies,
+        // The horizon is the client's chosen years, not a number about the candidate.
+        joinStay: joinStay && { ...joinStay, horizon: undefined },
+      })),
       SAMPLE_OUTCOMES,
     ]);
     expect(words).not.toMatch(/\d/);
@@ -189,6 +199,25 @@ describe("the sample analyses", () => {
     const text = pageText();
     expect(text).toContain("Fictional candidates and sample wording. V-HINT gives an indication. People make the decision.");
     expect(document.querySelector("progress, [role=progressbar]")).toBeNull();
+  });
+});
+
+describe("Join and Stay (LANDING_PAGE.md section 10)", () => {
+  it("shows the block and the sample section before BGV, in the locked words", () => {
+    render(<ReportPage />);
+    const text = pageText();
+    for (const line of [
+      "Will they join? Will they stay?",
+      "Likely to join",
+      "Likely to stay for 3 years",
+      "Based on what the candidate told us. Not a promise.",
+    ]) {
+      expect(text).toContain(line);
+    }
+    expect(text.indexOf("Likely to join")).toBeLessThan(text.indexOf("Background verification"));
+    const block = document.getElementById("join-and-stay")!.textContent ?? "";
+    expect(block).not.toMatch(/predict|match|score/i);
+    expect(text).not.toMatch(/predict|score/i);
   });
 });
 

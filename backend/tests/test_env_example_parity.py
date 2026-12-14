@@ -6,8 +6,8 @@ WHY THIS EXISTS
 and it had drifted from `app/core/config.Settings` in BOTH directions. Keys
 the product reads were missing (`INBOUND_EMAIL_DOMAIN`,
 `INBOUND_WEBHOOK_SECRET`, `POSTGRES_MIGRATION_ROLE`,
-`SES_CONFIGURATION_SET`, the four `TRANSCRIBE_*`), several of which the pilot
-Terraform sets, so a laptop could not reproduce the deployed configuration
+`SES_CONFIGURATION_SET`, the four `TRANSCRIBE_*`), several of which a deployment
+sets, so a laptop could not reproduce the deployed configuration
 without reading the Python. And keys the product no longer read were still
 there (`SENDER_OTP_*` two weeks after the mailbox code went, the Cloud Run
 block a platform after Cloud Run went, the SMS vendor keys and `OTP_*` with no reader),
@@ -27,7 +27,7 @@ WHAT IS PINNED
 * Every `Settings` field a Terraform environment root SETS is documented,
   never internal. A value a deployment actually sets is deployment data by
   definition, and hiding it in the internal list is how a laptop stops
-  resembling the pilot.
+  resembling the deployment.
 """
 from __future__ import annotations
 
@@ -38,9 +38,7 @@ from app.core.config import Settings
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ENV_EXAMPLE = ROOT / ".env.example"
-TERRAFORM_ROOTS = tuple(
-    ROOT / "infra" / "legacy" / "environments" / env / "main.tf" for env in ("pilot", "staging", "production")
-)
+TERRAFORM_ROOTS = (ROOT / "infra" / "production" / "main.tf", *sorted((ROOT / "infra" / "modules").glob("*/*.tf")))
 
 #: Keys `.env.example` documents that are not `Settings` fields, and who reads
 #: each one. Nothing else may appear in the file.
@@ -144,7 +142,7 @@ INTERNAL_ONLY: dict[str, frozenset[str]] = {
     # arithmetic is written beside the fields in config.py and moves with the
     # instance, not per environment file.
     "database pool sizing tied to the instance class": frozenset({
-        "DB_MAX_OVERFLOW", "DB_POOL_RECYCLE_SECONDS", "DB_POOL_SIZE", "DB_POOL_TIMEOUT_SECONDS",
+        "DB_POOL_TIMEOUT_SECONDS",
     }),
     # pgvector index tuning and the reconciliation sweep's batch.
     "retrieval index tuning": frozenset({

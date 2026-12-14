@@ -207,8 +207,8 @@ export function EmploymentHistoryCard() {
         <CardContent className="space-y-3">
           {history.background === "fresher" ? (
             <p className="text-sm">
-              You told us you are a fresher, so no previous employment needs to
-              be verified.
+              You told us you are a fresher, so there is no previous employer
+              to contact.
             </p>
           ) : (
             <ul className="space-y-3">

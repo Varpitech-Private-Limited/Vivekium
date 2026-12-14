@@ -23,8 +23,7 @@ backend/demo_resumes/
 # Vendored, generated Emscripten/WASM glue for MediaPipe (proctoring face
 # detection). ~591 nodes of auto-generated runtime internals (EmscriptenEH,
 # ioctl_tcgets, st_blksize...) with zero architectural signal — found via a
-# "Surprising Connections" false-positive in GRAPH_REPORT.md pointing at
-# analysis-service/tests/test_no_disk.py.
+# "Surprising Connections" false-positive in GRAPH_REPORT.md.
 frontend/public/models/
 
 # Build/dependency noise, already excluded by .gitignore but pinned here too
