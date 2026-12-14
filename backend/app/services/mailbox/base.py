@@ -3,6 +3,8 @@ holds no database session, no tenant and no token storage. `service` owns all
 of that, so a provider is testable with an `httpx.MockTransport` alone."""
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
@@ -166,13 +168,37 @@ class InboundMessage:
     unverified: bool = False
 
 
-def dmarc_failed(headers) -> bool:
-    """Whether the RECEIVER's check of the From domain failed. Only the first
-    `Authentication-Results` counts: the receiver prepends its own, and any
-    later one arrived with the message and can claim anything."""
+def sender_unverified(headers, from_email: str) -> bool:
+    """Whether the RECEIVER saw no proof that the message is from its From domain.
+
+    Only the first `Authentication-Results` counts: the receiver prepends its
+    own, and any later one arrived with the message and can claim anything. No
+    header at all means mail that never left the company's own system.
+
+    A DMARC (or Exchange composite) verdict decides. With no verdict, SPF or
+    DKIM must pass for the From domain: a pass for the sender's own unrelated
+    domain proves nothing.
+    """
     for header in headers:
-        if str(header.get("name", "")).lower() == "authentication-results":
-            return "dmarc=fail" in str(header.get("value", "")).lower()
+        if str(header.get("name", "")).lower() != "authentication-results":
+            continue
+        value = re.sub(r"\([^)]*\)", " ", str(header.get("value", "")).lower())
+        if "dmarc=fail" in value or "compauth=fail" in value:
+            return True
+        if "dmarc=pass" in value:
+            return False
+        domain = from_email.rsplit("@", 1)[-1].lower()
+        return not any(_aligned_pass(clause, domain) for clause in value.split(";"))
+    return False
+
+
+def _aligned_pass(clause: str, domain: str) -> bool:
+    if not re.search(r"\b(dkim|spf)=pass\b", clause):
+        return False
+    for found in re.findall(r"(?:header\.d|header\.i|smtp\.mailfrom)=([^\s;]+)", clause):
+        signer = found.rsplit("@", 1)[-1].strip('"')
+        if signer and (signer == domain or domain.endswith("." + signer) or signer.endswith("." + domain)):
+            return True
     return False
 
 

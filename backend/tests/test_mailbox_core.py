@@ -202,10 +202,31 @@ def test_the_send_endpoint_passes_only_the_sender_the_person_chose():
 
 
 def test_only_the_receivers_own_authentication_result_is_believed():
-    from app.services.mailbox.base import dmarc_failed
+    from app.services.mailbox.base import sender_unverified
 
-    receiver = {"name": "Authentication-Results", "value": "mx.example; dmarc=fail"}
-    forged = {"name": "Authentication-Results", "value": "evil; dmarc=pass"}
-    assert dmarc_failed([receiver, forged]) is True
-    assert dmarc_failed([forged, receiver]) is False  # order is the receiver's
-    assert dmarc_failed([]) is False  # internal mail carries none
+    def header(value):
+        return {"name": "Authentication-Results", "value": value}
+
+    failed, passed = header("mx.example; dmarc=fail"), header("evil; dmarc=pass")
+    assert sender_unverified([failed, passed], "a@example.test") is True
+    assert sender_unverified([passed, failed], "a@example.test") is False  # order is the receiver's
+    assert sender_unverified([], "a@example.test") is False  # internal mail carries none
+
+
+@pytest.mark.parametrize(
+    ("result", "unverified"),
+    [
+        ("mx.google.com; dkim=pass header.i=@example.test header.s=s", False),
+        ("mx.google.com; spf=pass (ok; really) smtp.mailfrom=a@mail.example.test", False),
+        ("spf=pass (sender IP is 192.0.2.1) smtp.mailfrom=example.test; dkim=none; dmarc=none", False),
+        ("mx.google.com; dkim=pass header.i=@evil.test; spf=pass smtp.mailfrom=x@evil.test", True),
+        ("mx.google.com; spf=softfail smtp.mailfrom=a@example.test", True),
+        ("mx.google.com; spf=temperror smtp.mailfrom=a@example.test; dmarc=temperror", True),
+        ("spf=pass smtp.mailfrom=example.test; compauth=fail reason=001", True),
+    ],
+)
+def test_without_a_dmarc_verdict_the_from_domain_must_itself_pass(result, unverified):
+    from app.services.mailbox.base import sender_unverified
+
+    headers = [{"name": "Authentication-Results", "value": result}]
+    assert sender_unverified(headers, "a@example.test") is unverified

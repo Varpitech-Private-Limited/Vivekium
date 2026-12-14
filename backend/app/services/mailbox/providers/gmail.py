@@ -33,7 +33,7 @@ from app.services.mailbox.base import (
     TokenSet,
     TransientError,
     WatchState,
-    dmarc_failed,
+    sender_unverified,
 )
 
 logger = logging.getLogger(__name__)
@@ -503,7 +503,7 @@ def _parse_message(data: dict) -> InboundMessage:
         reference=headers.get("x-vivekium-ref") or None,
         is_outbound="SENT" in labels,
         labels=labels,
-        unverified="SPAM" in labels or dmarc_failed(payload.get("headers", [])),
+        unverified="SPAM" in labels or sender_unverified(payload.get("headers", []), from_email),
     )
 
 
