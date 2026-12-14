@@ -153,6 +153,7 @@ def test_mail_events_reach_the_api_route_that_records_them():
     """They went to a queue nothing read, so no bounce was ever recorded."""
     mail = (MODULES / "mail" / "main.tf").read_text(encoding="utf-8")
     assert "sns_destination" in mail
+    assert "kms_master_key_id = aws_kms_key.events.arn" in mail
     assert "aws_sqs_queue" not in mail and "aws_cloudwatch_event" not in mail
     call = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
     assert "SES_SNS_TOPIC_ARN              = module.mail.events_topic_arn" in call

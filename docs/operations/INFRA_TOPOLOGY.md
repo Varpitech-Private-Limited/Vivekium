@@ -53,7 +53,7 @@ One VPC across two availability zones, public and private subnets. Gateway endpo
 
 ## 7. Mail (`mail`)
 
-SES identity `vivekium.com` with DKIM and MAIL FROM, configuration set named on every send (register I-20). Delivery, bounce, complaint and reject events go to the SNS topic `vivekium-mail-events`, which posts them to the api route `/api/v1/email-senders/events/ses`; the route checks the SNS signature and records them on `email_log`. SES account suppression stops further mail to a bounced or complaining address. SES production access was denied and the account is in the sandbox (audit finding C2).
+SES identity `vivekium.com` with DKIM and MAIL FROM, configuration set named on every send (register I-20). Delivery, bounce, complaint and reject events go to the SNS topic `vivekium-mail-events` (encrypted with its own KMS key, register I-59), which posts them to the api route `/api/v1/email-senders/events/ses`; the route checks the SNS signature and records them on `email_log`. SES account suppression stops further mail to a bounced or complaining address. SES production access was denied and the account is in the sandbox (audit finding C2).
 
 **Sandbox rule.** While `aws sesv2 get-account` shows `ProductionAccessEnabled: false`, SES delivers only to verified identities: any `@vivekium.com` address (the domain identity) and each address verified on its own. Every other recipient is refused with `MessageRejected` ("Email address is not verified"), at most 200 messages a day, 1 a second. In the sandbox SES also checks IAM against each recipient's identity ARN, so the worker role holds `identity/*` only under the condition `ses:FromAddress` is `contact@` or `noreply@vivekium.com` (statement `SandboxRecipients`).
 

@@ -329,6 +329,7 @@ The owner pre-approved every decision needed to complete the production defect m
 | I-04 | `main` is the only deployable branch; pilot is built and deployed from a commit on `main`, verified by image digest. | Implemented | [../operations/BRANCH_PROTECTION.md](../operations/BRANCH_PROTECTION.md) |
 | I-05 | Development storage hygiene: one Compose project, temporary worktrees, reproducible artifacts are not data. | Implemented | [../development-storage-policy.md](../development-storage-policy.md) |
 | I-06 | OpenTelemetry is the only tracer. | Implemented | `services/observability/otel.py` |
+| I-59 | The mail events SNS topic is encrypted with its own KMS key (owner 2026-12-14): about 1 USD a month, rising to about 3 USD after two yearly rotations. An exception to the near-zero idle direction: the events carry recipient addresses and SES cannot use the AWS-managed SNS key. | Implemented, not released | `infra/modules/mail` |
 
 ---
 

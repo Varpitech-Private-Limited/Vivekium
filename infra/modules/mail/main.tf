@@ -1,4 +1,5 @@
 data "aws_region" "current" {}
+data "aws_partition" "current" {}
 data "aws_caller_identity" "current" {}
 
 locals {
@@ -24,8 +25,50 @@ resource "aws_sesv2_configuration_set" "this" {
 
 # SES posts delivery, bounce and complaint events to SNS, and SNS posts them to
 # the API, which checks the signature and records them on email_log.
+# The events carry recipient addresses, and SES cannot publish to a topic
+# encrypted with the AWS-managed SNS key, so the topic has its own (I-59).
+data "aws_iam_policy_document" "events_key" {
+  # Delegates the key to the account, so IAM policies can administer it.
+  statement {
+    sid = "AccountAdmin"
+    actions = [
+      "kms:Create*", "kms:Describe*", "kms:Enable*", "kms:List*", "kms:Put*",
+      "kms:Update*", "kms:Revoke*", "kms:Disable*", "kms:Get*", "kms:Delete*",
+      "kms:TagResource", "kms:UntagResource", "kms:ScheduleKeyDeletion",
+      "kms:CancelKeyDeletion",
+    ]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root"]
+    }
+  }
+
+  statement {
+    sid       = "SesEncrypt"
+    actions   = ["kms:GenerateDataKey*", "kms:Decrypt"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["ses.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+}
+
+resource "aws_kms_key" "events" {
+  description         = "${var.name_prefix} mail events topic"
+  enable_key_rotation = true
+  policy              = data.aws_iam_policy_document.events_key.json
+}
+
 resource "aws_sns_topic" "events" {
-  name = "${var.name_prefix}-mail-events"
+  name              = "${var.name_prefix}-mail-events"
+  kms_master_key_id = aws_kms_key.events.arn
 }
 
 data "aws_iam_policy_document" "events_topic" {
