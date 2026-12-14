@@ -41,6 +41,7 @@ from app.models.company_registration import (
     CompanyRegistration,
 )
 from app.models.tenant import TENANT_ONBOARDING, Tenant
+from app.services import credits
 
 __all__ = [
     "AUDIENCE_ONBOARDING",
@@ -212,9 +213,12 @@ def clear_cookie(response) -> None:
 # ── Derived state ───────────────────────────────────────────────────────────
 
 async def has_paid(session: AsyncSession, tenant_id: uuid.UUID | None) -> bool:
-    """Whether the first monthly charge was captured and granted."""
+    """Whether the first monthly charge was captured and granted. A
+    billing-exempt company (register C-12) needs no purchase to activate."""
     if tenant_id is None:
         return False
+    if await credits.is_billing_exempt(session, tenant_id):
+        return True
     row = (
         await session.execute(
             text(

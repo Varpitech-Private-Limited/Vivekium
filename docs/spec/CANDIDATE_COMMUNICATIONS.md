@@ -237,3 +237,14 @@ working in production until that is done and observed.**
 
 - Candidate reply threading does not work on pilot (section 5).
 - The `/outreach` bulk email routes (`api/outreach.py`) and `/companies/me/email-templates` lost their last screen with the review page and the templates builder. A route nothing calls is deleted or declared in `tests/test_route_callers.py` with a reason; whether these two are still declared is not re-checked here.
+
+## Company mail through the company's own mailbox (I-58, built 2026-12-14, not yet verified live)
+
+Company-to-candidate mail does not use SES. A Super Admin enters the hiring address in Settings, Company email; the product detects Google Workspace or Microsoft 365 from the domain (MX and Microsoft realm lookups, a manual choice when unsure) and opens the provider's consent screen. The callback checks that the signed-in account is the address entered and that its domain is the company's, seals the refresh token, and the mailbox becomes the company's default sender.
+
+- **Sending.** `email_outbox` stamps `email_log.mailbox_connection_id` at queue time; `pickready.send_lifecycle_email` re-loads the connection at send time (same tenant, `active`) and sends through `services/mailbox/outbound`. The message appears in the mailbox's own Sent folder. No From field exists in the contract, so an arbitrary sender cannot be requested. `email_log.transport` is `gmail` or `graph`, `from_source` is `company_mailbox`.
+- **Failures.** Revoked or expired consent marks the connection `needs_reauth`, fails the email as `mailbox_reauth_required`, and reconnecting re-queues those emails from the last 24 hours. Rate limits and 5xx are retried by the task runtime; refusals of one message are terminal for that email.
+- **Replies.** Gmail `users.watch` through Pub/Sub and Graph change notifications hit `/api/v1/webhooks/gmail` and `/graph` (a shared URL token), which only queue `pickready.mailbox_push`; the sync re-reads from a stored cursor (Gmail history id, Graph delta link), writes `mailbox_messages` once per provider message, and matches a reply by our `X-Vivekium-Ref` header, then provider thread id, then the In-Reply-To chain, always within that one mailbox. A match is posted into the candidate's conversation as an email message. `pickready.reconcile_mailboxes` re-reads every mailbox nightly and renews subscriptions. Mail that matches nothing we sent is never stored.
+- **Platform mail is separate.** Security codes, verification, reminders and announcements stay on SES (`services/security_email`, `services/ses_service`); `tests/test_mailbox_core.py` fails if those modules or any other platform mail module import the mailbox package.
+
+A reply is filed as the candidate's only if the receiving provider did not mark it as spam and its authentication result proves the From domain (DMARC pass, or with no DMARC verdict an SPF or DKIM pass for that domain). Otherwise it stays in the company's mailbox only.

@@ -72,7 +72,7 @@ __all__ = [
     "credits_from_subunits",
     "grant",
     "has_positive_balance",
-    "is_demo_tenant",
+    "is_billing_exempt",
     "LOW_BALANCE_FRACTION",
     "summarize",
 ]
@@ -364,8 +364,10 @@ async def consume(
     return True
 
 
-async def is_demo_tenant(session: AsyncSession, tenant_id: uuid.UUID) -> bool:
-    """A permanent demonstration company, exempt from every billing REFUSAL.
+async def is_billing_exempt(session: AsyncSession, tenant_id: uuid.UUID) -> bool:
+    """A permanent demonstration company (`is_demo`) or an internal company
+    (`billing_exemption = 'internal'`), exempt from every billing REFUSAL.
+    The one answer: every gate asks this, none re-derives it.
 
     Read straight from `tenants`, which is a global table with no RLS policy, so
     this answers correctly from a tenant-scoped session and from a webhook's
@@ -378,7 +380,11 @@ async def is_demo_tenant(session: AsyncSession, tenant_id: uuid.UUID) -> bool:
     """
     flag = (
         await session.execute(
-            text("SELECT is_demo FROM tenants WHERE id = :tid"), {"tid": str(tenant_id)}
+            text(
+                "SELECT is_demo OR billing_exemption = 'internal' "
+                "FROM tenants WHERE id = :tid"
+            ),
+            {"tid": str(tenant_id)},
         )
     ).scalar()
     return bool(flag)
@@ -423,7 +429,7 @@ async def can_start_assessment(
     unit = consumption_subunits(EVENT_COMPLETED, role_classification)
     assert unit is not None  # EVENT_COMPLETED is always billable
     required = unit * count
-    if await is_demo_tenant(session, tenant_id):
+    if await is_billing_exempt(session, tenant_id):
         return True, credits_from_subunits(required), credits_from_subunits(
             await balance_subunits(session, tenant_id)
         )
@@ -528,7 +534,7 @@ async def _sync_warning_flags(session: AsyncSession, tenant_id: uuid.UUID) -> No
     and the flag stays set (the in-app banner from the summary API still
     shows).
     """
-    if await is_demo_tenant(session, tenant_id):
+    if await is_billing_exempt(session, tenant_id):
         return
     balance = await balance_subunits(session, tenant_id)
     for level, threshold_credits, flag_column in (
@@ -574,7 +580,7 @@ async def has_positive_balance(session: AsyncSession, tenant_id: uuid.UUID) -> b
     has run assessments has a negative ledger like any other, and asking the
     balance first would gate the one set of accounts that must never be gated.
     """
-    if await is_demo_tenant(session, tenant_id):
+    if await is_billing_exempt(session, tenant_id):
         return True
     await credit_lots.expire_due(session, tenant_id)
     return await balance_subunits(session, tenant_id) > 0
@@ -644,7 +650,7 @@ async def summarize(session: AsyncSession, tenant_id: uuid.UUID) -> BalanceSumma
     )
 
     balance = granted - consumed - expired
-    demo = await is_demo_tenant(session, tenant_id)
+    demo = await is_billing_exempt(session, tenant_id)
     in_deficit = balance < 0 and not demo
 
     lots = await credit_lots.live_lots(session, tenant_id)

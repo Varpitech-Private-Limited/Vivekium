@@ -61,6 +61,26 @@ async def ensure_owner(url: str, email: str) -> bool:
         await engine.dispose()
 
 
+async def grant_billing_exemption(url: str, request: dict) -> dict:
+    """The operator script, run from here because the production database is
+    private and only this function is invoked by hand with AWS credentials."""
+    from app.scripts.grant_internal_billing_exemption import run
+
+    engine = create_async_engine(url)
+    try:
+        status, lines = await run(
+            domain=request.get("domain", ""),
+            admin_email=request.get("admin_email"),
+            reason=request.get("reason"),
+            apply=request.get("apply") is True,
+            revoke=request.get("revoke") is True,
+            factory=async_sessionmaker(engine, expire_on_commit=False),
+        )
+    finally:
+        await engine.dispose()
+    return {"status": status, "lines": lines}
+
+
 def lambda_handler(event, context):
     from alembic import command
     from alembic.config import Config
@@ -70,6 +90,11 @@ def lambda_handler(event, context):
     if not (settings.db_secret_arn and settings.db_endpoint and settings.db_name):
         raise RuntimeError("DB_SECRET_ARN, DB_ENDPOINT and DB_NAME are required")
     os.environ["DATABASE_URL"] = _master_url(settings.db_secret_arn, settings.db_endpoint, settings.db_name)
+    request = (event or {}).get("grant_internal_billing_exemption")
+    if request is not None:
+        result = asyncio.run(grant_billing_exemption(os.environ["DATABASE_URL"], request))
+        print(json.dumps(result))
+        return result
     get_settings.cache_clear()
     config = Config(str(ALEMBIC_INI))
     command.upgrade(config, "head")

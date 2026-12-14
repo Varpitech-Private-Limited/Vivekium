@@ -91,6 +91,8 @@ module "functions" {
     FRONTEND_URL = local.app_origin
     # The business site holds the sign-in page and calls the API here (V-51).
     CORS_ALLOWED_ORIGINS = "https://${var.domain}"
+    # Google and Microsoft send a connecting company back here (register I-58).
+    MAILBOX_OAUTH_REDIRECT_BASE = local.app_origin
     # The provider sign-in (register I-35); the migrate function seeds its row.
     OWNER_EMAIL = "manjunath@${var.domain}"
     # The bucket browsers upload to and every application file lives in (task 3.7).

@@ -414,6 +414,13 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
         )
         return {"status": row.status, "resent": False}
 
+    # COMPANY MAIL GOES OUT THROUGH THE COMPANY'S OWN MAILBOX (register I-20,
+    # 2026-12-14): a row queued with a connected mailbox never touches SES.
+    if row.mailbox_connection_id is not None:
+        from app.services.mailbox import outbound
+
+        return await outbound.deliver(session, row)
+
     # ── The sender validation chokepoint (Corporate Email System spec
     #    sections 10 and 11) ─────────────────────────────────────────────────
     # When the row carries a sender, the sender is re-loaded HERE, at send
@@ -3374,3 +3381,77 @@ from app.workers import tasks_jobs  # noqa: E402,F401
 from app.workers import tasks_webhooks  # noqa: E402,F401
 # The direct-upload check (rebuild phase 3, task 3.7), registered the same way.
 from app.workers import tasks_uploads  # noqa: E402,F401
+
+
+# ── Company mailboxes (register I-20, 2026-12-14) ────────────────────────────
+
+
+@task(
+    name="pickready.sync_mailbox",
+    queue=Queue.MAIL,
+    rls="tenant",
+    max_attempts_setting="delivery_max_retries",
+    backoff_seconds=60.0,
+    backoff_max_seconds=300.0,
+)
+def sync_mailbox(connection_id: str):
+    """Read one connected mailbox from its cursor and file candidate replies.
+
+    Dispatched after a connect, by a push notification, and by the nightly
+    reconcile. Safe to run twice at once or out of order: `mailbox_messages`
+    is unique per provider message, so a message is filed exactly once.
+    """
+    async def _task():
+        from app.models.mailbox import MailboxConnection
+        from app.services.mailbox import service
+
+        tenant_id = await _resolve_tenant_id("mailbox", connection_id)
+        if tenant_id is None:
+            return {"status": "skipped", "reason": "mailbox not found"}
+        async with _tenant_worker_session(tenant_id) as session:
+            connection = await session.get(MailboxConnection, uuid.UUID(connection_id))
+            if connection is None:
+                return {"status": "skipped", "reason": "mailbox not found"}
+            await service.ensure_watch(session, connection)
+            report = await service.sync(session, connection)
+            await session.commit()
+            return {
+                "status": connection.status,
+                "fetched": report.fetched,
+                "new": report.new,
+                "matched": report.matched,
+                "posted": report.posted,
+                "cursor_reset": report.cursor_reset,
+            }
+
+    return _run(_task())
+
+
+@task(
+    name="pickready.reconcile_mailboxes",
+    queue=Queue.DATA_DUTIES,
+    rls="bypass",
+    rls_reason="a sweep: one run reads every tenant's connected mailboxes",
+)
+def reconcile_mailboxes():
+    """Nightly: re-read every active mailbox that can read replies, so a push
+    notification that never arrived costs a day at worst, and renew watches."""
+    async def _task():
+        from sqlalchemy import select
+
+        from app.models.mailbox import MAILBOX_ACTIVE, MailboxConnection
+
+        async with _worker_session() as session:
+            ids = (
+                await session.execute(
+                    select(MailboxConnection.id).where(
+                        MailboxConnection.status == MAILBOX_ACTIVE,
+                        MailboxConnection.can_read.is_(True),
+                    )
+                )
+            ).scalars().all()
+        for connection_id in ids:
+            dispatch("pickready.sync_mailbox", args=[str(connection_id)])
+        return {"dispatched": len(ids)}
+
+    return _run(_task())

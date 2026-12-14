@@ -31,6 +31,7 @@ from app.api import (
     conversations,
     dashboard,
     email_senders,
+    mailboxes,
     emails,
     employer_pages,
     intelligence,
@@ -212,6 +213,8 @@ app.include_router(
     prefix=f"{API_PREFIX}/email-senders",
     tags=["email-senders"],
 )
+# Company mailboxes: OAuth to Google Workspace / Microsoft 365 (I-20, 2026-12-14).
+app.include_router(mailboxes.router, prefix=f"{API_PREFIX}/mailboxes", tags=["mailboxes"])
 app.include_router(pipeline.router, prefix=f"{API_PREFIX}/pipeline", tags=["pipeline"])
 app.include_router(provider.router, prefix=f"{API_PREFIX}/provider", tags=["provider"])
 # Business Development Portal, the fourth portal (/bd in the UI and the API).

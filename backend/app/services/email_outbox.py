@@ -80,6 +80,7 @@ from app.models.email_log import (
 )
 from app.models.email_sender import SENDER_ACTIVE, ClientEmailSender
 from app.services.email_sender_resolution import default_active_sender
+from app.services.mailbox import service as mailbox_service
 from app.workers.dispatch import dispatch_after_commit
 
 logger = logging.getLogger(__name__)
@@ -200,7 +201,17 @@ async def queue_candidate_email(
     if thread and candidate_id is None:
         raise ValueError("a threaded email needs the candidate it is written to")
 
-    sender_id = await resolve_sender(session, tenant_id, requested_sender_id)
+    # THE COMPANY'S CONNECTED MAILBOX WINS (register I-20, 2026-12-14): company
+    # mail leaves through it, not SES. A sender the caller NAMED is still the
+    # legacy corporate-sender path until that registration is retired.
+    mailbox = (
+        await mailbox_service.sending_connection(session, tenant_id)
+        if requested_sender_id is None
+        else None
+    )
+    sender_id = (
+        None if mailbox is not None else await resolve_sender(session, tenant_id, requested_sender_id)
+    )
 
     values = {
         "id": uuid.uuid4(),
@@ -217,6 +228,7 @@ async def queue_candidate_email(
         "generated_by_ai": generated_by_ai,
         "sent_by": sent_by,
         "sender_id": sender_id,
+        "mailbox_connection_id": mailbox.id if mailbox is not None else None,
         "dedupe_key": dedupe_key,
         "conversation_id": conversation_id,
     }
@@ -436,6 +448,19 @@ async def settle_thread_message(
             "WHERE email_log_id = :id AND delivery_status = 'pending'"
         ),
         {"id": str(email_log_id), "state": state, "detail": detail},
+    )
+
+
+async def reopen_thread_message(session: AsyncSession, email_log_id: uuid.UUID) -> None:
+    """A failed email put back in the queue is pending again on its thread
+    message, or `settle_thread_message` could never record that it went."""
+    await session.execute(
+        text(
+            "UPDATE conversation_messages SET delivery_status = 'pending', "
+            " delivery_detail = NULL "
+            "WHERE email_log_id = :id AND delivery_status = 'failed'"
+        ),
+        {"id": str(email_log_id)},
     )
 
 

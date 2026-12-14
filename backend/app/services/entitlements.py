@@ -33,8 +33,9 @@ THE ACTIONS
   a finished assessment into its report. Refused at zero; the worker HOLDS
   rather than fails, and the release sweep picks it up after a top-up.
 
-A demonstration tenant is never refused (`credits.is_demo_tenant`, inside
-the wrapped functions), exactly as before.
+A demonstration tenant or an internal company (register C-12) is never refused
+(`credits.is_billing_exempt`, inside the wrapped functions); its usage is still
+ledgered.
 """
 from __future__ import annotations
 

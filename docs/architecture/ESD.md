@@ -165,7 +165,7 @@ Background verification: the candidate's employment history is submitted once an
 
 ## 15. Billing
 
-The C-11 plans live in `billing_plans` (read-only to the application, seeded by migration `0140_credits_billing_plans`), published by `GET /billing/public/plans` and bought as one Razorpay Order each. An append-only credit ledger in integer sub-units (60 per credit) with idempotency keys, lots that roll over three months, GST invoices. Retired monthly subscriptions still settle their renewals (OPEN T-04). Gates ask `services/entitlements.py`. Demonstration tenants are exempt from refusals, never from records. Register C-01 to C-11; code `services/credit_packs.py`, `credits.py`, `monthly_plans.py`.
+The C-11 plans live in `billing_plans` (read-only to the application, seeded by migration `0140_credits_billing_plans`), published by `GET /billing/public/plans` and bought as one Razorpay Order each. An append-only credit ledger in integer sub-units (60 per credit) with idempotency keys, lots that roll over three months, GST invoices. Retired monthly subscriptions still settle their renewals (OPEN T-04). Gates ask `services/entitlements.py`. Demonstration tenants are exempt from refusals, never from records. So is an internal company (`tenants.billing_exemption = 'internal'`, C-12, set only by `scripts/grant_internal_billing_exemption.py` and guarded by a trigger); both answer through the one `credits.is_billing_exempt`, which also lets such a company activate without a purchase. Register C-01 to C-11; code `services/credit_packs.py`, `credits.py`, `monthly_plans.py`.
 
 ## 16. Business development
 

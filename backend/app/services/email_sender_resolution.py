@@ -36,6 +36,7 @@ from app.models.tenant import Tenant
 logger = logging.getLogger(__name__)
 
 SOURCE_COMPANY_SENDER = "company_sender"
+SOURCE_COMPANY_MAILBOX = "company_mailbox"
 SOURCE_PLATFORM_FALLBACK = "platform_fallback"
 SOURCE_PLATFORM = "platform"
 SOURCE_SECURITY = "security"
@@ -43,6 +44,7 @@ SOURCE_SECURITY = "security"
 #: Mirrored by migration 0140. Keep both in step.
 FROM_SOURCES: tuple[str, ...] = (
     SOURCE_COMPANY_SENDER,
+    SOURCE_COMPANY_MAILBOX,
     SOURCE_PLATFORM_FALLBACK,
     SOURCE_PLATFORM,
     SOURCE_SECURITY,

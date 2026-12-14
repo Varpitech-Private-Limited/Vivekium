@@ -99,6 +99,7 @@ from app.services.email_senders import (
     validate_business_email,
 )
 from app.services.email_senders.eligibility import check_sender_eligibility
+from app.services.mailbox import service as mailbox_service
 from app.services.rate_limit import rate_limit
 from app.workers.dispatch import dispatch_after_commit
 from pydantic import BaseModel
@@ -194,7 +195,9 @@ async def list_senders(
     can_authorize = await rbac.has_capability(
         session, user.tenant_id, user.role, caps.AUTHORIZE_EMAIL_SENDERS, user.user_id
     )
+    mailbox = await mailbox_service.sending_connection(session, user.tenant_id)
     return SenderListOut(
+        company_mailbox=mailbox.email if mailbox is not None else None,
         senders=[await _sender_out(r) for r in rows],
         can_manage=can_manage,
         can_authorize=can_authorize,

@@ -54,6 +54,8 @@ class SenderListOut(BaseModel):
     #: What the CALLER may do, so the UI renders only reachable controls.
     can_manage: bool
     can_authorize: bool
+    #: The connected company mailbox mail leaves from unless a sender is chosen.
+    company_mailbox: str | None = None
 
 
 # The OTP request/response pair was DELETED rather than deprecated when the

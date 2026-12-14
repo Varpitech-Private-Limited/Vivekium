@@ -44,6 +44,20 @@ No other workflow reaches production. The pilot pipeline and its Terraform (`inf
 
 Application secrets are SecureString parameters under `/vivekium/production/` (webhooks: `/vivekium/production/webhooks/`), typed by the owner and read at cold start. Terraform never writes a value. Which are still missing on production is in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md).
 
+## Internal billing exemption (register C-12)
+
+The database is private, so the operator script runs inside the `vivekium-migrate` function, from an explicit event. It is a dry run unless `apply` is the JSON value `true`; `revoke: true` clears the exemption. Run after the company has registered and verified its mailbox.
+
+```powershell
+'{"grant_internal_billing_exemption":{"domain":"straftstudio.com","admin_email":"admin@straftstudio.com","reason":"Owner statement 2026-12-14","apply":false}}' | Set-Content -Encoding ascii grant.json
+```
+
+```powershell
+aws lambda invoke --function-name vivekium-migrate --payload fileb://grant.json --profile vivekium-admin --region ap-south-1 grant-result.json
+```
+
+`grant-result.json` holds `status` (0 done or dry run, 2 refused) and the sentence explaining it.
+
 ## Region
 
 `ap-south-1` is the owner's choice (register I-30, I-44): the product bills in INR and its candidates and their personal data are in India. The region reaches Terraform as `TF_VAR_region` from the repository variable `AWS_REGION` and `infra/production/terraform.tfvars`.
