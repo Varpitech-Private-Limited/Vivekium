@@ -143,7 +143,13 @@ async def test_the_interviewer_reads_the_block_without_compensation(world) -> No
                     context=_context(fx),
                 )
     text = result.value.text
-    assert "Ingestion replay tool" in text
+    assert "Project 1" in text
+    # S-32: parsed information only. The candidate's own name and description
+    # for the project, and the model's interpretation, never reach an agent.
+    for unparsed in (
+        "Ingestion replay tool", "Replays a Kafka topic", "A working replay tool",
+    ):
+        assert unparsed not in text, unparsed
     assert "Python" in text and "Kafka" in text
     assert "No load test is included." in text
     for leaked in ("expected_ctc", "4,00,000", "salary", "raise"):

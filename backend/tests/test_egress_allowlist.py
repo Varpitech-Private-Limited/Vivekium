@@ -215,9 +215,9 @@ async def test_a_redirect_to_the_metadata_endpoint_is_refused() -> None:
 @pytest.mark.asyncio
 async def test_a_redirect_within_the_allowlist_is_followed() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "api.github.com":
+        if request.url.path == "/repos/a/b":
             return httpx.Response(
-                302, headers={"location": "https://raw.githubusercontent.com/a/b"}
+                302, headers={"location": "https://api.github.com/repos/a/c"}
             )
         return httpx.Response(200, content=b"file body")
 

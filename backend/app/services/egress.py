@@ -79,11 +79,8 @@ class EgressRefused(RuntimeError):
 #: with a stated reason rather than a condition somebody buried in a fetcher.
 ALLOWED_HOSTS: dict[str, str] = {
     "api.github.com": (
-        "Public repository metadata and tree listing for Project Evidence "
-        "Intelligence."
-    ),
-    "raw.githubusercontent.com": (
-        "Public repository file content for Project Evidence Intelligence."
+        "Public repository metadata, tree listing and file content (git blobs "
+        "API) for Project Evidence Intelligence."
     ),
     "api.tavily.com": (
         "The AI Reach and Company Research web search provider. Reached through "
