@@ -1,6 +1,6 @@
 # Landing page (vivekium.com)
 
-**Status:** built in the repository; not deployed from this change. The wording is the 7 December rule book; the shape (home page with the city drawing and the screen carousels, plus sub-pages) is U-11, 2026-12-11. Section 10 (Join and Stay, 2026-12-11) is decided, pending: being built on branch `feat/join-and-stay`.
+**Status:** built in the repository; not deployed from this change. The wording is the 7 December rule book; the shape (home page with the city drawing and the screen carousels, plus sub-pages) is U-11, 2026-12-11. Section 10 (Join and Stay, 2026-12-11) is built and released, 2026-12-14 ([../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md](../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)).
 **Source:** the landing page guidelines dated 7 December 2026, with the landing prototype (export) and the V-HINT Analysis sample page. Where the rule book and the prototype differ, the rule book wins (the guidelines say so). The guidelines are the owner's document; this page keeps the rules a builder needs and the rulings that apply to them.
 **Precedence:** the later dated owner statement wins. Items that conflict with an earlier owner statement are listed in section 6 with the ruling that settles them.
 
@@ -120,7 +120,7 @@ Rulings: the pricing copy's "End-to-end talent acquisition tool" is replaced by 
 
 ## 10. Join and Stay (V-53, V-54, V-58)
 
-**Status:** decided, pending: being built on branch `feat/join-and-stay`. The page on `main` has none of the lines below. **Source:** the owner's "Join and Stay: landing page and product embedding", 2026-12-11. The locked wording of V-54 is used exactly; the product rules are in [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) section 18.
+**Status:** built and released to production on 2026-12-14 ([../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md](../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)); `https://vivekium.com/report` serves the block. Owner questions O-J1 to O-J5 stay open. **Source:** the owner's "Join and Stay: landing page and product embedding", 2026-12-11. The locked wording of V-54 is used exactly; the product rules are in [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) section 18.
 
 | Place | Change |
 |---|---|
