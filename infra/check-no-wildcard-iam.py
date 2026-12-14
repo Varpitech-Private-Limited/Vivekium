@@ -86,6 +86,13 @@ OWNER_RULED_DOCUMENTS = {
     "workload_boundary": "a permissions BOUNDARY, which caps and never grants. Each workload role carries its own narrow policy; this lists the data-plane verbs a role may ever hold.",
 }
 
+#: KMS KEY POLICIES. A key policy is attached to one key, so `resources = ["*"]`
+#: can only mean that key, and KMS offers no ARN to write there. Only the
+#: resource is excused: a wildcard action or principal is still a finding.
+KEY_POLICY_DOCUMENTS = {
+    "events_key": "the mail events topic key (modules/mail).",
+}
+
 #: AWS managed policies whose grant crosses the whole account. Checked by name,
 #: because none of them contains an asterisk anything could grep for.
 ACCOUNT_WIDE_MANAGED_POLICIES = (
@@ -167,7 +174,7 @@ def main() -> int:
                     f"That grants every operation the service will ever add."
                 )
 
-            if re.search(r'"\*"', resources):
+            if re.search(r'"\*"', resources) and owner not in KEY_POLICY_DOCUMENTS:
                 unexplained = listed - RESOURCELESS_ACTIONS.keys()
                 if unexplained:
                     findings.append(
