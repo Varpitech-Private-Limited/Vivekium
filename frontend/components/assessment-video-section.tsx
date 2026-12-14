@@ -22,6 +22,11 @@
 //   * The metadata GET carries no bucket name and no object key.
 //   * A presigned URL is fetched only when the person clicks Preview or
 //     Download, is used immediately, and is never stored anywhere.
+//   * Preview loads the whole compressed MP4 into memory and plays it from a
+//     blob URL (V-31, V-49). The fetch skips the HTTP cache and the object is
+//     served Cache-Control: no-store, so no copy reaches disk; the blob URL is
+//     revoked when the player closes or the section unmounts. Pressing the
+//     button again loads it again.
 //   * The Download button exists only when the server says the candidate
 //     consented (`download_available`); otherwise the reason is shown instead
 //     of a dead control.
@@ -70,6 +75,18 @@ export function AssessmentVideoSection({ linkId }: { linkId: string }) {
   const [working, setWorking] = React.useState<"preview" | "download" | "retry" | null>(
     null
   );
+  // Aborts an in-flight video load when the section unmounts, so no blob URL
+  // is minted after nothing is left to revoke it.
+  const loadAbort = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => loadAbort.current?.abort(), []);
+  // The viewing copy lives only in memory: release it whenever the player
+  // closes, the link changes or the section unmounts (V-49).
+  React.useEffect(
+    () => () => {
+      if (playerUrl) URL.revokeObjectURL(playerUrl);
+    },
+    [playerUrl],
+  );
 
   const load = React.useCallback(() => {
     let cancelled = false;
@@ -114,13 +131,25 @@ export function AssessmentVideoSection({ linkId }: { linkId: string }) {
   const openPreview = async () => {
     setWorking("preview");
     try {
-      // The URL is minted on click, handed straight to the player and never
-      // stored. It expires server-side; a fresh click mints a fresh one.
+      // The URL is minted on click, used for one fetch and never stored.
       const delivery = await apiPost<VideoDelivery>(
         `/videos/links/${linkId}/preview`
       );
-      setPlayerUrl(delivery.url);
+      loadAbort.current?.abort();
+      const controller = new AbortController();
+      loadAbort.current = controller;
+      // shortcut: the whole file is held in memory, fine for one interview
+      // recording; stream through MediaSource if recordings grow past that.
+      const res = await fetch(delivery.url, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error("The video could not be loaded.");
+      const blob = await res.blob();
+      if (controller.signal.aborted) return;
+      setPlayerUrl(URL.createObjectURL(blob));
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
       toast({
         title: "Preview unavailable",
         description:
@@ -231,6 +260,13 @@ export function AssessmentVideoSection({ linkId }: { linkId: string }) {
             </p>
           ) : null}
 
+          {working === "preview" ? (
+            <p role="status" className="flex items-center gap-2 text-sm">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              Loading the video. This can take a moment.
+            </p>
+          ) : null}
+
           {access.preview_available ? (
             <div className="flex flex-wrap items-center gap-2">
               {playerUrl === null ? (
@@ -291,22 +327,19 @@ export function AssessmentVideoSection({ linkId }: { linkId: string }) {
           ) : null}
 
           {playerUrl !== null ? (
-            // Plain HTML5 playback: the stored object is an mp4 the browser
-            // plays natively, and S3 serves the player's seek (range) requests
-            // itself. Nothing else is loaded for this.
+            // Plain HTML5 playback of the in-memory copy: the stored object is
+            // an mp4 the browser plays natively.
             <video
               controls
               autoPlay
-              preload="metadata"
               className="aspect-video w-full rounded-lg border bg-navy-900"
               src={playerUrl}
               onError={() => {
-                // The likeliest cause is an expired URL after a long pause.
                 setPlayerUrl(null);
                 toast({
                   title: "Playback stopped",
                   description:
-                    "The viewing session expired. Use Preview video to start a new one.",
+                    "The video could not be played. Use Preview video to load it again.",
                 });
               }}
             >
