@@ -100,6 +100,7 @@ module "functions" {
 
     # Email is SES only (register I-20); every send names the configuration set.
     SES_CONFIGURATION_SET          = module.mail.configuration_set_name
+    SES_SNS_TOPIC_ARN              = module.mail.events_topic_arn
     PLATFORM_SENDER_EMAIL          = "contact@${var.domain}"
     PLATFORM_SECURITY_SENDER_EMAIL = "noreply@${var.domain}"
   })
@@ -178,6 +179,8 @@ module "mail" {
   name_prefix = local.name_prefix
   domain      = var.domain
   zone_id     = aws_route53_zone.this.zone_id
+
+  events_webhook_url = "https://app.${var.domain}/api/v1/email-senders/events/ses"
 }
 
 module "schedules" {

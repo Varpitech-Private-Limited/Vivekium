@@ -13,6 +13,11 @@ variable "zone_id" {
   type = string
 }
 
+variable "events_webhook_url" {
+  description = "HTTPS address of the API route that records SES events."
+  type        = string
+}
+
 variable "mail_from_subdomain" {
   type    = string
   default = "mail"

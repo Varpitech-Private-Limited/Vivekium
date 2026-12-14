@@ -149,6 +149,16 @@ def test_the_worker_sends_mail_only_as_the_platform_identity():
     assert "SES_CONFIGURATION_SET          = module.mail.configuration_set_name" in call
 
 
+def test_mail_events_reach_the_api_route_that_records_them():
+    """They went to a queue nothing read, so no bounce was ever recorded."""
+    mail = (MODULES / "mail" / "main.tf").read_text(encoding="utf-8")
+    assert "sns_destination" in mail
+    assert "aws_sqs_queue" not in mail and "aws_cloudwatch_event" not in mail
+    call = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
+    assert "SES_SNS_TOPIC_ARN              = module.mail.events_topic_arn" in call
+    assert "/api/v1/email-senders/events/ses" in call
+
+
 def test_each_function_runs_the_image_of_its_runtime():
     """Phase 3 task 3.1: one Python image (api, worker, media task) and one
     Node image (web), each promoted by its own digest."""
