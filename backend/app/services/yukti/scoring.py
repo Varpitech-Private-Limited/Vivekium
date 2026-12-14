@@ -11,14 +11,13 @@ THE ARITHMETIC (all of it, and all of it here)
   when grounding excluded the item.
 * Part 5, company-need fit: the mean over the needs whose items survived
   grounding; excluded when the job lists no need or none survived.
-* Part 6, validation fit: `validation_fit.score`, excluded when nothing was
-  answered.
 * The PRE-ASSESSMENT score is the weighted mean over the PRESENT parts with the
-  weights renormalised, rounded to one decimal and clamped to 0..100. When none
-  of parts one to five survived, the link is `not_assessed` with the reason
-  `no_grounded_evidence`: part six alone is application paperwork, and ranking
-  a candidate on their notice period with nothing read from their resume would
-  present a form as a match.
+  weights renormalised (register S-21, 45/15/20/15/5), rounded to one decimal
+  and clamped to 0..100. When no part survived, the link is `not_assessed`
+  with the reason `no_grounded_evidence`.
+* The application answers (compensation, notice period, document readiness)
+  are NOT scored (S-21). `answers.words` turns them into words recorded in the
+  provenance, which the projection shows on a line of their own.
 
 WHAT IS STORED, AND WHAT IS NEVER STORED
 ----------------------------------------
@@ -30,7 +29,7 @@ read. It NEVER writes `match_score`, `match_rationale`, `match_breakdown_json`,
 `tier` or `prescreen_grade`: those are history, readable and frozen.
 
 The provenance records which parts were PRESENT and why the others were
-EXCLUDED, in words, and never a part's number. A JSON document holding six
+EXCLUDED, in words, and never a part's number. A JSON document holding five
 sub-scores is one careless projection away from a client, so the only numeric
 leaf it may carry is the contract version (`tests/test_yukti_scoring.py`
 walks it). The blended ranking score is not stored at all: it is derived in
@@ -60,7 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import locks
 from app.services.assessment_contract import BUCKET_MUST_HAVE, BUCKET_NICE_TO_HAVE
-from app.services.yukti import config, grounding, inputs, validation_fit
+from app.services.yukti import answers, config, grounding, inputs
 from app.services.yukti.grounding import GroundedJudgement
 
 logger = logging.getLogger(__name__)
@@ -99,7 +98,6 @@ def _bucket_score(judgement: GroundedJudgement, bucket: str) -> float | None:
 
 def component_scores(
     judgement: GroundedJudgement,
-    validation: validation_fit.ValidationFit,
     *,
     needs_listed: bool,
 ) -> tuple[dict[str, float], dict[str, str]]:
@@ -137,18 +135,13 @@ def component_scores(
             * 100.0
         )
 
-    if validation.score is None:
-        excluded[config.COMPONENT_VALIDATION] = config.EXCLUDED_NOT_ANSWERED
-    else:
-        present[config.COMPONENT_VALIDATION] = validation.score
-
     return present, excluded
 
 
 def pre_score(present: Mapping[str, float]) -> float | None:
     """The renormalised weighted mean over the present parts, 0..100, or None
-    when none of the model-judged parts is present."""
-    if not any(component in present for component in config.MODEL_COMPONENTS):
+    when no part is present."""
+    if not present:
         return None
     total_weight = sum(config.COMPONENT_WEIGHTS[c] for c in present)
     weighted = sum(config.COMPONENT_WEIGHTS[c] * v for c, v in present.items())
@@ -255,6 +248,7 @@ def _base_provenance(ctx: inputs.JobContext, *, model_id: str, prompt_version: s
         "model_id": model_id,
         "prompt_version": prompt_version,
         "task_type": config.TASK_TYPE,
+        "weights_version": config.WEIGHTS_VERSION,
     }
     if ctx.leadership_context_id is not None:
         # Which frozen leadership context the company-need part read (spec
@@ -271,15 +265,14 @@ def outcome_from_judgement(
     ctx: inputs.JobContext,
     candidate: inputs.CandidateInput,
     judgement: GroundedJudgement,
-    validation: validation_fit.ValidationFit,
+    answer_words: Mapping[str, str],
     *,
     model_id: str,
     prompt_version: str,
 ) -> YuktiOutcome:
-    """A grounded reading and the application answers, as a stored outcome."""
-    present, excluded = component_scores(
-        judgement, validation, needs_listed=bool(ctx.needs)
-    )
+    """A grounded reading, plus the application answers in words (shown,
+    never scored), as a stored outcome."""
+    present, excluded = component_scores(judgement, needs_listed=bool(ctx.needs))
     score = pre_score(present)
     provenance = _base_provenance(ctx, model_id=model_id, prompt_version=prompt_version)
     provenance.update(
@@ -288,7 +281,7 @@ def outcome_from_judgement(
             "components_excluded": {
                 c: excluded[c] for c in config.COMPONENTS if c in excluded
             },
-            "validation_parts": dict(validation.parts),
+            "validation_parts": dict(answer_words),
             "ungrounded": [dict(item) for item in judgement.ungrounded],
             "contradicted_negative": list(judgement.contradicted_negative),
             "tags_refused": [dict(item) for item in judgement.tags_refused],
@@ -520,7 +513,7 @@ async def score_links(
                 ctx,
                 candidate,
                 grounded,
-                validation_fit.score(getattr(link, "validation_json", None), compensation),
+                answers.words(getattr(link, "validation_json", None), compensation),
                 model_id=model_id,
                 prompt_version=prompt_version,
             )

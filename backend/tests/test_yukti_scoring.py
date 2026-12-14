@@ -21,9 +21,8 @@ from app.services.yukti.grounding import (
     GroundedSkill,
 )
 from app.services.yukti.inputs import CandidateInput, JobContext, NamedNeed
-from app.services.yukti.validation_fit import ValidationFit
 
-NO_VALIDATION = ValidationFit(None, MappingProxyType({}))
+NO_ANSWERS = MappingProxyType({})
 
 
 def _skill(name: str, bucket: str, priority: int) -> ContractSkill:
@@ -84,10 +83,10 @@ def _judgement(
     )
 
 
-def _outcome(judgement, validation=NO_VALIDATION, ctx=None):
+def _outcome(judgement, answer_words=NO_ANSWERS, ctx=None):
     ctx = ctx or _ctx()
     return scoring.outcome_from_judgement(
-        ctx, _candidate(), judgement, validation, model_id="gpt-6.1-terra", prompt_version="1+abc"
+        ctx, _candidate(), judgement, answer_words, model_id="gpt-6.1-terra", prompt_version="1+abc"
     )
 
 
@@ -96,12 +95,12 @@ def _outcome(judgement, validation=NO_VALIDATION, ctx=None):
 
 def test_priority_weighting_is_harmonic_within_a_bucket() -> None:
     present, _ = scoring.component_scores(
-        _judgement({MH1: "strong", MH2: "none", NH1: "none"}), NO_VALIDATION, needs_listed=False
+        _judgement({MH1: "strong", MH2: "none", NH1: "none"}), needs_listed=False
     )
     # weights 1 and 1/2: (1*1.0 + 0.5*0.0) / 1.5
     assert present[config.COMPONENT_MUST_HAVE] == pytest.approx(100 * 1.0 / 1.5)
     present, _ = scoring.component_scores(
-        _judgement({MH1: "none", MH2: "strong", NH1: "none"}), NO_VALIDATION, needs_listed=False
+        _judgement({MH1: "none", MH2: "strong", NH1: "none"}), needs_listed=False
     )
     assert present[config.COMPONENT_MUST_HAVE] == pytest.approx(100 * 0.5 / 1.5)
 
@@ -109,20 +108,19 @@ def test_priority_weighting_is_harmonic_within_a_bucket() -> None:
 def test_an_empty_nice_to_have_bucket_is_excluded_not_zero() -> None:
     ctx = _ctx(skills=(MH1,))
     present, excluded = scoring.component_scores(
-        _judgement({MH1: "strong"}), NO_VALIDATION, needs_listed=False
+        _judgement({MH1: "strong"}), needs_listed=False
     )
     assert config.COMPONENT_NICE_TO_HAVE not in present
     assert excluded[config.COMPONENT_NICE_TO_HAVE] == config.EXCLUDED_NO_SKILLS
     assert _outcome(_judgement({MH1: "strong"}), ctx=ctx).status == config.STATUS_SCORED
 
 
-# ── Parts three to six ───────────────────────────────────────────────────────
+# ── Parts three to five ──────────────────────────────────────────────────────
 
 
 def test_an_ungrounded_experience_is_excluded_and_none_counts_as_zero() -> None:
     present, excluded = scoring.component_scores(
         _judgement({MH1: "strong"}, experience=None, role_fit=GroundedItem("none", None, None)),
-        NO_VALIDATION,
         needs_listed=False,
     )
     assert excluded[config.COMPONENT_EXPERIENCE] == config.EXCLUDED_UNGROUNDED
@@ -135,27 +133,35 @@ def test_company_need_fit_is_the_mean_over_surviving_needs() -> None:
         GroundedNeed("n2", "threat", "none", None, None),
     )
     present, _ = scoring.component_scores(
-        _judgement({MH1: "strong"}, needs=needs), NO_VALIDATION, needs_listed=True
+        _judgement({MH1: "strong"}, needs=needs), needs_listed=True
     )
     assert present[config.COMPONENT_COMPANY_NEED] == pytest.approx(50.0)
 
 
 def test_no_listed_needs_and_no_surviving_needs_are_excluded_with_different_reasons() -> None:
     _, excluded = scoring.component_scores(
-        _judgement({MH1: "strong"}), NO_VALIDATION, needs_listed=False
+        _judgement({MH1: "strong"}), needs_listed=False
     )
     assert excluded[config.COMPONENT_COMPANY_NEED] == config.EXCLUDED_NO_NEEDS
     _, excluded = scoring.component_scores(
-        _judgement({MH1: "strong"}), NO_VALIDATION, needs_listed=True
+        _judgement({MH1: "strong"}), needs_listed=True
     )
     assert excluded[config.COMPONENT_COMPANY_NEED] == config.EXCLUDED_UNGROUNDED
 
 
-def test_unanswered_validation_is_excluded() -> None:
-    _, excluded = scoring.component_scores(
-        _judgement({MH1: "strong"}), NO_VALIDATION, needs_listed=False
+def test_the_application_answers_never_move_the_score() -> None:
+    """S-21: compensation, notice and documents are shown, never scored."""
+    judgement = _judgement({MH1: "strong", MH2: "some", NH1: "none"})
+    bare = _outcome(judgement)
+    answered = _outcome(
+        judgement,
+        MappingProxyType({"ctc": "Above range", "notice": "Above 90 days"}),
     )
-    assert excluded[config.COMPONENT_VALIDATION] == config.EXCLUDED_NOT_ANSWERED
+    assert bare.pre_score == answered.pre_score
+    assert answered.provenance["validation_parts"] == {
+        "ctc": "Above range",
+        "notice": "Above 90 days",
+    }
 
 
 # ── The pre score ────────────────────────────────────────────────────────────
@@ -173,8 +179,16 @@ def test_the_pre_score_renormalises_over_present_parts() -> None:
     assert scoring.pre_score(present) == pytest.approx(round(expected, 1))
 
 
-def test_validation_alone_is_never_a_match() -> None:
-    assert scoring.pre_score({config.COMPONENT_VALIDATION: 100.0}) is None
+def test_the_pre_score_uses_the_s21_weights() -> None:
+    present = {c: 0.0 for c in config.COMPONENTS}
+    present[config.COMPONENT_ROLE_FIT] = 100.0
+    assert scoring.pre_score(present) == 20.0
+    present[config.COMPONENT_MUST_HAVE] = 100.0
+    assert scoring.pre_score(present) == 65.0
+
+
+def test_nothing_present_is_no_score() -> None:
+    assert scoring.pre_score({}) is None
 
 
 def test_the_pre_score_is_clamped_and_rounded() -> None:
@@ -187,7 +201,7 @@ def test_nothing_grounded_is_not_assessed_with_the_reason() -> None:
     ctx = _ctx(skills=())
     outcome = _outcome(
         _judgement({}, experience=None, role_fit=None),
-        ValidationFit(80.0, MappingProxyType({"notice": "Immediate"})),
+        MappingProxyType({"notice": "Immediate"}),
         ctx=ctx,
     )
     assert outcome.status == config.STATUS_NOT_ASSESSED
@@ -249,7 +263,7 @@ def _numeric_leaves(value, path=""):
 def test_provenance_carries_presence_and_never_a_part_score() -> None:
     outcome = _outcome(
         _judgement({MH1: "strong", MH2: "some", NH1: "none"}),
-        ValidationFit(90.0, MappingProxyType({"ctc": "Within range"})),
+        MappingProxyType({"ctc": "Within range"}),
     )
     provenance = dict(outcome.provenance)
     assert _numeric_leaves(provenance) == [".contract_version"]
@@ -260,6 +274,7 @@ def test_provenance_carries_presence_and_never_a_part_score() -> None:
         config.COMPONENT_COMPANY_NEED: config.EXCLUDED_NO_NEEDS
     }
     assert provenance["validation_parts"] == {"ctc": "Within range"}
+    assert provenance["weights_version"] == config.WEIGHTS_VERSION
     assert provenance["contract_digest"] == "d" * 64
     assert provenance["model_id"] == "gpt-6.1-terra"
     assert provenance["resume_compensation_redacted"] is True

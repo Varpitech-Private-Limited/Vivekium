@@ -29,6 +29,7 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 - **A citation must support its statement** (`siddhi.support`). "We could not check" is `weak`, never `supported`. A gate that cannot run fails its verdict.
 - **Insufficient evidence is not negative evidence.** An excluded part is recorded in words and the rest renormalise. Behavioural skills are never judged from a resume.
 - **Candidate Retrieval (Yukti) and Evidence RAG share primitives, not code paths.** Retrieval never decides who is scored: every non-archived link joins the pool.
+- **Yukti scores five parts (S-21):** Must-have 45, Nice-to-have 15, Role Fit 20, Experience 15, Company Need 5 (`yukti/config.py`). Compensation, notice period and document readiness are words on a line of their own (`yukti/answers.py`), never scored. Each provenance records `weights_version`; reproducing older scores is open (T-05). Built in code 2026-12-14, not yet released.
 - **Reproducibility is repeats with dispersion, never a seed alone.** `temperature` 0 is refused by the vendor; the aggregator is deterministic arithmetic with no model call.
 - **The judge is outside the closed model mapping**, in `app/evaluation/` only. A judge result reports MCC, Cohen's kappa, the confusion matrix and the protocol, or it is not reported. An abstaining judge yields an interval or `unavailable`, never 0.0. `unavailable` is never a pass.
 - **A sensitive action requires a human at any confidence.** Enforcement is the absence of a write tool; no flag auto-rejects.
@@ -39,4 +40,3 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 ## Pending or proposed (do not describe as built)
 
 - Coding answers: static checker plus AI review, no sandbox (S-20).
-- Yukti five-part model 45/15/20/15/5 (S-21): approved, decided and not built.

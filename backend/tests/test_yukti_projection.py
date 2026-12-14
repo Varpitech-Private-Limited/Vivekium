@@ -193,7 +193,7 @@ def test_the_resume_check_line_says_what_was_read_in_plain_words() -> None:
     lines = projection.provenance_words(
         status="scored", failure_reason=None,
         provenance={"components_present": ["must_have_evidenced", "nice_to_have_evidenced",
-                                           "experience_level", "validation_fit"]},
+                                           "experience_level"]},
         assessed=False, must_have_failed=False, weight_pct=70, applied=True,
     )
     assert "Resume check: skills and experience, read from the resume." in lines
