@@ -1,56 +1,51 @@
-"""Yukti's fixed structure: six parts, their weights, and every limit. DATA.
+"""Yukti's fixed structure: five parts, their weights, and every limit. DATA.
 
-Owner decision D2 (Vivekium release): Yukti scores a resume on a FIXED six-part
+Owner decision D2 (Vivekium release): Yukti scores a resume on a FIXED
 structure that lives only in backend configuration. Recruiters cannot see, edit
 or re-prioritise it: there are no High/Medium/Low toggles and no editable
 categories, and nothing in `app/api` or `app/schemas` may import this module
 (`tests/test_yukti_config.py` walks their imports to keep it that way). The
 recruiter sees a word grade, evidence tags and a provenance line in words.
 
-THE SIX PARTS
--------------
+THE FIVE PARTS (register S-21, owner-approved: 45/15/20/15/5)
+-------------------------------------------------------------
 1. must_have_evidenced     the job's Must-have skills, judged from the resume
 2. nice_to_have_evidenced  the job's Nice-to-have skills, judged likewise
 3. experience_level        the resume against the job's grade and band
 4. role_fit                the resume against what the role actually does
 5. company_need_fit        the resume against a NAMED need from the saved SWOT
-6. validation_fit          the application answers, deterministic code only
 
-Parts one to five come from ONE model reading per batch (`judge.py`), every
-claim of evidence grounded deterministically in the resume text
-(`grounding.py`). Part six never reaches a model. Behavioural skills are not a
-part at all, because a resume cannot prove behaviour; the assessment tests
-them. Education is not a part either: a JD that requires a qualification has it
-carried by Sutra as a Must-have skill.
+All five come from ONE model reading per batch (`judge.py`), every claim of
+evidence grounded deterministically in the resume text (`grounding.py`).
+Compensation, notice period and document readiness are NOT scored (S-21): they
+are shown to the recruiter separately, in words (`answers.py`). Behavioural
+skills are not a part, because a resume cannot prove behaviour; the assessment
+tests them. Education is not a part either: a JD that requires a qualification
+has it carried by Sutra as a Must-have skill.
 
 WHAT A MISSING PART MEANS
 -------------------------
-A part with nothing to judge (a job with no Nice-to-have skills, a sourced
-candidate who never answered the application questions, a job whose SWOT names
-no need) is EXCLUDED and the remaining weights renormalise. It is never scored
-zero, because a zero is arithmetically identical to negative evidence, and "we
-did not ask" is not "the answer was bad" (the rule `prescreen` and Miti already
-follow). Every exclusion is recorded in words in the provenance.
+A part with nothing to judge (a job with no Nice-to-have skills, a job whose
+SWOT names no need) is EXCLUDED and the remaining weights renormalise. It is
+never scored zero, because a zero is arithmetically identical to negative
+evidence. Every exclusion is recorded in words in the provenance.
 
-The weights and value tables are ASSUMPTIONS the owner has not ruled on
-(PLAN-p2 owner questions Q1 to Q3); they are data here, so a ruling is an edit
-to this file and nothing else.
+`WEIGHTS_VERSION` is stored in every provenance this structure produces, so a
+stored pre score says which weights made it. How a historical score is
+reproduced after the weights change is unresolved (OPEN.md T-05).
 """
 from __future__ import annotations
 
 from types import MappingProxyType
 from typing import Mapping
 
-from app.services import application_validation, recruiter_columns
-
-# ── The six parts ────────────────────────────────────────────────────────────
+# ── The five parts ───────────────────────────────────────────────────────────
 
 COMPONENT_MUST_HAVE = "must_have_evidenced"
 COMPONENT_NICE_TO_HAVE = "nice_to_have_evidenced"
 COMPONENT_EXPERIENCE = "experience_level"
 COMPONENT_ROLE_FIT = "role_fit"
 COMPONENT_COMPANY_NEED = "company_need_fit"
-COMPONENT_VALIDATION = "validation_fit"
 
 #: In this order, everywhere: the prompt, the provenance and the tests.
 COMPONENTS: tuple[str, ...] = (
@@ -59,27 +54,23 @@ COMPONENTS: tuple[str, ...] = (
     COMPONENT_EXPERIENCE,
     COMPONENT_ROLE_FIT,
     COMPONENT_COMPANY_NEED,
-    COMPONENT_VALIDATION,
 )
 
-#: The parts a model judges. `validation_fit` is deterministic code only.
-MODEL_COMPONENTS: tuple[str, ...] = COMPONENTS[:5]
-
-#: ASSUMPTION (PLAN-p2 Q1, owner question): the relative weight of each part,
-#: summing to 100. Must-have evidence dominates because a Must-have is the one
-#: thing the hiring team said the role cannot be done without; company-need
-#: fit is small because a SWOT names at most a handful of needs and most
-#: resumes speak to none of them, which must not read as a weakness.
+#: The owner's weights (register S-21, 2026-11-29), summing to 100.
 COMPONENT_WEIGHTS: Mapping[str, int] = MappingProxyType(
     {
-        COMPONENT_MUST_HAVE: 40,
+        COMPONENT_MUST_HAVE: 45,
         COMPONENT_NICE_TO_HAVE: 15,
         COMPONENT_EXPERIENCE: 15,
-        COMPONENT_ROLE_FIT: 15,
+        COMPONENT_ROLE_FIT: 20,
         COMPONENT_COMPANY_NEED: 5,
-        COMPONENT_VALIDATION: 10,
     }
 )
+
+#: Recorded in each stored provenance. A string, never a number: the only
+#: numeric leaf a provenance may carry is the contract version. A provenance
+#: without it was made by the retired six-part weights.
+WEIGHTS_VERSION = "S-21"
 
 # ── The model's three-word vocabulary ────────────────────────────────────────
 
@@ -95,57 +86,12 @@ VERDICT_VALUES: Mapping[str, float] = MappingProxyType(
     {VERDICT_STRONG: 1.0, VERDICT_SOME: 0.5, VERDICT_NONE: 0.0}
 )
 
-# ── Validation fit (part six) ────────────────────────────────────────────────
+# ── Application answers (shown separately, never scored) ─────────────────────
 
+#: Keys of `provenance["validation_parts"]`, the words `answers.words` produces.
 VALIDATION_CTC = "ctc"
 VALIDATION_NOTICE = "notice"
 VALIDATION_DOCUMENTS = "documents"
-VALIDATION_PARTS: tuple[str, ...] = (
-    VALIDATION_CTC,
-    VALIDATION_NOTICE,
-    VALIDATION_DOCUMENTS,
-)
-
-#: ASSUMPTION (PLAN-p2 Q2): the weight of each answer inside part six.
-VALIDATION_SUBWEIGHTS: Mapping[str, int] = MappingProxyType(
-    {VALIDATION_CTC: 50, VALIDATION_NOTICE: 30, VALIDATION_DOCUMENTS: 20}
-)
-
-#: ASSUMPTION (PLAN-p2 Q2): what each answer is worth, keyed by the EXACT words
-#: the deterministic columns produce, imported rather than retyped, so the
-#: table and the recruiter's CTC and Notice columns cannot drift apart
-#: (`tests/test_yukti_config.py` rebuilds both key sets from the live option
-#: lists). Below range is worth as much as within range: a candidate asking
-#: for less than the budget is not a worse fit for the budget.
-_CTC_VALUES: dict[str, float] = {
-    recruiter_columns.CTC_WITHIN: 1.0,
-    recruiter_columns.CTC_BELOW: 1.0,
-    recruiter_columns.CTC_ABOVE: 0.0,
-}
-
-#: Keyed by `recruiter_columns.notice_period_bucket` output. "Above 90 days" is
-#: reachable only from a free-text answer submitted before the select existed.
-_NOTICE_VALUES: dict[str, float] = {
-    "Immediate": 1.0,
-    "Within 30 days": 1.0,
-    "Serving notice": 0.8,
-    "30 to 60 days": 0.6,
-    "60 to 90 days": 0.3,
-    "Above 90 days": 0.0,
-}
-
-#: Keyed by `application_validation.DOCUMENT_READINESS_OPTIONS`, in form order.
-_DOCUMENT_VALUES: dict[str, float] = dict(
-    zip(application_validation.DOCUMENT_READINESS_OPTIONS, (1.0, 0.75, 0.4, 0.1))
-)
-
-VALIDATION_VALUES: Mapping[str, Mapping[str, float]] = MappingProxyType(
-    {
-        VALIDATION_CTC: MappingProxyType(_CTC_VALUES),
-        VALIDATION_NOTICE: MappingProxyType(_NOTICE_VALUES),
-        VALIDATION_DOCUMENTS: MappingProxyType(_DOCUMENT_VALUES),
-    }
-)
 
 # ── The model call ───────────────────────────────────────────────────────────
 
@@ -254,7 +200,6 @@ TRANSIENT_FAILURES: frozenset[str] = frozenset(
 EXCLUDED_NO_SKILLS = "no_skills_in_bucket"
 EXCLUDED_UNGROUNDED = "no_grounded_evidence"
 EXCLUDED_NO_NEEDS = "no_named_needs"
-EXCLUDED_NOT_ANSWERED = "not_answered"
 
 
 # ── Invariants, checked at import ────────────────────────────────────────────
@@ -268,22 +213,11 @@ def _check() -> None:
     designed; importing it must fail on the first request instead.
     """
     if set(COMPONENT_WEIGHTS) != set(COMPONENTS):
-        raise RuntimeError("Yukti weights must name exactly the six parts")
+        raise RuntimeError("Yukti weights must name exactly the five parts")
     if sum(COMPONENT_WEIGHTS.values()) != 100:
         raise RuntimeError("Yukti part weights must sum to 100")
     if any(weight <= 0 for weight in COMPONENT_WEIGHTS.values()):
         raise RuntimeError("every Yukti part must carry a positive weight")
-    if set(VALIDATION_SUBWEIGHTS) != set(VALIDATION_PARTS):
-        raise RuntimeError("validation sub-weights must name exactly its parts")
-    if sum(VALIDATION_SUBWEIGHTS.values()) != 100:
-        raise RuntimeError("validation sub-weights must sum to 100")
-    for part, table in VALIDATION_VALUES.items():
-        if part not in VALIDATION_PARTS:
-            raise RuntimeError(f"unknown validation part {part!r}")
-        if any(not 0.0 <= value <= 1.0 for value in table.values()):
-            raise RuntimeError(f"validation values for {part!r} must lie in 0..1")
-    if len(_DOCUMENT_VALUES) != len(application_validation.DOCUMENT_READINESS_OPTIONS):
-        raise RuntimeError("every document readiness option needs a value")
     if set(VERDICT_VALUES) != set(VERDICTS):
         raise RuntimeError("every verdict needs a value")
 

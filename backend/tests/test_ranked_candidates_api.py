@@ -316,7 +316,7 @@ def test_a_databank_row_says_it_is_not_an_applicant(client, tenant_a) -> None:
         tenant_a, name="Found in the databank", status="sourced", source_type="databank",
         yukti_status="scored", pre=78.0,
         provenance=_provenance(
-            tenant_a, components_excluded={"validation_fit": "not_answered"}
+            tenant_a, components_excluded={"company_need_fit": "no_named_needs"}
         ),
     )
     row = _row(_page(client, tenant_a), link)
