@@ -213,9 +213,54 @@ def test_a_refused_password_reset_is_never_remembered(settings, monkeypatch, mem
 
 
 def test_a_permanent_ses_refusal_names_its_cause() -> None:
-    """IAM, the sandbox and anything else each get their own ACTION."""
-    from app.services.ses_service import _permanent_hint
+    """IAM, the sandbox and anything else each get their own cause and ACTION."""
+    from app.services.ses_service import _cause, _permanent_hint
 
-    assert "IAM refused" in _permanent_hint("AccessDeniedException", "not authorized")
-    assert "sandbox" in _permanent_hint("MessageRejected", "Email address is not verified.")
-    assert "From identity" in _permanent_hint("MessageRejected", "Illegal address")
+    sender = "noreply@vivekium.test"
+    assert _cause("AccessDeniedException", "not authorized", sender) == "iam_denied"
+    assert _cause("MessageRejected", "Email address is not verified: a@b.test", sender) == "recipient_not_verified"
+    assert _cause("MessageRejected", f"Email address is not verified: {sender}", sender) == "sender_not_verified"
+    assert _cause("MessageRejected", "Illegal header", sender) == "other"
+    assert "IAM refused" in _permanent_hint("iam_denied")
+    assert "sandbox" in _permanent_hint("recipient_not_verified")
+    assert "From identity" in _permanent_hint("other")
+
+
+def test_no_address_in_an_ses_refusal_reaches_the_error_or_the_log(settings, monkeypatch, caplog) -> None:
+    """SES quotes the recipient (alone or inside an identity ARN); the raised
+    error, its chain and the task's log line carry none of it."""
+    import app.workers.tasks  # noqa: F401
+    from botocore.exceptions import ClientError
+
+    from app.services import ses_service
+    from app.services.delivery_errors import PermanentDeliveryError
+    from app.workers import tasks_security_email
+
+    object.__setattr__(settings, "environment", "development")
+    object.__setattr__(settings, "ses_configuration_set", "set")
+    message = (
+        "User 'arn:aws:sts::1:assumed-role/w/w' is not authorized to perform "
+        "'ses:SendRawEmail' on resource 'arn:aws:ses:ap-south-1:1:identity/secret.person@mail.test'"
+    )
+
+    class _Client:
+        def send_email(self, **kwargs):
+            raise ClientError({"Error": {"Code": "AccessDeniedException", "Message": message},
+                               "ResponseMetadata": {"HTTPStatusCode": 403}}, "SendEmail")
+
+    async def _record(*args):
+        return None
+
+    monkeypatch.setattr(ses_service, "_ses_client", lambda: _Client())
+    monkeypatch.setattr(tasks_security_email, "_record_delivery", _record)
+    monkeypatch.setattr(security_email, "mark_undeliverable", lambda *a: _record())
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(PermanentDeliveryError) as raised:
+        tasks_security_email.send_security_email(
+            "secret.person@mail.test", "security_code_registration", {"code": "918273"}
+        )
+    assert raised.value.cause == "iam_denied"
+    assert raised.value.__cause__ is None
+    assert "secret.person" not in str(raised.value)
+    assert "cause=iam_denied" in caplog.text
+    assert "secret.person" not in caplog.text

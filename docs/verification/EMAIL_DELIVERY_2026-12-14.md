@@ -24,10 +24,10 @@ Checked and found correct: the From (`noreply@vivekium.com` from `email_sender_r
 ## Fixes (PR on branch `fix/email-delivery`)
 
 - `infra/modules/functions/iam.tf`: statement `SandboxRecipients`, `ses:SendEmail` and `ses:SendRawEmail` on `identity/*` of this account and region, only when `ses:FromAddress` is `contact@vivekium.com` or `noreply@vivekium.com` (`mail_from_addresses`, set in `infra/production/main.tf`). The sender stays pinned. The terraform test now pins that condition instead of forbidding the ARN.
-- `services/ses_service._permanent_hint`: the hint names the cause (IAM, sandbox, or other).
-- `workers/tasks_security_email`: a permanent refusal logs one line, `security_email.undeliverable template= error_name= provider_message= hint=` (never the code), and records a one-hour flag in the state table, keyed by a hash of the address.
+- `services/ses_service`: each refusal gets a fixed cause word (`iam_denied`, `recipient_not_verified`, `sender_not_verified`, `quota`, `other`) and a hint for that cause. Addresses quoted by SES (alone or inside an identity ARN) are replaced by `<address>` before the error is built, and the raw `ClientError` is not chained, so no recipient reaches a log or audit row (security review, 2026-12-14).
+- `workers/tasks_security_email`: a permanent refusal logs one line, `security_email.undeliverable template= error_name= cause= hint=` (never the code or the SES text), and records a one-hour flag in the state table, keyed by a hash of the address.
 - `api/company_onboarding` (register, resend) and `api/auth` (password change): when that flag is set, the request answers 422 with "We could not send an email to this address. Check that it is spelled correctly or use a different address. If it keeps happening, contact support." The flag is cleared on read, so the next request sends again. A password reset never records or shows it, because a reset is only written to an address with an account (enumeration safe). Registration sends one email to every address, so its flag reveals nothing about accounts.
-- Tests: `test_security_email.py` (log line, flag once, reset never flagged, hints), `test_company_onboarding.py` (422 then 202), `test_foundation_terraform.py`.
+- Tests: `test_security_email.py` (log line, flag once, reset never flagged, causes and hints, no address in the error or the log), `test_company_onboarding.py` (422 then 202), `test_foundation_terraform.py`.
 
 ## Release evidence
 
