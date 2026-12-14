@@ -26,7 +26,12 @@ locals {
   }
   # Razorpay and the inbound-mail relay: the receiver checks and queues (task
   # 3.10). The paths are the ones the api served, so no sender setting changes.
-  webhook_paths = ["/api/v1/billing/webhook/razorpay", "/api/v1/verification/inbound-email"]
+  webhook_paths = [
+    "/api/v1/billing/webhook/razorpay",
+    "/api/v1/verification/inbound-email",
+    "/api/v1/webhooks/gmail",
+    "/api/v1/webhooks/graph",
+  ]
 }
 
 resource "aws_cloudfront_origin_access_control" "lambda" {

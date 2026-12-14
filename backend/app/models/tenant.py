@@ -94,6 +94,18 @@ class Tenant(Base, UUIDPKMixin, CreatedAtMixin):
     public_demo: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # INTERNAL-COMPANY billing exemption (migration 0146): the owner's own
+    # company uses the product as a real tenant with no payment. Same effect
+    # as `is_demo` on refusals and alarms (`credits.is_billing_exempt`), usage
+    # still ledgered, but a different meaning (not a demonstration) and a
+    # different writer: the four columns are guarded by a trigger and set only
+    # by `app.scripts.grant_internal_billing_exemption`. No route writes them.
+    billing_exemption: Mapped[str | None] = mapped_column(String(30))
+    billing_exemption_reason: Mapped[str | None] = mapped_column(Text)
+    billing_exemption_granted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    billing_exemption_granted_by: Mapped[str | None] = mapped_column(String(100))
     current_plan_slug: Mapped[str | None] = mapped_column(String(20))
     pending_plan_slug: Mapped[str | None] = mapped_column(String(20))
     razorpay_subscription_id: Mapped[str | None] = mapped_column(String(100))

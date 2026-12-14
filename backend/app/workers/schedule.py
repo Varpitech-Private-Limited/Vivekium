@@ -95,6 +95,15 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         ),
     ),
     ScheduledTask(
+        task="pickready.reconcile_mailboxes",
+        why=(
+            "The safety net behind mailbox push notifications: re-reads every "
+            "connected mailbox from its stored cursor (a missed or dropped "
+            "notification loses nothing) and renews push subscriptions before "
+            "they lapse. Idempotent: a message already seen is a no-op."
+        ),
+    ),
+    ScheduledTask(
         task="pickready.remind_unsaved_skills",
         why=(
             "The nightly check behind the one-time schedule set when a skills "

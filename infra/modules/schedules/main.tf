@@ -18,6 +18,7 @@ locals {
     "pickready.refresh_dashboard_views",
     "pickready.reconcile_job_setup",
     "pickready.reconcile_queued_emails",
+    "pickready.reconcile_mailboxes",
     "pickready.remind_unsaved_skills",
     "pickready.reconcile_proctoring_sessions",
     "pickready.reconcile_assessment_recordings",

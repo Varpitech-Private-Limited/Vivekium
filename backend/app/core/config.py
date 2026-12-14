@@ -429,21 +429,21 @@ class Settings(BaseSettings):
     #: Fernet keys, comma separated, NEWEST FIRST. Seals every stored refresh
     #: token (`services/mailbox/crypto`). Required in production.
     mailbox_token_keys: str = ""
-    #: HMAC key for the OAuth `state` parameter (CSRF and tenant binding).
-    mailbox_state_secret: str = ""
     #: Ask for the read scope (Gmail `gmail.readonly`, Graph `Mail.Read`) at
     #: connect time so candidate replies can be synchronised. Gmail's is a
     #: RESTRICTED scope: for a public app it needs Google's security
     #: assessment, so a deployment still waiting on it sets this false and
     #: company mail goes out with replies read from the company's own inbox.
     mailbox_request_read_scope: bool = True
-    #: Gmail push (users.watch -> Cloud Pub/Sub -> POST /webhooks/gmail). Empty
-    #: topic means no watch is started and the scheduled sync alone finds
-    #: replies. The audience and service account are what the push endpoint
-    #: checks on the Google-signed token it receives.
+    #: Gmail push (users.watch -> Cloud Pub/Sub -> POST /api/v1/webhooks/gmail).
+    #: Empty topic means no watch is started and the nightly reconcile alone
+    #: finds replies.
     gmail_pubsub_topic: str = ""
-    gmail_push_audience: str = ""
-    gmail_push_service_account: str = ""
+    #: A secret carried in the notification URL (`?token=`) of BOTH push
+    #: endpoints. The receiver refuses every call without it; an empty value
+    #: refuses everything. The payload is never trusted for content: it only
+    #: names a mailbox to re-read.
+    mailbox_webhook_token: str = ""
     mailbox_sync_max_messages: int = 100
 
     # ── SES delivery tracking (Corporate Email System spec section 8) ───────

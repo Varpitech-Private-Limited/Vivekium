@@ -45,6 +45,9 @@ logger = logging.getLogger(__name__)
 
 RAZORPAY_PATH = "/api/v1/billing/webhook/razorpay"
 INBOUND_PATH = "/api/v1/verification/inbound-email"
+#: Mailbox push endpoints (register I-20, 2026-12-14): Gmail through Cloud
+#: Pub/Sub push, Microsoft through Graph change notifications.
+MAILBOX_PATHS = {"/api/v1/webhooks/gmail": "google", "/api/v1/webhooks/graph": "microsoft"}
 
 #: The header the inbound-mail relay presents. Named rather than reused from a
 #: standard auth header so a stray `Authorization` from a proxy cannot satisfy
@@ -118,11 +121,54 @@ def _inbound(headers: dict[str, str], raw: bytes) -> tuple[int, dict]:
     )
 
 
+def _mailbox_push(provider: str, method: str, query: str, raw: bytes) -> tuple[int, Any]:
+    """The URL carries a shared token and nothing else is believed: the payload
+    only names a mailbox, and the worker re-reads that mailbox from the
+    provider. A forged call can therefore at worst cause one idempotent sync."""
+    from urllib.parse import parse_qs
+
+    params = parse_qs(query)
+    expected = get_settings().mailbox_webhook_token
+    if not expected:
+        logger.error("webhooks.mailbox_refused reason=no_mailbox_webhook_token")
+        return 503, {"detail": "Webhook verification is not configured"}
+    if not hmac.compare_digest(params.get("token", [""])[0].encode(), expected.encode()):
+        return 403, {"detail": "Not permitted."}
+    if provider == "microsoft" and "validationToken" in params:
+        # Graph's subscription handshake: echo the token as plain text.
+        return 200, params["validationToken"][0][:512]
+    if method != "POST":
+        return 405, {"detail": "Method Not Allowed"}
+    try:
+        body = json.loads(raw)
+        events: list[tuple[str, str | None]] = []
+        if provider == "google":
+            data = json.loads(base64.b64decode(body["message"]["data"]))
+            events.append((str(data["emailAddress"]), None))
+        else:
+            for item in body["value"][:50]:
+                events.append((str(item["subscriptionId"]), item.get("clientState")))
+    except (ValueError, KeyError, TypeError):
+        return 400, {"detail": "Malformed notification"}
+    for key, state in dict.fromkeys(events):
+        status, answer = _queue(
+            tasks_webhooks.MAILBOX_PUSH, {"provider": provider, "key": key, "client_state": state}
+        )
+        if status != 200:
+            return status, answer
+    return 200, {"status": "queued"}
+
+
 _ROUTES = {RAZORPAY_PATH: _razorpay, INBOUND_PATH: _inbound}
 
 
-def receive(method: str, path: str, headers: dict[str, str], raw: bytes) -> tuple[int, dict]:
-    """One request in, (status, answer) out. Header names are lower case."""
+def receive(
+    method: str, path: str, headers: dict[str, str], raw: bytes, query: str = ""
+) -> tuple[int, Any]:
+    """One request in, (status, answer) out. Header names are lower case. An
+    answer that is a `str` is sent as plain text (Graph's handshake)."""
+    if path in MAILBOX_PATHS:
+        return _mailbox_push(MAILBOX_PATHS[path], method, query, raw)
     route = _ROUTES.get(path)
     if route is None:
         return 404, {"detail": "Not Found"}
@@ -138,8 +184,14 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         raw = base64.b64decode(raw)
     headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
     status, answer = receive(
-        event["requestContext"]["http"]["method"], event.get("rawPath", ""), headers, raw
+        event["requestContext"]["http"]["method"],
+        event.get("rawPath", ""),
+        headers,
+        raw,
+        event.get("rawQueryString", ""),
     )
+    if isinstance(answer, str):
+        return {"statusCode": status, "headers": {"content-type": "text/plain"}, "body": answer}
     return {
         "statusCode": status,
         "headers": {"content-type": "application/json"},
