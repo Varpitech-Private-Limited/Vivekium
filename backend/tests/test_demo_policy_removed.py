@@ -52,9 +52,9 @@ async def test_a_stranger_gets_mail_while_demo_mode_is_on(monkeypatch) -> None:
         sent.append(kwargs["to"])
         return "ses-message-id"
 
-    from app.services import ses_service
+    from app.services import platform_email
 
-    monkeypatch.setattr(ses_service, "send_email_async", fake_send)
+    monkeypatch.setattr(platform_email, "send_email_async", fake_send)
     message_id = await security_email.deliver(
         to="stranger@example.net", subject="s", html="<p>h</p>", text="t"
     )

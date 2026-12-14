@@ -188,10 +188,13 @@ def test_only_company_mail_modules_import_the_mailbox_package():
 
 def test_security_and_platform_senders_do_not_know_mailboxes():
     root = pathlib.Path(__file__).resolve().parents[1] / "app"
-    for name in ("services/security_email.py", "services/ses_service.py", "workers/tasks_security_email.py"):
+    for name in (
+        "services/security_email.py", "services/platform_email.py", "services/smtp_relay.py",
+        "services/ses_service.py", "workers/tasks_security_email.py",
+    ):
         text = (root / name).read_text(encoding="utf-8")
         assert not re.search(r"(from|import)\s+app\.services\.mailbox|mailbox_connection", text), (
-            f"{name} must stay SES-only"
+            f"{name} must not reach a company mailbox"
         )
 
 

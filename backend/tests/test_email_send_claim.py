@@ -23,6 +23,7 @@ import uuid
 
 import pytest
 
+from app.core.config import get_settings
 from app.models.email_sender import (
     SENDER_DISABLED,
     SENDER_EMAIL_VERIFIED,
@@ -85,7 +86,7 @@ async def _row(email_log_id) -> dict:
         await comms_world.rows(
             comms_world.factory(),
             "SELECT status, error, sent_at, claimed_at, provider_message_id, "
-            " transport FROM email_log WHERE id = :id",
+            " transport, attempt_count FROM email_log WHERE id = :id",
             {"id": str(email_log_id)},
         )
     )[0]
@@ -150,6 +151,7 @@ async def test_a_transient_failure_releases_the_claim_for_the_retry(
 
     monkeypatch.setattr(tasks, "_deliver_email", _ok)
     assert (await _send(row_id))["status"] == "sent"
+    assert (await _row(row_id))["attempt_count"] == 2
 
 
 @pytest.mark.parametrize(
@@ -187,6 +189,8 @@ async def test_a_sender_no_longer_active_fails_the_queued_email_honestly(
 
 
 async def test_an_active_sender_reaches_the_transport_door(world, monkeypatch) -> None:
+    # A company-domain From needs the SES provider (register I-60).
+    monkeypatch.setattr(get_settings(), "email_provider", "ses")
     sender = await comms_world.add_sender(comms_world.factory(), world)
     row_id = await _queue(world, sender_id=sender)
     seen: dict = {}

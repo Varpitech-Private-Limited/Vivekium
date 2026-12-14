@@ -427,7 +427,8 @@ async def claim(session: AsyncSession, email_log_id: uuid.UUID) -> bool:
     claimed = (
         await session.execute(
             text(
-                "UPDATE email_log SET status = 'processing', claimed_at = now() "
+                "UPDATE email_log SET status = 'processing', claimed_at = now(), "
+                " attempt_count = attempt_count + 1 "
                 "WHERE id = :id AND status = 'queued' RETURNING id"
             ),
             {"id": str(email_log_id)},

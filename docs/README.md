@@ -49,6 +49,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | File | Holds |
 |---|---|
 | [ESD.md](architecture/ESD.md) | Engineering and system design: the map, the invariants, where each concern lives |
+| [EMAIL_DELIVERY.md](architecture/EMAIL_DELIVERY.md) | Platform email: providers, senders, retries, bounces, SES status |
 | [AI_DESIGN.md](architecture/AI_DESIGN.md) | New models, approved AI fixes and principles; decided, pending |
 | [AI_RUNTIME.md](architecture/AI_RUNTIME.md) | The AI runtime as built: retrieval, tool layer, scoring lock, evaluation, and what is not built |
 | [adr/](architecture/adr/) | Architecture decision records |
@@ -102,6 +103,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | File | Holds |
 |---|---|
 | [DEPLOY_AWS.md](operations/DEPLOY_AWS.md) | Releasing to production: the release workflow step by step, the other workflows, rollback, secrets |
+| [EMAIL_DELIVERY.md](operations/EMAIL_DELIVERY.md) | Google Admin setup, release, rollback and troubleshooting of platform email |
 | [INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md) | What runs where in production: edge, compute, data, object store, queues and schedules, network, mail, alarms |
 | [AWS_BOOTSTRAP.md](operations/AWS_BOOTSTRAP.md) | The AWS account, how GitHub signs in, repository variables, bootstrap apply and recovery |
 | [DEMO_MODE.md](operations/DEMO_MODE.md) | Public demo mode in the code: flags, confirm gate, who is refused, credits, rollback. Off on production (I-36) |
@@ -124,6 +126,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [DNS_DELEGATION_2026-12-02.md](verification/DNS_DELEGATION_2026-12-02.md) | Route 53 zone, Google Workspace records, certificate and the Squarespace nameserver change, as read from public DNS and the AWS CLI (measurement) |
 | [DNS_MAIL_LOSS_2026-12-09.md](verification/DNS_MAIL_LOSS_2026-12-09.md) | Why moving the name servers cost mail, the DNS state since, and the pending certificate (measurement) |
 | [ACCOUNT_CHECKS_2026-12-02.md](verification/ACCOUNT_CHECKS_2026-12-02.md) | Bedrock model access as measured (record only), quotas, SES state and tool versions at the start of the rebuild, plus the quota requests filed (measurement) |
+| [EMAIL_SMTP_RELAY_2026-12-15.md](verification/EMAIL_SMTP_RELAY_2026-12-15.md) | STARTTLS connection to the Google SMTP relay from a laptop; no mail sent (measurement) |
 | [GITHUB_AWS_OIDC_2026-12-05.md](verification/GITHUB_AWS_OIDC_2026-12-05.md) | Bootstrap of account `646145579297` and the runs that prove GitHub can sign in (measurement) |
 | [GITHUB_AWS_OIDC_2026-12-02.md](verification/GITHUB_AWS_OIDC_2026-12-02.md) | Historical: the same proof for the suspended account `589885114704` |
 | [PHASE2_RELEASE_2026-12-03.md](verification/PHASE2_RELEASE_2026-12-03.md) | First release of the new foundation: the two failed runs and their fixes, the digest served, the database asleep, DNS unchanged (measurement) |

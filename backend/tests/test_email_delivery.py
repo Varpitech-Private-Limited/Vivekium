@@ -44,7 +44,7 @@ class _FakeSession:
 
 async def _capture_sender(monkeypatch, *, tenant):
     """Run _send_email_async with dependencies stubbed and capture SES fields."""
-    from app.services import ses_service
+    from app.services import platform_email
     from app.workers import tasks
 
     captured = {}
@@ -67,7 +67,7 @@ async def _capture_sender(monkeypatch, *, tenant):
         captured["audit"] = meta
         return None
 
-    monkeypatch.setattr(ses_service, "send_email_async", _fake_ses)
+    monkeypatch.setattr(platform_email, "send_email_async", _fake_ses)
     monkeypatch.setattr(tasks, "_audit", _fake_audit)
 
     import app.services.email_render as er

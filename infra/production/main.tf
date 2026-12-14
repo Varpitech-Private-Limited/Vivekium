@@ -98,7 +98,10 @@ module "functions" {
     # The bucket browsers upload to and every application file lives in (task 3.7).
     S3_BUCKET = module.storage.buckets["uploads"].name
 
-    # Email is SES only (register I-20); every send names the configuration set.
+    # One platform email provider, no fallback (register I-60). "ses" only after
+    # AWS grants production access (docs/operations/EMAIL_DELIVERY.md).
+    EMAIL_PROVIDER = "google_smtp"
+    # Reserved for SES; unused while the provider is google_smtp.
     SES_CONFIGURATION_SET          = module.mail.configuration_set_name
     SES_SNS_TOPIC_ARN              = module.mail.events_topic_arn
     PLATFORM_SENDER_EMAIL          = "contact@${var.domain}"

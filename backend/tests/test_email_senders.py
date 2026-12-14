@@ -197,6 +197,7 @@ async def test_a_verified_domain_makes_every_mailbox_on_it_eligible(monkeypatch)
     from app.services.email_senders import eligibility
 
     eligibility.reset_client()
+    monkeypatch.setattr(eligibility.get_settings(), 'email_provider', 'ses')
     monkeypatch.setattr(
         eligibility, '_ses_client',
         lambda: SimpleNamespace(
@@ -218,6 +219,7 @@ async def test_an_unverified_address_is_a_definite_no(monkeypatch) -> None:
     from app.services.email_senders import eligibility
 
     eligibility.reset_client()
+    monkeypatch.setattr(eligibility.get_settings(), 'email_provider', 'ses')
     monkeypatch.setattr(
         eligibility, '_ses_client',
         lambda: SimpleNamespace(
@@ -244,6 +246,7 @@ async def test_a_provider_failure_is_unknown_and_never_eligible(monkeypatch) -> 
         raise RuntimeError('endpoint unreachable')
 
     eligibility.reset_client()
+    monkeypatch.setattr(eligibility.get_settings(), 'email_provider', 'ses')
     monkeypatch.setattr(eligibility, '_ses_client', _boom)
     result = await eligibility.check_sender_eligibility('hr@company.com')
     assert result.eligible is False
@@ -258,6 +261,7 @@ async def test_no_aws_vocabulary_reaches_the_client(monkeypatch) -> None:
     from app.services.email_senders import eligibility
 
     eligibility.reset_client()
+    monkeypatch.setattr(eligibility.get_settings(), 'email_provider', 'ses')
     monkeypatch.setattr(
         eligibility, '_ses_client',
         lambda: SimpleNamespace(
@@ -592,3 +596,14 @@ def test_no_tags_at_all_is_an_empty_list_not_a_none() -> None:
 
     assert _message_tags(None) == []
     assert _message_tags({}) == []
+
+
+@pytest.mark.asyncio
+async def test_under_the_relay_only_the_platform_domain_can_send(monkeypatch) -> None:
+    from app.services.email_senders import eligibility
+
+    monkeypatch.setattr(eligibility.get_settings(), 'email_provider', 'google_smtp')
+    monkeypatch.setattr(eligibility, '_ses_client', lambda: pytest.fail('asked AWS'))
+    refused = await eligibility.check_sender_eligibility('hr@company.com')
+    assert refused.blocks_approval and 'Company email' in refused.detail
+    assert (await eligibility.check_sender_eligibility('a@vivekium.com')).eligible

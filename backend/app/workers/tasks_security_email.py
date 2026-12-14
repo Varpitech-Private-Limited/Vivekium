@@ -1,11 +1,11 @@
-"""`pickready.send_security_email`: one security email, platform sender, SES.
+"""`pickready.send_security_email`: one security email, platform sender.
 
 `workers/tasks.py` imports this module, and that import IS the registration
 (`registry.resolve` imports `app.workers.tasks` and nothing else).
 
 The rules live in `services/security_email`: fixed templates, a context
-checked key by key, the platform sender only, SES only in production, and a
-context (which holds the code) that is never logged, audited or returned.
+checked key by key, the platform sender only, the configured provider only,
+and a context (which holds the code) that is never logged, audited or returned.
 Every dispatch is its own Lambda invoke, so this never waits behind bulk
 mail (`workers/dispatch`).
 """
@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 async def _record_delivery(
     to: str, template: str, status: str, message_id: str | None, failure: dict
 ) -> None:
+    from app.services import platform_email
     from app.services.audit import audit
 
     async with _worker_session() as session:
@@ -37,6 +38,7 @@ async def _record_delivery(
                 "to": to,
                 "template": template,
                 "status": status,
+                "provider": platform_email.transport(),
                 "sender_path": "platform_security",
                 **({"failure": failure} if failure else {}),
             },
@@ -54,7 +56,7 @@ async def _record_delivery(
         "delivery audit row"
     ),
     # Seconds of work, and time-sensitive: a person is waiting for the code.
-    # A transient SES failure is retried quickly; a permanent one, or a
+    # A transient failure is retried quickly; a permanent one, or a
     # refusal (an unknown template or a malformed context), is not retried at all.
     max_attempts=3,
     backoff_seconds=3.0,
@@ -82,14 +84,17 @@ def send_security_email(to: str, template: str, context: dict):
             # message it refused, and the message carries the code.
             failure = {"class": type(err).__name__, "error_name": err.error_name}
             if err.permanent:
-                # One plain line an operator can grep: the SES code, a fixed
+                # One plain line an operator can grep: the provider code, a fixed
                 # cause word and what to do. Never the provider text, which
                 # names the recipient.
                 logger.error(
                     "security_email.undeliverable template=%s error_name=%s cause=%s hint=%s",
                     template, err.error_name, err.cause, err.hint,
                 )
-                await security_email.mark_undeliverable(to, template, context)
+                # An uncertain send may have arrived: do not tell the
+                # person their address failed.
+                if err.cause != "uncertain":
+                    await security_email.mark_undeliverable(to, template, context)
             raise
         except security_email.SecurityEmailRefused:
             status = "refused"

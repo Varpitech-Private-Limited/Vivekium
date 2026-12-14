@@ -75,7 +75,7 @@ async def test_ses_sends_from_the_platform_sender_only(settings, monkeypatch) ->
         captured.append(kwargs)
         return "mid-1"
 
-    monkeypatch.setattr("app.services.ses_service.send_email_async", _ses)
+    monkeypatch.setattr("app.services.platform_email.send_email_async", _ses)
     assert await security_email.deliver(
         to="person@x.test", subject="s", html="<p>h</p>", text="t"
     ) == "mid-1"
@@ -83,6 +83,7 @@ async def test_ses_sends_from_the_platform_sender_only(settings, monkeypatch) ->
     assert captured[0]["from_email"] == "noreply@vivekium.com"
     assert captured[0]["from_name"] == settings.platform_security_sender_name
     assert "reply_to" not in captured[0]
+    assert captured[0]["security"] is True
 
 
 def test_the_task_is_registered_as_a_short_platform_task() -> None:
@@ -238,6 +239,7 @@ def test_no_address_in_an_ses_refusal_reaches_the_error_or_the_log(settings, mon
 
     object.__setattr__(settings, "environment", "development")
     object.__setattr__(settings, "ses_configuration_set", "set")
+    monkeypatch.setattr(settings, "email_provider", "ses")
     message = (
         "User 'arn:aws:sts::1:assumed-role/w/w' is not authorized to perform "
         "'ses:SendRawEmail' on resource 'arn:aws:ses:ap-south-1:1:identity/secret.person@mail.test'"

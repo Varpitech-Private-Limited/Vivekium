@@ -256,6 +256,7 @@ class _Settings:
     """Only the fields the SES webhook reads."""
 
     ses_sns_topic_arn = TOPIC
+    email_provider = "ses"
 
 
 @pytest.fixture

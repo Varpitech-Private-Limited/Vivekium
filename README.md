@@ -42,9 +42,9 @@ Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvecto
 | AI | One vendor, three endpoints: `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), `voyage-4` (embeddings), routed through `services/llm_router` with per-task timeouts, budgets and a circuit breaker |
 | Auth | Firebase Authentication (Google or email and password) plus session cookies backed by a server-side session record |
 | Payments | Razorpay Orders for the plans; the price list comes from the billing API |
-| Email | Amazon SES only, with a company's own approved sender per tenant (`noreply@vivekium.com` for security codes, `contact@vivekium.com` for other platform mail and as the recorded fallback) |
+| Email | Google Workspace SMTP relay (Amazon SES pending approval), company mailboxes by OAuth (`noreply@vivekium.com` for security codes, `contact@vivekium.com` for other platform mail and as the recorded fallback) |
 | Object storage | Private S3 buckets, content-addressed, served through authenticated routes |
-| Deployment | AWS in Mumbai: CloudFront, Lambda, one on-demand Fargate task, Aurora PostgreSQL, DynamoDB, SQS, S3, ECR, SES; Terraform in [infra/production/](infra/production/) |
+| Deployment | AWS in Mumbai: CloudFront, Lambda, one on-demand Fargate task, Aurora PostgreSQL, DynamoDB, SQS, S3, ECR; Terraform in [infra/production/](infra/production/) |
 
 One Python image runs the api, worker, worker-long, migrate and webhooks functions and the on-demand media task; one Node image runs the web function. Background work is dispatched to SQS, never Celery. The frontend proxies `/api/*` to the backend through a same-origin route handler, which keeps auth cookies `SameSite=Strict`.
 

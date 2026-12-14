@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import threading
 import time
 import uuid
@@ -61,6 +62,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.config import get_settings
+from app.services.delivery_errors import TransientDeliveryError
 from app.core.db import new_engine
 from app.workers import jobs, status
 from app.workers.registry import TaskSpec, resolve
@@ -455,6 +457,9 @@ def _execute(spec, name, run_id, args, kwargs, cap, remaining_seconds, tracked):
             if not retryable or attempt >= cap:
                 break
             delay = _backoff(spec, attempt)
+            if isinstance(exc, TransientDeliveryError):
+                # Jitter, so a throttled provider is not hit by every worker at once.
+                delay *= random.uniform(0.75, 1.0)
             budget = (
                 remaining_seconds()
                 if remaining_seconds is not None
