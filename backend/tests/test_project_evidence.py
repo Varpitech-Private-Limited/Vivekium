@@ -94,6 +94,8 @@ def test_a_public_github_url_is_accepted_and_normalised() -> None:
         "https://user:token@github.com/o/p",      # embedded credentials
         "https://example.com/owner/proj",         # unsupported host
         "https://github.com/ownerless",           # no repository segment
+        "https://github.com/own%2F..er/proj",     # characters outside GitHub names
+        "https://github.com/owner/..",            # dot segment
         "",
     ],
 )
@@ -180,6 +182,107 @@ def test_a_clean_archive_extracts_and_drops_generated_directories() -> None:
     )
     extracted = archive_safety.extract(data, small_limits())
     assert [member.path for member in extracted] == ["src/main.py"]
+
+
+def test_an_encrypted_entry_is_refused() -> None:
+    data = bytearray(_zip_bytes({"secret.py": b"print('x')"}))
+    # Set general purpose bit 0 (encrypted) in the central directory header.
+    central = data.rfind(b"PK\x01\x02")
+    data[central + 8] |= 0x1
+    with pytest.raises(archive_safety.ArchiveRejected) as excinfo:
+        archive_safety.inspect(bytes(data), small_limits())
+    assert "encrypted" in excinfo.value.reason
+
+
+def test_a_control_character_in_a_name_is_refused() -> None:
+    data = _zip_bytes({"src/ok.py\n.txt": b"x"})
+    with pytest.raises(archive_safety.ArchiveRejected):
+        archive_safety.inspect(data, small_limits())
+
+
+def test_nested_archives_share_one_extraction_budget() -> None:
+    # Each inner archive fits the limit alone; together they exceed it.
+    inner = _zip_bytes({"blob.txt": bytes(range(256)) * 160})  # 40 KB
+    outer = _zip_bytes({f"part{i}.zip": inner for i in range(3)})
+    limits = small_limits(max_extracted_bytes=100_000, max_archive_depth=1)
+    with pytest.raises(archive_safety.ArchiveRejected) as excinfo:
+        archive_safety.extract(outer, limits)
+    assert "extraction limit" in excinfo.value.reason
+
+
+def test_nested_archives_share_one_file_count() -> None:
+    inner = _zip_bytes({f"f{i}.txt": b"x" for i in range(30)})
+    outer = _zip_bytes({"a.zip": inner, "b.zip": inner})
+    with pytest.raises(archive_safety.ArchiveRejected):
+        archive_safety.extract(outer, small_limits(max_archive_entries=50))
+
+
+def test_a_corrupt_member_refuses_the_archive_rather_than_raising() -> None:
+    data = bytearray(_zip_bytes({"src/main.py": b"print('hello world')" * 50}))
+    # Corrupt the compressed stream of the first member (after its local header).
+    header_end = 30 + len("src/main.py")
+    for offset in range(header_end, header_end + 20):
+        data[offset] ^= 0xFF
+    with pytest.raises(archive_safety.ArchiveRejected):
+        archive_safety.extract(bytes(data), small_limits())
+
+
+# ── GitHub: REST API reads only, bounded ─────────────────────────────────────
+
+
+def _github_fake(files: dict[str, bytes], seen: list[str]):
+    import base64
+
+    import httpx
+
+    shas = {path: f"{index:040x}" for index, path in enumerate(files, start=1)}
+
+    async def fake_get(client, url, *, limits=None):
+        seen.append(url)
+        if url.endswith("/repos/owner/project"):
+            body = {"default_branch": "feature/x", "private": False}
+        elif "/git/trees/" in url:
+            body = {
+                "sha": "f" * 40,
+                "tree": [
+                    {"type": "blob", "path": path, "size": len(data), "sha": shas[path]}
+                    for path, data in files.items()
+                ],
+            }
+        else:
+            sha = url.rsplit("/", 1)[-1]
+            path = next(p for p, s in shas.items() if s == sha)
+            body = {
+                "encoding": "base64",
+                "content": base64.b64encode(files[path]).decode(),
+            }
+        return httpx.Response(200, json=body)
+
+    return fake_get
+
+
+async def test_github_content_comes_only_from_the_api_blobs_endpoint(monkeypatch) -> None:
+    seen: list[str] = []
+    files = {"README.md": b"# Demo\n", "src/app.py": b"import flask\n"}
+    monkeypatch.setattr(repository.egress, "get", _github_fake(files, seen))
+    ref = repository.validate_repository_url("https://github.com/owner/project")
+    fetched = await repository.fetch_repository(ref, small_limits())
+    assert dict(fetched.files) == files
+    assert all(url.startswith("https://api.github.com/repos/owner/project") for url in seen)
+    # A branch name is one path segment, never a path.
+    assert "/git/trees/feature%2Fx?recursive=1" in seen[1]
+    assert sum("/git/blobs/" in url for url in seen) == 2
+
+
+async def test_github_reads_stop_at_the_total_size_limit(monkeypatch) -> None:
+    seen: list[str] = []
+    files = {f"src/m{i}.py": b"x = 1\n" * 1000 for i in range(5)}  # 6 KB each
+    monkeypatch.setattr(repository.egress, "get", _github_fake(files, seen))
+    ref = repository.validate_repository_url("https://github.com/owner/project")
+    fetched = await repository.fetch_repository(ref, small_limits(max_total_bytes=13_000))
+    assert len(fetched.files) == 2
+    assert any("total size limit" in note for note in fetched.limitations)
+    assert sum("/git/blobs/" in url for url in seen) == 2
 
 
 # ── Classification + parser router ───────────────────────────────────────────

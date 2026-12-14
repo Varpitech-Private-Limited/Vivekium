@@ -3,7 +3,8 @@
 Two consumers, two shapes, one source:
 
   * `candidate_project_context` -- a compact text block for the AI context
-    that already includes the JD, framework and resume. Wired into
+    that already includes the JD, framework and resume. Parsed information
+    only (S-32): no candidate-written name or description, no model output. Wired into
     per-candidate PPI question generation so the interviewer can probe what
     the projects actually show; it changes no grade and no report section.
   * `recruiter_view` -- the client-facing shape. WORDS ONLY for anything
@@ -69,20 +70,40 @@ def _identity(value: Any) -> Any:
     return value
 
 
-def _project_block(project: CandidateProject, redact: Redactor = _identity) -> str:
+#: Evidence Record sections whose statements come from the deterministic
+#: parsers, in the order a question writer is shown them.
+_OBSERVED_SECTIONS = (
+    "architecture", "implementation", "testing", "infrastructure",
+    "engineering_signals", "documentation",
+)
+
+
+def _project_block(
+    number: int, project: CandidateProject, redact: Redactor = _identity
+) -> str:
+    """PARSED information only (S-32): the deterministic Evidence Record. The
+    candidate's own name and description for the project, and the model's
+    interpretation of it, never reach an agent through this block, so text a
+    candidate wrote cannot steer a question writer."""
     record = redact(project.evidence_json or {})
     stack = record.get("technology_stack") or {}
-    lines = [f"Project: {project.name}"]
+    lines = [f"Project {number}"]
+    domains = list((record.get("project_identity") or {}).get("domains") or [])
+    if domains:
+        lines.append("Domain: " + ", ".join(str(d) for d in domains[:4]))
     technologies = list(stack.get("technologies") or [])
     languages = list((stack.get("languages") or {}).keys())
     observed = sorted(set(languages) | set(technologies))
     if observed:
         lines.append("Observed stack: " + ", ".join(observed[:12]))
-    interpretation = redact(project.ai_interpretation_json or {})
-    if interpretation.get("synthesis"):
-        lines.append("Assessment: " + str(interpretation["synthesis"]))
-    for area in (interpretation.get("validation_areas") or [])[:3]:
-        lines.append("Worth probing: " + str(area))
+    statements: list[str] = []
+    for section in _OBSERVED_SECTIONS:
+        for unit in record.get(section) or []:
+            statement = str((unit or {}).get("statement") or "")
+            if statement and statement not in statements:
+                statements.append(statement)
+    for statement in statements[:8]:
+        lines.append("Observed: " + statement)
     for gap in (record.get("potential_gaps") or [])[:3]:
         lines.append("Evidence gap: " + str(gap))
     return "\n".join(lines)
@@ -103,10 +124,13 @@ async def candidate_project_context(
     projects = await ready_projects(session, candidate_id)
     if not projects:
         return ""
-    blocks = [_project_block(project, redact) for project in projects]
+    blocks = [
+        _project_block(number, project, redact)
+        for number, project in enumerate(projects, start=1)
+    ]
     text = (
-        "Project evidence (derived from the candidate's submitted projects; "
-        "claims and observations are labelled):\n\n" + "\n\n".join(blocks)
+        "Project evidence (parsed from the candidate's submitted projects; "
+        "observations only, no candidate-written text):\n\n" + "\n\n".join(blocks)
     )
     return text[:MAX_CONTEXT_CHARS]
 

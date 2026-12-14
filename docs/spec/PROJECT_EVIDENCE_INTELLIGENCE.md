@@ -15,7 +15,7 @@
 - **Questions know the project.** A parse newer than the questions of an unstarted assessment rewrites them, once per parse and never faster than `assessment_question_redispatch_seconds`.
 - **Storage.** Parsed results stay in PostgreSQL; original files are deleted after parsing. Moving results to S3 after the assessment work is permitted and not built.
 
-**Decided, pending (S-32).** Stronger open-source parsers, and agents receive only parsed information. Library choice belongs to the implementation plan and keeps the security model below.
+**Stronger parsers (S-32), built in code 2026-12-14, ships with the next release.** ZIP extraction refuses encrypted entries, control characters in names and unreadable members, and one byte and file budget covers an archive and every archive nested in it. GitHub is read through the REST API only (`api.github.com`: metadata, tree, and file content by blob sha), bounded by file count, per-file size and the project total size. Agents receive only parsed information: the AI context block carries the deterministic Evidence Record (domain, stack, observed units, gaps) and never the candidate's project name or description or the model's interpretation. No third-party parser library was added; the standard library covers the formats in scope.
 
 ## What it is
 
@@ -114,13 +114,17 @@ Candidate submissions are hostile until proven boring:
   extraction size, nesting depth, and compression ratio; all configurable in
   Settings, none hardcoded in the pipeline.
 - ZIP directories are inspected before extraction; traversal entries,
-  symlinks and declared bombs poison the whole archive (`failed_security`).
-  Actual read sizes are re-checked during extraction because a central
-  directory can lie.
+  control characters in names, symlinks, encrypted entries and declared bombs
+  poison the whole archive (`failed_security`). Actual read sizes are
+  re-checked during extraction because a central directory can lie, an
+  unreadable member refuses the archive, and nested archives share one byte
+  and file budget.
 - Magic-byte checks where signatures are known (zip/pdf/docx/xlsx).
 - Public repositories only: https, no embedded credentials, provider
-  allowlist, tree inspected before any content fetch, generated and
-  dependency paths excluded, bounded file count and size.
+  allowlist, owner and name limited to GitHub's characters, REST API reads
+  only (file content by the blob sha the tree listed), tree inspected before
+  any content fetch, generated and dependency paths excluded, bounded file
+  count, per-file size and project total size.
 - Parsers are total: corrupt input yields a recorded limitation, never an
   exception and never hallucinated contents.
 
@@ -172,7 +176,9 @@ retry/budget/breaker discipline.
   concern: see [BACKGROUND_WORK.md](BACKGROUND_WORK.md).
 - **AI context**: `services/projects/context.candidate_project_context` joins
   the per-candidate PPI question-generation payload, so the interviewer can
-  probe project evidence and its validation areas. It moves no weight, no
+  probe project evidence. Parsed information only (S-32): domain, observed
+  stack, observed evidence units and gaps; never the candidate's project name
+  or description and never the model's interpretation. It moves no weight, no
   grade, and no report section; the V-HINT section order is untouched.
 
 Role relevance is judged at consumption time against the job in context (the
@@ -191,7 +197,9 @@ access and no private-repository path exists.
 ## Testing
 
 `backend/tests/test_project_evidence.py` (pure, no DB): word limit, URL
-validation, archive attacks (traversal, symlink, bomb, nesting, floods),
+validation, archive attacks (traversal, control characters, symlink, encrypted,
+bomb, nesting, floods, shared nested budget, corrupt members), GitHub reads
+through the API only and within the total size limit,
 classification, parser signals across domains (Python, package.json, IFC,
 STL, corrupt PDF), unit dedupe/cap/provenance, claim separation, absence
 gaps, pack ceiling, interpretation vocabulary and no-numbers guards, and the

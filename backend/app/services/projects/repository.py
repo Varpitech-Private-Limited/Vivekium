@@ -22,15 +22,19 @@ Neither replaces the other, and neither is the boundary: the network layer is.
 NOTE THAT `SUPPORTED_HOSTS` AND `egress.ALLOWED_HOSTS` ARE DIFFERENT LISTS and
 must stay so. The first is the set of hosts a candidate may paste a link to
 (github.com); the second is the set of hosts this service may open a connection
-to (api.github.com, raw.githubusercontent.com). Merging them would either let a
+to (api.github.com only: metadata, tree and file content are all read through
+the REST API, never a clone and never a raw-content host). Merging them would either let a
 candidate address the API directly or stop this module reaching it at all.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import posixpath
+import re
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -91,6 +95,10 @@ SUPPORTED_HOSTS: dict[str, str] = {
 }
 
 
+_NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}")
+_SHA = re.compile(r"[0-9a-f]{40}")
+
+
 def validate_repository_url(url: str) -> RepositoryRef:
     """Accept exactly `https://<supported host>/<owner>/<repo>`.
 
@@ -127,6 +135,10 @@ def validate_repository_url(url: str) -> RepositoryRef:
         name = name[:-4]
     if not owner or not name:
         raise RepositoryRejected("The repository owner or name is missing.")
+    # Both segments are spliced into API paths, so only the characters GitHub
+    # itself allows in an owner or repository name get through.
+    if not (_NAME.fullmatch(owner) and _NAME.fullmatch(name)) or name in {".", ".."}:
+        raise RepositoryRejected("The repository owner or name is not valid.")
     return RepositoryRef(
         provider=provider,
         host="github.com" if provider == "github" else host,
@@ -239,7 +251,7 @@ async def _fetch_github(ref: RepositoryRef, limits: ProjectLimits) -> Repository
         tree_response = await egress.get(
             client,
             f"https://api.github.com/repos/{ref.owner}/{ref.name}"
-            f"/git/trees/{branch}?recursive=1",
+            f"/git/trees/{quote(branch, safe='')}?recursive=1",
         )
         _raise_for_github(tree_response, ref)
         tree = tree_response.json()
@@ -258,20 +270,27 @@ async def _fetch_github(ref: RepositoryRef, limits: ProjectLimits) -> Repository
             )
 
         files: list[tuple[str, bytes]] = []
+        fetched_bytes = 0
         for entry in chosen:
             path = str(entry["path"])
-            raw = await egress.get(
-                client,
-                f"https://raw.githubusercontent.com/{ref.owner}/{ref.name}"
-                f"/{branch}/{path}",
-            )
-            if raw.status_code != 200:
+            sha = str(entry.get("sha") or "")
+            if not _SHA.fullmatch(sha):
+                limitations.append(f"One file had no usable identifier: {path}")
+                continue
+            if fetched_bytes + int(entry.get("size") or 0) > limits.max_total_bytes:
+                limitations.append(
+                    "The repository reached the total size limit; later files "
+                    "were not read."
+                )
+                break
+            content = await _fetch_blob(client, ref, sha)
+            if content is None:
                 limitations.append(f"One file could not be fetched: {path}")
                 continue
-            content = raw.content[: limits.repo_max_file_bytes + 1]
             if len(content) > limits.repo_max_file_bytes:
                 limitations.append(f"One file exceeded the fetch limit: {path}")
                 continue
+            fetched_bytes += len(content)
             files.append((path, content))
 
         return RepositoryFetch(
@@ -292,6 +311,27 @@ async def _fetch_github(ref: RepositoryRef, limits: ProjectLimits) -> Repository
             skipped_oversize=oversize,
             limitations=limitations,
         )
+
+
+async def _fetch_blob(
+    client: httpx.AsyncClient, ref: RepositoryRef, sha: str
+) -> bytes | None:
+    """One file's bytes through the git blobs API, addressed by the sha the
+    tree listed, so the content is exactly the listed version. None when the
+    provider does not serve it as a base64 blob."""
+    response = await egress.get(
+        client,
+        f"https://api.github.com/repos/{ref.owner}/{ref.name}/git/blobs/{sha}",
+    )
+    if response.status_code != 200:
+        return None
+    try:
+        payload = response.json()
+        if payload.get("encoding") != "base64":
+            return None
+        return base64.b64decode(str(payload.get("content") or ""), validate=False)
+    except (ValueError, AttributeError, binascii.Error):
+        return None
 
 
 _FETCHERS = {
