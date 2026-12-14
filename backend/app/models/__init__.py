@@ -99,6 +99,7 @@ from app.models.compliance import (
     ComplianceDocument,
 )
 from app.models.email_log import EMAIL_TYPES, EmailLog
+from app.models.mailbox import MailboxConnection, MailboxMessage
 from app.models.email_sender import ClientEmailSender
 from app.models.enums import (
     APPROVAL_CHAIN,

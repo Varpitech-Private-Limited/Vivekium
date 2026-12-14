@@ -250,6 +250,13 @@ class EmailLog(Base, UUIDPKMixin, CreatedAtMixin):
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL")
     )
+    #: WHICH CONNECTED MAILBOX CARRIED THIS COMPANY EMAIL (migration 0145) and
+    #: the provider thread a reply comes back on. SET NULL so disconnecting a
+    #: mailbox never erases the delivery record.
+    mailbox_connection_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("mailbox_connections.id", ondelete="SET NULL")
+    )
+    provider_thread_id: Mapped[str | None] = mapped_column(String(300))
     #: When a send worker CLAIMED this row, moving it from `queued` to
     #: `processing` in one conditional UPDATE (migration 0121). Two
     #: invocations for one row cannot both claim it, so a redelivered or

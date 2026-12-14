@@ -407,6 +407,45 @@ class Settings(BaseSettings):
     # thread re-arms it immediately. Zero notifies on every message.
     candidate_message_notify_debounce_minutes: int = 10
 
+    # ── Company mailboxes: OAuth to Google Workspace / Microsoft 365 ────────
+    # (register I-20 as amended 2026-12-14; `services/mailbox`). Company mail
+    # leaves through the company's own connected mailbox, never SES.
+    #
+    #: Public origin of THIS API as the browser reaches it. The OAuth redirect
+    #: URIs are `<this>/api/v1/mailboxes/oauth/callback/<provider>` and must be
+    #: registered, character for character, in the Google and Microsoft app.
+    mailbox_oauth_redirect_base: str = ""
+    #: The OAuth app registrations. The secrets come from Secrets Manager in a
+    #: deployed environment, never from a file. Empty disables that provider
+    #: and the connect screen says so.
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    microsoft_oauth_client_id: str = ""
+    microsoft_oauth_client_secret: str = ""
+    #: `organizations` accepts any work or school account (multi-tenant app).
+    #: Personal Microsoft accounts are refused on purpose: a company mailbox
+    #: is a Microsoft 365 business mailbox.
+    microsoft_oauth_authority: str = "organizations"
+    #: Fernet keys, comma separated, NEWEST FIRST. Seals every stored refresh
+    #: token (`services/mailbox/crypto`). Required in production.
+    mailbox_token_keys: str = ""
+    #: HMAC key for the OAuth `state` parameter (CSRF and tenant binding).
+    mailbox_state_secret: str = ""
+    #: Ask for the read scope (Gmail `gmail.readonly`, Graph `Mail.Read`) at
+    #: connect time so candidate replies can be synchronised. Gmail's is a
+    #: RESTRICTED scope: for a public app it needs Google's security
+    #: assessment, so a deployment still waiting on it sets this false and
+    #: company mail goes out with replies read from the company's own inbox.
+    mailbox_request_read_scope: bool = True
+    #: Gmail push (users.watch -> Cloud Pub/Sub -> POST /webhooks/gmail). Empty
+    #: topic means no watch is started and the scheduled sync alone finds
+    #: replies. The audience and service account are what the push endpoint
+    #: checks on the Google-signed token it receives.
+    gmail_pubsub_topic: str = ""
+    gmail_push_audience: str = ""
+    gmail_push_service_account: str = ""
+    mailbox_sync_max_messages: int = 100
+
     # ── SES delivery tracking (Corporate Email System spec section 8) ───────
     #: The SNS topic SES publishes delivery/bounce/complaint events to. The
     #: webhook refuses any message whose TopicArn differs (spec section 8).
