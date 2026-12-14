@@ -1356,6 +1356,7 @@ export interface EmailSenderList {
   senders: EmailSender[];
   can_manage: boolean;
   can_authorize: boolean;
+  company_mailbox?: string | null;
 }
 
 /** The code itself is never in a response; it travels only to the mailbox. */

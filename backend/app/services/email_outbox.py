@@ -451,6 +451,19 @@ async def settle_thread_message(
     )
 
 
+async def reopen_thread_message(session: AsyncSession, email_log_id: uuid.UUID) -> None:
+    """A failed email put back in the queue is pending again on its thread
+    message, or `settle_thread_message` could never record that it went."""
+    await session.execute(
+        text(
+            "UPDATE conversation_messages SET delivery_status = 'pending', "
+            " delivery_detail = NULL "
+            "WHERE email_log_id = :id AND delivery_status = 'failed'"
+        ),
+        {"id": str(email_log_id)},
+    )
+
+
 # ── The sweep that repairs a lost dispatch ───────────────────────────────────
 
 #: A queued row older than this was not picked up by the dispatch that queued

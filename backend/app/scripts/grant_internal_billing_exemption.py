@@ -129,8 +129,9 @@ async def run(
     reason: str | None,
     apply: bool,
     revoke: bool = False,
+    factory=None,
 ) -> tuple[int, list[str]]:
-    factory = get_session_factory()
+    factory = factory or get_session_factory()
     async with factory() as session, session.begin():
         async with superadmin_scope(session):
             facts = await _facts(session, domain)

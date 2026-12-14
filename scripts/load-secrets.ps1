@@ -36,17 +36,27 @@ function Set-Secret($name, $value, [switch]$KeepExisting) {
     finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
 }
 
-function New-RandomSecret {
-    $bytes = New-Object byte[] 48
+function New-RandomSecret($length = 48) {
+    $bytes = New-Object byte[] $length
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
     [Convert]::ToBase64String($bytes)
+}
+
+function Get-Secret($name) {
+    $ErrorActionPreference = 'Continue'
+    $out = & aws ssm get-parameter --name "/vivekium/production/$name" --with-decryption --query Parameter.Value --output text @aws 2>&1
+    if ($LASTEXITCODE -eq 0) { return "$out".Trim() }
+    # Any other failure must stop here: a fresh value would then differ between the two paths.
+    if ("$out" -notmatch 'ParameterNotFound') { throw "cannot read $name : $out" }
 }
 
 $envMap = Read-DotEnv (Join-Path $root '.env')
 $web = Read-DotEnv (Join-Path $root 'frontend\.env.local')
 
 foreach ($name in 'OPENAI_GPT_TERRA', 'OPENAI_GPT_LUNA', 'VOYAGE_CONTEXT_4', 'VOYAGE_RERANK_2_5',
-    'FIREBASE_SERVICE_ACCOUNT_JSON', 'TAVILY_API_KEY', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET') {
+    'FIREBASE_SERVICE_ACCOUNT_JSON', 'TAVILY_API_KEY', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET',
+    'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'MICROSOFT_OAUTH_CLIENT_ID',
+    'MICROSOFT_OAUTH_CLIENT_SECRET', 'GMAIL_PUBSUB_TOPIC') {
     if (-not $envMap[$name]) { "MISSING      $name (not in .env)"; continue }
     if ($envMap[$name].StartsWith('{')) { $null = $envMap[$name] | ConvertFrom-Json }
     Set-Secret $name $envMap[$name]
@@ -54,6 +64,15 @@ foreach ($name in 'OPENAI_GPT_TERRA', 'OPENAI_GPT_LUNA', 'VOYAGE_CONTEXT_4', 'VO
 
 # Production gets its own values; the local ones are never reused.
 foreach ($name in 'JWT_SECRET', 'LLM_KEY_ENCRYPTION_SECRET') { Set-Secret $name (New-RandomSecret) -KeepExisting }
+
+# Seals stored mailbox refresh tokens: a Fernet key is 32 bytes, URL-safe base64.
+Set-Secret 'MAILBOX_TOKEN_KEYS' (New-RandomSecret 32).Replace('+', '-').Replace('/', '_') -KeepExisting
+
+# One value on two paths: the api puts it in the push URL, the webhook function checks it.
+$token = if ($DryRun) { 'dry-run' } else { Get-Secret 'MAILBOX_WEBHOOK_TOKEN' }
+if (-not $token) { $token = (New-RandomSecret).Replace('+', '-').Replace('/', '_') }
+Set-Secret 'MAILBOX_WEBHOOK_TOKEN' $token -KeepExisting
+Set-Secret 'webhooks/MAILBOX_WEBHOOK_TOKEN' $token
 
 foreach ($name in ($web.Keys | Where-Object { $_ -like 'NEXT_PUBLIC_FIREBASE_*' } | Sort-Object)) {
     if ($DryRun) { "would set    GitHub variable $name"; continue }

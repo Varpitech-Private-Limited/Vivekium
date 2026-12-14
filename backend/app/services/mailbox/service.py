@@ -56,7 +56,7 @@ from app.services.mailbox.base import (
     TokenSet,
     WatchState,
 )
-from app.services.mailbox.registry import get_provider
+from app.services.mailbox.registry import ProviderNotConfigured, get_provider
 
 logger = logging.getLogger(__name__)
 
@@ -310,6 +310,7 @@ async def _save(
 
 async def _requeue_reauth_failures(session: AsyncSession, connection: MailboxConnection) -> int:
     from app.models.email_log import STATUS_FAILED, STATUS_QUEUED  # noqa: PLC0415
+    from app.services import email_outbox  # noqa: PLC0415
     from app.workers.dispatch import dispatch_after_commit  # noqa: PLC0415
 
     rows = (
@@ -327,8 +328,9 @@ async def _requeue_reauth_failures(session: AsyncSession, connection: MailboxCon
         await session.execute(
             update(EmailLog)
             .where(EmailLog.id == log_id)
-            .values(status=STATUS_QUEUED, error=None, claimed_at=None)
+            .values(status=STATUS_QUEUED, error=None, claimed_at=None, failed_at=None)
         )
+        await email_outbox.reopen_thread_message(session, log_id)
         dispatch_after_commit(session, "pickready.send_lifecycle_email", args=[str(log_id)])
     return len(rows)
 
@@ -343,17 +345,17 @@ async def disconnect(
         except crypto.TokenSealError:
             refresh = None
     if refresh:
-        impl = get_provider(connection.provider)
         try:
+            impl = get_provider(connection.provider)
             token = await access_token(connection, refresh=refresh)
             if connection.watch_external_id and connection.watch_expires_at:
                 await impl.stop_watch(
                     token, WatchState(connection.watch_external_id, connection.watch_expires_at)
                 )
             await impl.revoke(refresh_token=refresh)
-        except MailboxError as exc:
+        except (MailboxError, ProviderNotConfigured) as exc:
             # Best effort: our copy is destroyed below either way.
-            logger.warning("mailbox.disconnect_provider_call code=%s", exc.code)
+            logger.warning("mailbox.disconnect_provider_call error=%s", type(exc).__name__)
     connection.status = MAILBOX_DISCONNECTED
     connection.is_default = False
     connection.sealed_refresh_token = ""

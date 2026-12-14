@@ -26,7 +26,7 @@ from app.services.audit import audit
 from app.services.delivery_errors import TransientDeliveryError
 from app.services.email_sender_resolution import SOURCE_COMPANY_MAILBOX
 from app.services.lifecycle_email import to_html
-from app.services.mailbox import service
+from app.services.mailbox import crypto, service
 from app.services.mailbox.base import (
     AuthRevoked,
     OutboundMessage,
@@ -34,6 +34,7 @@ from app.services.mailbox.base import (
     RateLimited,
     TransientError,
 )
+from app.services.mailbox.registry import ProviderNotConfigured
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,9 @@ async def deliver(session: AsyncSession, row: EmailLog) -> dict:
     except AuthRevoked:
         # `service.send` already moved the connection to needs_reauth.
         return await _fail(session, row, service.REAUTH_ERROR, provider=connection.provider)
+    except (crypto.TokenSealError, ProviderNotConfigured) as err:
+        logger.error("mailbox.send_unconfigured error=%s", type(err).__name__)
+        return await _fail(session, row, "mailbox_unconfigured", provider=connection.provider)
     except PermanentError as err:
         return await _fail(session, row, err.code, provider=connection.provider)
     except (RateLimited, TransientError) as err:

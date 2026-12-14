@@ -191,3 +191,9 @@ def test_security_and_platform_senders_do_not_know_mailboxes():
         assert not re.search(r"(from|import)\s+app\.services\.mailbox|mailbox_connection", text), (
             f"{name} must stay SES-only"
         )
+
+
+def test_the_send_endpoint_passes_only_the_sender_the_person_chose():
+    """Passing the resolved default sender would override the connected mailbox."""
+    source = (pathlib.Path(__file__).resolve().parents[1] / "app/api/emails.py").read_text(encoding="utf-8")
+    assert "requested_sender_id=body.sender_id," in source

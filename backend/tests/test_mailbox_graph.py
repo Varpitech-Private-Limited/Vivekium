@@ -599,12 +599,8 @@ async def test_start_renew_and_stop_watch():
     assert body["resource"] == "me/mailFolders('inbox')/messages"
     assert watch.external_id == "sub-1"
 
-    renewed = await p.renew_watch("at", watch)
-    assert (seen[1].method, seen[1].url.path) == ("PATCH", "/v1.0/subscriptions/sub-1")
-    assert renewed.external_id == "sub-1" and renewed.expires_at >= watch.expires_at
-
-    await p.stop_watch("at", renewed)
-    assert (seen[2].method, seen[2].url.path) == ("DELETE", "/v1.0/subscriptions/sub-1")
+    await p.stop_watch("at", watch)
+    assert (seen[1].method, seen[1].url.path) == ("DELETE", "/v1.0/subscriptions/sub-1")
 
 
 @pytest.mark.parametrize("status", [400, 403])

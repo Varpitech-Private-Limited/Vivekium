@@ -278,3 +278,25 @@ async def test_the_script_refuses_and_writes_nothing() -> None:
         await _drop(factory, tenant_id)
         await _drop(factory, unverified)
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_the_migrate_function_runs_the_grant_script(monkeypatch):
+    """The production database is private: this is the only route to the script."""
+    from app.scripts import grant_internal_billing_exemption as script
+    from app.workers.entrypoints import migrate
+
+    url = get_settings().database_url
+    request = {"domain": "nobody.test", "admin_email": "admin@nobody.test", "reason": "r"}
+    out = await migrate.grant_billing_exemption(url, request)
+    assert out["status"] == 2 and out["lines"] == ["REFUSED: no tenant has that domain."]
+
+    seen: dict = {}
+
+    async def fake_run(**kw):
+        seen.update(kw)
+        return 0, []
+
+    monkeypatch.setattr(script, "run", fake_run)
+    await migrate.grant_billing_exemption(url, {**request, "apply": "false"})
+    assert seen["apply"] is False  # only a real JSON true writes

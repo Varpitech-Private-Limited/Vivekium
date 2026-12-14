@@ -551,16 +551,6 @@ class GraphProvider:
         _raise_for_graph(resp)
         return WatchState(external_id=resp.json()["id"], expires_at=expires_at)
 
-    async def renew_watch(self, access_token: str, watch: WatchState) -> WatchState:
-        expires_at = self._watch_expiry()
-        await self._graph(
-            "PATCH",
-            f"{GRAPH}/subscriptions/{watch.external_id}",
-            access_token,
-            json={"expirationDateTime": expires_at.isoformat()},
-        )
-        return WatchState(external_id=watch.external_id, expires_at=expires_at)
-
     async def stop_watch(self, access_token: str, watch: WatchState) -> None:
         resp = await self._request(
             "DELETE", f"{GRAPH}/subscriptions/{watch.external_id}", token=access_token

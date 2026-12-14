@@ -460,7 +460,17 @@ async def test_a_mailbox_live_in_one_company_cannot_be_connected_by_another(fake
 
 
 @pytest.mark.asyncio
-async def test_reconnect_requeues_recent_reauth_failures_and_disconnect_destroys_the_token(fake):
+async def test_reconnect_requeues_recent_reauth_failures_and_disconnect_destroys_the_token(fake, monkeypatch):
+    from app.services import email_outbox
+
+    reopened: list = []
+    real = email_outbox.reopen_thread_message
+
+    async def spy(session, log_id):
+        reopened.append(log_id)
+        await real(session, log_id)
+
+    monkeypatch.setattr(email_outbox, "reopen_thread_message", spy)
     engine, factory = await _engine_or_skip()
     try:
         async with factory() as s:
@@ -475,6 +485,7 @@ async def test_reconnect_requeues_recent_reauth_failures_and_disconnect_destroys
             fake.identity_email = old.email
             done = await service.complete_connect(s, tenant=t, user_id=uid, provider="google", state=_state(t, uid), code="c")
             assert done.connection.id == old.id and done.requeued == 1 and log.status == "queued"
+            assert reopened == [log.id]
             await service.disconnect(s, done.connection, actor_user_id=uid)
             assert (done.connection.status, done.connection.sealed_refresh_token) == ("disconnected", "")
             await s.rollback()
@@ -562,6 +573,23 @@ async def test_a_mailbox_needing_reconnect_holds_company_mail_instead_of_falling
             gone = await _tenant(s)
             await _connection(s, gone, status="disconnected")
             assert await service.sending_connection(s, gone.id) is None  # truly none: platform path
+            await s.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_token_that_cannot_be_opened_fails_the_email_instead_of_stranding_it(fake):
+    engine, factory = await _engine_or_skip()
+    try:
+        async with factory() as s:
+            await _scope(s)
+            t = await _tenant(s)
+            c = await _connection(s, t)
+            log = await _email(s, t, c)
+            fake.send_error = crypto.TokenSealError("no key")
+            assert (await outbound.deliver(s, log))["error"] == "mailbox_unconfigured"
+            assert log.status == "failed"
             await s.rollback()
     finally:
         await engine.dispose()
