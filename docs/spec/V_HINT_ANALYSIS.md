@@ -1,6 +1,6 @@
 # V-HINT Analysis
 
-**Status:** partly built; releases are recorded in [../verification/](../verification/). In code: the data model, job settings with the one-way lock, generation, the report page and the candidate list (plan steps 1 to 4 and 12; routes under `/api/v2/vhint`), and consent, access, download, removal and the BGV section (sections 11 and 12; routes under `/api/v2/report-access`, shown below the report on screen), and the two downloads, the report with its BGV section and the Q and A (`/api/v2/vhint/links/{id}/pdf` and `/qa-pdf`). Decided, pending: the KPI or KRA attachment (section 6), proofs (section 7), the ESI fact (section 9), the evidence pie and outcome tiles as drawings in the PDF (section 8; the PDF draws the kite chart and the meters and states the rest in words) and the banned-word lint over generated text. Join and Stay (section 18) is decided, pending: being built on branch `feat/join-and-stay`; no release recorded yet. The report written before this structure still exists and is what the analysis is generated from.
+**Status:** partly built; releases are recorded in [../verification/](../verification/). In code: the data model, job settings with the one-way lock, generation, the report page and the candidate list (plan steps 1 to 4 and 12; routes under `/api/v2/vhint`), and consent, access, download, removal and the BGV section (sections 11 and 12; routes under `/api/v2/report-access`, shown below the report on screen), and the two downloads, the report with its BGV section and the Q and A (`/api/v2/vhint/links/{id}/pdf` and `/qa-pdf`). Decided, pending: the KPI or KRA attachment (section 6), proofs (section 7), the ESI fact (section 9), the evidence pie and outcome tiles as drawings in the PDF (section 8; the PDF draws the kite chart and the meters and states the rest in words). The banned-word lint (V-14) runs in CI over templates, emails and frontend copy, and generated text is checked by the same list at generation. Join and Stay (section 18) is built and released, 2026-12-14 ([../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md](../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)); owner questions O-J1 to O-J5 stay open and their draft defaults are live. The report written before this structure still exists and is what the analysis is generated from.
 **Source:** the owner's V-HINT Analysis developer specification dated 7 December 2026 (accepted with its open items marked, V-42), revised with its section 19 (Join and Stay), with the V-HINT Analysis sample page and the landing page guidelines of the same date, and the owner's Join and Stay document dated 11 December 2026. The decisions are recorded as V-01 to V-51 and V-53 to V-58 in [../decisions/REGISTER.md](../decisions/REGISTER.md). V-16 to V-51 are the owner's answers of 9 December 2026 and V-53 to V-58 those of 11 December 2026; they override this document where they differ. [../decisions/OPEN.md](../decisions/OPEN.md) holds technical debt and the Join and Stay owner items O-J1 to O-J5.
 **Precedence:** the later dated owner statement wins. This page restates the owner's decisions so a builder does not need the attachments.
 
@@ -342,7 +342,7 @@ The work is done when all of these pass.
 17. The kite chart, meters and tiles are readable at 400 px in light and dark themes.
 18. Reports already written and old ViHi reports still open as before.
 
-Join and Stay (section 18; decided, pending):
+Join and Stay (section 18; built and released 2026-12-14):
 
 19. A role cannot be locked until the required Join and Stay inputs are answered.
 20. The candidate is never shown the horizon or the needed-by date.
@@ -384,7 +384,7 @@ The attached "V-HINT Analysis Samples" file holds only its title and introductio
 
 ## 18. Join and Stay
 
-**Status:** decided, pending (V-53 to V-58). Being built on branch `feat/join-and-stay`; no release recorded yet. Today no analysis carries this section. **Source:** the owner's specification section 19 and the owner's Join and Stay document of 11 December 2026.
+**Status:** built and released to production on 2026-12-14 (V-53 to V-58; PR #100, release run 49188812672; [../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md](../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). Owner questions O-J1 to O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)); the draft defaults are live as built. No signed-in use on production is recorded yet. **Source:** the owner's specification section 19 and the owner's Join and Stay document of 11 December 2026.
 
 ### 18.1 Purpose
 
