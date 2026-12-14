@@ -123,7 +123,7 @@ An application creates or links the candidate record and snapshots the reusable 
 
 ## 11. Resume reading and ranking
 
-Yukti reads each resume against the job's saved Skills on fixed parts, one model call per batch of five, returning words and verbatim quotes that code verifies against the resume; compensation never reaches the model; a failure is `not_assessed`. A databank discovery run joins consenting candidates and enters them at `sourced`. Ranking is one key derived in SQL (`yukti.ranking.rank_score_sql`): a blend of the assessment and Yukti's reading, outermost-capped by a failed Must-have, a total order. Retrieval (pgvector and PostgreSQL full text, fused by rank) selects candidates; it never decides who is read. Normative: [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md). The owner approved a five-part score (S-21); the code still computes six parts and the change is pending.
+Yukti reads each resume against the job's saved Skills on fixed parts, one model call per batch of five, returning words and verbatim quotes that code verifies against the resume; compensation never reaches the model; a failure is `not_assessed`. A databank discovery run joins consenting candidates and enters them at `sourced`. Ranking is one key derived in SQL (`yukti.ranking.rank_score_sql`): a blend of the assessment and Yukti's reading, outermost-capped by a failed Must-have, a total order. Retrieval (pgvector and PostgreSQL full text, fused by rank) selects candidates; it never decides who is read. Normative: [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md). The score has five parts (S-21, 45/15/20/15/5); compensation, notice period and document readiness are shown separately and never scored.
 
 ## 12. Assessment architecture
 

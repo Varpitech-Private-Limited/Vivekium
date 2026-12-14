@@ -104,6 +104,7 @@ module "functions" {
     PLATFORM_SECURITY_SENDER_EMAIL = "noreply@${var.domain}"
   })
   mail_resource_arns     = [module.mail.identity_arn, module.mail.configuration_set_arn]
+  mail_from_addresses    = ["contact@${var.domain}", "noreply@${var.domain}"]
   parameter_path         = "/vivekium/production/"
   vpc_id                 = module.network.vpc_id
   subnet_ids             = module.network.private_subnet_ids

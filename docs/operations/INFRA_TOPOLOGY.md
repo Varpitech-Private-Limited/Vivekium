@@ -55,6 +55,12 @@ One VPC across two availability zones, public and private subnets. Gateway endpo
 
 SES identity `vivekium.com` with DKIM and MAIL FROM, configuration set named on every send (register I-20). SES production access was denied and the account is in the sandbox (audit finding C2).
 
+**Sandbox rule.** While `aws sesv2 get-account` shows `ProductionAccessEnabled: false`, SES delivers only to verified identities: any `@vivekium.com` address (the domain identity) and each address verified on its own. Every other recipient is refused with `MessageRejected` ("Email address is not verified"), at most 200 messages a day, 1 a second. In the sandbox SES also checks IAM against each recipient's identity ARN, so the worker role holds `identity/*` only under the condition `ses:FromAddress` is `contact@` or `noreply@vivekium.com` (statement `SandboxRecipients`).
+
+**Verify a test recipient (owner action, AWS console or CLI as administrator):** `aws sesv2 create-email-identity --email-identity <address> --region ap-south-1`, then open the link AWS mails to that address. `aws sesv2 get-email-identity --email-identity <address> --region ap-south-1` shows `VerifiedForSendingStatus: true` once done. Remove it later with `delete-email-identity`.
+
+**See a refused send:** the worker logs one line per refusal, `security_email.undeliverable template=... error_name=... cause=... hint=...` (`cause` is a fixed word such as `recipient_not_verified` or `iam_denied`; SES text, which names the recipient, is never logged and addresses are redacted from the error) in `/aws/lambda/vivekium-worker`; the person's next registration or password-change request answers with a plain sentence (422) instead of "sent". A password reset never shows it (enumeration safe). Evidence: [EMAIL_DELIVERY_2026-12-14.md](../verification/EMAIL_DELIVERY_2026-12-14.md).
+
 ## 8. Watching and cost (`observability`, `budget.tf`)
 
 CloudWatch alarms on functions, queues, the database, the NAT instance and scoring, to an SNS topic mailed to the alert address; cost anomaly detection; a monthly budget (default 25 USD) alerting at 80 and 100 percent. Function, database and media task logs are kept 30 days.

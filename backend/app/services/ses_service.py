@@ -159,6 +159,43 @@ def _message_tags(correlation: dict[str, Any] | None) -> list[dict[str, str]]:
     return tags
 
 
+_ADDRESS = re.compile(r"[^\s'\"<>,;:/]+@[^\s'\"<>,;]+")
+
+
+def _cause(code: str, message: str, from_email: str) -> str:
+    """A fixed word for a refusal, derived from the raw text and safe to log."""
+    if code.startswith("AccessDenied"):
+        return "iam_denied"
+    low = message.lower()
+    if "not verified" in low:
+        return "sender_not_verified" if from_email.lower() in low else "recipient_not_verified"
+    if code in {"Throttling", "TooManyRequestsException", "LimitExceededException"} or "quota" in low:
+        return "quota"
+    return "other"
+
+
+def _permanent_hint(cause: str) -> str:
+    """What to do about a permanent SES refusal, by its cause."""
+    if cause == "iam_denied":
+        return (
+            "IAM refused the send. ACTION: the function role needs ses:SendEmail "
+            "and ses:SendRawEmail on the From identity, the configuration set "
+            "and, while the account is in the SES sandbox, the recipient's "
+            "identity (infra/modules/functions/iam.tf)."
+        )
+    if cause == "recipient_not_verified":
+        return (
+            "SES sandbox: the recipient is not a verified identity. ACTION: "
+            "verify the recipient address in SES (ap-south-1), or get SES "
+            "production access."
+        )
+    return (
+        "SES permanently rejected the message. ACTION: verify the From identity "
+        "(domain or address) in this SES account and region, and check the "
+        "account is not paused or sandboxed."
+    )
+
+
 def _ses_client():
     """One `sesv2` client per process, bounded like every boto3 client in
     this codebase (the dispatch lesson: an unbounded client hangs)."""
@@ -252,23 +289,23 @@ async def send_email_async(
         response = await asyncio.to_thread(client.send_email, **send_kwargs)
     except ClientError as exc:
         code = str(exc.response.get("Error", {}).get("Code", ""))
-        provider_message = str(exc.response.get("Error", {}).get("Message", ""))[:500]
+        raw_message = str(exc.response.get("Error", {}).get("Message", ""))[:500]
+        cause = _cause(code, raw_message, from_email)
+        # SES quotes addresses (and identity ARNs that end in one); none of
+        # them reaches an exception, a log or an audit row.
+        provider_message = _ADDRESS.sub("<address>", raw_message)
         status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+        # `from None`: the chained ClientError would print the raw message.
         if code in _PERMANENT_CODES:
             raise PermanentDeliveryError(
-                "ses", status, code, provider_message,
-                hint=(
-                    "SES permanently rejected the message. ACTION: verify the "
-                    "From identity (domain or address) in this SES account and "
-                    "region, and check the account is not paused or sandboxed."
-                ),
-            ) from exc
+                "ses", status, code, provider_message, hint=_permanent_hint(cause), cause=cause,
+            ) from None
         # Throttling, quota, 5xx and anything unclassified: give a retry a
         # chance rather than dropping the message.
         raise TransientDeliveryError(
             "ses", status, code or type(exc).__name__, provider_message,
-            hint="Transient SES failure, retrying with backoff.",
-        ) from exc
+            hint="Transient SES failure, retrying with backoff.", cause=cause,
+        ) from None
     except (BotoConnectionError, BotoCoreError, OSError) as exc:
         raise TransientDeliveryError(
             "ses", None, type(exc).__name__, str(exc) or repr(exc),

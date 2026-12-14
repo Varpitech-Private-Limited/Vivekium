@@ -1028,6 +1028,8 @@ async def password_change_request(
             status_code=409,
             detail="This account has no email address to send a security code to.",
         )
+    if await security_email.take_undeliverable("password_change", user.email):
+        raise HTTPException(status_code=422, detail=security_email.UNDELIVERABLE_DETAIL)
     code = await security_codes.issue_code("password_change", str(user.id))
     security_email.dispatch_security_email(
         user.email, "security_code_password", {"code": code, "action": "change"},

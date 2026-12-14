@@ -2,7 +2,7 @@
 
 Everything a recruiter, an email or a PRISM Report reads about AI Matching
 comes through here, and nothing here returns a number. The internal pre score,
-the blended key, the tenant's ratio and the six-part structure stay on the
+the blended key, the tenant's ratio and the five-part structure stay on the
 server (D2, D3): this module turns them into
 
 * ONE grade word (`rating`'s four words) or a status word ("Not checked yet",

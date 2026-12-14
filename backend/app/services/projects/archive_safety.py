@@ -16,6 +16,7 @@ from __future__ import annotations
 import io
 import stat
 import zipfile
+import zlib
 from dataclasses import dataclass
 
 from app.services.projects.formats import is_ignored_path
@@ -43,7 +44,17 @@ def _is_symlink(info: zipfile.ZipInfo) -> bool:
     return stat.S_ISLNK(info.external_attr >> 16)
 
 
+def _is_encrypted(info: zipfile.ZipInfo) -> bool:
+    # General purpose flag bit 0: the member is encrypted and cannot be read
+    # without a password the candidate never gives us.
+    return bool(info.flag_bits & 0x1)
+
+
 def _is_traversal(name: str) -> bool:
+    if any(ord(char) < 32 for char in name):
+        # A NUL or control character in a name truncates or rewrites the path
+        # on the filesystem that eventually sees it.
+        return True
     normalised = name.replace("\\", "/")
     if normalised.startswith("/") or normalised.startswith("~"):
         return True
@@ -83,6 +94,8 @@ def inspect(data: bytes, limits: ProjectLimits) -> list[zipfile.ZipInfo]:
             )
         if _is_symlink(info):
             raise ArchiveRejected("The archive contains a symbolic link entry.")
+        if _is_encrypted(info):
+            raise ArchiveRejected("The archive contains an encrypted entry.")
         compressed = max(info.compress_size, 1)
         if info.file_size > limits.max_compression_ratio * compressed and (
             info.file_size > 1024 * 1024
@@ -102,42 +115,61 @@ def inspect(data: bytes, limits: ProjectLimits) -> list[zipfile.ZipInfo]:
     return kept
 
 
+@dataclass
+class _Budget:
+    """Spent across EVERY nesting level, so nested archives share one
+    extraction limit instead of each receiving their own."""
+
+    bytes_read: int = 0
+    files: int = 0
+
+
 def extract(
-    data: bytes, limits: ProjectLimits, *, depth: int = 0
+    data: bytes, limits: ProjectLimits, *, depth: int = 0, budget: _Budget | None = None
 ) -> list[ExtractedFile]:
     """Extract inspected members, recursing into nested ZIPs up to the depth
-    limit. Actual read sizes are enforced independently of declared sizes."""
+    limit. Actual read sizes are enforced independently of declared sizes, and
+    one budget covers the outer archive and everything nested in it."""
     if depth > limits.max_archive_depth:
         raise ArchiveRejected(
             "The archive nests other archives deeper than the processing limit."
         )
+    budget = budget or _Budget()
     members = inspect(data, limits)
     archive = zipfile.ZipFile(io.BytesIO(data))
     extracted: list[ExtractedFile] = []
-    read_total = 0
     for info in members:
-        with archive.open(info) as handle:
-            # +1 so a member lying about its size is detected, not truncated
-            # silently into plausible-looking evidence.
-            payload = handle.read(limits.max_file_bytes + 1)
+        try:
+            with archive.open(info) as handle:
+                # +1 so a member lying about its size is detected, not
+                # truncated silently into plausible-looking evidence.
+                payload = handle.read(limits.max_file_bytes + 1)
+        except (
+            zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, OSError, EOFError,
+        ) as exc:
+            # Bad CRC, unsupported compression or a truncated stream: a member
+            # that cannot be read honestly refuses the archive.
+            raise ArchiveRejected(
+                "The archive contains an entry that could not be read safely."
+            ) from exc
         if len(payload) > limits.max_file_bytes:
             raise ArchiveRejected(
                 "The archive contains an entry larger than the per-file limit."
             )
-        read_total += len(payload)
-        if read_total > limits.max_extracted_bytes:
+        budget.bytes_read += len(payload)
+        if budget.bytes_read > limits.max_extracted_bytes:
             raise ArchiveRejected(
                 "The archive inflates past the total extraction limit."
             )
-        lowered = info.filename.lower()
-        if lowered.endswith(".zip"):
+        if info.filename.lower().endswith(".zip"):
             extracted.extend(
                 ExtractedFile(path=f"{info.filename}/{inner.path}", data=inner.data)
-                for inner in extract(payload, limits, depth=depth + 1)
+                for inner in extract(payload, limits, depth=depth + 1, budget=budget)
             )
         else:
+            budget.files += 1
             extracted.append(ExtractedFile(path=info.filename, data=payload))
-        if len(extracted) > limits.max_archive_entries:
+        if budget.files > limits.max_archive_entries:
             raise ArchiveRejected(
                 "The archive expands to more files than the processing limit."
             )
