@@ -273,6 +273,19 @@ async def test_a_resent_code_replaces_the_old_one(world) -> None:
     assert new.status_code == 200
 
 
+async def test_a_refused_registration_email_is_said_once_then_sent_again(world) -> None:
+    """EMAIL_DELIVERY_2026-12-14: SES refused the last email to this address,
+    so the next request says so in a plain sentence instead of 'sent', and
+    the one after sends again (the address may have been verified meanwhile)."""
+    from app.services import security_email
+
+    await security_email.mark_undeliverable(world.email, "security_code_registration", {"code": "123456"})
+    refused = await world.register()
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == security_email.UNDELIVERABLE_DETAIL
+    assert (await world.register()).status_code == 202
+
+
 async def test_an_address_with_an_account_gets_a_notice_and_the_same_answer(world) -> None:
     async with world.factory() as session, session.begin():
         async with superadmin_scope(session):

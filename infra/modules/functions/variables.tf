@@ -112,6 +112,11 @@ variable "mail_resource_arns" {
   type        = list(string)
 }
 
+variable "mail_from_addresses" {
+  description = "The platform sender addresses (contact@, noreply@); the only From the sandbox recipient grant allows."
+  type        = list(string)
+}
+
 variable "log_retention_days" {
   type    = number
   default = 30

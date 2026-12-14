@@ -81,6 +81,15 @@ def send_security_email(to: str, template: str, context: dict):
             # The provider's error NAME only: a provider message can quote the
             # message it refused, and the message carries the code.
             failure = {"class": type(err).__name__, "error_name": err.error_name}
+            if err.permanent:
+                # One plain line an operator can grep: the SES code, its own
+                # message (never our body) and what to do.
+                logger.error(
+                    "security_email.undeliverable template=%s error_name=%s "
+                    "provider_message=%s hint=%s",
+                    template, err.error_name, err.provider_message, err.hint,
+                )
+                await security_email.mark_undeliverable(to, template, context)
             raise
         except security_email.SecurityEmailRefused:
             status = "refused"

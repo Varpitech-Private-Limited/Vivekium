@@ -159,6 +159,28 @@ def _message_tags(correlation: dict[str, Any] | None) -> list[dict[str, str]]:
     return tags
 
 
+def _permanent_hint(code: str, provider_message: str) -> str:
+    """What to do about a permanent SES refusal, by its cause."""
+    if code.startswith("AccessDenied"):
+        return (
+            "IAM refused the send. ACTION: the function role needs ses:SendEmail "
+            "and ses:SendRawEmail on the From identity, the configuration set "
+            "and, while the account is in the SES sandbox, the recipient's "
+            "identity (infra/modules/functions/iam.tf)."
+        )
+    if code == "MessageRejected" and "not verified" in provider_message.lower():
+        return (
+            "SES sandbox: an address in the message is not a verified identity. "
+            "ACTION: verify the recipient address in SES (ap-south-1), or get "
+            "SES production access."
+        )
+    return (
+        "SES permanently rejected the message. ACTION: verify the From identity "
+        "(domain or address) in this SES account and region, and check the "
+        "account is not paused or sandboxed."
+    )
+
+
 def _ses_client():
     """One `sesv2` client per process, bounded like every boto3 client in
     this codebase (the dispatch lesson: an unbounded client hangs)."""
@@ -256,12 +278,7 @@ async def send_email_async(
         status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
         if code in _PERMANENT_CODES:
             raise PermanentDeliveryError(
-                "ses", status, code, provider_message,
-                hint=(
-                    "SES permanently rejected the message. ACTION: verify the "
-                    "From identity (domain or address) in this SES account and "
-                    "region, and check the account is not paused or sandboxed."
-                ),
+                "ses", status, code, provider_message, hint=_permanent_hint(code, provider_message),
             ) from exc
         # Throttling, quota, 5xx and anything unclassified: give a retry a
         # chance rather than dropping the message.
