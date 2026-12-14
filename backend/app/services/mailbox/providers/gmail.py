@@ -482,7 +482,11 @@ def _build_mime(message: OutboundMessage) -> bytes:
 def _parse_message(data: dict) -> InboundMessage:
     payload = data.get("payload", {})
     headers = {h["name"].lower(): h["value"] for h in payload.get("headers", [])}
-    from_name, from_email = parseaddr(_decode_header(headers.get("from", "")))
+    # The address comes from the RAW header: decoding first would let an encoded
+    # display name supply an address the receiver never authenticated.
+    from_name, from_email = parseaddr(headers.get("from", ""))
+    from_name = _decode_header(from_name)
+    one_from = sum(h["name"].lower() == "from" for h in payload.get("headers", [])) == 1
     labels = tuple(data.get("labelIds", []))
     return InboundMessage(
         provider_message_id=data["id"],
@@ -503,7 +507,11 @@ def _parse_message(data: dict) -> InboundMessage:
         reference=headers.get("x-vivekium-ref") or None,
         is_outbound="SENT" in labels,
         labels=labels,
-        unverified="SPAM" in labels or sender_unverified(payload.get("headers", []), from_email),
+        unverified=(
+            "SPAM" in labels
+            or not one_from
+            or sender_unverified(payload.get("headers", []), from_email)
+        ),
     )
 
 

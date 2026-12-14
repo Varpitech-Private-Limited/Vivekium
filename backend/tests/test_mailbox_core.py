@@ -207,7 +207,7 @@ def test_only_the_receivers_own_authentication_result_is_believed():
     def header(value):
         return {"name": "Authentication-Results", "value": value}
 
-    failed, passed = header("mx.example; dmarc=fail"), header("evil; dmarc=pass")
+    failed, passed = header("mx.example; dmarc=fail"), header("evil; dmarc=pass header.from=example.test")
     assert sender_unverified([failed, passed], "a@example.test") is True
     assert sender_unverified([passed, failed], "a@example.test") is False  # order is the receiver's
     assert sender_unverified([], "a@example.test") is False  # internal mail carries none
@@ -223,6 +223,11 @@ def test_only_the_receivers_own_authentication_result_is_believed():
         ("mx.google.com; spf=softfail smtp.mailfrom=a@example.test", True),
         ("mx.google.com; spf=temperror smtp.mailfrom=a@example.test; dmarc=temperror", True),
         ("spf=pass smtp.mailfrom=example.test; compauth=fail reason=001", True),
+        ('mx.google.com; spf=pass smtp.mailfrom="x; dmarc=pass header.from=example.test"@evil.test', True),
+        ('mx.google.com; spf=pass (domain of "a) ; dkim=pass header.d=example.test (" ok) smtp.mailfrom=a@evil.test', True),
+        ('mx.google.com; dkim=pass header.i="unbalanced@example.test', True),
+        ("mx.google.com; dmarc=pass header.from=evil.test", True),
+        ("mx.google.com; dmarc=pass header.from=example.test", False),
     ],
 )
 def test_without_a_dmarc_verdict_the_from_domain_must_itself_pass(result, unverified):

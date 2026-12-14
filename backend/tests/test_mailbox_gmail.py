@@ -726,3 +726,22 @@ async def test_revoke_server_error_raises():
     provider, _ = make(reply(503))
     with pytest.raises(TransientError):
         await provider.revoke(refresh_token="rt")
+
+
+@pytest.mark.parametrize(
+    ("froms", "address", "unverified"),
+    [
+        (["=?utf-8?q?=3Cvictim=40example=2Etest=3E?= <evil@evil.test>"], "evil@evil.test", False),
+        (["a@evil.test", "victim@example.test"], "victim@example.test", True),
+    ],
+)
+def test_the_from_address_cannot_be_supplied_by_encoding_or_a_second_header(froms, address, unverified):
+    from app.services.mailbox.providers.gmail import _parse_message
+
+    data = {
+        "id": "m1",
+        "internalDate": "1700000000000",
+        "payload": {"headers": [{"name": "From", "value": value} for value in froms]},
+    }
+    message = _parse_message(data)
+    assert (message.from_email, message.unverified) == (address, unverified)

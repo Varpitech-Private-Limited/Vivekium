@@ -174,32 +174,60 @@ def sender_unverified(headers, from_email: str) -> bool:
     Only the first `Authentication-Results` counts: the receiver prepends its
     own, and any later one arrived with the message and can claim anything. No
     header at all means mail that never left the company's own system.
-
-    A DMARC (or Exchange composite) verdict decides. With no verdict, SPF or
-    DKIM must pass for the From domain: a pass for the sender's own unrelated
-    domain proves nothing.
     """
     for header in headers:
-        if str(header.get("name", "")).lower() != "authentication-results":
-            continue
-        value = re.sub(r"\([^)]*\)", " ", str(header.get("value", "")).lower())
-        if "dmarc=fail" in value or "compauth=fail" in value:
-            return True
-        if "dmarc=pass" in value:
+        if str(header.get("name", "")).lower() == "authentication-results":
+            domain = from_email.rsplit("@", 1)[-1].lower()
+            return not _proves(str(header.get("value", "")), domain)
+    return False
+
+
+def _proves(value: str, domain: str) -> bool:
+    """A DMARC or Exchange composite failure decides. Otherwise DMARC, DKIM or
+    SPF must have passed for the From domain: a pass for the sender's own
+    unrelated domain proves nothing."""
+    proven = False
+    for method, result, properties in _results(value):
+        if method in ("dmarc", "compauth") and result == "fail":
             return False
-        domain = from_email.rsplit("@", 1)[-1].lower()
-        return not any(_aligned_pass(clause, domain) for clause in value.split(";"))
-    return False
+        if result != "pass":
+            continue
+        if method == "dmarc" and "header.from" in properties:
+            # The receiver judged another address than the one we parsed.
+            if not _aligned(properties["header.from"], domain):
+                return False
+            proven = True
+        elif method == "dkim":
+            proven = proven or _aligned(properties.get("header.d") or properties.get("header.i", ""), domain)
+        elif method == "spf":
+            proven = proven or _aligned(properties.get("smtp.mailfrom", ""), domain)
+    return proven
 
 
-def _aligned_pass(clause: str, domain: str) -> bool:
-    if not re.search(r"\b(dkim|spf)=pass\b", clause):
-        return False
-    for found in re.findall(r"(?:header\.d|header\.i|smtp\.mailfrom)=([^\s;]+)", clause):
-        signer = found.rsplit("@", 1)[-1].strip('"')
-        if signer and (signer == domain or domain.endswith("." + signer) or signer.endswith("." + domain)):
-            return True
-    return False
+def _results(value: str) -> list[tuple[str, str, dict[str, str]]]:
+    """(method, result, properties) per clause. The sender writes what is inside
+    quoted strings and comments, so both go first and can never read as a
+    result. Anything left unbalanced yields nothing."""
+    flat = re.sub(r'"(?:\\.|[^"\\])*"', "q", value.lower())
+    removed = 1
+    while removed:
+        flat, removed = re.subn(r"\([^()]*\)", " ", flat)
+    if any(mark in flat for mark in '"()'):
+        return []
+    results = []
+    for clause in flat.split(";"):
+        tokens = clause.split()
+        if tokens and "=" in tokens[0]:
+            method, _, result = tokens[0].partition("=")
+            results.append((method, result, dict(t.split("=", 1) for t in tokens[1:] if "=" in t)))
+    return results
+
+
+def _aligned(signer: str, domain: str) -> bool:
+    signer = signer.rsplit("@", 1)[-1]
+    return bool(signer) and (
+        signer == domain or domain.endswith("." + signer) or signer.endswith("." + domain)
+    )
 
 
 @dataclass(frozen=True)
