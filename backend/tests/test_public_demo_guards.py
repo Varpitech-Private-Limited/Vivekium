@@ -34,6 +34,7 @@ from app.models.tenant import Tenant
 from app.models.user import User
 from app.services import credits, demo_access, firebase_auth, razorpay
 from app.services.password_policy import PASSWORD_RULE_DETAIL
+from tests.demo_gate import closed_gate, open_gate
 
 # A proof is accepted and not read. A short value must not be a validation error.
 DUMMY_PROOF = "x" * 16
@@ -52,10 +53,7 @@ def _demo_settings(monkeypatch, *, mode: bool):
     function, so they read this object rather than a copy taken at import.
     """
     current = demo_access.get_settings()
-    updates: dict = {"demo_mode": mode}
-    if "demo_mode_confirm" in type(current).model_fields:
-        updates["demo_mode_confirm"] = "public-demo"
-    settings = current.model_copy(update=updates)
+    settings = current.model_copy(update=open_gate() if mode else closed_gate())
     monkeypatch.setattr(demo_access, "get_settings", lambda bound=settings: bound)
     target = demo_access.enabled
     for name, module in list(sys.modules.items()):
