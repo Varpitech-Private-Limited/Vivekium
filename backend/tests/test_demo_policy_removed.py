@@ -13,6 +13,7 @@ import pytest
 
 from app.core.config import Settings
 from app.services import demo_access, security_email
+from tests.demo_gate import open_gate
 from tests.removal_sweep import BACKEND, sweep
 
 THIS_FILE = BACKEND / "tests" / "test_demo_policy_removed.py"
@@ -43,10 +44,7 @@ def test_nothing_names_the_retired_policy() -> None:
 
 
 async def test_a_stranger_gets_mail_while_demo_mode_is_on(monkeypatch) -> None:
-    settings = security_email.get_settings().model_copy(update={
-        "demo_mode": True,
-        "demo_mode_confirm": "public-demo",
-    })
+    settings = security_email.get_settings().model_copy(update=open_gate())
     monkeypatch.setattr(security_email, "get_settings", lambda: settings)
     sent: list[str] = []
 

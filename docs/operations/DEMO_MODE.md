@@ -2,7 +2,7 @@
 
 **Status:** current for the code; **off on production**. **Reviewed:** 2026-12-14 against `infra/production/main.tf` and `.github/workflows/release.yml`: production sets no `DEMO_MODE`, and the release builds the web image without `NEXT_PUBLIC_DEMO_MODE`, so the live site has no demo mode (register I-36).
 
-**Decided, pending build (V-50, 2026-12-09):** demo mode is kept and switched off by default. It is enabled only by an internal secret that a developer sets in their own environment; the secret is never written into the repository or chat. The confirm gate below is the current code check and changes to V-50 in the build. The live site has no demo mode (I-36).
+**V-50 (2026-12-09), built in code 2026-12-14, ships with the next release:** demo mode is kept and switched off by default. It opens only with an internal secret that a developer sets in their own environment or parameter store; the secret is never written into the repository, a log or chat. The live site has no demo mode (I-36).
 
 A-23 amends A-05 only while `DEMO_MODE` is on. A-25 (2026-10-31) makes demo users persistent and demo mail real. A-24 removed the server-drawn CAPTCHA from every auth surface, including when the flag is off. Register: [../decisions/REGISTER.md](../decisions/REGISTER.md). What runs on AWS: [INFRA_TOPOLOGY.md](INFRA_TOPOLOGY.md). Rollback: [DEPLOY_AWS.md](DEPLOY_AWS.md).
 
@@ -16,17 +16,18 @@ The code default is off. Turning it on is a developer's action in their own envi
 |---|---|
 | `DEMO_MODE` | Backend gate. Default off. |
 | `NEXT_PUBLIC_DEMO_MODE` | Frontend gate. Default off. Next inlines it at image build, so the frontend image must be built with `--build-arg NEXT_PUBLIC_DEMO_MODE=true` `release.yml` passes no such argument. A runtime environment variable does not turn the UI on. An empty value is off. Set it together with `DEMO_MODE`. |
-| `DEMO_MODE_CONFIRM` | Required only when `DEMO_MODE` is on and `ENVIRONMENT=production`. The value must be `public-demo`. |
+| `DEMO_MODE_SECRET` | The developer-set internal secret, at least 32 characters. Default empty. |
+| `DEMO_MODE_SECRET_SHA256` | The lowercase hex SHA-256 of `DEMO_MODE_SECRET`. Default empty. |
 
-Production sets `ENVIRONMENT=production` (`infra/production/main.tf`), so turning the flag on there without the confirm refuses to boot (below). Other environments do not require the confirm.
+All three backend values are needed, in every environment. Production sets none of them (`infra/production/main.tf`).
 
 When the flag is off, existing Firebase and Razorpay routes stay unchanged. A-24 removed the CAPTCHA everywhere, including when the flag is off. The skips below do not run.
 
-## Confirm gate
+## Secret gate
 
-On `ENVIRONMENT=production`, `DEMO_MODE` also requires `DEMO_MODE_CONFIRM=public-demo`. A missing confirm refuses to boot. A value other than `public-demo` does not satisfy the gate.
+`services/demo_access.enabled` is the one check. The demo is on only when `DEMO_MODE` is true and the SHA-256 of `DEMO_MODE_SECRET` equals `DEMO_MODE_SECRET_SHA256`, compared with `hmac.compare_digest`. Either value empty, a secret shorter than 32 characters, or a mismatch keeps the demo off and every demo route returns 404. The process still boots. When `DEMO_MODE` is set but the gate stays closed, the API logs `demo_mode_gate_closed`, never either value.
 
-While `DEMO_MODE` is unset or false, production boots without this confirm.
+To open it locally, generate a random secret, compute its SHA-256, and put both in your own `.env` or shell. Never commit them, print them in a shared log, or paste them in chat. The old literal phrase gate is removed.
 
 ## Who can be created or retrieved
 
@@ -80,11 +81,11 @@ AI agents, assessments, rankings, workers, row-level security and capabilities s
 
 ## Limits
 
-- Never set `DEMO_MODE` or `NEXT_PUBLIC_DEMO_MODE` in `infra/production` or the release workflow (I-36).
+- Never set `DEMO_MODE`, `DEMO_MODE_SECRET`, `DEMO_MODE_SECRET_SHA256` or `NEXT_PUBLIC_DEMO_MODE` in `infra/production` or the release workflow (I-36). Only a developer may place the secret in a parameter store, and production keeps the demo off unless one does.
 
 ## Rollback
 
-Set `DEMO_MODE=false` on the API and on every worker that sends mail, and restart them. The UI goes off only when the frontend image is rebuilt with `NEXT_PUBLIC_DEMO_MODE` unset or false (the Dockerfile default). A runtime environment variable does not change the UI. Columns and demo rows stay.
+Set `DEMO_MODE=false`, or clear `DEMO_MODE_SECRET`, on the API and on every worker that sends mail, and restart them. The UI goes off only when the frontend image is rebuilt with `NEXT_PUBLIC_DEMO_MODE` unset or false (the Dockerfile default). A runtime environment variable does not change the UI. Columns and demo rows stay.
 
 Do not drop the `public_demo` columns on a database that may already hold demo rows unless a counted check shows that drop is safe. This page does not give that drop.
 
