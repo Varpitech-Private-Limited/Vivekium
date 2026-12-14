@@ -25,9 +25,9 @@ The browser's own video decoder is the decompression step: the recruiter's brows
 | Capture | Browser records WebM segments, at most 640x360, 400 kbit/s video and 48 kbit/s audio; the browser uploads parts straight to S3 on signed links |
 | Processing | `pickready.process_assessment_video` joins the segments and encodes H.264 (CRF 28) with AAC audio into `assessment-compressed/.../assessment.mp4` |
 | Storage | The compressed MP4 is kept; raw segments are deleted. Removed when the job closes (V-30); the viewing copy is never stored by the browser (V-49) |
-| View | A presigned link (3 hours) streams the MP4; the browser decodes while playing. No server-side unpacked copy exists |
+| View | Preview video mints a presigned link (served `Cache-Control: no-store`), the browser fetches the whole MP4 into memory with the HTTP cache skipped while a loading line shows, then plays it from a blob URL that is revoked when the player closes or the page section unmounts (`frontend/components/assessment-video-section.tsx`). No server-side unpacked copy exists |
 | Download | A presigned attachment link (15 minutes), gated on the candidate's retention consent, audited |
 
-This shape meets most of the requirements. Still to do: the button and buffering state, and the no-cache instruction on the view link.
+This shape meets the requirements. Built in code 2026-12-14; ships with the next release.
 
 Observation for the plan: processing re-encodes audio at 96 kbit/s although capture is 48 kbit/s.
