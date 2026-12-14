@@ -6,12 +6,13 @@ call. Ledger rows are read on a second connection after the response commits.
 """
 from __future__ import annotations
 
+import hashlib
+import re
 import sys
 import uuid
 
 import httpx
 import pytest
-from pydantic import ValidationError
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -28,21 +29,21 @@ from app.models.tenant import Tenant
 from app.models.user import User
 from app.services import credits, demo_access
 from app.services.login_context import eligible_login_users
+from tests.demo_gate import closed_gate, open_gate
+from tests.removal_sweep import BACKEND, sweep
 
 SESSION_PATH = "/api/v1/auth/demo/session"
 STATUS_PATH = "/api/v1/auth/demo-status"
 COMPANY_PATH = "/api/v1/company-onboarding/demo"
 REFUSED = "This email address cannot be used for the demo. Use a different email."
 OWNER_REFUSED = "This email address cannot be used for the demo."
+THIS_FILE = BACKEND / "tests" / "test_public_demo.py"
 COMPANY_MISSING = "No company workspace exists for this email. Register a demo company first."
 
 
 def _demo_settings(monkeypatch, *, mode: bool):
     current = demo_access.get_settings()
-    settings = current.model_copy(update={
-        "demo_mode": mode,
-        "demo_mode_confirm": "public-demo" if mode else "",
-    })
+    settings = current.model_copy(update=open_gate() if mode else closed_gate())
     monkeypatch.setattr(demo_access, "get_settings", lambda bound=settings: bound)
     target = demo_access.enabled
     for name, module in list(sys.modules.items()):
@@ -61,44 +62,87 @@ def _headers() -> dict[str, str]:
     return {"CloudFront-Viewer-Address": f"10.{int(marker[:2], 16)}.{int(marker[2:4], 16)}.8:443"}
 
 
-def test_production_and_pilot_require_the_confirm_phrase() -> None:
+def _gate(**values):
+    base = {
+        "demo_mode": False,
+        "environment": "production",
+        "is_production": True,
+        "demo_mode_secret": "",
+        "demo_mode_secret_sha256": "",
+    }
+    base.update(values)
+    return type("S", (), base)()
+
+
+def test_the_confirm_phrase_is_gone() -> None:
     from app.core.config import Settings
 
-    with pytest.raises(ValidationError, match="DEMO_MODE_CONFIRM"):
-        Settings(
-            environment="production",
-            demo_mode=True,
-            demo_mode_confirm="",
-            require_jwt_secret=False,
-        )
-    with pytest.raises(ValidationError, match="DEMO_MODE_CONFIRM"):
-        Settings(
-            environment="pilot",
-            demo_mode=True,
-            demo_mode_confirm="yes",
-            require_jwt_secret=False,
-        )
-    allowed = Settings(
-        environment="development",
-        demo_mode=True,
-        demo_mode_confirm="",
-        require_jwt_secret=False,
-    )
-    assert allowed.demo_mode is True
+    assert "demo_mode_confirm" not in Settings.model_fields
+    hits = sweep(re.compile(r"DEMO_MODE_CONFIRM|demo_mode_confirm|public-demo\""), exempt=(THIS_FILE,))
+    assert not hits, hits
 
 
-def test_enabled_stays_false_on_production_without_the_phrase(monkeypatch) -> None:
-    monkeypatch.setattr(
-        demo_access,
-        "get_settings",
-        lambda: type("S", (), {
-            "demo_mode": True,
-            "environment": "production",
-            "is_production": True,
-            "demo_mode_confirm": "",
-        })(),
-    )
+def test_demo_mode_without_the_secret_boots_and_stays_off(monkeypatch) -> None:
+    from app.core.config import Settings
+
+    for environment in ("production", "pilot", "development", "test"):
+        settings = Settings(environment=environment, demo_mode=True, require_jwt_secret=False)
+        assert settings.demo_mode_secret == ""
+        monkeypatch.setattr(demo_access, "get_settings", lambda bound=settings: bound)
+        assert demo_access.enabled() is False
+
+
+@pytest.mark.parametrize("environment", ["production", "development"])
+def test_the_gate_opens_only_on_a_matching_secret(monkeypatch, environment) -> None:
+    gate = open_gate()
+    other = open_gate()
+    cases = [
+        (gate, True),
+        ({**gate, "demo_mode": False}, False),
+        ({**gate, "demo_mode_secret": ""}, False),
+        ({**gate, "demo_mode_secret_sha256": ""}, False),
+        ({**gate, "demo_mode_secret_sha256": other["demo_mode_secret_sha256"]}, False),
+        ({**gate, "demo_mode_secret_sha256": str(gate["demo_mode_secret_sha256"]).upper()}, True),
+        ({**gate, "demo_mode_secret_sha256": "not-a-digest"}, False),
+    ]
+    for values, expected in cases:
+        bound = _gate(environment=environment, is_production=environment == "production", **values)
+        monkeypatch.setattr(demo_access, "get_settings", lambda bound=bound: bound)
+        assert demo_access.enabled() is expected, values.keys()
+
+
+def test_a_short_secret_never_opens_the_gate(monkeypatch) -> None:
+    short = "x" * (demo_access.MIN_SECRET_LENGTH - 1)
+    digest = hashlib.sha256(short.encode()).hexdigest()
+    assert demo_access.secret_matches(short, digest) is False
+    bound = _gate(demo_mode=True, demo_mode_secret=short, demo_mode_secret_sha256=digest)
+    monkeypatch.setattr(demo_access, "get_settings", lambda: bound)
     assert demo_access.enabled() is False
+
+
+def test_the_digest_compare_is_constant_time(monkeypatch) -> None:
+    calls: list[tuple] = []
+    real = demo_access.hmac.compare_digest
+
+    def spy(a, b):
+        calls.append((a, b))
+        return real(a, b)
+
+    monkeypatch.setattr(demo_access.hmac, "compare_digest", spy)
+    gate = open_gate()
+    assert demo_access.secret_matches(gate["demo_mode_secret"], gate["demo_mode_secret_sha256"])
+    assert len(calls) == 1
+
+
+def test_a_closed_gate_is_logged_without_either_value(monkeypatch, caplog) -> None:
+    gate = open_gate()
+    bound = _gate(**{**gate, "demo_mode_secret_sha256": open_gate()["demo_mode_secret_sha256"]})
+    monkeypatch.setattr(demo_access, "get_settings", lambda: bound)
+    with caplog.at_level("WARNING", logger=demo_access.__name__):
+        assert demo_access.enabled() is False
+    assert "demo_mode_gate_closed" in caplog.text
+    assert gate["demo_mode_secret"] not in caplog.text
+    assert bound.demo_mode_secret_sha256 not in caplog.text
 
 
 class World:
