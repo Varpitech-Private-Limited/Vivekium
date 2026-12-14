@@ -28,7 +28,7 @@ THE CANDIDATE INPUT (`candidate_input`)
 The resume TEXT of the profile the link was made with, and nothing else: no
 parsed-field dictionary (it carries employer and institution names as fields
 and, from some parsers, a stated CTC), no profile-form aspects, no application
-answers (those are part six, `validation_fit`, and never reach a model). The
+answers (`answers.py` turns those into words, never scored, never sent). The
 text is anonymised (`yukti.anonymise`, name and employer and institution
 blind), compensation-redacted, and cut to `RESUME_CHARS` on a LINE boundary.
 """

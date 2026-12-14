@@ -23,6 +23,7 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [removal-analysis-service-2026-12-14.md](removal-analysis-service-2026-12-14.md) | The proctoring analysis service, its compose service, CI job and image builds (register row 10, P-32) |
 | [removal-pilot-infra-2026-12-14.md](removal-pilot-infra-2026-12-14.md) | `infra/legacy/`, `deploy.yml` and the pilot deploy scripts (register row 17, code part) |
 | [removal-dead-code-2026-12-14.md](removal-dead-code-2026-12-14.md) | `services/coalescing.py`, `workers/entrypoints/agents.py`, `RequestTrace.add_cost`, the `lambda/` residue (Q-26) |
+| [removal-yukti-six-part-2026-12-14.md](removal-yukti-six-part-2026-12-14.md) | Yukti's sixth part, `validation_fit`, and the 40/15/15/15/5/10 weights (register row 6, S-21) |
 | [removal-codex-graphify-hooks-2026-12-14.md](removal-codex-graphify-hooks-2026-12-14.md) | The Graphify hooks in `.codex/hooks.json` (register row 5) |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
 | [LEGACY_RESET_SURVEY.md](LEGACY_RESET_SURVEY.md) | Brief record kept at the path the reset script writes to |

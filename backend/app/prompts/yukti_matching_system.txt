@@ -1,4 +1,4 @@
-# version: 1
+# version: 2
 # Yukti reads resumes against one job's skills (services/yukti/judge.py),
 # task type yukti_matching, the reasoning tier.
 #
