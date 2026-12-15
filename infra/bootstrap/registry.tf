@@ -28,10 +28,20 @@ resource "aws_ecr_lifecycle_policy" "app" {
         selection    = { tagStatus = "untagged", countType = "sinceImagePushed", countUnit = "days", countNumber = 7 }
         action       = { type = "expire" }
       },
+      # The release tags are python-sha-<12> and node-sha-<12> (release.yml), so
+      # the old prefix `sha-` matched nothing and images piled up. Thirty of each
+      # is far more than the ten releases rollback can use, so no image a live or
+      # rollback-eligible version runs is ever among the expired.
       {
         rulePriority = 2
-        description  = "Keep the 30 most recent release images"
-        selection    = { tagStatus = "tagged", tagPrefixList = ["sha-"], countType = "imageCountMoreThan", countNumber = 30 }
+        description  = "Keep the 30 newest python images"
+        selection    = { tagStatus = "tagged", tagPrefixList = ["python-sha-"], countType = "imageCountMoreThan", countNumber = 30 }
+        action       = { type = "expire" }
+      },
+      {
+        rulePriority = 3
+        description  = "Keep the 30 newest node images"
+        selection    = { tagStatus = "tagged", tagPrefixList = ["node-sha-"], countType = "imageCountMoreThan", countNumber = 30 }
         action       = { type = "expire" }
       },
     ]

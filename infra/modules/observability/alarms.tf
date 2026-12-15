@@ -206,3 +206,23 @@ resource "aws_ce_anomaly_subscription" "email" {
     }
   }
 }
+
+# A broken API answers 500 as a normal response, so `Errors` (crashed
+# invocations) stays at zero. Url5xxCount counts the 5xx a function URL returned;
+# the dimension is the `live` alias the distribution reads. Few users: three in
+# five minutes is already a pattern.
+resource "aws_cloudwatch_metric_alarm" "url_5xx" {
+  for_each            = toset(["api", "web"])
+  alarm_name          = "${var.name_prefix}-${each.key}-http-5xx"
+  alarm_description   = "The ${each.key} function answered HTTP 500 or worse at least 3 times in 5 minutes. Runbook: docs/operations/ALARM_RUNBOOK.md#http-5xx"
+  namespace           = "AWS/Lambda"
+  metric_name         = "Url5xxCount"
+  dimensions          = { FunctionName = var.function_names[each.key], Resource = "${var.function_names[each.key]}:live" }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = 3
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+}
