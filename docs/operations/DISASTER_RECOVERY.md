@@ -1,6 +1,6 @@
 # Getting the data back
 
-**Status:** current for what exists; **never rehearsed**. **Reviewed:** 2026-12-14 against `infra/modules/database`, `storage`, `tables` and `.github/workflows/release.yml`. A restore is to be rehearsed and timed before it is relied on ([DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md) section 10; [VERIFICATION_PENDING.md](../verification/VERIFICATION_PENDING.md) row 12). Until then no recovery time is claimed.
+**Status:** current for what exists; **rehearsed once, 2026-12-15** (database restore only, see section 3). **Reviewed:** 2026-12-14 against `infra/modules/database`, `storage`, `tables` and `.github/workflows/release.yml`. The measured time is below; the data inside the restored copy was not read ([DEVOPS_SCOREBOARD_2026-12-15.md](../verification/DEVOPS_SCOREBOARD_2026-12-15.md)).
 
 Rolling back code is [DEPLOY_AWS.md](DEPLOY_AWS.md) (move `live`). This page is for when the data is wrong or gone.
 
@@ -20,7 +20,9 @@ Rolling back code is [DEPLOY_AWS.md](DEPLOY_AWS.md) (move `live`). This page is 
 
 A rewind loses every write after the restore point: applications, answers, payments, audit rows. Prefer a targeted fix (a migration or a script reviewed like code) when the damage is known and bounded. Rewind only when it is not, and with the owner's approval.
 
-## 3. Restore the database (outline, not rehearsed)
+## 3. Restore the database (rehearsed 2026-12-15)
+
+**Measured:** `restore-db-cluster-to-point-in-time` of `vivekium` to its latest restorable time, as a new cluster (Serverless v2, 0 to 1 ACU, same subnet group, security group and KMS key): **3 min 35 s until the cluster was available, 11 min 12 s until a `db.serverless` writer was available**. The copy was then deleted; the live cluster was never touched. Not done: reading rows from the copy (it is private to the VPC) and the Terraform import or rename of a restored cluster.
 
 1. Find the window: `aws rds describe-db-clusters --db-cluster-identifier vivekium --query 'DBClusters[0].[EarliestRestorableTime,LatestRestorableTime]'`.
 2. Restore to a **new** cluster (`aws rds restore-db-cluster-to-point-in-time`, or `restore-db-cluster-from-snapshot` for a release snapshot) in the same subnet group and security group, then add a `db.serverless` writer instance. The live cluster is never overwritten.
