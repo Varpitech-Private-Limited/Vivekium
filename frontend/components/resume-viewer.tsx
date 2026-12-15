@@ -353,6 +353,11 @@ export function ResumeViewer({
           <iframe
             src={documentPreviewUrl}
             title={`Resume of ${candidateName}`}
+            // The Word preview is plain HTML and needs nothing, so it runs with
+            // every capability off: candidate-supplied markup never gets a
+            // script or this origin's cookies (FE-03). The PDF frame below is
+            // left unsandboxed because browsers refuse their PDF viewer in one.
+            sandbox=""
             // The viewer only mounts when the modal opens, so the document is
             // already fetched on demand rather than with the page; `lazy` keeps
             // it that way if this ever renders inline.
