@@ -246,6 +246,7 @@ EXPECTED_QUEUE = {
     "pickready.bgv_auto_maintenance": Queue.DATA_DUTIES,
     "pickready.start_bgv_runs": Queue.DATA_DUTIES,
     "pickready.verify_code_execution_sandbox": Queue.DATA_DUTIES,
+    "pickready.release_check": Queue.DATA_DUTIES,
 }
 
 

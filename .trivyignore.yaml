@@ -134,6 +134,7 @@ misconfigurations:
       - "infra/modules/database/main.tf"
       - "infra/modules/functions/main.tf"
       - "infra/modules/media_task/main.tf"
+      - "infra/modules/webhooks/main.tf"
     statement: >-
       CloudWatch Logs encrypts at rest by default. A customer-managed key bills
       while idle.
@@ -205,6 +206,7 @@ misconfigurations:
     paths:
       - "infra/modules/functions/main.tf"
       - "infra/modules/edge/body_hash.tf"
+      - "infra/modules/webhooks/main.tf"
     statement: >-
       Structured logs with request identifiers; tracing stays PassThrough as
       the owner cost decision. Lambda@Edge does not support X-Ray.

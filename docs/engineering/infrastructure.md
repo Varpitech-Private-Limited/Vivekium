@@ -28,3 +28,7 @@ What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.
 ## Workspace hygiene (permanent)
 
 `C:\Vivekium` is canonical. Worktrees are temporary and need an owner and purpose; never trade tens of GB for agent parallelism without approval. One Compose project (`vivekium`, plus the test stack `readypick-test`); throwaways are named `pickready-tmp-<task>`, labelled `readypick.temporary=true` and removed before the task ends (`scripts/hygiene-check.sh --clean-temp`). Reproducible artifacts (`node_modules`, `.next`, caches, build output, provider downloads, Docker build cache) are not data. Never delete a PostgreSQL, MinIO or user-data volume without verifying and backing it up. End of every substantial task: confirm work is preserved, remove finished worktrees, clear safe artifacts, remove temporary containers, confirm the canonical stack config, report in two lines what was cleaned.
+
+## One Terraform state, until it hurts
+
+`infra/production/` is one root and one state (the bootstrap root, applied by the administrator, is the only other). A plan takes under a minute and one team uses it, so splitting would add ordering problems and save no time. **Split only when a plan passes 5 minutes, or two teams block each other's applies.** The one version of Terraform lives in `.github/terraform-version`; every workflow reads it through `./.github/actions/setup-terraform`. A plan that deletes or replaces a protected resource needs its exact address in `infra/destroy-overrides.txt` (DEVOPS_DELIVERY section 6).

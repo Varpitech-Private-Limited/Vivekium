@@ -151,3 +151,22 @@ def test_the_owner_is_told_the_result_of_every_release_through_the_alerts_topic(
     release = _text("release.yml")
     step = release.split("- name: Tell the owner", 1)[1]
     assert "if: always()" in step and "vivekium-alerts" in step and "sns publish" in step
+
+
+def test_terraform_has_one_version_in_one_file():
+    root = WORKFLOWS.parent
+    assert (root / "terraform-version").read_text(encoding="utf-8").strip() == "1.16.2"
+    for path in WORKFLOWS.glob("*.yml"):
+        text = path.read_text(encoding="utf-8")
+        assert "hashicorp/setup-terraform" not in text and "terraform_version" not in text, path.name
+    action = (root / "actions" / "setup-terraform" / "action.yml").read_text(encoding="utf-8")
+    assert "hashicorp/setup-terraform@" in action and ".github/terraform-version" in action
+
+
+def test_pr_titles_are_checked_against_conventional_commits():
+    import yaml
+
+    workflow = yaml.safe_load(_text("pr-title.yml"))
+    triggers = workflow.get(True) or workflow["on"]
+    assert "pull_request" in triggers and "pull_request_target" not in triggers
+    assert "github.event.pull_request.title" in _text("pr-title.yml")

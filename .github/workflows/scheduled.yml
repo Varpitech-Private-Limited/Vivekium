@@ -38,17 +38,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: gha-drift
           mask-aws-account-id: true
 
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with:
-          terraform_version: "1.16.2"
-          terraform_wrapper: false
+      - uses: ./.github/actions/setup-terraform
 
       - name: Newest digest of each image in the registry
         run: |
@@ -175,7 +172,7 @@ jobs:
       id-token: write
 
     steps:
-      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -185,8 +182,9 @@ jobs:
       - name: No SNS subscription may be pending
         run: |
           set -euo pipefail
-          pending="$(aws sns list-subscriptions --query "Subscriptions[?SubscriptionArn=='PendingConfirmation'] | length(@)" --output text)"
-          if [ "$pending" != 0 ]; then
+          pending="$(aws sns list-subscriptions --output json | jq '[.Subscriptions[] | select(.SubscriptionArn == "PendingConfirmation")] | length')"
+          echo "pending SNS subscriptions: ${pending}"
+          if [ "$pending" -ne 0 ]; then
             echo "::error::${pending} SNS subscription(s) are PendingConfirmation: alarms or mail events reach nobody. See DEPLOY_AWS.md."
             exit 1
           fi

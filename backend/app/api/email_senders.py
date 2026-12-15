@@ -43,6 +43,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -585,16 +586,26 @@ def _sns_canonical_string(payload: dict) -> bytes:
     return ("\n".join(parts) + "\n").encode("utf-8")
 
 
+def _sns_url(raw: str) -> str | None:
+    """The URL to fetch for an SNS-supplied link, or None if it is not SNS's.
+
+    Only an https URL on an `sns.<region>.amazonaws.com` host may supply the
+    signing certificate or the confirmation link; anything else is an attacker
+    choosing their own key. The URL is REBUILT from a fixed scheme and host
+    suffix plus the validated region and the path, never fetched as given.
+    One DNS label for the region, so `sns.<bucket>.s3.amazonaws.com` (a bucket
+    anyone can create) does not pass; no userinfo and no port.
+    """
+    parsed = urlparse(raw)
+    match = re.fullmatch(r"sns\.([a-z0-9-]+)\.amazonaws\.com", parsed.hostname or "")
+    if parsed.scheme != "https" or parsed.port is not None or parsed.username is not None or match is None:
+        return None
+    query = f"?{parsed.query}" if parsed.query else ""
+    return f"https://sns.{match.group(1)}.amazonaws.com{parsed.path}{query}"
+
+
 def _cert_url_is_trusted(cert_url: str) -> bool:
-    """Only an https URL on an sns.<region>.amazonaws.com host may supply the
-    signing certificate; anything else is an attacker choosing their own key."""
-    parsed = urlparse(cert_url)
-    host = parsed.hostname or ""
-    return (
-        parsed.scheme == "https"
-        and host.startswith("sns.")
-        and host.endswith(".amazonaws.com")
-    )
+    return _sns_url(cert_url) is not None
 
 
 async def _verify_sns_signature(payload: dict) -> bool:
@@ -617,8 +628,8 @@ async def _verify_sns_signature(payload: dict) -> bool:
     from cryptography.hazmat.primitives.asymmetric import padding
     from cryptography.x509 import load_pem_x509_certificate
 
-    cert_url = str(payload.get("SigningCertURL", ""))
-    if not _cert_url_is_trusted(cert_url):
+    cert_url = _sns_url(str(payload.get("SigningCertURL", "")))
+    if cert_url is None:
         logger.warning("email_senders.sns_signature_invalid reason=untrusted_cert_url")
         return False
     try:
@@ -845,8 +856,8 @@ async def ses_event_webhook(
         # signature check above prevents.
         import httpx
 
-        subscribe_url = str(payload.get("SubscribeURL", ""))
-        if not _cert_url_is_trusted(subscribe_url):
+        subscribe_url = _sns_url(str(payload.get("SubscribeURL", "")))
+        if subscribe_url is None:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Refused")
         async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as client:
             await client.get(subscribe_url)

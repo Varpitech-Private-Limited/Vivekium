@@ -1,0 +1,13 @@
+name: Set up Terraform
+description: Terraform at the one version in .github/terraform-version (the repository must be checked out first).
+runs:
+  using: composite
+  steps:
+    - id: version
+      shell: bash
+      run: echo "value=$(tr -d '[:space:]' < .github/terraform-version)" >> "$GITHUB_OUTPUT"
+
+    - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      with:
+        terraform_version: ${{ steps.version.outputs.value }}
+        terraform_wrapper: false

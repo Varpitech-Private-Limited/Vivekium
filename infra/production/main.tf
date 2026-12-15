@@ -198,22 +198,3 @@ module "schedules" {
   # the name from its output also orders the grant after the role exists.
   client_role_names = [for k in ["api", "worker", "worker-long"] : "vivekium-wl-${module.functions.functions[k].name}"]
 }
-
-# The apex-and-www certificate is replaced by the edge module's certificate for
-# every host (I-46). Its validation records share names with the new ones, so
-# they are released from state rather than destroyed, which would delete the
-# records the new certificate validates with.
-removed {
-  from = aws_route53_record.cert_validation
-  lifecycle {
-    destroy = false
-  }
-}
-
-# AWS allows one SERVICE-dimension cost monitor per account, and account
-# 646145579297 already had "Default-Services-Monitor" before the first apply.
-# Adopt it instead of failing to create a second one.
-import {
-  to = module.observability.aws_ce_anomaly_monitor.services
-  id = "arn:aws:ce::646145579297:anomalymonitor/317e6846-65ba-4b11-a233-a661a8469310"
-}
