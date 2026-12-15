@@ -6,7 +6,7 @@ answer's detail. For an executed (v2) coding answer that detail is four
 things, and every one of them is prose:
 
   outcome           `evidence.CodingEvidence.phrase`, the spelled-out sentence
-                    a V-HINT report prints ("Passed seven of the ten hidden
+                    a V-HINT analysis prints ("Passed seven of the ten hidden
                     tests; ..."). Counts in words, never digits.
   compile_error     the compiler's own message, when the code did not
                     compile. It is derived from the candidate's code alone,

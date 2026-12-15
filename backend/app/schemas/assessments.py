@@ -427,7 +427,7 @@ class CitationStatementOut(BaseModel):
 
 
 class ReportCitationsOut(BaseModel):
-    """What each statement of a V-HINT Report rests on. `trail_available` is
+    """What each statement of a V-HINT Analysis rests on. `trail_available` is
     False for a report written before the citation trail existed, which is a
     different answer from an empty trail."""
 
