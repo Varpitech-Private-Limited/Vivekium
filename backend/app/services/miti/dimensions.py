@@ -564,11 +564,12 @@ Return one JSON object:
 
 
 def _as_data(text: str) -> str:
-    """Candidate text made safe to quote: one line, no way to close the
-    <evidence> element early, so it cannot forge a ref line or a rubric row
-    (AI-01). The words are kept; only the layout is flattened."""
+    """Candidate text made safe to quote: one line, and every angle bracket
+    escaped, so no spelling of a tag (nested, mixed case, spaced) can close the
+    <evidence> element early or forge a ref line or a rubric row (AI-01). The
+    words are kept; only the layout and the brackets change."""
     flat = " ".join(str(text).split())
-    return flat.replace("<evidence>", "").replace("</evidence>", "")
+    return flat.replace("<", "&lt;").replace(">", "&gt;")
 
 
 def render_prompt(payload: EvaluatorInput) -> list[dict[str, str]]:
