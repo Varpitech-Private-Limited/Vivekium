@@ -1,7 +1,7 @@
 """V-HINT: the hiring manager's KPI or KRA file for the outcome suggestion.
 
-Revision ID: 0144_vhint_kpi_file
-Revises: 0143_join_and_stay
+Revision ID: 0148_vhint_kpi_file
+Revises: 0147_email_attempt_count
 
 Spec: docs/spec/V_HINT_ANALYSIS.md section 6, acceptance criterion 5.
 Additive only: the previous release runs on this schema.
@@ -17,8 +17,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0144_vhint_kpi_file"
-down_revision = "0143_join_and_stay"
+revision = "0148_vhint_kpi_file"
+down_revision = "0147_email_attempt_count"
 branch_labels = None
 depends_on = None
 

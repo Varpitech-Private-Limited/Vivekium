@@ -1,5 +1,5 @@
 """V-HINT Analysis tables (migrations 0140_vhint_core_data_model, 0143_join_and_stay,
-0144_vhint_kpi_file).
+0148_vhint_kpi_file).
 
 The CHECK constraints, the one-way lock trigger and the insert-only triggers
 live in the migration; these mappings mirror its columns.
@@ -54,7 +54,7 @@ class JobVHintSettings(Base, UUIDPKMixin, CreatedAtMixin):
     )
     work_mode: Mapped[str | None] = mapped_column(String(24))
     work_location: Mapped[str | None] = mapped_column(Text)
-    #: The attached KPI or KRA file's object key (migration 0144), read by the
+    #: The attached KPI or KRA file's object key (migration 0148), read by the
     #: outcome suggestion and deleted at the lock. Never part of the locked set.
     kpi_file_key: Mapped[str | None] = mapped_column(Text)
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
