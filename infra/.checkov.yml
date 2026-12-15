@@ -1,5 +1,6 @@
 # Checkov configuration for the Vivekium Terraform (spec-doc6 §11.3).
-# Pruned 2026-12-15: the entries below are the ones CI's Checkov still reports. The load balancer, RDS, ElastiCache and ECS
+# Pruned 2026-12-15: the entries below are the ones CI's Checkov still reports.
+# Skips that apply to one resource live inline on it (`checkov:skip=`), not here. The load balancer, RDS, ElastiCache and ECS
 # service modules and the staging root no longer exist.
 #
 # THE RULE FOR THIS FILE IS THE ONE `.impeccable-exceptions.md` ALREADY FOLLOWS
@@ -31,18 +32,6 @@ framework:
 soft-fail: false
 
 skip-check:
-
-  # CKV_AWS_145 "S3 buckets are encrypted with KMS by default"
-  # Fires only on `aws_s3_bucket.trail` (infra/bootstrap/trail.tf), the account
-  # activity trail. It is encrypted with SSE-S3 (AES256): a customer-managed key
-  # bills monthly while idle, which the idle cost rule excludes, and the
-  # bucket holds audit records, not personal data.
-  - CKV_AWS_145
-
-  # CKV_AWS_21 "all data stored in the S3 bucket have versioning enabled"
-  # Same bucket. A trail object is written once and never rewritten, so a
-  # version history would hold nothing but delete markers.
-  - CKV_AWS_21
   # ── FALSE POSITIVE ─────────────────────────────────────────────────────────
 
   # CKV2_AWS_5 "Security Groups are attached to another resource"
