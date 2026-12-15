@@ -2,7 +2,7 @@
 
 **Status:** current for the code; **off on production**. **Reviewed:** 2026-12-14 against `infra/production/main.tf` and `.github/workflows/release.yml`: production sets no `DEMO_MODE`, and the release builds the web image without `NEXT_PUBLIC_DEMO_MODE`, so the live site has no demo mode (register I-36).
 
-**V-50 (2026-12-09), built in code 2026-12-14, ships with the next release:** demo mode is kept and switched off by default. It opens only with an internal secret that a developer sets in their own environment or parameter store; the secret is never written into the repository, a log or chat. The live site has no demo mode (I-36).
+**V-50 (2026-12-09), built and released 2026-12-14:** demo mode is kept and switched off by default. It opens only with an internal secret that a developer sets in their own environment or parameter store; the secret is never written into the repository, a log or chat. The live site has no demo mode (I-36).
 
 A-23 amends A-05 only while `DEMO_MODE` is on. A-25 (2026-10-31) makes demo users persistent and demo mail real. A-24 removed the server-drawn CAPTCHA from every auth surface, including when the flag is off. Register: [../decisions/REGISTER.md](../decisions/REGISTER.md). What runs on AWS: [INFRA_TOPOLOGY.md](INFRA_TOPOLOGY.md). Rollback: [DEPLOY_AWS.md](DEPLOY_AWS.md).
 
