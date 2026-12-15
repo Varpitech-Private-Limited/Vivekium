@@ -59,6 +59,7 @@
     "autoprefixer": "^10.4.19",
     "eslint": "^10.8.0",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "impeccable": "4.13.16",
     "jsdom": "^26.1.0",
     "playwright": "^1.62.1",
     "postcss": "^8.4.38",

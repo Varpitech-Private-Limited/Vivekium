@@ -319,6 +319,14 @@ def cmd_gate(args: argparse.Namespace) -> int:
     makes promoting here safe: the workflow orders it that way and a failing
     tier never reaches this step.
 
+    `--require-baseline` (what CI passes) REFUSES TO ESTABLISH ONE. A gate that
+    promotes whatever it finds when the registry is empty approves itself the
+    moment the registry goes missing, which is exactly what an evicted cache
+    did. With the flag a tier without a baseline is `unavailable` (exit 3), and
+    the approved registry is a committed file CI copies in beforehand. Without
+    the flag the behaviour above stands, for a deliberate local run that is
+    setting the first baseline.
+
     A BASELINE WHOSE SCENARIO DID NOT RUN IS `unavailable`, NOT A PASS. That
     happens when a scenario is renamed or deleted, and the honest answer is that
     the gate could not be evaluated. Promoting a different scenario silently
@@ -341,6 +349,16 @@ def cmd_gate(args: argparse.Namespace) -> int:
     for tier in tiers:
         of_tier = [entry for entry in entries if entry.tier == tier]
         recorded = registry.get(tier)
+        if recorded is None and args.require_baseline:
+            print(
+                f"{tier:<12} no baseline, and --require-baseline forbids "
+                "establishing one here. CI reads the approved baseline from "
+                "backend/harness/baselines.json; a missing entry means it was "
+                "never committed for this tier, not that the tier is fine.",
+                file=sys.stderr,
+            )
+            codes.append(EXIT_UNAVAILABLE)
+            continue
         if recorded is None:
             newest = of_tier[0]
             promoted = promote(newest.run_id, store)
@@ -459,6 +477,14 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "CI: compare every tier that ran against its promoted baseline, "
             "establishing one where none exists"
+        ),
+    )
+    gate_parser.add_argument(
+        "--require-baseline",
+        action="store_true",
+        help=(
+            "exit 3 for a tier with no baseline instead of promoting its newest "
+            "run (CI uses this; the baseline is committed, never self-approved)"
         ),
     )
     gate_parser.set_defaults(handler=cmd_gate)

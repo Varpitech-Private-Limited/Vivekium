@@ -123,21 +123,33 @@ NOTE
   exit 1
 fi
 
+# `|| true`: grep exits 1 when there is no reviewer, and under pipefail that
+# would end the script before the branch-policy check (I-61: no reviewer is valid).
 reviewer_count="$(printf '%s' "$response" \
-  | grep -o '"type"[[:space:]]*:[[:space:]]*"required_reviewers"' | wc -l | tr -d ' ')"
+  | { grep -o '"type"[[:space:]]*:[[:space:]]*"required_reviewers"' || true; } | wc -l | tr -d ' ')"
 
+# Register I-61: the owner chose continuous deployment, so no reviewer is
+# required. The gate that remains is WHO may deploy: the environment must be
+# restricted to the `main` branch alone, or any branch could reach production.
 if [ "$reviewer_count" -eq 0 ]; then
-  cat <<NOTE >&2
+  branches="$(gh api "repos/${REPO}/environments/${ENVIRONMENT_NAME}/deployment-branch-policies" \
+    --jq '[.branch_policies[].name] | sort | join(",")' 2>"$error_output" || true)"
+  if [ "$branches" != "main" ]; then
+    cat <<NOTE >&2
 
-FAIL: '${ENVIRONMENT_NAME}' exists but has NO required reviewer.
+FAIL: '${ENVIRONMENT_NAME}' has no required reviewer AND is not restricted to the
+main branch (deployment branches: '${branches:-unreadable}').
 
-This is the exact configuration the finding describes: the job declares the
-environment, the workflow reads as gated, and the deploy promotes instantly and
-silently because there is nobody to ask.
+Continuous deployment (register I-61) is only safe when nothing but main can
+deploy. Settings > Environments > ${ENVIRONMENT_NAME} > Deployment branches and
+tags > Selected branches and tags > main.
 
-Settings > Environments > ${ENVIRONMENT_NAME} > Required reviewers.
+$(cat "$error_output")
 NOTE
-  exit 1
+    exit 1
+  fi
+  echo "OK: '${ENVIRONMENT_NAME}' deploys continuously (I-61) and only the main branch may deploy."
+  exit 0
 fi
 
 # `prevent_self_review` is the other half, and its absence is a weaker but real

@@ -121,3 +121,65 @@ def test_additive_migrations_pass_unmarked():
 def test_migrations_run_with_a_lock_and_a_statement_timeout():
     env = (pathlib.Path(__file__).resolve().parents[1] / "alembic" / "env.py").read_text(encoding="utf-8")
     assert "SET lock_timeout" in env and "SET statement_timeout" in env
+
+
+weekly_metrics = _load("weekly_metrics")
+
+
+def test_weekly_metrics_counts_deploys_failures_and_recovery():
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    runs = [
+        {"conclusion": "success", "createdAt": "2026-12-14T10:00:00Z", "updatedAt": "2026-12-14T10:10:00Z"},
+        {"conclusion": "failure", "createdAt": "2026-12-14T11:00:00Z", "updatedAt": "2026-12-14T11:05:00Z"},
+        {"conclusion": "success", "createdAt": "2026-12-14T11:10:00Z", "updatedAt": "2026-12-14T11:35:00Z"},
+        {"conclusion": "success", "createdAt": "2026-11-01T10:00:00Z", "updatedAt": "2026-11-01T10:10:00Z"},
+        {"conclusion": "cancelled", "createdAt": "2026-12-14T12:00:00Z", "updatedAt": "2026-12-14T12:01:00Z"},
+    ]
+    text = weekly_metrics.summarise(runs, 7, now)
+    assert "| Deployments | 2 |" in text and "33%" in text
+    assert "| Time to recover (median) | 30 min |" in text
+    assert "none yet" in weekly_metrics.summarise([], 7, now)
+
+
+def _run_gate(tmp_path, environment_json: str, branches: str):
+    import os
+    import shutil
+    import subprocess
+
+    bash = shutil.which("bash")
+    assert bash, "bash is required to test the release scripts"
+    stub = tmp_path / "gh"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$2" in\n'
+        '  *deployment-branch-policies) printf "%s" "$BRANCHES";;\n'
+        '  *) printf "%s" "$ENVIRONMENT";;\n'
+        "esac\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    stub.chmod(0o755)
+    gate = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "verify-approval-gate.sh"
+    return subprocess.run(
+        [bash, str(gate)],
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "GITHUB_REPOSITORY": "o/r",
+             "ENVIRONMENT": environment_json, "BRANCHES": branches},
+        capture_output=True, text=True, check=False,
+    )
+
+
+def test_the_gate_accepts_no_reviewer_when_only_main_may_deploy(tmp_path):
+    done = _run_gate(tmp_path, '{"protection_rules":[{"type":"branch_policy"}]}', "main")
+    assert done.returncode == 0 and "deploys continuously" in done.stdout, (done.stdout, done.stderr)
+
+
+def test_the_gate_refuses_no_reviewer_when_another_branch_may_deploy(tmp_path):
+    done = _run_gate(tmp_path, '{"protection_rules":[{"type":"branch_policy"}]}', "main,dev")
+    assert done.returncode == 1 and "not restricted to the" in done.stderr
+
+
+def test_the_gate_still_accepts_a_required_reviewer(tmp_path):
+    done = _run_gate(tmp_path, '{"protection_rules":[{"type":"required_reviewers","prevent_self_review":true}]}', "")
+    assert done.returncode == 0 and "has a required reviewer" in done.stdout

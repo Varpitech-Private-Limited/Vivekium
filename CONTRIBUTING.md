@@ -42,6 +42,10 @@ the Windows workstation this was developed on, which is why the capability does
 not live inside a Makefile recipe. If `make` is missing, use the script directly
 and nothing is lost.
 
+## Before you push
+
+`./scripts/check.sh` runs the checks that need no Docker or database (Ruff, mypy, import cycles, dead code, ESLint, the tests of the delivery scripts and workflows) in about a minute and says what it did not run. `pip install pre-commit && pre-commit install` adds fast hooks on changed files (Ruff, ESLint, `terraform fmt`, a secret scan, workflow lint); it writes `.git/hooks/pre-commit` and leaves `core.hooksPath` and the Graphify hooks alone. Hooks can be skipped, so CI runs the same checks. Pull request titles are Conventional Commits.
+
 ## The test stack
 
 `docker-compose.test.yml`, project name `readypick-test`. Four services, and
@@ -49,7 +53,7 @@ the last column says how each relates to production:
 
 | Service | Image | Host port | Tracks |
 |---|---|---|---|
-| Postgres + pgvector | `pgvector/pgvector:pg16` | **55432** | Production runs Aurora PostgreSQL `17.11` (`infra/modules/database`); the test stack has not been moved to 17 |
+| Postgres + pgvector | `pgvector/pgvector:pg17`, pinned by digest | **55432** | Aurora PostgreSQL `17.11` (`infra/modules/database`); the major matches, Aurora moves the minor |
 | Redis | `redis:7.2-alpine` | **6381** | Nothing in production: `infra/production` creates no Redis. The code still holds a Redis client (the `/health` readiness probe), which is why the stack keeps it |
 | MinIO (S3) | `minio/minio:RELEASE.2025-04-22T22-12-26Z` | **9101** API, **9102** console | The `s3` module. `app/core/config.py` already declares `s3_endpoint_url` for exactly this. |
 | DynamoDB Local | `amazon/dynamodb-local:3.1.0`, pinned by digest | **8101** | `infra/modules/tables` (`vivekium-state`, `pk`/`sk`, TTL `expires_at`). In memory; the suite creates the table (`tests/conftest.py`, `state_table`). |

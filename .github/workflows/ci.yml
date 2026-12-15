@@ -12,6 +12,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      establish_baseline:
+        description: >-
+          Harness only: ignore the committed baseline and promote this run's
+          own, then read it from the harness-runs artifact into
+          backend/harness/baselines.json.
+        type: boolean
+        default: false
   # release.yml runs the whole suite through this when no pull request run
   # recorded the tree it is about to release.
   workflow_call:
@@ -104,7 +112,7 @@ jobs:
         # pgvector, not plain postgres: `0001_initial` runs
         # `CREATE EXTENSION vector` and the enum-parity tests read live catalog
         # tables, so a stock image fails at collection rather than at assertion.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
         env:
           POSTGRES_USER: pickready
           POSTGRES_PASSWORD: pickready
@@ -141,6 +149,28 @@ jobs:
       RPN_SKIP_DUMP: skips.md
 
     steps:
+      # FIRST STEP: the service database is disposable, so durability is pure
+      # cost. fsync and full_page_writes need only a reload; synchronous_commit
+      # is a plain setting. Separate -c flags because ALTER SYSTEM cannot run
+      # inside the transaction one multi-statement -c would open. Done through
+      # `docker exec` into the service container, which is already healthy.
+      - name: Turn off fsync, synchronous_commit and full_page_writes
+        run: |
+          pg="$(docker ps -q --filter publish=5432)"
+          test -n "$pg" || { echo "no postgres service container found" >&2; exit 1; }
+          docker exec "$pg" psql -U pickready -d pickready \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" \
+            -c "SELECT pg_reload_conf()"
+          # The reload is a signal; wait until the server reports the change.
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            [ "$(docker exec "$pg" psql -U pickready -d pickready -Atc "SELECT current_setting('fsync') || current_setting('full_page_writes')")" = "offoff" ] && exit 0
+            sleep 1
+          done
+          echo "fsync and full_page_writes are still on after the reload" >&2
+          exit 1
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: ./.github/actions/setup-backend
@@ -257,7 +287,7 @@ jobs:
       postgres:
         # pgvector for the same reason `backend-tests` gives: `0001_initial`
         # runs `CREATE EXTENSION vector`.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
         env:
           POSTGRES_USER: pickready
           POSTGRES_PASSWORD: pickready
@@ -316,6 +346,28 @@ jobs:
       # or not.
 
     steps:
+      # FIRST STEP: the service database is disposable, so durability is pure
+      # cost. fsync and full_page_writes need only a reload; synchronous_commit
+      # is a plain setting. Separate -c flags because ALTER SYSTEM cannot run
+      # inside the transaction one multi-statement -c would open. Done through
+      # `docker exec` into the service container, which is already healthy.
+      - name: Turn off fsync, synchronous_commit and full_page_writes
+        run: |
+          pg="$(docker ps -q --filter publish=5432)"
+          test -n "$pg" || { echo "no postgres service container found" >&2; exit 1; }
+          docker exec "$pg" psql -U pickready -d pickready \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" \
+            -c "SELECT pg_reload_conf()"
+          # The reload is a signal; wait until the server reports the change.
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            [ "$(docker exec "$pg" psql -U pickready -d pickready -Atc "SELECT current_setting('fsync') || current_setting('full_page_writes')")" = "offoff" ] && exit 0
+            sleep 1
+          done
+          echo "fsync and full_page_writes are still on after the reload" >&2
+          exit 1
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: ./.github/actions/setup-backend
@@ -335,18 +387,21 @@ jobs:
         working-directory: backend
         run: pytest tests/test_harness_scenarios.py -q --no-header
 
-      - name: Restore the promoted baselines
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: harness-runs/baselines.json
-          # The key moves with the commit and the restore keys fall back to the
-          # branch and then to main, so a branch inherits main's baseline
-          # rather than starting with none. A comparison with nothing to
-          # compare against answers unavailable, which blocks.
-          key: harness-baselines-${{ github.ref_name }}-${{ github.sha }}
-          restore-keys: |
-            harness-baselines-${{ github.ref_name }}-
-            harness-baselines-main-
+      # THE APPROVED BASELINE IS A COMMITTED FILE, NOT A CACHE ENTRY.
+      #
+      # It used to be restored from the Actions cache and `harness gate`
+      # established one when none was there, so an evicted cache let a
+      # regression approve itself. Now it lives in the repository, the gate
+      # below runs with `--require-baseline`, and a missing entry fails.
+      # Changing it is a reviewed commit (docs/spec/HARNESS.md section 8).
+      #
+      # A manual dispatch with `establish_baseline` skips the copy so the run
+      # promotes its own and uploads it as an artifact: how the file is made.
+      - name: Install the committed baseline
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.establish_baseline) }}
+        run: |
+          mkdir -p harness-runs
+          cp backend/harness/baselines.json harness-runs/baselines.json
 
       # ── The tiers ──────────────────────────────────────────────────────────
       #
@@ -402,22 +457,20 @@ jobs:
       # Thresholds are DATA in `harness/thresholds.yaml`, each carrying the
       # reason it is set where it is.
       #
-      # A tier with NO promoted baseline has one established here rather than
-      # skipped. `compare` answers unavailable in that state, correctly, and a
-      # step that swallowed it would be a gate reading green because nobody had
-      # ever given it anything to read. Promoting is safe at this point and
-      # only at this point: every tier above has already passed, or this step
-      # never runs.
-      - name: Compare against the promoted baseline, or establish one
+      # A tier with NO baseline FAILS here (exit 3, `--require-baseline`). It is
+      # never promoted by the run it is meant to judge.
+      - name: Compare against the committed baseline
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.establish_baseline) }}
+        working-directory: backend
+        run: python -m harness gate --require-baseline
+
+      # Only on the manual dispatch that asked for it. Every tier, performance
+      # included, has just run and passed, which is what makes promoting safe.
+      # The result is `harness-runs/baselines.json` in the artifact below.
+      - name: Establish a baseline (manual dispatch only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.establish_baseline }}
         working-directory: backend
         run: python -m harness gate
-
-      - name: Save the promoted baselines
-        if: github.ref == 'refs/heads/main' && always()
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: harness-runs/baselines.json
-          key: harness-baselines-${{ github.ref_name }}-${{ github.sha }}
 
       - name: Keep the artifacts of this run
         if: always()
@@ -452,7 +505,7 @@ jobs:
 
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
         env:
           POSTGRES_USER: pickready
           POSTGRES_PASSWORD: pickready
@@ -493,6 +546,28 @@ jobs:
       # vendor answer a call the script should have refused and recorded.
 
     steps:
+      # FIRST STEP: the service database is disposable, so durability is pure
+      # cost. fsync and full_page_writes need only a reload; synchronous_commit
+      # is a plain setting. Separate -c flags because ALTER SYSTEM cannot run
+      # inside the transaction one multi-statement -c would open. Done through
+      # `docker exec` into the service container, which is already healthy.
+      - name: Turn off fsync, synchronous_commit and full_page_writes
+        run: |
+          pg="$(docker ps -q --filter publish=5432)"
+          test -n "$pg" || { echo "no postgres service container found" >&2; exit 1; }
+          docker exec "$pg" psql -U pickready -d pickready \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" \
+            -c "SELECT pg_reload_conf()"
+          # The reload is a signal; wait until the server reports the change.
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            [ "$(docker exec "$pg" psql -U pickready -d pickready -Atc "SELECT current_setting('fsync') || current_setting('full_page_writes')")" = "offoff" ] && exit 0
+            sleep 1
+          done
+          echo "fsync and full_page_writes are still on after the reload" >&2
+          exit 1
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: ./.github/actions/setup-backend
@@ -506,6 +581,119 @@ jobs:
         # No `-x` and no retry: the gate message names the gate that failed
         # and the model call nobody scripted, which is the whole diagnosis.
         run: pytest tests/test_golden_journey.py -q --no-header
+
+  # ---------------------------------------------------------------------------
+  # Between the migration and the switch of `live`, and after a rollback, the
+  # PREVIOUS release's code runs on the NEW schema. This job is that window: the
+  # newest release tag's own application code and its own golden journey, run
+  # against a database migrated by THIS checkout. The journey needs no database
+  # of its own (the conftest creates none), so the previous tests really do meet
+  # the new schema. Dependencies are this checkout's lock, not the tag's.
+  previous-release-journey:
+    name: Previous release on the new schema
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+        env:
+          POSTGRES_USER: pickready
+          POSTGRES_PASSWORD: pickready
+          POSTGRES_DB: pickready
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pickready"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      # The short-lived store (core/kv.py); tests default to port 8101.
+      dynamodb:
+        image: amazon/dynamodb-local:3.1.0@sha256:7ef4a2c45b58c2901e70a4f28e0953a422c2c631baaaf5e2c15e0805740c7752
+        ports: ["8101:8000"]
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://pickready:pickready@localhost:5432/pickready
+      REDIS_URL: redis://localhost:6379/0
+      JWT_SECRET: ci-only-not-a-real-secret-value
+      TABLE_NAME: vivekium-state-test
+      DYNAMODB_ENDPOINT_URL: http://localhost:8101
+      AWS_ACCESS_KEY_ID: dynamodblocal
+      AWS_SECRET_ACCESS_KEY: dynamodblocal
+      TASK_DISPATCH_BACKEND: record
+      # DELIBERATELY UNSET: OPENAI_GPT_TERRA, OPENAI_GPT_LUNA, VOYAGE_CONTEXT_4,
+      # as in `golden-journey`.
+
+    steps:
+      # FIRST STEP: the service database is disposable, so durability is pure
+      # cost. fsync and full_page_writes need only a reload; synchronous_commit
+      # is a plain setting. Separate -c flags because ALTER SYSTEM cannot run
+      # inside the transaction one multi-statement -c would open. Done through
+      # `docker exec` into the service container, which is already healthy.
+      - name: Turn off fsync, synchronous_commit and full_page_writes
+        run: |
+          pg="$(docker ps -q --filter publish=5432)"
+          test -n "$pg" || { echo "no postgres service container found" >&2; exit 1; }
+          docker exec "$pg" psql -U pickready -d pickready \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" \
+            -c "SELECT pg_reload_conf()"
+          # The reload is a signal; wait until the server reports the change.
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            [ "$(docker exec "$pg" psql -U pickready -d pickready -Atc "SELECT current_setting('fsync') || current_setting('full_page_writes')")" = "offoff" ] && exit 0
+            sleep 1
+          done
+          echo "fsync and full_page_writes are still on after the reload" >&2
+          exit 1
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Find the newest release
+        id: previous
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin
+          tag="$(git tag --list 'release-*' --sort=-creatordate | head -n 1)"
+          if [ -z "$tag" ]; then
+            echo "::notice::No release-* tag exists yet, so there is no previous release to test."
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir previous
+          git archive "$tag" | tar -x -C previous
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "previous release: $tag"
+
+      - if: steps.previous.outputs.tag != ''
+        uses: ./.github/actions/setup-backend
+
+      # THIS checkout migrates: the schema the next release will leave behind.
+      - if: steps.previous.outputs.tag != ''
+        name: Migrate with the current code
+        working-directory: backend
+        run: alembic upgrade head
+
+      # The previous release's own code and its own test, from its own folder
+      # (its conftest puts that folder first on the import path).
+      - if: steps.previous.outputs.tag != ''
+        name: The previous golden journey
+        working-directory: previous/backend
+        env:
+          PREVIOUS_TAG: ${{ steps.previous.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ ! -f tests/test_golden_journey.py ]; then
+            echo "::notice::${PREVIOUS_TAG} has no golden journey test, so there is nothing to run."
+            exit 0
+          fi
+          pytest tests/test_golden_journey.py -q --no-header
 
 
   # ---------------------------------------------------------------------------
@@ -1217,6 +1405,7 @@ jobs:
       - backend-tests
       - harness
       - golden-journey
+      - previous-release-journey
       - frontend-checks
       - code-quality
       - security-scan

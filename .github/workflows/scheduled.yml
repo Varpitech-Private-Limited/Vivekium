@@ -201,3 +201,18 @@ jobs:
             echo "::error::${count} manual snapshots; releases stop at 100. Run scripts/release/prune-snapshots.sh."
             exit 1
           fi
+
+  metrics:
+    name: Delivery numbers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list --workflow release.yml --limit 100 --json conclusion,createdAt,updatedAt \
+            | python3 scripts/release/weekly_metrics.py 7 >> "$GITHUB_STEP_SUMMARY"
