@@ -855,7 +855,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: env.RUN == 'true'
 
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: env.RUN == 'true'
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -1095,7 +1095,7 @@ jobs:
         # output is entirely false positives is one everybody scrolls past.
         run: python infra/check-no-wildcard-iam.py
 
-      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4.1.1
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
         if: env.RUN == 'true'
         with:
           tflint_version: v0.53.0
