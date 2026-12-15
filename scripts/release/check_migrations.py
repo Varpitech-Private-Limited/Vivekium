@@ -39,7 +39,7 @@ def offences(files: dict[str, str]) -> list[str]:
 
 def added(base: str) -> dict[str, str]:
     names = subprocess.run(
-        ["git", "diff", "--name-only", "--diff-filter=A", f"{base}...HEAD", "--", VERSIONS],
+        ["git", "diff", "--name-only", "--diff-filter=A", base, "HEAD", "--", VERSIONS],
         capture_output=True, text=True, check=True,
     ).stdout.split()
     return {n: pathlib.Path(n).read_text(encoding="utf-8") for n in names if n.endswith(".py")}
