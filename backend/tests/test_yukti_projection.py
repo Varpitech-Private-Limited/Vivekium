@@ -1,7 +1,7 @@
 """What a person is shown of a Yukti reading, pinned without a database.
 
 `yukti.projection` is the only path from the stored reading to a recruiter, an
-email prompt or a V-HINT Report, so its promises are pinned here directly:
+email prompt or a V-HINT Analysis, so its promises are pinned here directly:
 
 * tags are text and a polarity, positives first, skill names resolved from the
   CURRENT skills, and a tag whose skill left the job is dropped, not renamed;

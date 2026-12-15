@@ -2605,7 +2605,6 @@ def reconcile_project_intake():
        by the run counter so a permanently failing interpretation cannot loop
        forever on the platform's own budget.
     """
-    from datetime import timedelta
 
     from sqlalchemy import or_
 

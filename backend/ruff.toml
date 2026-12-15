@@ -1,0 +1,10 @@
+# Error-level rules only (DevOps upgrade C10); widen later, no mass reformat.
+target-version = "py312"
+extend-exclude = [".venv", "alembic/versions"]
+
+[lint]
+select = ["E9", "F"]
+
+[lint.per-file-ignores]
+# A pytest fixture is imported to be used by name, which Ruff reads as a redefinition.
+"tests/**" = ["F811", "F401"]

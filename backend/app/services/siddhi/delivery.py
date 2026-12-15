@@ -143,7 +143,7 @@ async def gate_delivery(session: Any, report: Any) -> DeliveryClearance:
         # report would otherwise sail through as "nothing to review" and mint
         # a clearance for a document that does not exist. The caller looked a
         # report up and found none: that is its 404 to answer, never G4's pass.
-        raise ValueError("G4 gates a V-HINT report; there is no report to gate")
+        raise ValueError("G4 gates a V-HINT analysis; there is no report to gate")
     needs_review = bool(getattr(report, "needs_human_review", False))
     disposition: str | None = None
     decided_by: Any = None
@@ -154,7 +154,7 @@ async def gate_delivery(session: Any, report: Any) -> DeliveryClearance:
             # `link_id == None` would compile to IS NULL and match every
             # disposition whose application was purged, from any candidate:
             # a report with no application is a defect, never a lookup.
-            raise ValueError("a V-HINT report without an application cannot be gated")
+            raise ValueError("a V-HINT analysis without an application cannot be gated")
         query = select(ReviewDisposition).where(ReviewDisposition.link_id == link_id)
         written_at = getattr(report, "synthesized_at", None)
         if written_at is not None:

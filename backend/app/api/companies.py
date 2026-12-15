@@ -49,7 +49,6 @@ from app.models.enums import Role, UserStatus
 from app.models.invite import (
     INVITE_ACCEPTED,
     INVITE_PENDING,
-    INVITE_TTL_DAYS,
     StaffInvite,
     build_invite_link,
     generate_invite_token,

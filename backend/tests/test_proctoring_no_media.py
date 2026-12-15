@@ -266,7 +266,7 @@ def test_no_proctoring_module_logs_a_payload() -> None:
             if not stripped.startswith(("logger.", "log.")):
                 continue
             for banned in ("chunk", "data", "answer_text", "content", "descriptor"):
-                if f"%s" in stripped and banned in stripped.split("%s")[-1]:
+                if "%s" in stripped and banned in stripped.split("%s")[-1]:
                     offenders.append(f"{path.name}:{number}")
     assert not offenders, offenders
 

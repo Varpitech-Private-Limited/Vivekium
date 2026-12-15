@@ -220,6 +220,10 @@ def pytest_sessionfinish(session, exitstatus) -> None:
 
     if not SKIPS_DOC.exists():
         return
+    # A CI shard sees part of the suite; `scripts/merge_shard_results.py`
+    # compares the union of every shard's dump with the declaration instead.
+    if os.environ.get("RPN_SKIP_SHARD"):
+        return
     if len(_collected) < _FULL_RUN_FLOOR:
         return
 

@@ -7,12 +7,12 @@ locals {
     prism_statement_withheld = {
       token       = "prism.statement_withheld_for_review"
       metric      = "PrismStatementWithheld"
-      description = "A V-HINT Report statement could not be traced to the candidate's evidence and was withheld; the report was written flagged for human review."
+      description = "A V-HINT Analysis statement could not be traced to the candidate's evidence and was withheld; the report was written flagged for human review."
     }
     miti_not_assessed_final = {
       token       = "miti.not_assessed_final_report"
       metric      = "MitiNotAssessedFinalReport"
-      description = "A V-HINT Report was written with one or more skills Not assessed after the final scoring attempt; it is flagged for human review."
+      description = "A V-HINT Analysis was written with one or more skills Not assessed after the final scoring attempt; it is flagged for human review."
     }
   }
 }

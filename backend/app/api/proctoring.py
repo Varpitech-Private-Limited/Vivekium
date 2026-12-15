@@ -41,7 +41,7 @@ from app.models.assessment import AssessmentConversation
 from app.models.assessment_pause import AssessmentPause
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
-from app.models.proctoring import OUTCOME_ACTIVE, ProctoringEvent, ProctoringSession
+from app.models.proctoring import OUTCOME_ACTIVE, ProctoringSession
 from app.schemas.proctoring import (
     DecisionIn,
     DecisionOut,
@@ -61,8 +61,6 @@ from app.services.assessment_conversation import pauses as assessment_pauses
 from app.services.audit import audit
 from app.services import capabilities as caps
 from app.services import department_access
-from app.services.assessment_conversation import turns as assessment_turns
-from app.services.proctoring import catalog
 from app.services.proctoring import gate as proctoring_gate
 from app.services.proctoring import hold as proctoring_hold
 from app.services.proctoring import ingestion, phrasing
@@ -191,7 +189,6 @@ async def create_session(
             ),
         )
     now = _now()
-    config = get_config()
     existing = await proctoring_gate.load_for_conversation(session, conversation.id)
     if existing is not None:
         if existing.outcome != OUTCOME_ACTIVE:

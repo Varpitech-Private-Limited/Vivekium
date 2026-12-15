@@ -11,7 +11,7 @@ import re
 
 from tests.removal_sweep import BACKEND, REPO, sweep
 
-RETIRED = re.compile(r"prism(?!a\b)", re.I)
+RETIRED = re.compile(r"prism(?!a\b)|v-hint\s+reports?\b", re.I)
 STORED = re.compile(
     r"prism_report\.(?:pdf_downloaded|citations_viewed)"
     r"|prism\.statement_withheld_for_review|prism_statement_withheld"
@@ -25,7 +25,7 @@ def _unexpected(text: str) -> bool:
 
 
 def test_the_pattern_separates_stored_names_from_live_ones() -> None:
-    for bad in ("PRISM Report", "prism_view.report_out", "ComposedPrism"):
+    for bad in ("PRISM Report", "a V-HINT Report", "prism_view.report_out", "ComposedPrism"):
         assert _unexpected(bad), bad
     for good in (
         'REPORT_PDF_DOWNLOADED = "prism_report.pdf_downloaded"',

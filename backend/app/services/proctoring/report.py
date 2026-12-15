@@ -500,7 +500,7 @@ def state_of(
     """The state of one application's Proctoring Report and, when it is not
     simply a finished report, the sentence that says so. Pure.
 
-    "No report" is five different facts, and a recruiter reading a V-HINT Report
+    "No report" is five different facts, and a recruiter reading a V-HINT Analysis
     needs to tell them apart: there was never a monitoring session; the session
     has not ended; the report is being written; the report should have been
     written by now and was not; and (with a report) either monitoring had gaps

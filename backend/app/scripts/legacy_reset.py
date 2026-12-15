@@ -169,7 +169,7 @@ CLASSIFICATION: tuple[TableRule, ...] = (
     TableRule(
         "report_dimensions",
         PURGE,
-        "Per-dimension grades inside a V-HINT Report. D2 purges the reports and "
+        "Per-dimension grades inside a V-HINT Analysis. D2 purges the reports and "
         "their artefacts.",
         order=10,
     ),
@@ -2215,7 +2215,7 @@ async def verify_export(
         async with factory() as scratch:
             async with scratch.begin():
                 async with _restore_scope(scratch):
-                    restored = await restore_into(scratch, directory)
+                    await restore_into(scratch, directory)
             async with scratch.begin():
                 async with _restore_scope(scratch):
                     in_scratch = {

@@ -99,7 +99,7 @@ from app.models.compliance import (
     ComplianceDocument,
 )
 from app.models.email_log import EMAIL_TYPES, EmailLog
-from app.models.mailbox import MailboxConnection, MailboxMessage
+from app.models.mailbox import MailboxConnection, MailboxMessage  # noqa: F401  registers the tables
 from app.models.email_sender import ClientEmailSender
 from app.models.enums import (
     APPROVAL_CHAIN,
@@ -111,7 +111,7 @@ from app.models.enums import (
     Tier,
     UserStatus,
 )
-from app.models.job import JDDraft, Job, JobApproval
+from app.models.job import JDDraft, Job, JobApproval  # noqa: F401  registers the tables
 from app.models.job_setup import (
     SWOT_ANALYSIS_EDITED,
     SWOT_ANALYSIS_FAILED,

@@ -54,7 +54,7 @@ import inspect
 import json
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, AsyncIterator, Callable, Iterator, Mapping, Sequence
 
 import httpx

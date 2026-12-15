@@ -325,3 +325,32 @@ def gap_fallback_probes() -> list[str]:
         [{"question": "q", "answer": "We failed over to the secondary processor."}],
         2,
     )
+
+
+def test_the_cheaper_close_variant_test_gives_the_old_answer_on_every_pair() -> None:
+    """`_close_variant` skips pairs the upper bounds rule out. Prove it returns
+    what `SequenceMatcher(None, target, window).ratio() >= threshold` returns,
+    over banned phrases against windows of every gated prompt, plus pairs built
+    to sit around the threshold."""
+    from difflib import SequenceMatcher
+
+    from app.services import agent_loop
+
+    threshold = 0.88
+    words: list[str] = []
+    for name in gs.GATED_PROMPTS:
+        words.extend(agent_loop._normalised_words(_rendered(name)))
+    phrases = [" ".join(agent_loop._normalised_words(p)) for p in gs.META_COMMENTARY_PHRASES]
+    pairs: list[tuple[str, str]] = []
+    for phrase in phrases:
+        width = len(phrase.split())
+        for start in range(0, len(words) - width, 211):
+            for w in (width - 1, width, width + 1):
+                pairs.append((phrase, " ".join(words[start : start + w])))
+        # Close variants: a dropped letter, a swapped letter, a doubled one.
+        pairs += [(phrase, phrase[:-1]), (phrase, phrase[1:]), (phrase, phrase.replace("e", "a", 1)),
+                  (phrase, phrase + "s"), (phrase, phrase[: len(phrase) // 2])]
+    assert len(pairs) > 1000
+    for target, window in pairs:
+        old = SequenceMatcher(None, target, window).ratio() >= threshold
+        assert agent_loop._close_variant(target, window, threshold) is old, (target, window)
