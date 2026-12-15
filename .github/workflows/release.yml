@@ -48,6 +48,7 @@ jobs:
       - id: find
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           tree="$(git rev-parse "${GITHUB_SHA}^{tree}")"
@@ -61,12 +62,13 @@ jobs:
             head_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq .head_sha)"
             if [ "$verdict" = "$(printf 'success\t.github/workflows/ci.yml\tpull_request\t%s' "$GITHUB_REPOSITORY")" ]; then
               # A record is only as good as the workflow that wrote it. It must
-              # have been written by the ci.yml and local actions that were
-              # already on main before this merge (the first parent), so a pull
-              # request that edits them cannot vouch for itself; it then runs
-              # the suite here instead.
-              if git fetch --quiet origin "$head_sha" \
-                && git diff --quiet "$head_sha" "${GITHUB_SHA}^1" -- .github/workflows/ci.yml .github/actions; then
+              # have been written by the ci.yml and local actions that main held
+              # before this push (`github.event.before`; all zeros on a new
+              # branch fails closed), so a pull request that edits them cannot
+              # vouch for itself; it then runs the suite here instead.
+              if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && ! "$BEFORE" =~ ^0+$ ]] \
+                && git fetch --quiet origin "$head_sha" \
+                && git diff --quiet "$head_sha" "$BEFORE" -- .github/workflows/ci.yml .github/actions; then
                 found=true
               fi
             fi

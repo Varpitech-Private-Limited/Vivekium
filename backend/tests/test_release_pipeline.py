@@ -142,5 +142,6 @@ def test_the_plan_is_guarded_in_the_release_and_in_the_pull_request_plan():
 def test_a_tested_record_is_distrusted_when_the_pull_request_changed_the_workflow_that_wrote_it():
     tested = _text("release.yml").split("  tested:", 1)[1].split("\n  ci:", 1)[0]
     assert "git diff --quiet" in tested and ".github/workflows/ci.yml .github/actions" in tested
-    assert '"${GITHUB_SHA}^1"' in tested, "compare with main before the merge, not with the merge itself"
+    assert '"$head_sha" "$BEFORE"' in tested and "github.event.before" in tested, "compare with main before the push"
+    assert "^0+$" in tested, "an all-zero before must fail closed"
     assert "fetch-depth: 0" in tested
