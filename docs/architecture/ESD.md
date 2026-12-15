@@ -52,7 +52,7 @@ Four authenticated workspaces (Provider, Company, Candidate, Business Developmen
 |---|---|
 | Frontend | Next.js 16 App Router, React 18, TypeScript strict, Tailwind CSS 3, shadcn/Radix primitives, Framer Motion, Recharts, Monaco (self-hosted), Firebase client SDK, Vitest |
 | API | Python 3.12, FastAPI, Pydantic v2, Uvicorn, run as a Lambda function behind CloudFront |
-| Persistence | SQLAlchemy async, asyncpg, Alembic; Aurora PostgreSQL 17 Serverless v2 in production, PostgreSQL 16 locally, with pgvector (1024-dimension vectors) |
+| Persistence | SQLAlchemy async, asyncpg, Alembic; Aurora PostgreSQL 17 Serverless v2 in production, PostgreSQL 17 locally, with pgvector (1024-dimension vectors) |
 | Background work | `app/workers/dispatch` to five SQS queues consumed by two Lambda worker functions; one on-demand Fargate task for recording processing; no Celery. EventBridge Scheduler for sweeps |
 | Cache and state | DynamoDB on demand (`core/kv.py`, table `vivekium-state`): tenant-keyed caches, auth sessions, context tokens, security codes, rate limits, the web-search breaker, proctoring state and run status (rebuild task 3.4). No Redis in production; the readiness route `/health` still pings Redis at its localhost default (audit L3), and local Compose still runs Redis |
 | Models | OpenAI `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), Voyage `voyage-4` (every embedding) plus a Voyage rerank model; closed mapping, no fallback chain |

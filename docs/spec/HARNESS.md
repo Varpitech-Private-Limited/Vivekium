@@ -220,6 +220,18 @@ moment the guard matters most is the moment the provider is down.
 explicit threshold. Thresholds are DATA in `harness/thresholds.yaml`, never
 literals, and each carries its reason.
 
+**THE APPROVED BASELINE IS A COMMITTED FILE.** `backend/harness/baselines.json`
+holds one entry per tier, with the metrics snapshotted into it, so it needs no
+run artifacts beside it. CI copies it to `harness-runs/baselines.json` before the
+tiers run and calls `harness gate --require-baseline`, under which a tier with no
+entry is UNAVAILABLE (exit 3) and nothing is promoted. A cache entry used to
+hold it and `gate` established one when it was missing, so an evicted cache let
+a regression approve itself. A flag-less `gate` still establishes a baseline,
+for a deliberate local run. To move the baseline, dispatch the CI workflow with
+`establish_baseline` set (it ignores the committed file, runs every tier and
+promotes), download the `harness-runs-<sha>` artifact, copy its `baselines.json`
+over `backend/harness/baselines.json` and commit it as a reviewed change.
+
 A ratio bound may carry a `min_baseline`, below which it is NOT applied. That
 was added after the gate fired on a one-second scenario that took 21 seconds on
 a loaded machine: correct by its own arithmetic, wrong about the code, and a
@@ -323,7 +335,8 @@ harness run --scenario integration.an_assessment_bills_once_and_scores_once
 harness replay <run_id>
 harness compare <run_id>
 harness baseline promote <run_id>
-harness gate                   # CI: compare every tier that ran, or set a baseline
+harness gate                   # compare every tier that ran; sets a baseline where none exists
+harness gate --require-baseline  # CI: a tier with no baseline is unavailable (exit 3)
 harness list
 ```
 
@@ -333,9 +346,10 @@ it was taken from, so comparing an arbitrary run of that tier against it would
 diff `duration_seconds` between two different scenarios and report which
 scenario ran last as a regression. `gate` finds the newest run of the scenario
 the baseline names, compares that, and establishes a baseline for a tier that
-has none rather than skipping it: `compare` answers `unavailable` in that state,
-correctly, and a step that swallowed it would be a gate reading green because
-nobody had ever given it anything to read.
+has none rather than skipping it, unless `--require-baseline` is given (CI), when
+that tier is `unavailable`: `compare` answers `unavailable` in that state,
+correctly, and a step that swallowed it, or promoted the run it was judging,
+would be a gate reading green because nobody had ever given it anything to read.
 
 Implemented as `python -m harness`, with `scripts/harness.sh` as the shell entry
 point. This mirrors the `Makefile` and `scripts/test.sh` split, for the same
