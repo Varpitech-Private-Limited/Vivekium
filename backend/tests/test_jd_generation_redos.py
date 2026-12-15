@@ -60,3 +60,66 @@ async def test_the_code_fence_strip_is_linear_and_still_unwraps(monkeypatch):
     start = time.perf_counter()
     await jd_generation.generate_jd_document({"title": "Engineer"})
     assert time.perf_counter() - start < BUDGET_SECONDS
+
+
+# The three cleaners are now plain string code (CodeQL 138, 139, 140 still read
+# the linear regexes as quadratic). The reference below is the ORIGINAL regex
+# code, so the rewrite is held to the same output on random input.
+
+import random
+import re
+
+_OLD_DASHES = re.compile("[\u2014\u2013\u2015]")
+
+
+def _old_strip(text: str) -> str:
+    cleaned = _OLD_DASHES.sub(",", text)
+    cleaned = re.sub(r"\s+,", ",", cleaned)
+    cleaned = re.sub(r",{2,}", ",", cleaned)
+    return re.sub(r",(?=\S)", ", ", cleaned)
+
+
+def _old_heading(line: str):
+    m = re.match(r"^\s{0,3}#{1,4}\s+(.+?)\s*#*\s*$", line)
+    return m.group(1).strip().lower().rstrip(":") if m else None
+
+
+def _old_fence(document: str) -> str:
+    m = re.match(r"^```(?:markdown|md)?\s*(.*?)\s*```$", document.strip(), re.DOTALL)
+    return m.group(1) if m else document
+
+
+def _alphabet_text(rng: random.Random, alphabet: list[str]) -> str:
+    return "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 14)))
+
+
+def test_the_rewritten_cleaners_match_the_original_regexes():
+    rng = random.Random(7)
+    commas = ["a", " ", " ", ",", ",", "\n", "\u2014", "b"]
+    heads = ["#", "#", " ", " ", "a", "B", ":", "\t"]
+    fences = ["`", "`", "`", "md", "markdown", " ", "\n", "a"]
+    for _ in range(4000):
+        text = _alphabet_text(rng, commas)
+        if text:
+            assert jd_generation.strip_em_dashes(text) == _old_strip(text), repr(text)
+    for _ in range(4000):
+        line = _alphabet_text(rng, heads)
+        found = jd_generation._heading_text(line)
+        if found is None:
+            got = None
+        else:
+            found = found.strip()
+            got = (found.rstrip("#").strip() or found[:1]).lower().rstrip(":")
+        assert got == _old_heading(line), repr(line)
+    for _ in range(4000):
+        doc = _alphabet_text(rng, fences)
+        assert jd_generation._unfence(doc).strip() == _old_fence(doc).strip(), repr(doc)
+
+
+@pytest.mark.parametrize("unit", [" ", "  ", "```a"])
+def test_the_alert_inputs_finish_fast(unit):
+    text = unit * 30_000
+    assert _elapsed(lambda: jd_generation.strip_em_dashes(text + ",")) < BUDGET_SECONDS
+    assert _elapsed(lambda: jd_generation.strip_em_dashes("," + text + "x")) < BUDGET_SECONDS
+    assert _elapsed(lambda: jd_generation.parse_jd_markdown("## " + text + "x")) < BUDGET_SECONDS
+    assert _elapsed(lambda: jd_generation._unfence("```" + text + "x")) < BUDGET_SECONDS

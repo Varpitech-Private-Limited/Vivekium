@@ -425,10 +425,19 @@ def strip_em_dashes(text: str) -> str:
     if not text:
         return text
     cleaned = _DASHES.sub(",", text)
-    cleaned = re.sub(r"(?<!\s)\s+,", ",", cleaned)
-    cleaned = re.sub(r",{2,}", ",", cleaned)
-    cleaned = re.sub(r",(?=\S)", ", ", cleaned)
-    return cleaned
+    # Plain split-and-join, not regexes, so the cost is linear in the length
+    # however long a run of spaces or commas is.
+    *before, tail = cleaned.split(",")
+    pieces = [piece.rstrip() for piece in before] + [tail]  # no space before a comma
+    last = len(pieces) - 1
+    # A run of commas is one comma: only the ends may be empty.
+    pieces = [p for i, p in enumerate(pieces) if p or i in (0, last)]
+    out = [pieces[0]]
+    for piece in pieces[1:]:
+        # A comma is followed by one space unless a space or the end follows.
+        out.append("," if not piece or piece[0].isspace() else ", ")
+        out.append(piece)
+    return "".join(out)
 
 
 def experience_sentence(min_years: Any, max_years: Any) -> str:
@@ -483,6 +492,33 @@ def render_jd_markdown(jd: dict, *, min_years: Any = None, max_years: Any = None
     return strip_em_dashes("\n\n".join(blocks).strip() + "\n")
 
 
+def _heading_text(line: str) -> str | None:
+    """The text after a one to four `#` marker indented at most three spaces,
+    or None when the line is not a heading. Plain string code, linear in the
+    line however many spaces it holds."""
+    body = line.lstrip()
+    if len(line) - len(body) > 3:
+        return None
+    text = body.lstrip("#")
+    if not 1 <= len(body) - len(text) <= 4 or len(text) < 2 or not text[0].isspace():
+        return None
+    return text[1:]
+
+
+def _unfence(document: str) -> str:
+    """The document without a code fence the model wrapped it in (plain string
+    code, linear in the length); a document that is not fenced is unchanged."""
+    body = document.strip()
+    if len(body) < 6 or not (body.startswith("```") and body.endswith("```")):
+        return document
+    body = body[3:-3]
+    for tag in ("markdown", "md"):
+        if body.startswith(tag):
+            body = body[len(tag):]
+            break
+    return body.strip()
+
+
 def parse_jd_markdown(markdown: str) -> dict:
     """Split the unified document back into the `jd_json` section shape.
 
@@ -509,9 +545,11 @@ def parse_jd_markdown(markdown: str) -> dict:
     sections: dict[str, list[str]] = {}
     current: str | None = None
     for line in markdown.splitlines():
-        heading = re.match(r"^\s{0,3}#{1,4}\s+(.+)$", line)
-        if heading:
-            current = heading.group(1).strip().rstrip("#").strip().lower().rstrip(":")
+        heading = _heading_text(line)
+        if heading is not None:
+            heading = heading.strip()
+            # Closing hashes go, but a heading of only hashes keeps one.
+            current = (heading.rstrip("#").strip() or heading[:1]).lower().rstrip(":")
             sections.setdefault(current, [])
             continue
         if current is not None:
@@ -726,9 +764,7 @@ async def generate_jd_document(brief: dict) -> dict:
 
     # Strip any code fence the model wrapped the document in, then enforce the
     # no-dash rule regardless of what the prompt asked for.
-    fence = re.match(r"```(?:markdown|md)?(.*)```\Z", document.strip(), re.DOTALL)
-    if fence:
-        document = fence.group(1).strip()
+    document = _unfence(document)
     document = strip_em_dashes(document.strip()) + "\n"
     # THE GATE'S OTHER HALF. The prompt was told which sections to leave alone;
     # this is what makes that a guarantee rather than a request, and it also
