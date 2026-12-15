@@ -1,0 +1,25 @@
+# Pull request titles are Conventional Commits (CLAUDE.md), so release notes can
+# be built from them. A fork's title is data: it is read from the event, never run.
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    name: Conventional Commit title
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if ! [[ "$TITLE" =~ ^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?:\ .+ ]]; then
+            echo "::error::The title must be a Conventional Commit, for example 'fix(mail): stop double sends'. Got: ${TITLE}"
+            exit 1
+          fi

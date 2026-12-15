@@ -60,10 +60,7 @@ jobs:
           role-session-name: gha-rollback
           mask-aws-account-id: true
 
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with:
-          terraform_version: "1.16.2"
-          terraform_wrapper: false
+      - uses: ./.github/actions/setup-terraform
 
       - name: Read names from Terraform outputs
         working-directory: infra/production
