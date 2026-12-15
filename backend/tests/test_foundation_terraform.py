@@ -246,7 +246,9 @@ def test_the_hosts_are_cloudfront_aliases_not_squarespace_copies():
     """2026-12-10: the owner delegated the domain; a release must not restore Squarespace."""
     dns = (PRODUCTION / "dns.tf").read_text(encoding="utf-8")
     assert "ext-sq.squarespace.com" not in dns and "198.185.159" not in dns
-    assert dns.count("destroy = false") == 2
+    # The interim Squarespace records left the state in 2026-12 (their `removed` blocks
+    # are gone); they must not be declared again.
+    assert 'resource "aws_route53_record" "apex_web"' not in dns and 'resource "aws_route53_record" "www_web"' not in dns
     main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
     assert re.search(r"create_alias_records\s*=\s*true", main)
 

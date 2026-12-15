@@ -32,23 +32,6 @@ resource "aws_route53_record" "mx" {
   }
 }
 
-# The web records are CloudFront aliases, made by module.edge. The interim
-# Squarespace copies leave the state without being deleted: the apex A record is
-# now the alias with the same name and type.
-removed {
-  from = aws_route53_record.apex_web
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_route53_record.www_web
-  lifecycle {
-    destroy = false
-  }
-}
-
 # Google's CNAME proof that the domain is ours (Squarespace panel, 2026-12-05).
 resource "aws_route53_record" "google_verification" {
   zone_id = aws_route53_zone.this.zone_id

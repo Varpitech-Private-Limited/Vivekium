@@ -1221,11 +1221,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: env.RUN == 'true'
 
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      - uses: ./.github/actions/setup-terraform
         if: env.RUN == 'true'
-        with:
-          terraform_version: "1.16.2"
-          terraform_wrapper: false
 
       - name: fmt
         if: env.RUN == 'true'
