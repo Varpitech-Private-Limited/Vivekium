@@ -425,7 +425,7 @@ def strip_em_dashes(text: str) -> str:
     if not text:
         return text
     cleaned = _DASHES.sub(",", text)
-    cleaned = re.sub(r"\s+,", ",", cleaned)
+    cleaned = re.sub(r"(?<!\s)\s+,", ",", cleaned)
     cleaned = re.sub(r",{2,}", ",", cleaned)
     cleaned = re.sub(r",(?=\S)", ", ", cleaned)
     return cleaned
@@ -509,9 +509,9 @@ def parse_jd_markdown(markdown: str) -> dict:
     sections: dict[str, list[str]] = {}
     current: str | None = None
     for line in markdown.splitlines():
-        heading = re.match(r"^\s{0,3}#{1,4}\s+(.+?)\s*#*\s*$", line)
+        heading = re.match(r"^\s{0,3}#{1,4}\s+(.+)$", line)
         if heading:
-            current = heading.group(1).strip().lower().rstrip(":")
+            current = heading.group(1).strip().rstrip("#").strip().lower().rstrip(":")
             sections.setdefault(current, [])
             continue
         if current is not None:
@@ -726,9 +726,9 @@ async def generate_jd_document(brief: dict) -> dict:
 
     # Strip any code fence the model wrapped the document in, then enforce the
     # no-dash rule regardless of what the prompt asked for.
-    fence = re.match(r"^```(?:markdown|md)?\s*(.*?)\s*```$", document.strip(), re.DOTALL)
+    fence = re.match(r"```(?:markdown|md)?(.*)```\Z", document.strip(), re.DOTALL)
     if fence:
-        document = fence.group(1)
+        document = fence.group(1).strip()
     document = strip_em_dashes(document.strip()) + "\n"
     # THE GATE'S OTHER HALF. The prompt was told which sections to leave alone;
     # this is what makes that a guarantee rather than a request, and it also
