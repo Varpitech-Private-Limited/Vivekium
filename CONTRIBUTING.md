@@ -42,6 +42,10 @@ the Windows workstation this was developed on, which is why the capability does
 not live inside a Makefile recipe. If `make` is missing, use the script directly
 and nothing is lost.
 
+## Before you push
+
+`./scripts/check.sh` runs the checks that need no Docker or database (Ruff, mypy, import cycles, dead code, ESLint, the tests of the delivery scripts and workflows) in about a minute and says what it did not run. `pip install pre-commit && pre-commit install` adds fast hooks on changed files (Ruff, ESLint, `terraform fmt`, a secret scan, workflow lint); it writes `.git/hooks/pre-commit` and leaves `core.hooksPath` and the Graphify hooks alone. Hooks can be skipped, so CI runs the same checks. Pull request titles are Conventional Commits.
+
 ## The test stack
 
 `docker-compose.test.yml`, project name `readypick-test`. Four services, and
