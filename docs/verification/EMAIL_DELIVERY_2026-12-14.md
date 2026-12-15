@@ -31,10 +31,13 @@ Checked and found correct: the From (`noreply@vivekium.com` from `email_sender_r
 
 ## Release evidence
 
-To be filled in after the release.
+- PR #111, merge `4ec1fd52`, release run 49279687219: success.
+- `aws sesv2 get-account`, ap-south-1, read 2026-12-15: `ProductionAccessEnabled: true`, review status `GRANTED` (case 179692692300262), quota 50,000 a day and 14 a second, `SentLast24Hours: 1`.
+- Worker log, 2026-12-15T10:04:05Z: `security_email.sent template=security_code_registration`, then `taskrun.succeeded` on attempt 1.
+
+Not shown: that the message reached an inbox (no delivery event was read), and which messages the Google relay of PR #115 (register I-60) carries. That release was still running when this email was sent.
 
 ## Owner actions
 
-1. Verify each test recipient in SES ap-south-1 (see docs/operations/INFRA_TOPOLOGY.md section 7), or test with a `@vivekium.com` address.
-2. Get SES production access (case above was DENIED; follow up the pending request). Until then no unverified person receives mail.
-3. Optional: purge `vivekium-waiting-person-dlq` (two stale security emails).
+1. Sign up once with an outside address and confirm the code arrives.
+2. Optional: purge `vivekium-waiting-person-dlq` (stale security emails whose codes have expired).
