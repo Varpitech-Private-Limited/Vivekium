@@ -43,6 +43,8 @@ jobs:
       found: ${{ steps.find.outputs.found }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
       - id: find
         env:
           GH_TOKEN: ${{ github.token }}
@@ -56,7 +58,16 @@ jobs:
           if [ -n "$run_id" ]; then
             verdict="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" \
               --jq '[.conclusion, .path, .event, .head_repository.full_name] | @tsv')"
-            if [ "$verdict" = "$(printf 'success\t.github/workflows/ci.yml\tpull_request\t%s' "$GITHUB_REPOSITORY")" ]; then found=true; fi
+            head_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq .head_sha)"
+            if [ "$verdict" = "$(printf 'success\t.github/workflows/ci.yml\tpull_request\t%s' "$GITHUB_REPOSITORY")" ]; then
+              # A record is only as good as the workflow that wrote it. If the
+              # pull request itself changed ci.yml or a local action, that run
+              # could have recorded a tree it never tested, so run the suite.
+              if git fetch --quiet origin "$head_sha" \
+                && git diff --quiet "$head_sha" "$GITHUB_SHA" -- .github/workflows/ci.yml .github/actions; then
+                found=true
+              fi
+            fi
           fi
           echo "found=${found}" >> "$GITHUB_OUTPUT"
           echo "tree ${tree}: tested record found = ${found}" >> "$GITHUB_STEP_SUMMARY"

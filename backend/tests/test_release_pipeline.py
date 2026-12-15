@@ -137,3 +137,9 @@ def test_documentation_only_merges_do_not_release_but_files_inside_images_do():
 def test_the_plan_is_guarded_in_the_release_and_in_the_pull_request_plan():
     for name in ("release.yml", "plan.yml"):
         assert "scripts/release/guard_plan.py" in _text(name), name
+
+
+def test_a_tested_record_is_distrusted_when_the_pull_request_changed_the_workflow_that_wrote_it():
+    tested = _text("release.yml").split("  tested:", 1)[1].split("\n  ci:", 1)[0]
+    assert "git diff --quiet" in tested and ".github/workflows/ci.yml .github/actions" in tested
+    assert "fetch-depth: 0" in tested
