@@ -252,7 +252,7 @@ def test_the_only_google_published_dependency_is_the_identity_provider() -> None
     Everything else Google-published would be a deployment tie, so this pins the
     list at exactly one.
     """
-    requirements = (ROOT / "backend" / "requirements.txt").read_text(encoding="utf-8")
+    requirements = (ROOT / "backend" / "requirements.in").read_text(encoding="utf-8")
     google_published = {
         line.split("==")[0].split(">=")[0].strip()
         for line in requirements.splitlines()

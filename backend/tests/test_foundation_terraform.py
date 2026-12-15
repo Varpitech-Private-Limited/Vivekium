@@ -362,3 +362,51 @@ def test_the_nightly_sweeps_are_switched_on():
     """All twenty rules sat DISABLED at the module's phase 2 default."""
     call = _module_call(_source(_PRODUCTION), "schedules")
     assert re.search(r"^\s*enabled\s*=\s*true\s*$", call, re.M)
+
+
+def test_the_media_task_revision_outlives_the_apply_that_replaces_it():
+    """R1: the live worker-long names this revision until the alias moves.
+    Deregistering it on apply makes ECS refuse new tasks, so a failed or
+    rolled-back release would break video processing."""
+    (task,) = _blocks(_module_source("media_task"), "resource", "aws_ecs_task_definition")
+    assert re.search(r"^\s*skip_destroy\s*=\s*true\s*$", task, re.M)
+
+def test_the_registry_expires_the_prefixes_the_release_really_uses():
+    """S6: the rule once named `sha-`, which no tag starts with, so nothing expired."""
+    registry = _source(REPO / "infra" / "bootstrap" / "registry.tf")
+    release = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert 'tag="${1}-sha-' in release, "release.yml no longer tags <image>-sha-<12>"
+    for prefix in ('"python-sha-"', '"node-sha-"'):
+        assert re.search(rf"tagPrefixList\s*=\s*\[{prefix}\].*countNumber\s*=\s*30", registry)
+    assert '["sha-"]' not in registry
+
+
+def test_the_api_and_web_functions_alarm_on_http_5xx_at_the_live_alias():
+    """S7: a broken API answers 500 as a normal response, which `Errors` never counts."""
+    alarms = _module_source("observability")
+    (alarm,) = _blocks(alarms, "resource", "aws_cloudwatch_metric_alarm\" \"url_5xx") if False else [
+        b for b in _blocks(alarms, "resource", "aws_cloudwatch_metric_alarm") if "Url5xxCount" in b
+    ]
+    assert '["api", "web"]' in alarm and ":live" in alarm and "ALARM_RUNBOOK.md" in alarm
+
+
+def test_python_dependencies_are_locked_with_hashes_and_the_image_carries_no_test_tools():
+    """S1, S2: the same commit must install the same packages, and pytest, mypy and
+    hypothesis do not belong in the production image."""
+    backend = REPO / "backend"
+    lock = (backend / "requirements.txt").read_text(encoding="utf-8")
+    assert "--hash=sha256:" in lock and "uv pip compile" in lock
+    names = {m.group(1).lower() for m in re.finditer(r"^([A-Za-z0-9_.-]+)==", lock, re.M)}
+    assert not names & {"pytest", "mypy", "hypothesis", "moto", "pytest-asyncio", "pytest-cov"}
+    dev = (backend / "requirements-dev.txt").read_text(encoding="utf-8")
+    assert "pytest==" in dev and "mypy==" in dev and "fastapi==" in dev
+    assert "requirements.txt" in (backend / "Dockerfile").read_text(encoding="utf-8")
+
+
+def test_base_images_are_pinned_by_digest_and_node_is_a_supported_release():
+    """S4: Node 20 has had no security fixes since 2026-04-30, and `npm ci` must not fall back to `npm install`."""
+    for name in ("backend", "frontend"):
+        froms = re.findall(r"^FROM (\S+)", (REPO / name / "Dockerfile").read_text(encoding="utf-8"), re.M)
+        assert froms and all(re.search(r"@sha256:[0-9a-f]{64}$", f) for f in froms), (name, froms)
+    frontend = (REPO / "frontend" / "Dockerfile").read_text(encoding="utf-8")
+    assert "node:24-alpine" in frontend and "npm install" not in frontend

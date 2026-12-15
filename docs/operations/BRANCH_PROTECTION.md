@@ -9,7 +9,7 @@
 |---|---|---|
 | Pull request required | on | Every change to the deploy branch is a reviewable diff with CI on it. |
 | Required approving reviews | 0 | One maintainer; the PR and its checks are the gate. Raise it when a second reviewer exists. |
-| Required checks | the ten below, strict (branch up to date) | Checks ran against the merge result. |
+| Required checks | the nine below, strict (branch up to date) | Checks ran against the merge result. |
 | Conversation resolution | required | Open review threads block the merge. |
 | Force pushes, deletions | off | A force push rewrites the history a deployed digest was built from. |
 | Enforce for administrators | off | The owner can still revert a bad merge or repair a broken workflow file. |
@@ -25,12 +25,12 @@ Each is a job in `.github/workflows/ci.yml`. Renaming a job makes the old requir
 | `Harness (smoke, regression, integration, adversarial, safety)` | github-actions (15368) |
 | `Golden end-to-end journey` | github-actions (15368) |
 | `Frontend tests, design gate and build` | github-actions (15368) |
-| `Analysis service tests` | github-actions (15368); the job is removed with `analysis-service/` (register pending item 10), so this required check must be removed in the same change or every pull request waits for ever |
 | `Typing, structure and vendor honesty` | github-actions (15368) |
 | `Security scan` | github-actions (15368) |
 | `Terraform gates` | github-actions (15368) |
 | `The production approval gate exists` | github-actions (15368); skipped on a pull request, which satisfies it |
 | `Trivy` | github-advanced-security (57789); the SARIF upload inside the security scan |
+| `CI passed` | github-actions (15368); one job that needs every other job in `ci.yml` and accepts only success or an intended skip. **Decided, pending:** the owner adds it, then removes the nine names above it, so a new job can never be forgotten. Keep `Trivy` (code scanning) separate |
 
 `Security scan` fails on any fixable CRITICAL or HIGH finding, so a newly published advisory against an existing dependency blocks every pull request until it is fixed. It is not skipped to unblock a merge.
 

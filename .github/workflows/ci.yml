@@ -50,7 +50,7 @@ env:
   # VARIABLE (`vars.AWS_REGION != ''`), never this env default.
   AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-2' }}
   PYTHON_VERSION: "3.12"
-  NODE_VERSION: "20"
+  NODE_VERSION: "24"
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -672,14 +672,14 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: backend/requirements-dev.txt
 
       - name: Install
         if: env.RUN == 'true'
         working-directory: backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install --require-hashes -r requirements-dev.txt
 
       # Error-level rules only (backend/ruff.toml); widen later.
       - name: Lint (ruff)
@@ -688,6 +688,28 @@ jobs:
         run: |
           pip install ruff==0.15.22
           ruff check .
+
+      # Both locks must be what their inputs compile to (S1).
+      - name: Locks are current
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: |
+          pip install uv==0.12.10
+          cp requirements.txt /tmp/prod.lock && cp requirements-dev.txt /tmp/dev.lock
+          uv pip compile --universal --generate-hashes --python-version 3.12 requirements.in -o requirements.txt
+          uv pip compile --universal --generate-hashes --python-version 3.12 requirements-dev.in -o requirements-dev.txt
+          if ! diff -q /tmp/prod.lock requirements.txt || ! diff -q /tmp/dev.lock requirements-dev.txt; then
+            echo "::error::A lock is stale. Recompile it (the command is in the header of requirements.in)."
+            exit 1
+          fi
+
+      # A new migration that drops, renames or retypes needs a `contract-after`
+      # marker naming the release that stopped using it (S9).
+      - name: New migrations are safe for the code still serving
+        if: env.RUN == 'true' && github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          python scripts/release/check_migrations.py origin/main
 
       - name: Typecheck (mypy --strict)
         if: env.RUN == 'true'

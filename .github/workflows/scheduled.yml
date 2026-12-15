@@ -112,12 +112,18 @@ jobs:
           echo "::warning::Terraform drift detected"
 
   image-rescan:
-    name: Rescan the newest released image
+    name: Rescan the newest released ${{ matrix.image }} image
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [python, node]
+    env:
+      IMAGE: ghcr.io/varpitech-private-limited/vivekium-app
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -125,20 +131,26 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Newest release
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+
+      # release.yml tags the images python-sha-<12> and node-sha-<12>, and the
+      # release tag ends in the same 12 characters.
+      - name: Digest of the newest release
         id: newest
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_NAME: ${{ matrix.image }}
         run: |
-          tag="$(git tag --list 'release-*' --sort=-refname | head -n 1)"
-          if [ -z "$tag" ]; then
-            echo "::notice::No release tag yet; nothing to rescan."
-            echo "image=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "image=ghcr.io/varpitech-private-limited/vivekium-app:sha-${tag##*-}" >> "$GITHUB_OUTPUT"
-          echo "rescanning ${tag}"
+          set -euo pipefail
+          tag="$(git tag --list 'release-*' --sort=-creatordate | head -n 1)"
+          [ -n "$tag" ] || { echo "::error::No release tag exists; there is nothing to rescan."; exit 1; }
+          ref="${IMAGE}:${IMAGE_NAME}-sha-${tag##*-}"
+          echo "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          digest="$(crane digest "$ref" 2>/dev/null)" || { echo "::error::${ref} (release ${tag}) is not in the registry."; exit 1; }
+          echo "image=${IMAGE}@${digest}" >> "$GITHUB_OUTPUT"
+          echo "rescanning ${tag}: ${IMAGE_NAME} ${digest}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Fail on a fixable CRITICAL or HIGH finding
-        if: steps.newest.outputs.image != ''
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
           TRIVY_USERNAME: ${{ github.actor }}
@@ -151,3 +163,41 @@ jobs:
           scanners: vuln
           ignore-unfixed: true
           exit-code: '1'
+
+  # Production's alarms and quota limits fail the run when nobody would hear
+  # about them otherwise. The plan role is read-only (ReadOnlyAccess).
+  alarms-and-limits:
+    name: Alert subscriptions and snapshot count
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-weekly-limits
+          mask-aws-account-id: true
+
+      - name: No SNS subscription may be pending
+        run: |
+          set -euo pipefail
+          pending="$(aws sns list-subscriptions --query "Subscriptions[?SubscriptionArn=='PendingConfirmation'] | length(@)" --output text)"
+          if [ "$pending" != 0 ]; then
+            echo "::error::${pending} SNS subscription(s) are PendingConfirmation: alarms or mail events reach nobody. See DEPLOY_AWS.md."
+            exit 1
+          fi
+          echo "no pending subscriptions"
+
+      - name: Manual snapshots stay under 70 of the 100 allowed
+        run: |
+          set -euo pipefail
+          count="$(aws rds describe-db-cluster-snapshots --snapshot-type manual --query 'length(DBClusterSnapshots)' --output text)"
+          echo "manual cluster snapshots: ${count}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$count" -gt 70 ]; then
+            echo "::error::${count} manual snapshots; releases stop at 100. Run scripts/release/prune-snapshots.sh."
+            exit 1
+          fi

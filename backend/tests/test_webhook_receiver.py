@@ -246,7 +246,11 @@ def test_production_boots_and_refuses_while_no_secret_is_typed() -> None:
 def test_the_release_checks_the_receiver_and_moves_it_live() -> None:
     release = (BACKEND.parent / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert 'invoke "$(fn webhooks name)"' in release
-    assert re.search(r"for key in [\w -]*\bwebhooks\b", release)
+    # move_live.py moves every function in the `functions` output, and that
+    # output includes the webhooks function.
+    assert 'move_live.py move "$RUNNER_TEMP/functions.json" -' in release
+    outputs = (BACKEND.parent / "infra" / "production" / "outputs.tf").read_text(encoding="utf-8")
+    assert re.search(r'output "functions".*webhooks\s*=\s*module\.webhooks\.function', outputs, re.S)
 
 
 # -- The API routes are gone -----------------------------------------------------
