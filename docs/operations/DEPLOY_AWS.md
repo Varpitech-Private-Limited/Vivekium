@@ -19,7 +19,7 @@ There is one production environment: AWS account `646145579297`, region `ap-sout
 | Snapshot | Aurora cluster snapshot `release-<sha12>` only when `backend/alembic/versions/` differs from the last release tag; otherwise the restorable time is recorded |
 | Apply | Re-plans and refuses if the fingerprint differs from the reviewed plan, then applies. New function versions exist; `live` is not moved |
 | Migrate | Invokes the `vivekium-migrate` function (`alembic upgrade head`); a failure stops the release with `live` unmoved |
-| Smoke test, direct | Each new version runs the expected digest; api `/api/health` answers 200 with the digest and `/api/health/wake` reaches the database, web `/` answers 200, webhooks refuses a GET with 405 |
+| Smoke test, direct | Each new version runs the expected digest; api `/api/health` answers 200 with the digest and `/api/health/wake` reaches the database, web `/` answers 200, webhooks refuses a GET with 405, and `worker` and `worker-long` each run `pickready.release_check` (SELECT 1 under the RLS role, no write) from an SQS-shaped event and report no failed message |
 | Promote | Uploads `/_next/static` to the web assets bucket (nothing deleted), moves the `live` alias of api, web, worker, worker-long and webhooks together (`scripts/release/move_live.py`), purges CloudFront |
 | Smoke test, site | `/api/health` through CloudFront serves the new digest; the home page and one of its scripts answer 200 |
 | Undo | Any failure from the move to the site test: all five aliases are restored, the cache is purged and the site tested again; the run fails loudly |
