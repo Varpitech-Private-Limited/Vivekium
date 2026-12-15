@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import llm_providers
@@ -50,6 +50,7 @@ from app.models.assessment import (
 )
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
+from app.models.project import EVIDENCE_READY_STATUSES, CandidateProject
 from app.models.vhint import JobVHintSettings, JoinStayAnswers, VHintAnalysis
 from app.prompts import registry
 from app.services import agent_loop, compensation_guard, llm_router, rating
@@ -326,16 +327,21 @@ async def _write(
     return await _run("vhint_writing", execute, evaluate)
 
 
-async def suggest_outcomes(session: AsyncSession, *, job: Job, job_grade: str) -> list[str]:
-    """Five outcomes the job will be judged on (spec section 6, step 1). The
-    hiring manager edits and confirms them; nothing is locked here."""
-    payload = {
+async def suggest_outcomes(
+    session: AsyncSession, *, job: Job, job_grade: str, kpi_text: str = ""
+) -> list[str]:
+    """Five outcomes the job will be judged on (spec section 6, steps 1 and 2):
+    from the job, or condensed from the attached KPIs or KRAs. The hiring
+    manager edits and confirms them; nothing is locked here."""
+    payload: dict[str, Any] = {
         "job": {
             "title": job.title,
             "grade": job_grade,
             "description": _redact(job.jd_markdown, 6000),
         }
     }
+    if kpi_text:
+        payload["kpis"] = _redact(kpi_text, 8000)
 
     async def execute(reflection: str) -> dict:
         return await _invoke(OUTCOMES_PROMPT, payload, reflection, session)
@@ -507,6 +513,25 @@ def _requirements(settings: JobVHintSettings) -> dict[str, str]:
     return {"pay_range": pay, "joining_window": window, "work_mode_location": mode}
 
 
+async def _proof(
+    session: AsyncSession, candidate_id: uuid.UUID, assessed_at: datetime
+) -> dict[str, Any]:
+    """Proofs (spec section 7, V-19): a GitHub repository or ZIP file the
+    candidate attached (S-30), read before the assessment ended, so the
+    questions Vaada asked were written from it. Never read by grading: an
+    attached proof adds the note and nothing else; none shows nothing."""
+    attached = await session.scalar(
+        select(
+            exists().where(
+                CandidateProject.candidate_id == candidate_id,
+                CandidateProject.status.in_(sorted(EVIDENCE_READY_STATUSES)),
+                CandidateProject.processed_at <= assessed_at,
+            )
+        )
+    )
+    return {"attached": True, "note": spec.PROOF_NOTE} if attached else {"attached": False, "note": None}
+
+
 async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis | None:
     """Write the V-HINT Analysis for one application, or return None when it
     is not due (no locked settings, no source report) or already written for
@@ -671,9 +696,7 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
             "must_have_cap_applied": grades.must_have_cap_applied,
         },
         "parameters": parameters,
-        # Proofs (V-19) arrive with Vaada's proof step, not built yet: nothing
-        # attached shows nothing and changes no grade (spec section 7).
-        "proof": {"attached": False, "note": None},
+        "proof": await _proof(session, link.candidate_id, report.synthesized_at),
         "facts": fact_block,
         "qa": {
             key: [

@@ -214,9 +214,11 @@ async def object_keys_for_job(
     The job-closure hook. Reached through `job_candidate_links` rather than a
     `job_id` column on the recording, because the recording's link to a job is
     the application and denormalising it would give two answers the day an
-    application moves.
+    application moves. Also the job's V-HINT KPI or KRA file, when the lock
+    did not get to delete it (`vhint.job_settings.discard_kpi_file`).
     """
     from app.models.candidate import JobCandidateLink  # noqa: PLC0415
+    from app.models.vhint import JobVHintSettings  # noqa: PLC0415
 
     rows = (
         await session.execute(
@@ -240,9 +242,13 @@ async def object_keys_for_job(
             .where(JobCandidateLink.job_id == job_id)
         )
     ).scalars().all()
+    kpi_key = await session.scalar(
+        select(JobVHintSettings.kpi_file_key).where(JobVHintSettings.job_id == job_id)
+    )
+    kpi = [{"key": kpi_key, "kind": "vhint_kpi_file"}] if kpi_key else []
     return await _keys_for(session, list(rows)) + await _voice_keys(
         session, list(conversation_ids)
-    )
+    ) + kpi
 
 
 async def _voice_keys(

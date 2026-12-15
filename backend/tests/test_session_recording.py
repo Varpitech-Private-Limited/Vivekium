@@ -163,6 +163,10 @@ PERMITTED_IMPORTERS = {
     # SAME function the pipeline uses; a second deleter would be a second
     # answer to "is the object really gone".
     "services/assessment_media_retention.py",
+    # The V-HINT KPI or KRA file (spec section 6) is deleted once Sutra has
+    # built the questionnaire, through the same HEAD-confirmed
+    # `delete_verified`, for the same reason. It reads no media.
+    "services/vhint/job_settings.py",
     # A spoken answer's audio (Phase 3 WP3). It is stored and deleted through
     # `video.voice` / `video.storage`, the same encrypted transport and the
     # same HEAD-confirmed deletion, so there is one answer to "is it gone". It

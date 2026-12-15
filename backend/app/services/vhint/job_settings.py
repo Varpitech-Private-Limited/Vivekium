@@ -13,10 +13,14 @@ so the emphasis and weighting (V-38 derives both from the grade). Once locked:
   The lock still needs the pay range set (V-55);
 * the Join and Stay inputs (`join_stay_json`, V-55) ARE part of the lock: the
   lock needs every required one, and a change after lock is a new version
-  with a reason, like the grade and the outcomes.
+  with a reason, like the grade and the outcomes;
+* an attached KPI or KRA file (`kpi_file_key`, spec section 6) is read by the
+  outcome suggestion and deleted at the lock: the questionnaire is built from
+  the locked five, never from the file.
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -24,12 +28,17 @@ from typing import Any
 
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.models.assessment import FunctionalSkillsReport
 from app.models.job import Job
 from app.models.vhint import JobVHintSettings, JobVHintSettingsChange, VHintDecision
+from app.services import object_storage
+from app.services.video import storage as video_storage
 from app.services.vhint import join_stay, spec
 from app.services.vhint.text_rules import EM_DASH, word_count
+
+logger = logging.getLogger(__name__)
 
 _UNSET = object()
 
@@ -197,8 +206,25 @@ async def lock(session: AsyncSession, *, job: Job, user_id: uuid.UUID | None) ->
     row.locked_at = datetime.now(timezone.utc)
     row.locked_by = user_id
     row.updated_at = row.locked_at
+    await discard_kpi_file(row)
     await session.flush()
     return row
+
+
+async def discard_kpi_file(row: JobVHintSettings) -> None:
+    """Delete the attached KPI or KRA file (spec section 6, step 4). A store
+    failure is logged and keeps the key, so the job-closure purge deletes it."""
+    if row.kpi_file_key is None:
+        return
+    try:
+        gone = await run_in_threadpool(video_storage.delete_verified, row.kpi_file_key)
+    except object_storage.ObjectStorageError as exc:
+        logger.warning("vhint.kpi_delete_failed job_id=%s error=%s", row.job_id, type(exc).__name__)
+        return
+    if gone:
+        row.kpi_file_key = None
+    else:
+        logger.warning("vhint.kpi_delete_unconfirmed job_id=%s", row.job_id)
 
 
 async def undecided_links(session: AsyncSession, job_id: uuid.UUID) -> list[uuid.UUID]:
@@ -228,6 +254,7 @@ def as_view(row: JobVHintSettings | None) -> dict[str, Any]:
             "pay_min_inr": None, "pay_max_inr": None, "joining_window_days": None,
             "work_mode": None, "work_location": None,
             "lock_status": spec.NOT_LOCKED, "locked_at": None, "join_stay": {},
+            "kpi_file_attached": False,
         }
     return {
         "job_grade": row.job_grade,
@@ -241,4 +268,5 @@ def as_view(row: JobVHintSettings | None) -> dict[str, Any]:
         "lock_status": spec.LOCKED if row.locked_at else spec.NOT_LOCKED,
         "locked_at": row.locked_at,
         "join_stay": dict(row.join_stay_json or {}),
+        "kpi_file_attached": row.kpi_file_key is not None,
     }

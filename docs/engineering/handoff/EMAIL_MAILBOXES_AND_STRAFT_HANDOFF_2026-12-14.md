@@ -21,7 +21,7 @@ For any company, Straft Studio included, the only step is: type the address, cli
 ## Left to do
 
 1. Merge PR #113 when CI is green (owner's go-ahead). The merge starts the release, which waits for the owner at "Apply and promote" and applies the Terraform change (`MAILBOX_OAUTH_REDIRECT_BASE`, two webhook paths, the nightly reconcile rule).
-2. If PR #112 (`0144_vhint_kpi_file`) merges after #113, it must re-chain its `down_revision` to `0146_internal_billing_exemption`.
+2. PR #112 is re-chained: its migration is now `0148_vhint_kpi_file`, after `0147_email_attempt_count`.
 3. Owner registers Straft Studio through the website.
 4. Grant the exemption through `vivekium-migrate`: dry run, then `apply: true`.
 5. Owner connects `admin@straftstudio.com` and names a test recipient and message. Check arrival, From address, Sent folder, reply in the candidate conversation, audit row. Record in `docs/verification/`.

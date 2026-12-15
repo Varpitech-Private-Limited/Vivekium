@@ -149,4 +149,21 @@ describe("assessment consent screen", () => {
     fireEvent.click(decline);
     expect(onAccept).not.toHaveBeenCalled();
   });
+
+  it("shows the separate download tick before the assessment, optional and sent as chosen", () => {
+    // V-HINT acceptance criterion 11 and V-13: one tick, never bundled.
+    const onAccept = vi.fn();
+    mount({ onAccept, terms: terms({ report_download_text: "The download sentence." }) });
+    expect(screen.getByText("The download sentence.")).toBeTruthy();
+    const boxes = screen.getAllByRole("checkbox");
+    expect(boxes).toHaveLength(ITEMS.length + 1);
+    ITEMS.forEach((_, index) => fireEvent.click(boxes[index]));
+    // The assessment can begin without it.
+    expect(acceptButton().disabled).toBe(false);
+    fireEvent.click(acceptButton());
+    expect(onAccept).toHaveBeenLastCalledWith(ITEMS.map((item) => item.key), false);
+    fireEvent.click(boxes[ITEMS.length]);
+    fireEvent.click(acceptButton());
+    expect(onAccept).toHaveBeenLastCalledWith(ITEMS.map((item) => item.key), true);
+  });
 });

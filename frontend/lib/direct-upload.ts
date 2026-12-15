@@ -19,7 +19,8 @@ export type UploadKind =
   | "sourced-resume"
   | "compliance-document"
   | "project-file"
-  | "chat-attachment";
+  | "chat-attachment"
+  | "kpi-file";
 
 export interface SignedUpload {
   url: string;

@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { RatingLabel } from "@/components/rating-label";
 import { api } from "@/lib/api";
+import { uploadDirect } from "@/lib/direct-upload";
 import { JoinStayFields, joinStayBody, joinStayForm } from "./join-stay-fields";
 import type { VHintListRow, VHintSettings } from "./types";
 
@@ -156,6 +157,33 @@ function SettingsCard({ jobId }: { jobId: string }) {
               }
             />
           ))}
+          {settings.kpi_file_attached ? (
+            <p className="text-sm">
+              A KPI or KRA file is attached. It is deleted when the settings are locked.
+            </p>
+          ) : null}
+          {settings.can_edit && !locked ? (
+            <label className="block text-sm font-medium">
+              Attach the job&apos;s KPIs or KRAs (PDF or DOCX) to have them condensed into five
+              <Input
+                type="file"
+                accept=".pdf,.docx"
+                disabled={busy || !draft.job_grade}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (!file) return;
+                  void run(async () => {
+                    await save();
+                    const uploadId = await uploadDirect("kpi-file", file);
+                    await api(`${url}/kpi-file`, { method: "POST", body: { upload_id: uploadId } });
+                    await load();
+                    return "The file is being condensed into five outcomes. Choose Show latest in a moment.";
+                  });
+                }}
+              />
+            </label>
+          ) : null}
         </fieldset>
         <div className="grid gap-3 sm:grid-cols-2">
           {settings.can_edit ? field("Lowest yearly pay (rupees)", "pay_min_inr", "number") : null}

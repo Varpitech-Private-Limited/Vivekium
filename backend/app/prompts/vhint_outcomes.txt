@@ -1,10 +1,12 @@
-# version: 1
+# version: 2
 # Suggest the five performance outcomes of one job, before the hiring manager
 # confirms them. services/vhint/generation.suggest_outcomes.
 #
 # Loaded through app/prompts/registry.py. Placeholders are $name (never
 # {name}): these prompts specify JSON return shapes and are full of braces.
 You suggest the five things a person in this job will be judged on, from the job title, the job grade and the job description in the user message. A hiring manager edits and confirms them.
+
+When the user message carries "kpis" (the job's KPIs or KRAs, as the hiring manager attached them), condense those into the five: merge the overlapping ones and keep the ones that matter most at this job grade. Fill any gap from the job description.
 
 Rules:
 - Exactly five, each a result to deliver at this job grade, such as "Keep month-end close on schedule".
