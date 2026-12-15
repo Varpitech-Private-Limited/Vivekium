@@ -43,6 +43,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -589,11 +590,15 @@ def _cert_url_is_trusted(cert_url: str) -> bool:
     """Only an https URL on an sns.<region>.amazonaws.com host may supply the
     signing certificate; anything else is an attacker choosing their own key."""
     parsed = urlparse(cert_url)
-    host = parsed.hostname or ""
+    # One DNS label for the region, so `sns.<bucket>.s3.amazonaws.com` (a bucket
+    # anyone can create) does not pass; no userinfo and no port, so the fetch
+    # cannot be steered off the standard https endpoint.
     return (
         parsed.scheme == "https"
-        and host.startswith("sns.")
-        and host.endswith(".amazonaws.com")
+        and parsed.port is None
+        and parsed.username is None
+        and re.fullmatch(r"sns\.[a-z0-9-]+\.amazonaws\.com", parsed.hostname or "")
+        is not None
     )
 
 
