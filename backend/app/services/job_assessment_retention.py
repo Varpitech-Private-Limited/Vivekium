@@ -4,7 +4,7 @@ OWNER RULING, 2026-09-22, AND IT REVERSES THE ONE BEFORE IT
 -------------------------------------------------------------
 The 2026-09-18 vivekium C5 ruling made job closure a HARD DELETE, inline and
 immediate: `POST /jobs/{id}/close` called `erasure.job_closure_erasure` in the
-close transaction and the PRISM reports, the Tatva evaluations, the
+close transaction and the V-HINT analyses, the Tatva evaluations, the
 transcripts, the per-candidate question sets and the assessment chunks were
 gone before the response was written. That is superseded. Closure now begins a
 THIRTY DAY soft deletion, and the reason the owner gave is the one this module

@@ -289,7 +289,7 @@ app.include_router(
 )
 # Signed upload links (rebuild phase 3, task 3.7): files go straight to storage.
 app.include_router(uploads.router, prefix=f"{API_PREFIX}/uploads", tags=["uploads"])
-# The PRISM Report, its PDF, its citations and the recruiter's transcript
+# The V-HINT Analysis, its PDF, its citations and the recruiter's transcript
 # (PLAN-p5 WP5-F). Moved out of `api/assessments.py`, which is gone, under the
 # SAME prefix, so every URL a report link in an inbox carries is unchanged.
 app.include_router(

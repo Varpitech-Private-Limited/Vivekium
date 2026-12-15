@@ -1,7 +1,7 @@
 // The words a reader sees name the product's own concepts, and only those.
 //
 // CONTRACT v4 item 5 (the ReadyPick release): recruiter-visible copy uses JD,
-// SWOT, Skills, AI Match, Tatva Assessment, PRISM Report and Proctoring Report.
+// SWOT, Skills, AI Match, Tatva Assessment, V-HINT Analysis and Proctoring Report.
 // It does not say PPI (the retired name of the Tatva Assessment), matrix,
 // framework or matching categories (the internal shapes behind Skills), AI
 // Score (the pre-assessment check is the AI Match), and it does not explain a
@@ -37,6 +37,7 @@ export const FORBIDDEN: RegExp[] = [
   /\bframeworks?\b/i,
   /\bmatching categor(y|ies)\b/i,
   /\bAI Scores?\b/i,
+  /\bPRISM\b/i,
 ];
 
 /** Attributes whose value is never read by a person. */
@@ -173,11 +174,12 @@ describe("user-facing copy names only the product's concepts", () => {
       "our own framework",
       "the matching categories",
       "AI Score",
+      "PRISM Report",
     ]) {
       expect(hits(bad), bad).not.toEqual([]);
     }
     for (const good of [
-      "PRISM Report",
+      "V-HINT Analysis",
       "Tatva Assessment",
       "AI Match",
       "Save the skills on this job",

@@ -1,4 +1,4 @@
-"""The grading ORCHESTRATOR, and the PRISM Report's read shape.
+"""The grading ORCHESTRATOR, and the V-HINT Analysis's read shape.
 
 THE ONE-WAY PIPELINE (PLAN-p5 WP5-D, the Vivekium release)
 -----------------------------------------------------------
@@ -36,7 +36,7 @@ the other skills' evaluations every hour for ever.
 THE READ SHAPE
 --------------
 The report's categories, the radar builder and the rest of its read shape
-live in `services/prism_view` (WP5-F), which the report and PDF routes read.
+live in `services/vhint_view` (WP5-F), which the report and PDF routes read.
 `rating_label` stays here as the thin alias over `rating.grade_for_percent`
 that `eval_report` and the grade-scale tests pin.
 """
@@ -127,7 +127,7 @@ def _note(gap_analysis_json: dict[str, Any]) -> str | None:
 async def run_assessment(
     session: AsyncSession, job: Job, link: JobCandidateLink
 ) -> RunResult:
-    """Grade one application with Miti and write its PRISM Report. One way.
+    """Grade one application with Miti and write its V-HINT Analysis. One way.
 
     The caller (the scoring task) holds the advisory lock and has already
     checked that no report exists, so a report found by the insert is a

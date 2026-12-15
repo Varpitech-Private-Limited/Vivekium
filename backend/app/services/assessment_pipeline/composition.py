@@ -1,4 +1,4 @@
-"""Stage 3 of the assessment pipeline: Siddhi writes the PRISM Report.
+"""Stage 3 of the assessment pipeline: Siddhi writes the V-HINT Analysis.
 
     evidence (1)  ->  grading (2)  ->  COMPOSITION (3)  ->  persistence (4)
 
@@ -483,7 +483,7 @@ async def compose(
         session, dimensions, evidence_by_item, provenance=provenance
     )
     leadership_payload, leadership_nodes = leadership_plan(miti, dimensions, section["groups"])
-    composed = await siddhi_report.compose_prism(
+    composed = await siddhi_report.compose_vhint(
         dimensions=dimensions,
         evidence_by_item=evidence_by_item,
         gap_groups=section["groups"],

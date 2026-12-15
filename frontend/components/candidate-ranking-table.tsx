@@ -7,7 +7,7 @@
 // dashboard/video spec; AI Match replaced the Match percentage and the
 // AI Rating & Report column in the ReadyPick release):
 //   Name | AI Match | CTC Match | Notice Period | Education | BGV Status |
-//   Type of Procurement | Status | Assessment | Resume | PRISM Report | Q&A |
+//   Type of Procurement | Status | Assessment | Resume | V-HINT Analysis | Q&A |
 //   Validation | Team review | Decision
 //
 // AI Match (ReadyPick release, PLAN-p2 WP-D) is ONE column: the grade WORD the
@@ -339,7 +339,7 @@ export function CandidateRankingTable({
   // with the caller's capabilities, a hardcoded span leaves a ragged row.
   const selectable = Boolean(onEmail || onSelectionChange);
   // Name, AI Match, CTC Match, Notice Period, Education, BGV Status, Type of
-  // Procurement, Status, Resume, PRISM Report, Q&A, Validation.
+  // Procurement, Status, Resume, V-HINT Analysis, Q&A, Validation.
   const columnCount = 12 + (selectable ? 1 : 0) + (canDecide ? 2 : 0);
   const selectedRows = rows.filter((r) => selected.has(r.link_id));
 
@@ -521,11 +521,11 @@ export function CandidateRankingTable({
               <TableHead className="w-[130px]">Type of Procurement</TableHead>
               <TableHead className="w-[150px]">Status</TableHead>
               <TableHead className="w-[110px]">Resume</TableHead>
-              {/* PRISM Report is the document a completed Tatva Assessment
+              {/* V-HINT Analysis is the document a completed Tatva Assessment
                   produces (spec doc 4). The column header is the document's
                   name; the component and route behind it still say "ppi" on
                   purpose, because already-issued report links quote it. */}
-              <TableHead className="w-[110px]">PRISM Report</TableHead>
+              <TableHead className="w-[140px]">V-HINT Analysis</TableHead>
               <TableHead className="w-[110px]">Q&amp;A</TableHead>
               {/* The validation questionnaire, as its own column (spec 29).
                   Separate from Q&A on purpose: that one is what the ASSESSMENT
@@ -657,7 +657,7 @@ export function CandidateRankingTable({
                       disabled={!row.has_report}
                       title={
                         row.has_report
-                          ? "Open the PRISM Report"
+                          ? "Open the V-HINT Analysis"
                           : "This candidate has not completed their assessment yet"
                       }
                       onClick={() => onOpenReport(row)}

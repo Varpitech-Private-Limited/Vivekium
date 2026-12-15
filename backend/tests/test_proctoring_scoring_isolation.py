@@ -45,7 +45,7 @@ PERMITTED_IMPORTERS: dict[str, str] = {
     # with the report routes (PLAN-p5 WP5-F) into the one serializer: it
     # attaches the finished Proctoring Report as the report's last, words-only
     # section and reads nothing from it into a grade.
-    "services/prism_view.py": "attaches the finished Proctoring Report section",
+    "services/vhint_view.py": "attaches the finished Proctoring Report section",
     # Carved out of api/assessments.py on 2026-09-24 (PLAN-p3 WP0), carrying
     # the same narrow permission: the gate on the conversation and on the
     # recording start, and nothing else.
@@ -203,7 +203,7 @@ def test_the_assessment_api_uses_proctoring_only_as_a_gate_and_a_report() -> Non
         (APP / name).read_text(encoding="utf-8")
         for name in (
             "api/assessment_reports.py",
-            "services/prism_view.py",
+            "services/vhint_view.py",
             "api/assessment_conversation.py",
             "api/assessment_recording.py",
             "services/assessment_conversation/turns.py",

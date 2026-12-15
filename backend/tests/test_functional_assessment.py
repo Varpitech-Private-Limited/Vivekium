@@ -17,7 +17,7 @@ from app.services.functional_assessment import (
     rating_label,
     word_count,
 )
-from app.services.prism_view import build_radar_charts
+from app.services.vhint_view import build_radar_charts
 from app.services.siddhi import remarks as siddhi_remarks
 
 GRADES = ("non_managerial", "managerial", "leadership", "cxo")

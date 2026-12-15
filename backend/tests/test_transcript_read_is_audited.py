@@ -20,7 +20,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import text
 
-from tests.test_prism_pdf_g4 import _http_request
+from tests.test_vhint_pdf_g4 import _http_request
 from tests.test_retention_consent import (
     _cleanup,
     _factory_or_skip,

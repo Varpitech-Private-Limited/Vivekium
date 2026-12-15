@@ -668,8 +668,8 @@ export interface RankedCandidate {
   /** The skills or the resume changed after the check: a rerun refreshes it. */
   ai_match_stale: boolean;
   validation_answers: ValidationAnswer[];
-  /** PRISM Report availability word: Available / Processing / Not available. */
-  prism_report_status?: string;
+  /** V-HINT Analysis availability word: Available / Processing / Not available. */
+  vhint_report_status?: string;
   /** Proctoring Report availability word, same vocabulary. */
   proctoring_report_status?: string;
   /** "Within range" / "Above range" / "Below range", or null for "Not
@@ -1159,7 +1159,7 @@ export interface ProctoringActivityRow {
 /**
  * Mirrors `schemas/proctoring.ProctoringReportOut`. Words only: counts are
  * spelled out and durations are approximate, because this travels inside
- * the PRISM payload under the serialiser's number ban and because the
+ * the V-HINT payload under the serialiser's number ban and because the
  * specification forbids counts, timings and internal terms in the
  * recruiter's view. The only digits are clock times.
  */

@@ -27,7 +27,7 @@ its dimension rows), the proctoring record and the credit ledger.
 
 An A2A artifact (`services/agents/artifacts.Artifact`; the typed shapes defined there include `tatva_matrix`,
 `ai_score`, `swot_evidence`, `answer_event`, `scoring_state`, `evidence_gap`,
-`prism_report`) is a TYPED, VERSIONED, TENANT-SCOPED DESCRIPTION of rows that
+`vhint_report`) is a TYPED, VERSIONED, TENANT-SCOPED DESCRIPTION of rows that
 already exist. It exists for two jobs and no third:
 
 1. **Hand-off.** It is the only shape in which one agent's output may cross to

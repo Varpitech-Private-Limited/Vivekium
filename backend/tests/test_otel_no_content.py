@@ -43,7 +43,7 @@ CANDIDATE_TEXT = (
     "regions and cut consumer lag from minutes to seconds."
 )
 PROMPT_BODY = (
-    "You are Siddhi. Compose the PRISM report from the cited evidence only. "
+    "You are Siddhi. Compose the V-HINT analysis from the cited evidence only. "
     "Every statement must carry a citation."
 )
 SCORE = 87.5

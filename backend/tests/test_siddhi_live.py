@@ -15,7 +15,7 @@ THE LIVE PATH, NAMED
 ----------------------
     functional_assessment.synthesis_node
       -> gap_analysis.build_gap_analysis          (the orchestrator calls this)
-        -> siddhi.report.compose_prism            THE ONE COMPOSER
+        -> siddhi.report.compose_vhint            THE ONE COMPOSER
           -> citations.Report.render_collect      render the cited, withhold the rest
 
 Every test below enters at `build_gap_analysis`. None of them constructs a
@@ -108,20 +108,20 @@ async def test_the_live_generator_renders_through_the_one_composer(
 ) -> None:
     """The wiring itself, asserted before anything about its behaviour.
 
-    `compose_prism` is the only thing that turns a rated row into delivered
+    `compose_vhint` is the only thing that turns a rated row into delivered
     text, and `build_gap_analysis` is what the scoring orchestrator calls. If
     this stops being true, every other test in this file is testing a path the
     product no longer runs.
     """
     _boom(monkeypatch)
     seen: dict[str, object] = {}
-    real = siddhi_report.compose_prism
+    real = siddhi_report.compose_vhint
 
     async def _spy(**kwargs):
         seen.update(kwargs)
         return await real(**kwargs)
 
-    monkeypatch.setattr(gap_analysis.siddhi_report, "compose_prism", _spy)
+    monkeypatch.setattr(gap_analysis.siddhi_report, "compose_vhint", _spy)
     await gap_analysis.build_gap_analysis(None, _dimensions(), _exchanges())
     assert seen["dimensions"] == _dimensions()
     assert seen["gap_groups"]
@@ -213,12 +213,12 @@ async def test_a_fabricated_citation_is_withheld_on_the_live_path_and_named_apar
 
 @pytest.mark.asyncio
 async def test_the_live_generator_has_no_bypass_to_reach_for(monkeypatch) -> None:
-    """`compose_prism` takes no `force`, no `strict`, no `allow_uncited`. A
+    """`compose_vhint` takes no `force`, no `strict`, no `allow_uncited`. A
     bypass parameter is a bypass that will be used, in a hotfix, at the end of
     a release, and the way it gets added is somebody hitting this failure once."""
     import inspect
 
-    parameters = set(inspect.signature(siddhi_report.compose_prism).parameters)
+    parameters = set(inspect.signature(siddhi_report.compose_vhint).parameters)
     for forbidden in ("force", "strict", "allow_uncited", "skip_checks", "degraded"):
         assert forbidden not in parameters
 
@@ -705,7 +705,7 @@ async def test_no_pdf_is_rendered_while_g4_blocks() -> None:
     with pytest.raises(delivery.DeliveryBlocked):
         await delivery.gate_delivery(_Session(None), _Report(True))
     with pytest.raises(TypeError):
-        delivery.prism_pdf(  # type: ignore[arg-type]
+        delivery.vhint_pdf(  # type: ignore[arg-type]
             None,
             {"reference_code": "K7QP-2M4X-9TB1"},
             candidate_name="Fixture Candidate",
@@ -742,9 +742,9 @@ def test_delivery_exposes_the_gate_and_the_pdf_and_nothing_else() -> None:
         "DeliveryClearance",
         "gate_delivery",
         "clearance_or_reason",
-        "prism_pdf",
+        "vhint_pdf",
     }
-    for gone in ("prism_json", "prism_email_body", "prism_attachment", "deliver"):
+    for gone in ("vhint_json", "vhint_email_body", "vhint_attachment", "deliver"):
         assert not hasattr(delivery, gone), gone
 
 

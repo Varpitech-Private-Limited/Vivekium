@@ -431,7 +431,7 @@ def test_the_dashboard_never_imports_the_report_schemas():
 
 def test_the_note_is_read_from_the_evaluation_not_from_the_report():
     """spec-doc6 C15: the row's pending state refers to the Vivekium Profile,
-    not to the delivered PRISM Report. Sourcing this cell from
+    not to the delivered V-HINT Analysis. Sourcing this cell from
     `functional_skills_reports` would make it a statement about the document."""
     assembled = dashboard.assemble_row(
         row(
@@ -459,7 +459,7 @@ def test_the_profile_button_is_disabled_with_a_reason_before_a_profile_exists():
     assert assembled.profile is None
     assert assembled.profile_pending_reason
     # And it says which artefact it is talking about (C15).
-    assert "PRISM Report" in assembled.profile_pending_reason
+    assert "V-HINT Analysis" in assembled.profile_pending_reason
 
 
 def test_the_profile_points_at_an_evaluation_and_the_report_type_carries_no_score():
@@ -470,10 +470,10 @@ def test_the_profile_points_at_an_evaluation_and_the_report_type_carries_no_scor
     called `value` would not slip through.
     """
     profile = dashboard.ReadyPickProfileRef(evaluation_id=EVALUATION)
-    report = dashboard.PrismReportRef(report_id=uuid.uuid4())
+    report = dashboard.VHintReportRef(report_id=uuid.uuid4())
 
     assert profile.artifact == "ready_pick_profile"
-    assert report.artifact == "prism_report"
+    assert report.artifact == "vhint_report"
     assert set(report.__dataclass_fields__) == {"report_id"}
     assert set(profile.__dataclass_fields__) == {"evaluation_id"}
 

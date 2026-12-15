@@ -47,7 +47,7 @@ from app.core.db import tenant_scope
 from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
-from app.services import departments, department_access, prism_view
+from app.services import departments, department_access, vhint_view
 
 V1 = "/api/v1"
 
@@ -336,13 +336,13 @@ def test_the_finance_report_is_refused(caller: Caller, world: World) -> None:
     )
     assert eng.status_code == 200, eng.text
     assert fin.status_code == 404
-    # The PRISM Report route: Engineering passes the boundary and finds no
+    # The V-HINT Analysis route: Engineering passes the boundary and finds no
     # report yet; Finance is refused at the boundary, before the report is
     # looked for.
     eng_report = fh.get(f"/api/v2/assessments/reports/links/{world.eng_link}")
     fin_report = fh.get(f"/api/v2/assessments/reports/links/{world.fin_link}")
     assert eng_report.status_code == 404
-    assert eng_report.json()["detail"] == prism_view.REPORT_NOT_READY
+    assert eng_report.json()["detail"] == vhint_view.REPORT_NOT_READY
     assert fin_report.status_code == 404
     assert fin_report.json()["detail"] == "Report not found"
 

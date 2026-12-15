@@ -106,7 +106,7 @@ describe("PPIReportModal PDF export", () => {
         status: 200,
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": 'attachment; filename="prism-report-Fixture-Candidate.pdf"',
+          "Content-Disposition": 'attachment; filename="v-hint-analysis-Fixture-Candidate.pdf"',
         },
       })
     );
@@ -184,7 +184,7 @@ describe("PPIReportModal PDF export", () => {
     expect(screen.queryByRole("button", { name: /Download PDF/i })).toBeNull();
   });
 
-  it("heads the document with the PRISM name and its expansion", async () => {
+  it("heads the document with the V-HINT name and its expansion", async () => {
     // The abbreviation alone does not tell a reader that this is the DOCUMENT
     // and Tatva Assessment is the process that produced it, which is the one
     // confusion the client called out twice.
@@ -213,7 +213,7 @@ describe("PPIReportModal PDF export", () => {
       />
     );
 
-    expect(screen.getByRole("heading", { name: "PRISM Report" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "V-HINT Analysis" })).toBeTruthy();
     expect(
       screen.getByText("Evidence-Based Role Intelligence & Suitability Mapping")
     ).toBeTruthy();
@@ -230,7 +230,7 @@ describe("PPIReportModal PDF export", () => {
 
   it("carries the Assessment video section beside the report", async () => {
     // 2026-09-05 dashboard/video spec section 20: the Executive Profile
-    // surface gains the video component BESIDE the PRISM Report, never as a
+    // surface gains the video component BESIDE the V-HINT Analysis, never as a
     // ninth report section (the report's section order is fixed and pinned).
     apiGet.mockResolvedValue({
       id: "report-1",
@@ -262,7 +262,7 @@ describe("PPIReportModal PDF export", () => {
 
   it("shows the server's G4 sentence instead of a Download button the route would refuse", async () => {
     const reason =
-      "A person with integrity review authority must record a decision on this candidate before the PRISM Report can be downloaded.";
+      "A person with integrity review authority must record a decision on this candidate before the V-HINT Analysis can be downloaded.";
     apiGet.mockResolvedValue({
       id: "report-1",
       job_candidate_link_id: "link-1",

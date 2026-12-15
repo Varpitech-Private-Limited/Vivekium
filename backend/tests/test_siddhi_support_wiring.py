@@ -58,7 +58,7 @@ def test_the_orchestrator_hands_siddhi_the_retrieval_entry_point() -> None:
         for node in ast.walk(ast.parse(source))
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "compose_prism"
+        and node.func.attr == "compose_vhint"
     ]
     assert len(calls) == 1
     [seam] = [kw.value for kw in calls[0].keywords if kw.arg == "passage_source"]
@@ -121,7 +121,7 @@ def _exchanges(fx) -> dict:
 
 
 async def _compose(session, fx):
-    return await siddhi_report.compose_prism(
+    return await siddhi_report.compose_vhint(
         dimensions=_rows(),
         evidence_by_item=_exchanges(fx),
         embed=None,
@@ -197,7 +197,7 @@ async def test_an_agent_without_the_grant_is_refused_through_the_seam(indexed) -
         async with s.begin():
             async with superadmin_scope(s):
                 with pytest.raises(ToolPermissionError):
-                    await siddhi_report.compose_prism(
+                    await siddhi_report.compose_vhint(
                         dimensions=_rows(),
                         evidence_by_item=_exchanges(fx),
                         embed=None,

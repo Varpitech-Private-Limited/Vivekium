@@ -104,7 +104,7 @@ FLOW: tuple[tuple[str, str, str, dict], ...] = (
     (
         provenance.STAGE_REPORT,
         identity.SIDDHI,
-        "prism_report",
+        "vhint_report",
         {
             "ai_score": {},
             "ppi_assessment": {},

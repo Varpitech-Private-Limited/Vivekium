@@ -1,4 +1,4 @@
-"""The PRISM PDF has ONE path out of the product, and G4 stands in it.
+"""The V-HINT PDF has ONE path out of the product, and G4 stands in it.
 
 `siddhi.delivery` had no production caller until PLAN-p5 WP5-D/F, so the PDF
 route rendered every report straight through `report_pdf.render_report_pdf`
@@ -9,12 +9,12 @@ absence of a second path, which is what this asserts:
   gated renderer, and nothing else (its email body, JSON export and
   attachment helpers were deleted: they had no caller and each was a way out
   that skipped the gate);
-* nothing in live code calls the raw renderer except `delivery.prism_pdf`;
+* nothing in live code calls the raw renderer except `delivery.vhint_pdf`;
 * the raw renderer runs the number ban on its own input, so even the one
   sanctioned caller cannot skip it.
 
 The route-level ordering (gate before render) is pinned in
-`test_prism_pdf_g4.py`.
+`test_vhint_pdf_g4.py`.
 """
 from __future__ import annotations
 
@@ -33,9 +33,9 @@ def test_delivery_exposes_exactly_the_gate_and_the_gated_renderer() -> None:
         "DeliveryClearance",
         "gate_delivery",
         "clearance_or_reason",
-        "prism_pdf",
+        "vhint_pdf",
     }
-    for retired in ("prism_json", "prism_email_body", "prism_attachment", "deliver"):
+    for retired in ("vhint_json", "vhint_email_body", "vhint_attachment", "deliver"):
         assert not hasattr(delivery, retired), retired
 
 
@@ -67,12 +67,12 @@ def _calls_to(name: str) -> list[str]:
 
 def test_only_the_gated_renderer_calls_the_raw_one() -> None:
     assert sorted(set(_calls_to("render_report_pdf"))) == [
-        "services/siddhi/delivery.py:prism_pdf"
+        "services/siddhi/delivery.py:vhint_pdf"
     ]
 
 
 def test_only_the_report_route_renders_a_pdf() -> None:
-    assert sorted(set(_calls_to("prism_pdf"))) == [
+    assert sorted(set(_calls_to("vhint_pdf"))) == [
         "api/assessment_reports.py:download_report_pdf"
     ]
 
@@ -92,7 +92,7 @@ def test_a_pdf_cannot_be_rendered_without_a_clearance() -> None:
     from app.services.siddhi import delivery
 
     with pytest.raises(TypeError):
-        delivery.prism_pdf(
+        delivery.vhint_pdf(
             object(),
             {},
             candidate_name="A",

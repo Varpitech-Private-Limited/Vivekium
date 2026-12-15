@@ -13,7 +13,7 @@ doubled at the router boundary:
   nor its digest, while the live resolution sees the new version;
 * Yukti reads leadership needs from the CONTRACT and names the context in its
   provenance; question generation gives a leadership-sourced slot the frozen
-  expectations and no other slot any; and the PRISM plan names the same
+  expectations and no other slot any; and the V-HINT plan names the same
   frozen version.
 """
 from __future__ import annotations
@@ -283,7 +283,7 @@ async def test_question_generation_carries_no_leadership_key_without_it(world, m
     assert "leadership_expectations" not in payload
 
 
-async def test_the_prism_plan_names_the_same_frozen_version(world, monkeypatch) -> None:
+async def test_the_vhint_plan_names_the_same_frozen_version(world, monkeypatch) -> None:
     from types import SimpleNamespace
 
     from app.services.assessment_pipeline import composition as pipeline_composition

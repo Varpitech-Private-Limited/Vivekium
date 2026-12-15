@@ -2,7 +2,7 @@
 
 WHY AN ENVELOPE AND NOT A HANDFUL OF KEYWORD ARGUMENTS
 ------------------------------------------------------
-A finalised PRISM report is a permanent record that states grades against
+A finalised V-HINT analysis is a permanent record that states grades against
 criteria, and spec 30 asks a harder question of it than "is it correct": it asks
 that it be RECONSTRUCTIBLE. Six months later somebody disputes a grade, and the
 only defensible answer is to rebuild the run from the immutable versions it was

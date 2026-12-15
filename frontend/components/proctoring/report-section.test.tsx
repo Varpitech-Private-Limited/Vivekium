@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The Proctoring Report inside the PRISM Report (proctoring spec section 7).
+// The Proctoring Report inside the V-HINT Analysis (proctoring spec section 7).
 //
 // Three properties, and the last is the one this file exists for:
 //

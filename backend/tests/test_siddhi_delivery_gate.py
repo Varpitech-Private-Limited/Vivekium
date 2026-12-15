@@ -1,7 +1,7 @@
 """Delivery's surface: G4 mints the only clearance, and nothing else reaches the PDF.
 
 PLAN-p5 P5-D7. `siddhi.delivery` keeps `gate_delivery`, `clearance_or_reason`
-and `prism_pdf`; the other exports had no consumer and were deleted. These
+and `vhint_pdf`; the other exports had no consumer and were deleted. These
 tests are pure (no database): the committed-state half, G4 reading dispositions
 written on another connection, is `test_siddhi_committed_trail.py`.
 """
@@ -51,7 +51,7 @@ def test_a_clearance_cannot_be_built_outside_the_gate() -> None:
 
 def test_the_pdf_renderer_refuses_anything_but_a_clearance() -> None:
     with pytest.raises(TypeError):
-        delivery.prism_pdf(
+        delivery.vhint_pdf(
             {"needed_review": False},  # a look-alike, not a clearance
             object(),
             candidate_name="Candidate",
@@ -69,9 +69,9 @@ def test_the_deleted_exports_stay_deleted() -> None:
         "DeliveryClearance",
         "gate_delivery",
         "clearance_or_reason",
-        "prism_pdf",
+        "vhint_pdf",
     }
-    for gone in ("prism_json", "prism_email_body", "prism_attachment", "deliver"):
+    for gone in ("vhint_json", "vhint_email_body", "vhint_attachment", "deliver"):
         assert not hasattr(delivery, gone), gone
 
 

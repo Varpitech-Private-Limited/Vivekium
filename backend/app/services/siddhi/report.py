@@ -1,10 +1,10 @@
-"""The PRISM Report's one composer: assemble, render what is cited, check support.
+"""The V-HINT Analysis's one composer: assemble, render what is cited, check support.
 
-    compose_prism
+    compose_vhint
       -> synthesis.assemble          every statement, unrendered, with its refs
       -> citations.render_collect    render the cited, WITHHOLD the rest
       -> support.assess_many         does the cited text support the statement?
-      -> ComposedPrism               sections, trail, review findings
+      -> ComposedVHint               sections, trail, review findings
 
 WHAT CHANGED, AND WHAT DID NOT (Vivekium release, P5-D8 and P5-D9)
 --------------------------------------------------------------------
@@ -58,8 +58,8 @@ __all__ = [
     "SUPPORT_CHECKED",
     "TRAIL_VERSION",
     "WITHHELD_LOG_EVENT",
-    "ComposedPrism",
-    "compose_prism",
+    "ComposedVHint",
+    "compose_vhint",
 ]
 
 #: (section key, statement kind) pairs whose statements get a support verdict.
@@ -86,7 +86,7 @@ _SEVERITY_MEDIUM = "medium"
 
 
 @dataclass
-class ComposedPrism:
+class ComposedVHint:
     """What the composer produced: the rendered report and what it held back."""
 
     #: `render_collect` output, each checked statement annotated with
@@ -274,7 +274,7 @@ def _subjects(
     return (item,) if item else ()
 
 
-async def compose_prism(
+async def compose_vhint(
     *,
     dimensions: Sequence[Mapping[str, Any]],
     evidence_by_item: Mapping[str, Iterable[Mapping[str, Any]]] | None = None,
@@ -292,8 +292,8 @@ async def compose_prism(
     threshold: float | None = None,
     passage_source: support.PassageSource | None = None,
     leadership: Mapping[str, Any] | None = None,
-) -> ComposedPrism:
-    """Compose the PRISM Report. Never raises over a statement it cannot cite.
+) -> ComposedVHint:
+    """Compose the V-HINT Analysis. Never raises over a statement it cannot cite.
 
     `embed` is REQUIRED (keyword, may be None): the caller states whether a
     semantic tier exists, normally `support.semantic_embedder()`. None is a
@@ -357,13 +357,13 @@ async def compose_prism(
         )
         if verdict.level == support.LEVEL_UNSUPPORTED:
             logger.warning(
-                "prism.statement_unsupported section=%s item=%s reason=%s",
+                "vhint.statement_unsupported section=%s item=%s reason=%s",
                 sections[section_index]["key"],
                 sections[section_index]["statements"][statement_index].get("item"),
                 verdict.reason,
             )
 
-    return ComposedPrism(
+    return ComposedVHint(
         sections=sections,
         note=assembled.note,
         index=assembled.index,

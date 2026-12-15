@@ -67,7 +67,7 @@ from app.api import (
 
 ROUTERS = {
     "admin": admin,
-    # The PRISM Report, its PDF, its citations and the transcript (PLAN-p5
+    # The V-HINT Analysis, its PDF, its citations and the transcript (PLAN-p5
     # WP5-F): what was left of `assessments` once everything else was carved
     # out of it, moved whole with every URL unchanged.
     "assessment_reports": assessment_reports,

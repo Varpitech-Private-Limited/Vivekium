@@ -50,5 +50,5 @@ def test_the_sweep_reads_the_public_pages() -> None:
     """A root list that resolved to nothing would pass everything."""
     for root in PUBLIC_ROOTS:
         assert root.exists(), f"missing public root: {root}"
-    known = sweep(re.compile(r"PRISM Report"), roots=PUBLIC_ROOTS)
+    known = sweep(re.compile(r"V-HINT Analysis"), roots=PUBLIC_ROOTS)
     assert known, "the sweep read no public page"

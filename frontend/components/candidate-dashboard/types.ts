@@ -18,7 +18,7 @@
  * layer cannot invent a verdict during an outage.
  */
 
-/** Column 6's target. A DIFFERENT artefact from the PRISM Report. */
+/** Column 6's target. A DIFFERENT artefact from the V-HINT Analysis. */
 export interface ReadyPickProfileRef {
   artifact: "ready_pick_profile";
   evaluation_id: string;

@@ -18,7 +18,7 @@ export const metadata: Metadata = publicPageMetadata({
  * the human in the loop is the customer's own team, which the product
  * enforces (no flag rejects anybody, a person decides). "A flat job
  * subscription" was the pricing model before credits: a customer buys credits
- * and spends them per completed PRISM Report.
+ * and spends them per completed V-HINT Analysis.
  */
 const PRINCIPLES = [
   {
@@ -34,7 +34,7 @@ const PRINCIPLES = [
   {
     icon: Handshake,
     title: "Aligned commercial model",
-    body: "Credits spent per completed PRISM Report keep our incentive on report quality, not on a percentage of compensation.",
+    body: "Credits spent per completed V-HINT Analysis keep our incentive on report quality, not on a percentage of compensation.",
   },
 ] as const;
 

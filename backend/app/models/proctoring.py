@@ -10,7 +10,7 @@ THE FOUR RULES THIS SCHEMA EXISTS TO KEEP
    only what sessions recorded before.
 3. PROCTORING NEVER TOUCHES A SCORE. Nothing here is read by any scorer, by the
    Tatva matrix, by Miti, by the dashboard's triage number or by any ranking
-   query. The report is appended to the PRISM Report as its final,
+   query. The report is appended to the V-HINT Analysis as its final,
    informational section and nowhere else.
 4. THE SERVER DECIDES. `warnings_used` is written only by the ingestion service
    from the shared counter it holds; the browser requests a warning and the
@@ -127,7 +127,7 @@ class ProctoringReport(Base, UUIDPKMixin, CreatedAtMixin):
 
     `report_content` is words only: sentences, lists of sentences and a table
     of sentences. It carries no numeric field so it can be embedded in the
-    delivered PRISM payload under `schemas/reports.NumberFreeDelivery`. Counts
+    delivered V-HINT payload under `schemas/reports.NumberFreeDelivery`. Counts
     and durations are spelled out by `services/proctoring/report.py`.
     """
 

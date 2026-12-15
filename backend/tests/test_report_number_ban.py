@@ -1,6 +1,6 @@
 """The serialiser-level number ban, walked over every export format (D8).
 
-    spec-doc6 §4.5: "A test walks every field of a rendered PRISM payload, in
+    spec-doc6 §4.5: "A test walks every field of a rendered V-HINT payload, in
     every export format, and asserts no numeric score, band value, percentage,
     or dimension figure is present. This is the enforcement of D8."
 
@@ -12,7 +12,7 @@ TWO FORMATS, AND EACH ONE IS A SEPARATE PIECE OF CODE THAT COULD LEAK
 -----------------------------------------------------------------------
   json        `FunctionalReportOut`, the API response the screen reads
   pdf         `report_pdf.render_report_pdf`, the copy that gets forwarded,
-              reached through `siddhi.delivery.prism_pdf` behind gate G4
+              reached through `siddhi.delivery.vhint_pdf` behind gate G4
 
 The email-body and attachment exports had no consumer and were deleted in the
 Vivekium release (P5-D7); the text-level ban they used is still tested below,
@@ -235,7 +235,7 @@ def _proctoring_section() -> dict:
 
 
 def test_a_report_carrying_a_proctoring_section_still_serialises() -> None:
-    """The Proctoring Report is the final section of the delivered PRISM
+    """The Proctoring Report is the final section of the delivered V-HINT
     payload, so it passes through the same serialiser-level ban as everything
     else. A count rendered as a digit anywhere in it would refuse the whole
     document, which is the correct failure and a loud one."""
@@ -243,7 +243,7 @@ def test_a_report_carrying_a_proctoring_section_still_serialises() -> None:
     payload["proctoring"] = _proctoring_section()
     report = FunctionalReportOut(**payload)
     assert report.proctoring is not None
-    assert not numbers.scan(report, path="prism.json")
+    assert not numbers.scan(report, path="vhint.json")
 
 
 def test_the_proctoring_section_reaches_every_export_format() -> None:
@@ -254,9 +254,9 @@ def test_the_proctoring_section_reaches_every_export_format() -> None:
     payload["proctoring"] = _proctoring_section()
     report = FunctionalReportOut(**payload)
 
-    numbers.assert_clean(report, where="prism.json")
+    numbers.assert_clean(report, where="vhint.json")
     assert report.model_dump()["proctoring"]["candidate"] == "Fixture Candidate"
-    pdf = delivery.prism_pdf(
+    pdf = delivery.vhint_pdf(
         _cleared(),
         report,
         candidate_name="Fixture Candidate",
@@ -278,7 +278,7 @@ def test_a_report_with_no_proctoring_section_still_renders_the_heading() -> None
     the document was cut short."""
     report = FunctionalReportOut(**_payload())
     assert report.proctoring is None
-    pdf = delivery.prism_pdf(
+    pdf = delivery.vhint_pdf(
         _cleared(),
         report,
         candidate_name="Fixture Candidate",
@@ -303,9 +303,9 @@ def test_a_clean_report_serialises_in_every_export_format() -> None:
     body and the attachment exports had no consumer and were deleted (P5-D7).
     """
     report = _report_out()
-    numbers.assert_clean(report, where="prism.json")
+    numbers.assert_clean(report, where="vhint.json")
     assert report.model_dump()["overall_grade"] == "Matching"
-    pdf = delivery.prism_pdf(
+    pdf = delivery.vhint_pdf(
         _cleared(),
         report,
         candidate_name="Fixture Candidate",
@@ -322,7 +322,7 @@ async def test_the_pdf_path_runs_the_gate_first() -> None:
     only a clearance renders a PDF, which runs the number ban on its input."""
     clearance = await delivery.gate_delivery(_NoDispositions(), _UnflaggedReport())
     assert clearance.as_dict()["gate"] == "G4_human_review"
-    pdf = delivery.prism_pdf(
+    pdf = delivery.vhint_pdf(
         clearance,
         _report_out(),
         candidate_name="Fixture Candidate",
@@ -426,7 +426,7 @@ def test_the_ready_pick_score_cannot_enter_the_pdf() -> None:
     payload["ready_pick_score"] = 82
     for call in (
         report_pdf.render_report_pdf,
-        functools.partial(delivery.prism_pdf, _cleared()),
+        functools.partial(delivery.vhint_pdf, _cleared()),
     ):
         with pytest.raises(numbers.NumberInDeliveredReport):
             call(
@@ -513,7 +513,7 @@ def test_a_score_in_an_email_body_is_refused() -> None:
     with pytest.raises(numbers.NumberInDeliveredReport):
         numbers.assert_text_clean(
             "The candidate scored 82 and is Highly Matching.",
-            where="prism.email_body",
+            where="vhint.email_body",
         )
 
 
@@ -535,7 +535,7 @@ def test_the_band_index_never_appears_as_a_character_on_the_page() -> None:
     """The exemption is for a rendering coordinate, not for a printed number.
     The moment it appears as text it is a disclosed score."""
     text = _pdf_text(
-        delivery.prism_pdf(
+        delivery.vhint_pdf(
             _cleared(),
             _report_out(),
             candidate_name="Fixture Candidate",

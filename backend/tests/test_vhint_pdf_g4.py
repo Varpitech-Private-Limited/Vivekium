@@ -125,7 +125,7 @@ async def test_a_flagged_report_without_a_disposition_is_refused_with_the_server
         # A refused download downloaded nothing, so nothing says it did.
         from app.services import audit
 
-        assert await _audit_rows(factory, fx, audit.PRISM_PDF_DOWNLOADED) == []
+        assert await _audit_rows(factory, fx, audit.REPORT_PDF_DOWNLOADED) == []
 
         # The on-screen report is NOT gated: it is where the decision is made.
         async with factory() as s:
@@ -171,7 +171,7 @@ async def test_a_recorded_human_disposition_releases_the_pdf() -> None:
         assert response.body.startswith(b"%PDF")
         # MIME, attachment filename and cache headers the browser acts on.
         disposition = response.headers["content-disposition"]
-        assert re.fullmatch(r'attachment; filename="prism-report-[A-Za-z0-9_-]+\.pdf"', disposition)
+        assert re.fullmatch(r'attachment; filename="v-hint-analysis-[A-Za-z0-9_-]+\.pdf"', disposition)
         assert response.headers["cache-control"] == "private, no-store"
         assert response.headers["x-content-type-options"] == "nosniff"
         # The bytes are a readable document, not just a %PDF prefix.
@@ -182,12 +182,12 @@ async def test_a_recorded_human_disposition_releases_the_pdf() -> None:
         text = "\n".join(
             page.extract_text() or "" for page in PdfReader(io.BytesIO(response.body)).pages
         )
-        assert "PRISM Report" in text
+        assert "V-HINT Analysis" in text
 
         # ONE audit row for the download, committed with the request.
         from app.services import audit
 
-        rows = await _audit_rows(factory, fx, audit.PRISM_PDF_DOWNLOADED)
+        rows = await _audit_rows(factory, fx, audit.REPORT_PDF_DOWNLOADED)
         assert len(rows) == 1
         row = rows[0]
         assert row.target_type == "functional_skills_report"
@@ -208,6 +208,6 @@ def test_the_route_reaches_the_renderer_only_through_the_gated_path() -> None:
 
     source = inspect.getsource(assessments_mod.download_report_pdf)
     assert "delivery.gate_delivery(" in source
-    assert "delivery.prism_pdf(" in source
+    assert "delivery.vhint_pdf(" in source
     assert "render_report_pdf" not in source
-    assert source.index("gate_delivery(") < source.index("prism_pdf(")
+    assert source.index("gate_delivery(") < source.index("vhint_pdf(")

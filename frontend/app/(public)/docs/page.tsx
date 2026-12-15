@@ -150,7 +150,7 @@ const FLOW = [
     icon: BadgeCheck,
     step: "06",
     title: "Decide with a report",
-    body: "Technical and Tatva Assessment evidence converge, alongside the application's own validation fields, into an immutable, qualitative PRISM Report.",
+    body: "Technical and Tatva Assessment evidence converge, alongside the application's own validation fields, into an immutable, qualitative V-HINT Analysis.",
   },
 ];
 

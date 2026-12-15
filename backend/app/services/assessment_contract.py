@@ -55,7 +55,7 @@ carries `leadership` (`services/leadership/context.FrozenLeadership`), and the
 digest covers that row's own content digest, ONLY when one exists. A contract
 with no leadership context hashes to exactly what it hashed to before, so every
 snapshot written before 0135 still verifies and the frozen 0118 formula is
-unchanged. Yukti, Vaada, the PRISM Report and Miti's rubrics read the leadership
+unchanged. Yukti, Vaada, the V-HINT Analysis and Miti's rubrics read the leadership
 context from HERE, never live: a leadership edit after the freeze cannot move
 how an applied candidate is assessed (spec 21, rule 37.9).
 """

@@ -391,7 +391,7 @@ async def _write_probes(
                     )
                 )
             # THE DELIVERED-DOCUMENT RULE, not the conversation's. A probe is
-            # printed in the PRISM Report, whose serialiser and PDF both RAISE
+            # printed in the V-HINT Analysis, whose serialiser and PDF both RAISE
             # on a bare percentage the interviewer guard deliberately permits,
             # so a probe reading "you cut cost by 30%" used to pass here and
             # then make the PDF download fail after the report was written.
@@ -517,7 +517,7 @@ async def build_gap_groups(
     Groups by aspect, orders each aspect's gaps, writes each gap's probes, and
     states the cap and the empty aspects in words. It does not render anything
     and does not call Siddhi's composer: turning these groups into delivered,
-    cited statements is `siddhi.report.compose_prism`'s job, and the section
+    cited statements is `siddhi.report.compose_vhint`'s job, and the section
     is one of its inputs.
 
     `evidence_by_item` maps an item's NAME to the questions it was probed with
@@ -609,7 +609,7 @@ async def build_gap_analysis(
 ) -> dict[str, Any]:
     """The section, COMPOSED through Siddhi, as the report row stores it.
 
-    `build_gap_groups`, then `siddhi.report.compose_prism` over the whole
+    `build_gap_groups`, then `siddhi.report.compose_vhint` over the whole
     report, with the result kept under Siddhi's own namespace on the row. This
     is the call the current scoring orchestrator makes; the grading phase's
     orchestrator calls the two halves itself, and when it does this wrapper has
@@ -625,7 +625,7 @@ async def build_gap_analysis(
     section = await build_gap_groups(
         session, dimensions, evidence_by_item, provenance=provenance
     )
-    composed = await siddhi_report.compose_prism(
+    composed = await siddhi_report.compose_vhint(
         dimensions=dimensions,
         evidence_by_item=evidence_by_item,
         gap_groups=section["groups"],

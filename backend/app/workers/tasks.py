@@ -1311,7 +1311,7 @@ def run_functional_assessment(link_id: str):
                 return
             result = await run_assessment(session, job, link)
             if result.report_id is not None:
-                # The proctoring report is written AFTER the PRISM Report and
+                # The proctoring report is written AFTER the V-HINT Analysis and
                 # by a separate task, so the two never race on the same rows
                 # and a proctoring failure can never take the assessment
                 # report with it. After commit: a rolled-back report

@@ -100,7 +100,7 @@ class RankedCandidateOut(BaseModel):
     #: so the mode word told a recruiter nothing, and the recording is
     #: reached from the report's own video section (`api/videos`), which
     #: still carries both words.
-    prism_report_status: str = "Not available"
+    vhint_report_status: str = "Not available"
     proctoring_report_status: str = "Not available"
 
     # ── Type of procurement ──────────────────────────────────────────────────

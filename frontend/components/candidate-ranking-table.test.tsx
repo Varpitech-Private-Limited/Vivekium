@@ -73,7 +73,7 @@ function row(overrides: Partial<RankedCandidate>): RankedCandidate {
     allowed_transitions: [],
     allowed_transition_options: [],
     validation_answers: [],
-    prism_report_status: "Not available",
+    vhint_report_status: "Not available",
     proctoring_report_status: "Not available",
     // Server words with no digit in them, so the sweep below tests what the
     // TABLE adds. A real notice label ("Within 30 days") does carry digits:

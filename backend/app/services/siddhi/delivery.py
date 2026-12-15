@@ -2,24 +2,24 @@
 
 ONE EXPORT FORMAT, AND THE OTHER THREE WERE DELETED (PLAN-p5 P5-D7)
 ---------------------------------------------------------------------
-This module used to offer four exports (`prism_json`, `prism_pdf`,
-`prism_email_body`, `prism_attachment`) and a `deliver` that ran all four behind
+This module used to offer four exports (`vhint_json`, `vhint_pdf`,
+`vhint_email_body`, `vhint_attachment`) and a `deliver` that ran all four behind
 G4. None of them had a production caller: the PDF download route rendered the
 document itself, straight through `report_pdf.render_report_pdf`, so G4 guarded
 nothing a client ever received. The master prompt's instruction was "wire it
 into the PDF and export path, or delete it", and both halves apply:
 
-  * WIRED: `gate_delivery` then `prism_pdf` is the PDF route's path. The route
+  * WIRED: `gate_delivery` then `vhint_pdf` is the PDF route's path. The route
     is the one export a client receives, and it is the one place G4 now gates.
-  * DELETED: `prism_json` (the on-screen report is deliberately NOT gated: it
+  * DELETED: `vhint_json` (the on-screen report is deliberately NOT gated: it
     is where the person who must record the G4 decision reads the report, so
-    gating it would make the gate unsatisfiable), `prism_email_body` and
-    `prism_attachment` (no email carries a report, and inventing one to keep
+    gating it would make the gate unsatisfiable), `vhint_email_body` and
+    `vhint_attachment` (no email carries a report, and inventing one to keep
     a function alive is inventing a caller), and `deliver`.
 
 A PDF CANNOT BE RENDERED WITHOUT A CLEARANCE
 ----------------------------------------------
-`prism_pdf` takes the `DeliveryClearance` as its first argument, and a
+`vhint_pdf` takes the `DeliveryClearance` as its first argument, and a
 clearance can be minted only by `gate_delivery` (the constructor refuses any
 other caller). So "the PDF path runs G4 first" is a property of the types
 rather than of the order two lines happen to be written in. The number ban runs
@@ -59,7 +59,7 @@ __all__ = [
     "DeliveryClearance",
     "gate_delivery",
     "clearance_or_reason",
-    "prism_pdf",
+    "vhint_pdf",
 ]
 
 #: The sentence the PDF route answers with while G4 blocks, and the reason the
@@ -67,7 +67,7 @@ __all__ = [
 #: THE SERVER, so the refusal and the explanation cannot drift apart.
 PDF_BLOCKED_REASON = (
     "A person with integrity review authority must record a decision on this "
-    "candidate before the PRISM Report can be downloaded."
+    "candidate before the V-HINT Analysis can be downloaded."
 )
 
 #: The only thing that can mint a clearance. Module private, compared by
@@ -87,7 +87,7 @@ class DeliveryBlocked(RuntimeError):
     def __init__(self, reasons: tuple[str, ...]) -> None:
         self.reasons = reasons
         super().__init__(
-            "The PRISM Report is not deliverable: "
+            "The V-HINT Analysis is not deliverable: "
             + " ".join(reasons)
             + " (gate G4, human review disposition)"
         )
@@ -143,7 +143,7 @@ async def gate_delivery(session: Any, report: Any) -> DeliveryClearance:
         # report would otherwise sail through as "nothing to review" and mint
         # a clearance for a document that does not exist. The caller looked a
         # report up and found none: that is its 404 to answer, never G4's pass.
-        raise ValueError("G4 gates a PRISM report; there is no report to gate")
+        raise ValueError("G4 gates a V-HINT report; there is no report to gate")
     needs_review = bool(getattr(report, "needs_human_review", False))
     disposition: str | None = None
     decided_by: Any = None
@@ -154,7 +154,7 @@ async def gate_delivery(session: Any, report: Any) -> DeliveryClearance:
             # `link_id == None` would compile to IS NULL and match every
             # disposition whose application was purged, from any candidate:
             # a report with no application is a defect, never a lookup.
-            raise ValueError("a PRISM report without an application cannot be gated")
+            raise ValueError("a V-HINT report without an application cannot be gated")
         query = select(ReviewDisposition).where(ReviewDisposition.link_id == link_id)
         written_at = getattr(report, "synthesized_at", None)
         if written_at is not None:
@@ -204,7 +204,7 @@ async def clearance_or_reason(
         return None, PDF_BLOCKED_REASON
 
 
-def prism_pdf(
+def vhint_pdf(
     clearance: DeliveryClearance,
     report_out: Any,
     *,
@@ -221,7 +221,7 @@ def prism_pdf(
     """
     if not isinstance(clearance, DeliveryClearance):
         raise TypeError(
-            "prism_pdf needs the DeliveryClearance gate_delivery returned; "
+            "vhint_pdf needs the DeliveryClearance gate_delivery returned; "
             "a PDF is never rendered before G4 has run"
         )
     from app.services.report_pdf import render_report_pdf

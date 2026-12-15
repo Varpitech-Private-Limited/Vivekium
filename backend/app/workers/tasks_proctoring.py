@@ -173,7 +173,7 @@ def reconcile_proctoring_sessions():
        back to settle it: the candidate closed the tab while paused. The
        session ends exactly as a live request would have ended it
        (`ingestion.enforce_pause`, `DEVICE_RECOVERY_TIMED_OUT`, a technical
-       failure), and that path orders the PRISM Report after this commit.
+       failure), and that path orders the V-HINT Analysis after this commit.
        Checked BEFORE abandonment: the rules the candidate was shown ended it
        two minutes into the pause, not hours later.
     3. The conversation never completed and the session has heard nothing for
@@ -189,7 +189,7 @@ def reconcile_proctoring_sessions():
        dispatched again. `report.generate` is idempotent and its insert is
        ON CONFLICT DO NOTHING, so a late report, or two racing, writes one row.
        Bounded to a recent window so an unreportable session is not retried for
-       ever. Until it succeeds the PRISM Report states that the report could
+       ever. Until it succeeds the V-HINT Analysis states that the report could
        not be produced yet (`report.load_state`), never that nothing happened.
 
     A technical failure is NOT decided here. It is decided at termination

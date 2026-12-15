@@ -245,7 +245,7 @@ def test_sections_are_none_when_neither_layer_has_text() -> None:
 
 # ── Radar geometry (spec §10.4) ──────────────────────────────────────────────
 
-from app.services.prism_view import (
+from app.services.vhint_view import (
     RADAR_BANDS,
     RADAR_SERIES,
     build_radar_charts,

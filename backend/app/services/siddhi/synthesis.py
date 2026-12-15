@@ -1,4 +1,4 @@
-"""Siddhi's report generator: the PRISM Report, assembled statement by statement.
+"""Siddhi's report generator: the V-HINT Analysis, assembled statement by statement.
 
     spec-doc6 §4.5: "Citation enforcement is architectural. The generator
     physically cannot emit a statement without a citation to an evidence node.
@@ -21,7 +21,7 @@ where they always have, in `report_pdf` and in the frontend component, because a
 report is immutable and those rules have to hold for a report written a year ago
 as well as one written today.
 
-TATVA ASSESSMENT IS THE PROCESS. THE PRISM REPORT IS THE DOCUMENT
+TATVA ASSESSMENT IS THE PROCESS. THE V-HINT ANALYSIS IS THE DOCUMENT
 -------------------------------------------------------------------
 Never used for each other, here or anywhere. The client stated the distinction
 twice, which is what a name people will otherwise collapse into one looks like.
@@ -45,7 +45,7 @@ assessment is reported as a gap in the candidate. See `siddhi/evidence.py`.
 ASSEMBLY HERE, RENDERING IN `siddhi.report` (Vivekium release)
 ----------------------------------------------------------------
 `assemble` builds the unrendered `citations.Report` and the evidence index it is
-checked against. It no longer renders: `siddhi.report.compose_prism` is the one
+checked against. It no longer renders: `siddhi.report.compose_vhint` is the one
 composer, and it renders in the collecting mode, checks each rendered
 statement's support, and returns what was withheld for human review. The old
 `compose` rendered in the raising mode, so one uncited statement failed the
@@ -215,7 +215,7 @@ class Assembled:
     """An UNRENDERED report and everything needed to render and check it.
 
     `report` holds every statement the generator produced, cited or not; what
-    reaches a reader is decided when `siddhi.report.compose_prism` renders it.
+    reaches a reader is decided when `siddhi.report.compose_vhint` renders it.
     """
 
     report: citations.Report
@@ -268,7 +268,7 @@ def assemble(
     Deterministic and model-free: which statement exists, what kind it is and
     which evidence node it cites is arithmetic over the rated rows and the
     exchange record. Rendering (and therefore the decision about what reaches a
-    reader) is `siddhi.report.compose_prism`'s, so there is one place where a
+    reader) is `siddhi.report.compose_vhint`'s, so there is one place where a
     statement becomes delivered text.
     """
     rated = [row for row in dimensions if row.get("name")]

@@ -2,7 +2,7 @@
 
 spec-doc5's Part A acceptance list:
 
-    "Every delivered PRISM Report statement traces to a cited evidence node;
+    "Every delivered V-HINT Analysis statement traces to a cited evidence node;
      this is enforced in code, verified by a test that tries to produce an
      uncited statement and confirms it's blocked."
 
@@ -117,7 +117,7 @@ def test_a_heading_does_not_need_a_citation() -> None:
     """Requiring one would produce either a fake citation or an unreadable
     report."""
     report = _report()
-    section = report.section("header", "PRISM Report")
+    section = report.section("header", "V-HINT Analysis")
     section.add(citations.Statement(citations.KIND_HEADING, "Gap Analysis & Action Plan"))
     section.add(citations.Statement(citations.KIND_CONNECTIVE, "Across the areas assessed:"))
     assert report.render()

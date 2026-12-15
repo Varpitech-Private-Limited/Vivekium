@@ -1,4 +1,4 @@
-"""The PRISM Report's READ MODEL: one stored report, shaped for a reader.
+"""The V-HINT Analysis's READ MODEL: one stored report, shaped for a reader.
 
 PLAN-p5 WP5-F, the Vivekium release. The report route, the PDF route and the
 citation route all read a report through this module, so the screen and the
@@ -95,7 +95,7 @@ REPORT_CATEGORIES: tuple[str, ...] = (
 )
 
 #: What a reader asking for a report that is not written yet is told.
-REPORT_NOT_READY = "The PRISM Report is not ready yet"
+REPORT_NOT_READY = "The V-HINT Analysis is not ready yet"
 
 #: The sentence beside a skill the evaluation could not complete. Its grade
 #: slot carries `siddhi.synthesis.NOT_ASSESSED_WORD`, never a grade.

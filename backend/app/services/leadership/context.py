@@ -10,7 +10,7 @@ TWO READS, NEVER CONFUSED
   result as a `job_leadership_contexts` row in the same transaction.
 * `FrozenLeadership` is what an `AssessmentContract` carries: the row Save
   Skills wrote, named by the snapshot. Yukti, Vaada, Miti's rubrics and the
-  PRISM Report read THIS, so a leadership version saved next month never
+  V-HINT Analysis read THIS, so a leadership version saved next month never
   moves how an applied candidate is assessed (spec 21, rule 37.9).
 
 AN ENHANCEMENT LAYER, NOT A DEPENDENCY (spec 20)

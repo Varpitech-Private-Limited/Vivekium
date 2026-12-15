@@ -211,7 +211,7 @@ AGENT_YUKTI = "yukti"
 AGENT_VAADA = "vaada"
 #: Miti, the five-dimension scorer.
 AGENT_MITI = "miti"
-#: Siddhi, the PRISM report writer.
+#: Siddhi, the V-HINT analysis writer.
 AGENT_SIDDHI = "siddhi"
 
 NAMED_AGENTS: tuple[str, ...] = (

@@ -90,7 +90,7 @@ REQUIRED_PAYLOAD_FIELDS: dict[str, tuple[str, ...]] = {
     "answer_event": ("question_key", "answer"),
     "scoring_state": ("item_grades",),
     "evidence_gap": ("competency", "missing_evidence"),
-    "prism_report": ("ai_score", "ppi_assessment", "validation", "gap_analysis"),
+    "vhint_report": ("ai_score", "ppi_assessment", "validation", "gap_analysis"),
 }
 
 #: Payload keys that would carry an agent's own deliberation across the

@@ -353,7 +353,7 @@ def _exchanges() -> dict:
 @pytest.mark.asyncio
 async def test_a_misattributed_remark_is_marked_not_sent_to_review_and_its_passage_is_readable() -> None:
     found = _piece(ELSEWHERE)
-    composed = await siddhi_report.compose_prism(
+    composed = await siddhi_report.compose_vhint(
         dimensions=_rows(),
         evidence_by_item=_exchanges(),
         embed=None,
@@ -389,7 +389,7 @@ async def test_a_misattributed_remark_is_marked_not_sent_to_review_and_its_passa
 
 @pytest.mark.asyncio
 async def test_with_no_passage_source_the_composer_looks_nothing_up() -> None:
-    composed = await siddhi_report.compose_prism(
+    composed = await siddhi_report.compose_vhint(
         dimensions=_rows(), evidence_by_item=_exchanges(), embed=None
     )
     [(_, statement)] = composed.unsupported()

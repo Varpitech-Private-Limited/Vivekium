@@ -366,7 +366,7 @@ async def ranked_candidates(
                     p.resume_mime_type      AS resume_mime_type,
                     rep.id                  AS report_id,
                     rep.synthesized_at      AS report_ready_at,
-                    -- The conversation's status, for the PRISM Report word.
+                    -- The conversation's status, for the V-HINT Analysis word.
                     -- METADATA ONLY: rows, never S3, never media work.
                     sess.status             AS conversation_status,
                     EXISTS (
@@ -507,14 +507,14 @@ def _row_payload(
         "has_resume": bool(row["resume_url"]),
         "resume_filename": row["resume_filename"],
         "resume_mime_type": row["resume_mime_type"],
-        # The PRISM Report button is only actionable once a report exists.
+        # The V-HINT Analysis button is only actionable once a report exists.
         "has_report": row["report_id"] is not None,
         "report_ready_at": row["report_ready_at"],
         # Report availability words, derived server-side from row presence
         # alone. `.get()` rather than indexing: the absent-key state IS the
         # honest empty state. The mode and video words left this table in the
         # stage 3 final sweeps (see `schemas/ranking.py`).
-        "prism_report_status": video_access.prism_status_word(
+        "vhint_report_status": video_access.vhint_status_word(
             has_report=row["report_id"] is not None,
             conversation_status=row.get("conversation_status"),
         ),

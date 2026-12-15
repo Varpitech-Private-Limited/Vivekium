@@ -14,6 +14,7 @@ Each is built with the default beside it, and that default is labelled as a defa
 | O-J3 | Lawyer review of the consent wording, which now also covers the Join and Stay answers. | The existing consent tick wording, unchanged. |
 | O-J4 | The founder re-measures the cost per report with the added questions before launch. | Not measured. |
 | O-J5 | The founder checks the finished product and the sample page against the landing page wording. | Not checked. |
+| O-V1 | V-16 lists "Vivekium Profile" as a retired name for the report. In the product it names something else: the candidate dashboard's evidence panel, which `services/dashboard.py` and its tests keep apart from the report. Rename the panel, and to what? | The panel keeps the name Vivekium Profile. |
 
 ## A. Unresolved technical work
 

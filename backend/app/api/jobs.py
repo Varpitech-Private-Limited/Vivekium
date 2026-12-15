@@ -852,7 +852,7 @@ async def close_job(
     SUPERSEDED IN PART, 2026-09-18 (vivekium C5, owner-ruled final): this
     docstring used to promise "the reports ... continue exactly as before".
     They do not. Closing the job now PERMANENTLY ERASES its assessment data,
-    the PRISM reports, the Tatva scores and the transcripts, because Stage B
+    the V-HINT analyses, the Tatva scores and the transcripts, because Stage B
     consent item 3 told every assessed candidate exactly that would happen.
     `erasure.job_closure_erasure` says precisely what goes and what stays
     (the ranked list, the pipeline history, the billing record and the
@@ -1066,7 +1066,7 @@ async def open_assessment_dispute(
 
     It is an UNLOCK rather than a second reader, and that is rule 5 doing the
     design. A dispute endpoint that returned the report itself would be a
-    second PRISM serializer, a second transcript pager and a second set of
+    second V-HINT serializer, a second transcript pager and a second set of
     no-numbers decisions, and the day the two disagreed the recruiter and the
     disputing party would be reading different documents about the same
     person. Instead this records the dispute on the job, and the existing

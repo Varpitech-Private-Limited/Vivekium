@@ -85,7 +85,7 @@ def test_provenance_comes_from_the_recorder_not_the_scoring_mode():
 
 def _composed(rows, exchanges, groups=()):
     return asyncio.run(
-        siddhi_report.compose_prism(
+        siddhi_report.compose_vhint(
             dimensions=rows,
             evidence_by_item=exchanges,
             gap_groups=list(groups),

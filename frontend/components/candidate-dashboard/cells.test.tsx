@@ -142,10 +142,10 @@ describe("ReadyPick Profile button", () => {
     expect(button.hasAttribute("disabled")).toBe(true);
   });
 
-  it("names the PRISM Report as a different document in its explanation", () => {
+  it("names the V-HINT Analysis as a different document in its explanation", () => {
     // spec-doc6 C15: the row's pending state refers to the ReadyPick Profile,
-    // not to the delivered PRISM Report.
-    expect(row().profile_pending_reason).toContain("PRISM Report");
+    // not to the delivered V-HINT Analysis.
+    expect(row().profile_pending_reason).toContain("V-HINT Analysis");
   });
 
   it("is enabled once a profile exists", () => {

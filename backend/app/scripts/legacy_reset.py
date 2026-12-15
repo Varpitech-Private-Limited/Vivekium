@@ -49,7 +49,7 @@ Set by spec-doc6 decision D2 and reproduced in `CLASSIFICATION` with a reason
 per table. Preserved: tenants, users, jobs, JDs, candidate accounts, resumes and
 uploaded documents, applications and their timestamps, the full audit trail, and
 Team Review remarks. Purged: evaluations and every dimension or competency
-score, PRISM reports and their artefacts, AI Scores produced by the old logic,
+score, V-HINT analyses and their artefacts, AI Scores produced by the old logic,
 old scorecards, old machine-derived ratings, old pre-screen grades. Regenerated:
 the pre-screen grade only, by `--regrade`.
 
@@ -169,7 +169,7 @@ CLASSIFICATION: tuple[TableRule, ...] = (
     TableRule(
         "report_dimensions",
         PURGE,
-        "Per-dimension grades inside a PRISM Report. D2 purges the reports and "
+        "Per-dimension grades inside a V-HINT Report. D2 purges the reports and "
         "their artefacts.",
         order=10,
     ),
@@ -184,7 +184,7 @@ CLASSIFICATION: tuple[TableRule, ...] = (
     TableRule(
         "functional_skills_reports",
         PURGE,
-        "The PRISM Report itself: the delivered, immutable artefact D2 names.",
+        "The V-HINT Analysis itself: the delivered, immutable artefact D2 names.",
         order=12,
     ),
     # ── purged: the evidence ledger ──────────────────────────────────────────

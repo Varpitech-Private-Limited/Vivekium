@@ -19,7 +19,7 @@ from app.services.siddhi import report as siddhi_report
 
 def _composed():
     return asyncio.run(
-        siddhi_report.compose_prism(
+        siddhi_report.compose_vhint(
             dimensions=[
                 {
                     "category": "must_have",

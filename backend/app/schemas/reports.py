@@ -1,4 +1,4 @@
-"""The delivered PRISM Report payload, and the number ban attached to it.
+"""The delivered V-HINT Analysis payload, and the number ban attached to it.
 
 WHY THIS FILE EXISTS SEPARATELY FROM `schemas/assessments.py`
 --------------------------------------------------------------
@@ -50,7 +50,7 @@ __all__ = [
 class NumberFreeDelivery(BaseModel):
     """Mixin: a response model that refuses to serialise a number.
 
-    Inherited by every model that is a DELIVERED PRISM payload. It is a mixin
+    Inherited by every model that is a DELIVERED V-HINT payload. It is a mixin
     rather than a decorator so that the guarantee is visible in the class
     declaration of anything that carries it: a reader of the response model can
     see the rule without going to look for a registration list.
@@ -58,7 +58,7 @@ class NumberFreeDelivery(BaseModel):
 
     @model_validator(mode="after")
     def _no_numbers_reach_a_client(self) -> "NumberFreeDelivery":
-        numbers.assert_clean(self, where=f"prism.{type(self).__name__}")
+        numbers.assert_clean(self, where=f"vhint.{type(self).__name__}")
         return self
 
 

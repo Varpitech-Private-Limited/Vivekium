@@ -1,6 +1,6 @@
-"""The PRISM PDF's Proctoring Report section tells the truth about its state.
+"""The V-HINT PDF's Proctoring Report section tells the truth about its state.
 
-The PDF is built from the one serializer output (`prism_view.report_out`), so
+The PDF is built from the one serializer output (`vhint_view.report_out`), so
 it prints the serializer's own words for where the proctoring report stands:
 no session, still generating, failed, partly unavailable. A report with no
 proctoring and no state still prints the absent sentence, so a reader can tell
@@ -95,7 +95,7 @@ def test_a_partial_report_says_the_monitoring_was_incomplete() -> None:
 def test_the_proctoring_section_is_last_in_the_order_and_in_the_document() -> None:
     assert report_pdf.SECTION_ORDER[-1] == "proctoring"
     text = _pdf_text(_with(proctoring=PROCTORING))
-    assert text.rindex(report_pdf.PROCTORING_TITLE) > text.index("PRISM Report")
+    assert text.rindex(report_pdf.PROCTORING_TITLE) > text.index("V-HINT Analysis")
 
 
 def test_a_number_in_the_proctoring_block_refuses_the_pdf() -> None:

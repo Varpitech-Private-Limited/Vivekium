@@ -271,7 +271,7 @@ async def job_closure_erasure(
     Stage B consent item 3 is the sentence this function makes true: "the
     assessment report for this job ... when the employer closes the position
     it is automatically and permanently removed." It deletes exactly what
-    that item names, the PRISM reports, the Tatva scores and the transcripts,
+    that item names, the V-HINT analyses, the Tatva scores and the transcripts,
     for every candidate on the job:
 
     * `functional_skills_reports` by job (report_dimensions and

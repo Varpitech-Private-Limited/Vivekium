@@ -56,7 +56,7 @@ tolerated.
 
 | Site | Fires when | Category | Assessment |
 |---|---|---|---|
-| `tests/test_prism_report.py:260` | `frontend/components/functional-skills-report.tsx` is absent from every parent directory. | `platform-specific` | The backend dev container mounts `backend/` alone, so the frontend tree is genuinely not there. CI and `scripts/test.sh` check out the whole repo, so it never fires in either. Its own docstring says so. |
+| `tests/test_vhint_report.py:260` | `frontend/components/functional-skills-report.tsx` is absent from every parent directory. | `platform-specific` | The backend dev container mounts `backend/` alone, so the frontend tree is genuinely not there. CI and `scripts/test.sh` check out the whole repo, so it never fires in either. Its own docstring says so. |
 | 18 `_factory_or_skip()` helpers | No database answers on `DATABASE_URL`. | `platform-specific` | Retained deliberately. With the test stack up they never fire. Without it they say which prerequisite is missing rather than producing 71 connection errors. `test_db_enum_parity.py` keeps NO such guard, on purpose: something has to fail loudly when the database is absent, or the gap that hid the two defects reopens. |
 
 ## Regenerating this file

@@ -2,7 +2,7 @@
 
 WHAT THIS SECTION IS FOR
 --------------------------
-A PRISM Report states grades. It has never stated, in one place, which of the
+A V-HINT Report states grades. It has never stated, in one place, which of the
 candidate's own assertions the record actually reaches. This section does: the
 material claims, the evidence identified for each, and how well corroborated
 that evidence is.

@@ -87,7 +87,7 @@ __all__ = [
     "PAGE_SIZE",
     "MAX_PAGE_SIZE",
     "ReadyPickProfileRef",
-    "PrismReportRef",
+    "VHintReportRef",
     "DashboardRow",
     "DashboardPage",
     "READY_PICK_NOTE_KEY",
@@ -389,7 +389,7 @@ def confidence_label(confidence: str | None) -> str:
 #
 # ONE PRODUCER, TWO CONSUMERS. `siddhi/synthesis.ready_pick_note` computes the
 # sentence ONCE and writes it to `evaluations.aggregate_json` under this key.
-# The dashboard renders the sentence. The immutable PRISM Report renders the
+# The dashboard renders the sentence. The immutable V-HINT Analysis renders the
 # same sentence WITH its citations.
 #
 # The dashboard must never render those citations and must never compute a note
@@ -404,7 +404,7 @@ def confidence_label(confidence: str | None) -> str:
 # constant and an import cycle.
 #
 # Read from the EVALUATION and never from `functional_skills_reports`, which is
-# the delivered PRISM Report (spec-doc6 C10/C15). Sourcing a dashboard cell
+# the delivered V-HINT Analysis (spec-doc6 C10/C15). Sourcing a dashboard cell
 # from the delivered document would make the row's pending state a statement
 # about the report rather than about the profile, which is the exact confusion
 # C15 exists to settle. Nothing in this package imports `schemas/reports.py`.
@@ -538,7 +538,7 @@ def grade_range(grade: str) -> tuple[int, int | None]:
 # ── The two artefacts, as two types (spec-doc6 C10) ──────────────────────────
 #
 # "Vivekium Profile" is the dashboard's evidence panel over an `Evaluation`.
-# "PRISM Report" is the delivered, immutable, employer-facing document, a
+# "V-HINT Analysis" is the delivered, immutable, employer-facing document, a
 # `functional_skills_reports` row. spec-doc6 §8.2 requires the codebase to stop
 # using the names interchangeably and to enforce the distinction with types
 # rather than with convention, so here are the two types. Neither carries a
@@ -557,7 +557,7 @@ class ReadyPickProfileRef:
 
 
 @dataclass(frozen=True)
-class PrismReportRef:
+class VHintReportRef:
     """The delivered document. Points at a `functional_skills_reports` row.
 
     `test_dashboard_numbers.py` asserts the field set, so a field called
@@ -568,7 +568,7 @@ class PrismReportRef:
 
     @property
     def artifact(self) -> str:
-        return "prism_report"
+        return "vhint_report"
 
 
 # ── One assembled row ────────────────────────────────────────────────────────
@@ -625,7 +625,7 @@ class DashboardRow:
     # also what a queried row from before these columns existed reads as.
     assessment_mode: str | None = None
     assessment_mode_label: str = video_access.MODE_NOT_STARTED_LABEL
-    prism_report_status: str = video_access.REPORT_NOT_AVAILABLE
+    vhint_report_status: str = video_access.REPORT_NOT_AVAILABLE
     proctoring_report_status: str = video_access.REPORT_NOT_AVAILABLE
     video_status: str = video_access.VIDEO_NONE
 
@@ -643,7 +643,7 @@ class DashboardPage:
 #: screen reader announces and what a tooltip shows.
 PROFILE_PENDING_REASON = (
     "The Vivekium Profile has not been written yet. This says nothing about "
-    "the PRISM Report, which is a different document."
+    "the V-HINT Analysis, which is a different document."
 )
 PROFILE_PENDING_UNDER_REVIEW = (
     "The Vivekium Profile is held while an integrity finding awaits a human "
@@ -979,7 +979,7 @@ async def candidates_page(
                     conv.status            AS conversation_status,
                     vid.status             AS video_recording_status,
                     vid.media_deleted_at   AS video_media_deleted_at,
-                    (rep.id IS NOT NULL)   AS has_prism_report,
+                    (rep.id IS NOT NULL)   AS has_vhint_report,
                     EXISTS (
                         SELECT 1 FROM proctoring_reports pr
                         JOIN proctoring_sessions psess
@@ -1110,8 +1110,8 @@ def assemble_row(row: Mapping[str, Any]) -> DashboardRow:
         # empty state (no session, no recording), never an error.
         assessment_mode=row.get("assessment_mode"),
         assessment_mode_label=video_access.mode_label(row.get("assessment_mode")),
-        prism_report_status=video_access.prism_status_word(
-            has_report=bool(row.get("has_prism_report")),
+        vhint_report_status=video_access.vhint_status_word(
+            has_report=bool(row.get("has_vhint_report")),
             conversation_status=row.get("conversation_status"),
         ),
         proctoring_report_status=video_access.proctoring_status_word(

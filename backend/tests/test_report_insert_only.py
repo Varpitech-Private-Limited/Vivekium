@@ -1,4 +1,4 @@
-"""A PRISM Report is INSERT-only, in the code and in the database (PLAN-p5 WP5-D).
+"""A V-HINT Report is INSERT-only, in the code and in the database (PLAN-p5 WP5-D).
 
 Three places hold it, and each is asserted where it lives:
 

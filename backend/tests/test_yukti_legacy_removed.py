@@ -37,7 +37,7 @@ mention wrapped across a line is still found.
 THE HAND-OFF IS COMPLETE
 ------------------------
 `services/matching_categories` survived with exactly one reader,
-`functional_assessment._matching_dimensions` (the PRISM AI Score section).
+`functional_assessment._matching_dimensions` (the V-HINT AI Score section).
 The grading split (PLAN-p5 WP5-D) replaced it with Yukti's frozen snapshot
 (`yukti.projection.pre_assessment_snapshot`) and deleted the module in the
 same change, so the pending map below is empty and any new reader fails.

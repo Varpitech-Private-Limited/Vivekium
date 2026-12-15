@@ -1,18 +1,18 @@
 # Scoring writes two tokens a person must read the same day
 # (backend/app/services/siddhi/report.py, functional_assessment.run_assessment):
-# a PRISM statement withheld for review, and a report written with skills Not
+# a V-HINT statement withheld for review, and a report written with skills Not
 # assessed after the final attempt. One of either pages.
 locals {
   scoring_tokens = {
     prism_statement_withheld = {
       token       = "prism.statement_withheld_for_review"
       metric      = "PrismStatementWithheld"
-      description = "A PRISM Report statement could not be traced to the candidate's evidence and was withheld; the report was written flagged for human review."
+      description = "A V-HINT Report statement could not be traced to the candidate's evidence and was withheld; the report was written flagged for human review."
     }
     miti_not_assessed_final = {
       token       = "miti.not_assessed_final_report"
       metric      = "MitiNotAssessedFinalReport"
-      description = "A PRISM Report was written with one or more skills Not assessed after the final scoring attempt; it is flagged for human review."
+      description = "A V-HINT Report was written with one or more skills Not assessed after the final scoring attempt; it is flagged for human review."
     }
   }
 }

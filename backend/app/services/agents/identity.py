@@ -258,13 +258,13 @@ AGENTS: dict[str, Agent] = {
     SIDDHI: Agent(
         name="Siddhi",
         meaning="Accomplishment / conclusive result",
-        role="PRISM Report Synthesis Agent",
+        role="V-HINT Analysis Synthesis Agent",
         runtime_id=permissions.AGENT_PPI_REPORT,
         trigger="The moment Vaada's conversation ends and Miti has finished scoring.",
         # Customer portal ONLY. The candidate never sees the report or any
         # component of it.
         portal=PORTAL_CUSTOMER,
-        skills=("build_prism_report", "generate_gap_analysis", "verify_report_consistency"),
+        skills=("build_vhint_analysis", "generate_gap_analysis", "verify_report_consistency"),
         implemented_by=(
             "app.services.functional_assessment",
             "app.services.gap_analysis",
@@ -275,7 +275,7 @@ AGENTS: dict[str, Agent] = {
             "app.services.siddhi.synthesis",
             "app.services.siddhi.citations",
         ),
-        produces=("prism_report",),
+        produces=("vhint_report",),
         consumes=("tatva_matrix", "scoring_state", "ai_score"),
     ),
 }

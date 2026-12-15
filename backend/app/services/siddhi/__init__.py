@@ -1,4 +1,4 @@
-"""Siddhi's report-writing layer: the PRISM Report, and the rules it cannot break.
+"""Siddhi's report-writing layer: the V-HINT Analysis, and the rules it cannot break.
 
     citations     the structural guarantee: nothing uncited is rendered as cited
     evidence      the citable node set a report is written against, with locators
@@ -16,11 +16,11 @@
     claim_evidence, validation_points
                   the two 0107 sections, built for the composer
 
-Tatva Assessment is the PROCESS. The PRISM Report is the DOCUMENT it produces.
+Tatva Assessment is the PROCESS. The V-HINT Analysis is the DOCUMENT it produces.
 Neither name is ever used for the other, here or in any string this package
 writes.
 
-The PRISM Report's structure, header, section order and three-chart rule are
+The V-HINT Analysis's structure, header, section order and three-chart rule are
 unchanged and live where they always have: `report_pdf.SECTION_ORDER`,
 `report_pdf.RENDERED_CHART_KEYS` and `components/functional-skills-report.tsx`.
 A report is immutable, so those rules have to hold for a report written a year

@@ -1,7 +1,7 @@
 """The words a reader sees name the product's own concepts, and only those.
 
 CONTRACT v4 item 5 (the Vivekium release): recruiter-visible copy uses JD,
-SWOT, Skills, AI Match, Tatva Assessment, PRISM Report and Proctoring Report.
+SWOT, Skills, AI Match, Tatva Assessment, V-HINT Analysis and Proctoring Report.
 It does not say PPI (the retired name of the Tatva Assessment), matrix,
 framework or matching categories (the internal shapes behind Skills), the AI
 Score (the pre-assessment check is the AI Match), and it no longer explains a
@@ -15,7 +15,7 @@ copy, and nothing here reads an identifier. What is swept is PROSE:
 * every string literal inside an `HTTPException(detail=...)` under `app/api`,
   which the frontend renders verbatim;
 * every non-docstring string literal in the modules that WRITE the copy a
-  reader sees: the PRISM Report's serializer and PDF, the gap analysis
+  reader sees: the V-HINT Analysis's serializer and PDF, the gap analysis
   sentences, the candidate Updates catalogue, the empty-state catalogue, the
   AI activity phrasing and the lifecycle email renderers. Log-call arguments
   are skipped (an operator reads them), and so is any string with no space,
@@ -41,12 +41,13 @@ FORBIDDEN = (
     re.compile(r"\bframeworks?\b", re.I),
     re.compile(r"\bmatching categor(y|ies)\b", re.I),
     re.compile(r"\bAI Scores?\b", re.I),
+    re.compile(r"\bPRISM\b"),
 )
 
 #: Modules whose string literals ARE the copy. Named, not globbed, so the list
 #: is reviewed when it changes.
 COPY_MODULES = (
-    "services/prism_view.py",
+    "services/vhint_view.py",
     "services/report_pdf.py",
     "services/gap_analysis.py",
     "services/candidate_updates.py",
@@ -167,10 +168,11 @@ def test_the_sweep_catches_what_it_claims_to() -> None:
         "the job's framework",
         "the matching categories",
         "AI Score",
+        "The PRISM Report is not ready",
     ):
         assert _hits(bad), bad
     for good in (
-        "The PRISM Report is not ready yet.",
+        "The V-HINT Analysis is not ready yet.",
         "Save the skills on this job before AI Matching can rank candidates.",
         "Tatva Assessment",
         "AI Match",

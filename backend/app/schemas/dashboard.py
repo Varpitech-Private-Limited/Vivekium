@@ -69,7 +69,7 @@ from app.services import dashboard as _dashboard
 class ReadyPickProfileRefOut(BaseModel):
     """Column 6's target: the dashboard's evidence panel over an Evaluation.
 
-    NOT the PRISM Report. `artifact` is a literal so a consumer switching on it
+    NOT the V-HINT Analysis. `artifact` is a literal so a consumer switching on it
     cannot be handed the other artefact by accident, and no serialiser can
     produce one shape that reads as either.
     """
@@ -158,7 +158,7 @@ class DashboardRowOut(BaseModel):
     # /videos routes.
     assessment_mode: str | None = None
     assessment_mode_label: str = "Not started"
-    prism_report_status: str = "Not available"
+    vhint_report_status: str = "Not available"
     proctoring_report_status: str = "Not available"
     video_status: str = "No recording"
 
@@ -233,8 +233,8 @@ class ProfileDimensionOut(BaseModel):
 
 
 class ReadyPickProfileOut(BaseModel):
-    """The slide-over evidence panel. A DIFFERENT ARTEFACT FROM THE PRISM
-    REPORT, and typed so the two cannot be confused (spec-doc6 C10, C15).
+    """The slide-over evidence panel. A DIFFERENT ARTEFACT FROM THE V-HINT
+    ANALYSIS, and typed so the two cannot be confused (spec-doc6 C10, C15).
 
     The row's pending state refers to THIS, not to the delivered document.
     """

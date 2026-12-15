@@ -3,7 +3,7 @@
 WHAT DECIDES WHAT
 -----------------
 * Grades: code (`vhint.grading`), from Miti's internal item scores on the
-  immutable PRISM-structure report and Miti's must-have predicate. A model
+  immutable earlier-structure report and Miti's must-have predicate. A model
   never chooses a grade (S-01).
 * Facts: code (`vhint.facts`). No model receives pay (A-09).
 * The five suggested outcomes (`suggest_outcomes`) and the six Join and Stay

@@ -159,7 +159,7 @@ def test_neither_artefact_reference_can_hold_a_score():
     """The construction C10 leans on: a serialiser building either reference
     has nothing numeric to leak. The profile reference lost its `score` with
     D3; asserted by field set so a renamed field cannot slip through."""
-    assert set(service.PrismReportRef.__dataclass_fields__) == {"report_id"}
+    assert set(service.VHintReportRef.__dataclass_fields__) == {"report_id"}
     assert set(service.ReadyPickProfileRef.__dataclass_fields__) == {"evaluation_id"}
 
 

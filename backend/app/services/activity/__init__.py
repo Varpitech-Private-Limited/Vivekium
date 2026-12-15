@@ -28,7 +28,7 @@ WIRED WORKFLOWS
 ---------------
   job_candidate_matching   `services/matching_progress` emits from inside the
                            matching pipeline's real stage transitions
-  assessment_report        the assessment scoring and PRISM synthesis path
+  assessment_report        the assessment scoring and V-HINT synthesis path
 """
 from app.services.activity.events import (
     EVENT_KINDS,

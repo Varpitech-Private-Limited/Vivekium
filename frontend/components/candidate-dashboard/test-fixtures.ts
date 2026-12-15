@@ -46,7 +46,7 @@ export function row(overrides: Partial<DashboardRow> = {}): DashboardRow {
 
     profile: null,
     profile_pending_reason:
-      "The Vivekium Profile has not been written yet. This says nothing about the PRISM Report, which is a different document.",
+      "The Vivekium Profile has not been written yet. This says nothing about the V-HINT Analysis, which is a different document.",
 
     team_review_count: 0,
     own_verdict: null,
