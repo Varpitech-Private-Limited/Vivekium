@@ -254,9 +254,7 @@ async def send_emails(
     # early, actionable refusal, not the security boundary. Resolved ONCE,
     # before any row is written, so a refusal leaves nothing behind.
     try:
-        sender_id = await email_outbox.resolve_sender(
-            session, user.tenant_id, body.sender_id
-        )
+        await email_outbox.resolve_sender(session, user.tenant_id, body.sender_id)
     except email_outbox.SenderNotFound as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
@@ -282,7 +280,9 @@ async def send_emails(
             generated_by_ai=message.generated_by_ai,
             edited_by_human=message.edited_by_human,
             sent_by=user.user_id,
-            requested_sender_id=sender_id,
+            # What the person chose, not the resolved default: the connected
+            # mailbox wins unless they named a sender.
+            requested_sender_id=body.sender_id,
             candidate_name=candidate.full_name,
         )
         if log is None:

@@ -41,8 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.db import new_engine
 from app.services import email_sender_resolution as sender_resolution
-from app.services import ses_service
-from app.services.ses_service import TRANSPORT
+from app.services import platform_email
 from app.services.delivery_errors import (
     DeliveryError,
     PermanentDeliveryError,
@@ -120,7 +119,7 @@ async def _audit_delivery_exhausted(
             )
     except Exception:
         # Audit is best-effort here; never mask the real delivery failure.
-        logger.exception("%s.audit_exhausted_failed to=%s", channel, to)
+        logger.exception("%s.audit_exhausted_failed template=%s", channel, template_name)
 
 
 # ── Email ────────────────────────────────────────────────────────────────────
@@ -136,16 +135,15 @@ async def _deliver_email(
     correlation: dict | None = None,
     reply_to: str | None = None,
 ) -> str | None:
-    """One door to the outbound transport: Amazon SES, the only one (register
-    I-20). `identity` is the From the caller resolved through
+    """One door to the platform email service (register I-60). `identity` is the From the caller resolved through
     `services/email_sender_resolution`, the one place that decides it.
     Returns the provider message id.
 
     An EXPLICIT `reply_to` is a conversation's own reply address, which is
     what routes an employer's or a candidate's answer back into the thread it
-    belongs to. With none, a reply goes to the From address.
+    belongs to. With none, a reply goes to the identity's Reply-To, else From.
     """
-    return await ses_service.send_email_async(
+    return await platform_email.send_email_async(
         from_email=identity.email,
         from_name=identity.name,
         to=to,
@@ -153,7 +151,7 @@ async def _deliver_email(
         html=html,
         text=text,
         attachments=attachments,
-        reply_to=reply_to,
+        reply_to=reply_to or identity.reply_to,
         correlation=correlation,
     )
 
@@ -211,7 +209,7 @@ async def _send_email_async(
         # never the message body/context (may carry OTP codes, ESD §16).
         logger.info(
             "email.sender transport=%s from=%s source=%s template=%s tenant_id=%s env=%s",
-            TRANSPORT, identity.email, identity.source, template_name,
+            platform_email.primary(), identity.email, identity.source, template_name,
             str(tenant.id) if tenant is not None else "-", settings.environment,
         )
         subject, body = await email_render.render(
@@ -232,7 +230,7 @@ async def _send_email_async(
         err_meta = err.as_audit_metadata()
         log_delivery_error(
             "email", err,
-            template=template_name, to=to,
+            template=template_name,
             sender_path=identity.source if identity is not None else "-",
         )
         raise  # task decides: permanent → no retry, transient → backoff
@@ -274,7 +272,7 @@ async def _send_email_async(
                     "id": email_log_id,
                     "status": delivery_status,
                     "mid": message_id or None,
-                    "transport": TRANSPORT,
+                    "transport": platform_email.transport(),
                     "from_email": identity.email if identity is not None else None,
                     "from_source": identity.source if identity is not None else None,
                 },
@@ -290,6 +288,7 @@ async def _send_email_async(
             {
                 "to": to,
                 "template": template_name,
+                "provider": platform_email.transport(),
                 "status": delivery_status,
                 "from_email": identity.email if identity is not None else None,
                 "from_source": identity.source if identity is not None else None,
@@ -308,7 +307,7 @@ async def _send_email_async(
         "tenant to confine it to"
     ),
     max_attempts_setting="delivery_max_retries",
-    backoff_seconds=60.0,
+    backoff_seconds=15.0,
     backoff_max_seconds=60.0,
     retry_on=(TransientDeliveryError,),
     bind=True,
@@ -337,7 +336,7 @@ def send_email(
 
     Failure handling:
       * PermanentDeliveryError → swallowed after logging + audit (no retry).
-      * TransientDeliveryError → fixed 60-second delay, capped at
+      * TransientDeliveryError → 15, 30, 60 seconds with jitter, capped at
         settings.delivery_max_retries; audited when retries are exhausted.
     """
     async def _task():
@@ -353,8 +352,8 @@ def send_email(
         # Already logged + audited inside _send_email_async. Do NOT re-raise  - 
         # a permanent failure must not consume the retry budget.
         logger.error(
-            "email.permanent_failure_final template=%s to=%s  -  not retrying. "
-            "ACTION: %s", template_name, to, err.hint,
+            "email.permanent_failure_final template=%s  -  not retrying. "
+            "ACTION: %s", template_name, err.hint,
         )
         return {"status": "failed", "error": err.error_name}
     except TransientDeliveryError:
@@ -413,6 +412,13 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
             row.id, row.status,
         )
         return {"status": row.status, "resent": False}
+
+    # COMPANY MAIL GOES OUT THROUGH THE COMPANY'S OWN MAILBOX (register I-20,
+    # 2026-12-14): a row queued with a connected mailbox never touches SES.
+    if row.mailbox_connection_id is not None:
+        from app.services.mailbox import outbound
+
+        return await outbound.deliver(session, row)
 
     # ── The sender validation chokepoint (Corporate Email System spec
     #    sections 10 and 11) ─────────────────────────────────────────────────
@@ -508,7 +514,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
         # STAMPED ON THE FAILURE PATH TOO. A row that failed still went out
         # over a transport, and knowing which one is most of the diagnosis.
         row.failed_at = datetime.now(timezone.utc)
-        row.transport = TRANSPORT
+        row.transport = platform_email.transport()
         await email_outbox.settle_thread_message(
             session, row.id, state=DELIVERY_FAILED, detail=err.error_name
         )
@@ -533,7 +539,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
     row.sent_at = datetime.now(timezone.utc)
     # RECORDED PER ROW, never inferred later: historical rows keep the
     # transport that carried them (older ones also went over SMTP).
-    row.transport = TRANSPORT
+    row.transport = platform_email.transport()
     row.error = None
     # The provider id is what a later SES delivery/bounce/complaint event is
     # matched back on (spec section 8).
@@ -557,7 +563,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
     queue=Queue.MAIL,
     rls="tenant",
     max_attempts_setting="delivery_max_retries",
-    backoff_seconds=60.0,
+    backoff_seconds=15.0,
     backoff_max_seconds=60.0,
     retry_on=(TransientDeliveryError,),
     bind=True,
@@ -3051,7 +3057,7 @@ def refresh_dashboard_views():
         "reads candidate_employments, the candidate's tenant-free employment history"
     ),
     max_attempts_setting="delivery_max_retries",
-    backoff_seconds=60.0,
+    backoff_seconds=15.0,
     backoff_max_seconds=60.0,
     retry_on=(TransientDeliveryError,),
     bind=True,
@@ -3387,3 +3393,77 @@ from app.workers import tasks_jobs  # noqa: E402,F401
 from app.workers import tasks_webhooks  # noqa: E402,F401
 # The direct-upload check (rebuild phase 3, task 3.7), registered the same way.
 from app.workers import tasks_uploads  # noqa: E402,F401
+
+
+# ── Company mailboxes (register I-20, 2026-12-14) ────────────────────────────
+
+
+@task(
+    name="pickready.sync_mailbox",
+    queue=Queue.MAIL,
+    rls="tenant",
+    max_attempts_setting="delivery_max_retries",
+    backoff_seconds=60.0,
+    backoff_max_seconds=300.0,
+)
+def sync_mailbox(connection_id: str):
+    """Read one connected mailbox from its cursor and file candidate replies.
+
+    Dispatched after a connect, by a push notification, and by the nightly
+    reconcile. Safe to run twice at once or out of order: `mailbox_messages`
+    is unique per provider message, so a message is filed exactly once.
+    """
+    async def _task():
+        from app.models.mailbox import MailboxConnection
+        from app.services.mailbox import service
+
+        tenant_id = await _resolve_tenant_id("mailbox", connection_id)
+        if tenant_id is None:
+            return {"status": "skipped", "reason": "mailbox not found"}
+        async with _tenant_worker_session(tenant_id) as session:
+            connection = await session.get(MailboxConnection, uuid.UUID(connection_id))
+            if connection is None:
+                return {"status": "skipped", "reason": "mailbox not found"}
+            await service.ensure_watch(session, connection)
+            report = await service.sync(session, connection)
+            await session.commit()
+            return {
+                "status": connection.status,
+                "fetched": report.fetched,
+                "new": report.new,
+                "matched": report.matched,
+                "posted": report.posted,
+                "cursor_reset": report.cursor_reset,
+            }
+
+    return _run(_task())
+
+
+@task(
+    name="pickready.reconcile_mailboxes",
+    queue=Queue.DATA_DUTIES,
+    rls="bypass",
+    rls_reason="a sweep: one run reads every tenant's connected mailboxes",
+)
+def reconcile_mailboxes():
+    """Nightly: re-read every active mailbox that can read replies, so a push
+    notification that never arrived costs a day at worst, and renew watches."""
+    async def _task():
+        from sqlalchemy import select
+
+        from app.models.mailbox import MAILBOX_ACTIVE, MailboxConnection
+
+        async with _worker_session() as session:
+            ids = (
+                await session.execute(
+                    select(MailboxConnection.id).where(
+                        MailboxConnection.status == MAILBOX_ACTIVE,
+                        MailboxConnection.can_read.is_(True),
+                    )
+                )
+            ).scalars().all()
+        for connection_id in ids:
+            dispatch("pickready.sync_mailbox", args=[str(connection_id)])
+        return {"dispatched": len(ids)}
+
+    return _run(_task())

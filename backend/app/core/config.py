@@ -78,7 +78,7 @@ def _parse_pairs(raw: str, setting: str) -> list[tuple[str, str]]:
 
 import os
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -363,7 +363,19 @@ class Settings(BaseSettings):
     # message, while "similar to our customers" keeps working.
     tavily_api_key: str = ""
 
-    # ── Outbound email: Amazon SES only (register I-20) ─────────────────────
+    # ── Outbound platform email (register I-60) ─────────────────────────────
+    # The primary is the Google Workspace SMTP relay. Amazon SES is the
+    # failover: used only when the primary certainly did not accept a message
+    # (`services/platform_email`). Empty failover turns it off.
+    email_provider: Literal["google_smtp", "ses"] = "google_smtp"
+    email_failover_provider: Literal["", "ses"] = ""
+    email_smtp_host: str = "smtp-relay.gmail.com"
+    email_smtp_port: int = 587
+    #: `ip`: the relay allowlists the egress address. `password`: SMTP AUTH.
+    email_smtp_auth_mode: Literal["ip", "password"] = "ip"
+    email_smtp_username: str = ""
+    email_smtp_password: str = ""
+    #
     #
     # The platform's own From identities. A company's approved sender
     # (`models/email_sender`) overrides the platform one for mail sent on its
@@ -406,6 +418,45 @@ class Settings(BaseSettings):
     # until this many minutes have passed since the last, and reading the
     # thread re-arms it immediately. Zero notifies on every message.
     candidate_message_notify_debounce_minutes: int = 10
+
+    # ── Company mailboxes: OAuth to Google Workspace / Microsoft 365 ────────
+    # (register I-20 as amended 2026-12-14; `services/mailbox`). Company mail
+    # leaves through the company's own connected mailbox, never SES.
+    #
+    #: Public origin of THIS API as the browser reaches it. The OAuth redirect
+    #: URIs are `<this>/api/v1/mailboxes/oauth/callback/<provider>` and must be
+    #: registered, character for character, in the Google and Microsoft app.
+    mailbox_oauth_redirect_base: str = ""
+    #: The OAuth app registrations. The secrets come from Secrets Manager in a
+    #: deployed environment, never from a file. Empty disables that provider
+    #: and the connect screen says so.
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    microsoft_oauth_client_id: str = ""
+    microsoft_oauth_client_secret: str = ""
+    #: `organizations` accepts any work or school account (multi-tenant app).
+    #: Personal Microsoft accounts are refused on purpose: a company mailbox
+    #: is a Microsoft 365 business mailbox.
+    microsoft_oauth_authority: str = "organizations"
+    #: Fernet keys, comma separated, NEWEST FIRST. Seals every stored refresh
+    #: token (`services/mailbox/crypto`). Required in production.
+    mailbox_token_keys: str = ""
+    #: Ask for the read scope (Gmail `gmail.readonly`, Graph `Mail.Read`) at
+    #: connect time so candidate replies can be synchronised. Gmail's is a
+    #: RESTRICTED scope: for a public app it needs Google's security
+    #: assessment, so a deployment still waiting on it sets this false and
+    #: company mail goes out with replies read from the company's own inbox.
+    mailbox_request_read_scope: bool = True
+    #: Gmail push (users.watch -> Cloud Pub/Sub -> POST /api/v1/webhooks/gmail).
+    #: Empty topic means no watch is started and the nightly reconcile alone
+    #: finds replies.
+    gmail_pubsub_topic: str = ""
+    #: A secret carried in the notification URL (`?token=`) of BOTH push
+    #: endpoints. The receiver refuses every call without it; an empty value
+    #: refuses everything. The payload is never trusted for content: it only
+    #: names a mailbox to re-read.
+    mailbox_webhook_token: str = ""
+    mailbox_sync_max_messages: int = 100
 
     # ── SES delivery tracking (Corporate Email System spec section 8) ───────
     #: The SNS topic SES publishes delivery/bounce/complaint events to. The
@@ -1150,15 +1201,15 @@ class Settings(BaseSettings):
     # (super_admin) role. Enforced in the API layer, not just seed/UI.
     owner_email: str = "manjuchro@gmail.com"
 
-    # Outbound-delivery retry cap. Email retries transient failures after a
-    # fixed 60-second delay. Permanent failures never retry.
+    # Outbound-delivery retry cap. Email retries transient failures with
+    # exponential backoff and jitter. Permanent failures never retry.
     delivery_max_retries: int = 3  # initial attempt + up to 3 retries
 
     @model_validator(mode="after")
     def validate_platform_senders(self) -> "Settings":
-        """Both platform From addresses are on the verified SES domain, or the
-        process refuses to boot. SES would reject every message from any other
-        domain at send time, one email at a time (register I-20)."""
+        """Both platform From addresses are on the platform domain, or the
+        process refuses to boot. The provider would reject every message from
+        any other domain at send time, one email at a time."""
         for name, value in (
             ("PLATFORM_SENDER_EMAIL", self.platform_sender_email),
             ("PLATFORM_SECURITY_SENDER_EMAIL", self.platform_security_sender_email),
@@ -1166,6 +1217,24 @@ class Settings(BaseSettings):
             local, _, domain = (value or "").strip().lower().partition("@")
             if not local or domain != PLATFORM_EMAIL_DOMAIN:
                 raise ValueError(f"{name} must be an address @{PLATFORM_EMAIL_DOMAIN}")
+        return self
+
+    @model_validator(mode="after")
+    def validate_email_provider(self) -> "Settings":
+        """A relay that cannot authenticate is refused at boot, not one failed
+        email at a time."""
+        if self.email_failover_provider and self.email_provider != "google_smtp":
+            raise ValueError("EMAIL_FAILOVER_PROVIDER needs EMAIL_PROVIDER=google_smtp")
+        if self.email_provider != "google_smtp":
+            return self
+        if not self.email_smtp_host.strip():
+            raise ValueError("EMAIL_SMTP_HOST is required for the google_smtp provider")
+        if self.email_smtp_auth_mode == "password" and not (
+            self.email_smtp_username.strip() and self.email_smtp_password
+        ):
+            raise ValueError(
+                "EMAIL_SMTP_AUTH_MODE=password needs EMAIL_SMTP_USERNAME and EMAIL_SMTP_PASSWORD"
+            )
         return self
 
     @property

@@ -79,14 +79,16 @@ const PLATFORM_MAILBOX = "platform-mailbox";
 interface SenderChoice {
   /** Active senders, the only ones the API accepts. */
   senders: EmailSender[];
-  /** A sender id, or PLATFORM_MAILBOX. */
+  /** A sender id, or PLATFORM_MAILBOX (post no sender: the server decides). */
   selected: string;
+  companyMailbox: string | null;
 }
 
 function initialChoice(list: EmailSenderList): SenderChoice {
   const senders = list.senders.filter((sender) => sender.status === "active");
-  const fallback = senders.find((sender) => sender.is_default);
-  return { senders, selected: fallback ? fallback.id : PLATFORM_MAILBOX };
+  const companyMailbox = list.company_mailbox ?? null;
+  const fallback = companyMailbox ? undefined : senders.find((sender) => sender.is_default);
+  return { senders, selected: fallback ? fallback.id : PLATFORM_MAILBOX, companyMailbox };
 }
 
 interface Editable extends EmailDraft {
@@ -310,8 +312,9 @@ export function EmailCompositionModal({
           {senderError ? (
             <InlineError>
               Your senders could not be loaded ({senderError}). This email will
-              go out from your default sender, or the Vivekium mailbox when
-              none is set.
+              go out from your connected company mailbox if there is one,
+              otherwise your default sender, or the Vivekium mailbox when none
+              is set.
             </InlineError>
           ) : senderChoice && senderChoice.senders.length > 0 ? (
             <FormField label="Send from" htmlFor="email-sender">
@@ -325,9 +328,10 @@ export function EmailCompositionModal({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {senderChoice.senders.some((s) => s.is_default) ? null : (
+                  {!senderChoice.companyMailbox &&
+                  senderChoice.senders.some((s) => s.is_default) ? null : (
                     <SelectItem value={PLATFORM_MAILBOX}>
-                      Vivekium mailbox
+                      {senderChoice.companyMailbox ?? "Vivekium mailbox"}
                     </SelectItem>
                   )}
                   {senderChoice.senders.map((sender) => (

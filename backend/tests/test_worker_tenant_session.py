@@ -59,6 +59,7 @@ from tests import comms_world
 #: reviewed change to this set, and so a revert to bypass is visible here.
 CONVERTED = {
     "pickready.send_lifecycle_email",
+    "pickready.sync_mailbox",
     "pickready.send_credit_warning_email",
     "pickready.send_credit_invoice_email",
     # Proven by `test_vhint_core.py`, which runs both for real.

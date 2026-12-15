@@ -2,7 +2,7 @@
 
 Moved here on 2026-09-24 from the SMS sender module, where it had lived
 since the SMS path was the first transport to need it. The email transport
-(`ses_service`) imported it from the SMS module, so retiring SMS would have
+imported it from the SMS module, so retiring SMS would have
 taken the email path's failure classes with it. The classes and
 `log_delivery_error` are unchanged; only their address moved.
 
@@ -24,9 +24,17 @@ validation text, never our payload.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+_ADDRESS = re.compile(r"[^\s'\"<>,;:/]+@[^\s'\"<>,;]+")
+
+
+def scrub_addresses(text: str) -> str:
+    """Provider text quotes addresses; none reaches an exception or a log."""
+    return _ADDRESS.sub("<address>", text)
 
 
 class DeliveryError(Exception):
@@ -45,8 +53,11 @@ class DeliveryError(Exception):
         error_name: str | None,
         message: str,
         hint: str = "",
+        cause: str = "other",
     ) -> None:
         self.provider = provider
+        #: A fixed word (for example `recipient_not_verified`), safe to log.
+        self.cause = cause
         self.status = status
         self.error_name = error_name or ""
         self.provider_message = message

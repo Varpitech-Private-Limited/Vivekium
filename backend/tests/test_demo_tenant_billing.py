@@ -83,7 +83,7 @@ async def test_a_demo_tenant_is_flagged(tenant_id: str) -> None:
     try:
         async with factory() as s:
             async with superadmin_scope(s):
-                assert await credits.is_demo_tenant(s, uuid.UUID(tenant_id)), (
+                assert await credits.is_billing_exempt(s, uuid.UUID(tenant_id)), (
                     f"{tenant_id} is not marked is_demo; migration 0037 did not "
                     "apply, and this tenant will be billed like a real customer"
                 )
@@ -142,7 +142,7 @@ async def test_a_paying_tenant_in_deficit_is_still_gated() -> None:
         async with factory() as s:
             async with s.begin():
                 async with superadmin_scope(s):
-                    assert not await credits.is_demo_tenant(s, fx.id)
+                    assert not await credits.is_billing_exempt(s, fx.id)
                     # Consume without granting: straight into deficit.
                     await credits.consume(
                         s,

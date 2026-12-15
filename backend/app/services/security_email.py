@@ -1,4 +1,4 @@
-"""The platform security email: fixed templates, the platform sender, SES.
+"""The platform security email: fixed templates, the platform sender.
 
 WHY THIS IS NOT `pickready.send_email`
 --------------------------------------
@@ -15,7 +15,7 @@ security code must carry none of that (auth spec 10.3). So this module has:
   `email_sender_resolution.security_identity`. Never a tenant sender and
   never a From address taken from a payload; the task signature has no field
   for one.
-* SES ONLY, no other transport exists to fall back to.
+* THE PLATFORM SERVICE ONLY (`platform_email`): Google first, SES as failover.
 * NO LOGGED CONTEXT. The context holds the code; nothing here writes it to a
   log, an audit row or an exception message.
 
@@ -28,6 +28,8 @@ separate queue is a later change to the transport, not to this module.
 """
 from __future__ import annotations
 
+import hashlib
+import logging
 import re
 from typing import Any
 
@@ -36,14 +38,30 @@ from app.core.config import get_settings
 __all__ = [
     "SECURITY_EMAIL_TASK",
     "TEMPLATES",
+    "UNDELIVERABLE_DETAIL",
     "SecurityEmailRefused",
     "deliver",
     "dispatch_security_email",
+    "mark_undeliverable",
     "render",
+    "take_undeliverable",
     "validate",
 ]
 
 SECURITY_EMAIL_TASK = "pickready.send_security_email"
+
+logger = logging.getLogger(__name__)
+
+#: The sentence a person sees when the last security email to their address
+#: was refused by the email provider. No em dash.
+UNDELIVERABLE_DETAIL = (
+    "We could not send an email to this address. Check that it is spelled "
+    "correctly or use a different address. If it keeps happening, contact "
+    "support."
+)
+
+_UNDELIVERABLE_NS = "security_email_undeliverable"
+_UNDELIVERABLE_TTL = 3600
 
 _CODE_RE = re.compile(r"^\d{6}$")
 
@@ -159,17 +177,17 @@ def render(template: str, context: dict[str, Any]) -> tuple[str, str]:
 
 
 async def deliver(*, to: str, subject: str, html: str, text: str) -> str | None:
-    """Send through SES from the platform security sender.
+    """Send from the platform security sender.
 
     Raises the shared delivery taxonomy (`services/delivery_errors`) from the
     transport, so the task retries a transient failure and stops on a
     permanent one.
     """
-    from app.services import ses_service
+    from app.services import platform_email
     from app.services.email_sender_resolution import security_identity
 
     identity = security_identity()
-    return await ses_service.send_email_async(
+    return await platform_email.send_email_async(
         from_email=identity.email,
         from_name=identity.name,
         to=to,
@@ -177,6 +195,7 @@ async def deliver(*, to: str, subject: str, html: str, text: str) -> str | None:
         html=html,
         text=text,
         correlation={"kind": "security"},
+        security=True,
     )
 
 
@@ -198,3 +217,51 @@ def dispatch_security_email(
         dispatch_after_commit(session, SECURITY_EMAIL_TASK, args=args)
     else:
         dispatch(SECURITY_EMAIL_TASK, args=args)
+
+
+def _undeliverable_scope(template: str, context: dict[str, Any]) -> str | None:
+    """Which request may hear that a send failed.
+
+    Registration sends one email to every address (a code to a new one, a
+    notice to an existing one), so its failure says nothing about whether an
+    account exists; a password change belongs to the signed-in person. A
+    password RESET writes only to an address with an account, so its failure
+    is never shown (enumeration safe) and has no scope.
+    """
+    if template in ("security_code_registration", "account_exists_notice"):
+        return "registration"
+    if template == "security_code_password" and context.get("action") == "change":
+        return "password_change"
+    return None
+
+
+def _undeliverable_key(scope: str, to: str) -> tuple[str, str]:
+    digest = hashlib.sha256(to.strip().lower().encode("utf-8")).hexdigest()
+    return f"{_UNDELIVERABLE_NS}:{scope}", digest
+
+
+async def mark_undeliverable(to: str, template: str, context: dict[str, Any]) -> None:
+    """Remember, for an hour, that this security email was refused."""
+    from app.core import kv
+
+    scope = _undeliverable_scope(template, context)
+    if scope is None:
+        return
+    pk, sk = _undeliverable_key(scope, to)
+    try:
+        await kv.set(pk, "1", _UNDELIVERABLE_TTL, sk=sk)
+    except kv.KvUnavailable:
+        logger.exception("security_email.undeliverable_not_recorded template=%s", template)
+
+
+async def take_undeliverable(scope: str, to: str) -> bool:
+    """True once if the last `scope` email to `to` was refused; clears it, so
+    the next request sends again (an address verified meanwhile then works)."""
+    from app.core import kv
+
+    pk, sk = _undeliverable_key(scope, to)
+    try:
+        return await kv.get_and_delete(pk, sk) is not None
+    except kv.KvUnavailable:
+        logger.warning("security_email.undeliverable_unreadable scope=%s", scope)
+        return False

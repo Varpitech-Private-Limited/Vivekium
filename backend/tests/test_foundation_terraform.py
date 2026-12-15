@@ -132,11 +132,34 @@ def test_the_worker_sends_mail_only_as_the_platform_identity():
     """Register I-20: SES only, through the configuration set. The worker may
     send as the mail module's identity and set, never as any identity."""
     iam = _source(MODULES / "functions" / "iam.tf")
-    assert "identity/*" not in iam and "configuration-set/*" not in iam
+    assert "configuration-set/*" not in iam
+    # identity/* appears once: the sandbox recipient grant, pinned to the
+    # platform senders by ses:FromAddress (EMAIL_DELIVERY_2026-12-14).
+    assert iam.count("identity/*") == 1
+    assert re.search(
+        r'sid\s*=\s*"SandboxRecipients".*?identity/\*"\]\s*\n\s*condition\s*\{\s*\n'
+        r'\s*test\s*=\s*"StringEquals"\s*\n\s*variable\s*=\s*"ses:FromAddress"\s*\n'
+        r'\s*values\s*=\s*var\.mail_from_addresses',
+        iam, re.S,
+    )
     assert re.search(r'actions\s*=\s*\["ses:SendEmail", "ses:SendRawEmail"\]\s*\n\s*resources\s*=\s*var\.mail_resource_arns', iam)
     call = _module_call(_source(PRODUCTION / "main.tf"), "functions")
     assert "mail_resource_arns     = [module.mail.identity_arn, module.mail.configuration_set_arn]" in call
+    assert 'mail_from_addresses    = ["contact@${var.domain}", "noreply@${var.domain}"]' in call
     assert "SES_CONFIGURATION_SET          = module.mail.configuration_set_name" in call
+    assert 'EMAIL_PROVIDER          = "google_smtp"' in call
+    assert 'EMAIL_FAILOVER_PROVIDER = "ses"' in call
+
+
+def test_mail_events_reach_the_api_route_that_records_them():
+    """They went to a queue nothing read, so no bounce was ever recorded."""
+    mail = (MODULES / "mail" / "main.tf").read_text(encoding="utf-8")
+    assert "sns_destination" in mail
+    assert "kms_master_key_id = aws_kms_key.events.arn" in mail
+    assert "aws_sqs_queue" not in mail and "aws_cloudwatch_event" not in mail
+    call = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
+    assert "SES_SNS_TOPIC_ARN              = module.mail.events_topic_arn" in call
+    assert "/api/v1/email-senders/events/ses" in call
 
 
 def test_each_function_runs_the_image_of_its_runtime():

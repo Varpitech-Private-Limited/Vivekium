@@ -91,17 +91,25 @@ module "functions" {
     FRONTEND_URL = local.app_origin
     # The business site holds the sign-in page and calls the API here (V-51).
     CORS_ALLOWED_ORIGINS = "https://${var.domain}"
+    # Google and Microsoft send a connecting company back here (register I-58).
+    MAILBOX_OAUTH_REDIRECT_BASE = local.app_origin
     # The provider sign-in (register I-35); the migrate function seeds its row.
     OWNER_EMAIL = "manjunath@${var.domain}"
     # The bucket browsers upload to and every application file lives in (task 3.7).
     S3_BUCKET = module.storage.buckets["uploads"].name
 
-    # Email is SES only (register I-20); every send names the configuration set.
+    # Google Workspace SMTP relay first, Amazon SES only when Google certainly
+    # did not accept a message (register I-60, docs/operations/EMAIL_DELIVERY.md).
+    EMAIL_PROVIDER          = "google_smtp"
+    EMAIL_FAILOVER_PROVIDER = "ses"
+    # The SES failover; also names every SES send.
     SES_CONFIGURATION_SET          = module.mail.configuration_set_name
+    SES_SNS_TOPIC_ARN              = module.mail.events_topic_arn
     PLATFORM_SENDER_EMAIL          = "contact@${var.domain}"
     PLATFORM_SECURITY_SENDER_EMAIL = "noreply@${var.domain}"
   })
   mail_resource_arns     = [module.mail.identity_arn, module.mail.configuration_set_arn]
+  mail_from_addresses    = ["contact@${var.domain}", "noreply@${var.domain}"]
   parameter_path         = "/vivekium/production/"
   vpc_id                 = module.network.vpc_id
   subnet_ids             = module.network.private_subnet_ids
@@ -175,6 +183,8 @@ module "mail" {
   name_prefix = local.name_prefix
   domain      = var.domain
   zone_id     = aws_route53_zone.this.zone_id
+
+  events_webhook_url = "https://app.${var.domain}/api/v1/email-senders/events/ses"
 }
 
 module "schedules" {

@@ -63,5 +63,19 @@ resource "aws_route53_record" "apex_txt" {
   name    = var.domain
   type    = "TXT"
   ttl     = 1800
-  records = ["google-site-verification=C4kfklB6wX73nIHFHFD_MUtTdiwNy-oCtfsuXGwPZvY"]
+  records = [
+    "google-site-verification=C4kfklB6wX73nIHFHFD_MUtTdiwNy-oCtfsuXGwPZvY",
+    # Platform and company mail is sent by Google Workspace (register I-60).
+    "v=spf1 include:_spf.google.com ~all",
+  ]
+}
+
+# Google Workspace DKIM public key (Admin console, Authenticate email,
+# 2026-12-15). One TXT string holds 255 characters, so the value is split.
+resource "aws_route53_record" "google_dkim" {
+  zone_id = aws_route53_zone.this.zone_id
+  name    = "google._domainkey.${var.domain}"
+  type    = "TXT"
+  ttl     = 1800
+  records = ["v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyuXfwdZnoFMC5t9mKcf616M3luqBMqfKczEkxIiQxFtJErjcdUhXdnu2BwWfB7gfRENfyfcg2CozJErZVvDJExCRJOrYUqVBh4X2IklK8koSwHg0rWqGTMDZu5SRNyN6PpqzaAuJhilbSUxoWX/N/26ZQ9YUYvAiSN9GHJyvkbONPdZhEfZQfQy1rAS4rQUa4\"\"uBSuRAEvP/ZGBexsduWEHroxlc/RQ/4SLahkD2+2zw25zmFpxk3B6Rv/TueUoBM8a4rfd/fdr2Vl9eE2dcPipvK032fvhNo7eCKQ4bTBLR02llrDWBm5nd+WUd671IsjVtxgDzaLB2gi9K8x7p36QIDAQAB"]
 }

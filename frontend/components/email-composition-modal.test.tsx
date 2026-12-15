@@ -123,6 +123,21 @@ describe("EmailCompositionModal sender", () => {
     expect("sender_id" in body).toBe(false);
   });
 
+  it("names the connected company mailbox and posts no sender, even with a default", async () => {
+    permissions.granted = new Set(["manage_email_senders"]);
+    api.apiGet.mockResolvedValue({
+      senders: [sender({ id: "s-1", is_default: true })],
+      can_manage: true,
+      can_authorize: false,
+      company_mailbox: "hr@acme.example",
+    });
+    renderModal();
+
+    expect(await screen.findByText("hr@acme.example")).toBeTruthy();
+    const body = await sendManually();
+    expect("sender_id" in body).toBe(false);
+  });
+
   it("never asks for the senders list without the capability to read it", async () => {
     renderModal();
 

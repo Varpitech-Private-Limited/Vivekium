@@ -1,22 +1,9 @@
-"""Outbound email over Amazon SES, the only transport (register I-20).
+"""Amazon SES transport: the failover provider (register I-60).
 
-This module owns the SES send plus SES-specific failure classification; the
-resilience taxonomy (PermanentDeliveryError / TransientDeliveryError) is
-imported from `app.services.delivery_errors`, so the task layer's retry policy
-is the same for every email. Which From identity a message carries is decided
-once, in `services/email_sender_resolution`; this module sends exactly the
-identity it is handed.
+Used only by `services/platform_email`, which builds and validates the
+message and decides whether SES is tried at all.
 
-ASSUMPTION (spec section 6): the spec's FastAPI -> SQS -> worker -> SES chain
-maps onto the EXISTING dispatch system. Email jobs already leave the request
-handler through `dispatch("pickready.send_email" / "pickready.send_lifecycle_email")`
-to the mail queue, which is this platform's durable async stage; standing up a
-second queue for the same property would be two implementations of one
-concept. This module is only the last hop, worker -> SES.
-
-An ACTIVE corporate sender's address IS the From address: SES sends for any
-identity the ACCOUNT has verified (domain or address), no mailbox password
-involved.
+This module owns the SES send and SES-specific failure classification.
 
 The boto3 client is built with explicit connect/read timeouts and a bounded
 retry count, same as `workers/dispatch`: botocore's default is a 60-second
@@ -29,25 +16,18 @@ role), and no message body, OTP or recipient list is ever logged.
 from __future__ import annotations
 
 import asyncio
-import base64
 import logging
 import re
-from email.mime.application import MIMEApplication
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
-from email.utils import formataddr, make_msgid
 from typing import Any
 
 from app.core.config import get_settings
 from app.services.delivery_errors import (
     PermanentDeliveryError,
     TransientDeliveryError,
+    scrub_addresses,
 )
 
 logger = logging.getLogger(__name__)
-
-#: Recorded on every `email_log` row (`transport`). There is one.
-TRANSPORT = "ses"
 
 #: SES error codes that mean "this exact message will fail forever": the
 #: identity is not verified, the account is paused, or SES rejected the
@@ -90,54 +70,6 @@ _TAG_KEYS: tuple[str, ...] = (
 )
 
 
-def _build_message(
-    from_email: str,
-    from_name: str,
-    to: str,
-    subject: str,
-    html: str,
-    text: str | None,
-    attachments: list[dict] | None,
-    reply_to: str | None = None,
-) -> tuple[MIMEMultipart | MIMEText, str]:
-    """Assemble a MIME message. Returns (message, message_id).
-
-    Body is multipart/alternative (text + html) when a plain-text part is
-    supplied, else a single html part. When attachments are present the whole
-    thing is wrapped in a multipart/mixed envelope.
-    """
-    message_id = make_msgid()
-
-    if text:
-        body: MIMEMultipart | MIMEText = MIMEMultipart("alternative")
-        body.attach(MIMEText(text, "plain", "utf-8"))
-        body.attach(MIMEText(html, "html", "utf-8"))
-    else:
-        body = MIMEText(html, "html", "utf-8")
-
-    if attachments:
-        root: MIMEMultipart | MIMEText = MIMEMultipart("mixed")
-        root.attach(body)
-        for att in attachments:
-            # [{"filename": str, "content": <base64 str>}] (e.g. the .ics on an
-            # interview invite); MIMEApplication takes the decoded bytes.
-            raw = att["content"]
-            data = base64.b64decode(raw) if isinstance(raw, str) else raw
-            part = MIMEApplication(data, Name=att["filename"])
-            part["Content-Disposition"] = f'attachment; filename="{att["filename"]}"'
-            root.attach(part)
-    else:
-        root = body
-
-    root["From"] = formataddr((from_name, from_email))
-    root["To"] = to
-    root["Subject"] = subject
-    root["Message-ID"] = message_id
-    if reply_to:
-        root["Reply-To"] = reply_to
-    return root, message_id
-
-
 def _message_tags(correlation: dict[str, Any] | None) -> list[dict[str, str]]:
     """SES message tags for the ids this product correlates a send on.
 
@@ -157,6 +89,40 @@ def _message_tags(correlation: dict[str, Any] | None) -> list[dict[str, str]]:
         if _TAG_SAFE.match(text):
             tags.append({"Name": key, "Value": text})
     return tags
+
+
+def _cause(code: str, message: str, from_email: str) -> str:
+    """A fixed word for a refusal, derived from the raw text and safe to log."""
+    if code.startswith("AccessDenied"):
+        return "iam_denied"
+    low = message.lower()
+    if "not verified" in low:
+        return "sender_not_verified" if from_email.lower() in low else "recipient_not_verified"
+    if code in {"Throttling", "TooManyRequestsException", "LimitExceededException"} or "quota" in low:
+        return "quota"
+    return "other"
+
+
+def _permanent_hint(cause: str) -> str:
+    """What to do about a permanent SES refusal, by its cause."""
+    if cause == "iam_denied":
+        return (
+            "IAM refused the send. ACTION: the function role needs ses:SendEmail "
+            "and ses:SendRawEmail on the From identity, the configuration set "
+            "and, while the account is in the SES sandbox, the recipient's "
+            "identity (infra/modules/functions/iam.tf)."
+        )
+    if cause == "recipient_not_verified":
+        return (
+            "SES sandbox: the recipient is not a verified identity. ACTION: "
+            "verify the recipient address in SES (ap-south-1), or get SES "
+            "production access."
+        )
+    return (
+        "SES permanently rejected the message. ACTION: verify the From identity "
+        "(domain or address) in this SES account and region, and check the "
+        "account is not paused or sandboxed."
+    )
 
 
 def _ses_client():
@@ -186,27 +152,14 @@ def reset_client() -> None:
     _client = None
 
 
-async def send_email_async(
-    from_email: str,
-    from_name: str,
-    to: str,
-    subject: str,
-    html: str,
-    text: str | None = None,
-    attachments: list[dict] | None = None,
-    reply_to: str | None = None,
-    correlation: dict[str, Any] | None = None,
+async def send(
+    from_email: str, to: str, raw: bytes, correlation: dict[str, Any] | None = None
 ) -> str | None:
-    """Send one email through SES. Returns the SES MessageId on success.
+    """Send one built MIME message through SES. Returns the SES MessageId.
 
     Raises PermanentDeliveryError or TransientDeliveryError from the shared
     taxonomy; never logs a body.
     """
-    message, _mime_id = _build_message(
-        from_email, from_name, to, subject, html, text, attachments,
-        reply_to=reply_to,
-    )
-    raw = message.as_bytes()
     client = _ses_client()
 
     from botocore.exceptions import (  # imported here like boto3 itself
@@ -252,23 +205,23 @@ async def send_email_async(
         response = await asyncio.to_thread(client.send_email, **send_kwargs)
     except ClientError as exc:
         code = str(exc.response.get("Error", {}).get("Code", ""))
-        provider_message = str(exc.response.get("Error", {}).get("Message", ""))[:500]
+        raw_message = str(exc.response.get("Error", {}).get("Message", ""))[:500]
+        cause = _cause(code, raw_message, from_email)
+        # SES quotes addresses (and identity ARNs that end in one); none of
+        # them reaches an exception, a log or an audit row.
+        provider_message = scrub_addresses(raw_message)
         status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+        # `from None`: the chained ClientError would print the raw message.
         if code in _PERMANENT_CODES:
             raise PermanentDeliveryError(
-                "ses", status, code, provider_message,
-                hint=(
-                    "SES permanently rejected the message. ACTION: verify the "
-                    "From identity (domain or address) in this SES account and "
-                    "region, and check the account is not paused or sandboxed."
-                ),
-            ) from exc
+                "ses", status, code, provider_message, hint=_permanent_hint(cause), cause=cause,
+            ) from None
         # Throttling, quota, 5xx and anything unclassified: give a retry a
         # chance rather than dropping the message.
         raise TransientDeliveryError(
             "ses", status, code or type(exc).__name__, provider_message,
-            hint="Transient SES failure, retrying with backoff.",
-        ) from exc
+            hint="Transient SES failure, retrying with backoff.", cause=cause,
+        ) from None
     except (BotoConnectionError, BotoCoreError, OSError) as exc:
         raise TransientDeliveryError(
             "ses", None, type(exc).__name__, str(exc) or repr(exc),

@@ -209,6 +209,7 @@ REPO = WORKERS.parents[2]
 EXPECTED_QUEUE = {
     "pickready.razorpay_event": Queue.WAITING_PERSON,
     "pickready.inbound_reply": Queue.WAITING_PERSON,
+    "pickready.mailbox_push": Queue.WAITING_PERSON,
     "pickready.send_security_email": Queue.WAITING_PERSON,
     "pickready.process_candidate_project": Queue.WAITING_PERSON,
     "pickready.generate_candidate_questions": Queue.WAITING_PERSON,
@@ -238,6 +239,7 @@ EXPECTED_QUEUE = {
     "pickready.notify_candidate_of_message": Queue.MAIL,
     "pickready.notify_support_message": Queue.MAIL,
     "pickready.send_bgv_inquiry": Queue.MAIL,
+    "pickready.sync_mailbox": Queue.MAIL,
     "pickready.send_credit_warning_email": Queue.MAIL,
     "pickready.send_credit_invoice_email": Queue.MAIL,
     "pickready.cascade_erasure": Queue.DATA_DUTIES,
