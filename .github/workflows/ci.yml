@@ -12,13 +12,20 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # release.yml runs the whole suite through this when no pull request run
+  # recorded the tree it is about to release.
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   pull-requests: read # dorny/paths-filter lists the changed files through the API
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.full && 'full' || 'event' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -67,10 +74,10 @@ jobs:
               - '!frontend/**'
       - id: out
         env:
-          IS_PR: ${{ github.event_name == 'pull_request' }}
+          RUN_ALL: ${{ github.event_name == 'workflow_dispatch' || inputs.full == true }}
           BACKEND_CHANGED: ${{ steps.filter.outputs.backend }}
         run: |
-          if [ "$IS_PR" = "false" ] || [ "$BACKEND_CHANGED" = "true" ]; then
+          if [ "$RUN_ALL" = "true" ] || [ "$BACKEND_CHANGED" = "true" ]; then
             echo "backend=true" >> "$GITHUB_OUTPUT"
           else
             echo "backend=false" >> "$GITHUB_OUTPUT"
@@ -148,8 +155,8 @@ jobs:
       - name: Tests of this shard
         working-directory: backend
         run: |
-          files="$(python scripts/shard_tests.py --shard ${{ matrix.shard }} --of 4)"
-          pytest -q --no-header --cov --cov-report= --junitxml=junit.xml $files
+          mapfile -t files < <(python scripts/shard_tests.py --shard ${{ matrix.shard }} --of 4)
+          pytest -q --no-header --cov --cov-report= --junitxml=junit.xml "${files[@]}"
 
       # `eval_retrieval --gate` checks the harness against its fixture, not
       # retrieval quality; all three evals are offline and stubbed.
@@ -523,10 +530,10 @@ jobs:
       # area skips its steps instead of leaving the check absent.
       - name: Run or short-circuit
         env:
-          IS_PR: ${{ github.event_name == 'pull_request' }}
+          RUN_ALL: ${{ github.event_name == 'workflow_dispatch' || inputs.full == true }}
           AREA_CHANGED: ${{ steps.changes.outputs.area }}
         run: |
-          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+          if [ "$RUN_ALL" = "true" ] || [ "$AREA_CHANGED" = "true" ]; then
             echo "RUN=true" >> "$GITHUB_ENV"
           else
             echo "RUN=false" >> "$GITHUB_ENV"
@@ -647,10 +654,10 @@ jobs:
       # area skips its steps instead of leaving the check absent.
       - name: Run or short-circuit
         env:
-          IS_PR: ${{ github.event_name == 'pull_request' }}
+          RUN_ALL: ${{ github.event_name == 'workflow_dispatch' || inputs.full == true }}
           AREA_CHANGED: ${{ steps.changes.outputs.area }}
         run: |
-          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+          if [ "$RUN_ALL" = "true" ] || [ "$AREA_CHANGED" = "true" ]; then
             echo "RUN=true" >> "$GITHUB_ENV"
           else
             echo "RUN=false" >> "$GITHUB_ENV"
@@ -858,10 +865,10 @@ jobs:
       # area skips its steps instead of leaving the check absent.
       - name: Run or short-circuit
         env:
-          IS_PR: ${{ github.event_name == 'pull_request' }}
+          RUN_ALL: ${{ github.event_name == 'workflow_dispatch' || inputs.full == true }}
           AREA_CHANGED: ${{ steps.changes.outputs.area }}
         run: |
-          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+          if [ "$RUN_ALL" = "true" ] || [ "$AREA_CHANGED" = "true" ]; then
             echo "RUN=true" >> "$GITHUB_ENV"
           else
             echo "RUN=false" >> "$GITHUB_ENV"
@@ -991,10 +998,10 @@ jobs:
 
       - name: Run or short-circuit
         env:
-          IS_PR: ${{ github.event_name == 'pull_request' }}
+          RUN_ALL: ${{ github.event_name == 'workflow_dispatch' || inputs.full == true }}
           AREA_CHANGED: ${{ steps.changes.outputs.area }}
         run: |
-          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+          if [ "$RUN_ALL" = "true" ] || [ "$AREA_CHANGED" = "true" ]; then
             echo "RUN=true" >> "$GITHUB_ENV"
           else
             echo "RUN=false" >> "$GITHUB_ENV"
@@ -1086,10 +1093,10 @@ jobs:
 
       - name: Run or short-circuit
         env:
-          IS_PR: ${{ github.event_name == 'pull_request' }}
+          RUN_ALL: ${{ github.event_name == 'workflow_dispatch' || inputs.full == true }}
           AREA_CHANGED: ${{ steps.changes.outputs.area }}
         run: |
-          if [ "$IS_PR" = "false" ] || [ "$AREA_CHANGED" = "true" ]; then
+          if [ "$RUN_ALL" = "true" ] || [ "$AREA_CHANGED" = "true" ]; then
             echo "RUN=true" >> "$GITHUB_ENV"
           else
             echo "RUN=false" >> "$GITHUB_ENV"
@@ -1165,6 +1172,18 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
 
+  # A push to main runs only CodeQL, the security scan, the approval-gate check
+  # and this: the pull request already tested the tree (release.yml checks the
+  # record), and only main may save the pip cache.
+  warm-caches:
+    name: Save the caches
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup-backend
+
   # The one result branch protection should require. It needs every job above,
   # runs even when one fails, and accepts only success or a skip the workflow
   # intended (an area that did not change).
@@ -1185,6 +1204,7 @@ jobs:
       - workflow-lint
       - images
       - codeql
+      - warm-caches
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1195,3 +1215,19 @@ jobs:
           bad="$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"' <<<"$RESULTS")"
           if [ -n "$bad" ]; then echo "::error::Not green:"; echo "$bad"; exit 1; fi
           echo "every job passed or was skipped on purpose"
+
+      # A green pull request run leaves the Git tree it tested, so the release
+      # of that same tree need not run the suite again (release.yml, `tested`).
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - if: github.event_name == 'pull_request'
+        id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'pull_request'
+        run: echo "${{ steps.tree.outputs.tree }}" > tested-tree.txt
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: tested-tree.txt
+          retention-days: 30
