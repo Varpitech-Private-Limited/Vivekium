@@ -81,9 +81,11 @@ QUEUE_GRACE = 120
 #: An `accepted` row not claimed by now lost its start. Fargate needs longer.
 START_GRACE = {"lambda": 300, "ecs": 900}
 #: A worker beats every `HEARTBEAT_INTERVAL`; this many seconds of silence and
-#: it is presumed lost. Twenty missed beats, longer than any single DB stall.
+#: it is presumed lost. Five missed beats. Must stay below the queue visibility
+#: timeout minus the function timeout (infra/modules/queues): a worker killed at
+#: its timeout is redelivered then, and must already look dead (REL-D02).
 HEARTBEAT_INTERVAL = 30
-STALE_HEARTBEAT = 600
+STALE_HEARTBEAT = 150
 #: While the sweep re-drives a row it holds a lease so a second sweep skips it.
 LEASE = 120
 MAX_DISPATCH_ATTEMPTS = 8
@@ -165,6 +167,9 @@ async def claim(session: AsyncSession, run_id: str, *, now: datetime | None = No
                     BackgroundJob.state.in_(WAITING_TO_START),
                     and_(
                         BackgroundJob.state.in_(IN_FLIGHT),
+                        # A dead NON-idempotent run is never re-executed (REL-D03):
+                        # the sweep fails it `worker_lost`, as `decide` promises.
+                        BackgroundJob.idempotent.is_(True),
                         func.coalesce(
                             BackgroundJob.heartbeat_at, BackgroundJob.started_at
                         )

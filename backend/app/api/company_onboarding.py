@@ -664,13 +664,30 @@ async def onboarding_purchase(
 ) -> dict:
     """Buy Now during registration: the plan id from the published list."""
     registration, tenant = await _verified_registration(session, registration_id, lock=True)
-    if tenant.public_demo:
+    free = not get_settings().payments_enabled
+    if tenant.public_demo and not free:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Demo workspaces do not use a payment gateway.",
         )
     if await onboarding.has_paid(session, tenant.id):
         raise HTTPException(status_code=409, detail=ALREADY_PAID_DETAIL)
+    if free:
+        # Real payments are off (owner, 2026-12-16): the plan is granted now.
+        try:
+            purchase = await credit_packs.grant_free_purchase(
+                session, tenant, registration.user_id, body.plan_id
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        await audit(
+            session, tenant_id=tenant.id, actor_user_id=registration.user_id,
+            action=onboarding.AUDIT_PAYMENT_VERIFIED, target_type="tenant",
+            target_id=tenant.id, metadata={"granted": True, "free": True},
+        )
+        await session.commit()
+        return {"settled": True, "razorpay_order_id": purchase.razorpay_order_id,
+                "razorpay_key_id": "", "total_inr": 0}
     try:
         purchase = await credit_packs.create_purchase(
             session, tenant, registration.user_id, plan_id=body.plan_id

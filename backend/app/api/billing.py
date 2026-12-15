@@ -36,6 +36,7 @@ from app.api.deps import (
     get_tenant_db,
     require_capability,
 )
+from app.core.config import get_settings
 from app.core.db import get_session
 from app.models.billing import (
     CREDIT_VALIDITY_MONTHS,
@@ -382,6 +383,36 @@ async def plan_quotes(
     )
 
 
+async def _grant_free(
+    session: AsyncSession, tenant: Tenant, user: CurrentUser, plan_id: str
+) -> CreditPurchaseCreatedOut:
+    """Buy Now while real payments are off: grant the plan, charge nothing."""
+    try:
+        purchase = await credit_packs.grant_free_purchase(
+            session, tenant, user.user_id, plan_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await audit(
+        session, tenant_id=tenant.id, actor_user_id=user.user_id,
+        action="credit_purchase_free_granted", target_type="credit_purchase",
+        target_id=purchase.id,
+        metadata={"pack_slug": purchase.pack_slug, "credits": purchase.credits_purchased},
+    )
+    return CreditPurchaseCreatedOut(
+        purchase_id=purchase.id,
+        razorpay_order_id=purchase.razorpay_order_id,
+        razorpay_key_id="",
+        settled=True,
+        total_inr=0,
+        credits=purchase.credits_purchased,
+        bonus_credits=purchase.bonus_credits,
+        subtotal_inr=0,
+        setup_fee_inr=0,
+        gst_inr=0,
+    )
+
+
 @router.post("/purchase", response_model=CreditPurchaseCreatedOut)
 async def create_credit_purchase(
     body: CreditPurchaseIn,
@@ -396,6 +427,8 @@ async def create_credit_purchase(
     page can show the reason verbatim.
     """
     tenant = await _tenant_or_404(session, user.tenant_id)
+    if not get_settings().payments_enabled:
+        return await _grant_free(session, tenant, user, body.plan_id)
     _refuse_public_demo_gateway(tenant)
     try:
         purchase = await credit_packs.create_purchase(

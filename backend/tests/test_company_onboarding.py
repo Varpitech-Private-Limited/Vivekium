@@ -302,7 +302,29 @@ async def test_an_address_with_an_account_gets_a_notice_and_the_same_answer(worl
 
 # ── Payment ─────────────────────────────────────────────────────────────────
 
+async def test_with_payments_off_buying_a_plan_grants_it_free_and_unlocks_activation(world) -> None:
+    """Owner, 2026-12-16: no Razorpay. The plan is granted at once, nothing is
+    charged, and activation opens (the default: PAYMENTS_ENABLED is false)."""
+    await world.verified()
+    checkout = await world.http.post(f"{BASE}/purchase", json={"plan_id": "starter"})
+    assert checkout.status_code == 200, checkout.text
+    assert checkout.json()["settled"] is True
+    assert checkout.json()["total_inr"] == 0
+    _, tenant, _ = await world.rows()
+    async with world.factory() as session, session.begin():
+        async with superadmin_scope(session):
+            assert (await session.execute(text(
+                "SELECT sum(subunits_delta) FROM credit_ledger WHERE tenant_id = :tid"
+            ), {"tid": str(tenant.id)})).scalar_one() == 48 * 60
+            assert (await session.execute(text(
+                "SELECT total_inr FROM credit_purchases WHERE tenant_id = :tid"
+            ), {"tid": str(tenant.id)})).scalar_one() == 0
+    again = await world.http.post(f"{BASE}/purchase", json={"plan_id": "growth"})
+    assert again.status_code == 409
+
+
 async def test_buy_now_with_a_plan_id_pays_once_and_unlocks_activation(world, monkeypatch) -> None:
+    monkeypatch.setattr(get_settings(), "payments_enabled", True)
     await world.verified()
     refused = await world.http.post(f"{BASE}/purchase", json={"plan_id": "starter_pack_75"})
     assert refused.status_code == 422

@@ -229,6 +229,9 @@ class CreditPurchaseCreatedOut(BaseModel):
     purchase_id: uuid.UUID
     razorpay_order_id: str
     razorpay_key_id: str
+    #: True when the plan was granted at once with no payment
+    #: (`PAYMENTS_ENABLED` off): the browser skips Checkout.
+    settled: bool = False
     total_inr: int
     credits: int
     bonus_credits: int

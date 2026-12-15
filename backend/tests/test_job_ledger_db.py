@@ -371,3 +371,17 @@ async def test_a_tenant_reads_only_its_own_jobs_and_platform_jobs_stay_hidden(fa
                     await session.execute(
                         text("DELETE FROM tenants WHERE id = ANY(:ids)"), {"ids": [str(t) for t in tenants]}
                     )
+
+
+async def test_a_dead_run_is_reclaimed_only_when_it_is_safe_to_run_again(factory) -> None:
+    """REL-D02/D03: a redelivery after a worker was killed re-claims an
+    idempotent run, never a non-idempotent one (the sweep fails that one)."""
+    silent = datetime.now(timezone.utc) - timedelta(seconds=jobs.STALE_HEARTBEAT + 30)
+    unsafe = await seed(factory, state="running", attempts=1, started_at=silent, heartbeat_at=silent)
+    safe = await seed(
+        factory, state="running", attempts=1, idempotent=True, started_at=silent, heartbeat_at=silent
+    )
+    async with factory() as session:
+        async with superadmin_scope(session):
+            assert await jobs.claim(session, str(unsafe)) == jobs.DUPLICATE
+            assert await jobs.claim(session, str(safe)) == jobs.CLAIMED

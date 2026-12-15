@@ -1080,6 +1080,8 @@ export interface PurchaseCreateResponse {
   purchase_id: string;
   razorpay_order_id: string;
   razorpay_key_id: string;
+  /** True when the plan was granted at once with no payment (payments are off). */
+  settled?: boolean;
   total_inr: number;
   credits: number;
   bonus_credits: number;

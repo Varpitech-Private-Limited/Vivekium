@@ -224,6 +224,16 @@ export default function BillingPage() {
           "/billing/purchase",
           { plan_id: plan.id }
         );
+        if (order.settled) {
+          // Payments are off: the server granted the plan, nothing to collect.
+          toast({
+            title: "Credits added",
+            description: `${order.credits} credits were added to your balance. Your invoice is under Purchases and invoices below.`,
+          });
+          setPayBusy(false);
+          await Promise.all([load(), loadPacks(), loadPurchases()]);
+          return;
+        }
         const opened = await openOrderCheckout({
           keyId: order.razorpay_key_id,
           orderId: order.razorpay_order_id,
