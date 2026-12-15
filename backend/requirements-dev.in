@@ -1,0 +1,24 @@
+# Test and typing tools, on top of the production set. Compiled into requirements-dev.txt:
+#   uv pip compile --universal --generate-hashes --python-version 3.12 requirements-dev.in -o requirements-dev.txt
+-r requirements.in
+pytest>=8.3
+pytest-asyncio>=0.24
+# Per-package coverage floors (spec-doc6 §11.1), enforced by
+# scripts/check-coverage-floors.py against the JSON this produces. Branch
+# coverage is switched on in .coveragerc: a line-only figure treats a band cap
+# as covered the moment either arm runs, and the arms are where the defects are.
+pytest-cov>=5.0
+aiosqlite>=0.20
+# S3 stubbing for the storage tests. A test that needs a real bucket is a test
+# that does not run in CI.
+moto[s3]>=5.0
+# Property-based testing for the aggregator's band caps (spec-doc6 §4.4, §11.1).
+# The hard-cap invariant is a claim about EVERY set of item grades, not about
+# the handful a table-driven test can enumerate, and the ordering invariant
+# (delivered <= ceiling for every composite and every authenticity multiplier)
+# is a claim about a continuous range. Neither is expressible as examples.
+hypothesis>=6.100
+# Typing for the strict-mode gate (spec-doc6 §10.3). PyYAML ships no py.typed, so
+# --strict reports missing stubs without this.
+types-PyYAML>=6.0
+mypy>=1.11

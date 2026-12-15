@@ -381,3 +381,16 @@ def test_the_api_and_web_functions_alarm_on_http_5xx_at_the_live_alias():
         b for b in _blocks(alarms, "resource", "aws_cloudwatch_metric_alarm") if "Url5xxCount" in b
     ]
     assert '["api", "web"]' in alarm and ":live" in alarm and "ALARM_RUNBOOK.md" in alarm
+
+
+def test_python_dependencies_are_locked_with_hashes_and_the_image_carries_no_test_tools():
+    """S1, S2: the same commit must install the same packages, and pytest, mypy and
+    hypothesis do not belong in the production image."""
+    backend = REPO / "backend"
+    lock = (backend / "requirements.txt").read_text(encoding="utf-8")
+    assert "--hash=sha256:" in lock and "uv pip compile" in lock
+    names = {m.group(1).lower() for m in re.finditer(r"^([A-Za-z0-9_.-]+)==", lock, re.M)}
+    assert not names & {"pytest", "mypy", "hypothesis", "moto", "pytest-asyncio", "pytest-cov"}
+    dev = (backend / "requirements-dev.txt").read_text(encoding="utf-8")
+    assert "pytest==" in dev and "mypy==" in dev and "fastapi==" in dev
+    assert "requirements.txt" in (backend / "Dockerfile").read_text(encoding="utf-8")
