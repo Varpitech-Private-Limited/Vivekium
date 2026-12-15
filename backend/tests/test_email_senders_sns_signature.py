@@ -249,3 +249,18 @@ def test_a_lookalike_certificate_url_is_not_trusted(url):
 
 def test_the_regional_sns_certificate_url_is_trusted():
     assert api._cert_url_is_trusted(CERT_URL) is True
+
+
+def test_the_url_that_is_fetched_is_rebuilt_from_a_fixed_host_pattern():
+    """CodeQL py/full-ssrf: the whole URL must never come from the message."""
+    assert api._sns_url(CERT_URL) == CERT_URL
+    assert api._sns_url("https://sns.ap-south-1.amazonaws.com/x.pem?a=1") == "https://sns.ap-south-1.amazonaws.com/x.pem?a=1"
+    for evil in (
+        "https://sns.evil.s3.amazonaws.com/x.pem",
+        "https://sns.ap-south-1.amazonaws.com.evil.com/x.pem",
+        "https://user@sns.ap-south-1.amazonaws.com/x.pem",
+        "https://sns.ap-south-1.amazonaws.com:8443/x.pem",
+        "http://sns.ap-south-1.amazonaws.com/x.pem",
+        "",
+    ):
+        assert api._sns_url(evil) is None, evil
