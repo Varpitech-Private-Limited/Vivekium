@@ -20,7 +20,7 @@ from app.models.billing import (
     BillingTransaction,
 )
 from app.models.tenant import Tenant
-from app.services import credits, razorpay
+from app.services import credits
 
 
 @dataclass(frozen=True)

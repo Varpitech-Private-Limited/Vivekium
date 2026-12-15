@@ -10,14 +10,17 @@ import pathlib
 import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+WORKFLOWS = sorted(
+    [*(ROOT / ".github" / "workflows").glob("*.y*ml"), *(ROOT / ".github" / "actions").glob("*/action.y*ml")]
+)
 
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([^\s'\"#]+)", re.MULTILINE)
 PINNED = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@]+)?@[0-9a-f]{40}$")
 
 
 def test_there_are_workflows_to_check() -> None:
-    assert len(WORKFLOWS) >= 5, [p.name for p in WORKFLOWS]
+    assert len(WORKFLOWS) >= 6, [p.name for p in WORKFLOWS]
+    assert any(p.parent.parent.name == "actions" for p in WORKFLOWS), "local actions are not covered"
 
 
 def test_every_uses_is_local_or_pinned_by_commit() -> None:
@@ -27,7 +30,7 @@ def test_every_uses_is_local_or_pinned_by_commit() -> None:
         for ref in USES.findall(path.read_text(encoding="utf-8")):
             found += 1
             if not (ref.startswith("./") or PINNED.match(ref)):
-                offenders.append(f"{path.name}: {ref}")
+                offenders.append(f"{path.parent.name}/{path.name}: {ref}")
     assert found, "no `uses:` found; this test would pass vacuously"
     assert not offenders, "actions not pinned to a 40-character commit SHA:\n" + "\n".join(offenders)
 

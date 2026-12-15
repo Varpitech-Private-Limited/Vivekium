@@ -227,7 +227,6 @@ def test_a_precondition_failure_is_a_success_not_an_error(s3, monkeypatch) -> No
         key=key, data=data, content_type="application/pdf", metadata={}
     )
 
-    real_put = object_storage.client().put_object
     calls = {"n": 0}
 
     def _raced(**kwargs):

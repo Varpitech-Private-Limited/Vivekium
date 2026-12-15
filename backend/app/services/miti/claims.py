@@ -41,7 +41,7 @@ wording -- otherwise a confidently written resume would rate itself material.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 __all__ = [

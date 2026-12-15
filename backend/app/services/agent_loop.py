@@ -489,6 +489,20 @@ def _normalised_words(value: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", str(value or "").casefold())
 
 
+def _close_variant(target: str, window: str, threshold: float) -> bool:
+    """`SequenceMatcher(None, target, window).ratio() >= threshold`, cheaper.
+
+    `real_quick_ratio` and `quick_ratio` are upper bounds of `ratio`, so a pair
+    they rule out can never reach the threshold and the result is identical. The
+    length bound is computed inline so most pairs never build a matcher.
+    """
+    total = len(target) + len(window)
+    if total == 0 or 2.0 * min(len(target), len(window)) / total < threshold:
+        return False
+    matcher = SequenceMatcher(None, target, window)
+    return matcher.quick_ratio() >= threshold and matcher.ratio() >= threshold
+
+
 def banned_phrase_gate(
     text: str,
     banned_phrases: Sequence[str],
@@ -535,8 +549,7 @@ def banned_phrase_gate(
                 if (
                     target in window
                     or (partial_allowed and window in target)
-                    or SequenceMatcher(None, target, window).ratio()
-                    >= close_variant_threshold
+                    or _close_variant(target, window, close_variant_threshold)
                 ):
                     defects.append(
                         Defect(

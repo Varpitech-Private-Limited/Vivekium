@@ -34,7 +34,6 @@ from sqlalchemy import Select, or_, select, text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bd import (
-    CHANNEL_SOCIAL,
     PROGRESS_FLAGS,
     TENANT_PROSPECT,
     BDLead,

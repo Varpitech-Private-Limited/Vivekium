@@ -96,7 +96,7 @@ import re
 
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any, Iterable, Mapping
+from typing import Any, Mapping
 
 from app.services.hiring import layers
 from app.services.miti.dimensions import (

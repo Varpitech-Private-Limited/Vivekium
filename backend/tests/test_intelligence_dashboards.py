@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Iterator
+from typing import Any, Iterator
 
 import pytest
 
@@ -417,7 +417,7 @@ async def test_alerts_fire_on_the_section_4_ladder() -> None:
 # ── The API surface: capability enforcement and computed reads ──────────────
 
 @pytest.fixture
-def caller() -> Iterator["_Caller"]:
+def caller() -> Iterator[Any]:
     """A TestClient with an injected principal, on the real migrated database.
 
     Same shape as tests/dashboard_world.py's harness: real routing, real

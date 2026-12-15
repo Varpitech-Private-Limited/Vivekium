@@ -2215,7 +2215,7 @@ async def verify_export(
         async with factory() as scratch:
             async with scratch.begin():
                 async with _restore_scope(scratch):
-                    restored = await restore_into(scratch, directory)
+                    await restore_into(scratch, directory)
             async with scratch.begin():
                 async with _restore_scope(scratch):
                     in_scratch = {
