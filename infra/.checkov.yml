@@ -1,4 +1,7 @@
-# Checkov configuration for the ReadyPick Terraform (spec-doc6 §11.3).
+# Checkov configuration for the Vivekium Terraform (spec-doc6 §11.3).
+# Pruned 2026-12-15: every entry below still fires on infra/ today (checked by
+# running Checkov with no skips). The load balancer, RDS, ElastiCache and ECS
+# service modules and the staging root no longer exist.
 #
 # THE RULE FOR THIS FILE IS THE ONE `.impeccable-exceptions.md` ALREADY FOLLOWS
 # IN THE FRONTEND: an exception exists only WITH A REASON, written here, and a
@@ -6,7 +9,7 @@
 # step is blocking, and the only way past it is an entry below that somebody had
 # to write and somebody had to review.
 #
-# The skips fall into four kinds, and it is worth being able to tell them apart:
+# The skips fall into three kinds, and it is worth being able to tell them apart:
 #
 #   FALSE POSITIVE      Checkov is reading the configuration wrongly, usually
 #                       because the fact that resolves it lives in another
@@ -14,11 +17,6 @@
 #
 #   IMPOSSIBLE          The check asks for something AWS does not permit in this
 #                       combination. Complying would break the feature.
-#
-#   STAGING DIFFERS     Checkov scans both environment roots together, so a
-#                       production-only setting fails on the staging value.
-#                       These are cost decisions already stated in
-#                       `environments/staging/main.tf`.
 #
 #   DELIBERATE          A decision this project made, argued where it was made.
 #
@@ -71,50 +69,6 @@ skip-check:
 
   # ── IMPOSSIBLE ─────────────────────────────────────────────────────────────
 
-  # CKV_AWS_145 "S3 buckets are encrypted with KMS by default"
-  # Fires only on `module.alb.aws_s3_bucket.logs`. The Elastic Load Balancing
-  # log delivery service writes with the bucket's default encryption and
-  # supports SSE-S3 and SSE-KMS with an AWS-managed key only. A customer-managed
-  # key makes every PutObject fail, and it fails SILENTLY: logging stops and the
-  # load balancer stays healthy, so nobody finds out until an investigation
-  # needs the logs.
-  # The application bucket, which holds resumes, IS CMK-encrypted. These are two
-  # buckets precisely because they have different requirements.
-  - CKV_AWS_145
-
-  # CKV_AWS_21 "all data stored in the S3 bucket have versioning enabled"
-  # Same bucket. An access log object is written once and never rewritten, so a
-  # version history would hold nothing but delete markers, and the lifecycle
-  # rule would then have two things to expire instead of one.
-  - CKV_AWS_21
-
-  # CKV_AWS_378 "Load Balancer doesn't use HTTP protocol"
-  # Two things, both intended. The port 80 LISTENER exists only to return a 301
-  # to HTTPS: there is no path through it that reaches a target group, so
-  # nothing is served in the clear. The TARGET GROUPS speak HTTP because the hop
-  # they carry is load balancer to task, inside a private subnet, and
-  # terminating TLS a second time there would mean issuing and rotating internal
-  # certificates for a hop that never leaves the VPC.
-  - CKV_AWS_378
-
-  # CKV_AWS_260 "no security groups allow ingress from 0.0.0.0:0 to port 80"
-  # The same port 80, on the ALB security group, for the same redirect.
-  # spec-doc6 §13.2 permits exactly this and nothing else: "no `0.0.0.0/0`
-  # ingress anywhere except the ALB's 80/443".
-  - CKV_AWS_260
-
-  # CKV2_AWS_57 "Secrets Manager secrets should have automatic rotation"
-  # Every secret, and rotation means something different for each. A vendor
-  # API key (OpenAI, Voyage, Tavily, Razorpay) cannot be rotated by a
-  # Lambda: the vendor mints it in their own console and no API exists to
-  # replace it in place. A Firebase service account is the same. Enabling
-  # rotation with a rotation function that cannot actually rotate produces a
-  # secret marked "rotating" that never changes, which is worse than an honest
-  # "not rotated" because it reads as compliant.
-  # DATABASE_URL is the one where rotation IS mechanisable, and the rotation
-  # loop for it is recorded in CLAUDE.md.
-  - CKV2_AWS_57
-
   # CKV2_AWS_62 "S3 buckets should have event notifications enabled"
   # Nothing in this product consumes an S3 event. Resume processing is dispatched
   # by the API handler that accepted the upload, because the handler is the only
@@ -127,24 +81,10 @@ skip-check:
   # staging value. Each of these is production-correct and is a stated cost
   # decision in `environments/staging/main.tf`.
 
-  # CKV_AWS_150 ALB deletion protection: false in staging, true in production.
-  # Staging is meant to be destroyable, which is most of what it is for.
-  - CKV_AWS_150
-
-  # CKV_AWS_157 RDS Multi-AZ: false in staging, true in production.
-  - CKV_AWS_157
-
   # CKV_AWS_353 RDS Performance Insights: enabled in production and disabled
   # in pilot and staging by the same environment switch as Multi-AZ. The
   # smaller environments use PostgreSQL logs and standard CloudWatch metrics.
   - CKV_AWS_353
-
-  # CKV2_AWS_50 ElastiCache Multi-AZ failover: needs a replica to fail over TO,
-  # and staging runs zero replicas. Production runs one, and the module derives
-  # `automatic_failover_enabled` from the replica count rather than accepting
-  # both separately, so "resilient with nothing to fail over to" cannot be
-  # configured.
-  - CKV2_AWS_50
 
   # CKV_AWS_65 ECS Container Insights: off in staging, on in production.
   # It is billed per metric, and "is the worker saturated" is a production
@@ -152,18 +92,6 @@ skip-check:
   - CKV_AWS_65
 
   # ── DELIBERATE ─────────────────────────────────────────────────────────────
-
-  # CKV2_AWS_28 "public facing ALB are protected by WAF"
-  # `modules/waf` exists, is complete, and is disabled by variable, which is what
-  # spec-doc6 §13.2 asks for in those words: "Build it; leave it disabled by
-  # variable so enabling is a one-line decision."
-  # The reason it is off is in the module docstring: the managed rule sets
-  # inspect request bodies, and this product's request bodies are resumes,
-  # client-written job descriptions and interview answers. A candidate
-  # describing an XSS finding in a security interview trips a rule written for a
-  # form field. Enabling it is a week of count-mode metrics, not a checkbox, and
-  # `docs/operations/DEPLOY_AWS.md` carries the procedure.
-  - CKV2_AWS_28
 
   # CKV_AWS_338 "CloudWatch log groups retains logs for at least 1 year"
   # Retention here is 14 days in staging and 90 in production, plus 90 for flow
