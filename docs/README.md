@@ -102,6 +102,8 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 
 | File | Holds |
 |---|---|
+| [HOW_A_CHANGE_REACHES_PRODUCTION.md](architecture/HOW_A_CHANGE_REACHES_PRODUCTION.md) | One page, with a diagram: from a commit to production and back |
+| [ALARM_RUNBOOK.md](operations/ALARM_RUNBOOK.md) | What each production alarm means, the first check and how to stop the harm |
 | [DEPLOY_AWS.md](operations/DEPLOY_AWS.md) | Releasing to production: the release workflow step by step, the other workflows, rollback, secrets |
 | [EMAIL_DELIVERY.md](operations/EMAIL_DELIVERY.md) | Google Admin setup, release, rollback and troubleshooting of platform email |
 | [INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md) | What runs where in production: edge, compute, data, object store, queues and schedules, network, mail, alarms |
