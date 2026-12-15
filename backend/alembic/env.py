@@ -91,6 +91,10 @@ def _migration_role() -> str | None:
     return role
 
 
+LOCK_TIMEOUT = "15s"
+STATEMENT_TIMEOUT = "10min"
+
+
 def _do_run_migrations(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata)
     with context.begin_transaction():
@@ -132,6 +136,11 @@ def _do_run_migrations(connection: Connection) -> None:
         connection.exec_driver_sql(
             "SELECT set_config('app.bypass_rls', 'on', false)"
         )
+        # A migration waits at most this long for a lock, so one queued behind a
+        # live request fails the release instead of stalling every request
+        # behind it; and a statement may not outlast the migration function.
+        connection.exec_driver_sql(f"SET lock_timeout = '{LOCK_TIMEOUT}'")
+        connection.exec_driver_sql(f"SET statement_timeout = '{STATEMENT_TIMEOUT}'")
         context.run_migrations()
 
 

@@ -1,0 +1,123 @@
+"""The two release scripts that guard production: moving `live`, and the destroy guard."""
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+
+import pytest
+
+SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "release"
+
+
+def _load(name: str):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+move_live = _load("move_live")
+guard_plan = _load("guard_plan")
+
+FUNCTIONS = {k: {"name": f"vivekium-{k}", "version": "9"} for k in ("api", "web", "worker", "worker-long", "webhooks")}
+
+
+class FakeAws:
+    """A stub `aws`: live versions per function, and an optional update that fails."""
+
+    def __init__(self, fail_on: str | None = None):
+        self.live = {f"vivekium-{k}": "5" for k in FUNCTIONS}
+        self.fail_on, self.calls = fail_on, 0
+
+    def __call__(self, *args: str) -> str:
+        name = args[args.index("--function-name") + 1]
+        if args[1] == "get-alias":
+            return self.live[name]
+        self.calls += 1
+        version = args[args.index("--function-version") + 1]
+        if name == self.fail_on and version == "9":
+            raise RuntimeError("update-alias failed: throttled")
+        self.live[name] = version
+        return ""
+
+
+def test_move_sends_every_function_to_its_new_version_and_saves_the_old(tmp_path):
+    fake, saved = FakeAws(), tmp_path / "saved.json"
+    target = {k: v["version"] for k, v in FUNCTIONS.items()}
+    assert move_live.move(FUNCTIONS, target, str(saved), fake, log=lambda *_: None) == 0
+    assert set(fake.live.values()) == {"9"}
+    assert set(__import__("json").loads(saved.read_text()).values()) == {"5"}
+
+
+def test_a_failure_halfway_puts_all_five_back(tmp_path):
+    fake = FakeAws(fail_on="vivekium-worker")  # the third function in sorted order fails
+    target = {k: v["version"] for k, v in FUNCTIONS.items()}
+    assert move_live.move(FUNCTIONS, target, str(tmp_path / "s.json"), fake, log=lambda *_: None) == 1
+    assert set(fake.live.values()) == {"5"}
+
+
+def test_restore_returns_exit_one_when_a_function_cannot_be_put_back():
+    fake = FakeAws(fail_on="vivekium-web")
+    assert move_live.restore(FUNCTIONS, {k: "9" for k in FUNCTIONS}, fake, log=lambda *_: None) == 1
+
+
+def test_a_partial_target_moves_only_those_functions(tmp_path):
+    fake = FakeAws()
+    assert move_live.move(FUNCTIONS, {"api": "7"}, str(tmp_path / "s.json"), fake, log=lambda *_: None) == 0
+    assert fake.live["vivekium-api"] == "7" and fake.live["vivekium-web"] == "5"
+
+
+def test_an_unknown_function_moves_nothing(tmp_path):
+    fake = FakeAws()
+    assert move_live.move(FUNCTIONS, {"nope": "1"}, str(tmp_path / "s.json"), fake, log=lambda *_: None) == 2
+    assert fake.calls == 0
+
+
+def _plan(address: str, type_: str, actions: list[str]) -> dict:
+    return {"resource_changes": [{"address": address, "type": type_, "change": {"actions": actions}}]}
+
+
+@pytest.mark.parametrize("type_", sorted(guard_plan.PROTECTED))
+def test_deleting_or_replacing_a_protected_resource_is_refused(type_):
+    for actions in (["delete"], ["delete", "create"], ["create", "delete"]):
+        assert guard_plan.violations(_plan(f"module.x.{type_}.this", type_, actions), set())
+
+
+def test_ordinary_changes_pass_and_an_exact_override_allows_one_address():
+    assert not guard_plan.violations(_plan("aws_rds_cluster.this", "aws_rds_cluster", ["update"]), set())
+    assert not guard_plan.violations(_plan("aws_lambda_function.api", "aws_lambda_function", ["delete", "create"]), set())
+    plan = _plan("aws_s3_bucket.this", "aws_s3_bucket", ["delete"])
+    assert not guard_plan.violations(plan, {"aws_s3_bucket.this"})
+    assert guard_plan.violations(plan, {"aws_s3_bucket"}), "a prefix is not an address"
+
+
+def test_overrides_file_ignores_comments(tmp_path):
+    f = tmp_path / "o.txt"
+    f.write_text("# why\naws_s3_bucket.this  # reviewed 2026-12-15\n\n", encoding="utf-8")
+    assert guard_plan.overrides(f) == {"aws_s3_bucket.this"}
+    assert guard_plan.overrides(tmp_path / "missing.txt") == set()
+
+
+check_migrations = _load("check_migrations")
+
+
+def test_a_new_destructive_migration_needs_a_contract_after_marker():
+    risky = {
+        "a.py": "def upgrade():\n    op.drop_column('jobs', 'old')\n",
+        "b.py": "def upgrade():\n    op.execute('ALTER TABLE jobs RENAME COLUMN a TO b')\n",
+        "c.py": "def upgrade():\n    op.alter_column('jobs', 'a', type_=sa.Text())\n",
+        "d.py": "def upgrade():\n    op.execute('DROP TABLE legacy')\n",
+    }
+    assert len(check_migrations.offences(risky)) == 4
+    marked = {k: "# contract-after: release-20261215-0123456789ab\n" + v for k, v in risky.items()}
+    assert not check_migrations.offences(marked)
+
+
+def test_additive_migrations_pass_unmarked():
+    additive = {"a.py": "def upgrade():\n    op.add_column('jobs', sa.Column('x', sa.Text()))\n    op.create_index('i', 'jobs', ['x'])\n"}
+    assert not check_migrations.offences(additive)
+
+
+def test_migrations_run_with_a_lock_and_a_statement_timeout():
+    env = (pathlib.Path(__file__).resolve().parents[1] / "alembic" / "env.py").read_text(encoding="utf-8")
+    assert "SET lock_timeout" in env and "SET statement_timeout" in env

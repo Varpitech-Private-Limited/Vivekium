@@ -1,0 +1,2 @@
+# One exact resource address per line, reviewed with the change that needs it.
+# scripts/release/guard_plan.py refuses any other delete or replace of a protected resource.

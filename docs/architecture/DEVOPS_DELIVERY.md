@@ -42,9 +42,9 @@ infra/
 |---|---|---|---|
 | `ci` | Pull request | Only the parts that changed: backend tests, harness, golden journey, frontend tests and build, types and structure, security scans, Terraform format, validate, lint, policy | None |
 | `plan` | Pull request touching `infra/`, from this repository | Posts the plan on the pull request | Read-only role |
-| `release` | Merge to `main` | Section 6 | Release role, after approval |
+| `release` | Merge to `main`, except documentation-only changes (`docs/**`, root `*.md`) | Section 6 | Release role; the `production` environment decides whether a person approves (I-61) |
 | `scheduled` | Weekly | Drift plan, dependency and image rescan | Read-only role |
-| `rollback` | Manual | Moves `live` to a chosen earlier version | Release role, after approval |
+| `rollback` | Manual | Moves all five functions to a chosen release (by name; empty means the previous one) | Release role; same environment |
 
 Security rules for a public repository:
 
@@ -57,17 +57,22 @@ Security rules for a public repository:
 ## 6. A release
 
 ```
-merge -> build images once -> scan -> terraform plan
-      -> OWNER APPROVES (sees the plan)
-      -> database snapshot -> migrate
-      -> apply the saved plan (new versions exist, no traffic yet)
-      -> smoke test the new versions directly
-      -> upload web assets, move `live`, purge cached pages
-      -> smoke test the site -> confirm served digests -> tag the release
+merge -> prove this exact tree was tested (a record from a pull request run of ci.yml;
+         none found: run ci.yml and wait)       | build images once -> scan -> sign
+      -> terraform plan -> destructive-change guard
+      -> (approval only if the `production` environment requires a reviewer)
+      -> verify the signatures -> copy to ECR by digest
+      -> database snapshot only if the migrations changed -> apply -> migrate
+      -> smoke test the new versions directly, including the database
+      -> move all five `live` pointers, purge cached pages -> smoke test the site
+      -> any failure after the move: all five pointers go back, automatically
+      -> publish the release record (a GitHub Release) -> prune old snapshots
 ```
 
 - **No percentage rollout.** With few users, a small share of traffic gives no useful signal. Testing the new version before any user reaches it does.
-- **Rollback** moves `live` back, in seconds, with the previous web assets still in place.
+- **Rollback** moves all five `live` pointers to a release chosen by name, in seconds, with the previous web assets still in place. A release that fails after `live` moved is rolled back by the workflow itself.
+- **Snapshots.** Aurora restores to any second of the last 7 days, so a snapshot is taken only when `backend/alembic/versions/` differs from the last release tag (or that cannot be told); the newest 10 `release-*` snapshots are kept (I-61).
+- **Destroy guard.** A plan that deletes or replaces the database, DNS zone or records, buckets, state table, queues, mail identity or distribution fails unless the exact address is in `infra/destroy-overrides.txt`, reviewed in the same pull request.
 - Queue workers follow the same alias, so web and workers never differ.
 - The video container uses the same Python image digest as the api and worker functions.
 
@@ -95,7 +100,7 @@ Account-wide activity trail; all storage private and encrypted; database with no
 
 ## 10. Backup and recovery
 
-Automated database backups with point-in-time restore, a snapshot before every release, deletion protection, versioned storage. **A restore is rehearsed before launch** and its real duration recorded; the old restore document was never rehearsed.
+Automated database backups with point-in-time restore, a snapshot whenever the schema changes (point-in-time restore covers the rest), deletion protection, versioned storage. **A restore is rehearsed before launch** and its real duration recorded; the old restore document was never rehearsed.
 
 ## 11. Proving it without a staging site
 

@@ -10,17 +10,20 @@ There is one production environment: AWS account `646145579297`, region `ap-sout
 
 | Step (`release.yml`) | What it does |
 |---|---|
+| Tested tree | Looks for the record a pull request run of `ci.yml` left for this exact Git tree (this repository only). None: runs `ci.yml` and waits. Documentation-only merges (`docs/**`, root `*.md`) do not release |
 | Build | Two images, built once natively for ARM (`python` from `backend/`, `node` from `frontend/`), pushed to GHCR by digest, scanned by Trivy (a fixable CRITICAL or HIGH fails), with an SBOM and a build attestation |
 | Plan | `terraform plan` of `infra/production` with both digests, read-only role; the plan's fingerprint is kept |
-| Approval | The `production` environment waits for a required reviewer ([AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md)) |
-| Copy | Both digests copied to ECR (`vivekium-app`, tags `python-sha-<12>` and `node-sha-<12>`); the digest is checked after the copy |
-| Snapshot | Aurora cluster snapshot `release-<sha12>` before any change |
+| Approval | Only if the `production` environment has a required reviewer ([AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md)); remove the reviewer for continuous deployment (I-61) |
+| Guard | The plan is refused if it deletes or replaces a protected resource not named in `infra/destroy-overrides.txt` |
+| Verify and copy | Both attestations verified (`gh attestation verify`, this repository and `release.yml`), then both digests copied to ECR (`vivekium-app`, tags `python-sha-<12>` and `node-sha-<12>`); the digest is checked after the copy |
+| Snapshot | Aurora cluster snapshot `release-<sha12>` only when `backend/alembic/versions/` differs from the last release tag; otherwise the restorable time is recorded |
 | Apply | Re-plans and refuses if the fingerprint differs from the reviewed plan, then applies. New function versions exist; `live` is not moved |
 | Migrate | Invokes the `vivekium-migrate` function (`alembic upgrade head`); a failure stops the release with `live` unmoved |
-| Smoke test, direct | Each new version runs the expected digest; api `/api/health` answers 200 with the digest, web `/` answers 200, webhooks refuses a GET with 405 |
-| Promote | Uploads `/_next/static` to the web assets bucket (nothing deleted), moves the `live` alias of api, web, worker, worker-long and webhooks, purges CloudFront |
+| Smoke test, direct | Each new version runs the expected digest; api `/api/health` answers 200 with the digest and `/api/health/wake` reaches the database, web `/` answers 200, webhooks refuses a GET with 405 |
+| Promote | Uploads `/_next/static` to the web assets bucket (nothing deleted), moves the `live` alias of api, web, worker, worker-long and webhooks together (`scripts/release/move_live.py`), purges CloudFront |
 | Smoke test, site | `/api/health` through CloudFront serves the new digest; the home page and one of its scripts answer 200 |
-| Tag | `release-<date>-<sha12>` |
+| Undo | Any failure from the move to the site test: all five aliases are restored, the cache is purged and the site tested again; the run fails loudly |
+| Record | A GitHub Release `release-<date>-<sha12>` with `record.json` (commit, both digests, the five versions, migration head, time; no account number or secret) |
 | Prune | `scripts/release/prune-snapshots.sh` keeps the newest 10 `release-*` snapshots and deletes older ones; nothing else is touched. A failure warns and never fails the release |
 
 Migrations are additive and forward only, because the version still live runs on the new schema until `live` moves ([DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md) section 7).
@@ -39,7 +42,7 @@ No other workflow reaches production. The pilot pipeline and its Terraform (`inf
 
 ## Rollback
 
-`rollback.yml` takes an earlier version number for api, web, worker, worker-long and webhooks (an empty input leaves that function where it is) and moves `live` after the owner approves. It shares the release concurrency group, so it never interleaves with a release. The earlier web assets are still in the bucket, and the media task revision that `worker-long` names is kept (`skip_destroy`), so video processing keeps working after a rollback. The schema is not rolled back: migrations are additive. Getting data back is [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
+`rollback.yml` takes a release name (empty means the one before the newest), reads its record and moves all five functions together, then tests the site and puts them back if it fails. It shares the release concurrency group, so it never interleaves with a release. The earlier web assets are still in the bucket, and the media task revision that `worker-long` names is kept (`skip_destroy`), so video processing keeps working after a rollback. The schema is not rolled back: migrations are additive. Getting data back is [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
 
 ## Secrets
 

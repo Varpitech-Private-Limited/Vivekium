@@ -1,28 +1,14 @@
-# Moves `live` back to earlier function versions (DEVOPS_DELIVERY section 6).
-# Leave a version empty to keep that function where it is.
+# Serves an earlier release again (DEVOPS_DELIVERY section 6). Pick a release by
+# name; all five functions move together to the versions its record holds. The
+# database schema does not roll back: migrations are additive, so the earlier
+# code runs on the newer schema.
 name: Rollback
 
 on:
   workflow_dispatch:
     inputs:
-      api_version:
-        description: api function version to serve
-        required: false
-        type: string
-      web_version:
-        description: web function version to serve
-        required: false
-        type: string
-      worker_version:
-        description: worker function version to serve
-        required: false
-        type: string
-      worker_long_version:
-        description: worker-long function version to serve
-        required: false
-        type: string
-      webhooks_version:
-        description: webhooks function version to serve
+      release:
+        description: Release to serve, for example release-20261215-0123456789ab. Empty means the one before the newest.
         required: false
         type: string
 
@@ -36,7 +22,7 @@ concurrency:
 
 jobs:
   rollback:
-    name: Move live (owner approval)
+    name: Move live back to a release
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
@@ -45,25 +31,27 @@ jobs:
       id-token: write
     env:
       TF_IN_AUTOMATION: "1"
-      API_VERSION: ${{ inputs.api_version }}
-      WEB_VERSION: ${{ inputs.web_version }}
-      WORKER_VERSION: ${{ inputs.worker_version }}
-      WORKER_LONG_VERSION: ${{ inputs.worker_long_version }}
-      WEBHOOKS_VERSION: ${{ inputs.webhooks_version }}
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: ${{ inputs.release }}
 
     steps:
-      - name: Versions are whole numbers
-        run: |
-          for value in "$API_VERSION" "$WEB_VERSION" "$WORKER_VERSION" "$WORKER_LONG_VERSION" "$WEBHOOKS_VERSION"; do
-            if [ -n "$value" ] && [[ ! "$value" =~ ^[0-9]+$ ]]; then
-              echo "::error::'${value}' is not a function version number"; exit 1
-            fi
-          done
-          if [ -z "${API_VERSION}${WEB_VERSION}${WORKER_VERSION}${WORKER_LONG_VERSION}${WEBHOOKS_VERSION}" ]; then
-            echo "::error::No version given; nothing to roll back"; exit 1
-          fi
-
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Find the release record
+        run: |
+          set -euo pipefail
+          if [ -z "$RELEASE" ]; then
+            RELEASE="$(gh release list --limit 2 --json tagName --jq '.[1].tagName // empty')"
+            [ -n "$RELEASE" ] || { echo "::error::There is no earlier release to go back to."; exit 1; }
+          fi
+          [[ "$RELEASE" =~ ^release-[0-9]{8}-[0-9a-f]{12}$ ]] || { echo "::error::'${RELEASE}' is not a release name"; exit 1; }
+          gh release download "$RELEASE" --pattern record.json --dir "$RUNNER_TEMP" --clobber
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json, sys
+          record = json.load(open(f"{sys.argv[1]}/record.json"))
+          json.dump(record["versions"], open(f"{sys.argv[1]}/target.json", "w"))
+          PY
+          echo "RELEASE=${RELEASE}" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -87,23 +75,31 @@ jobs:
             -backend-config="use_lockfile=true"
           terraform output -json functions > "$RUNNER_TEMP/functions.json"
           echo "DISTRIBUTION_ID=$(terraform output -raw distribution_id)" >> "$GITHUB_ENV"
+          echo "DISTRIBUTION_DOMAIN=$(terraform output -raw distribution_domain_name)" >> "$GITHUB_ENV"
 
       - name: Move live
-        run: |
-          set -euo pipefail
-          move() { # key version
-            [ -n "$2" ] || return 0
-            name="$(jq -r --arg k "$1" '.[$k].name' "$RUNNER_TEMP/functions.json")"
-            aws lambda update-alias --function-name "$name" --name live --function-version "$2" >/dev/null
-            echo "${1}: live -> ${2}" | tee -a "$GITHUB_STEP_SUMMARY"
-          }
-          move api "$API_VERSION"
-          move web "$WEB_VERSION"
-          move worker "$WORKER_VERSION"
-          move worker-long "$WORKER_LONG_VERSION"
-          move webhooks "$WEBHOOKS_VERSION"
+        id: move
+        run: python3 scripts/release/move_live.py move "$RUNNER_TEMP/functions.json" "$RUNNER_TEMP/target.json" "$RUNNER_TEMP/live-before.json"
 
       - name: Purge cached pages
         run: |
-          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths '/*' >/dev/null
-          echo "invalidation requested"
+          id="$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths '/*' --query Invalidation.Id --output text)"
+          aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION_ID" --id "$id"
+
+      - name: Smoke test the site
+        run: |
+          set -euo pipefail
+          code="$(curl -sS --retry 5 --retry-all-errors --max-time 30 -o /dev/null -w '%{http_code}' "https://${DISTRIBUTION_DOMAIN}/api/health")"
+          [ "$code" = "200" ] || { echo "::error::the site answered ${code}"; exit 1; }
+          {
+            echo "### Serving ${RELEASE}"
+            echo "The database schema was not rolled back; the earlier code runs on the newer schema."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Put it back if the site is unhealthy
+        if: failure() && steps.move.outcome != 'skipped'
+        run: |
+          python3 scripts/release/move_live.py restore "$RUNNER_TEMP/functions.json" "$RUNNER_TEMP/live-before.json" || true
+          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths '/*' >/dev/null || true
+          echo "::error::The rollback failed and the functions were put back where they were."
+          exit 1

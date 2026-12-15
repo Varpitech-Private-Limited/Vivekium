@@ -1,12 +1,19 @@
-# A release (DEVOPS_DELIVERY section 6): build the two images once for ARM
-# (python from backend/, node from frontend/), scan, plan, wait for the owner,
-# then promote each by digest. Nothing serves the new version until
-# its smoke test passes and `live` is moved.
+# A release (DEVOPS_DELIVERY section 6): prove this exact tree was tested, build
+# the two images once for ARM (python from backend/, node from frontend/), scan,
+# plan, then promote each by digest. Nothing serves the new version until it has
+# been tested directly and `live` is moved, and any failure after the move puts
+# all five functions back. Whether a person must approve the apply is the
+# `production` environment's setting in GitHub, not this file.
 name: Release
 
 on:
   push:
     branches: [main]
+    # Documentation never reaches an image. Not `**/*.md`: files inside
+    # backend/ and frontend/ are part of one.
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
 
 permissions:
   contents: read
@@ -21,6 +28,55 @@ env:
   TF_IN_AUTOMATION: "1"
 
 jobs:
+  # A pull request run of ci.yml records the Git tree it tested as an artifact
+  # named after that tree. This merge is released without waiting for the suite
+  # again only if that record exists, came from a successful run of ci.yml in
+  # this repository (never a fork), and the tree is the same.
+  tested:
+    name: Was this exact tree tested
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      found: ${{ steps.find.outputs.found }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tree="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          repo_id="$(gh api "repos/${GITHUB_REPOSITORY}" --jq .id)"
+          run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=tested-tree-${tree}&per_page=10" \
+            --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == ${repo_id})][0].workflow_run.id // empty")"
+          found=false
+          if [ -n "$run_id" ]; then
+            verdict="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" \
+              --jq '[.conclusion, .path, .event, .head_repository.full_name] | @tsv')"
+            if [ "$verdict" = "$(printf 'success\t.github/workflows/ci.yml\tpull_request\t%s' "$GITHUB_REPOSITORY")" ]; then found=true; fi
+          fi
+          echo "found=${found}" >> "$GITHUB_OUTPUT"
+          echo "tree ${tree}: tested record found = ${found}" >> "$GITHUB_STEP_SUMMARY"
+
+  # No record (an administrator bypass, a direct push, an expired artifact, a
+  # merge that changed the tree): run the whole of ci.yml and wait for it.
+  # Building runs in parallel; apply starts only after one of the two.
+  ci:
+    name: Run the tests, no record for this tree
+    needs: tested
+    if: needs.tested.outputs.found != 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      full: true
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      security-events: write
+
   build:
     name: Build, scan and attest the ${{ matrix.image }} image
     runs-on: ubuntu-24.04-arm
@@ -178,6 +234,7 @@ jobs:
           terraform plan -input=false -no-color -lock=false -out=tfplan -var "python_image_digest=${PYTHON_DIGEST}" -var "node_image_digest=${NODE_DIGEST}"
           fingerprint="$(terraform show -json tfplan | jq -S '[.resource_changes[] | {address, actions: .change.actions, after: .change.after}]' | sha256sum | cut -d' ' -f1)"
           echo "fingerprint=${fingerprint}" >> "$GITHUB_OUTPUT"
+          terraform show -json tfplan | python3 ../../scripts/release/guard_plan.py ../destroy-overrides.txt
           terraform show -no-color tfplan             | sed -E 's/[0-9]{12}/ACCOUNT/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/EMAIL/g' > "$RUNNER_TEMP/plan.txt"
           {
             echo "### Terraform plan for images python \`${PYTHON_DIGEST}\` and node \`${NODE_DIGEST}\`"
@@ -189,8 +246,11 @@ jobs:
           rm -f tfplan
 
   apply:
-    name: Apply and promote (owner approval)
-    needs: [build, plan]
+    name: Apply and promote
+    needs: [build, plan, tested, ci]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success'
+      && (needs.tested.outputs.found == 'true' || needs.ci.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: production
@@ -198,6 +258,7 @@ jobs:
       contents: write # the release tag
       id-token: write
       packages: read # pull the image from GHCR
+      attestations: read # verify the build attestation before deploying
     env:
       PYTHON_DIGEST: ${{ needs.build.outputs.python_digest }}
       NODE_DIGEST: ${{ needs.build.outputs.node_digest }}
@@ -212,6 +273,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -226,6 +290,18 @@ jobs:
           terraform_wrapper: false
 
       - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+
+      - name: Verify both attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for digest in "$PYTHON_DIGEST" "$NODE_DIGEST"; do
+            gh attestation verify "oci://${IMAGE}@${digest}" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml"
+          done
 
       - name: Copy both images to ECR by digest
         env:
@@ -255,7 +331,11 @@ jobs:
           copy python "$PYTHON_DIGEST"
           copy node "$NODE_DIGEST"
 
-      - name: Database snapshot before the change
+      # A snapshot takes minutes and Aurora already restores to any second of
+      # the last 7 days. Take one only when the migrations changed since the
+      # last release, or when that cannot be told; otherwise record the restore
+      # point. A release that failed after migrating has no tag, so it errs safe.
+      - name: Database snapshot when the schema changes
         run: |
           set -euo pipefail
           snapshot="release-${GITHUB_SHA::12}"
@@ -266,6 +346,12 @@ jobs:
             fi
             cat err.txt >&2
             exit 1
+          fi
+          last="$(git tag --list 'release-*' --sort=-creatordate | head -n 1)"
+          if [ -n "$last" ] && git diff --quiet "$last" "$GITHUB_SHA" -- backend/alembic/versions 2>/dev/null; then
+            point="$(aws rds describe-db-clusters --db-cluster-identifier vivekium --query 'DBClusters[0].LatestRestorableTime' --output text)"
+            echo "No migration since ${last}; no snapshot. Restorable to ${point} (7 days of point-in-time restore)." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           if aws rds describe-db-cluster-snapshots --db-cluster-snapshot-identifier "$snapshot" >/dev/null 2>&1; then
             echo "snapshot ${snapshot} already exists"
@@ -355,6 +441,16 @@ jobs:
           [ "$(jq -r .statusCode "$RUNNER_TEMP/api.json")" = "200" ] || { echo "::error::api health is not 200"; exit 1; }
           body "$RUNNER_TEMP/api.json" | grep -qF "$PYTHON_DIGEST" || { echo "::error::api serves another digest"; exit 1; }
 
+          # /api/health touches no dependency; /api/health/wake queries the
+          # database, so a broken database login stops the release here. An
+          # Aurora that was paused needs a little time to resume.
+          for attempt in 1 2 3 4 5 6 7 8; do
+            invoke "$(fn api name)" "$(fn api version)" /api/health/wake "$RUNNER_TEMP/wake.json"
+            [ "$(jq -r .statusCode "$RUNNER_TEMP/wake.json")" = "200" ] && break
+            [ "$attempt" = 8 ] && { echo "::error::the new api cannot reach the database"; exit 1; }
+            sleep 15
+          done
+
           invoke "$(fn web name)" "$(fn web version)" / "$RUNNER_TEMP/web.json"
           [ "$(jq -r .statusCode "$RUNNER_TEMP/web.json")" = "200" ] || { echo "::error::web is not 200"; exit 1; }
           # A GET is refused before any secret is needed, so this proves the
@@ -376,16 +472,11 @@ jobs:
             --recursive --only-show-errors --cache-control "public, max-age=31536000, immutable"
 
       - name: Move live to the new versions
-        run: |
-          set -euo pipefail
-          for key in api web worker worker-long webhooks; do
-            name="$(jq -r --arg k "$key" '.[$k].name' "$RUNNER_TEMP/functions.json")"
-            version="$(jq -r --arg k "$key" '.[$k].version' "$RUNNER_TEMP/functions.json")"
-            aws lambda update-alias --function-name "$name" --name live --function-version "$version" >/dev/null
-            echo "${key}: live -> ${version}"
-          done
+        id: move
+        run: python3 scripts/release/move_live.py move "$RUNNER_TEMP/functions.json" - "$RUNNER_TEMP/live-before.json"
 
       - name: Purge cached pages
+        id: purge
         run: |
           set -euo pipefail
           id="$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths '/*' \
@@ -393,6 +484,7 @@ jobs:
           aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION_ID" --id "$id"
 
       - name: Smoke test the site and confirm the served digest
+        id: site
         run: |
           set -euo pipefail
           url="https://${DISTRIBUTION_DOMAIN}/api/health"
@@ -408,15 +500,51 @@ jobs:
           [ "$script" = "200" ] || { echo "::error::${asset} answered ${script}"; exit 1; }
           echo "site serves api ${PYTHON_DIGEST}, the home page and its scripts"
 
-      - name: Tag the release
+      # Any failure from the move to the site test: all five go back to what
+      # they served before, the cache is cleared and the site is tested again.
+      - name: Undo the release
+        if: failure() && steps.move.outcome != 'skipped'
         run: |
-          tag="release-$(date -u +%Y%m%d)-${GITHUB_SHA::12}"
-          git tag "$tag" "$GITHUB_SHA"
-          git push origin "refs/tags/${tag}"
-          echo "tagged ${tag}" >> "$GITHUB_STEP_SUMMARY"
+          set -uo pipefail
+          python3 scripts/release/move_live.py restore "$RUNNER_TEMP/functions.json" "$RUNNER_TEMP/live-before.json" || echo "::error::restore failed; use the rollback workflow"
+          id="$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths '/*' --query Invalidation.Id --output text)"
+          aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION_ID" --id "$id" || true
+          code="$(curl -sS --retry 5 --retry-all-errors --max-time 30 -o /dev/null -w '%{http_code}' "https://${DISTRIBUTION_DOMAIN}/api/health" || true)"
+          echo "::error::The release failed after live moved. All five functions were put back; the site answers ${code}. The schema is not rolled back."
+          echo "### Release undone: the previous version is serving again (site ${code})" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
 
-      # The account allows 100 manual cluster snapshots; each release leaves one.
-      # Runs last so a prune problem never holds back a release (warning, and
-      # the weekly check fails above 70).
+      # The release record is a small JSON file on a GitHub Release. The
+      # repository is public: versions and image digests only, no account
+      # number, ARN or secret.
+      - name: Publish the release record
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="release-$(date -u +%Y%m%d)-${GITHUB_SHA::12}"
+          python3 - "$RUNNER_TEMP" "$tag" <<'PY'
+          import datetime, json, os, sys
+          temp, tag = sys.argv[1:3]
+          functions = json.load(open(f"{temp}/functions.json"))
+          migrated = json.load(open(f"{temp}/migrate.json")).get("migrated_to")
+          record = {
+              "release": tag,
+              "commit": os.environ["GITHUB_SHA"],
+              "python_digest": os.environ["PYTHON_DIGEST"],
+              "node_digest": os.environ["NODE_DIGEST"],
+              "versions": {k: v["version"] for k, v in functions.items()},
+              "migration_head": migrated,
+              "released_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+          }
+          json.dump(record, open(f"{temp}/record.json", "w"), indent=1)
+          PY
+          cp "$RUNNER_TEMP/record.json" record.json
+          gh release create "$tag" record.json --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          echo "released ${tag}" >> "$GITHUB_STEP_SUMMARY"
+
+      # The account allows 100 manual cluster snapshots; each schema change
+      # leaves one. Runs last so a prune problem never holds back a release
+      # (warning, and the weekly check fails above 70).
       - name: Keep the newest 10 release snapshots
         run: ./scripts/release/prune-snapshots.sh || echo "::warning::snapshot pruning failed; see the weekly check"

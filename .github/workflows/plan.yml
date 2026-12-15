@@ -80,7 +80,7 @@ jobs:
         # The plan role is read-only, so it cannot write the lock file.
         run: |
           set +e
-          terraform plan -input=false -no-color -lock=false > plan.txt 2>&1
+          terraform plan -input=false -no-color -lock=false -out=tfplan > plan.txt 2>&1
           status=$?
           set -e
           # The repository is public: the comment carries no account number.
@@ -88,6 +88,12 @@ jobs:
           cat plan-public.txt
           echo "status=${status}" >> "$GITHUB_OUTPUT"
           exit "$status"
+
+      # Deleting or replacing the database, DNS, buckets, queues or the like needs
+      # an exact-address override in infra/destroy-overrides.txt, reviewed here.
+      - name: Refuse an unreviewed destroy
+        if: steps.plan.outcome == 'success'
+        run: terraform show -json tfplan | python3 ../../scripts/release/guard_plan.py ../destroy-overrides.txt
 
       - name: Post the plan, updating one sticky comment
         if: always() && steps.plan.outcome != 'skipped'
