@@ -1,6 +1,6 @@
 "use client";
 
-// What a V-HINT Report remark rests on (PLAN-p5 WP5-F).
+// What a V-HINT Analysis remark rests on (PLAN-p5 WP5-F).
 //
 // Clicking a rated remark opens the evidence it cites: the question the
 // candidate was asked, the answer they gave, or a passage the evaluation read.
