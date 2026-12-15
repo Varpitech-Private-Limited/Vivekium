@@ -82,7 +82,7 @@ candidates on evidence nobody went looking for.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable
 
 from app.services.hiring import layers
 from app.services.hiring import runbook_data

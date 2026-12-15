@@ -78,7 +78,6 @@ from app.models.email_sender import (
     SENDER_REVOKED,
     ClientEmailSender,
 )
-from app.models.tenant import Tenant
 from app.schemas.email_senders import (
     ActiveSenderOut,
     SenderCreateIn,
@@ -103,7 +102,6 @@ from app.services.email_senders.eligibility import check_sender_eligibility
 from app.services.mailbox import service as mailbox_service
 from app.services.rate_limit import rate_limit
 from app.workers.dispatch import dispatch_after_commit
-from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 

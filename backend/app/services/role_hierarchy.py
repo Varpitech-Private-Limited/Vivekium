@@ -38,14 +38,9 @@ those users at the bottom of a new ladder would do exactly that.
 """
 from __future__ import annotations
 
-import uuid
-from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import Role
-from app.models.user import User
 
 __all__ = [
     "DEPARTMENT_SCOPED_ROLES",

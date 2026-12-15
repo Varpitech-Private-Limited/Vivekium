@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import LinkSource
 
-from app.schemas.pagination import PageMeta
 
 
 class CandidateOut(BaseModel):
