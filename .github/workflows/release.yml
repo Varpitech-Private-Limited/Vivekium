@@ -563,3 +563,16 @@ jobs:
       # (warning, and the weekly check fails above 70).
       - name: Keep the newest 10 release snapshots
         run: ./scripts/release/prune-snapshots.sh || echo "::warning::snapshot pruning failed; see the weekly check"
+
+      # The alerts topic already reaches the owner (confirmed 2026-12-15), so the
+      # result of every release goes there too: no new service.
+      - name: Tell the owner
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)" || { echo "::warning::no AWS identity; owner not told"; exit 0; }
+          aws sns publish --topic-arn "arn:aws:sns:${AWS_REGION}:${account}:vivekium-alerts" \
+            --subject "Release ${GITHUB_SHA::12}: ${JOB_STATUS}" \
+            --message "Release of ${GITHUB_SHA::12} finished as ${JOB_STATUS}. ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            >/dev/null || echo "::warning::could not tell the owner"
