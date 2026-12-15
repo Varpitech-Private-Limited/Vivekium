@@ -330,6 +330,7 @@ The owner pre-approved every decision needed to complete the production defect m
 | I-05 | Development storage hygiene: one Compose project, temporary worktrees, reproducible artifacts are not data. | Implemented | [../development-storage-policy.md](../development-storage-policy.md) |
 | I-06 | OpenTelemetry is the only tracer. | Implemented | `services/observability/otel.py` |
 | I-59 | The mail events SNS topic is encrypted with its own KMS key (owner 2026-12-14): about 1 USD a month, rising to about 3 USD after two yearly rotations. An exception to the near-zero idle direction: the events carry recipient addresses and SES cannot use the AWS-managed SNS key. | Implemented, not released | `infra/modules/mail` |
+| I-60 | **Owner, 2026-12-15: platform email goes through the Google Workspace SMTP relay first, with Amazon SES as the automatic failover.** The owner reported SES production access approved the same day (not checked against AWS). SES carries a message only when Google certainly did not accept it; an unknown outcome or a recipient-level refusal never fails over, so no message is sent twice. Senders stay on `vivekium.com`. Company mailboxes (I-58) are unchanged and never use either provider. Replaces "Amazon SES only" in I-20 and I-58 point (1). | Implemented, not released; needs the Google Admin setup | [../architecture/EMAIL_DELIVERY.md](../architecture/EMAIL_DELIVERY.md) |
 
 ---
 

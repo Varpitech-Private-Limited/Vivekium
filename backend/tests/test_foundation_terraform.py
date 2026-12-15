@@ -147,6 +147,8 @@ def test_the_worker_sends_mail_only_as_the_platform_identity():
     assert "mail_resource_arns     = [module.mail.identity_arn, module.mail.configuration_set_arn]" in call
     assert 'mail_from_addresses    = ["contact@${var.domain}", "noreply@${var.domain}"]' in call
     assert "SES_CONFIGURATION_SET          = module.mail.configuration_set_name" in call
+    assert 'EMAIL_PROVIDER          = "google_smtp"' in call
+    assert 'EMAIL_FAILOVER_PROVIDER = "ses"' in call
 
 
 def test_mail_events_reach_the_api_route_that_records_them():

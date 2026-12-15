@@ -2,7 +2,7 @@
 
 **Status:** current. **Reviewed:** 2026-10-14. Normative for the surfaces it names; ranks with [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md), below the RBAC Specification and the Runbook, above the PRD and the ESD. Where the two touch (the sourced stage, the Updates feed), the workflow governs the sequence and this document governs who the candidate is and how words reach them. Written 2026-09-24 for the Vivekium release.
 
-**Built (register I-20, decided 2026-10-14):** Amazon SES is the only transport; the SMTP path and `email_transport` are removed. Which From an email carries is decided in one place, `services/email_sender_resolution`:
+**Built (registers I-20 and I-60):** platform email goes through the Google Workspace SMTP relay first and Amazon SES as failover ([../architecture/EMAIL_DELIVERY.md](../architecture/EMAIL_DELIVERY.md)). Which From an email carries is decided in one place, `services/email_sender_resolution`:
 
 | Mail | From | Display name |
 |---|---|---|
@@ -11,7 +11,7 @@
 | The same mail when the company has no active sender | `contact@vivekium.com` | "<company> via Vivekium" |
 | Every other platform email (customer invitation, credit notices, departmental inquiry, account-deletion confirmation, consent notices) | `contact@vivekium.com` | Vivekium |
 
-The company-name fallback is never silent: `email_log.from_source` is `platform_fallback` (`company_sender`, `platform` and `security` are the other values, with `from_email` beside it, migration 0140), the delivery audit row carries the same two fields, and each fallback logs `email.sender_fallback tenant_id=...`. Reply-To is unchanged: a conversation's own reply address when the email belongs to a thread, else none, so a reply goes to the From. The platform addresses must be on `vivekium.com` or the process refuses to boot (`PLATFORM_SENDER_EMAIL`, `PLATFORM_SECURITY_SENDER_EMAIL`). The worker sends with the `sesv2` API under the configuration set `SES_CONFIGURATION_SET`; production refuses a send without it, because SES reports delivery, bounce and complaint events only for a send under the set. The identity, DKIM, MAIL FROM `mail.vivekium.com`, the configuration set and its event queue are `infra/modules/mail`; the worker may send only as that identity, so a company sender on its own domain needs its identity verified and granted before it can send (until then its sends fail permanently and are recorded). Tests use a fake SES client. Still unresolved: whether production sends succeed (no live send is recorded in `docs/verification/`), what local development sends without AWS credentials, and what `manjunath@vivekium.com` receives (T-03).
+The company-name fallback is never silent: `email_log.from_source` is `platform_fallback` (`company_sender`, `platform` and `security` are the other values, with `from_email` beside it, migration 0140), the delivery audit row carries the same two fields, and each fallback logs `email.sender_fallback tenant_id=...`. Reply-To is unchanged: a conversation's own reply address when the email belongs to a thread, else none, so a reply goes to the From. The platform addresses must be on `vivekium.com` or the process refuses to boot (`PLATFORM_SENDER_EMAIL`, `PLATFORM_SECURITY_SENDER_EMAIL`). Under the relay a company sender on its own domain cannot be a From: it becomes the Reply-To of the `platform_fallback` mail. Tests use fake providers. Unresolved: no live send through either provider is recorded in `docs/verification/`, and what `manjunath@vivekium.com` receives (T-03).
 
 ---
 
@@ -21,7 +21,7 @@ When a screen, a document or a person says a candidate or a recruiter was
 "emailed", it means exactly two things and nothing else:
 
 1. **Outbound email**, sent by the backend through the one deployment
-   transport (Amazon SES), recorded row by row in
+   provider (register I-60), recorded row by row in
    `email_log` with the copy actually sent.
 2. **In-portal threads** (`conversations`, `conversation_messages`), which a
    candidate reads under Messages and a recruiter reads on the candidate's
@@ -240,11 +240,11 @@ working in production until that is done and observed.**
 
 ## Company mail through the company's own mailbox (I-58, built 2026-12-14, not yet verified live)
 
-Company-to-candidate mail does not use SES. A Super Admin enters the hiring address in Settings, Company email; the product detects Google Workspace or Microsoft 365 from the domain (MX and Microsoft realm lookups, a manual choice when unsure) and opens the provider's consent screen. The callback checks that the signed-in account is the address entered and that its domain is the company's, seals the refresh token, and the mailbox becomes the company's default sender.
+Company-to-candidate mail does not use the platform provider. A Super Admin enters the hiring address in Settings, Company email; the product detects Google Workspace or Microsoft 365 from the domain (MX and Microsoft realm lookups, a manual choice when unsure) and opens the provider's consent screen. The callback checks that the signed-in account is the address entered and that its domain is the company's, seals the refresh token, and the mailbox becomes the company's default sender.
 
 - **Sending.** `email_outbox` stamps `email_log.mailbox_connection_id` at queue time; `pickready.send_lifecycle_email` re-loads the connection at send time (same tenant, `active`) and sends through `services/mailbox/outbound`. The message appears in the mailbox's own Sent folder. No From field exists in the contract, so an arbitrary sender cannot be requested. `email_log.transport` is `gmail` or `graph`, `from_source` is `company_mailbox`.
 - **Failures.** Revoked or expired consent marks the connection `needs_reauth`, fails the email as `mailbox_reauth_required`, and reconnecting re-queues those emails from the last 24 hours. Rate limits and 5xx are retried by the task runtime; refusals of one message are terminal for that email.
 - **Replies.** Gmail `users.watch` through Pub/Sub and Graph change notifications hit `/api/v1/webhooks/gmail` and `/graph` (a shared URL token), which only queue `pickready.mailbox_push`; the sync re-reads from a stored cursor (Gmail history id, Graph delta link), writes `mailbox_messages` once per provider message, and matches a reply by our `X-Vivekium-Ref` header, then provider thread id, then the In-Reply-To chain, always within that one mailbox. A match is posted into the candidate's conversation as an email message. `pickready.reconcile_mailboxes` re-reads every mailbox nightly and renews subscriptions. Mail that matches nothing we sent is never stored.
-- **Platform mail is separate.** Security codes, verification, reminders and announcements stay on SES (`services/security_email`, `services/ses_service`); `tests/test_mailbox_core.py` fails if those modules or any other platform mail module import the mailbox package.
+- **Platform mail is separate.** Security codes, verification, reminders and announcements use the platform service (`services/security_email`, `services/platform_email`); `tests/test_mailbox_core.py` fails if those modules or any other platform mail module import the mailbox package.
 
 A reply is filed as the candidate's only if the receiving provider did not mark it as spam and its authentication result proves the From domain (DMARC pass, or with no DMARC verdict an SPF or DKIM pass for that domain). Otherwise it stays in the company's mailbox only.

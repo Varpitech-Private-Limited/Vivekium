@@ -1,6 +1,6 @@
 """The ONE place that decides which From identity an outbound email carries.
 
-Register I-20: Amazon SES only, three kinds of mail, three answers.
+Registers I-20 and I-60: three kinds of mail, three answers.
 
 * SECURITY (a code, an account notice): `noreply@vivekium.com`. Never a
   company address, never an address a request supplied.
@@ -14,6 +14,10 @@ Register I-20: Amazon SES only, three kinds of mail, three answers.
   from `contact@vivekium.com` under the company name, and the fallback is
   recorded as `email_log.from_source = platform_fallback`, as a log field
   and as a field of the delivery audit row.
+
+Under `google_smtp` no company sender can be a From (register I-60): that mail
+takes the recorded fallback with the company's sender as Reply-To. A company
+sender on `vivekium.com` is never used, under either provider.
 
 The From domain is `vivekium.com` or an ACTIVE sender the company's Super
 Admin authorised (`models/email_sender`). Settings enforce the first half at
@@ -32,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.models.email_sender import SENDER_ACTIVE, ClientEmailSender
 from app.models.tenant import Tenant
+from app.services.platform_email import company_sender_allowed, on_platform_domain
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +74,8 @@ class FromIdentity:
     name: str
     source: str
     sender_id: uuid.UUID | None = None
+    #: The company's own address, when the provider cannot send as it.
+    reply_to: str | None = None
 
 
 def security_identity() -> FromIdentity:
@@ -80,12 +87,15 @@ def security_identity() -> FromIdentity:
     )
 
 
-def platform_identity(*, source: str = SOURCE_PLATFORM, name: str | None = None) -> FromIdentity:
+def platform_identity(
+    *, source: str = SOURCE_PLATFORM, name: str | None = None, reply_to: str | None = None
+) -> FromIdentity:
     settings = get_settings()
     return FromIdentity(
         email=settings.platform_sender_email.strip(),
         name=(name or "").strip() or settings.platform_sender_name.strip() or "Vivekium",
         source=source,
+        reply_to=reply_to,
     )
 
 
@@ -111,6 +121,7 @@ def tenant_identity(
     if sender is not None:
         if sender.status != SENDER_ACTIVE or sender.tenant_id != tenant.id:
             raise ValueError("a tenant From identity needs an active sender of that tenant")
+    if sender is not None and company_sender_allowed(sender.email):
         return FromIdentity(
             email=sender.email,
             name=tenant.name,
@@ -118,8 +129,9 @@ def tenant_identity(
             sender_id=sender.id,
         )
     logger.warning(
-        "email.sender_fallback tenant_id=%s reason=no_active_sender from=%s",
+        "email.sender_fallback tenant_id=%s reason=%s from=%s",
         tenant.id,
+        "no_active_sender" if sender is None else "sender_domain_not_permitted",
         get_settings().platform_sender_email,
     )
     # The address is the platform's, so the display name says so: a tenant name
@@ -127,6 +139,11 @@ def tenant_identity(
     return platform_identity(
         source=SOURCE_PLATFORM_FALLBACK,
         name=f"{tenant.name.strip()} via {get_settings().platform_sender_name.strip() or 'Vivekium'}",
+        reply_to=(
+            sender.email
+            if sender is not None and not on_platform_domain(sender.email)
+            else None
+        ),
     )
 
 

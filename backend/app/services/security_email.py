@@ -1,4 +1,4 @@
-"""The platform security email: fixed templates, the platform sender, SES.
+"""The platform security email: fixed templates, the platform sender.
 
 WHY THIS IS NOT `pickready.send_email`
 --------------------------------------
@@ -15,7 +15,7 @@ security code must carry none of that (auth spec 10.3). So this module has:
   `email_sender_resolution.security_identity`. Never a tenant sender and
   never a From address taken from a payload; the task signature has no field
   for one.
-* SES ONLY, no other transport exists to fall back to.
+* THE PLATFORM SERVICE ONLY (`platform_email`): Google first, SES as failover.
 * NO LOGGED CONTEXT. The context holds the code; nothing here writes it to a
   log, an audit row or an exception message.
 
@@ -53,8 +53,7 @@ SECURITY_EMAIL_TASK = "pickready.send_security_email"
 logger = logging.getLogger(__name__)
 
 #: The sentence a person sees when the last security email to their address
-#: was refused by SES (for example an unverified recipient while the account
-#: is in the SES sandbox). No em dash.
+#: was refused by the email provider. No em dash.
 UNDELIVERABLE_DETAIL = (
     "We could not send an email to this address. Check that it is spelled "
     "correctly or use a different address. If it keeps happening, contact "
@@ -178,17 +177,17 @@ def render(template: str, context: dict[str, Any]) -> tuple[str, str]:
 
 
 async def deliver(*, to: str, subject: str, html: str, text: str) -> str | None:
-    """Send through SES from the platform security sender.
+    """Send from the platform security sender.
 
     Raises the shared delivery taxonomy (`services/delivery_errors`) from the
     transport, so the task retries a transient failure and stops on a
     permanent one.
     """
-    from app.services import ses_service
+    from app.services import platform_email
     from app.services.email_sender_resolution import security_identity
 
     identity = security_identity()
-    return await ses_service.send_email_async(
+    return await platform_email.send_email_async(
         from_email=identity.email,
         from_name=identity.name,
         to=to,
@@ -196,6 +195,7 @@ async def deliver(*, to: str, subject: str, html: str, text: str) -> str | None:
         html=html,
         text=text,
         correlation={"kind": "security"},
+        security=True,
     )
 
 
@@ -241,7 +241,7 @@ def _undeliverable_key(scope: str, to: str) -> tuple[str, str]:
 
 
 async def mark_undeliverable(to: str, template: str, context: dict[str, Any]) -> None:
-    """Remember, for an hour, that SES refused this security email."""
+    """Remember, for an hour, that this security email was refused."""
     from app.core import kv
 
     scope = _undeliverable_scope(template, context)

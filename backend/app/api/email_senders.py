@@ -88,6 +88,7 @@ from app.schemas.email_senders import (
     TemplatePreviewIn,
     TemplatePreviewOut,
 )
+from app.services import platform_email
 from app.services import capabilities as caps
 from app.services import email_templates, rbac
 from app.services.audit import audit
@@ -820,7 +821,10 @@ async def ses_event_webhook(
     row. Idempotent: SNS delivers at least once, and re-stamping the same
     timestamp field is harmless."""
     settings = get_settings()
-    expected_topic = settings.ses_sns_topic_arn.strip()
+    # Inactive unless SES is the primary or the failover: empty refuses
+    # everything (I-60).
+    in_use = "ses" in (settings.email_provider, settings.email_failover_provider)
+    expected_topic = settings.ses_sns_topic_arn.strip() if in_use else ""
     try:
         payload = json.loads((await request.body()).decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as exc:
@@ -898,6 +902,8 @@ async def ses_event_webhook(
                 session, verification_id=row.bgv_verification_id, at=now
             )
     elif kind == "bounce":
+        if _bounce_is_permanent(message):
+            await platform_email.suppress(row.recipient_email, "bounce")
         # Vivekium feature 4, bounce detection: a BGV request that bounced is
         # an address the candidate must fix NOW, not something to wait out for
         # three days.
@@ -947,6 +953,7 @@ async def ses_event_webhook(
         row.bounced_at = row.bounced_at or now
         outcome = STATUS_BOUNCED
     elif kind == "complaint":
+        await platform_email.suppress(row.recipient_email, "complaint")
         row.complained_at = row.complained_at or now
         outcome = STATUS_COMPLAINT
     elif kind in {"reject", "renderingfailure"}:

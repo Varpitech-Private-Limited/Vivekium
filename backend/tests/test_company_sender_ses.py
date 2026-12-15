@@ -1,4 +1,4 @@
-"""Mail leaves from the company's own sender, through SES only (register I-20).
+"""The From identity rules, and the SES provider (registers I-20 and I-60).
 
 Four things are pinned:
 
@@ -10,7 +10,7 @@ Four things are pinned:
   functions with only the SES client replaced by a fake (`email_log.from_*`
   and the delivery audit row carry the fallback, never a silent one);
 * the boot check that a platform From is on `vivekium.com`;
-* the removal sweep: no SMTP path, no `email_transport`, no sender on an old domain.
+* the removal sweep: no old mailbox SMTP path, no sender on an old domain.
 """
 from __future__ import annotations
 
@@ -22,15 +22,21 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.models.email_sender import SENDER_ACTIVE, SENDER_DISABLED
 from app.services import email_sender_resolution as resolution
-from app.services import email_outbox, ses_service
+from app.services import email_outbox, platform_email, ses_service
 from app.workers import tasks
 from tests import comms_world
 from tests.removal_sweep import BACKEND, sweep
 
 TENANT = SimpleNamespace(id=uuid.uuid4(), name="Acme Corp")
+
+
+@pytest.fixture(autouse=True)
+def ses_provider(monkeypatch):
+    """This module is the SES provider; `test_platform_email` is the relay."""
+    monkeypatch.setattr(get_settings(), "email_provider", "ses")
 
 
 def _sender(status: str = SENDER_ACTIVE, tenant_id: uuid.UUID = TENANT.id):
@@ -139,7 +145,7 @@ def test_a_platform_from_off_the_ses_domain_refuses_to_boot(field, value) -> Non
         Settings(_env_file=None, **{field: value})
 
 
-# ── SES is the one transport: a fake client sees the whole message ───────────
+# ── The SES provider: a fake client sees the whole message ───────────────────
 
 
 class _FakeSes:
@@ -173,10 +179,7 @@ async def test_the_send_names_the_configuration_set(monkeypatch) -> None:
     monkeypatch.setattr(ses_service, "_ses_client", lambda: fake)
     settings = Settings(_env_file=None, ses_configuration_set="vivekium")
     monkeypatch.setattr(ses_service, "get_settings", lambda: settings)
-    await ses_service.send_email_async(
-        from_email="contact@vivekium.com", from_name="Vivekium",
-        to="someone@vivekium.com", subject="s", html="<p>x</p>",
-    )
+    await ses_service.send("contact@vivekium.com", "someone@vivekium.com", b"raw")
     assert fake.sent[-1]["ConfigurationSetName"] == "vivekium"
 
 
@@ -188,10 +191,7 @@ async def test_production_refuses_an_untracked_send(monkeypatch) -> None:
     )
     monkeypatch.setattr(ses_service, "get_settings", lambda: settings)
     with pytest.raises(ses_service.PermanentDeliveryError):
-        await ses_service.send_email_async(
-            from_email="contact@vivekium.com", from_name="Vivekium",
-            to="someone@vivekium.com", subject="s", html="<p>x</p>",
-        )
+        await ses_service.send("contact@vivekium.com", "someone@vivekium.com", b"raw")
     assert fake.sent == []
 
 
@@ -218,7 +218,7 @@ def fake_ses(monkeypatch):
         sent.append(kwargs)
         return "ses-id-1"
 
-    monkeypatch.setattr(ses_service, "send_email_async", _send)
+    monkeypatch.setattr(platform_email, "send_email_async", _send)
     return sent
 
 
@@ -358,8 +358,8 @@ async def test_tenant_templates_without_a_sender_fall_back_and_the_audit_says_so
 
 GONE = re.compile(
     r"smtp_service|aiosmtplib|email_transport|EMAIL_TRANSPORT"
-    r"|SMTP_(?:HOST|PORT|USER|PASSWORD|FROM_EMAIL|FROM_NAME|STARTTLS|SSL)"
-    r"|smtp_(?:host|port|user|password|from_email|from_name|starttls|ssl|send|configured)\b"
+    r"|(?<!email_)(?<!EMAIL_)(?:SMTP_(?:USER|FROM_EMAIL|FROM_NAME|STARTTLS|SSL)"
+    r"|smtp_(?:user|from_email|from_name|starttls|ssl|configured)\b)"
     r"|preflight_delivery_config|missing_delivery_keys|validate_gmail_outreach"
     r"|platform_from_email|@pickready\.app|(?:noreply|contact)@readypick\.ai"
 )
