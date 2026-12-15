@@ -698,8 +698,10 @@ jobs:
           cp requirements.txt /tmp/prod.lock && cp requirements-dev.txt /tmp/dev.lock
           uv pip compile --universal --generate-hashes --python-version 3.12 requirements.in -o requirements.txt
           uv pip compile --universal --generate-hashes --python-version 3.12 requirements-dev.in -o requirements-dev.txt
-          diff -q /tmp/prod.lock requirements.txt && diff -q /tmp/dev.lock requirements-dev.txt \
-            || { echo "::error::A lock is stale. Recompile it (the command is in the header of requirements.in)."; exit 1; }
+          if ! diff -q /tmp/prod.lock requirements.txt || ! diff -q /tmp/dev.lock requirements-dev.txt; then
+            echo "::error::A lock is stale. Recompile it (the command is in the header of requirements.in)."
+            exit 1
+          fi
 
       # A new migration that drops, renames or retypes needs a `contract-after`
       # marker naming the release that stopped using it (S9).
