@@ -23,6 +23,7 @@ There is one production environment: AWS account `646145579297`, region `ap-sout
 | Promote | Uploads `/_next/static` to the web assets bucket (nothing deleted), moves the `live` alias of api, web, worker, worker-long and webhooks together (`scripts/release/move_live.py`), purges CloudFront |
 | Smoke test, site | `/api/health` through CloudFront serves the new digest; the home page and one of its scripts answer 200 |
 | Undo | Any failure from the move to the site test: all five aliases are restored, the cache is purged and the site tested again; the run fails loudly |
+| Tell | The result of every release (success, failure or undone) goes to the `vivekium-alerts` topic, which reaches the owner's email |
 | Record | A GitHub Release `release-<date>-<sha12>` with `record.json` (commit, both digests, the five versions, migration head, time; no account number or secret) |
 | Prune | `scripts/release/prune-snapshots.sh` keeps the newest 10 `release-*` snapshots and deletes older ones; nothing else is touched. A failure warns and never fails the release |
 

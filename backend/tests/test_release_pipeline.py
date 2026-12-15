@@ -145,3 +145,9 @@ def test_a_tested_record_is_distrusted_when_the_pull_request_changed_the_workflo
     assert '"$head_sha" "$BEFORE"' in tested and "github.event.before" in tested, "compare with main before the push"
     assert "^0+$" in tested, "an all-zero before must fail closed"
     assert "fetch-depth: 0" in tested
+
+
+def test_the_owner_is_told_the_result_of_every_release_through_the_alerts_topic():
+    release = _text("release.yml")
+    step = release.split("- name: Tell the owner", 1)[1]
+    assert "if: always()" in step and "vivekium-alerts" in step and "sns publish" in step

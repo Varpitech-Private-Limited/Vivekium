@@ -12,6 +12,8 @@ locals {
 
 resource "aws_s3_bucket" "trail" {
   # checkov:skip=CKV2_AWS_62: nothing consumes trail object events
+  # checkov:skip=CKV_AWS_145: SSE-S3 on purpose; a customer-managed key bills monthly while idle (idle cost rule) and the bucket holds audit records, not personal data
+  # checkov:skip=CKV_AWS_21: a trail object is written once and never rewritten, so versioning would hold only delete markers
   bucket = "vivekium-trail-${local.account}"
 }
 

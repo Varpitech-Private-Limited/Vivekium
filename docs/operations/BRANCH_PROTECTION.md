@@ -1,5 +1,5 @@
 # Branch protection on `main`
-**Status:** current, **applied**. **Measured:** 2026-12-14 by `gh api repos/Varpitech-Private-Limited/Vivekium/branches/main/protection` (read-only); unchanged since the 2026-10-14 reading. Protection stays unenforced for administrators (I-42).
+**Status:** current, **applied**. **Changed 2026-12-15** by the owner's instruction: the required checks are now `CI passed` and `Trivy` only. **Measured before that:** 2026-12-14 by `gh api repos/Varpitech-Private-Limited/Vivekium/branches/main/protection` (read-only); unchanged since the 2026-10-14 reading. Protection stays unenforced for administrators (I-42).
 
 `main` is the only deployable branch (owner ruling, CONTRACT v7, 2026-09-25). A pull request into `main` runs the checks below and deploys nothing; a push to `main` starts `release.yml`.
 
@@ -9,7 +9,7 @@
 |---|---|---|
 | Pull request required | on | Every change to the deploy branch is a reviewable diff with CI on it. |
 | Required approving reviews | 0 | One maintainer; the PR and its checks are the gate. Raise it when a second reviewer exists. |
-| Required checks | the nine below, strict (branch up to date) | Checks ran against the merge result. |
+| Required checks | `CI passed` and `Trivy`, strict (branch up to date) | Checks ran against the merge result. |
 | Conversation resolution | required | Open review threads block the merge. |
 | Force pushes, deletions | off | A force push rewrites the history a deployed digest was built from. |
 | Enforce for administrators | off | The owner can still revert a bad merge or repair a broken workflow file. |
@@ -30,7 +30,7 @@ Each is a job in `.github/workflows/ci.yml`. Renaming a job makes the old requir
 | `Terraform gates` | github-actions (15368) |
 | `The production approval gate exists` | github-actions (15368); skipped on a pull request, which satisfies it |
 | `Trivy` | github-advanced-security (57789); the SARIF upload inside the security scan |
-| `CI passed` | github-actions (15368); one job that needs every other job in `ci.yml` and accepts only success or an intended skip. **Decided, pending:** the owner adds it, then removes the nine names above it, so a new job can never be forgotten. Keep `Trivy` (code scanning) separate |
+| `CI passed` | github-actions (15368); one job that needs every other job in `ci.yml` and accepts only success or an intended skip. Applied 2026-12-15; it replaced the eight github-actions names above, so a new job can never be forgotten. `Trivy` (code scanning) stays separate |
 
 `Security scan` fails on any fixable CRITICAL or HIGH finding, so a newly published advisory against an existing dependency blocks every pull request until it is fixed. It is not skipped to unblock a merge.
 
