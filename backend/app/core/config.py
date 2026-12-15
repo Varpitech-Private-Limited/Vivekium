@@ -1130,6 +1130,10 @@ class Settings(BaseSettings):
     # developer's environment or parameter store, never in the repository.
     # Either value absent means demo off. The check is `demo_access.enabled`.
     demo_mode: bool = False
+    # Real Razorpay payments are OFF (owner, 2026-12-16): a plan bought in the
+    # product is granted at once and the purchase row records nothing charged.
+    # Set PAYMENTS_ENABLED=true to restore the Razorpay Checkout flow.
+    payments_enabled: bool = False
     demo_mode_secret: str = ""
     demo_mode_secret_sha256: str = ""
     demo_initial_credits: int = Field(default=25, ge=1, le=10000)

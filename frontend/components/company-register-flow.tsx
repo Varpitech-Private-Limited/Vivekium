@@ -215,7 +215,13 @@ export function CompanyRegisterFlow() {
     run(async () => {
       const order = await apiPost<{
         razorpay_order_id: string; razorpay_key_id: string; total_inr: number;
+        settled?: boolean;
       }>(`${BASE}/purchase`, { plan_id: plan.id });
+      if (order.settled) {
+        // Payments are off: the server granted the plan, so go to the next step.
+        setState(await apiGet<OnboardingState>(`${BASE}/state`));
+        return;
+      }
       await new Promise<void>((resolve, reject) => {
         void openOrderCheckout({
           keyId: order.razorpay_key_id,

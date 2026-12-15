@@ -123,7 +123,11 @@ async def _purchasable(
 
 
 def _new_purchase(
-    tenant: Tenant, user_id: uuid.UUID | None, plan: BillingPlan
+    tenant: Tenant,
+    user_id: uuid.UUID | None,
+    plan: BillingPlan,
+    *,
+    free: bool = False,
 ) -> CreditPurchase:
     return CreditPurchase(
         # Assigned eagerly (the mixin's default only fires at flush) because
@@ -134,11 +138,13 @@ def _new_purchase(
         pack_slug=plan.id,
         credits_purchased=plan.reports,
         bonus_credits=0,
-        subtotal_inr=plan.price_inr,
+        # A free grant records what was charged: nothing. The invoice must not
+        # state money that never moved.
+        subtotal_inr=0 if free else plan.price_inr,
         setup_fee_inr=0,
         setup_fee_waived=False,
-        gst_inr=plan.gst_inr,
-        total_inr=plan.total_inr,
+        gst_inr=0 if free else plan.gst_inr,
+        total_inr=0 if free else plan.total_inr,
         status=PURCHASE_CREATED,
         credit_validity_months=CREDIT_VALIDITY_MONTHS,
     )
@@ -187,17 +193,40 @@ async def simulate_demo_purchase(
     """
     if tenant.public_demo is not True:
         raise ValueError("Demo workspaces do not use a payment gateway.")
+    return await _grant_without_payment(session, tenant, created_by, plan_id, "demo")
+
+
+async def grant_free_purchase(
+    session: AsyncSession,
+    tenant: Tenant,
+    created_by: uuid.UUID | None,
+    plan_id: str,
+) -> CreditPurchase:
+    """Settle a plan with no payment at all (`PAYMENTS_ENABLED` off). The
+    purchase row says nothing was charged; the grant still happens only inside
+    settle_purchase, so credits, lots, invoice number and emails are the paid
+    path's own."""
+    return await _grant_without_payment(session, tenant, created_by, plan_id, "free")
+
+
+async def _grant_without_payment(
+    session: AsyncSession,
+    tenant: Tenant,
+    created_by: uuid.UUID | None,
+    plan_id: str,
+    kind: str,
+) -> CreditPurchase:
     plan = await _purchasable(session, tenant, plan_id)
-    purchase = _new_purchase(tenant, created_by, plan)
+    purchase = _new_purchase(tenant, created_by, plan, free=True)
     session.add(purchase)
     await session.flush()
-    purchase.razorpay_order_id = f"demo_{purchase.id}"
+    purchase.razorpay_order_id = f"{kind}_{purchase.id}"
     await session.flush()
     settled = await settle_purchase(
-        session, purchase, payment_id=f"demo-pay-{purchase.id}"
+        session, purchase, payment_id=f"{kind}-pay-{purchase.id}"
     )
     if settled is not True:
-        raise RuntimeError("Demo purchase did not settle.")
+        raise RuntimeError("Purchase did not settle.")
     return purchase
 
 
