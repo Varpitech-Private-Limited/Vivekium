@@ -44,7 +44,7 @@ flowchart TB
     Lambda --> Transcribe
 ```
 
-Four authenticated workspaces (Provider, Company, Candidate, Business Development) plus public token and link workflows. Platform email goes through one provider, the Google Workspace SMTP relay, with Amazon SES pending approval (register I-60, [EMAIL_DELIVERY.md](EMAIL_DELIVERY.md)). What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md).
+Four authenticated workspaces (Provider, Company, Candidate, Business Development) plus public token and link workflows. Platform email goes through the Google Workspace SMTP relay, with Amazon SES as failover (register I-60, [EMAIL_DELIVERY.md](EMAIL_DELIVERY.md)). What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md).
 
 ## 3. Technology stack
 
@@ -59,7 +59,7 @@ Four authenticated workspaces (Provider, Company, Candidate, Business Developmen
 | Identity | Firebase Authentication (Google, email and password) plus application-issued JWT sessions |
 | Files | Private S3, content-addressed, SSE-S3 (AES256) |
 | Payments | Razorpay Orders (C-11 plans); subscription webhooks for the retired monthly plans; webhooks deduplicated |
-| Email | Google Workspace SMTP relay, Amazon SES later; company mailboxes by Gmail API and Microsoft Graph; see section 14 |
+| Email | Google Workspace SMTP relay, Amazon SES failover; company mailboxes by Gmail API and Microsoft Graph; see section 14 |
 | Speech | Amazon Transcribe in code, switched off on production (`TRANSCRIBE_ENABLED` unset); Whisper small is decided, pending (A-33) |
 | Web research | Tavily |
 | Containers and IaC | Docker, Docker Compose for local, Terraform in `infra/`, GitHub Actions |

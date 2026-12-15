@@ -1,8 +1,7 @@
-"""Amazon SES transport. FUTURE / PENDING APPROVAL (register I-60).
+"""Amazon SES transport: the failover provider (register I-60).
 
-Used only when `EMAIL_PROVIDER=ses`, and only by `services/platform_email`,
-which builds and validates the message. AWS has not granted SES production
-access: in the sandbox only verified recipients are accepted.
+Used only by `services/platform_email`, which builds and validates the
+message and decides whether SES is tried at all.
 
 This module owns the SES send and SES-specific failure classification.
 

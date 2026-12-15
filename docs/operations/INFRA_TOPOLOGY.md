@@ -53,7 +53,7 @@ One VPC across two availability zones, public and private subnets. Gateway endpo
 
 ## 7. Mail (`mail`)
 
-Platform mail leaves through the Google Workspace SMTP relay from the NAT instance's Elastic IP (register I-60, [design](../architecture/EMAIL_DELIVERY.md)). The SES resources below are **reserved for future use and carry no mail** while `EMAIL_PROVIDER=google_smtp`; the event route refuses every call.
+Platform mail leaves through the Google Workspace SMTP relay from the NAT instance's Elastic IP, and through the SES resources below only when Google certainly did not accept a message (register I-60, [design](../architecture/EMAIL_DELIVERY.md)).
 
 SES identity `vivekium.com` with DKIM and MAIL FROM, configuration set named on every send (register I-20). Delivery, bounce, complaint and reject events go to the SNS topic `vivekium-mail-events` (encrypted with its own KMS key, register I-59), which posts them to the api route `/api/v1/email-senders/events/ses`; the route checks the SNS signature and records them on `email_log`. SES account suppression stops further mail to a bounced or complaining address. SES production access was denied and the account is in the sandbox (audit finding C2).
 

@@ -45,7 +45,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core.config import get_settings
-from app.services.platform_email import sender_allowed
+from app.services.platform_email import company_sender_allowed, on_platform_domain
 
 logger = logging.getLogger(__name__)
 
@@ -134,14 +134,13 @@ async def check_sender_eligibility(email: str) -> SenderEligibility:
     domain = address.rsplit("@", 1)[1]
     candidates = [address, domain]
 
-    if get_settings().email_provider != "ses":
-        # The relay sends from the platform domain only; nothing to ask AWS.
-        allowed = sender_allowed(address)
+    if not company_sender_allowed(address):
+        # Decided here, nothing to ask AWS.
         return SenderEligibility(
-            eligible=allowed, known=True, matched_identity=domain if allowed else None,
+            eligible=False, known=True, matched_identity=None,
             detail=(
-                "The sending domain is verified."
-                if allowed
+                "A Vivekium address cannot be a company sender."
+                if on_platform_domain(address)
                 else "A company address cannot send through Vivekium. Connect the "
                 "company mailbox under Settings, Company email."
             ),

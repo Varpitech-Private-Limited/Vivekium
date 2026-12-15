@@ -35,6 +35,7 @@ def store(monkeypatch) -> dict:
     monkeypatch.setattr(kv, "get", _get)
     monkeypatch.setattr(kv, "set", _set)
     monkeypatch.setattr(get_settings(), "email_provider", "google_smtp")
+    monkeypatch.setattr(get_settings(), "email_failover_provider", "")
     monkeypatch.setattr(get_settings(), "email_smtp_auth_mode", "ip")
     return values
 
@@ -122,6 +123,7 @@ def test_the_google_relay_is_the_default() -> None:
         {"email_smtp_auth_mode": "password"},
         {"email_smtp_auth_mode": "password", "email_smtp_username": "a@vivekium.com"},
         {"email_smtp_host": " "},
+        {"email_provider": "ses", "email_failover_provider": "ses"},
     ],
 )
 def test_an_unusable_email_configuration_refuses_to_boot(over) -> None:
@@ -243,27 +245,121 @@ def test_a_company_sender_off_the_domain_becomes_the_reply_to() -> None:
     assert identity.reply_to == "hr@acme.test"
 
 
+@pytest.mark.parametrize("provider", ["google_smtp", "ses"])
+def test_a_company_can_never_write_as_vivekium(monkeypatch, provider) -> None:
+    monkeypatch.setattr(get_settings(), "email_provider", provider)
+    tenant = SimpleNamespace(id="t", name="Acme Corp")
+    sender = SimpleNamespace(id="s", tenant_id="t", email="security@vivekium.com", status="active")
+    identity = resolution.tenant_identity(tenant, sender)
+    assert identity.email == SENDER
+    assert identity.source == resolution.SOURCE_PLATFORM_FALLBACK
+    assert identity.reply_to is None
+
+
 # ── Provider selection ───────────────────────────────────────────────────────
 
 
-async def test_one_provider_is_used_and_there_is_no_fallback(server, monkeypatch) -> None:
-    ses_calls: list = []
+@pytest.fixture
+def ses(monkeypatch):
+    """SES is the failover, and a fake records what it was asked to send."""
+    monkeypatch.setattr(get_settings(), "email_failover_provider", "ses")
+    calls: list = []
+    outcome: dict = {}
 
-    async def _ses(*args):
-        ses_calls.append(args)
+    async def _send(*args):
+        calls.append(args)
+        if "error" in outcome:
+            raise outcome["error"]
         return "ses-id"
 
+    monkeypatch.setattr(ses_service, "send", _send)
+    return SimpleNamespace(calls=calls, outcome=outcome)
+
+
+async def test_google_carries_the_mail_and_ses_is_not_touched(server, ses) -> None:
+    assert (await _send()).endswith("@vivekium.com>")
+    assert platform_email.transport() == "google_smtp"
+    assert ses.calls == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        {"connect": OSError("down")},
+        {"starttls": smtplib.SMTPNotSupportedError("no tls")},
+        {"mail": (550, b"5.7.1 Invalid credentials for relay")},
+        {"data": (550, b"5.4.5 Daily SMTP relay limit exceeded")},
+        {"data": (451, b"4.3.0 try later")},
+        {"rcpt": (421, b"4.7.0 slow down")},
+    ],
+)
+async def test_ses_carries_the_mail_when_google_certainly_did_not(server, ses, script) -> None:
+    server.script = script
+    assert await _send() == "ses-id"
+    assert platform_email.transport() == "ses"
+    assert len(ses.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        {"data": smtplib.SMTPServerDisconnected("gone")},  # Google may have accepted it
+        {"data": TimeoutError("timed out")},
+        {"rcpt": (550, b"5.1.1 no such user")},  # SES would refuse the address too
+        {"data": (554, b"5.7.0 content rejected")},
+    ],
+)
+async def test_ses_never_gets_a_message_google_may_have_taken_or_refused(server, ses, script) -> None:
+    server.script = script
+    with pytest.raises(PermanentDeliveryError):
+        await _send()
+    assert ses.calls == []
+
+
+async def test_a_refused_recipient_or_sender_never_reaches_either_provider(server, ses) -> None:
+    for over in ({"to": "not an address"}, {"from_email": "hr@acme.test"}):
+        with pytest.raises(PermanentDeliveryError):
+            await _send(**over)
+    await platform_email.suppress(TO, "bounce")
+    with pytest.raises(PermanentDeliveryError):
+        await _send()
+    assert ses.calls == [] and server.calls == []
+
+
+async def test_with_both_down_the_task_retries(server, ses) -> None:
+    server.script = {"connect": OSError("down")}
+    ses.outcome["error"] = TransientDeliveryError("ses", 500, "Throttling", "slow")
+    with pytest.raises(TransientDeliveryError) as raised:
+        await _send()
+    assert raised.value.provider == "ses"
+
+
+async def test_when_ses_refuses_the_message_itself_googles_error_decides(server, ses) -> None:
+    server.script = {"connect": OSError("down")}
+    ses.outcome["error"] = PermanentDeliveryError("ses", 400, "MessageRejected", "no")
+    with pytest.raises(TransientDeliveryError) as raised:
+        await _send()
+    assert raised.value.provider == "google_smtp"
+
+
+async def test_with_the_failover_off_google_is_the_only_provider(server, monkeypatch) -> None:
+    called: list = []
+
+    async def _ses(*args):
+        called.append(args)
+
     monkeypatch.setattr(ses_service, "send", _ses)
-    await _send()
     server.script = {"connect": OSError("down")}
     with pytest.raises(TransientDeliveryError):
         await _send()
-    assert ses_calls == []
+    assert called == []
 
+
+async def test_ses_as_the_primary_sends_through_ses_only(server, ses, monkeypatch) -> None:
     monkeypatch.setattr(get_settings(), "email_provider", "ses")
-    server.calls.clear()
+    monkeypatch.setattr(get_settings(), "email_failover_provider", "")
     assert await _send() == "ses-id"
-    assert len(ses_calls) == 1 and server.calls == []
+    assert server.calls == []
 
 
 def test_only_the_platform_service_reaches_a_provider() -> None:

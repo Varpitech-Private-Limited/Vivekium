@@ -2,7 +2,7 @@
 
 **Status:** current. **Reviewed:** 2026-10-14. Normative for the surfaces it names; ranks with [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md), below the RBAC Specification and the Runbook, above the PRD and the ESD. Where the two touch (the sourced stage, the Updates feed), the workflow governs the sequence and this document governs who the candidate is and how words reach them. Written 2026-09-24 for the Vivekium release.
 
-**Built (registers I-20 and I-60):** platform email goes through one provider, the Google Workspace SMTP relay now and Amazon SES once approved ([../architecture/EMAIL_DELIVERY.md](../architecture/EMAIL_DELIVERY.md)). Which From an email carries is decided in one place, `services/email_sender_resolution`:
+**Built (registers I-20 and I-60):** platform email goes through the Google Workspace SMTP relay first and Amazon SES as failover ([../architecture/EMAIL_DELIVERY.md](../architecture/EMAIL_DELIVERY.md)). Which From an email carries is decided in one place, `services/email_sender_resolution`:
 
 | Mail | From | Display name |
 |---|---|---|

@@ -599,11 +599,20 @@ def test_no_tags_at_all_is_an_empty_list_not_a_none() -> None:
 
 
 @pytest.mark.asyncio
-async def test_under_the_relay_only_the_platform_domain_can_send(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    'provider, address, words',
+    [
+        ('google_smtp', 'hr@company.com', 'Company email'),
+        ('google_smtp', 'security@vivekium.com', 'Vivekium address'),
+        ('ses', 'security@vivekium.com', 'Vivekium address'),
+    ],
+)
+async def test_an_address_that_cannot_be_a_company_sender_blocks_approval(
+    monkeypatch, provider, address, words
+) -> None:
     from app.services.email_senders import eligibility
 
-    monkeypatch.setattr(eligibility.get_settings(), 'email_provider', 'google_smtp')
+    monkeypatch.setattr(eligibility.get_settings(), 'email_provider', provider)
     monkeypatch.setattr(eligibility, '_ses_client', lambda: pytest.fail('asked AWS'))
-    refused = await eligibility.check_sender_eligibility('hr@company.com')
-    assert refused.blocks_approval and 'Company email' in refused.detail
-    assert (await eligibility.check_sender_eligibility('a@vivekium.com')).eligible
+    refused = await eligibility.check_sender_eligibility(address)
+    assert refused.blocks_approval and words in refused.detail

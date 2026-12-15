@@ -209,7 +209,7 @@ async def _send_email_async(
         # never the message body/context (may carry OTP codes, ESD §16).
         logger.info(
             "email.sender transport=%s from=%s source=%s template=%s tenant_id=%s env=%s",
-            platform_email.transport(), identity.email, identity.source, template_name,
+            platform_email.primary(), identity.email, identity.source, template_name,
             str(tenant.id) if tenant is not None else "-", settings.environment,
         )
         subject, body = await email_render.render(

@@ -98,10 +98,11 @@ module "functions" {
     # The bucket browsers upload to and every application file lives in (task 3.7).
     S3_BUCKET = module.storage.buckets["uploads"].name
 
-    # One platform email provider, no fallback (register I-60). "ses" only after
-    # AWS grants production access (docs/operations/EMAIL_DELIVERY.md).
-    EMAIL_PROVIDER = "google_smtp"
-    # Reserved for SES; unused while the provider is google_smtp.
+    # Google Workspace SMTP relay first, Amazon SES only when Google certainly
+    # did not accept a message (register I-60, docs/operations/EMAIL_DELIVERY.md).
+    EMAIL_PROVIDER          = "google_smtp"
+    EMAIL_FAILOVER_PROVIDER = "ses"
+    # The SES failover; also names every SES send.
     SES_CONFIGURATION_SET          = module.mail.configuration_set_name
     SES_SNS_TOPIC_ARN              = module.mail.events_topic_arn
     PLATFORM_SENDER_EMAIL          = "contact@${var.domain}"

@@ -364,9 +364,11 @@ class Settings(BaseSettings):
     tavily_api_key: str = ""
 
     # ── Outbound platform email (register I-60) ─────────────────────────────
-    # ONE provider, no fallback: the Google Workspace SMTP relay now, Amazon
-    # SES once AWS grants production access (`services/platform_email`).
+    # The primary is the Google Workspace SMTP relay. Amazon SES is the
+    # failover: used only when the primary certainly did not accept a message
+    # (`services/platform_email`). Empty failover turns it off.
     email_provider: Literal["google_smtp", "ses"] = "google_smtp"
+    email_failover_provider: Literal["", "ses"] = ""
     email_smtp_host: str = "smtp-relay.gmail.com"
     email_smtp_port: int = 587
     #: `ip`: the relay allowlists the egress address. `password`: SMTP AUTH.
@@ -1221,6 +1223,8 @@ class Settings(BaseSettings):
     def validate_email_provider(self) -> "Settings":
         """A relay that cannot authenticate is refused at boot, not one failed
         email at a time."""
+        if self.email_failover_provider and self.email_provider != "google_smtp":
+            raise ValueError("EMAIL_FAILOVER_PROVIDER needs EMAIL_PROVIDER=google_smtp")
         if self.email_provider != "google_smtp":
             return self
         if not self.email_smtp_host.strip():

@@ -821,8 +821,10 @@ async def ses_event_webhook(
     row. Idempotent: SNS delivers at least once, and re-stamping the same
     timestamp field is harmless."""
     settings = get_settings()
-    # Inactive unless SES is the provider: empty refuses everything (I-60).
-    expected_topic = settings.ses_sns_topic_arn.strip() if settings.email_provider == "ses" else ""
+    # Inactive unless SES is the primary or the failover: empty refuses
+    # everything (I-60).
+    in_use = "ses" in (settings.email_provider, settings.email_failover_provider)
+    expected_topic = settings.ses_sns_topic_arn.strip() if in_use else ""
     try:
         payload = json.loads((await request.body()).decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as exc:

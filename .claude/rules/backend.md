@@ -12,5 +12,5 @@ paths:
 - Model calls only through `services/llm_router.invoke_llm`; policy lives in `config/llm_providers.py`. Register every prompt builder in `tests/test_ctc_never_in_prompt.py`.
 - No bare `except`; a broad handler re-raises, logs or reads what it caught; absorb only `SQLAlchemyError`. Record every degradation.
 - No em dash in any string. No dead code, no dual paths. A new setting goes in `.env.example`.
-- Email: `email_outbox` is the one writer and `platform_email` the one sender (Google SMTP relay; SES pending, register I-60); the From comes from `services/email_sender_resolution`.
+- Email: `email_outbox` is the one writer and `platform_email` the one sender (Google SMTP relay first, SES failover, register I-60); the From comes from `services/email_sender_resolution`.
 - Read `docs/engineering/backend.md` before a non-trivial change.

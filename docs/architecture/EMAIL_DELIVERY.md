@@ -4,8 +4,8 @@ Register I-60. How Vivekium sends its own email. Procedures: [../operations/EMAI
 
 | Provider | State |
 |---|---|
-| Google Workspace SMTP relay (`google_smtp`) | **Active** default. Needs the Admin console setup before it delivers |
-| Amazon SES (`ses`) | **FUTURE / PENDING APPROVAL.** AWS has not granted production access. Kept, not used |
+| Google Workspace SMTP relay (`google_smtp`) | **Primary.** Needs the Admin console setup before it delivers |
+| Amazon SES (`ses`) | **Failover.** Production access reported approved by the owner on 2026-12-15 (not checked against AWS). Used only when Google certainly did not accept a message |
 
 ## 1. Two separate email systems
 
@@ -32,7 +32,9 @@ feature code
        -> ses_service     (ses)          SES v2 API
 ```
 
-The provider is read when the message is sent, not when it is queued. There is no fallback from one provider to the other, and no message is sent through both.
+The provider is read when the message is sent, not when it is queued.
+
+**Failover.** Google is tried first. SES is tried, in the same attempt, only when Google certainly did not accept the message: a connection or TLS failure, an SMTP 4xx reply, or a provider-level refusal (relay not allowed, authentication, daily limit). It is not tried when the outcome is unknown (`DeliveryUncertain`) or when Google refused the message or recipient (dead address, rejected content, suppressed, invalid): SES would refuse those too, and an unknown outcome could mean a duplicate. If both fail, a transient result is retried with Google first; otherwise Google's error decides. Each failover logs `email.failover`, and `email_log.transport` records the provider that carried the row.
 
 Entry points:
 
@@ -48,7 +50,8 @@ Templates: fixed security templates in `services/security_email`, tenant and def
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `EMAIL_PROVIDER` | `google_smtp` | `google_smtp` or `ses`; anything else refuses to boot |
+| `EMAIL_PROVIDER` | `google_smtp` | The primary: `google_smtp` or `ses` |
+| `EMAIL_FAILOVER_PROVIDER` | empty (`ses` in production) | `ses` turns the failover on; it needs `google_smtp` as primary |
 | `EMAIL_SMTP_HOST` | `smtp-relay.gmail.com` | |
 | `EMAIL_SMTP_PORT` | `587` | |
 | `EMAIL_SMTP_AUTH_MODE` | `ip` | `ip` (allowlisted address) or `password` (SMTP AUTH) |
@@ -62,7 +65,7 @@ STARTTLS with certificate verification is not configurable. The EHLO name and th
 
 A sender identity is a From address. A mailbox is something that can receive. The relay setting "Only addresses in my domains" lets the backend use any `@vivekium.com` From without a licensed user for it, but a reply or a bounce reaches only an address that is a user, alias or group in Workspace.
 
-Under `google_smtp`, a company's registered corporate sender on its own domain cannot be a From. Such mail leaves from `contact@vivekium.com` as "Company via Vivekium", with the company's sender as Reply-To, recorded as `from_source = platform_fallback`. New approvals for those addresses are refused with a pointer to Settings, Company email. Under `ses` the earlier behaviour returns.
+A company's registered sender on `vivekium.com` is never a From and cannot be approved. With Google as the primary, no company sender can be a From either, because the From is chosen before the provider is known. Such mail leaves from `contact@vivekium.com` as "Company via Vivekium", with the company's sender as Reply-To, recorded as `from_source = platform_fallback`. New approvals for those addresses are refused with a pointer to Settings, Company email. Under `ses` the earlier behaviour returns.
 
 ## 6. Queue, retries, idempotency, tracking
 
@@ -96,7 +99,7 @@ Suppression (`services/platform_email`, shared key store, 90 days, address store
 
 If the key store is unreachable the send goes ahead and a warning is logged.
 
-The SES event webhook (`/api/v1/email-senders/events/ses`) refuses every call unless `EMAIL_PROVIDER=ses`. Events for messages sent through SES before the switch are therefore not recorded.
+The SES event webhook (`/api/v1/email-senders/events/ses`) answers only while SES is the primary or the failover. Bounces and complaints for SES-carried mail are recorded and feed the suppression list.
 
 ## 8. Security
 
@@ -115,7 +118,7 @@ Workers run in private subnets and leave through one NAT instance with one Elast
 | Item | Class |
 |---|---|
 | `email_log`, queues, workers, DMARC record (lives in `infra/modules/mail`) | A: needed now |
-| SES adapter, configuration set, identity, DKIM and MAIL FROM records, event topic, subscription and KMS key, webhook, IAM send statements, reputation alarms, `SES_*` variables | B: reserved for SES. Active in AWS, carrying no mail |
+| SES adapter, configuration set, identity, DKIM and MAIL FROM records, event topic, subscription and KMS key, webhook, IAM send statements, reputation alarms, `SES_*` variables | B: used by the SES failover |
 | "SES is the only transport" text and the test banning SMTP code | C: removed |
 | The event topic's KMS key (about 1 USD a month, I-59) while SES is idle; the legacy corporate-sender feature; the sandbox recipient IAM statement after approval | D: owner decisions |
 

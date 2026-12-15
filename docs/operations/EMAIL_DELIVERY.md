@@ -29,7 +29,7 @@ Allow up to 24 hours for the settings to take effect.
 1. Finish section 1.
 2. Merge to `main`; the release runs migration `0147` and sets `EMAIL_PROVIDER=google_smtp`. Releasing needs the owner's approval.
 
-Releasing before section 1 makes every send fail permanently with a relay refusal.
+Releasing before section 1 sends everything through SES, because the relay refusals fail over.
 
 ## 3. Test after release
 
@@ -40,11 +40,11 @@ Send each to a controlled external mailbox and check the message arrives, and th
 3. A staff invitation.
 4. A candidate application (confirmation) on a company with no connected mailbox.
 
-The retry path is covered by unit tests; do not break the relay setting to test it.
+The failover is covered by unit tests; section 7 shows how to see it live.
 
 ## 4. Rollback
 
-Set `EMAIL_PROVIDER = "ses"` in `infra/production/main.tf` and release. Queued rows are kept and are sent by whichever provider is configured when the worker picks them up. SES is still in the sandbox, so external recipients are refused there. Migration `0147` adds one column with a default and needs no downgrade.
+Turn the failover off with `EMAIL_FAILOVER_PROVIDER = ""`, or make SES the primary with `EMAIL_PROVIDER = "ses"` (clear the failover first), in `infra/production/main.tf`, and release. Queued rows are kept and are sent by whichever provider is configured when the worker picks them up. Migration `0147` adds one column with a default and needs no downgrade.
 
 Rows already `failed` are not resent automatically.
 
@@ -68,12 +68,8 @@ The workers log `email.delivery_failed` or `security_email.undeliverable` with a
 
 Google Admin, Reporting, **Email Log Search** shows what the relay did with a message.
 
-## 7. Activating SES later
+## 7. The SES failover
 
-1. AWS approves production access.
-2. Confirm the domain identity and DKIM are verified, and MAIL FROM records resolve.
-3. Note the daily quota and send rate.
-4. Confirm the event topic subscription is confirmed (the webhook answers only while `EMAIL_PROVIDER=ses`, so re-request the confirmation after step 6).
-5. Confirm the IAM send statements; remove the sandbox recipient statement.
-6. Set `EMAIL_PROVIDER = "ses"` in `infra/production/main.tf` and release.
-7. Send controlled external tests, then watch delivery, bounce, complaint and reject counts.
+SES carries a message only when Google certainly did not accept it. To check it is ready: the domain identity `vivekium.com`, DKIM and MAIL FROM are verified, the configuration set exists, and the event topic subscription is confirmed (the webhook answers while SES is primary or failover, so after a release that first turns it on, re-request the confirmation in the SNS console if it is pending). The failover is visible as `email.failover` log lines and as `email_log.transport = 'ses'` rows. A burst of them means Google is failing: check section 6.
+
+To test it safely, set the relay rule's allowed IP to a wrong value for a minute and send one email to your own mailbox: it arrives through SES, and the log shows the failover.

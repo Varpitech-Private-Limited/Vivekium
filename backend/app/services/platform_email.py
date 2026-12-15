@@ -1,9 +1,11 @@
-"""The one door for platform email, and the one configured provider behind it.
+"""The one door for platform email, and the providers behind it.
 
-Register I-60: `EMAIL_PROVIDER` names Google Workspace SMTP relay
-(`google_smtp`, active) or Amazon SES (`ses`, pending AWS approval). There is
-no fallback between them and no message goes through both. The provider is read
-at SEND time, so queued work follows a switch.
+Register I-60: Google Workspace SMTP relay (`google_smtp`) is the primary.
+Amazon SES (`ses`) is the failover (`EMAIL_FAILOVER_PROVIDER`), used for a
+message only when the primary DEFINITELY did not accept it. A message is never
+sent through both: an error that leaves it unknown whether Google accepted the
+message (`DeliveryUncertain`) and every recipient-level refusal stop here and
+never reach SES.
 
 Company mailboxes (`services/mailbox`) are a different system and never pass
 through here. Design: docs/architecture/EMAIL_DELIVERY.md.
@@ -20,16 +22,25 @@ from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, make_msgid
+from contextvars import ContextVar
 from typing import Any
 
 from app.core import kv
 from app.core.config import PLATFORM_EMAIL_DOMAIN, get_settings
 from app.services import ses_service, smtp_relay
-from app.services.delivery_errors import PermanentDeliveryError
+from app.services.delivery_errors import DeliveryError, PermanentDeliveryError, TransientDeliveryError
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["send_email_async", "sender_allowed", "suppress", "suppressed_reason", "transport"]
+__all__ = [
+    "company_sender_allowed",
+    "on_platform_domain",
+    "primary",
+    "send_email_async",
+    "suppress",
+    "suppressed_reason",
+    "transport",
+]
 
 #: One address, no display name, no list, nothing that could end a header.
 _ONE_ADDRESS = re.compile(r'^[^@\s<>",;]+@[^@\s<>",;]+\.[^@\s<>",;]+$')
@@ -40,17 +51,43 @@ _SUPPRESSED = "email_suppressed"
 _SUPPRESSION_TTL = 90 * 24 * 3600
 
 
-def transport() -> str:
-    """The configured provider, as recorded on `email_log.transport`."""
+#: The provider that last carried, or last tried, a message in this task.
+_provider_used: ContextVar[str | None] = ContextVar("email_provider_used", default=None)
+
+#: Provider-level refusals: nothing was accepted, so the failover may try.
+_FAILOVER_CAUSES = frozenset({"relay_refused", "auth", "quota", "iam_denied"})
+
+
+def primary() -> str:
     return get_settings().email_provider
 
 
-def sender_allowed(address: str) -> bool:
-    """Whether the configured provider may use `address` as From. SES answers
-    for itself (verified identities); the relay accepts our domain only."""
-    if transport() == "ses":
-        return True
+def transport() -> str:
+    """The provider that carried the message just sent (or last tried), as
+    recorded on `email_log.transport`; the primary before any send."""
+    return _provider_used.get() or primary()
+
+
+def on_platform_domain(address: str) -> bool:
     return address.strip().lower().rpartition("@")[2] == PLATFORM_EMAIL_DOMAIN
+
+
+def company_sender_allowed(address: str) -> bool:
+    """Whether a company's registered sender may be the From: only when SES is
+    the primary (the relay accepts our domain alone), and never on our own
+    domain, which would let a company write as Vivekium."""
+    return primary() == "ses" and not on_platform_domain(address)
+
+
+def _sender_allowed(address: str) -> bool:
+    """The primary's own limit. SES answers for itself (verified identities);
+    the relay accepts our domain only."""
+    return primary() == "ses" or on_platform_domain(address)
+
+
+def _fail_over(err: DeliveryError) -> bool:
+    """True when the primary certainly did not accept the message."""
+    return isinstance(err, TransientDeliveryError) or err.cause in _FAILOVER_CAUSES
 
 
 def _key(address: str) -> str:
@@ -132,7 +169,7 @@ def build_message(
 
 
 def _refuse(error_name: str, cause: str, message: str, hint: str) -> PermanentDeliveryError:
-    return PermanentDeliveryError(transport(), None, error_name, message, hint=hint, cause=cause)
+    return PermanentDeliveryError(primary(), None, error_name, message, hint=hint, cause=cause)
 
 
 async def send_email_async(
@@ -147,9 +184,10 @@ async def send_email_async(
     correlation: dict[str, Any] | None = None,
     security: bool = False,
 ) -> str | None:
-    """Send one email through the configured provider. Returns the provider's
-    message id (for SMTP, our own Message-ID). Acceptance, never proof of
-    delivery.
+    """Send one email: the primary provider, then the failover only if the
+    primary certainly did not accept it. Returns the provider's message id (for
+    SMTP, our own Message-ID); `transport()` names which one carried it.
+    Acceptance, never proof of delivery.
 
     Raises PermanentDeliveryError or TransientDeliveryError.
     """
@@ -159,7 +197,7 @@ async def send_email_async(
             "InvalidRecipient", "invalid_recipient",
             "the recipient is not one email address", "Correct the recipient address.",
         )
-    if not _ONE_ADDRESS.match(from_email) or not sender_allowed(from_email):
+    if not _ONE_ADDRESS.match(from_email) or not _sender_allowed(from_email):
         raise _refuse(
             "SenderNotAllowed", "sender_not_allowed",
             "the From address is not on the permitted domain",
@@ -177,7 +215,37 @@ async def send_email_async(
     raw, message_id = build_message(
         from_email, from_name, to, subject, html, text, attachments, reply_to=reply_to
     )
-    if transport() == "ses":
+    settings = get_settings()
+    first = settings.email_provider
+    backup = settings.email_failover_provider
+    _provider_used.set(None)
+    try:
+        return await _carry(first, from_email, to, raw, message_id, correlation)
+    except DeliveryError as err:
+        if not backup or not _fail_over(err):
+            raise
+        logger.warning(
+            "email.failover from=%s to=%s error=%s cause=%s",
+            first, backup, err.error_name, err.cause,
+        )
+        failed = err
+    try:
+        return await _carry(backup, from_email, to, raw, message_id, correlation)
+    except TransientDeliveryError:
+        raise  # both are down: the task retries, Google first again
+    except DeliveryError:
+        # The failover cannot help (it refused the message itself), so the
+        # primary's error is the one that decides retry or not.
+        raise failed from None
+
+
+async def _carry(
+    provider: str, from_email: str, to: str, raw: bytes, message_id: str,
+    correlation: dict[str, Any] | None,
+) -> str | None:
+    """One provider, one attempt. Returns the id the provider's events use."""
+    _provider_used.set(provider)
+    if provider == "ses":
         return await ses_service.send(from_email, to, raw, correlation)
     try:
         await smtp_relay.send(from_email, to, raw)

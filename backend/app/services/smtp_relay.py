@@ -53,7 +53,10 @@ def _cause(code: int, text: str, step: str) -> str:
         return "auth"
     if "limit" in low:  # before "relay": "Daily SMTP relay limit exceeded"
         return "quota"
-    if "relay" in low or "5.7.0" in low or "5.7.1" in low:
+    # Google words its relay refusals "Invalid credentials for relay" and
+    # "Mail relay denied". A bare 5.7.x also covers content and policy
+    # rejections, which SES would refuse too, so it is not matched.
+    if "relay" in low:
         return "relay_refused"
     if step == "rcpt" and text.startswith(_DEAD_RECIPIENT):
         return "recipient_rejected"

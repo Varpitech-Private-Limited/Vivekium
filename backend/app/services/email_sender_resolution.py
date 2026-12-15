@@ -15,9 +15,9 @@ Registers I-20 and I-60: three kinds of mail, three answers.
   recorded as `email_log.from_source = platform_fallback`, as a log field
   and as a field of the delivery audit row.
 
-Under `google_smtp` a company address outside `vivekium.com` cannot be a From
-(register I-60): that mail takes the recorded fallback with the company's
-sender as Reply-To.
+Under `google_smtp` no company sender can be a From (register I-60): that mail
+takes the recorded fallback with the company's sender as Reply-To. A company
+sender on `vivekium.com` is never used, under either provider.
 
 The From domain is `vivekium.com` or an ACTIVE sender the company's Super
 Admin authorised (`models/email_sender`). Settings enforce the first half at
@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.models.email_sender import SENDER_ACTIVE, ClientEmailSender
 from app.models.tenant import Tenant
-from app.services.platform_email import sender_allowed
+from app.services.platform_email import company_sender_allowed, on_platform_domain
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +121,7 @@ def tenant_identity(
     if sender is not None:
         if sender.status != SENDER_ACTIVE or sender.tenant_id != tenant.id:
             raise ValueError("a tenant From identity needs an active sender of that tenant")
-    if sender is not None and sender_allowed(sender.email):
+    if sender is not None and company_sender_allowed(sender.email):
         return FromIdentity(
             email=sender.email,
             name=tenant.name,
@@ -139,7 +139,11 @@ def tenant_identity(
     return platform_identity(
         source=SOURCE_PLATFORM_FALLBACK,
         name=f"{tenant.name.strip()} via {get_settings().platform_sender_name.strip() or 'Vivekium'}",
-        reply_to=sender.email if sender is not None else None,
+        reply_to=(
+            sender.email
+            if sender is not None and not on_platform_domain(sender.email)
+            else None
+        ),
     )
 
 

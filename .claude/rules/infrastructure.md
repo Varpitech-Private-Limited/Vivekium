@@ -13,5 +13,5 @@ paths:
 - IAM is one narrow role per function, enumerated, no wildcards, under the workload boundary. Never delete state, tfvars, backend config or the lock file.
 - A new nightly sweep needs the Python schedule entry AND its entry in `infra/modules/schedules`. No rule runs more often than nightly (CLOUD_WORKLOADS group 4).
 - Secrets are SSM parameters under `/vivekium/production/`, typed by the owner. Never write credentials into a file. One Compose project; clean up temporary worktrees and containers (`docs/development-storage-policy.md`).
-- Platform email is the Google Workspace SMTP relay (`EMAIL_PROVIDER=google_smtp`, register I-60). `infra/modules/mail` (SES identity, DKIM, MAIL FROM, configuration set, event topic) is reserved for SES and must not be destroyed.
+- Platform email: Google Workspace SMTP relay first (`EMAIL_PROVIDER=google_smtp`), Amazon SES as failover (`EMAIL_FAILOVER_PROVIDER=ses`), register I-60. `infra/modules/mail` (SES identity, DKIM, MAIL FROM, configuration set, event topic) serves the failover and must not be destroyed.
 - What runs: docs/operations/INFRA_TOPOLOGY.md. Releasing: docs/operations/DEPLOY_AWS.md. Live gaps: docs/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md.

@@ -15,7 +15,7 @@ security code must carry none of that (auth spec 10.3). So this module has:
   `email_sender_resolution.security_identity`. Never a tenant sender and
   never a From address taken from a payload; the task signature has no field
   for one.
-* THE CONFIGURED PROVIDER ONLY (`platform_email`), with no fallback.
+* THE PLATFORM SERVICE ONLY (`platform_email`): Google first, SES as failover.
 * NO LOGGED CONTEXT. The context holds the code; nothing here writes it to a
   log, an audit row or an exception message.
 
