@@ -123,8 +123,10 @@ NOTE
   exit 1
 fi
 
+# `|| true`: grep exits 1 when there is no reviewer, and under pipefail that
+# would end the script before the branch-policy check (I-61: no reviewer is valid).
 reviewer_count="$(printf '%s' "$response" \
-  | grep -o '"type"[[:space:]]*:[[:space:]]*"required_reviewers"' | wc -l | tr -d ' ')"
+  | { grep -o '"type"[[:space:]]*:[[:space:]]*"required_reviewers"' || true; } | wc -l | tr -d ' ')"
 
 # Register I-61: the owner chose continuous deployment, so no reviewer is
 # required. The gate that remains is WHO may deploy: the environment must be

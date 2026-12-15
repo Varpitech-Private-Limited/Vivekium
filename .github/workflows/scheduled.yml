@@ -182,8 +182,9 @@ jobs:
       - name: No SNS subscription may be pending
         run: |
           set -euo pipefail
-          pending="$(aws sns list-subscriptions --query "Subscriptions[?SubscriptionArn=='PendingConfirmation'] | length(@)" --output text)"
-          if [ "$pending" != 0 ]; then
+          pending="$(aws sns list-subscriptions --output json | jq '[.Subscriptions[] | select(.SubscriptionArn == "PendingConfirmation")] | length')"
+          echo "pending SNS subscriptions: ${pending}"
+          if [ "$pending" -ne 0 ]; then
             echo "::error::${pending} SNS subscription(s) are PendingConfirmation: alarms or mail events reach nobody. See DEPLOY_AWS.md."
             exit 1
           fi

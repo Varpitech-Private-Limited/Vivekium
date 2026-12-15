@@ -231,3 +231,21 @@ async def test_a_programming_error_is_not_answered_as_a_bad_signature(
     monkeypatch.setattr(api, "_sns_canonical_string", broken)
     with pytest.raises(RuntimeError, match="canonical string builder"):
         await api._verify_sns_signature(payload)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://sns.attacker.s3.amazonaws.com/cert.pem",
+        "https://sns.ap-south-1.amazonaws.com:8443/cert.pem",
+        "https://sns.ap-south-1.amazonaws.com@attacker.example.test/cert.pem",
+        "http://sns.ap-south-1.amazonaws.com/cert.pem",
+        "https://sns.amazonaws.com.attacker.example.test/cert.pem",
+    ],
+)
+def test_a_lookalike_certificate_url_is_not_trusted(url):
+    assert api._cert_url_is_trusted(url) is False
+
+
+def test_the_regional_sns_certificate_url_is_trusted():
+    assert api._cert_url_is_trusted(CERT_URL) is True
