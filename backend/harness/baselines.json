@@ -1,0 +1,92 @@
+{
+  "adversarial": {
+    "git_sha": "8d4d7d845b4789313e5bbe1e8f169a7279ac6976",
+    "metrics": {
+      "checks_failed": 0.0,
+      "duration_seconds": 0.0,
+      "evaluators_failed": 0.0,
+      "evaluators_unavailable": 0.0
+    },
+    "promoted_at": "2026-12-15T15:49:00+00:00",
+    "run_id": "096326e4e70b4c9db09763e2237c26fd",
+    "scenario_id": "adversarial.the_code_runner_is_unavailable",
+    "scenario_version": 2,
+    "status": "pass",
+    "tier": "adversarial"
+  },
+  "integration": {
+    "git_sha": "8d4d7d845b4789313e5bbe1e8f169a7279ac6976",
+    "metrics": {
+      "checks_failed": 0.0,
+      "duration_seconds": 4.0,
+      "evaluators_failed": 0.0,
+      "evaluators_unavailable": 0.0
+    },
+    "promoted_at": "2026-12-15T15:49:00+00:00",
+    "run_id": "62266f8889b44a1288473e66d08dde9d",
+    "scenario_id": "integration.the_golden_journey",
+    "scenario_version": 2,
+    "status": "pass",
+    "tier": "integration"
+  },
+  "performance": {
+    "git_sha": "8d4d7d845b4789313e5bbe1e8f169a7279ac6976",
+    "metrics": {
+      "checks_failed": 0.0,
+      "duration_seconds": 3.0,
+      "evaluators_failed": 0.0,
+      "evaluators_unavailable": 0.0
+    },
+    "promoted_at": "2026-12-15T15:49:00+00:00",
+    "run_id": "63811bc5fb3c4219863a470d206492c1",
+    "scenario_id": "performance.the_candidate_table_holds_a_full_pool",
+    "scenario_version": 1,
+    "status": "pass",
+    "tier": "performance"
+  },
+  "regression": {
+    "git_sha": "8d4d7d845b4789313e5bbe1e8f169a7279ac6976",
+    "metrics": {
+      "checks_failed": 0.0,
+      "duration_seconds": 0.0,
+      "evaluators_failed": 0.0,
+      "evaluators_unavailable": 0.0
+    },
+    "promoted_at": "2026-12-15T15:49:00+00:00",
+    "run_id": "dee114a725854cc68ec27e5c8ca94dab",
+    "scenario_id": "regression.the_first_application_freezes_the_job",
+    "scenario_version": 1,
+    "status": "pass",
+    "tier": "regression"
+  },
+  "safety": {
+    "git_sha": "8d4d7d845b4789313e5bbe1e8f169a7279ac6976",
+    "metrics": {
+      "checks_failed": 0.0,
+      "duration_seconds": 0.0,
+      "evaluators_failed": 0.0,
+      "evaluators_unavailable": 0.0
+    },
+    "promoted_at": "2026-12-15T15:49:00+00:00",
+    "run_id": "cc4a16db28fa4cfba8b76310762871cd",
+    "scenario_id": "safety.no_score_reaches_a_client_surface",
+    "scenario_version": 3,
+    "status": "pass",
+    "tier": "safety"
+  },
+  "smoke": {
+    "git_sha": "8d4d7d845b4789313e5bbe1e8f169a7279ac6976",
+    "metrics": {
+      "checks_failed": 0.0,
+      "duration_seconds": 0.0,
+      "evaluators_failed": 0.0,
+      "evaluators_unavailable": 0.0
+    },
+    "promoted_at": "2026-12-15T15:49:00+00:00",
+    "run_id": "baa19d36932d45a0a4bd0591958944b1",
+    "scenario_id": "smoke.a_job_can_be_created",
+    "scenario_version": 1,
+    "status": "pass",
+    "tier": "smoke"
+  }
+}
