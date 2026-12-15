@@ -362,3 +362,22 @@ def test_the_nightly_sweeps_are_switched_on():
     """All twenty rules sat DISABLED at the module's phase 2 default."""
     call = _module_call(_source(_PRODUCTION), "schedules")
     assert re.search(r"^\s*enabled\s*=\s*true\s*$", call, re.M)
+
+
+def test_the_registry_expires_the_prefixes_the_release_really_uses():
+    """S6: the rule once named `sha-`, which no tag starts with, so nothing expired."""
+    registry = _source(REPO / "infra" / "bootstrap" / "registry.tf")
+    release = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert 'tag="${1}-sha-' in release, "release.yml no longer tags <image>-sha-<12>"
+    for prefix in ('"python-sha-"', '"node-sha-"'):
+        assert re.search(rf"tagPrefixList\s*=\s*\[{prefix}\].*countNumber\s*=\s*30", registry)
+    assert '["sha-"]' not in registry
+
+
+def test_the_api_and_web_functions_alarm_on_http_5xx_at_the_live_alias():
+    """S7: a broken API answers 500 as a normal response, which `Errors` never counts."""
+    alarms = _module_source("observability")
+    (alarm,) = _blocks(alarms, "resource", "aws_cloudwatch_metric_alarm\" \"url_5xx") if False else [
+        b for b in _blocks(alarms, "resource", "aws_cloudwatch_metric_alarm") if "Url5xxCount" in b
+    ]
+    assert '["api", "web"]' in alarm and ":live" in alarm and "ALARM_RUNBOOK.md" in alarm
