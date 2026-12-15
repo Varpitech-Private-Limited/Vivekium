@@ -1,6 +1,6 @@
 """What a person is shown of a Yukti reading: words, tags and provenance lines.
 
-Everything a recruiter, an email or a V-HINT Report reads about AI Matching
+Everything a recruiter, an email or a V-HINT Analysis reads about AI Matching
 comes through here, and nothing here returns a number. The internal pre score,
 the blended key, the tenant's ratio and the five-part structure stay on the
 server (D2, D3): this module turns them into

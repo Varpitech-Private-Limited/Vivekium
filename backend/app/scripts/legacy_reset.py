@@ -169,7 +169,7 @@ CLASSIFICATION: tuple[TableRule, ...] = (
     TableRule(
         "report_dimensions",
         PURGE,
-        "Per-dimension grades inside a V-HINT Report. D2 purges the reports and "
+        "Per-dimension grades inside a V-HINT Analysis. D2 purges the reports and "
         "their artefacts.",
         order=10,
     ),

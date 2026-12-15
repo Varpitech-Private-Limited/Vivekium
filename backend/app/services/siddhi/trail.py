@@ -1,4 +1,4 @@
-"""The citation trail's READ MODEL: what a V-HINT Report's statements rest on.
+"""The citation trail's READ MODEL: what a V-HINT Analysis's statements rest on.
 
 The trail has been written onto every report since the citation chokepoint went
 live (`gap_analysis_json["siddhi"]["citations"]`) and was read by nothing:
