@@ -371,7 +371,7 @@ def provider_order(task_type: str) -> list[str]:
 #
 # The latency brief asks for a flat 10-15s cap on every LLM call. That is right
 # for the calls a person is waiting on and wrong for the ones they are not: a
-# PRISM Report synthesises seven sections in one response and cannot finish in
+# V-HINT Analysis synthesises seven sections in one response and cannot finish in
 # 15 seconds, so a flat cap there would not make the product faster -- it would
 # make every report fail and then be retried, which is slower AND produces
 # nothing.

@@ -66,7 +66,7 @@ WORKFLOWS: dict[str, Workflow] = {
     ),
     ev.TASK_ASSESSMENT_REPORT: Workflow(
         task=ev.TASK_ASSESSMENT_REPORT,
-        label="Writing the PRISM Report",
+        label="Writing the V-HINT Analysis",
         stages=(
             ev.TASK_STARTED,
             ev.DOCUMENT_PARSED,

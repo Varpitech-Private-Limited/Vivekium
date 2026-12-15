@@ -81,8 +81,8 @@ REPORT_PROCESSING = "Processing"
 REPORT_NOT_AVAILABLE = "Not available"
 
 
-def prism_status_word(*, has_report: bool, conversation_status: str | None) -> str:
-    """PRISM Report availability, derived from the same presence the candidate
+def vhint_status_word(*, has_report: bool, conversation_status: str | None) -> str:
+    """V-HINT Analysis availability, derived from the same presence the candidate
     table already reads (`has_report` is `report_id IS NOT NULL`).
 
     Processing means the assessment finished and synthesis has not delivered

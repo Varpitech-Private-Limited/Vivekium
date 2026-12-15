@@ -1,4 +1,4 @@
-"""The alarm on a withheld PRISM statement counts the line Siddhi actually writes.
+"""The alarm on a withheld V-HINT statement counts the line Siddhi actually writes.
 
 PLAN-p5 P5-D8: an uncited statement no longer fails the scoring task; it is
 withheld, the report is flagged, and `prism.statement_withheld_for_review` is

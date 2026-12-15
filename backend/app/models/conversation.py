@@ -287,7 +287,7 @@ class ConversationAttachment(Base, UUIDPKMixin, CreatedAtMixin):
     """A file on a message, stored where every other Vivekium file is stored.
 
     The object key never crosses an API boundary, the same rule the assessment
-    video and the PRISM PDF already follow: a client receives an id and asks
+    video and the V-HINT PDF already follow: a client receives an id and asks
     for a short-lived URL, so a bucket name is never something a browser knows.
     """
 

@@ -154,7 +154,7 @@ PHRASING: dict[tuple[str, str], Phrase] = {
     (_MATCHING, ev.TASK_CANCELLED): Phrase(
         plain="This AI Matching run was stopped before it finished.",
     ),
-    # ── Scoring one candidate's assessment and writing their PRISM Report
+    # ── Scoring one candidate's assessment and writing their V-HINT Analysis
     #    (`pickready.run_functional_assessment`). Every shared event kind below
     #    reads differently from its matching twin, which is the property Case 3
     #    section 8 asks for.
@@ -181,16 +181,16 @@ PHRASING: dict[tuple[str, str], Phrase] = {
         plain="Turning those gaps into the action plan that goes into the report.",
     ),
     (_REPORT, ev.RESULTS_RECORDED): Phrase(
-        plain="Filing the PRISM Report against this application.",
+        plain="Filing the V-HINT Analysis against this application.",
     ),
     (_REPORT, ev.STEP_UNAVAILABLE): Phrase(
         plain="One step of this report could not be completed, so nothing from it is presented as finished.",
     ),
     (_REPORT, ev.TASK_COMPLETED): Phrase(
-        plain="The PRISM Report for this candidate is ready.",
+        plain="The V-HINT Analysis for this candidate is ready.",
     ),
     (_REPORT, ev.TASK_FAILED): Phrase(
-        plain="Vivekium could not finish this candidate's PRISM Report. Please try again.",
+        plain="Vivekium could not finish this candidate's V-HINT Analysis. Please try again.",
     ),
     (_REPORT, ev.TASK_CANCELLED): Phrase(
         plain="Report writing was stopped before it finished.",

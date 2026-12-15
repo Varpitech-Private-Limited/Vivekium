@@ -1,10 +1,10 @@
-"""The PRISM Report's read routes: the report, its PDF, its citations and the
+"""The V-HINT Analysis's read routes: the report, its PDF, its citations and the
 recruiter's transcript (PLAN-p5 WP5-F, the Vivekium release).
 
 Moved here from `api/assessments.py` with every URL byte-identical: this
 router is mounted under the same `/api/v2/assessments` prefix, so a report link
 already sitting in somebody's inbox still resolves. The payload is built by
-ONE serializer, `services/prism_view.report_out`, which the PDF route shares,
+ONE serializer, `services/vhint_view.report_out`, which the PDF route shares,
 so the screen and the downloaded document cannot state different grades.
 
 THREE READS ARE AUDITED, each in the ONE insert `record_action` makes inside
@@ -15,7 +15,7 @@ report is not audited per open; it is the reading surface a reviewer works
 from.
 
 The route paths still say `assessments` and `reports`; the user-visible names
-are Tatva Assessment and PRISM Report, and a route is quoted in already-issued
+are Tatva Assessment and V-HINT Analysis, and a route is quoted in already-issued
 links, so the path is not renamed.
 """
 import logging
@@ -56,7 +56,7 @@ from app.services import capabilities as caps
 from app.services import (
     job_assessment_retention,
     ppi_interview,
-    prism_view,
+    vhint_view,
     report_access,
 )
 from app.services.assessment_formats import rendering as format_rendering
@@ -128,9 +128,9 @@ async def _application_in_scope(
 async def _report_for(
     session: AsyncSession, link: JobCandidateLink
 ) -> FunctionalSkillsReport:
-    report = await prism_view.load_report(session, link.id)
+    report = await vhint_view.load_report(session, link.id)
     if report is None:
-        raise HTTPException(status_code=404, detail=prism_view.REPORT_NOT_READY)
+        raise HTTPException(status_code=404, detail=vhint_view.REPORT_NOT_READY)
     return report
 
 
@@ -138,7 +138,7 @@ def _actor_role(user: CurrentUser) -> str | None:
     return getattr(user.role, "value", user.role)
 
 
-# ── The PRISM Report ─────────────────────────────────────────────────────────
+# ── The V-HINT Analysis ─────────────────────────────────────────────────────────
 
 
 @router.get("/reports/links/{link_id}", response_model=FunctionalReportOut)
@@ -149,7 +149,7 @@ async def get_report(
 ) -> FunctionalReportOut:
     link = await _application_in_tenant(session, user, link_id, not_found="Report not found")
     report = await _report_for(session, link)
-    return await prism_view.report_out(session, link, report)
+    return await vhint_view.report_out(session, link, report)
 
 
 @router.get("/reports/links/{link_id}/pdf")
@@ -164,7 +164,7 @@ async def download_report_pdf(
     GATE G4, THEN THE PDF (P5-D7). A report routed to a person is not
     downloaded until somebody has recorded a decision on it. The on-screen
     report above is deliberately NOT gated: it is where that person reads the
-    report. `prism_pdf` takes the clearance G4 mints and runs the number ban on
+    report. `vhint_pdf` takes the clearance G4 mints and runs the number ban on
     its own input, so neither can be skipped from here.
     """
     from app.services.siddhi import delivery  # noqa: PLC0415
@@ -185,11 +185,11 @@ async def download_report_pdf(
             status_code=status.HTTP_409_CONFLICT,
             detail=delivery.PDF_BLOCKED_REASON,
         ) from None
-    report_out = await prism_view.report_out(session, link, report)
+    report_out = await vhint_view.report_out(session, link, report)
     job = await session.get(Job, link.job_id)
     tenant = await session.get(Tenant, link.tenant_id)
     candidate_name = (candidate.full_name if candidate else None) or "Candidate"
-    payload = delivery.prism_pdf(
+    payload = delivery.vhint_pdf(
         clearance,
         report_out,
         candidate_name=candidate_name,
@@ -201,7 +201,7 @@ async def download_report_pdf(
     # nothing, and a row saying otherwise would be a false record.
     await audit.record_action(
         session,
-        action=audit.PRISM_PDF_DOWNLOADED,
+        action=audit.REPORT_PDF_DOWNLOADED,
         actor_user_id=user.user_id,
         actor_role=_actor_role(user),
         tenant_id=user.tenant_id,
@@ -220,7 +220,7 @@ async def download_report_pdf(
         media_type="application/pdf",
         headers={
             # USER-VISIBLE, so it follows the copy name, not the code name.
-            "Content-Disposition": f'attachment; filename="prism-report-{safe_name}.pdf"',
+            "Content-Disposition": f'attachment; filename="v-hint-analysis-{safe_name}.pdf"',
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
         },
@@ -234,7 +234,7 @@ async def get_report_citations(
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> ReportCitationsOut:
-    """What each statement of the PRISM Report rests on: the question asked,
+    """What each statement of the V-HINT Analysis rests on: the question asked,
     the answer given, the passage read, resolved at READ time from the stored
     trail's locators and scoped to this application alone.
 
@@ -262,7 +262,7 @@ async def get_report_citations(
     )
     await audit.record_action(
         session,
-        action=audit.PRISM_CITATIONS_VIEWED,
+        action=audit.REPORT_CITATIONS_VIEWED,
         actor_user_id=user.user_id,
         actor_role=_actor_role(user),
         tenant_id=user.tenant_id,
@@ -287,7 +287,7 @@ async def get_report_citations(
 # does not do that yet" rather than "this is forbidden by design".
 
 _IMMUTABLE_DETAIL = (
-    "PRISM Reports are immutable. A report records the assessment a hiring "
+    "V-HINT Analyses are immutable. A report records the assessment a hiring "
     "decision was made from, so it is never edited or deleted."
 )
 

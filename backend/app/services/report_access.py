@@ -205,11 +205,11 @@ async def load_facts(
         await session.execute(
             text(
                 "SELECT EXISTS (SELECT 1 FROM audit_log WHERE application_id = :lid "
-                "AND action IN (:prism, :vhint))"
+                "AND action IN (:report, :vhint))"
             ),
             {
                 "lid": str(link_id),
-                "prism": audit.PRISM_PDF_DOWNLOADED,
+                "report": audit.REPORT_PDF_DOWNLOADED,
                 "vhint": audit.VHINT_PDF_DOWNLOADED,
             },
         )

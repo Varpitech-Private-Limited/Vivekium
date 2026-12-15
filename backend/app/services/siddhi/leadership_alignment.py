@@ -1,4 +1,4 @@
-"""The PRISM Report's Leadership Alignment section (owner spec 22.9).
+"""The V-HINT Analysis's Leadership Alignment section (owner spec 22.9).
 
 WHAT IT SAYS, AND WHERE EACH STATEMENT COMES FROM
 -------------------------------------------------

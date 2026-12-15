@@ -1,4 +1,4 @@
-"""The PRISM Report's routes moved router without moving URL (PLAN-p5 WP5-F).
+"""The V-HINT Analysis's routes moved router without moving URL (PLAN-p5 WP5-F).
 
 `api/assessments.py` held the report, the PDF, the transcript and the three
 immutability handlers and nothing else; they now live in

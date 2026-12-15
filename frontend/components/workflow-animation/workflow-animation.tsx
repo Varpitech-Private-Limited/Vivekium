@@ -22,7 +22,7 @@ const STEPS = [
   { short: "Profiles", title: "Candidate evidence arrives", duration: 2400 },
   { short: "Match", title: "AI Match settles", duration: 3000 },
   { short: "Assess", title: "Invite the strongest profiles", duration: 2800 },
-  { short: "PRISM", title: "Read the PRISM Report", duration: 3500 },
+  { short: "V-HINT", title: "Read the V-HINT Analysis", duration: 3500 },
   { short: "Decide", title: "Shortlist and communicate", duration: 2700 },
 ] as const;
 

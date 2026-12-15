@@ -146,7 +146,7 @@ async def select_candidates_for_assessment(
     """Invite selected applicants to the assessment.
 
     This is the gate the whole pipeline turns on: an application that is never
-    selected here never gets an assessment, and therefore never gets a PRISM
+    selected here never gets an assessment, and therefore never gets a V-HINT
     Report. The conversation row IS the invitation, so an uninvited candidate
     cannot reach the questions by guessing a URL.
 

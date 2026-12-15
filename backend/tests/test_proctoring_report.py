@@ -5,7 +5,7 @@ every property section 7 states can be asserted directly rather than through
 a database. What is checked here:
 
   * the number ban, run with `siddhi.numbers.scan`, the same walker the
-    delivered PRISM payload goes through. The report travels INSIDE that
+    delivered V-HINT payload goes through. The report travels INSIDE that
     payload, so a number here would refuse the whole document;
   * ordering, which section 7.1 says carries the weight;
   * that gaps are stated rather than hidden, which is section 9's rule and
@@ -124,7 +124,7 @@ def _busy_events() -> list:
 
 
 def test_a_busy_report_carries_no_number_at_any_path() -> None:
-    """The same walker the delivered PRISM payload runs. A number anywhere in
+    """The same walker the delivered V-HINT payload runs. A number anywhere in
     this subtree would refuse the whole document at the serialiser."""
     content = _compose(_Session(warnings_used=3), _busy_events())
     violations = numbers.scan(_out(content), path="proctoring")
@@ -134,7 +134,7 @@ def test_a_busy_report_carries_no_number_at_any_path() -> None:
 def test_the_report_model_itself_refuses_to_carry_a_number() -> None:
     """`ProctoringReportOut` is embedded in `FunctionalReportOut`, which is a
     `NumberFreeDelivery`. Checked here so the failure names this model rather
-    than surfacing as a refused PRISM Report."""
+    than surfacing as a refused V-HINT Analysis."""
     from app.schemas.assessments import FunctionalReportOut
 
     assert "proctoring" in FunctionalReportOut.model_fields

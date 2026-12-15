@@ -12,7 +12,7 @@
 // reviewer now expects, and a recording that looks unlike every other one
 // with nothing explaining why reads as a broken recording.
 //
-// This section sits BESIDE the PRISM Report, never inside it. The report is an
+// This section sits BESIDE the V-HINT Analysis, never inside it. The report is an
 // immutable document with a fixed, test-pinned section order; the video is a
 // separate consented artifact whose availability changes over time, so it
 // renders from its own live metadata route rather than from the stored report

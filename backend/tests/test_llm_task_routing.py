@@ -128,7 +128,7 @@ SPEC_B3_ASSIGNMENT = {
     "dimension_evaluation": llm_providers.MODEL_TERRA,
     # Miti -- triangulation agent -> the reasoning tier
     "triangulation": llm_providers.MODEL_TERRA,
-    # Siddhi -- dossier / PRISM generation -> the reasoning tier
+    # Siddhi -- dossier / V-HINT generation -> the reasoning tier
     "report_synthesis": llm_providers.MODEL_TERRA,
     # ── Assessment question formats (assessment-spec-doc.md) ────────────────
     # Writing a structured question's payload and anchoring an evidence

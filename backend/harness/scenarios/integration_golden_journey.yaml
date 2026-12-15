@@ -13,8 +13,8 @@ description: >
   recruiter invites one; that candidate opens a proctored assessment and
   answers typed prose, a spoken answer, a multiple choice, a fill-in-the-blank
   and a coding question (Run, then Submit); the conversation completes; the
-  sandbox executes the coding answer; Miti grades, Siddhi writes the PRISM
-  Report and the proctoring report follows; Yukti re-ranks the table on the
+  sandbox executes the coding answer; Miti grades, Siddhi writes the V-HINT
+  Analysis and the proctoring report follows; Yukti re-ranks the table on the
   assessment; the recruiter reads the executive profile. Only the model (at
   the router), the code sandbox (its provider seam) and speech to text (its
   one function) are doubled, with the in-memory object store for S3.

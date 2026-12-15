@@ -1,9 +1,9 @@
 "use client";
 
-// The PRISM Report modal (spec doc 4): opened from the PRISM Report button in
+// The V-HINT Analysis modal (spec doc 4): opened from the V-HINT Analysis button in
 // the job page's candidate table.
 //
-// PRISM Report is the DOCUMENT. Tatva Assessment is the PROCESS that produces
+// V-HINT Analysis is the DOCUMENT. Tatva Assessment is the PROCESS that produces
 // it. The two names are never used for each other.
 //
 // The file, the component and the route still say "ppi". That is deliberate and
@@ -65,7 +65,7 @@ const FunctionalSkillsReportView = dynamic(
 export const VIEW_ONLY_NOTICE =
   "The candidate chose view-only access to this assessment, so the PDF cannot be downloaded. You can read the full report here.";
 export const G4_FALLBACK_NOTICE =
-  "A person with integrity review authority must record a decision on this candidate before the PRISM Report can be downloaded.";
+  "A person with integrity review authority must record a decision on this candidate before the V-HINT Analysis can be downloaded.";
 
 export function PPIReportModal({
   open,
@@ -172,7 +172,7 @@ export function PPIReportModal({
         <DialogHeader>
           <div className="flex flex-wrap items-start justify-between gap-3 pr-8">
             <div>
-              <DialogTitle>PRISM Report</DialogTitle>
+              <DialogTitle>V-HINT Analysis</DialogTitle>
               <p className="text-sm">Evidence-Based Role Intelligence &amp; Suitability Mapping</p>
               <p className="mt-1 text-sm font-medium">
                 {candidateName}
@@ -230,7 +230,7 @@ export function PPIReportModal({
         {open && linkId ? <ReportAccessPanel linkId={linkId} onLoad={setAccess} /> : null}
 
         {/* Assessment video (2026-09-05 dashboard/video spec section 20).
-            BESIDE the report, never inside it: the PRISM Report's section
+            BESIDE the report, never inside it: the V-HINT Analysis's section
             order is fixed and test-pinned, and the video is a separate,
             consented artifact whose availability changes over time. Rendered
             from its own live metadata route even while the report itself

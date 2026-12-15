@@ -1,6 +1,6 @@
 """The two 0107 sections, across every place a section has to be declared.
 
-A PRISM section exists in four places and they have to agree or a recruiter
+A V-HINT section exists in four places and they have to agree or a recruiter
 approves a document on screen and mails a different one:
 
     report_pdf.SECTION_ORDER           the PDF's order AND its builder table
@@ -8,7 +8,7 @@ approves a document on screen and mails a different one:
     siddhi.synthesis.SECTION_TITLES    the heading the chokepoint prints
     the response model                 what actually crosses the boundary
 
-`test_prism_report.py` already pins the first two against each other. This file
+`test_vhint_report.py` already pins the first two against each other. This file
 pins the other two to them, and then asserts the property a section added to an
 IMMUTABLE document has to have: every report written before today still
 renders, without the new sections and without raising.
@@ -166,7 +166,7 @@ def test_a_report_written_before_0107_still_renders():
     follows by not going looking for a fourth chart.
     """
     text = _pdf_text(_legacy_report())
-    assert "PRISM Report" in text
+    assert "V-HINT Analysis" in text
     assert report_pdf.CLAIM_EVIDENCE_TITLE not in text
     assert report_pdf.VALIDATION_POINTS_TITLE not in text
 
@@ -207,7 +207,7 @@ def _composed(**kwargs):
 
 
 async def _compose(**kwargs):
-    return await siddhi_report.compose_prism(
+    return await siddhi_report.compose_vhint(
         embed=None,
         dimensions=[
             {

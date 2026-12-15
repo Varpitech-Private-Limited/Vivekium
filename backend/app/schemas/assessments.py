@@ -192,7 +192,7 @@ class PostingPreviewOut(BaseModel):
     frozen_reason: str | None = None
 
 
-# ── The PRISM Report (spec §10) ──────────────────────────────────────────────
+# ── The V-HINT Analysis (spec §10) ──────────────────────────────────────────────
 
 
 class DimensionOut(BaseModel):
@@ -427,7 +427,7 @@ class CitationStatementOut(BaseModel):
 
 
 class ReportCitationsOut(BaseModel):
-    """What each statement of a PRISM Report rests on. `trail_available` is
+    """What each statement of a V-HINT Report rests on. `trail_available` is
     False for a report written before the citation trail existed, which is a
     different answer from an empty trail."""
 
@@ -437,8 +437,8 @@ class ReportCitationsOut(BaseModel):
 
 class FunctionalReportOut(NumberFreeDelivery):
     # THE SERIALISER-LEVEL NUMBER BAN (spec-doc6 D8). Inherited rather than
-    # asserted in the route: this model is the last shape a delivered PRISM
-    # Report holds before it becomes JSON, and a check placed anywhere earlier
+    # asserted in the route: this model is the last shape a delivered V-HINT
+    # Analysis holds before it becomes JSON, and a check placed anywhere earlier
     # would be a check a second route could skip. See `schemas/reports.py`.
     id: uuid.UUID
     job_candidate_link_id: uuid.UUID
@@ -474,7 +474,7 @@ class FunctionalReportOut(NumberFreeDelivery):
     proctoring: ProctoringReportOut | None = None
     #: Why `proctoring` is or is not there, in words (no session, in progress,
     #: generating, failed, partially unavailable, no events). None only for a
-    #: caller that did not ask; `prism_view.report_out` always sets it.
+    #: caller that did not ask; `vhint_view.report_out` always sets it.
     proctoring_state: ProctoringStateOut | None = None
     #: Gap Analysis & Action Plan (9.6).
     gap_analysis: GapAnalysisOut = GapAnalysisOut()

@@ -15,7 +15,7 @@ Package map, in pipeline order:
                    baseline, evaluated at submission
     phrasing.py    the recruiter-facing sentence library and the candidate
                    warning messages
-    report.py      the report generator and the PRISM Report join
+    report.py      the report generator and the V-HINT Analysis join
 
 Nothing in this package is imported by any scorer, by the Tatva matrix, by
 Miti, by the dashboard or by any ranking query (principle P3), and

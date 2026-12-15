@@ -14,7 +14,7 @@
 | Turns | `services/assessment_conversation/turns.py` | messages, `assessment_answers`, ledger rows per answer, pauses | voice transcription, coding execution |
 | Completion | the last turn | `completed_at`, the charge | `run_functional_assessment`, `index_document` |
 | Scoring | `functional_assessment.run_assessment` | the evaluation (one live row), the report (insert-only), `assessment_completed` | nothing |
-| Reading | `api/assessment_reports.py`, `services/prism_view` | audit rows for the PDF, transcript and citations reads | nothing |
+| Reading | `api/assessment_reports.py`, `services/vhint_view` | audit rows for the PDF, transcript and citations reads | nothing |
 
 **Applying is not being invited.** Only `invite_batch` writes an
 `assessment_conversations` row; a batch asks ONE credit question for its whole
@@ -211,10 +211,10 @@ In this order, with the run's `ProvenanceRecorder` threaded through:
 3. `gap_analysis.build_gap_groups(session, dimensions, evidence_by_item, *,
    provenance)`; every entry carries `probes_source` (`model | template |
    empty_state`).
-4. `siddhi.report.compose_prism(dimensions=, evidence_by_item=, gap_groups=,
+4. `siddhi.report.compose_vhint(dimensions=, evidence_by_item=, gap_groups=,
    focus_summary=, overall_summary=, overall_grade=, overall_remark_source=,
    validation=, validation_points=, claim_evidence=, extra_nodes=, passages=,
-   embed=support.semantic_embedder(), passage_source=...) -> ComposedPrism`.
+   embed=support.semantic_embedder(), passage_source=...) -> ComposedVHint`.
    Uncited statements are WITHHELD (`render_collect`) and flag review;
    `gap_analysis_json` stores `{**groups, "siddhi":
    composed.siddhi_namespace()}` (trail version 2: items, locators, support
@@ -249,13 +249,13 @@ AI Score parameter rows are written; historic ones still render.
 ## 10. Reading the report
 
 `api/assessment_reports.py` under `/api/v2/assessments` (the URL set issued
-links carry is unchanged). `services/prism_view.report_out` is the one
+links carry is unchanged). `services/vhint_view.report_out` is the one
 serializer for the screen and the PDF. The closure gate
 (`job_assessment_retention.require_readable`, 410) runs after the tenant
 check. The PDF runs the candidate's retention consent, then
 `siddhi.delivery.gate_delivery` (G4: a report routed to a person needs a
 disposition that POSTDATES it; 409 `PDF_BLOCKED_REASON`), then
-`delivery.prism_pdf`. The modal fetches the PDF with the session (not a bare link), saves it under the server's filename, and shows the server's own sentence for a refusal: view-only consent (403) or the G4 hold (409, `PDF_BLOCKED_REASON`). The PDF prints the serializer's `proctoring_state` message when the Proctoring Report is absent or partial. The PDF download, the transcript and the citations are
+`delivery.vhint_pdf`. The modal fetches the PDF with the session (not a bare link), saves it under the server's filename, and shows the server's own sentence for a refusal: view-only consent (403) or the G4 hold (409, `PDF_BLOCKED_REASON`). The PDF prints the serializer's `proctoring_state` message when the Proctoring Report is absent or partial. The PDF download, the transcript and the citations are
 each one audited read; opening the report is not. The citations route
 resolves the stored trail's locators at read time, scoped to the application,
 words only. The first section is headed "AI Match"; the payload key stays

@@ -859,7 +859,7 @@ def number_hits(bodies: Iterable[tuple[str, Any]]) -> list[str]:
         since `page: 1` and `total: 40` are operational numbers the product
         has always been allowed to return.
 
-    A delivered PRISM Report is judged by the FULL ban instead, through the
+    A delivered V-HINT Analysis is judged by the FULL ban instead, through the
     product's own chokepoint, because a report states words and every number in
     one is a violation.
 

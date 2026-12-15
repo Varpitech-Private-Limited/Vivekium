@@ -1,4 +1,4 @@
-"""The citable evidence set a PRISM Report is written against.
+"""The citable evidence set a V-HINT Report is written against.
 
 `citations.Report` refuses any statement whose refs are not in a known set, and
 this module is where that set comes from on the delivered path. It exists so

@@ -1,4 +1,4 @@
-"""The citations read: what each PRISM Report statement rests on (PLAN-p5 WP5-F).
+"""The citations read: what each V-HINT Analysis statement rests on (PLAN-p5 WP5-F).
 
 `GET /api/v2/assessments/reports/links/{link_id}/citations` resolves the
 stored trail's locators to the candidate's own words at READ time. It is the
@@ -17,7 +17,7 @@ obligations as the transcript it quotes from:
 
 Reuses the retention-consent fixture for the tenant, job, application and
 report, and replaces the seeded report with one carrying a trail the way
-`test_prism_pdf_g4.py` does: a report is never UPDATEd.
+`test_vhint_pdf_g4.py` does: a report is never UPDATEd.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi import HTTPException
 
-from tests.test_prism_pdf_g4 import _audit_rows, _http_request
+from tests.test_vhint_pdf_g4 import _audit_rows, _http_request
 from tests.test_retention_consent import (
     _cleanup,
     _factory_or_skip,
@@ -169,7 +169,7 @@ async def test_a_remark_resolves_to_the_answer_it_cites_and_the_read_is_audited(
         assert "answer:streaming" not in body
         assert not re.search(r"\d", body), body
 
-        rows = await _audit_rows(factory, fx, audit.PRISM_CITATIONS_VIEWED)
+        rows = await _audit_rows(factory, fx, audit.REPORT_CITATIONS_VIEWED)
         assert len(rows) == 1
         assert rows[0].target_type == "functional_skills_report"
         assert str(rows[0].candidate_id) == str(fx.cand_id)
@@ -212,7 +212,7 @@ async def test_another_tenants_report_is_404_and_nothing_is_audited() -> None:
         with pytest.raises(HTTPException) as caught:
             await _read(factory, fx, user=stranger)
         assert caught.value.status_code == 404
-        assert await _audit_rows(factory, fx, audit.PRISM_CITATIONS_VIEWED) == []
+        assert await _audit_rows(factory, fx, audit.REPORT_CITATIONS_VIEWED) == []
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
@@ -239,7 +239,7 @@ async def test_a_closed_job_answers_410_before_anything_is_resolved() -> None:
         with pytest.raises(HTTPException) as caught:
             await _read(factory, fx)
         assert caught.value.status_code == 410
-        assert await _audit_rows(factory, fx, audit.PRISM_CITATIONS_VIEWED) == []
+        assert await _audit_rows(factory, fx, audit.REPORT_CITATIONS_VIEWED) == []
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

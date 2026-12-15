@@ -34,7 +34,7 @@ module "observability" {
   queues            = module.queues.queues
   db_cluster_id     = module.database.cluster_id
   api_function_name = module.functions.functions["api"].name
-  # Scoring logs the PRISM review tokens; the alarms read the log group of the
+  # Scoring logs the V-HINT review tokens; the alarms read the log group of the
   # worker that consumes the scoring queue.
   scoring_log_group_name = "/aws/lambda/${module.functions.functions[module.functions.queue_consumers["scoring"]].name}"
 }

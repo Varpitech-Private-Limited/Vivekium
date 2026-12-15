@@ -251,7 +251,7 @@ def can_transition(current: str | None, target: str) -> bool:
 # start routes move the application when the session begins. A hand move to
 # it claimed a started session that did not exist. `api/pipeline.change_status`
 # refuses it as a target, not only the dropdown. `assessment_completed` went
-# the same way in Phase 5 (WP5-D): it promises that a PRISM Report exists, and
+# the same way in Phase 5 (WP5-D): it promises that a V-HINT Report exists, and
 # the report's one writer (`assessment_pipeline.persistence.
 # mark_assessment_completed`) moves the application in the same transaction
 # as the insert. A hand move claimed a report that did not exist.
@@ -268,7 +268,7 @@ SYSTEM_ONLY_TARGETS: frozenset[str] = frozenset(
 #: The sentence a refused hand move to a system-only target answers with.
 SYSTEM_ONLY_REFUSAL = (
     "An application moves to Assessment in progress when the candidate opens "
-    "the assessment, and to Assessment completed when its PRISM Report is "
+    "the assessment, and to Assessment completed when its V-HINT Analysis is "
     "written. Neither can be set by hand."
 )
 

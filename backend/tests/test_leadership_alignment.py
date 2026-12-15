@@ -1,6 +1,6 @@
-"""The PRISM Report's Leadership Alignment section (spec 22.9, 0135).
+"""The V-HINT Analysis's Leadership Alignment section (spec 22.9, 0135).
 
-What it pins, through the ONE composer (`siddhi.report.compose_prism`):
+What it pins, through the ONE composer (`siddhi.report.compose_vhint`):
 
 * the section is composed from the frozen context's lines and Miti's grade
   WORDS for leadership-sourced skills, every statement cited: an expectation
@@ -68,7 +68,7 @@ def _payload(skills=None, probes=None) -> dict:
 
 def _compose(payload, nodes=None):
     return asyncio.run(
-        siddhi_report.compose_prism(
+        siddhi_report.compose_vhint(
             embed=None,
             dimensions=DIMENSIONS,
             evidence_by_item=EVIDENCE,

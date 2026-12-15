@@ -9,8 +9,8 @@ or stop on an exam held after the third attempt (P-33, `decide_profile`), and
 the report, served to a recruiter who may view the review screen; both answers 404 for a link outside the
 tenant rather than 403, because a cross-tenant read must not confirm the row
 exists, and answers 410 once the job's assessment records are withheld by its
-closure (`job_assessment_retention.require_readable`), exactly as the PRISM
-Report, the transcript and the recording do.
+closure (`job_assessment_retention.require_readable`), exactly as the V-HINT
+Analysis, the transcript and the recording do.
 
 WHAT THIS MODULE DOES NOT DO. It decides nothing. Every rule (which path an
 event takes, whether a warning is issued, whether the session ends) lives in
@@ -387,14 +387,14 @@ async def get_proctoring_report(
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> ProctoringReportOut:
-    """The report on its own. It is also joined onto the PRISM Report by
+    """The report on its own. It is also joined onto the V-HINT Analysis by
     `api/assessments.get_report`; this route exists for the review screen to
-    show it before, or without, the PRISM Report.
+    show it before, or without, the V-HINT Analysis.
 
     The closure gate runs AFTER the tenant check and BEFORE the report is
     loaded: a refusal that read the row first has already read what it was
     refusing to show. The report is part of the job's assessment record, so a
-    closed job withholds it exactly as it withholds the PRISM Report."""
+    closed job withholds it exactly as it withholds the V-HINT Analysis."""
     link, job = await _staff_link(session, user, link_id, not_found="Report not found")
     await job_assessment_retention.require_readable(session, user, job)
     report = await proctoring_report.load_report_out(session, link.id)

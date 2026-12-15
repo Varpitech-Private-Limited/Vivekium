@@ -2,7 +2,7 @@
 
 WHAT THIS ANSWERS, AND WHAT IT MUST NEVER ANSWER
 --------------------------------------------------
-Beside every grade on a PRISM Report there is now a second word: how strong the
+Beside every grade on a V-HINT Report there is now a second word: how strong the
 evidence base under that grade is. It answers "how sure are we of the record",
 never "how good is the candidate". Those are different questions and the whole
 value of printing the second one is that it cannot move the first.

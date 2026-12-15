@@ -1,9 +1,9 @@
-"""The PRISM Report: its header, its section order, and its three charts.
+"""The V-HINT Analysis: its header, its section order, and its three charts.
 
 What each property here is protecting:
 
   * The HEADER is the document's identity. "Tatva Assessment" is the process
-    and "PRISM Report" is the document it produces; printing either name where
+    and "V-HINT Analysis" is the document it produces; printing either name where
     the other belongs teaches a reader they are one thing, which is the single
     confusion the client wrote down twice.
   * The ORDER is fixed, and is written down once per renderer. Two hand-ordered
@@ -237,18 +237,18 @@ def _image_count(payload: bytes) -> int:
 def test_the_header_is_the_documents_name_and_its_expansion_verbatim():
     """A reader who is handed the abbreviation and no expansion cannot tell the
     document from the process that produced it."""
-    assert report_pdf.REPORT_TITLE == "PRISM Report"
+    assert report_pdf.REPORT_TITLE == "V-HINT Analysis"
     assert (
         report_pdf.REPORT_SUBTITLE
         == "Evidence-Based Role Intelligence & Suitability Mapping"
     )
     text = _pdf_text()
-    assert "PRISM Report" in text
+    assert "V-HINT Analysis" in text
     assert "Evidence-Based Role Intelligence & Suitability Mapping" in text
 
 
 def test_the_document_never_calls_itself_the_process():
-    """Tatva Assessment is what was run; PRISM Report is what it produced. The
+    """Tatva Assessment is what was run; V-HINT Analysis is what it produced. The
     document naming itself after the framework is the exact conflation the
     client wrote down twice."""
     text = _pdf_text()
@@ -267,7 +267,7 @@ def test_a_report_without_a_reference_code_still_renders():
     it would be worse than not printing it."""
     report = _report()
     report.pop("reference_code")
-    assert "PRISM Report" in _pdf_text(report)
+    assert "V-HINT Analysis" in _pdf_text(report)
 
 
 # ── The section order ────────────────────────────────────────────────────────

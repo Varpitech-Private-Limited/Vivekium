@@ -50,7 +50,7 @@ def _exchanges() -> dict:
 
 def _composed(overall_grade: str = "Matching"):
     return asyncio.run(
-        siddhi_report.compose_prism(
+        siddhi_report.compose_vhint(
             dimensions=_rows(),
             evidence_by_item=_exchanges(),
             overall_summary="Owned the orders migration and called the rollback first.",
@@ -128,7 +128,7 @@ def test_a_not_assessed_skill_must_be_stated_as_not_assessed() -> None:
     rows = _rows()
     rows[0]["assessment_status"] = "not_assessed"
     composed = asyncio.run(
-        siddhi_report.compose_prism(
+        siddhi_report.compose_vhint(
             dimensions=rows,
             evidence_by_item=_exchanges(),
             overall_grade="Matching",
@@ -156,7 +156,7 @@ def test_an_overall_miti_did_not_decide_may_be_stated_only_as_not_assessed() -> 
     assert "overall_grade_disagrees_with_scoring" not in _issues(verdict)
 
     silent = asyncio.run(
-        siddhi_report.compose_prism(
+        siddhi_report.compose_vhint(
             dimensions=_rows(), evidence_by_item=_exchanges(), embed=None
         )
     )
@@ -171,7 +171,7 @@ def test_an_overall_miti_did_not_decide_may_be_stated_only_as_not_assessed() -> 
 
 def test_an_overall_miti_decided_that_the_document_omits_fails() -> None:
     silent = asyncio.run(
-        siddhi_report.compose_prism(
+        siddhi_report.compose_vhint(
             dimensions=_rows(), evidence_by_item=_exchanges(), embed=None
         )
     )

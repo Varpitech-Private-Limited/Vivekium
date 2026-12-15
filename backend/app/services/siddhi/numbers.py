@@ -4,7 +4,7 @@
      triage artifact. It renders in the candidate list and nowhere else. It
      must be technically impossible for it to enter a delivered report:
      enforce with a serialiser-level rule and a test that asserts no numeric
-     score field appears in any PRISM payload."
+     score field appears in any V-HINT payload."
 
 WHY THE RULE LIVES AT THE SERIALISER AND NOT AT THE GENERATOR
 --------------------------------------------------------------
@@ -49,7 +49,7 @@ the axis, so this is the coarsest value that can draw the required chart. The
 licence is narrow and it is enforced narrowly: the exemption applies only to
 those two field names and only on a path that runs through `radar_charts`, so
 the same field name elsewhere in the payload is still a violation. It is never
-displayed as a number, which `tests/test_prism_report.py` asserts against the
+displayed as a number, which `tests/test_vhint_report.py` asserts against the
 rendered PDF text rather than against the payload.
 
 VERBATIM CANDIDATE SUBMISSION. The `validation` subtree is the candidate's own
@@ -91,7 +91,7 @@ __all__ = [
 
 
 class NumberInDeliveredReport(ValueError):
-    """A number reached a delivered PRISM Report.
+    """A number reached a delivered V-HINT Analysis.
 
     Raised, never logged and never stripped. Stripping would produce a document
     that reads as complete while a field the generator believed it was
@@ -365,7 +365,7 @@ def assert_clean(payload: Any, *, where: str) -> None:
     if violations:
         listed = "; ".join(str(violation) for violation in violations[:8])
         raise NumberInDeliveredReport(
-            f"{len(violations)} number(s) reached the delivered PRISM Report "
+            f"{len(violations)} number(s) reached the delivered V-HINT Analysis "
             f"via {where}: {listed}"
         )
 
@@ -376,7 +376,7 @@ def assert_text_clean(text: str, *, where: str) -> None:
     if violations:
         listed = "; ".join(str(violation) for violation in violations)
         raise NumberInDeliveredReport(
-            f"a number reached the delivered PRISM Report via {where}: {listed}"
+            f"a number reached the delivered V-HINT Analysis via {where}: {listed}"
         )
 
 

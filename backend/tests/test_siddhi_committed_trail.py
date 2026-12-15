@@ -226,7 +226,7 @@ async def _compose_and_commit(factory, fx: _Fx) -> dict:
             "question_id": None, "message_ids": [str(fx.messages["theirs"])],
         }],
     }
-    composed = await siddhi_report.compose_prism(
+    composed = await siddhi_report.compose_vhint(
         dimensions=_rows(),
         evidence_by_item=exchanges,
         gap_groups=_uncited_groups(),

@@ -257,7 +257,7 @@ def outcome_for_termination(reason_code: str, warnings_used: int) -> str:
 
 
 def enqueue_after_commit(session: AsyncSession) -> Enqueue:
-    """The default way a termination orders the PRISM Report: score what was
+    """The default way a termination orders the V-HINT Analysis: score what was
     answered, AFTER this transaction commits.
 
     Dispatching before the commit (what this replaced) let the scorer start

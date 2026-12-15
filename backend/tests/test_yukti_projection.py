@@ -1,7 +1,7 @@
 """What a person is shown of a Yukti reading, pinned without a database.
 
 `yukti.projection` is the only path from the stored reading to a recruiter, an
-email prompt or a PRISM Report, so its promises are pinned here directly:
+email prompt or a V-HINT Report, so its promises are pinned here directly:
 
 * tags are text and a polarity, positives first, skill names resolved from the
   CURRENT skills, and a tag whose skill left the job is dropped, not renamed;
@@ -263,10 +263,10 @@ def test_staleness_is_derived_from_the_digest_and_the_resume() -> None:
     ) == (False, [])
 
 
-# ── The PRISM AI Score summary (Phase 5 reads this) ──────────────────────────
+# ── The V-HINT AI Score summary (Phase 5 reads this) ──────────────────────────
 
 
-def test_the_prism_summary_is_the_pre_assessment_reading_in_words() -> None:
+def test_the_vhint_summary_is_the_pre_assessment_reading_in_words() -> None:
     profile = uuid.uuid4()
     link = SimpleNamespace(
         yukti_status="scored", yukti_pre_score=86.0, yukti_failure_reason=None,

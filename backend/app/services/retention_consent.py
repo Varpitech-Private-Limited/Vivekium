@@ -3,8 +3,8 @@
 Two consents, captured per candidate on their own profile and stored on the
 `candidates` row beside the databank consent they extend:
 
-  * ``retain_assessment_consent``: retain the completed assessment (the PRISM
-    Report and its underlying record) for future jobs, or for this job only.
+  * ``retain_assessment_consent``: retain the completed assessment (the V-HINT
+    Analysis and its underlying record) for future jobs, or for this job only.
   * ``retain_video_consent``: retain any consented video record for future
     jobs, or for this job only.
 

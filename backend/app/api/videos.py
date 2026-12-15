@@ -10,7 +10,7 @@ recording, and the two delivery URLs.
 EVERY route here follows the same contract:
 
   * `require_capability(view_review_screen)` -- the capability that opens this
-    candidate's transcript and PRISM Report. Someone who may read the
+    candidate's transcript and V-HINT Analysis. Someone who may read the
     assessment evidence may watch it; someone who may not certainly may not.
   * THE JOB'S HIRING TEAM ONLY (2026-09-24): the same capability resolved by
     `rbac.authorize` over the job (`video_access.require_hiring_team`), so
@@ -64,7 +64,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 #: Shown beside a working Preview button when the candidate withheld download
-#: consent. Mirrors the PRISM PDF's view-only copy: say why, never a dead
+#: consent. Mirrors the V-HINT PDF's view-only copy: say why, never a dead
 #: button and never a silent absence.
 DOWNLOAD_WITHHELD_REASON = (
     "The candidate chose view-only retention for their video record, so it "

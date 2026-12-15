@@ -1,4 +1,4 @@
-"""Stage 1 helper: the PRISM Validation section, the application's own words.
+"""Stage 1 helper: the V-HINT Validation section, the application's own words.
 
 Moved from `functional_assessment.validation_node` (PLAN-p5 WP5-D) unchanged
 in behaviour. Nothing here is scored, interpreted or judged (spec section 7):

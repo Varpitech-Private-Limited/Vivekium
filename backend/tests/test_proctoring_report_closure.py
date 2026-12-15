@@ -3,7 +3,7 @@
 `GET /proctoring/links/{id}/report` served the report of a CLOSED job: the
 route had no `job_assessment_retention.require_readable` call, so the one
 artifact of an assessment that says how the candidate behaved stayed readable
-after the PRISM Report, the transcript and the recording had all gone to 410.
+after the V-HINT Analysis, the transcript and the recording had all gone to 410.
 
 The route now runs the gate AFTER the tenant check and BEFORE the report is
 loaded. These tests call the real handler over the real tables, with the real

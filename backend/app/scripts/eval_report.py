@@ -40,7 +40,7 @@ import re
 from dataclasses import dataclass, field
 
 from app.services import functional_assessment as fa
-from app.services import prism_view
+from app.services import vhint_view
 from app.services.siddhi import remarks as siddhi_remarks
 from app.services.assessment_questions import budget as question_budget
 from app.services import matching, ppi
@@ -349,12 +349,12 @@ def _measure_radar_carries_no_numbers() -> Result:
     rows the sections render, so a chart cannot disagree with the text."""
     result = Result("radar_has_no_visible_numbers")
     rows = [
-        (prism_view.CATEGORY_MATCHING, "Skills", 88, 82),
+        (vhint_view.CATEGORY_MATCHING, "Skills", 88, 82),
         ("primary", "Distributed systems", 91, 82),
         ("primary", "Data modelling", 72, 82),
         ("secondary", "Documentation", 64, 70),
         ("behavioural", "Coaching", 80, 75),
-        (prism_view.CATEGORY_TECHNICAL, "Kafka", 77, None),
+        (vhint_view.CATEGORY_TECHNICAL, "Kafka", 77, None),
     ]
     dimensions = [
         {
@@ -369,7 +369,7 @@ def _measure_radar_carries_no_numbers() -> Result:
         }
         for index, (category, name, score, required) in enumerate(rows)
     ]
-    charts = prism_view.build_radar_charts(dimensions)
+    charts = vhint_view.build_radar_charts(dimensions)
     result.record(len(charts) == 4, f"{len(charts)} charts, expected 4")
     for chart in charts:
         for axis in chart.get("axes", []):

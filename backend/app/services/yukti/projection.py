@@ -1,6 +1,6 @@
 """What a person is shown of a Yukti reading: words, tags and provenance lines.
 
-Everything a recruiter, an email or a PRISM Report reads about AI Matching
+Everything a recruiter, an email or a V-HINT Report reads about AI Matching
 comes through here, and nothing here returns a number. The internal pre score,
 the blended key, the tenant's ratio and the five-part structure stay on the
 server (D2, D3): this module turns them into
@@ -397,7 +397,7 @@ def ai_match_fields(
 
 
 def ai_score_summary(link: Any, view: JobSkillsView) -> dict[str, Any]:
-    """The PRISM Report's AI Score section, for Phase 5 (PLAN-p2 section 7).
+    """The V-HINT Analysis's AI Score section, for Phase 5 (PLAN-p2 section 7).
 
     The PRE-assessment reading only (the report is ABOUT the assessment, so it
     states the resume check beside it rather than blending the two), as one
@@ -439,7 +439,7 @@ def ai_score_summary(link: Any, view: JobSkillsView) -> dict[str, Any]:
     }
 
 
-# ── The frozen snapshot the PRISM Report stores (PLAN-p5 WP5-D) ──────────────
+# ── The frozen snapshot the V-HINT Analysis stores (PLAN-p5 WP5-D) ──────────────
 
 
 @dataclass(frozen=True)

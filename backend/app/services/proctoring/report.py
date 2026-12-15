@@ -1,4 +1,4 @@
-"""The Proctoring Report (section 7) and its join onto the PRISM Report.
+"""The Proctoring Report (section 7) and its join onto the V-HINT Analysis.
 
 WORDS, ORDERED, HEDGED
 ----------------------
@@ -476,7 +476,7 @@ async def load_report_out(
     return ProctoringReportOut(**row.report_content, generated_at=row.generated_at)
 
 
-# ── The state of the report, for the PRISM Report ────────────────────────────
+# ── The state of the report, for the V-HINT Analysis ────────────────────────────
 
 STATE_NO_SESSION = "no_session"
 STATE_IN_PROGRESS = "in_progress"
@@ -500,7 +500,7 @@ def state_of(
     """The state of one application's Proctoring Report and, when it is not
     simply a finished report, the sentence that says so. Pure.
 
-    "No report" is five different facts, and a recruiter reading a PRISM Report
+    "No report" is five different facts, and a recruiter reading a V-HINT Report
     needs to tell them apart: there was never a monitoring session; the session
     has not ended; the report is being written; the report should have been
     written by now and was not; and (with a report) either monitoring had gaps

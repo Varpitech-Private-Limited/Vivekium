@@ -77,7 +77,7 @@ LIVE: dict[str, str] = {
         "Wired 2026-08-29; before that its only caller was a script."
     ),
     "app.services.siddhi": (
-        "functional_assessment composes the PRISM payload through "
+        "functional_assessment composes the V-HINT payload through "
         "siddhi.synthesis behind the citation chokepoint; report_pdf renders it"
     ),
     "app.services.evidence": (
@@ -283,7 +283,7 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
         "the Vivekium release G4 had no production caller, so every flagged "
         "report was downloadable while the gate read as enforced."
     ),
-    ("app/services/siddhi/delivery.py", "prism_pdf"): (
+    ("app/services/siddhi/delivery.py", "vhint_pdf"): (
         "the same PDF route, with the clearance gate_delivery minted. A route "
         "that called report_pdf.render_report_pdf directly would render a "
         "flagged report with G4 never having run."

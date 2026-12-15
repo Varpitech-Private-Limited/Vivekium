@@ -102,7 +102,7 @@ CLOSING = (
     "much weight to give it is entirely your decision."
 )
 INFORMATIONAL_NOTE = (
-    "Final section of the PRISM Report. Informational only: it does not "
+    "Final section of the V-HINT Analysis. Informational only: it does not "
     "affect this candidate's score or ranking."
 )
 #: Stated only when attempts occurred (section 7.2). Section 4.4 is explicit
@@ -863,7 +863,7 @@ def candidate_rules(config: ProctoringConfig) -> list[str]:
     return rules
 
 
-# ── The state of the Proctoring Report in the PRISM Report ───────────────────
+# ── The state of the Proctoring Report in the V-HINT Analysis ───────────────────
 
 #: Keyed by `report.STATE_*`. A finished, complete report has no entry: the
 #: report speaks for itself. Every other state says what is true, and none says

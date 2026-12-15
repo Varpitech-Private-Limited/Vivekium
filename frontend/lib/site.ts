@@ -32,9 +32,9 @@ export const SITE_NAME = "Vivekium";
  * The one-sentence description of the product, used as the site-wide meta
  * description and as the Organization's `description` in structured data.
  *
- * IT SAYS PRISM REPORT, AND IT USED TO SAY "PPI Assessment Report". The naming
- * rule (2026-08-23) is that the Tatva Assessment is the PROCESS and the PRISM
- * Report is the DOCUMENT, and that user-visible copy never calls either of
+ * IT SAYS V-HINT ANALYSIS, AND IT USED TO SAY "PPI Assessment Report". The naming
+ * rule (2026-08-23) is that the Tatva Assessment is the PROCESS and the V-HINT
+ * Analysis is the DOCUMENT, and that user-visible copy never calls either of
  * them PPI. This string is the default meta description for every page in the
  * product that does not declare one, so the forbidden name was being served on
  * /login, /register and /apply, which is about as user-visible as copy gets.

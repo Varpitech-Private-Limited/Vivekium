@@ -78,7 +78,7 @@ def _gap_groups_with_an_uncited_probe() -> list[dict]:
 
 
 async def _compose(**kwargs):
-    return await siddhi_report.compose_prism(
+    return await siddhi_report.compose_vhint(
         dimensions=_rows(),
         evidence_by_item=_exchanges(),
         embed=None,
@@ -171,7 +171,7 @@ async def test_the_trail_carries_locators_and_support_and_never_the_transcript()
 async def test_an_unsupported_remark_is_marked_and_flagged() -> None:
     rows = _rows()
     rows[0]["remark"] = "They led the Kubernetes rollout for the payments platform."
-    composed = await siddhi_report.compose_prism(
+    composed = await siddhi_report.compose_vhint(
         dimensions=rows, evidence_by_item=_exchanges(), embed=None
     )
     [(section, statement)] = composed.unsupported()
@@ -200,7 +200,7 @@ async def test_template_text_is_a_finding_and_flags_review() -> None:
             ],
         }
     ]
-    composed = await siddhi_report.compose_prism(
+    composed = await siddhi_report.compose_vhint(
         dimensions=rows,
         evidence_by_item=_exchanges(),
         gap_groups=groups,

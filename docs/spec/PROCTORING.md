@@ -131,7 +131,7 @@ are clock times in the date line and the activity log. That is what lets the
 report travel inside `FunctionalReportOut` under the serialiser-level number
 ban unchanged. The section order of the V-HINT Analysis is now eight entries,
 with `proctoring` last, written once per renderer and pinned by
-`tests/test_prism_report.py` as before. `GET /proctoring/links/{id}/report`
+`tests/test_vhint_report.py` as before. `GET /proctoring/links/{id}/report`
 calls `job_assessment_retention.require_readable` after the tenant check and
 before loading, so a closed job answers 410 exactly as the V-HINT Analysis does.
 A termination orders the V-HINT Analysis after commit.

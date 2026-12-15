@@ -1,6 +1,6 @@
-"""Render an immutable PRISM Report as a branded PDF.
+"""Render an immutable V-HINT Analysis as a branded PDF.
 
-PRISM Report is the DOCUMENT. Tatva Assessment is the PROCESS that produces it.
+V-HINT Analysis is the DOCUMENT. Tatva Assessment is the PROCESS that produces it.
 Neither name is ever used for the other.
 
 The module, its route and the stored columns still say "ppi". That is
@@ -49,7 +49,7 @@ FOOTER = "Confidential. Permanent Assessment Record."
 #: The report's header, verbatim (spec doc 4, part 3). Split in two because the
 #: title and the expansion are set in different styles; a reader must be able to
 #: read the two lines together and get the string the spec wrote.
-REPORT_TITLE = "PRISM Report"
+REPORT_TITLE = "V-HINT Analysis"
 REPORT_SUBTITLE = "Evidence-Based Role Intelligence & Suitability Mapping"
 
 #: The section order (spec doc 4, part 3), and the ONLY place it is written down
@@ -58,7 +58,7 @@ REPORT_SUBTITLE = "Evidence-Based Role Intelligence & Suitability Mapping"
 #: without changing what the PDF does.
 #:
 #: These keys are the same keys `REPORT_SECTION_ORDER` uses in
-#: frontend/components/functional-skills-report.tsx, and tests/test_prism_report
+#: frontend/components/functional-skills-report.tsx, and tests/test_vhint_report
 #: reads that literal out of the .tsx and asserts the two are equal. A reorder
 #: applied to one renderer therefore fails a test instead of shipping a PDF that
 #: disagrees with the screen the recruiter approved it from.
@@ -126,7 +126,7 @@ PROCTORING_PARTIAL = (
 #: same three charts as a reader opening a new one.
 RENDERED_CHART_KEYS: tuple[str, ...] = ("overall", "must_have", "nice_to_have")
 
-#: Titles as `prism_view.RADAR_CHART_TITLES` writes them, duplicated
+#: Titles as `vhint_view.RADAR_CHART_TITLES` writes them, duplicated
 #: here ONLY to identify a chart in a payload that predates the `key` field.
 #: Copied rather than imported: this is a frozen historical shape, and following
 #: a live label would make an old report's charts vanish the day somebody
@@ -334,7 +334,7 @@ def _overall(report: Any, styles: dict[str, ParagraphStyle]) -> list[Any]:
     """The Overall Grade, its remark, and the first of the three charts.
 
     The heading is the spec's section name, not the framework's name: the
-    framework is the Tatva Assessment and this document is the PRISM Report,
+    framework is the Tatva Assessment and this document is the V-HINT Analysis,
     and printing either word in place of the other is how a reader comes away
     believing they are one thing.
     """
@@ -714,7 +714,7 @@ def render_report_pdf(
     """
     from app.services.siddhi import numbers
 
-    numbers.assert_clean(report, where="prism.pdf")
+    numbers.assert_clean(report, where="vhint.pdf")
     output = io.BytesIO()
     document = SimpleDocTemplate(
         output,

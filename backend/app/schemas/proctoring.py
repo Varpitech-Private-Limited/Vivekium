@@ -7,7 +7,7 @@ any text a candidate typed: keystroke capture arrives as timing offsets on the
 answer itself (`schemas/assessments.AnswerBehaviourIn`), never as characters.
 
 THE RECRUITER SIDE IS WORDS ONLY. `ProctoringReportOut` has no numeric field
-at any path, because it travels inside the delivered PRISM payload under
+at any path, because it travels inside the delivered V-HINT payload under
 `schemas/reports.NumberFreeDelivery`, and because the specification's own
 language rule (section 7.1) forbids counts, timings and confidences in the
 recruiter's view. Counts are spelled out; durations are approximate.

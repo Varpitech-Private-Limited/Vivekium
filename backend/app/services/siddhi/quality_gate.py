@@ -1,4 +1,4 @@
-"""Siddhi's quality gate: the composed PRISM Report against the grades Miti decided.
+"""Siddhi's quality gate: the composed V-HINT Analysis against the grades Miti decided.
 
 WHAT WAS WRONG, AND WHY IT READ AS WORKING (audit P2-4, PLAN-p5 row `_gate_report`)
 -----------------------------------------------------------------------------------

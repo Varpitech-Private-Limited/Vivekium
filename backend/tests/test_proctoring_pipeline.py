@@ -11,7 +11,7 @@ update, the rows carry CHECK constraints the ORM cannot see, and the gate the
 assessment API calls reads a committed row. A fake for any of those would
 test the fake.
 
-The Executive Profile of the specification is the PRISM Report, so the last
+The Executive Profile of the specification is the V-HINT Analysis, so the last
 group asserts the report reaches `FunctionalReportOut.proctoring` through the
 same loader the route uses.
 """
@@ -419,7 +419,7 @@ async def test_every_path_a_trigger_ends_the_session_and_the_conversation(
                     rows = await _events(s, fx)
                     assert rows[-1].event_type == trigger
                     assert rows[-1].path == catalog.PATH_A
-        # The PRISM Report is written from the answers saved so far.
+        # The V-HINT Analysis is written from the answers saved so far.
         assert fx.enqueued == [str(fx.link_id)]
     finally:
         await _cleanup(factory, fx)
@@ -569,7 +569,7 @@ async def test_one_act_counts_once(monkeypatch) -> None:
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# 5. REPORT GENERATION AND ITS PLACE IN THE PRISM REPORT
+# 5. REPORT GENERATION AND ITS PLACE IN THE V-HINT ANALYSIS
 # ══════════════════════════════════════════════════════════════════════════
 
 
@@ -639,9 +639,9 @@ async def test_the_generated_report_describes_what_actually_happened() -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_report_reaches_the_prism_payload_through_the_loader() -> None:
+async def test_the_report_reaches_the_vhint_payload_through_the_loader() -> None:
     """Section 11: "Report appears correctly in the Executive Profile." The
-    Executive Profile is the PRISM Report, and `load_report_out` is what
+    Executive Profile is the V-HINT Analysis, and `load_report_out` is what
     `api/assessments.get_report` attaches."""
     engine, factory = await _factory_or_skip()
     fx = _Fx()

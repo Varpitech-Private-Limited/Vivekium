@@ -172,12 +172,12 @@ export interface RadarChartSpec {
 }
 
 /**
- * The PRISM Report's section order (spec doc 4, part 3), and the ONLY place it
+ * The V-HINT Analysis's section order (spec doc 4, part 3), and the ONLY place it
  * is written down on this side.
  *
  * The view below is driven by this array rather than by a hand-ordered block of
  * JSX, so a section cannot be moved by editing one file and left where it was
- * in the other. `backend/tests/test_prism_report.py` reads this literal out of
+ * in the other. `backend/tests/test_vhint_report.py` reads this literal out of
  * this source file and asserts it equals `report_pdf.SECTION_ORDER`: a reorder
  * that touches only one renderer fails there instead of shipping a PDF that
  * disagrees with the screen a recruiter approved it from.
@@ -749,7 +749,7 @@ function AiScoreSection({ report }: { report: FunctionalReport }) {
  *
  * The heading is the spec's own section name. It is deliberately not named
  * after the framework: the framework is the Tatva Assessment and this is the
- * PRISM Report that states its result, and using either word for the other is
+ * V-HINT Analysis that states its result, and using either word for the other is
  * how a reader ends up thinking they are one thing.
  */
 function OverallSection({

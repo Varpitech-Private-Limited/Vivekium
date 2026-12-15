@@ -68,25 +68,25 @@ def test_mode_labels_are_the_specified_words() -> None:
     assert video_access.mode_label(None) == "Not started"
 
 
-def test_prism_word_derivation_matches_the_report_presence() -> None:
+def test_vhint_word_derivation_matches_the_report_presence() -> None:
     assert (
-        video_access.prism_status_word(has_report=True, conversation_status=None)
+        video_access.vhint_status_word(has_report=True, conversation_status=None)
         == "Available"
     )
     # Finished assessment, synthesis not delivered yet: in flight.
     assert (
-        video_access.prism_status_word(
+        video_access.vhint_status_word(
             has_report=False, conversation_status="completed"
         )
         == "Processing"
     )
     # An unfinished assessment is not a report in flight.
     assert (
-        video_access.prism_status_word(has_report=False, conversation_status="active")
+        video_access.vhint_status_word(has_report=False, conversation_status="active")
         == "Not available"
     )
     assert (
-        video_access.prism_status_word(has_report=False, conversation_status=None)
+        video_access.vhint_status_word(has_report=False, conversation_status=None)
         == "Not available"
     )
 
@@ -189,7 +189,7 @@ def test_no_bucket_or_object_key_field_in_any_video_response_schema() -> None:
 
 
 def test_every_video_route_is_gated_on_view_review_screen() -> None:
-    """The capability that opens the transcript and the PRISM Report gates the
+    """The capability that opens the transcript and the V-HINT Analysis gates the
     video too: reading the grade's evidence and watching it are one grant."""
     source = (BACKEND / "app" / "api" / "videos.py").read_text(encoding="utf-8")
     routes = source.count("@router.")
@@ -650,7 +650,7 @@ async def test_the_job_table_row_carries_the_new_metadata_words() -> None:
         row = page.rows[0]
         assert "assessment_mode_label" not in row
         assert "video_status" not in row
-        assert row["prism_report_status"] == "Not available"
+        assert row["vhint_report_status"] == "Not available"
         assert row["proctoring_report_status"] == "Not available"
     finally:
         await _cleanup(factory, fx)

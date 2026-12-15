@@ -448,7 +448,7 @@ def _client_visible_strings(report: Mapping[str, Any]) -> list[tuple[str, str]]:
 
 
 def siddhi_gate(report: Mapping[str, Any]) -> verification.Verdict:
-    """Siddhi, the PRISM report.
+    """Siddhi, the V-HINT analysis.
 
     Expects: the four sections, `claims` as records with `text` and
     `evidence_refs`, `grades` and `miti_grades` as name -> grade mappings,

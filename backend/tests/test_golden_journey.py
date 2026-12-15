@@ -414,7 +414,7 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
             "must_have_failed FROM functional_skills_reports WHERE job_candidate_link_id = :l",
             l=str(state.link),
         )
-        assert len(rows) == 1, "exactly one PRISM Report for the application"
+        assert len(rows) == 1, "exactly one V-HINT Analysis for the application"
         report = rows[0]
         assert report.overall_score is not None and report.overall_status != "not_assessed"
         assert report.must_have_failed is False
@@ -459,20 +459,20 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
         )
         assert rival[0].status == "applied", "the rival was never invited"
     elif name == "profile_read":
-        # THE EXECUTIVE PROFILE IS THE PRISM REPORT (2026-09-04), read by the
+        # THE EXECUTIVE PROFILE IS THE V-HINT ANALYSIS (2026-09-04), read by the
         # recruiter who invited the candidate, and it states WORDS: every grade
         # is one of the four, every remark is prose, and the proctoring report
         # travels inside it as its last section.
         profile = state.responses["executive_profile"]
         assert profile["overall_grade"] in rating.GRADES, profile["overall_grade"]
         items = profile["must_have"] + profile["nice_to_have"] + profile["behavioural"]
-        assert profile["must_have"] and profile["behavioural"], "a PRISM section is empty"
+        assert profile["must_have"] and profile["behavioural"], "a V-HINT section is empty"
         assert all(item["grade"] in rating.GRADES for item in items), [i["grade"] for i in items]
         assert all(item["remark"].strip() for item in items)
         proctoring = profile["proctoring"]
         assert proctoring, "the executive profile carries no proctoring section"
         assert proctoring == state.responses["proctoring_report"], (
-            "the PRISM Report and the proctoring route disagree about the same report"
+            "the V-HINT Analysis and the proctoring route disagree about the same report"
         )
         report = await _rows(
             "SELECT model_id, generation_provenance_json FROM functional_skills_reports "

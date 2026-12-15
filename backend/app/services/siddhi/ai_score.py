@@ -1,4 +1,4 @@
-"""The PRISM Report's AI Score section: Yukti's pre-assessment snapshot, frozen.
+"""The V-HINT Analysis's AI Score section: Yukti's pre-assessment snapshot, frozen.
 
 WHAT REPLACED WHAT (PLAN-p5 section 3.3, decision D3)
 -------------------------------------------------------

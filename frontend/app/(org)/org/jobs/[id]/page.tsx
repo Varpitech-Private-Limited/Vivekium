@@ -772,7 +772,7 @@ export default function OrgJobDetailPage() {
             <DialogDescription>
               New applications stop immediately and the public link stops
               working. Every candidate already in your pipeline stays, but the
-              assessment data for this job, the PRISM Reports, the assessment
+              assessment data for this job, the V-HINT Analyses, the assessment
               scores, the interview transcripts and any recordings, becomes
               unavailable to your team the moment you close it: candidates
               consented to their assessment data on the basis that it lives
