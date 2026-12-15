@@ -80,9 +80,12 @@ function loadFindings() {
   const isWindows = process.platform === "win32";
   let raw;
   try {
+    // The version is pinned in frontend/package-lock.json (S3); nothing is
+    // downloaded here, and the scan still covers the whole repository.
+    const bin = join(here, "..", "node_modules", ".bin", isWindows ? "impeccable.cmd" : "impeccable");
     raw = execFileSync(
-      isWindows ? "npx.cmd" : "npx",
-      ["--yes", "impeccable@latest", "detect", "--json", "."],
+      bin,
+      ["detect", "--json", "."],
       {
         cwd: repoRoot,
         encoding: "utf8",

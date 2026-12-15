@@ -27,7 +27,7 @@
       "sha_status": "NOT RECORDED BY THE INSTALLER. skills-lock.json pins the three taste-skill entries by content hash and does not mention impeccable at all, although impeccable is 296 of the 302 vendored files and frontend/scripts/impeccable-gate.mjs gates CI on it. This is the largest reproducibility gap in the design-tool environment and needs the owner to confirm the install channel.",
       "install_command": "npx impeccable init",
       "install_command_status": "INFERRED from the skill's own Setup section and its allowed-tools entry Bash(npx impeccable *). Not confirmed against an install transcript.",
-      "npm_registry_discrepancy": "npm view impeccable version returns 3.6.0, but the installed SKILL.md declares 4.1.1. The installed skill is therefore NOT the public npm 'impeccable' package at its current version, or it came from a different channel. Resolve before relying on the install command.",
+      "npm_registry_discrepancy": "Settled 2026-12-15: the installed SKILL.md (4.1.1) is a vendored copy of the skill documents; the CI design gate runs the npm package `impeccable`, pinned to 4.13.16 in frontend/package.json and package-lock.json, and never downloads at run time. The two versions are independent.",
       "installed_paths": [
         ".claude/skills/impeccable/",
         ".github/skills/impeccable/"

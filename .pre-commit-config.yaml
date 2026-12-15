@@ -1,0 +1,29 @@
+# Fast checks on changed files (install once: `pip install pre-commit && pre-commit install`).
+# This writes .git/hooks/pre-commit and leaves core.hooksPath and the Graphify hooks alone.
+# Hooks can be skipped, so CI runs the same checks.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.22
+    hooks:
+      - id: ruff
+        args: [--config, backend/ruff.toml]
+        files: ^backend/
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.99.0
+    hooks:
+      - id: terraform_fmt
+  - repo: local
+    hooks:
+      - id: eslint
+        name: eslint (changed frontend files)
+        entry: bash -c 'cd frontend && npx eslint --no-warn-ignored "${@/#frontend\//}"' --
+        language: system
+        files: ^frontend/.*\.(ts|tsx|js|jsx|mjs)$

@@ -29,9 +29,10 @@ def _postgres_images() -> list[tuple[pathlib.Path, str]]:
 
 def test_every_postgres_image_is_pg17_pinned_by_digest() -> None:
     images = _postgres_images()
-    # Floor: three CI service blocks (shards, harness, golden journey) and two
+    # Floor: four CI service blocks (shards, harness, golden journey, previous
+    # release) and two
     # compose files. A scan that finds fewer has stopped looking.
-    assert len(images) >= 5, images
+    assert len(images) >= 6, images
     bad = [f"{path.relative_to(REPO)}: {image}" for path, image in images if not PINNED_PG17.match(image)]
     assert not bad, "not a digest-pinned pg17 pgvector image:\n" + "\n".join(bad)
 
@@ -54,7 +55,7 @@ def test_the_matcher_rejects_what_it_exists_to_reject() -> None:
 def test_ci_turns_durability_off_first_in_each_database_job() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
     jobs = [text[m.start():] for m in re.finditer(r"^    services:\n      postgres:", text, re.MULTILINE)]
-    assert len(jobs) == 3, "expected the shards, harness and golden-journey jobs"
+    assert len(jobs) == 4, "expected the shards, harness, golden-journey and previous-release-journey jobs"
     for job in jobs:
         first_step = job[job.index("    steps:\n") :].split("      - ", 2)[1]
         assert "name: Turn off fsync, synchronous_commit and full_page_writes" in first_step
