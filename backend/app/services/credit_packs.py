@@ -23,6 +23,7 @@ from app.models.billing import (
     LEGACY_STARTER_TOPUP_SLUG,
     PRICE_PER_CREDIT_INR,
     PURCHASE_CREATED,
+    PURCHASE_FAILED,
     PURCHASE_PAID,
     SUBUNITS_PER_CREDIT,
     BillingPlan,
@@ -211,16 +212,22 @@ async def settle_purchase(
     row). The winner is decided by the database: the status flip happens in
     the same UPDATE that checks it, so every other caller sees zero rows and
     returns False having written nothing.
+
+    A `failed` purchase can still settle (SEC-A03): Razorpay Checkout retries
+    inside the same order, so a declined first attempt marks the row failed and
+    the captured retry arrives afterwards. This function is only reached from a
+    captured payment, so money taken always wins over an earlier failure.
     """
     won = (
         await session.execute(
             text(
                 "UPDATE credit_purchases SET status = :paid "
-                "WHERE id = :id AND status = :created RETURNING id"
+                "WHERE id = :id AND status IN (:created, :failed) RETURNING id"
             ),
             {
                 "paid": PURCHASE_PAID,
                 "created": PURCHASE_CREATED,
+                "failed": PURCHASE_FAILED,
                 "id": str(purchase.id),
             },
         )

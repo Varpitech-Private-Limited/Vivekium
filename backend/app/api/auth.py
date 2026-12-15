@@ -190,11 +190,11 @@ async def _finalize_single(
     #
     # An UNVERIFIED password identity proves nothing about the address, and
     # that is the case this exists to refuse.
-    if (
-        user.firebase_uid
-        and user.firebase_uid != identity.uid
-        and not identity.email_verified
-    ):
+    # A NULL uid is refused too (SEC-A01): an unverified identity may only
+    # continue an account it is already bound to, never claim an unlinked one by
+    # typing its email. Invitees and BD users arrive with a server-created,
+    # verified identity, so the legitimate first login is unaffected.
+    if user.firebase_uid != identity.uid and not identity.email_verified:
         await record_auth_event(
             session, action=AUTH_LOGIN_REFUSED, actor_user_id=user.id,
             tenant_id=user.tenant_id,
@@ -353,6 +353,19 @@ async def firebase_session(
             detail=f"No {_PORTAL_LABEL[portal]} workspace is linked to this account",
         )
     matched = [user for user in matched if not user.public_demo]
+
+    # An address Firebase has not verified proves nothing, so it may not pick a
+    # workspace by email (SEC-A01). Only rows already bound to this uid count;
+    # an email-only match is refused rather than falling through to create a
+    # second candidate over the same address.
+    if not identity.email_verified:
+        proven = [u for u in matched if u.firebase_uid == identity.uid]
+        if matched and not proven:
+            raise HTTPException(
+                status_code=403,
+                detail="Verify your email address before signing in to this account.",
+            )
+        matched = proven
 
     if matched:
         eligible = login_context.eligible_login_users(

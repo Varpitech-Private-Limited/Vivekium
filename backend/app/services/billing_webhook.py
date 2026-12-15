@@ -145,7 +145,7 @@ async def apply_event(session: AsyncSession, *, event_id: str, body: dict) -> st
             elif event_type == "payment.failed":
                 # §9: no credits, no invoice. Marked failed only while still
                 # `created`: a purchase the settle path already won stays
-                # paid, and the client retries with a NEW purchase.
+                # paid, and a captured retry on the same order still settles it (SEC-A03).
                 await session.execute(
                     text(
                         "UPDATE credit_purchases SET status = :failed "

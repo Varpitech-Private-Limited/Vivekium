@@ -249,6 +249,42 @@ async def test_staff_first_login_links_uid_and_preserves_role() -> None:
         await engine.dispose()
 
 
+async def test_unverified_identity_cannot_claim_an_unlinked_invited_account() -> None:
+    """SEC-A01: anyone can create an unverified Firebase password identity for
+    an address they do not own. It must not bind an invited row (NULL uid)."""
+    engine = await _db_or_skip()
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch = pytest.MonkeyPatch()
+    email = f"victim-{uuid.uuid4().hex}@pickready.test"
+    tid = uuid.uuid4()
+    created: list[uuid.UUID] = []
+    try:
+        async with factory() as session:
+            session.add(Tenant(id=tid, name="FB-Takeover-Test", domain=f"{tid}.fb.test"))
+            staff = User(role=Role.hr_manager, email=email, tenant_id=tid,
+                         status=UserStatus.invited)
+            session.add(staff)
+            await session.commit()
+            created.append(staff.id)
+
+        attacker = _identity(provider="password", email=email, email_verified=False)
+        async with factory() as session:
+            with pytest.raises(HTTPException) as refused:
+                await _call(session, attacker, monkeypatch, "company_login")
+        assert refused.value.status_code == 403
+
+        async with factory() as session:  # second connection: committed state
+            row = (await session.execute(
+                select(User).where(User.id == created[0])
+            )).scalar_one()
+            assert row.firebase_uid is None
+            assert row.status == UserStatus.invited
+    finally:
+        monkeypatch.undo()
+        await _cleanup_users(factory, created, [tid])
+        await engine.dispose()
+
+
 # ── 3. MULTI-CONTEXT CHOOSER ─────────────────────────────────────────────────
 
 async def test_multi_context_returns_chooser_then_select_issues_cookies() -> None:
