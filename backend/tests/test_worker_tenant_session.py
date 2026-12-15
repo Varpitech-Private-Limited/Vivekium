@@ -66,6 +66,8 @@ CONVERTED = {
     "pickready.generate_vhint_analysis",
     "pickready.suggest_vhint_outcomes",
     "pickready.suggest_vhint_join_stay",
+    # Proven below by `test_release_check.py`: SELECT 1 under the RLS role.
+    "pickready.release_check",
 }
 
 _TENANT_OPENERS = {"tenant_worker_session", "_tenant_worker_session"}

@@ -3392,6 +3392,8 @@ from app.workers import tasks_jobs  # noqa: E402,F401
 from app.workers import tasks_webhooks  # noqa: E402,F401
 # The direct-upload check (rebuild phase 3, task 3.7), registered the same way.
 from app.workers import tasks_uploads  # noqa: E402,F401
+# The release's worker check (SELECT 1 under the RLS role), registered the same way.
+from app.workers import tasks_health  # noqa: E402,F401
 
 
 # ── Company mailboxes (register I-20, 2026-12-14) ────────────────────────────
