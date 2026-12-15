@@ -60,11 +60,13 @@ jobs:
               --jq '[.conclusion, .path, .event, .head_repository.full_name] | @tsv')"
             head_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq .head_sha)"
             if [ "$verdict" = "$(printf 'success\t.github/workflows/ci.yml\tpull_request\t%s' "$GITHUB_REPOSITORY")" ]; then
-              # A record is only as good as the workflow that wrote it. If the
-              # pull request itself changed ci.yml or a local action, that run
-              # could have recorded a tree it never tested, so run the suite.
+              # A record is only as good as the workflow that wrote it. It must
+              # have been written by the ci.yml and local actions that were
+              # already on main before this merge (the first parent), so a pull
+              # request that edits them cannot vouch for itself; it then runs
+              # the suite here instead.
               if git fetch --quiet origin "$head_sha" \
-                && git diff --quiet "$head_sha" "$GITHUB_SHA" -- .github/workflows/ci.yml .github/actions; then
+                && git diff --quiet "$head_sha" "${GITHUB_SHA}^1" -- .github/workflows/ci.yml .github/actions; then
                 found=true
               fi
             fi
