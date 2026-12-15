@@ -394,3 +394,12 @@ def test_python_dependencies_are_locked_with_hashes_and_the_image_carries_no_tes
     dev = (backend / "requirements-dev.txt").read_text(encoding="utf-8")
     assert "pytest==" in dev and "mypy==" in dev and "fastapi==" in dev
     assert "requirements.txt" in (backend / "Dockerfile").read_text(encoding="utf-8")
+
+
+def test_base_images_are_pinned_by_digest_and_node_is_a_supported_release():
+    """S4: Node 20 has had no security fixes since 2026-04-30, and `npm ci` must not fall back to `npm install`."""
+    for name in ("backend", "frontend"):
+        froms = re.findall(r"^FROM (\S+)", (REPO / name / "Dockerfile").read_text(encoding="utf-8"), re.M)
+        assert froms and all(re.search(r"@sha256:[0-9a-f]{64}$", f) for f in froms), (name, froms)
+    frontend = (REPO / "frontend" / "Dockerfile").read_text(encoding="utf-8")
+    assert "node:24-alpine" in frontend and "npm install" not in frontend
