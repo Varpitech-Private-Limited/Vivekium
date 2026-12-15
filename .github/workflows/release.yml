@@ -414,3 +414,9 @@ jobs:
           git tag "$tag" "$GITHUB_SHA"
           git push origin "refs/tags/${tag}"
           echo "tagged ${tag}" >> "$GITHUB_STEP_SUMMARY"
+
+      # The account allows 100 manual cluster snapshots; each release leaves one.
+      # Runs last so a prune problem never holds back a release (warning, and
+      # the weekly check fails above 70).
+      - name: Keep the newest 10 release snapshots
+        run: ./scripts/release/prune-snapshots.sh || echo "::warning::snapshot pruning failed; see the weekly check"

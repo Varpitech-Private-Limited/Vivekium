@@ -55,6 +55,10 @@ resource "aws_ecs_task_definition" "this" {
   memory                   = "2048"
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.task.arn
+  # The live worker-long names this revision until the alias moves. Deregistering
+  # it on apply makes ECS refuse new tasks, so a stopped or rolled-back release
+  # would break video processing (DevOps upgrade R1).
+  skip_destroy = true
 
   runtime_platform {
     operating_system_family = "LINUX"

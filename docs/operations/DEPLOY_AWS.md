@@ -21,6 +21,7 @@ There is one production environment: AWS account `646145579297`, region `ap-sout
 | Promote | Uploads `/_next/static` to the web assets bucket (nothing deleted), moves the `live` alias of api, web, worker, worker-long and webhooks, purges CloudFront |
 | Smoke test, site | `/api/health` through CloudFront serves the new digest; the home page and one of its scripts answer 200 |
 | Tag | `release-<date>-<sha12>` |
+| Prune | `scripts/release/prune-snapshots.sh` keeps the newest 10 `release-*` snapshots and deletes older ones; nothing else is touched. A failure warns and never fails the release |
 
 Migrations are additive and forward only, because the version still live runs on the new schema until `live` moves ([DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md) section 7).
 
@@ -30,7 +31,7 @@ Migrations are additive and forward only, because the version still live runs on
 |---|---|---|
 | `ci.yml` | Pull request | Tests, builds, scans and Terraform checks; no AWS access |
 | `plan.yml` | Pull request touching `infra/` | Posts the production plan; read-only role, no credentials for forks |
-| `scheduled.yml` | Monday 03:30 UTC | Drift plan that never applies; rescan of the newest released image |
+| `scheduled.yml` | Monday 03:30 UTC | Drift plan that never applies; rescan of the newest released python and node images by digest (fails if one is missing); fails on a pending SNS subscription or more than 70 manual snapshots |
 | `rollback.yml` | Manual, owner approval | Moves `live` back (below) |
 | `aws-connection-check.yml` | Pull request touching the trust or that file, or manual | Checks the GitHub to AWS trust and its guardrails |
 
@@ -38,7 +39,7 @@ No other workflow reaches production. The pilot pipeline and its Terraform (`inf
 
 ## Rollback
 
-`rollback.yml` takes an earlier version number for api, web, worker and webhooks (an empty input leaves that function where it is) and moves `live` after the owner approves. It shares the release concurrency group, so it never interleaves with a release. The earlier web assets are still in the bucket. The schema is not rolled back: migrations are additive. Getting data back is [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
+`rollback.yml` takes an earlier version number for api, web, worker, worker-long and webhooks (an empty input leaves that function where it is) and moves `live` after the owner approves. It shares the release concurrency group, so it never interleaves with a release. The earlier web assets are still in the bucket, and the media task revision that `worker-long` names is kept (`skip_destroy`), so video processing keeps working after a rollback. The schema is not rolled back: migrations are additive. Getting data back is [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
 
 ## Secrets
 

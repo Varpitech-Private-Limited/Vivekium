@@ -362,3 +362,11 @@ def test_the_nightly_sweeps_are_switched_on():
     """All twenty rules sat DISABLED at the module's phase 2 default."""
     call = _module_call(_source(_PRODUCTION), "schedules")
     assert re.search(r"^\s*enabled\s*=\s*true\s*$", call, re.M)
+
+
+def test_the_media_task_revision_outlives_the_apply_that_replaces_it():
+    """R1: the live worker-long names this revision until the alias moves.
+    Deregistering it on apply makes ECS refuse new tasks, so a failed or
+    rolled-back release would break video processing."""
+    (task,) = _blocks(_module_source("media_task"), "resource", "aws_ecs_task_definition")
+    assert re.search(r"^\s*skip_destroy\s*=\s*true\s*$", task, re.M)
