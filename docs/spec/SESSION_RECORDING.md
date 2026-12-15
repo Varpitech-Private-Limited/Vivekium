@@ -28,6 +28,6 @@ The browser's own video decoder is the decompression step: the recruiter's brows
 | View | Preview video mints a presigned link (served `Cache-Control: no-store`), the browser fetches the whole MP4 into memory with the HTTP cache skipped while a loading line shows, then plays it from a blob URL that is revoked when the player closes or the page section unmounts (`frontend/components/assessment-video-section.tsx`). No server-side unpacked copy exists |
 | Download | A presigned attachment link (15 minutes), gated on the candidate's retention consent, audited |
 
-This shape meets the requirements. Built in code 2026-12-14; ships with the next release.
+This shape meets the requirements. Built and released 2026-12-14.
 
 Observation for the plan: processing re-encodes audio at 96 kbit/s although capture is 48 kbit/s.
