@@ -133,7 +133,7 @@ flowchart TB
 
 ## 7. Data and storage
 
-- **Database:** PostgreSQL with the pgvector extension: Aurora Serverless v2 (version 17) in production, which pauses when idle; PostgreSQL 16 locally. Vectors are 1024 numbers wide. Migrations form one linear chain and run once, as a separate job, before traffic moves.
+- **Database:** PostgreSQL with the pgvector extension: Aurora Serverless v2 (version 17) in production, which pauses when idle; PostgreSQL 17 locally. Vectors are 1024 numbers wide. Migrations form one linear chain and run once, as a separate job, before traffic moves.
 - **Row-level security:** the database itself refuses to show one company's rows to another. A cross-tenant read returns "not found".
 - **Main table groups** (see [ESD.md section 6](architecture/ESD.md)):
   - Identity and tenancy: users, tenants, roles, capabilities, audit log.

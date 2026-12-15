@@ -143,7 +143,14 @@ async def test_the_app_role_can_refresh_through_the_function_and_not_around_it(
                 await conn.execute(
                     text(f"REFRESH MATERIALIZED VIEW CONCURRENTLY {VIEW}")
                 )
-            assert "must be owner" in str(refused.value).lower(), (
+            # PostgreSQL 16 words this "must be owner of materialized view";
+            # 17 added the MAINTAIN privilege and says "permission denied for
+            # materialized view". Both are the privilege refusal, nothing else.
+            message = str(refused.value).lower()
+            assert (
+                "must be owner" in message
+                or "permission denied for materialized view" in message
+            ), (
                 f"{APP_ROLE} was refused for some reason other than ownership, "
                 "so this test is no longer measuring least privilege: "
                 f"{refused.value}"
