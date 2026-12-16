@@ -41,6 +41,7 @@ import {
   passwordRules,
 } from "@/components/password-rules";
 import { Button } from "@/components/ui/button";
+import { backoffDelay } from "@/lib/visible-poll";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -72,6 +73,12 @@ function sentence(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/** How long to wait for the server to see a payment whose verify call failed. */
+const CONFIRM_ATTEMPTS = 12;
+const CONFIRM_BASE_MS = 1500;
+const PAYMENT_UNCONFIRMED =
+  "Razorpay has your payment, but we could not confirm it yet. Do not pay again. Reload this page in a minute, or contact support if it stays here.";
+
 const SELECT_CLASS =
   "flex h-10 w-full rounded-lg border border-input bg-surface px-3 py-2 text-sm transition-[border-color,box-shadow] duration-150 hover:border-field-hover focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -83,6 +90,11 @@ export function CompanyRegisterFlow() {
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  // Razorpay took the payment but our verify call failed: never offer a second
+  // purchase until the server says the first one settled.
+  const [paymentPending, setPaymentPending] = React.useState(false);
+  const alive = React.useRef(true);
+  React.useEffect(() => () => void (alive.current = false), []);
   const [resuming, setResuming] = React.useState(false);
   const [details, setDetails] = React.useState<Details>(EMPTY_DETAILS);
   const [pendingEmail, setPendingEmail] = React.useState("");
@@ -211,6 +223,26 @@ export function CompanyRegisterFlow() {
       setNotice("A new security code is on its way. Use the newest email.");
     });
 
+  /** Ask the server until it has seen the payment (its webhook settles it too). */
+  const confirmPayment = async () => {
+    setPaymentPending(true);
+    for (let attempt = 0; attempt < CONFIRM_ATTEMPTS && alive.current; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, backoffDelay(CONFIRM_BASE_MS, attempt)));
+      if (!alive.current) return;
+      try {
+        const next = await apiGet<OnboardingState>(`${BASE}/state`);
+        if (next.stage !== "choose_pack") {
+          setState(next);
+          setPaymentPending(false);
+          return;
+        }
+      } catch {
+        // The server may still be waking; the next attempt asks again.
+      }
+    }
+    if (alive.current) setError(PAYMENT_UNCONFIRMED);
+  };
+
   const buy = (plan: BillingPlan) =>
     run(async () => {
       const order = await apiPost<{
@@ -236,7 +268,11 @@ export function CompanyRegisterFlow() {
                 setState(next);
                 resolve();
               })
-              .catch(reject);
+              .catch(() => {
+                // The money is with Razorpay: this is not a failed purchase.
+                void confirmPayment();
+                resolve();
+              });
           },
           onDismiss: () => resolve(),
         }).then((opened) => {
@@ -534,7 +570,7 @@ export function CompanyRegisterFlow() {
                   <p className="mt-2 text-sm">{plan.reports.toLocaleString("en-IN")} reports</p>
                   <p className="mt-3 text-sm">GST: {formatInr(plan.gst_inr)}. Due today: {formatInr(plan.total_inr)}.</p>
                   <p className="mt-2 text-sm">Unused reports stay for {plan.validity_months} months, then expire.</p>
-                  <Button className="mt-5 w-full" disabled={busy} onClick={() => buy(plan)}>
+                  <Button className="mt-5 w-full" disabled={busy || paymentPending} onClick={() => buy(plan)}>
                     {busy ? "Opening checkout..." : `Buy ${plan.name}`}
                   </Button>
                 </div>
@@ -548,6 +584,11 @@ export function CompanyRegisterFlow() {
         ) : (
           <LoadingRows rows={2} label="Loading plans" />
         )}
+        {paymentPending && !error ? (
+          <p role="status" className="mt-4 text-sm">
+            Razorpay has your payment. We are confirming it. Do not pay again.
+          </p>
+        ) : null}
         {notice ? <p role="status" className="mt-4 text-sm">{notice}</p> : null}
         {error ? <InlineError>{error}</InlineError> : null}
       </AuthShell>

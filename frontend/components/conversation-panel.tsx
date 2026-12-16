@@ -36,6 +36,7 @@ import { InlineError } from "@/components/page-primitives";
 
 import {
   type Message,
+  MESSAGE_IDLE_MS,
   MESSAGE_POLL_MS,
   attachmentUrl,
   listMessages,
@@ -46,7 +47,7 @@ import {
   uploadAttachment,
 } from "@/lib/conversations";
 import { useComposerToken } from "@/lib/composer-token";
-import { useVisibleInterval } from "@/lib/visible-poll";
+import { pollFailure, useVisibleInterval } from "@/lib/visible-poll";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -132,7 +133,7 @@ export function ConversationPanel({
     void sync();
   }, [conversationId, sync]);
 
-  useVisibleInterval(sync, MESSAGE_POLL_MS);
+  useVisibleInterval(sync, MESSAGE_POLL_MS, true, { idleAfterMs: MESSAGE_IDLE_MS });
 
   React.useEffect(() => {
     endRef.current?.scrollIntoView({ block: "nearest" });

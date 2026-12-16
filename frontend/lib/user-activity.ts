@@ -50,6 +50,11 @@ export function isRecentInteraction(
   return lastInteractionAt > 0 && now - lastInteractionAt <= windowMs;
 }
 
+/** When a person last interacted (epoch ms), 0 when never. */
+export function lastInteractionAtMs(): number {
+  return lastInteractionAt;
+}
+
 /** The activity header when the request follows a real interaction, else none. */
 export function activityHeaders(now: number = Date.now()): Record<string, string> {
   return isRecentInteraction(RECENT_INTERACTION_MS, now)
