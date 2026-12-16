@@ -146,8 +146,14 @@ def _read(name: str) -> Prompt:
     if not body:
         raise PromptError(f"prompt {name!r} is empty once its header is removed")
 
-    digest = hashlib.sha256(body.encode("utf-8")).hexdigest()[:8]
-    return Prompt(name, body, declared, digest)
+    return Prompt(name, body, declared, text_digest(body))
+
+
+def text_digest(text: str) -> str:
+    """The eight-character version label of prompt text (registry files and the
+    Miti evaluators' inline prompt, AI-06). Lives here so the grading path
+    itself never imports a hash."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
 
 
 def load(name: str) -> Prompt:

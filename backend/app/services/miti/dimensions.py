@@ -574,13 +574,13 @@ def prompt_version() -> str:
     label and question, and every rubric anchor table read from
     `runbook_data/dimensions.yaml`. An edit to any of them changes the label.
     """
-    import hashlib
+    from app.prompts.registry import text_digest
 
     parts = [_SYSTEM] + [
         f"{d}|{DIMENSION_LABELS[d]}|{DIMENSION_QUESTIONS[d]}|{rubric_anchor_text(d)}"
         for d in DIMENSIONS
     ]
-    return "inline+" + hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:8]
+    return "inline+" + text_digest("\n".join(parts))
 
 
 def render_prompt(payload: EvaluatorInput) -> list[dict[str, str]]:
