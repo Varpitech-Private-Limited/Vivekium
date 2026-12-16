@@ -2,7 +2,7 @@
 
     python -m app.scripts.cleanup_test_accounts \\
         --confirm-environment pilot \\
-        --keep-email saravankumar2503@gmail.com --keep-email manjuchro@gmail.com
+        --keep-email owner@example.com --keep-email tester@example.com
     ... add --apply to delete what the dry run counted.
 
 Owner spec 2026-09-29, section 35: keep the explicit test identities needed
