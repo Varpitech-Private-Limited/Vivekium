@@ -67,6 +67,7 @@ from app.schemas.portal import (
     UpdatesSummaryOut,
 )
 from app.services import account_deletion
+from app.services.rate_limit import rate_limit
 from app.services import application_validation
 from app.services import assessment_contract
 from app.services import candidate_identity
@@ -2539,7 +2540,14 @@ async def create_bgv_inquiry(
     return await _bgv_list_out(session, candidate)
 
 
-@router.post("/me/bgv/{inquiry_id}/dispatch", response_model=BGVListOut)
+@router.post(
+    "/me/bgv/{inquiry_id}/dispatch",
+    response_model=BGVListOut,
+    # Each send is mail from the platform's own sender to a corporate mailbox
+    # of the candidate's choosing; the bound keeps an account from using it
+    # as a relay (SEC-D05).
+    dependencies=[Depends(rate_limit("bgv_dispatch", limit=10, window=3600))],
+)
 async def dispatch_bgv_inquiry(
     inquiry_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),

@@ -112,13 +112,24 @@ async def apply_event(session: AsyncSession, *, event_id: str, body: dict) -> st
                     or not payment_entity.get("id")
                     or int(payment_entity.get("amount") or 0) % razorpay.PAISE_PER_RUPEE):
                 raise EventNotReady("Charge is not captured")
-            await monthly_plans.settle_charge(
-                session, tenant=tenant, subscription_id=subscription_id,
-                payment_id=payment_entity["id"],
-                amount_inr=int(payment_entity["amount"]) // razorpay.PAISE_PER_RUPEE,
-                current_end=subscription_entity.get("current_end"),
-                gateway_plan_id=subscription_entity.get("plan_id"),
-            )
+            try:
+                await monthly_plans.settle_charge(
+                    session, tenant=tenant, subscription_id=subscription_id,
+                    payment_id=payment_entity["id"],
+                    amount_inr=int(payment_entity["amount"]) // razorpay.PAISE_PER_RUPEE,
+                    current_end=subscription_entity.get("current_end"),
+                    gateway_plan_id=subscription_entity.get("plan_id"),
+                )
+            except ValueError as exc:
+                # A charge that cannot be matched to a plan never settles on a
+                # retry either; a signed event must not loop to the DLQ
+                # (SEC-A05). Recorded as unmatched, with the reason, to chase.
+                log.error(
+                    "billing.charge_unmatched event=%s payment=%s reason=%s",
+                    event_type, payment_entity["id"], exc,
+                )
+                await _mark_processed(session, event_id)
+                return "unmatched"
         elif event_type == "subscription.cancelled":
             tenant.subscription_status = "cancelled"
         elif event_type == "subscription.halted":

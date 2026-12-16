@@ -29,13 +29,12 @@ THE THREE RULES
   not JSON) BEFORE registering, inside the request, where raising is correct.
 - Callbacks run in registration order, once each.
 
-DOCUMENTED LIMIT
-----------------
-A callback registered inside a SAVEPOINT (`begin_nested`) that later rolls
-back still fires on the outer commit: SQLAlchemy reports a savepoint rollback
-as a nested transaction ending, not as the transaction the callback belongs
-to. No call site registers inside a savepoint; register after it has been
-released instead.
+SAVEPOINTS
+----------
+A callback registered inside a SAVEPOINT (`begin_nested`) is dropped when that
+savepoint rolls back (`after_soft_rollback`), so work whose rows were undone is
+not sent on the outer commit (LOW-D08). Each callback remembers the
+transaction it was registered in.
 """
 from __future__ import annotations
 
@@ -61,7 +60,7 @@ def _sync_session(session: Any) -> Session:
     return sync
 
 
-def _pending(sync: Session) -> list[tuple[str, Callable[[], None]]]:
+def _pending(sync: Session) -> list[tuple[str, Callable[[], None], SessionTransaction | None]]:
     return sync.info.setdefault(_CALLBACKS_KEY, [])
 
 
@@ -69,7 +68,7 @@ def _run_callbacks(sync: Session) -> None:
     """`after_commit`: drain the list, run each callback, never raise."""
     callbacks = list(sync.info.get(_CALLBACKS_KEY) or ())
     sync.info[_CALLBACKS_KEY] = []
-    for label, callback in callbacks:
+    for label, callback, _registered_in in callbacks:
         try:
             callback()
         except Exception:  # noqa: BLE001 -- inside commit(); see module docstring
@@ -91,14 +90,32 @@ def _discard_on_outer_end(sync: Session, transaction: SessionTransaction) -> Non
     if dropped:
         logger.info(
             "after_commit.discarded_uncommitted labels=%s",
-            ",".join(label for label, _ in dropped),
+            ",".join(label for label, _cb, _txn in dropped),
         )
     sync.info[_CALLBACKS_KEY] = []
+
+
+def _discard_rolled_back_savepoint(sync: Session, transaction: SessionTransaction) -> None:
+    """`after_soft_rollback`: drop the callbacks registered inside a savepoint
+    that has just rolled back, or inside one nested in it."""
+    if not transaction.nested:
+        return
+
+    def inside(registered_in: SessionTransaction | None) -> bool:
+        while registered_in is not None:
+            if registered_in is transaction:
+                return True
+            registered_in = registered_in.parent
+        return False
+
+    entries = sync.info.get(_CALLBACKS_KEY) or []
+    sync.info[_CALLBACKS_KEY] = [entry for entry in entries if not inside(entry[2])]
 
 
 def _install(sync: Session) -> None:
     if sync.info.get(_INSTALLED_KEY):
         return
+    event.listen(sync, "after_soft_rollback", _discard_rolled_back_savepoint)
     event.listen(sync, "after_commit", _run_callbacks)
     event.listen(sync, "after_transaction_end", _discard_on_outer_end)
     sync.info[_INSTALLED_KEY] = True
@@ -112,10 +129,10 @@ def on_commit(session: Any, callback: Callable[[], None], *, label: str) -> None
     """
     sync = _sync_session(session)
     _install(sync)
-    _pending(sync).append((label, callback))
+    _pending(sync).append((label, callback, sync.get_nested_transaction()))
 
 
 def pending_labels(session: Any) -> list[str]:
     """The labels waiting on the next commit. For tests and diagnostics."""
     sync = _sync_session(session)
-    return [label for label, _ in sync.info.get(_CALLBACKS_KEY) or ()]
+    return [label for label, _cb, _txn in sync.info.get(_CALLBACKS_KEY) or ()]

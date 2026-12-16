@@ -1882,6 +1882,10 @@ def index_document(source_type: str, source_id: str):
     _run(_task())
 
 
+#: Candidates read per page by the nightly consent sweep.
+CONSENT_SWEEP_PAGE = 500
+
+
 @task(
     name="pickready.sweep_consent_lifecycle",
     queue=Queue.DATA_DUTIES,
@@ -1932,142 +1936,153 @@ def sweep_consent_lifecycle():
         dormancy_warned = 0
 
         async with _worker_session() as session:
-            candidates = (
-                await session.execute(select(Candidate))
-            ).scalars().all()
+            # Keyset pages, never the whole databank in one list (PERF-D03):
+            # memory stays at one page whatever the candidate count.
+            last_id = None
+            while True:
+                query = select(Candidate).order_by(Candidate.id).limit(CONSENT_SWEEP_PAGE)
+                if last_id is not None:
+                    query = query.where(Candidate.id > last_id)
+                page = (await session.execute(query)).scalars().all()
+                if not page:
+                    break
+                last_id = page[-1].id
 
-            for candidate in candidates:
-                consented_at = cl.consented_at_for(
-                    created_at=candidate.created_at,
-                    renewed_at=candidate.consent_renewed_at,
-                )
-                stage = cl.stage_for(
-                    now=now,
-                    consented_at=consented_at,
-                    reminder_sent_at=candidate.consent_reminder_sent_at,
-                    final_warning_sent_at=candidate.consent_final_warning_at,
-                    thresholds=thresholds,
-                )
-                # THE INACTIVITY CLOCK NOW HAS A LETTER AND A WINDOW. It used
-                # to be one boolean: dormant, erased, with no warning of any
-                # kind and no way for the person to stop it. The stage is
-                # gated on the warning having ACTUALLY been sent, exactly as
-                # the consent stages are, so a scheduler outage delays the
-                # letter instead of skipping somebody to deletion.
-                dormancy = cl.dormancy_stage_for(
-                    now=now,
-                    last_engagement_at=cl.engagement_at_for(
+                for candidate in page:
+                    consented_at = cl.consented_at_for(
                         created_at=candidate.created_at,
-                        last_engagement_at=candidate.last_engagement_at,
-                    ),
-                    warning_sent_at=candidate.dormancy_warning_sent_at,
-                    thresholds=thresholds,
-                )
+                        renewed_at=candidate.consent_renewed_at,
+                    )
+                    stage = cl.stage_for(
+                        now=now,
+                        consented_at=consented_at,
+                        reminder_sent_at=candidate.consent_reminder_sent_at,
+                        final_warning_sent_at=candidate.consent_final_warning_at,
+                        thresholds=thresholds,
+                    )
+                    # THE INACTIVITY CLOCK NOW HAS A LETTER AND A WINDOW. It used
+                    # to be one boolean: dormant, erased, with no warning of any
+                    # kind and no way for the person to stop it. The stage is
+                    # gated on the warning having ACTUALLY been sent, exactly as
+                    # the consent stages are, so a scheduler outage delays the
+                    # letter instead of skipping somebody to deletion.
+                    dormancy = cl.dormancy_stage_for(
+                        now=now,
+                        last_engagement_at=cl.engagement_at_for(
+                            created_at=candidate.created_at,
+                            last_engagement_at=candidate.last_engagement_at,
+                        ),
+                        warning_sent_at=candidate.dormancy_warning_sent_at,
+                        thresholds=thresholds,
+                    )
 
-                reason = None
-                if dormancy == cl.DORMANCY_DELETION_DUE:
-                    reason = cl.REASON_DORMANT
-                elif stage == cl.STAGE_DELETION_DUE:
-                    reason = cl.REASON_CONSENT_EXPIRED
+                    reason = None
+                    if dormancy == cl.DORMANCY_DELETION_DUE:
+                        reason = cl.REASON_DORMANT
+                    elif stage == cl.STAGE_DELETION_DUE:
+                        reason = cl.REASON_CONSENT_EXPIRED
 
-                if reason is not None:
-                    if not deletion_armed:
-                        would_erase += 1
+                    if reason is not None:
+                        if not deletion_armed:
+                            would_erase += 1
+                            continue
+                        # THE ONE CANONICAL DELETION WORKFLOW. The two reasons are
+                        # reasons recorded on the same erasure, not two engines:
+                        # the record captures the object keys before the rows go,
+                        # the cascade runs, and the objects are finished by the
+                        # same resumable pass `DELETE /portal/me` uses.
+                        request = await erasure.open_deletion_request(
+                            session, candidate.id, reason=reason
+                        )
+                        receipt = await erasure.cascade_erasure(
+                            session, candidate.id, reason=reason
+                        )
+                        await erasure.mark_rows_erased(session, request)
+                        await erasure.run_object_deletion(session, request)
+                        state = request.state
+                        await session.commit()
+                        erased += 1
+                        logger.info(
+                            "consent.erased candidate_id=%s reason=%s "
+                            "sign_in_accounts=%d deletion_state=%s",
+                            receipt.candidate_id,
+                            reason,
+                            receipt.sign_in_accounts_deleted,
+                            state,
+                        )
                         continue
-                    # THE ONE CANONICAL DELETION WORKFLOW. The two reasons are
-                    # reasons recorded on the same erasure, not two engines:
-                    # the record captures the object keys before the rows go,
-                    # the cascade runs, and the objects are finished by the
-                    # same resumable pass `DELETE /portal/me` uses.
-                    request = await erasure.open_deletion_request(
-                        session, candidate.id, reason=reason
-                    )
-                    receipt = await erasure.cascade_erasure(
-                        session, candidate.id, reason=reason
-                    )
-                    await erasure.mark_rows_erased(session, request)
-                    await erasure.run_object_deletion(session, request)
-                    state = request.state
-                    await session.commit()
-                    erased += 1
-                    logger.info(
-                        "consent.erased candidate_id=%s reason=%s "
-                        "sign_in_accounts=%d deletion_state=%s",
-                        receipt.candidate_id,
-                        reason,
-                        receipt.sign_in_accounts_deleted,
-                        state,
-                    )
-                    continue
 
-                if dormancy == cl.DORMANCY_WARNING_DUE and candidate.email:
-                    candidate.dormancy_warning_sent_at = now
-                    await session.commit()
-                    dispatch(
-                        "pickready.send_email",
-                        args=[
-                            None,
-                            candidate.email,
-                            "dormancy_deletion_warning",
-                            {},
-                        ],
-                    )
-                    dormancy_warned += 1
-                    # AT MOST ONE LETTER PER CANDIDATE PER SWEEP. The two
-                    # clocks are independent and can both come due, and two
-                    # letters about deletion in one morning reads as a fault
-                    # rather than as diligence. Skipping the consent letter
-                    # here costs a day, because its stage is latched on a
-                    # stamp that was not written: tomorrow's sweep sends it.
-                    continue
+                    if dormancy == cl.DORMANCY_WARNING_DUE and candidate.email:
+                        candidate.dormancy_warning_sent_at = now
+                        await session.commit()
+                        dispatch(
+                            "pickready.send_email",
+                            args=[
+                                None,
+                                candidate.email,
+                                "dormancy_deletion_warning",
+                                {},
+                            ],
+                        )
+                        dormancy_warned += 1
+                        # AT MOST ONE LETTER PER CANDIDATE PER SWEEP. The two
+                        # clocks are independent and can both come due, and two
+                        # letters about deletion in one morning reads as a fault
+                        # rather than as diligence. Skipping the consent letter
+                        # here costs a day, because its stage is latched on a
+                        # stamp that was not written: tomorrow's sweep sends it.
+                        continue
 
-                # THE STAMP IS WRITTEN BEFORE THE LETTER IS DISPATCHED, and
-                # that ordering is deliberate. `dispatch` RAISES, so a failed
-                # enqueue leaves a stamp and no letter: the candidate keeps the
-                # full window and is simply not written to, which costs them
-                # nothing. The other order risks a letter with no stamp, and
-                # the next sweep would send it again, and the one after that,
-                # for ever.
-                #
-                # THE TOKEN IS MINTED AND STORED IN THE SAME UNIT OF WORK AS
-                # THE STAMP, and its URL is built in the same expression that
-                # reads the address it is sent to. That pairing is the whole
-                # mitigation for the hazard the templates' own comment names:
-                # a per-candidate slot in a letter the sweep sends inside a
-                # loop is a slot a loop variable eventually fills with the
-                # wrong person's value. Here the address and the link come
-                # from one row in one statement, and there is no intermediate
-                # variable that could survive an iteration.
-                if stage == cl.STAGE_REMINDER_DUE and candidate.email:
-                    minted = consent_renewal.mint(now=now)
-                    await consent_renewal.store_token(session, candidate.id, minted)
-                    candidate.consent_reminder_sent_at = now
-                    await session.commit()
-                    dispatch(
-                        "pickready.send_email",
-                        args=[
-                            None,
-                            candidate.email,
-                            "consent_renewal_reminder",
-                            {"renewal_url": consent_renewal.renewal_url(minted.token)},
-                        ],
-                    )
-                    reminded += 1
-                elif stage == cl.STAGE_FINAL_WARNING_DUE and candidate.email:
-                    minted = consent_renewal.mint(now=now)
-                    await consent_renewal.store_token(session, candidate.id, minted)
-                    candidate.consent_final_warning_at = now
-                    await session.commit()
-                    dispatch(
-                        "pickready.send_email",
-                        args=[
-                            None,
-                            candidate.email,
-                            "consent_final_warning",
-                            {"renewal_url": consent_renewal.renewal_url(minted.token)},
-                        ],
-                    )
-                    warned += 1
+                    # THE STAMP IS WRITTEN BEFORE THE LETTER IS DISPATCHED, and
+                    # that ordering is deliberate. `dispatch` RAISES, so a failed
+                    # enqueue leaves a stamp and no letter: the candidate keeps the
+                    # full window and is simply not written to, which costs them
+                    # nothing. The other order risks a letter with no stamp, and
+                    # the next sweep would send it again, and the one after that,
+                    # for ever.
+                    #
+                    # THE TOKEN IS MINTED AND STORED IN THE SAME UNIT OF WORK AS
+                    # THE STAMP, and its URL is built in the same expression that
+                    # reads the address it is sent to. That pairing is the whole
+                    # mitigation for the hazard the templates' own comment names:
+                    # a per-candidate slot in a letter the sweep sends inside a
+                    # loop is a slot a loop variable eventually fills with the
+                    # wrong person's value. Here the address and the link come
+                    # from one row in one statement, and there is no intermediate
+                    # variable that could survive an iteration.
+                    if stage == cl.STAGE_REMINDER_DUE and candidate.email:
+                        minted = consent_renewal.mint(now=now)
+                        await consent_renewal.store_token(session, candidate.id, minted)
+                        candidate.consent_reminder_sent_at = now
+                        await session.commit()
+                        dispatch(
+                            "pickready.send_email",
+                            args=[
+                                None,
+                                candidate.email,
+                                "consent_renewal_reminder",
+                                {"renewal_url": consent_renewal.renewal_url(minted.token)},
+                            ],
+                        )
+                        reminded += 1
+                    elif stage == cl.STAGE_FINAL_WARNING_DUE and candidate.email:
+                        minted = consent_renewal.mint(now=now)
+                        await consent_renewal.store_token(session, candidate.id, minted)
+                        candidate.consent_final_warning_at = now
+                        await session.commit()
+                        dispatch(
+                            "pickready.send_email",
+                            args=[
+                                None,
+                                candidate.email,
+                                "consent_final_warning",
+                                {"renewal_url": consent_renewal.renewal_url(minted.token)},
+                            ],
+                        )
+                        warned += 1
+
+                # Every row on the page is committed; let the identity map go.
+                session.expunge_all()
 
         logger.info(
             "consent.sweep reminded=%d warned=%d dormancy_warned=%d erased=%d "
@@ -3087,7 +3102,12 @@ def send_bgv_inquiry(ctx: TaskContext, inquiry_id: str):
 
     async def _task():
         async with _worker_session() as session:
-            inquiry = await session.get(BGVInquiry, uuid.UUID(str(inquiry_id)))
+            # Row lock: two queued sends of one inquiry run one after the
+            # other, and the second sees `dispatched` and does nothing
+            # (SEC-D05); the lock holds until this task's commit.
+            inquiry = await session.get(
+                BGVInquiry, uuid.UUID(str(inquiry_id)), with_for_update=True
+            )
             if inquiry is None:
                 raise ValueError(f"BGVInquiry {inquiry_id} not found")
             if inquiry.status not in DISPATCHABLE_STATUSES:

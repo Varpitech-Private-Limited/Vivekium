@@ -7,22 +7,24 @@ it. `probe_dependencies` (served by `main.py`) checks the database and Redis and
 RAISES when either is down: a 200 carrying a degraded body would pass any check
 that reads only the status code.
 
-Redis is not a message broker (Celery was removed on 2026-09-04). It still holds
-the rate limiter, the proctoring warning counter and the background run-status
-record, and two of those fail silently without it, so the dependency probe covers
-it. It opens a fresh connection each time: a pooled one can survive an outage,
-and a new one is what proves Redis is reachable now.
+`probe_dependencies` serves `GET /health` and is the readiness probe of the local
+Docker stack and the harness only. The Lambda deployment sets no `REDIS_URL`
+(its short-lived state is DynamoDB, `core/kv.py`), so `/health` there can only
+fail; the release and every monitor use `/api/health`. Redis is not a message
+broker (Celery was removed on 2026-09-04); the probe opens a fresh connection
+each time, because a pooled one can survive an outage.
 """
 from __future__ import annotations
 
 import asyncio
 import os
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import get_settings
+from app.services.rate_limit import rate_limit
 
 router = APIRouter()
 
@@ -111,7 +113,12 @@ async def release_health() -> dict:
 WAKE_TIMEOUT_SECONDS = 30.0
 
 
-@router.get("/api/health/wake")
+@router.get(
+    "/api/health/wake",
+    # Unauthenticated and it holds the database awake: a per-address bound
+    # stops a poller keeping Aurora out of its pause (COST-D09).
+    dependencies=[Depends(rate_limit("health_wake", limit=30, window=60))],
+)
 async def wake() -> dict:
     """Wake on intent (task 3.11): the sign-in and apply pages call this while
     the person types, so the function and the paused database are up before the

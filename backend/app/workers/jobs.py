@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import logging
 import statistics
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -94,6 +95,10 @@ MAX_EXECUTIONS = 3
 BACKOFF_BASE = 120
 BACKOFF_MAX = 3600
 SWEEP_BATCH = 25
+#: The sweep runs once a night (REL-D01), so one pass of `SWEEP_BATCH` rows is
+#: not enough after an outage: it keeps taking batches until nothing is due or
+#: this many seconds have passed (well inside the 900 s data-duties function).
+SWEEP_BUDGET_SECONDS = 420
 RETENTION = timedelta(days=30)
 #: Fewest finished runs before a duration is called "typical".
 MIN_ETA_SAMPLES = 5
@@ -369,6 +374,47 @@ def due(row: BackgroundJob, now: datetime) -> bool:
     return row.queued_at <= now - timedelta(seconds=QUEUE_GRACE)
 
 
+def due_clause(now: datetime):
+    """`due()` as SQL, so the sweep's window holds only rows that are due: a
+    hundred healthy long runs or rows in backoff can no longer fill a
+    fetch-then-filter window and starve the due rows behind them (REL-D04).
+    `tests/test_job_ledger_db.py` holds the two in step."""
+    in_flight_beat = func.coalesce(
+        BackgroundJob.heartbeat_at, BackgroundJob.started_at, BackgroundJob.queued_at
+    )
+    start_base = func.coalesce(BackgroundJob.dispatched_at, BackgroundJob.queued_at)
+    start_states = (STATE_ACCEPTED, STATE_RETRYING)
+    return and_(
+        BackgroundJob.state.notin_(TERMINAL_STATES),
+        or_(BackgroundJob.next_retry_at.is_(None), BackgroundJob.next_retry_at <= now),
+        or_(
+            and_(
+                BackgroundJob.state.in_(IN_FLIGHT),
+                in_flight_beat < now - timedelta(seconds=STALE_HEARTBEAT),
+            ),
+            and_(BackgroundJob.state.notin_(IN_FLIGHT), BackgroundJob.next_retry_at.isnot(None)),
+            and_(
+                BackgroundJob.state.in_(start_states),
+                BackgroundJob.next_retry_at.is_(None),
+                or_(
+                    *(
+                        and_(
+                            BackgroundJob.route == route,
+                            start_base <= now - timedelta(seconds=grace),
+                        )
+                        for route, grace in START_GRACE.items()
+                    )
+                ),
+            ),
+            and_(
+                BackgroundJob.state.notin_((*IN_FLIGHT, *start_states)),
+                BackgroundJob.next_retry_at.is_(None),
+                BackgroundJob.queued_at <= now - timedelta(seconds=QUEUE_GRACE),
+            ),
+        ),
+    )
+
+
 def decide(row: BackgroundJob, now: datetime) -> Decision:
     """Pure: what the sweep does with a due row."""
     if row.state in IN_FLIGHT:
@@ -401,21 +447,51 @@ async def sweep(
     """
     now = now or _now()
     report = SweepReport()
-    candidates = (
-        await session.execute(
-            select(BackgroundJob)
-            .where(BackgroundJob.state.notin_(TERMINAL_STATES))
-            .order_by(BackgroundJob.queued_at)
-            .limit(limit * 4)
-            .with_for_update(skip_locked=True)
+    started = time.monotonic()
+    while True:
+        leased = await _lease_batch(session, now, limit)
+        await _work_batch(session, redrive, leased, now, report)
+        if len(leased) < limit or time.monotonic() - started > SWEEP_BUDGET_SECONDS:
+            break
+    purged = await session.execute(
+        delete(BackgroundJob).where(
+            BackgroundJob.state.in_(TERMINAL_STATES),
+            BackgroundJob.completed_at < now - RETENTION,
         )
-    ).scalars().all()
-    leased = [row for row in candidates if due(row, now)][:limit]
+    )
+    report.purged = purged.rowcount or 0
+    await session.commit()
+    return report
+
+
+async def _lease_batch(
+    session: AsyncSession, now: datetime, limit: int
+) -> list[BackgroundJob]:
+    leased = list(
+        (
+            await session.execute(
+                select(BackgroundJob)
+                .where(due_clause(now))
+                .order_by(BackgroundJob.queued_at)
+                .limit(limit)
+                .with_for_update(skip_locked=True)
+            )
+        ).scalars()
+    )
     for row in leased:
         row.next_retry_at = now + timedelta(seconds=LEASE)
         row.updated_at = now
     await session.commit()
+    return leased
 
+
+async def _work_batch(
+    session: AsyncSession,
+    redrive: Redrive,
+    leased: list[BackgroundJob],
+    now: datetime,
+    report: SweepReport,
+) -> None:
     for row in leased:
         decision = decide(row, now)
         if decision.action == "fail":
@@ -444,15 +520,6 @@ async def sweep(
             outcome = Outcome(False, FAIL_DISPATCH, type(exc).__name__)
         report.redriven += 1
         await _record_redrive(session, row, attempt, outcome, was_in_flight, now, report)
-    purged = await session.execute(
-        delete(BackgroundJob).where(
-            BackgroundJob.state.in_(TERMINAL_STATES),
-            BackgroundJob.completed_at < now - RETENTION,
-        )
-    )
-    report.purged = purged.rowcount or 0
-    await session.commit()
-    return report
 
 
 async def _record_redrive(

@@ -34,7 +34,7 @@ from typing import Any
 from app.workers import container
 from app.workers.entrypoints import bootstrap
 from app.workers.registry import resolve
-from app.workers.runtime import run_task
+from app.workers.runtime import PermanentTaskFailure, run_task
 
 bootstrap()
 logger = logging.getLogger(__name__)
@@ -79,6 +79,14 @@ def lambda_handler(event: Any, context: Any) -> dict[str, Any]:
     for record in records:
         try:
             handle(record, remaining)
+        except PermanentTaskFailure as exc:
+            # Wrong input fails the same way every time. `run_task` has
+            # recorded it on the ledger; a batch failure would only replay it
+            # five times and page the dead-letter alarm (REL-D06).
+            logger.error(
+                "worker.message_permanent_failure message_id=%s error=%s",
+                record.get("messageId"), type(exc).__name__,
+            )
         except Exception as exc:  # noqa: BLE001 -- reported to SQS as this item's failure
             # `run_task` has already recorded and logged a task failure; this
             # line adds which message it was, for the dead-letter trail.

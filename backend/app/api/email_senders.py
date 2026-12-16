@@ -876,7 +876,11 @@ async def ses_event_webhook(
 
     row = (
         await session.execute(
-            select(EmailLog).where(EmailLog.provider_message_id == provider_message_id)
+            # Locked: two parallel SNS deliveries of one bounce must not both
+            # see `bounced_at IS NULL` and both alert the candidate (REL-D07).
+            select(EmailLog)
+            .where(EmailLog.provider_message_id == provider_message_id)
+            .with_for_update()
         )
     ).scalar_one_or_none()
     if row is None:

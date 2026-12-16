@@ -289,3 +289,25 @@ def test_a_second_sweep_does_not_write_to_the_same_person_twice(
     finally:
         _run(lambda f: _cleanup(f, w))
         
+
+def test_the_sweep_pages_through_the_databank_and_misses_nobody(monkeypatch) -> None:
+    """PERF-D03: one candidate per page still reaches every row, in order, once."""
+    from app.core.config import get_settings
+    from app.workers import tasks
+
+    _skip_without_database()
+    w = _World()
+    sent: list[tuple] = []
+    monkeypatch.setattr(
+        tasks, "dispatch", lambda name, args=None, **kw: sent.append((name, args))
+    )
+    monkeypatch.setattr(get_settings(), "consent_auto_deletion_enabled", False)
+    monkeypatch.setattr(tasks, "CONSENT_SWEEP_PAGE", 1)
+    try:
+        _run(lambda f: _seed(f, w))
+        tasks.sweep_consent_lifecycle()
+        templates = [args[2] for _, args in sent]
+        assert templates.count("consent_renewal_reminder") == 1
+        assert templates.count("consent_final_warning") == 1
+    finally:
+        _run(lambda f: _cleanup(f, w))
