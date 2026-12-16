@@ -34,10 +34,12 @@ case "$ROLE" in
     # treats --workers and --reload as mutually exclusive, and the local compose
     # stack appends --reload to this same role.
     #
-    # --proxy-headers with a trusted-any allowlist is safe here BECAUSE the
-    # only route to the container is the ALB, which strips and re-signs
-    # X-Forwarded-*. Without it every request appears to arrive over http and
-    # the Secure auth cookies are refused.
+    # --proxy-headers is what makes uvicorn see https (the Lambda Web Adapter
+    # forwards the function URL's X-Forwarded-Proto); without it the Secure auth
+    # cookies are refused. The allowlist is trusted-any, so request.client.host
+    # is the FIRST X-Forwarded-For entry, which a caller can set: never key a
+    # limit or an audit record on it. services/rate_limit.py client_address
+    # reads CloudFront-Viewer-Address for that.
     WORKER_FLAG=""
     if [ "$UVICORN_WORKERS" -gt 1 ]; then
       WORKER_FLAG="--workers $UVICORN_WORKERS"
