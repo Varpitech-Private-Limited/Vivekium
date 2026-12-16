@@ -214,7 +214,7 @@ def test_no_forbidden_word_reaches_a_composed_report(word: str) -> None:
 def test_a_clean_session_says_so_plainly_and_positively() -> None:
     """Section 7.2: "If nothing happened, say so plainly and positively."""
     content = _compose(_Session(), [])
-    assert content["outcome"] == "Assessment completed with no issues detected."
+    assert content["outcome"] == "Assessment completed. The candidate's browser reported no issues."
     assert phrasing.NO_EVENTS_AT_ALL in content["summary"]
     assert "not warned at any point" in content["summary"]
     for group in content["findings"].values():

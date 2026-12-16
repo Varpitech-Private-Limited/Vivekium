@@ -139,6 +139,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [DNS_DELEGATION_2026-12-10.md](verification/DNS_DELEGATION_2026-12-10.md) | Name servers moved to Route 53 without stopping mail, as read from public DNS and the AWS CLI (measurement) |
 | [EMAIL_DELIVERY_2026-12-14.md](verification/EMAIL_DELIVERY_2026-12-14.md) | Why no security code email arrived in production (measurement) |
 | [JOIN_AND_STAY_RELEASE_2026-12-14.md](verification/JOIN_AND_STAY_RELEASE_2026-12-14.md) | The Join and Stay release: run, approval and what was served (measurement) |
+| [LANDING_VS_REPORT_AUDIT_2026-12-16.md](verification/LANDING_VS_REPORT_AUDIT_2026-12-16.md) | T7: every landing page claim checked against the report the code produces; awaiting owner review (measurement) |
 | [OVERNIGHT_PROGRESS.md](verification/OVERNIGHT_PROGRESS.md) | Live log of the unattended run under register I-57 |
 | [OVERNIGHT_REPORT.md](verification/OVERNIGHT_REPORT.md) | Report of the overnight run under register I-54: what was done, what was not |
 | [WAVE1_RELEASES_2026-12-10.md](verification/WAVE1_RELEASES_2026-12-10.md) | Two releases of 2026-12-10 through release.yml, with the migration and the digests (measurement) |
