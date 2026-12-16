@@ -1911,8 +1911,15 @@ def sweep_consent_lifecycle():
     ONE ROW AT A TIME, COMMITTING AS IT GOES, and never one bulk statement. A
     sweep over the whole databank that failed half way through a single
     transaction would roll back the letters it had already sent, and the next
-    run would send them again to everybody who had received one. Per candidate,
-    the stamp and its letter land together or neither does.
+    run would send them again to everybody who had received one.
+
+    "WARNED" IS WRITTEN BY THE SEND RESULT, NEVER BEFORE IT (W-46, findings
+    REL-D14 and X-06). The deletion stages trust the warning stamps, so a stamp
+    is written only after the transport accepted the letter. The sweep sends
+    each letter itself and stamps on success; a refused send (SES sandbox, a
+    bad address, an outage) leaves the person un-warned, its failed delivery
+    audited by the send path, and is counted and logged here as a
+    degradation. Tomorrow's sweep tries again, because nothing was latched.
 
     Both clocks are evaluated INDEPENDENTLY (C6): consent expiry and dormancy
     are different facts, and the erasure records WHICH applied, so a complaint
@@ -1933,7 +1940,25 @@ def sweep_consent_lifecycle():
         deletion_armed = settings.consent_auto_deletion_enabled
         now = cl.utcnow()
         reminded = warned = erased = would_erase = 0
-        dormancy_warned = 0
+        dormancy_warned = unsent = 0
+
+        async def _letter_went_out(session, candidate, template: str, context: dict) -> bool:
+            """Send one letter now and say whether the transport accepted it.
+            A refusal is recorded (the send path audits it) and committed, so
+            the record survives while the person stays un-warned."""
+            nonlocal unsent
+            try:
+                await _send_email_async(session, None, candidate.email, template, context)
+            except DeliveryError as err:
+                unsent += 1
+                logger.warning(
+                    "consent.letter_not_sent candidate_id=%s template=%s error=%s "
+                    "-- left un-warned, retried by the next sweep",
+                    candidate.id, template, err.error_name,
+                )
+                await session.commit()
+                return False
+            return True
 
         async with _worker_session() as session:
             # Keyset pages, never the whole databank in one list (PERF-D03):
@@ -2013,18 +2038,12 @@ def sweep_consent_lifecycle():
                         continue
 
                     if dormancy == cl.DORMANCY_WARNING_DUE and candidate.email:
-                        candidate.dormancy_warning_sent_at = now
-                        await session.commit()
-                        dispatch(
-                            "pickready.send_email",
-                            args=[
-                                None,
-                                candidate.email,
-                                "dormancy_deletion_warning",
-                                {},
-                            ],
-                        )
-                        dormancy_warned += 1
+                        if await _letter_went_out(
+                            session, candidate, "dormancy_deletion_warning", {}
+                        ):
+                            candidate.dormancy_warning_sent_at = now
+                            await session.commit()
+                            dormancy_warned += 1
                         # AT MOST ONE LETTER PER CANDIDATE PER SWEEP. The two
                         # clocks are independent and can both come due, and two
                         # letters about deletion in one morning reads as a fault
@@ -2033,16 +2052,16 @@ def sweep_consent_lifecycle():
                         # stamp that was not written: tomorrow's sweep sends it.
                         continue
 
-                    # THE STAMP IS WRITTEN BEFORE THE LETTER IS DISPATCHED, and
-                    # that ordering is deliberate. `dispatch` RAISES, so a failed
-                    # enqueue leaves a stamp and no letter: the candidate keeps the
-                    # full window and is simply not written to, which costs them
-                    # nothing. The other order risks a letter with no stamp, and
-                    # the next sweep would send it again, and the one after that,
-                    # for ever.
+                    # THE LETTER GOES FIRST, THE STAMP AND TOKEN AFTER IT (W-46).
+                    # A stamp with no letter would let the deletion stages run
+                    # on a warning nobody received. A letter whose stamp then
+                    # fails to commit is sent again tomorrow, which is the safe
+                    # direction. The token is stored only with the stamp, so a
+                    # refused send never replaces the live link of an earlier
+                    # letter.
                     #
-                    # THE TOKEN IS MINTED AND STORED IN THE SAME UNIT OF WORK AS
-                    # THE STAMP, and its URL is built in the same expression that
+                    # THE TOKEN IS MINTED IN THE SAME UNIT OF WORK AS THE
+                    # STAMP, and its URL is built in the same expression that
                     # reads the address it is sent to. That pairing is the whole
                     # mitigation for the hazard the templates' own comment names:
                     # a per-candidate slot in a letter the sweep sends inside a
@@ -2052,48 +2071,45 @@ def sweep_consent_lifecycle():
                     # variable that could survive an iteration.
                     if stage == cl.STAGE_REMINDER_DUE and candidate.email:
                         minted = consent_renewal.mint(now=now)
-                        await consent_renewal.store_token(session, candidate.id, minted)
-                        candidate.consent_reminder_sent_at = now
-                        await session.commit()
-                        dispatch(
-                            "pickready.send_email",
-                            args=[
-                                None,
-                                candidate.email,
-                                "consent_renewal_reminder",
-                                {"renewal_url": consent_renewal.renewal_url(minted.token)},
-                            ],
-                        )
-                        reminded += 1
+                        if await _letter_went_out(
+                            session, candidate, "consent_renewal_reminder",
+                            {"renewal_url": consent_renewal.renewal_url(minted.token)},
+                        ):
+                            await consent_renewal.store_token(session, candidate.id, minted)
+                            candidate.consent_reminder_sent_at = now
+                            await session.commit()
+                            reminded += 1
                     elif stage == cl.STAGE_FINAL_WARNING_DUE and candidate.email:
                         minted = consent_renewal.mint(now=now)
-                        await consent_renewal.store_token(session, candidate.id, minted)
-                        candidate.consent_final_warning_at = now
-                        await session.commit()
-                        dispatch(
-                            "pickready.send_email",
-                            args=[
-                                None,
-                                candidate.email,
-                                "consent_final_warning",
-                                {"renewal_url": consent_renewal.renewal_url(minted.token)},
-                            ],
-                        )
-                        warned += 1
+                        if await _letter_went_out(
+                            session, candidate, "consent_final_warning",
+                            {"renewal_url": consent_renewal.renewal_url(minted.token)},
+                        ):
+                            await consent_renewal.store_token(session, candidate.id, minted)
+                            candidate.consent_final_warning_at = now
+                            await session.commit()
+                            warned += 1
 
                 # Every row on the page is committed; let the identity map go.
                 session.expunge_all()
 
         logger.info(
-            "consent.sweep reminded=%d warned=%d dormancy_warned=%d erased=%d "
-            "would_erase=%d deletion_armed=%s",
+            "consent.sweep reminded=%d warned=%d dormancy_warned=%d unsent=%d "
+            "erased=%d would_erase=%d deletion_armed=%s",
             reminded,
             warned,
             dormancy_warned,
+            unsent,
             erased,
             would_erase,
             deletion_armed,
         )
+        if unsent:
+            logger.warning(
+                "consent.sweep_degraded %d letter(s) were refused by the mail "
+                "transport; those people stay un-warned until a send succeeds.",
+                unsent,
+            )
         if would_erase and not deletion_armed:
             logger.warning(
                 "consent.sweep_not_armed %d candidate(s) meet a deletion "
