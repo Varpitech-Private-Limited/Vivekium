@@ -31,12 +31,23 @@ labelled set -- a wording change here moves a rate there.
 from __future__ import annotations
 
 __all__ = [
+    "as_data",
     "AUTHORITY_TEXT_IS_DATA",
     "CANDIDATE_TEXT_IS_DATA",
     "NO_EVALUATION",
     "ONE_QUESTION",
     "NO_NUMBERS_TO_A_CANDIDATE",
 ]
+
+def as_data(text: str) -> str:
+    """Candidate text made safe to quote inside one <evidence> element: one
+    line, and every angle bracket escaped, so no spelling of a tag (nested,
+    mixed case, spaced) can close the element early or forge a ref line or a
+    rubric row (AI-01, AI-09). The words are kept; only the layout and the
+    brackets change."""
+    flat = " ".join(str(text).split())
+    return flat.replace("<", "&lt;").replace(">", "&gt;")
+
 
 #: The prompt-level half of the "candidate text is DATA" rule.
 #:
