@@ -50,3 +50,8 @@ variable "github_repository" {
     error_message = "Expected OWNER/REPO."
   }
 }
+
+variable "alert_email" {
+  description = "Receives GuardDuty findings (MEDIUM and above). Same address as production's alert_email; confirm the subscription email once. Supply it in terraform.tfvars (gitignored)."
+  type        = string
+}

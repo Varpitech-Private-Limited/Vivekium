@@ -68,4 +68,6 @@ Run the workflow `AWS connection check` on `main`. The plan role job runs at onc
 
 ## Cost control
 
-`infra/production/budget.tf` defines `vivekium-monthly`, 25 USD, alerts at 80 percent actual and 100 percent forecast, and `release.yml` creates it. A budget only notifies: nothing stops spend (a web ACL and reserved concurrency are not built).
+`infra/production/budget.tf` defines `vivekium-monthly`, 25 USD, with alerts at 50 and 80 percent actual or forecast and at 100 percent forecast (W-34); forecast alerts start after about five weeks of usage. `release.yml` creates it. A budget only notifies. There is no web ACL (W-34): the api and web functions hold reserved concurrency of 100 each, the workers 20 and 15, so a flood cannot take the account pool of 400 or starve the workers.
+
+
