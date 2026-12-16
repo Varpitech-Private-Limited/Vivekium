@@ -135,7 +135,7 @@ The **Tatva Assessment** is the process; the **V-HINT Analysis** is the document
 
 **Credit rules.** One completed assessment spends one credit, including STEM; incomplete assessments, no-shows and old-profile reviews spend none; credits pool across all open jobs. Derived per-assessment prices are never shown.
 
-The balance is the sum of an append-only ledger in integer sub-units (60 per credit); every write is idempotent. A completed assessment is charged even into the negative; a negative balance blocks the next invitation batch. A warning fires at or below 30 percent; at zero, new job creation and new assessment starts are blocked while an active conversation may finish and report finalization waits. Zero credits never block login or reads. Demonstration companies are exempt from refusals, never from records. Payment runs through Razorpay; webhooks are deduplicated. A new company becomes active only after its first plan payment.
+The balance is the sum of an append-only ledger in integer sub-units (60 per credit); every write is idempotent. A completed assessment is charged even into the negative; a negative balance blocks the next invitation batch. Every open invitation and every running assessment holds one credit until it completes or is settled: an invitation batch or a first start is refused when the balance does not cover that held work plus the new work (W-47). The recruiter is told there are not enough credits for another invitation; the candidate is told only that the assessment cannot start yet. A warning fires at or below 30 percent; at zero, new job creation and new assessment starts are blocked while an active conversation may finish and report finalization waits. Zero credits never block login or reads. Demonstration companies are exempt from refusals, never from records. Payment runs through Razorpay; webhooks are deduplicated. A new company becomes active only after its first plan payment.
 
 ## 13. Business development
 
@@ -148,6 +148,8 @@ Google or email and password through Firebase; the backend exchanges the verifie
 ## 15. Quality requirements
 
 - **Security and privacy.** Row-level tenant isolation on every tenant query; provider bypass explicitly scoped and audited; sensitive files only through authenticated routes; no secrets in the repository or browser bundles; public token endpoints rate-limited and expiring; data sent to a model is minimised; compensation never reaches one.
+- **Cost limits (W-34).** Paid AI scoring (resume parse, Yukti scoring, matching) is capped per company: 200 items per India calendar day by default (`AI_DAILY_CAP_PER_COMPANY`, reset at midnight IST) and a number of such jobs at once (`AI_CONCURRENT_JOBS_PER_COMPANY`). Work over a cap waits and continues on its own; it is never dropped, and the job status says so in words.
+- **Consent and dormancy letters (W-46).** A person is recorded as warned only after the letter was accepted for sending; a refused send leaves them un-warned and is logged as a degradation. Automatic deletion stays off.
 - **Reliability.** Tasks are retry-safe and idempotent; webhooks and the ledger deduplicate; every AI workflow records its mode; an outage degrades to a recorded state, never corrupts workflow state.
 - **Accessibility and responsiveness.** Keyboard-accessible navigation, visible focus, usable labels, mobile alternatives or containment for data tables, reduced-motion respected, colour never the only carrier of a status or rating.
 

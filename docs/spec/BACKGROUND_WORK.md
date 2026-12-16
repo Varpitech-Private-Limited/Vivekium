@@ -151,12 +151,16 @@ DynamoDB never evicts a live item; expiry is checked on every read because its T
 
 | State | Meaning | Who sets it |
 |---|---|---|
-| `queued` | Written in the dispatching transaction; no worker has claimed it | `dispatch_after_commit` |
+| `queued` | Written in the dispatching transaction; no worker has claimed it. Also a paid AI job a company limit deferred (`failure_class` `daily_cap` or `company_busy`, `next_retry_at` the moment it may run; section 10.1a) | `dispatch_after_commit`, `run_task` (`services/ai_caps`) |
 | `accepted` | The sweep re-sent it and SQS accepted the message. Acceptance only | sweep |
 | `capacity_blocked` | The worker's `RunTask` for the media task was refused for vCPU quota or memory. SQS offers the message again; the sweep's bounds end it after 24 hours | worker (`container.start`) |
 | `running`, `waiting_external` | A worker claimed it and heartbeats every 30 s | `run_task` |
 | `retrying` | A worker went silent and an idempotent job was re-driven | sweep |
 | `succeeded`, `failed` | Terminal | worker, sweep |
+
+### 10.1a Company limits on paid AI work (W-34)
+
+`run_task` asks `ai_caps.admit` right after it claims a tracked job of a capped kind (`parse_resume`, `yukti_score_profile`, `run_matching`), before the body runs. Over the company's daily cap (`AI_DAILY_CAP_PER_COMPANY`, default 200, counted per India calendar day from `background_jobs.started_at`) the row goes back to `queued` until the next midnight IST; over the simultaneous-jobs cap (`AI_CONCURRENT_JOBS_PER_COMPANY`) it waits about a minute. The claim is undone (attempt counters restored), a one-time run of the ledger sweep is scheduled for that moment (one per company and time), and the nightly sweep is the backstop. The count and the claim are serialised per company by an advisory lock. A job with no company is never capped. One job is one item, so a matching run counts once.
 
 **A sent message is acceptance, never success.** A job is `running` only after the worker's own atomic claim, and `succeeded` only after `jobs.complete`.
 
