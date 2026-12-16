@@ -9,6 +9,7 @@
 # ── GuardDuty ────────────────────────────────────────────────────────────────
 
 resource "aws_guardduty_detector" "this" {
+  # checkov:skip=CKV2_AWS_3: one account, one region (ap-south-1); there is no AWS Organization to enable it across
   enable                       = true
   finding_publishing_frequency = "SIX_HOURS"
 }
@@ -199,6 +200,7 @@ resource "aws_iam_role_policy" "config_delivery" {
 }
 
 resource "aws_config_configuration_recorder" "this" {
+  # checkov:skip=CKV2_AWS_48: recording every resource type bills per item; the short security list is the owner cost decision (W-36)
   name     = "vivekium"
   role_arn = aws_iam_role.config.arn
 
@@ -227,6 +229,7 @@ resource "aws_config_delivery_channel" "this" {
 }
 
 resource "aws_config_configuration_recorder_status" "this" {
+  # checkov:skip=CKV2_AWS_45: the recorder records the security list on purpose, not all supported types (W-36)
   name       = aws_config_configuration_recorder.this.name
   is_enabled = true
 
