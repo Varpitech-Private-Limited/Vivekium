@@ -1,7 +1,7 @@
 """Deleting a company archives it (W-43, SEC-D11, X-01).
 
-Revision ID: 0150_tenant_archive
-Revises: 0149_databank_visibility
+Revision ID: 0151_tenant_archive
+Revises: 0150_ai_feedback
 
 The tenant row is no longer deleted, so its invoices, ledger and candidates
 (still linked to it, never released to NULL) survive. A fifth status,
@@ -12,8 +12,8 @@ writes the new status.
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0150_tenant_archive"
-down_revision = "0149_databank_visibility"
+revision = "0151_tenant_archive"
+down_revision = "0150_ai_feedback"
 branch_labels = None
 depends_on = None
 
