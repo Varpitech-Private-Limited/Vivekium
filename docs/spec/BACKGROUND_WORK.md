@@ -98,7 +98,7 @@ The job description and the company profile are drafts a recruiter is waiting fo
 
 `app/workers/schedule.py` is the source of truth (rebuild task 3.8, CLOUD_WORKLOADS group 4). Two shapes, both sending the dispatch payload to the data-duties queue; giving the scheduler its own entry point would let it fire something the registry does not have:
 
-- **Nightly.** Every sweep in `SCHEDULE` runs once a night at 02:00 India time. `infra/modules/schedules` has one rule per entry, and `backend/tests/test_schedule_parity.py` reads both, fails on drift, and refuses any rule more frequent than nightly.
+- **Nightly.** Every sweep in `SCHEDULE` runs once a night at 02:00 India time, except `sweep_background_jobs`, which runs hourly from 08:00 to 21:00 India time (`WORKING_HOURS_EXPRESSION`, owner decision W-38). `infra/modules/schedules` has one rule per entry, and `backend/tests/test_schedule_parity.py` reads both, fails on drift, and refuses any other rule more frequent than nightly.
 - **One-time.** Work due at a known moment calls `schedule_once_after_commit(session, task, at)`. After the commit it creates an EventBridge Scheduler one-time schedule in the module's group, firing one minute after `at` and deleted after it fires. Set today when a skills draft lands (`remind_unsaved_skills`), a device pause opens (`reconcile_proctoring_sessions`) and a recording opens (`reconcile_assessment_recordings`). Under `local` it is a timer thread; under `record` it is remembered for tests. A failure after the commit is logged at ERROR; the nightly rule is the check behind it.
 
 The two halves fail differently:
@@ -174,7 +174,7 @@ SQS delivery is at-least-once, the sweep may re-drive a slow start, and SQS rede
 
 ### 10.5 The sweep
 
-`pickready.sweep_background_jobs`, nightly (section 7). It leases a row (pushes `next_retry_at` out two minutes), re-sends outside any lock with `dispatch.redrive` (a new SQS message to the task's queue), and records the outcome: `accepted`, or a `dispatch` failure with backoff when the send fails. Only due rows are selected (`jobs.due_clause`, the SQL form of `jobs.due`), 25 at a time, and it takes further batches until none is due or `SWEEP_BUDGET_SECONDS` (420) has passed, so one night after an outage is not capped at 25 rows. A capacity refusal is recorded by the worker that tried to start the media task, not by the sweep.
+`pickready.sweep_background_jobs`, hourly from 08:00 to 21:00 India time (section 7). It leases a row (pushes `next_retry_at` out two minutes), re-sends outside any lock with `dispatch.redrive` (a new SQS message to the task's queue), and records the outcome: `accepted`, or a `dispatch` failure with backoff when the send fails. Only due rows are selected (`jobs.due_clause`, the SQL form of `jobs.due`), 25 at a time, and it takes further batches until none is due or `SWEEP_BUDGET_SECONDS` (420) has passed, so one pass after an outage is not capped at 25 rows. A capacity refusal is recorded by the worker that tried to start the media task, not by the sweep.
 
 ### 10.6 Reading it
 
