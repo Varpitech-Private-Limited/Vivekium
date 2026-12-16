@@ -11,10 +11,22 @@ async function refusalSentence(res: Response): Promise<string> {
   return `The PDF could not be downloaded (status ${res.status}). Please try again.`;
 }
 
-function filenameFromDisposition(header: string | null): string {
+/** RFC 5987 `filename*=UTF-8''...` first (non-ASCII names), then `filename="..."`. */
+export function filenameFromDisposition(header: string | null): string {
+  const extended = header?.match(/filename\*=UTF-8'[^']*'([^;]+)/i);
+  if (extended) {
+    try {
+      return decodeURIComponent(extended[1].trim());
+    } catch (e) {
+      if (!(e instanceof URIError)) throw e;
+    }
+  }
   const match = header?.match(/filename="([^"]+)"/);
   return match ? match[1] : "report.pdf";
 }
+
+/** Some browsers start the save after the click returns; revoking at once cancels it. */
+export const REVOKE_AFTER_MS = 60_000;
 
 /**
  * The file is fetched, not navigated to: a navigation to a refusal (consent,
@@ -33,5 +45,5 @@ export async function downloadFile(path: string): Promise<void> {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(href);
+  setTimeout(() => URL.revokeObjectURL(href), REVOKE_AFTER_MS);
 }

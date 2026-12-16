@@ -9,7 +9,8 @@ Design authority: [../../DESIGN.md](../../DESIGN.md) and [../../PRODUCT.md](../.
 - Routes are grouped by audience: `(public)`, `(auth)`, `(org)` Customer Portal, `(candidate)` Candidate Portal, `(super-admin)` Provider Portal, `(bd)` Business Development Portal. Never interchange the portal names.
 - The browser decides nothing about assessment, ranking or time: no client sort, arithmetic, number or timer logic. It renders server words and the server's own sentences verbatim.
 - `proxy.ts` must name every generated route that has no file extension (`/icon`, `/apple-icon`, robots, sitemap, opengraph image) or a signed-out request gets a 307.
-- Every poll of the API stops while the tab is hidden and resumes on `visibilitychange`, through `lib/visible-poll.ts` (`useVisibleInterval` for "every N ms while true", `whenVisible` inside a loop or timer chain). There is no socket: chat screens poll the message list (`MESSAGE_POLL_MS` in `lib/conversations.ts`).
+- Every poll of the API stops while the tab is hidden and resumes on `visibilitychange`, through `lib/visible-poll.ts` (`useVisibleInterval` for "every N ms while true", `whenVisible` inside a loop or timer chain). There is no socket: chat screens poll the message list (`MESSAGE_POLL_MS` in `lib/conversations.ts`). A poll that fails backs off (doubling, jittered, one minute at most), one that gets a 401, 403 or 404 stops (`pollFailure`), and a chat poll pauses after 15 idle minutes (`MESSAGE_IDLE_MS`) and reads again on the next touch.
+- The first `/auth/me` answers only 401 or 403 with a sign-out; a 5xx or a dropped connection shows "We could not reach the server" and retries (`lib/auth-context.tsx`). A logout the server did not confirm is retried once, then said, and the page stays. The browser draws a radar spoke from the band word (`bandRadius`); no index travels for it.
 
 ## Permissions in the UI
 

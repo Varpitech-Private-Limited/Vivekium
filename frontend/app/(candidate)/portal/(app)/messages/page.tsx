@@ -46,6 +46,7 @@ import {
 import { apiErrorMessage } from "@/lib/validation-errors";
 import {
   MESSAGE_PAGE_SIZE,
+  MESSAGE_IDLE_MS,
   MESSAGE_POLL_MS,
   announceUnreadChanged,
   listMyMessages,
@@ -57,7 +58,7 @@ import {
   type Message,
 } from "@/lib/conversations";
 import { createComposerToken, type ComposerToken } from "@/lib/composer-token";
-import { useVisibleInterval } from "@/lib/visible-poll";
+import { pollFailure, useVisibleInterval } from "@/lib/visible-poll";
 import { Button } from "@/components/ui/button";
 import {
   Card,
