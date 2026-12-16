@@ -7,7 +7,7 @@ them as plain attributes, which is enough to assert WHAT was written. The
 committed-state assertions live with WP-B's run tests.
 
 Mutation checks recorded in the Phase 2 report: removing the
-`try_advisory_lock` check fails
+`try_lease` check fails
 `test_a_link_another_transaction_is_reading_is_skipped_not_waited_on`;
 removing the dedupe of `pairs` fails
 `test_a_link_passed_twice_is_read_once`.
@@ -111,8 +111,10 @@ async def _score(w: fx.World, link_id: uuid.UUID, *, times: int = 1, hold_lock: 
     maker = fx.sessions()
     async with maker() as holder, maker() as session:
         await holder.begin()
+        # REL-D12: another reader holds the link's lease, not an xact lock.
+        held = await locks.try_lease(locks.YUKTI_LINK, link_id) if hold_lock else None
         if hold_lock:
-            assert await locks.try_advisory_lock(holder, locks.YUKTI_LINK, link_id)
+            assert held is not None
         await session.begin()
         try:
             async with superadmin_scope(session):
@@ -130,6 +132,8 @@ async def _score(w: fx.World, link_id: uuid.UUID, *, times: int = 1, hold_lock: 
         finally:
             await session.rollback()
             await holder.rollback()
+            if held is not None:
+                await locks.release_lease(locks.YUKTI_LINK, link_id, held)
     return summary, written
 
 

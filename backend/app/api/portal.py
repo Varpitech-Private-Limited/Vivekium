@@ -15,7 +15,7 @@ import logging
 import secrets
 import uuid
 from datetime import datetime, timezone
-from typing import Any, AsyncIterator
+from typing import Annotated, Any, AsyncIterator
 
 from fastapi import (
     Query, APIRouter, Depends, Form, HTTPException, Response, status,
@@ -316,10 +316,10 @@ def _parse_board_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
 
 @router.get("/jobs", response_model=PortalJobsOut)
 async def portal_jobs(
-    search: str | None = Query(default=None, max_length=200),
+    search: Annotated[str | None, Query(max_length=200)] = None,
     all_jobs: bool = False,
     cursor: str | None = None,
-    limit: int = Query(default=BOARD_PAGE_SIZE, ge=1, le=BOARD_PAGE_MAX),
+    limit: Annotated[int, Query(ge=1, le=BOARD_PAGE_MAX)] = BOARD_PAGE_SIZE,
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db),
 ) -> PortalJobsOut:
