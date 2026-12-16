@@ -62,4 +62,4 @@ The owner decided on 2026-11-30 against a second network box and a second databa
 | Budgets in every pull request: database queries per route (the existing query counter), page script size | Every change |
 | Restore from backup | Before launch, then on a schedule |
 
-A release that misses a target in rehearsal does not ship. In production the same measures raise alarms.
+A release that misses a target in rehearsal does not ship. In production the same measures raise alarms. The model vendor is watched through the router's own log lines (`llm_router.breaker_open`, `llm_router.degraded`), one alarm to the alerts topic (`infra/modules/observability/model_vendor.tf`, DOC-08); there is no vendor-side metric to read.
