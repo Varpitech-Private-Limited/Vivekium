@@ -343,6 +343,13 @@ async def _run_loop_inner(
                 name, attempt, error,
             )
             reflection = ""  # nothing to reflect on; just try again
+            from app.services.llm_router import LLMUnavailableError
+
+            if isinstance(exc, LLMUnavailableError):
+                # The router already spent its own retry budget on this call.
+                # Trying again here multiplies the two budgets (AI-11), so the
+                # loop ends at its fallback and the caller records the outage.
+                break
             continue
 
         longest_attempt = max(longest_attempt, time.monotonic() - attempt_started)

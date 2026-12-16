@@ -131,3 +131,28 @@ def test_the_agent_introduces_no_new_model_string_or_task_type() -> None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             assert "gpt-" not in node.value, node.value
             assert "claude-" not in node.value, node.value
+
+
+def test_a_model_drafted_email_is_labelled_as_generated(monkeypatch) -> None:
+    """AI-12: the call used keyword arguments `invoke_llm` never had, so every
+    draft raised TypeError and fell back to the template, and the one test
+    above passed identically with a valid key. The stub here is bound to the
+    REAL signature, so a drifting call fails loudly instead of degrading."""
+    import inspect
+    import json
+
+    from app.services import llm_router
+
+    seen: list[dict] = []
+    real_signature = inspect.signature(llm_router.invoke_llm)
+
+    async def _router(*args, **kwargs):
+        bound = real_signature.bind(*args, **kwargs)
+        seen.append(dict(bound.arguments))
+        return json.dumps({"body": bgv_agent.deterministic_body(FACTS)})
+
+    monkeypatch.setattr(llm_router, "invoke_llm", _router)
+    _subject, body, generated_by_ai = asyncio.run(bgv_agent.draft_verification_email(FACTS))
+    assert generated_by_ai is True
+    assert body == bgv_agent.deterministic_body(FACTS)
+    assert [m["role"] for m in seen[0]["messages"]] == ["system", "user"]
