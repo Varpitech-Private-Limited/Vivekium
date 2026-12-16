@@ -16,7 +16,6 @@ from __future__ import annotations
 import base64
 import json
 import logging
-import re
 import time
 import uuid
 from datetime import datetime, timezone
@@ -85,7 +84,11 @@ def _sns_canonical_string(payload: dict) -> bytes:
     return ("\n".join(parts) + "\n").encode("utf-8")
 
 
-_SNS_HOST = re.compile(r"sns\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?")
+# SEC-A08: the mail-events topic lives in the deployment region (ap-south-1;
+# ap-south-2 was the pilot), and SNS serves its signing certificate and
+# confirmation link from that region's host. A fixed allow-list, not a pattern,
+# so the host of every fetched URL is a constant (CodeQL py/full-ssrf).
+_SNS_HOSTS = ("sns.ap-south-1.amazonaws.com", "sns.ap-south-2.amazonaws.com")
 
 
 def _sns_url(raw: str) -> str | None:
@@ -95,17 +98,18 @@ def _sns_url(raw: str) -> str | None:
     signing certificate or the confirmation link; anything else is an attacker
     choosing their own key. The URL is REBUILT from a fixed scheme and host
     suffix plus the validated region and the path, never fetched as given.
-    The host must match AWS's documented pattern exactly (SEC-A08,
-    `_SNS_HOST`: sns, one region label, amazonaws.com, optional .cn). One DNS label for the
-    region, so `sns.<bucket>.s3.amazonaws.com` (a bucket anyone can create)
-    does not pass; no userinfo and no port.
+    The host must be one of `_SNS_HOSTS` exactly (SEC-A08), so
+    `sns.<bucket>.s3.amazonaws.com` (a bucket anyone can create) and every
+    other region do not pass; no userinfo and no port.
     """
     parsed = urlparse(raw)
-    match = _SNS_HOST.fullmatch(parsed.hostname or "")
-    if parsed.scheme != "https" or parsed.port is not None or parsed.username is not None or match is None:
+    if parsed.scheme != "https" or parsed.port is not None or parsed.username is not None:
         return None
     query = f"?{parsed.query}" if parsed.query else ""
-    return f"https://{match.group(0)}{parsed.path}{query}"
+    for host in _SNS_HOSTS:
+        if parsed.hostname == host:
+            return f"https://{host}{parsed.path}{query}"
+    return None
 
 
 def _cert_url_is_trusted(cert_url: str) -> bool:

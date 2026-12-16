@@ -274,10 +274,11 @@ def _empty_cert_cache():
     api._CERT_CACHE.clear()
 
 
-def test_the_china_partition_host_is_trusted_and_kept():
-    """SEC-A08: AWS's documented pattern allows the `.cn` partition."""
-    url = "https://sns.cn-north-1.amazonaws.com.cn/x.pem"
-    assert api._sns_url(url) == url
+def test_only_the_deployment_regions_hosts_are_trusted():
+    """SEC-A08: a fixed host allow-list; any other region or partition is refused."""
+    assert api._sns_url("https://sns.ap-south-2.amazonaws.com/x.pem") == "https://sns.ap-south-2.amazonaws.com/x.pem"
+    for other in ("https://sns.us-east-1.amazonaws.com/x.pem", "https://sns.cn-north-1.amazonaws.com.cn/x.pem"):
+        assert api._sns_url(other) is None, other
 
 
 @pytest.mark.asyncio
