@@ -36,7 +36,7 @@ from app.models.enums import Role, UserStatus
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.auth import FirebaseSessionIn
-from app.services import company_onboarding, firebase_auth, razorpay, security_codes
+from app.services import company_onboarding, firebase_auth, razorpay, security_codes, security_email
 from app.services.firebase_auth import FirebaseIdentity
 from app.workers import dispatch
 
@@ -77,7 +77,8 @@ class World:
             and d.args[1] == "security_code_registration"
         ]
         assert sent, "no security code email was dispatched"
-        return sent[-1].args[2]["code"]
+        to, template, envelope = sent[-1].args
+        return security_email.unseal(to, template, envelope)["code"]
 
     async def verified(self) -> None:
         assert (await self.register()).status_code == 202
@@ -295,7 +296,7 @@ async def test_an_address_with_an_account_gets_a_notice_and_the_same_answer(worl
     assert response.json()["message"] == onboarding_api.ACCEPTED_MESSAGE
     sent = [d for d in dispatch.recorded() if d.name == "pickready.send_security_email"]
     assert [d.args[1] for d in sent] == ["account_exists_notice"]
-    assert "code" not in sent[0].args[2]
+    assert "code" not in security_email.unseal(*sent[0].args)
     registration, _tenant, _user = await world.rows()
     assert registration is None
 
