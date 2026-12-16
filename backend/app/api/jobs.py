@@ -79,7 +79,6 @@ from uuid import uuid4 as _uuid4
 
 from app.services import approval_fsm as fsm
 from app.services import assessment_contract
-from app.services import bgv_runs
 from app.services import capabilities as caps
 from app.services import credits
 from app.services import department_access
@@ -98,7 +97,6 @@ from app.services import status_hygiene
 from app.services import telemetry_events
 from app.services.audit import audit, record_action
 from app.workers.dispatch import dispatch_after_commit
-from app.workers.schedule import schedule_once_after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -900,25 +898,11 @@ async def close_job(
             ),
         )
     reason = (body.reason or "").strip() or None
-    job.closed_at = datetime.now(timezone.utc)
-    job.closed_reason = reason
-    # RBAC 17's terminal state. Written here rather than inferred, for the same
-    # reason publication writes PUBLISHED: a derived state records no actor.
-    job.lifecycle_state = hiring_pipeline.JobLifecycleState.CLOSED_ARCHIVED.value
     # The closure STARTS the clock, in the same transaction, so a close that
     # rolls back schedules nothing and a close that commits can never leave
-    # the data reachable. Stamped from `closed_at` rather than from a second
-    # `now()`, because two clocks read a microsecond apart would put the
-    # promise and the act it was made about on different days at midnight.
-    job.assessment_purge_due_at = job_assessment_retention.purge_due_at(
-        job.closed_at
-    )
-    await session.flush()
-    # V-12: pending BGV requests stop. V-30: session media goes now, not at
-    # the end of the thirty days; the nightly sweep is the check behind it.
-    await bgv_runs.stop_for_job(session, job.id, job.closed_at)
-    schedule_once_after_commit(
-        session, "pickready.purge_assessment_media", job.closed_at
+    # the data reachable.
+    await job_assessment_retention.close_posting(
+        session, job, reason=reason, at=datetime.now(timezone.utc)
     )
     await invalidate_public_job(job.id)
     await audit(

@@ -44,7 +44,13 @@ from app.workers.dispatch import dispatch_after_commit
 from app.api.deps import CurrentUser, get_current_user, get_superadmin_db
 from app.models.compliance import DOCUMENT_GROUPS, DOCUMENT_LABELS, ComplianceDocument
 from app.models.enums import Role, UserStatus
-from app.models.tenant import CUSTOMER_ACTIVE, CUSTOMER_ARCHIVED, CUSTOMER_STATUSES, Tenant
+from app.models.tenant import (
+    CUSTOMER_ACTIVE,
+    CUSTOMER_ARCHIVED,
+    CUSTOMER_STATUSES,
+    TENANT_DELETED,
+    Tenant,
+)
 from app.models.user import User
 from app.schemas.provider import (
     ClassificationReviewItem,
@@ -69,6 +75,7 @@ from app.services import provider_analytics
 from app.services.audit import ACTIVITY_ACTIONS, audit
 from app.services.audit import activity as audit_activity
 from app.services.document_storage import fetch_document_bytes
+from app.services.stem_classification import confidence_word
 
 router = APIRouter()
 
@@ -80,7 +87,8 @@ MAX_PAGE_SIZE = 100
 
 async def _load_customer(session: AsyncSession, customer_id: uuid.UUID) -> Tenant:
     tenant = await session.get(Tenant, customer_id)
-    if tenant is None:
+    # A deleted company is archived and hidden, never restorable here (W-43).
+    if tenant is None or tenant.status == TENANT_DELETED:
         raise HTTPException(status_code=404, detail="Customer not found")
     return tenant
 
@@ -769,7 +777,8 @@ async def customer_activity(
     page that reads as "this customer did nothing".
     """
     tenant = await session.get(Tenant, customer_id)
-    if tenant is None:
+    # A deleted company is archived and hidden, never restorable here (W-43).
+    if tenant is None or tenant.status == TENANT_DELETED:
         raise HTTPException(status_code=404, detail="Customer not found")
     rows = await audit_activity(
         session,
@@ -857,7 +866,7 @@ async def classification_review_queue(
             customer_name=name,
             title=job.title,
             role_classification=job.role_classification,
-            classification_confidence=job.classification_confidence,
+            classification_confidence=confidence_word(job.classification_confidence),
             classification_signals=list(job.classification_signals or []),
             classification_locked=job.classification_locked,
             classification_overridden=job.classification_overridden,

@@ -91,7 +91,8 @@ def test_limits_are_the_documented_ones() -> None:
     assert config.PROMPT_NAME == "yukti_matching_system"
     assert config.MAX_TAG_WORDS == 5
     assert config.MIN_QUOTE_WORDS >= 3
-    assert config.BATCH_SIZE >= 1
+    # AI-03: one resume per call, so no applicant can steer another's verdicts.
+    assert config.BATCH_SIZE == 1
     assert config.STATUSES == ("pending", "scored", "not_assessed", "legacy")
 
 

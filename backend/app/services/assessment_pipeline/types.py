@@ -6,6 +6,7 @@ into the database a previous stage read.
 """
 from __future__ import annotations
 
+import os
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -53,8 +54,14 @@ class ProvenanceRecorder:
         self._models: list[str] = []
         self._prompts: list[str] = []
         self._templates: list[str] = []
+        # AI-06: the deployed image, set on every function by Terraform. None
+        # on a laptop, recorded as such rather than as a made-up identifier.
+        self._build = os.environ.get("IMAGE_DIGEST") or None
 
-    def model_call(self, task_type: str, prompt_name: str | None) -> None:
+    def model_call(
+        self, task_type: str, prompt_name: str | None, version: str | None = None
+    ) -> None:
+        """`version` is given only for a prompt that is not a registry file."""
         from app.config import llm_providers
         from app.prompts import registry
 
@@ -62,7 +69,7 @@ class ProvenanceRecorder:
         if model not in self._models:
             self._models.append(model)
         if prompt_name:
-            label = f"{prompt_name}@{registry.version(prompt_name)}"
+            label = f"{prompt_name}@{version or registry.version(prompt_name)}"
             if label not in self._prompts:
                 self._prompts.append(label)
 
@@ -87,12 +94,13 @@ class ProvenanceRecorder:
         """`functional_skills_reports.prompt_version`: the registry labels, or None."""
         return "; ".join(self._prompts) or None
 
-    def as_json(self) -> dict[str, list[str]]:
+    def as_json(self) -> dict[str, Any]:
         """INTERNAL provenance (`generation_provenance_json`), never served."""
         return {
             "models": list(self._models),
             "prompts": list(self._prompts),
             "templates": list(self._templates),
+            "build": self._build,
         }
 
 

@@ -242,7 +242,7 @@ def test_durations_are_approximate_and_human(ms: int | None, expected: str) -> N
 
 def test_a_clean_completion_says_so_plainly_and_positively() -> None:
     sentence = phrasing.outcome_sentence(OUTCOME_COMPLETED, warnings=0, termination_reason=None)
-    assert sentence == "Assessment completed with no issues detected."
+    assert sentence == "Assessment completed. The candidate's browser reported no issues."
 
 
 def test_a_completion_with_warnings_states_how_many_in_words() -> None:

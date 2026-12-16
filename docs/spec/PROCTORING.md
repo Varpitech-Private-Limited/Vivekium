@@ -181,7 +181,9 @@ What a reviewer sees of the recording (`GET /videos/links/{link_id}`): the four 
 
 ## What is honest about the limits
 
-Detection runs on the candidate's machine. The heartbeat, the integrity self-check and server-side counting raise the effort for a determined technical candidate; they do not stop one. A monitoring gap is reported as a gap, never as a clean period.
+Detection runs on the candidate's machine, so every integrity signal (focus loss, full-screen exit, a blocked paste or copy, the integrity self-check, the heartbeat's device flags) is **browser-reported, not server-proven** (FE-07). A candidate who controls their own browser can keep the heartbeat flowing and never send an event; the server would then see a quiet session. The heartbeat, the self-check and server-side counting raise the effort for a determined technical candidate; they do not stop one. What the server does know on its own: the clock (it is server-authoritative and the stored draft is submitted at the deadline), heartbeat gaps, answer timing and draft cadence, and recording continuity. No server-side detection exists beyond that, and none is claimed.
+
+Report wording follows from this. A session with no events reads "the candidate's browser reported no issues", never "no issues detected" or "clean": the absence of a report line is not evidence of good conduct. A monitoring gap is reported as a gap, never as a clean period. A hiring decision must not rest on the absence of events.
 
 ## Explicitly not built
 

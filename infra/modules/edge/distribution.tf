@@ -11,8 +11,10 @@ data "aws_cloudfront_origin_request_policy" "all_except_host" {
 }
 
 locals {
-  # 60 s is the CloudFront default ceiling; 120 s (the slow AI requests) needs a quota increase first.
-  origin_read_timeout = 60
+  # Equals the api function timeout (120 s) so the edge never answers 504 while
+  # the function still runs and commits (INF-05, X-05). The account quota
+  # "Response timeout per origin" (L-AECE9FA7) is 120 s, read 2026-12-16.
+  origin_read_timeout = 120
   all_methods         = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
   function_origins = {
     api      = var.api_function_url_domain
@@ -120,6 +122,8 @@ resource "aws_cloudfront_distribution" "this" {
       origin_id                = origin.key
       domain_name              = origin.value
       origin_access_control_id = aws_cloudfront_origin_access_control.lambda.id
+      # One attempt: a retried request would run the work a second time.
+      connection_attempts = 1
 
       custom_origin_config {
         http_port              = 80

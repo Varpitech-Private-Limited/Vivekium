@@ -103,9 +103,13 @@ TASK_TYPE = "yukti_matching"
 #: The system prompt, `app/prompts/yukti_matching_system.txt`.
 PROMPT_NAME = "yukti_matching_system"
 
-#: Candidates per model call. Every candidate in a batch is judged against the
-#: same skills and needs, so the prompt's fixed part is paid once per batch.
-BATCH_SIZE = 5
+#: Candidates per model call: ONE (AI-03). With several resumes in one prompt a
+#: line in one applicant's resume could address a sibling's ref and push its
+#: verdicts to "none", which needs no grounding quote. One resume per call
+#: removes the channel. Cost: the system prompt and the job prefix are sent per
+#: candidate instead of per five; the vendor's prefix cache prices the repeated
+#: prefix at the cached rate.
+BATCH_SIZE = 1
 
 #: The resume a model reads, in characters, cut on a LINE boundary and never
 #: mid-line, so a quote the model copies is always a whole line or part of one.

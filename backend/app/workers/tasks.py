@@ -202,8 +202,8 @@ async def _send_email_async(
     err_meta: dict = {}
     identity: sender_resolution.FromIdentity | None = None
     try:
-        identity = await sender_resolution.resolve_identity(
-            session, tenant=tenant, template_name=template_name
+        identity = sender_resolution.resolve_identity(
+            tenant=tenant, template_name=template_name
         )
         # Structured, secret-free log so delivery failures are diagnosable  -
         # never the message body/context (may carry OTP codes, ESD §16).
@@ -330,9 +330,9 @@ def send_email(
     the list.
 
     tenant_id None = platform-level email: default template, sent from
-    `contact@vivekium.com`. A tenant's mail leaves from its default ACTIVE
-    sender, else from the same platform address under the company name with
-    the fallback recorded (`services/email_sender_resolution`).
+    `contact@vivekium.com`. A tenant's mail leaves from the same platform
+    address under the company name with the fallback recorded
+    (`services/email_sender_resolution`, W-45).
 
     Failure handling:
       * PermanentDeliveryError → swallowed after logging + audit (no retry).
@@ -420,43 +420,9 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
 
         return await outbound.deliver(session, row)
 
-    # ── The sender validation chokepoint (Corporate Email System spec
-    #    sections 10 and 11) ─────────────────────────────────────────────────
-    # When the row carries a sender, the sender is re-loaded HERE, at send
-    # time, not trusted from queue time. That is what makes revocation take
-    # effect for already-queued emails: a sender revoked between queue and
-    # send fails the message honestly rather than sending under an identity
-    # the client has withdrawn.
-    sender = None
-    if row.sender_id is not None:
-        from app.models.email_sender import SENDER_ACTIVE, ClientEmailSender
-
-        sender = await session.get(ClientEmailSender, row.sender_id)
-        if sender is None or sender.status != SENDER_ACTIVE:
-            reason = (
-                "Sender was removed" if sender is None
-                else f"Sender is {sender.status.replace('_', ' ')}, not active"
-            )
-            row.status = STATUS_FAILED
-            row.error = f"Refused at send time: {reason}"
-            await email_outbox.settle_thread_message(
-                session, row.id, state=DELIVERY_FAILED, detail=row.error
-            )
-            await session.commit()
-            await _audit(
-                session, str(row.tenant_id), "lifecycle_email_sender_refused",
-                "email_log", str(row.id),
-                {
-                    "email_type": row.email_type,
-                    "sender_id": str(row.sender_id),
-                    "sender_status": sender.status if sender is not None else "missing",
-                },
-            )
-            return {"status": "failed", "error": "sender_not_active"}
-
-    # THE FROM IDENTITY, decided once (`email_sender_resolution`): the row's
-    # ACTIVE company sender, else the platform address under the company name,
-    # recorded on the row as `platform_fallback`.
+    # THE FROM IDENTITY, decided once (`email_sender_resolution`): with no
+    # connected mailbox, the platform address under the company name, recorded
+    # on the row as `platform_fallback` (W-45).
     tenant = await session.get(Tenant, row.tenant_id)
     if tenant is None:
         row.status = STATUS_FAILED
@@ -467,7 +433,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
         )
         await session.commit()
         return {"status": "failed", "error": "tenant_missing"}
-    identity = sender_resolution.tenant_identity(tenant, sender)
+    identity = sender_resolution.tenant_identity(tenant)
     row.from_email = identity.email
     row.from_source = identity.source
 
@@ -500,7 +466,6 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
             # tag pointing at something the webhook does not look up.
             correlation={
                 "tenant_id": row.tenant_id,
-                "sender_id": row.sender_id,
                 "candidate_id": row.candidate_id,
                 "job_id": row.job_id,
                 "notification_id": row.id,
@@ -632,7 +597,7 @@ async def _autosend_lifecycle_email(
     the 24 hour one and was never sent. The key is checked BEFORE drafting, so
     a redelivery does not pay for a model call, and the outbox's insert is
     `ON CONFLICT DO NOTHING` on the unique key, so two concurrent runs still
-    produce one row. The row carries the tenant's DEFAULT sender, resolved by
+    produce one row. The row carries the tenant's connected mailbox, chosen by
     the outbox, and is not threaded: nobody watches replies to a message
     nobody wrote.
     """
@@ -1229,10 +1194,10 @@ def run_functional_assessment(link_id: str):
     race rewriting one in place is that rule failing without a sound.
 
     So the second run RETURNS. That is not an error and not a degradation: the
-    first run is doing exactly what the second came to do. The lock is
-    transaction scoped, released by this task's own commit or by the rollback
-    that replaces it, with no `finally` to forget and no leak when a container
-    is killed mid-run.
+    first run is doing exactly what the second came to do. The guard is a
+    lease (`locks.lease`, REL-D12), released on exit and expiring on its own
+    when a container is killed mid-run, so the run can commit before every
+    model call instead of holding one transaction across the chain.
 
     SINCE THE VIVEKIUM RELEASE (PLAN-p5 WP5-D) the writer has no UPDATE branch
     at all: the report is INSERT-only, refused an UPDATE by trigger and by
@@ -1245,6 +1210,7 @@ def run_functional_assessment(link_id: str):
     from app.models.assessment import AssessmentConversation
     from app.models.candidate import JobCandidateLink
     from app.models.job import Job
+    from app.core.db import commit_before_model_calls
     from app.services import entitlements, locks
     from app.services.assessment_pipeline import persistence
     from app.services.coding_assessment import submissions as coding_submissions
@@ -1252,82 +1218,86 @@ def run_functional_assessment(link_id: str):
     from app.workers.dispatch import dispatch_after_commit
 
     async def _task():
-        async with _worker_session() as session:
-            # BEFORE the work, never after. A lock taken after the model calls
-            # would report a duplicate rather than prevent one.
-            if not await locks.try_advisory_lock(session, locks.SCORING, link_id):
+        # BEFORE the work, never after. A lease taken after the model calls
+        # would report a duplicate rather than prevent one. A lease, not the
+        # xact lock: the run commits before every model call (REL-D12).
+        async with locks.lease(locks.SCORING, link_id) as acquired:
+            if not acquired:
                 logger.info(
                     "functional_assessment.already_running link_id=%s "
-                    "another run holds the scoring lock, returning",
+                    "another run holds the scoring lease, returning",
                     link_id,
                 )
                 return
-            link = await session.get(JobCandidateLink, uuid.UUID(str(link_id)))
-            if link is None:
-                raise ValueError(f"Application {link_id} not found")
-            # A SECOND RUN IS A NO-OP (CONTRACT v1 "Grading"). The report is
-            # immutable and insert-only; under the lock, an existing one means
-            # the work is done, and a redelivered dispatch, the retry sweep or
-            # a coding completion racing the conversation's own dispatch all
-            # land here and return.
-            if await persistence.report_exists(session, link.id):
-                logger.info(
-                    "functional_assessment.already_written link_id=%s", link_id
-                )
-                return
-            job = await session.get(Job, link.job_id)
-            conversation = (
-                await session.execute(
-                    select(AssessmentConversation).where(
-                        AssessmentConversation.job_candidate_link_id == link.id
-                    )
-                )
-            ).scalars().first()
-            # SCORING WAITS FOR AN OWED CODING ANSWER (CONTRACT v2 P4, v8).
-            # Answering the last question completes the conversation and
-            # dispatches scoring while a final coding submission may still be
-            # executing. Held, not failed: the submission's own completion
-            # dispatches scoring again (`coding_submissions` hands it over when
-            # the last open one closes), and once every open one is older than
-            # `coding_execution_max_wait_hours` this proceeds and the evidence
-            # reads unavailable, which Miti states as Not assessed.
-            if conversation is not None:
-                hold = await coding_submissions.scoring_hold(
-                    session, conversation_id=conversation.id
-                )
-                if hold.hold:
+            async with _worker_session() as session:
+                link = await session.get(JobCandidateLink, uuid.UUID(str(link_id)))
+                if link is None:
+                    raise ValueError(f"Application {link_id} not found")
+                # A SECOND RUN IS A NO-OP (CONTRACT v1 "Grading"). The report is
+                # immutable and insert-only; under the lock, an existing one means
+                # the work is done, and a redelivered dispatch, the retry sweep or
+                # a coding completion racing the conversation's own dispatch all
+                # land here and return.
+                if await persistence.report_exists(session, link.id):
                     logger.info(
-                        "functional_assessment.held_for_coding link_id=%s open=%d",
-                        link_id, hold.open_submissions,
+                        "functional_assessment.already_written link_id=%s", link_id
                     )
                     return
-            if await entitlements.restriction_reason(
-                session, link.tenant_id, entitlements.ACTION_BILLABLE_AI_WORK
-            ) is not None:
-                logger.warning(
-                    "functional_assessment.held_pending_credits link_id=%s tenant_id=%s",
-                    link_id, link.tenant_id,
-                )
-                return
-            result = await run_assessment(session, job, link)
-            if result.report_id is not None:
-                # The proctoring report is written AFTER the V-HINT Analysis and
-                # by a separate task, so the two never race on the same rows
-                # and a proctoring failure can never take the assessment
-                # report with it. After commit: a rolled-back report
-                # dispatches nothing.
-                dispatch_after_commit(
-                    session, "pickready.generate_proctoring_report", args=[str(link_id)]
-                )
-                # Its own task for the same reason: a V-HINT draft that fails
-                # never takes the assessment report with it. It returns at
-                # once for a job whose V-HINT settings are not locked.
-                dispatch_after_commit(
-                    session, "pickready.generate_vhint_analysis", args=[str(link_id)],
-                    resource_type="job_candidate_link", resource_id=link.id,
-                    idempotent=True,
-                )
-            await session.commit()
+                job = await session.get(Job, link.job_id)
+                conversation = (
+                    await session.execute(
+                        select(AssessmentConversation).where(
+                            AssessmentConversation.job_candidate_link_id == link.id
+                        )
+                    )
+                ).scalars().first()
+                # SCORING WAITS FOR AN OWED CODING ANSWER (CONTRACT v2 P4, v8).
+                # Answering the last question completes the conversation and
+                # dispatches scoring while a final coding submission may still be
+                # executing. Held, not failed: the submission's own completion
+                # dispatches scoring again (`coding_submissions` hands it over when
+                # the last open one closes), and once every open one is older than
+                # `coding_execution_max_wait_hours` this proceeds and the evidence
+                # reads unavailable, which Miti states as Not assessed.
+                if conversation is not None:
+                    hold = await coding_submissions.scoring_hold(
+                        session, conversation_id=conversation.id
+                    )
+                    if hold.hold:
+                        logger.info(
+                            "functional_assessment.held_for_coding link_id=%s open=%d",
+                            link_id, hold.open_submissions,
+                        )
+                        return
+                if await entitlements.restriction_reason(
+                    session, link.tenant_id, entitlements.ACTION_BILLABLE_AI_WORK
+                ) is not None:
+                    logger.warning(
+                        "functional_assessment.held_pending_credits link_id=%s tenant_id=%s",
+                        link_id, link.tenant_id,
+                    )
+                    return
+                # REL-D12: no transaction is held across the model chain.
+                async with commit_before_model_calls(session):
+                    result = await run_assessment(session, job, link)
+                if result.report_id is not None:
+                    # The proctoring report is written AFTER the V-HINT Analysis and
+                    # by a separate task, so the two never race on the same rows
+                    # and a proctoring failure can never take the assessment
+                    # report with it. After commit: a rolled-back report
+                    # dispatches nothing.
+                    dispatch_after_commit(
+                        session, "pickready.generate_proctoring_report", args=[str(link_id)]
+                    )
+                    # Its own task for the same reason: a V-HINT draft that fails
+                    # never takes the assessment report with it. It returns at
+                    # once for a job whose V-HINT settings are not locked.
+                    dispatch_after_commit(
+                        session, "pickready.generate_vhint_analysis", args=[str(link_id)],
+                        resource_type="job_candidate_link", resource_id=link.id,
+                        idempotent=True,
+                    )
+                await session.commit()
     _run(_task())
 
 
@@ -1341,6 +1311,7 @@ def run_functional_assessment(link_id: str):
 def generate_vhint_analysis(link_id: str):
     """Write one V-HINT Analysis from the stored report. A draft that never
     meets the rules raises: nothing is written and the job reads failed."""
+    from app.core.db import commit_before_model_calls
     from app.services import locks
     from app.services.vhint import generation
 
@@ -1349,12 +1320,15 @@ def generate_vhint_analysis(link_id: str):
         if tenant_id is None:
             logger.warning("vhint.link_missing link_id=%s", link_id)
             return
-        async with _tenant_worker_session(tenant_id) as session:
-            if not await locks.try_advisory_lock(session, locks.SCORING, link_id):
+        async with locks.lease(locks.SCORING, link_id) as acquired:
+            if not acquired:
                 logger.info("vhint.already_running link_id=%s", link_id)
                 return
-            await generation.generate(session, uuid.UUID(str(link_id)))
-            await session.commit()
+            async with _tenant_worker_session(tenant_id) as session:
+                # REL-D12: no transaction is held across the model call.
+                async with commit_before_model_calls(session):
+                    await generation.generate(session, uuid.UUID(str(link_id)))
+                await session.commit()
     _run(_task())
 
 
@@ -1556,6 +1530,44 @@ def purge_closed_job_assessments():
                     "job_assessment_retention.swept due=%d purged=%d incomplete=%d",
                     len(due), purged, incomplete,
                 )
+    _run(_task())
+
+
+@task(
+    name="pickready.erase_archived_tenant_objects",
+    queue=Queue.DATA_DUTIES,
+    rls="bypass",
+    rls_reason="a sweep: deleted companies are read across every tenant",
+)
+def erase_archived_tenant_objects():
+    """Erase a deleted (archived) company's stored files once its retention
+    window has passed (W-43, SEC-D11). Asks the table; one tenant per
+    transaction; never gives up, and past `ATTEMPTS_BEFORE_ALARM` the log
+    line becomes an error."""
+    from app.services import deletion_requests, tenant_deletion
+
+    async def _task():
+        async with _worker_session() as session:
+            due = await tenant_deletion.tenants_due_for_erasure(session)
+            for tenant in due:
+                finished = await tenant_deletion.erase_objects(session, tenant)
+                tenant_id = tenant.id
+                attempts = tenant.objects_erase_attempts
+                failure = tenant.objects_erase_last_failure
+                await session.commit()
+                if finished:
+                    continue
+                log = (
+                    logger.error
+                    if attempts >= deletion_requests.ATTEMPTS_BEFORE_ALARM
+                    else logger.warning
+                )
+                log(
+                    "tenant_deletion.objects_unfinished tenant_id=%s attempts=%d failure=%s",
+                    tenant_id, attempts, failure,
+                )
+            if due:
+                logger.info("tenant_deletion.objects_swept due=%d", len(due))
     _run(_task())
 
 
@@ -1802,11 +1814,14 @@ def yukti_score_profile(profile_id: str):
     second paid reading of the same resume. Dispatched by
     `pickready.parse_resume` after its commit, and by nothing else.
     """
+    from app.core.db import commit_before_model_calls
     from app.services import matching
 
     async def _task():
         async with _worker_session() as session:
-            await matching.score_profile(session, profile_id)
+            # REL-D12: no transaction is held across the Yukti model calls.
+            async with commit_before_model_calls(session):
+                await matching.score_profile(session, profile_id)
     _run(_task())
 
 
@@ -1911,8 +1926,15 @@ def sweep_consent_lifecycle():
     ONE ROW AT A TIME, COMMITTING AS IT GOES, and never one bulk statement. A
     sweep over the whole databank that failed half way through a single
     transaction would roll back the letters it had already sent, and the next
-    run would send them again to everybody who had received one. Per candidate,
-    the stamp and its letter land together or neither does.
+    run would send them again to everybody who had received one.
+
+    "WARNED" IS WRITTEN BY THE SEND RESULT, NEVER BEFORE IT (W-46, findings
+    REL-D14 and X-06). The deletion stages trust the warning stamps, so a stamp
+    is written only after the transport accepted the letter. The sweep sends
+    each letter itself and stamps on success; a refused send (SES sandbox, a
+    bad address, an outage) leaves the person un-warned, its failed delivery
+    audited by the send path, and is counted and logged here as a
+    degradation. Tomorrow's sweep tries again, because nothing was latched.
 
     Both clocks are evaluated INDEPENDENTLY (C6): consent expiry and dormancy
     are different facts, and the erasure records WHICH applied, so a complaint
@@ -1933,7 +1955,25 @@ def sweep_consent_lifecycle():
         deletion_armed = settings.consent_auto_deletion_enabled
         now = cl.utcnow()
         reminded = warned = erased = would_erase = 0
-        dormancy_warned = 0
+        dormancy_warned = unsent = 0
+
+        async def _letter_went_out(session, candidate, template: str, context: dict) -> bool:
+            """Send one letter now and say whether the transport accepted it.
+            A refusal is recorded (the send path audits it) and committed, so
+            the record survives while the person stays un-warned."""
+            nonlocal unsent
+            try:
+                await _send_email_async(session, None, candidate.email, template, context)
+            except DeliveryError as err:
+                unsent += 1
+                logger.warning(
+                    "consent.letter_not_sent candidate_id=%s template=%s error=%s "
+                    "-- left un-warned, retried by the next sweep",
+                    candidate.id, template, err.error_name,
+                )
+                await session.commit()
+                return False
+            return True
 
         async with _worker_session() as session:
             # Keyset pages, never the whole databank in one list (PERF-D03):
@@ -2013,18 +2053,12 @@ def sweep_consent_lifecycle():
                         continue
 
                     if dormancy == cl.DORMANCY_WARNING_DUE and candidate.email:
-                        candidate.dormancy_warning_sent_at = now
-                        await session.commit()
-                        dispatch(
-                            "pickready.send_email",
-                            args=[
-                                None,
-                                candidate.email,
-                                "dormancy_deletion_warning",
-                                {},
-                            ],
-                        )
-                        dormancy_warned += 1
+                        if await _letter_went_out(
+                            session, candidate, "dormancy_deletion_warning", {}
+                        ):
+                            candidate.dormancy_warning_sent_at = now
+                            await session.commit()
+                            dormancy_warned += 1
                         # AT MOST ONE LETTER PER CANDIDATE PER SWEEP. The two
                         # clocks are independent and can both come due, and two
                         # letters about deletion in one morning reads as a fault
@@ -2033,16 +2067,16 @@ def sweep_consent_lifecycle():
                         # stamp that was not written: tomorrow's sweep sends it.
                         continue
 
-                    # THE STAMP IS WRITTEN BEFORE THE LETTER IS DISPATCHED, and
-                    # that ordering is deliberate. `dispatch` RAISES, so a failed
-                    # enqueue leaves a stamp and no letter: the candidate keeps the
-                    # full window and is simply not written to, which costs them
-                    # nothing. The other order risks a letter with no stamp, and
-                    # the next sweep would send it again, and the one after that,
-                    # for ever.
+                    # THE LETTER GOES FIRST, THE STAMP AND TOKEN AFTER IT (W-46).
+                    # A stamp with no letter would let the deletion stages run
+                    # on a warning nobody received. A letter whose stamp then
+                    # fails to commit is sent again tomorrow, which is the safe
+                    # direction. The token is stored only with the stamp, so a
+                    # refused send never replaces the live link of an earlier
+                    # letter.
                     #
-                    # THE TOKEN IS MINTED AND STORED IN THE SAME UNIT OF WORK AS
-                    # THE STAMP, and its URL is built in the same expression that
+                    # THE TOKEN IS MINTED IN THE SAME UNIT OF WORK AS THE
+                    # STAMP, and its URL is built in the same expression that
                     # reads the address it is sent to. That pairing is the whole
                     # mitigation for the hazard the templates' own comment names:
                     # a per-candidate slot in a letter the sweep sends inside a
@@ -2052,48 +2086,45 @@ def sweep_consent_lifecycle():
                     # variable that could survive an iteration.
                     if stage == cl.STAGE_REMINDER_DUE and candidate.email:
                         minted = consent_renewal.mint(now=now)
-                        await consent_renewal.store_token(session, candidate.id, minted)
-                        candidate.consent_reminder_sent_at = now
-                        await session.commit()
-                        dispatch(
-                            "pickready.send_email",
-                            args=[
-                                None,
-                                candidate.email,
-                                "consent_renewal_reminder",
-                                {"renewal_url": consent_renewal.renewal_url(minted.token)},
-                            ],
-                        )
-                        reminded += 1
+                        if await _letter_went_out(
+                            session, candidate, "consent_renewal_reminder",
+                            {"renewal_url": consent_renewal.renewal_url(minted.token)},
+                        ):
+                            await consent_renewal.store_token(session, candidate.id, minted)
+                            candidate.consent_reminder_sent_at = now
+                            await session.commit()
+                            reminded += 1
                     elif stage == cl.STAGE_FINAL_WARNING_DUE and candidate.email:
                         minted = consent_renewal.mint(now=now)
-                        await consent_renewal.store_token(session, candidate.id, minted)
-                        candidate.consent_final_warning_at = now
-                        await session.commit()
-                        dispatch(
-                            "pickready.send_email",
-                            args=[
-                                None,
-                                candidate.email,
-                                "consent_final_warning",
-                                {"renewal_url": consent_renewal.renewal_url(minted.token)},
-                            ],
-                        )
-                        warned += 1
+                        if await _letter_went_out(
+                            session, candidate, "consent_final_warning",
+                            {"renewal_url": consent_renewal.renewal_url(minted.token)},
+                        ):
+                            await consent_renewal.store_token(session, candidate.id, minted)
+                            candidate.consent_final_warning_at = now
+                            await session.commit()
+                            warned += 1
 
                 # Every row on the page is committed; let the identity map go.
                 session.expunge_all()
 
         logger.info(
-            "consent.sweep reminded=%d warned=%d dormancy_warned=%d erased=%d "
-            "would_erase=%d deletion_armed=%s",
+            "consent.sweep reminded=%d warned=%d dormancy_warned=%d unsent=%d "
+            "erased=%d would_erase=%d deletion_armed=%s",
             reminded,
             warned,
             dormancy_warned,
+            unsent,
             erased,
             would_erase,
             deletion_armed,
         )
+        if unsent:
+            logger.warning(
+                "consent.sweep_degraded %d letter(s) were refused by the mail "
+                "transport; those people stay un-warned until a send succeeds.",
+                unsent,
+            )
         if would_erase and not deletion_armed:
             logger.warning(
                 "consent.sweep_not_armed %d candidate(s) meet a deletion "
@@ -3311,8 +3342,8 @@ def notify_support_message(thread_id: str, message_id: str):
                     "pickready.send_email",
                     args=[
                         # The staff notification is a PLATFORM email and
-                        # carries no tenant, so it uses the default sender
-                        # rather than the customer's own verified one: sending
+                        # carries no tenant, so it uses the platform sender
+                        # rather than anything of the customer's: sending
                         # Vivekium's internal queue notice as the customer
                         # would be wrong in both directions.
                         str(thread.tenant_id)

@@ -18,7 +18,7 @@ import pytest
 from app.api import emails, health, portal
 from app.core import db
 from app.services import billing_webhook, monthly_plans
-from app.services.email_senders import lifecycle
+from app.services.mailbox import address as lifecycle
 from app.workers.entrypoints import lambda_worker, webhooks
 from app.workers.runtime import PermanentTaskFailure
 
@@ -119,7 +119,7 @@ def test_the_bgv_inquiry_send_is_rate_limited():
     ["security@vivekium.com", "a@mail.vivekium.com", "Security@VIVEKIUM.COM"],
 )
 def test_a_tenant_cannot_send_as_the_platform_domain(address):
-    with pytest.raises(lifecycle.SenderDomainBlocked, match="platform"):
+    with pytest.raises(lifecycle.AddressDomainBlocked, match="platform"):
         lifecycle.validate_business_email(address)
 
 
@@ -176,7 +176,7 @@ def test_every_identity_rebind_ends_the_old_sessions():
 
 
 def test_the_bounce_handler_and_the_inquiry_send_lock_their_row():
-    senders = (APP / "api" / "email_senders.py").read_text(encoding="utf-8")
+    senders = (APP / "api" / "ses_events.py").read_text(encoding="utf-8")
     assert ".where(EmailLog.provider_message_id == provider_message_id)\n            .with_for_update()" in senders
     tasks = (APP / "workers" / "tasks.py").read_text(encoding="utf-8")
     assert "with_for_update=True" in tasks[tasks.index("def send_bgv_inquiry") :]

@@ -693,6 +693,7 @@ async def start_conversation(
             job.tenant_id,
             entitlements.ACTION_START_ASSESSMENT,
             role_classification=job.role_classification,
+            starting_conversation_id=conversation.id,
         )
         if refused is not None:
             logger.warning(

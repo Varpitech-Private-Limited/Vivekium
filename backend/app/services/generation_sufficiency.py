@@ -77,7 +77,6 @@ on a public page, neutral and precise in an internal report.
 | services/lifecycle_email      | email_joined                    | email_composition         | candidate-facing | `lifecycle_email_state` |
 | services/lifecycle_email      | email_databank_invitation       | email_composition         | candidate-facing | `lifecycle_email_state` |
 | services/lifecycle_email      | email_question_bank_reminder    | email_composition         | internal         | `lifecycle_email_state` |
-| services/email_templates      | none, a fixed catalogue in code | none                      | candidate-facing | no model call, nothing to gate |
 
 Generators OUTSIDE this change, listed so the next reader does not think the
 sweep was complete: the live conversation (`services/interviewer`,

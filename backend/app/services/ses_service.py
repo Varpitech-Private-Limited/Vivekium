@@ -63,7 +63,6 @@ _TAG_SAFE = re.compile(r"^[A-Za-z0-9_-]{1,256}$")
 #: operator reading `email_log` are looking at the same words.
 _TAG_KEYS: tuple[str, ...] = (
     "tenant_id",
-    "sender_id",
     "candidate_id",
     "job_id",
     "notification_id",

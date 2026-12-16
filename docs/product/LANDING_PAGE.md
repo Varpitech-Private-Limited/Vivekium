@@ -128,7 +128,7 @@ Rulings: the pricing copy's "End-to-end talent acquisition tool" is replaced by 
 | How it works | After the step where the client gets the analysis, add: "The analysis also shows Join and Stay." |
 | New block | Titled "Will they join? Will they stay?", with the paragraph and three points below, and a drawn report picture |
 | Sample report page (`/report`) | The Join and Stay section for the sample candidate, below |
-| Pricing | No change. Same report, same credit (O-J2 open; built as one credit, V-39) |
+| Pricing | No change. Same report, same credit (one credit, V-39; confirmed 2026-12-16, W-49) |
 | FAQ | None: the page has no FAQ section. The three answers are kept below for later (V-58) |
 
 "What you get" and "How it works" are the names on the owner's page; this repository's page had no section by either name on 2026-12-14, so each line goes where the page does that job.

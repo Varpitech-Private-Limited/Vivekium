@@ -33,7 +33,6 @@ from app.services.delivery_errors import DeliveryError, PermanentDeliveryError, 
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "company_sender_allowed",
     "on_platform_domain",
     "primary",
     "send_email_async",
@@ -70,13 +69,6 @@ def transport() -> str:
 
 def on_platform_domain(address: str) -> bool:
     return address.strip().lower().rpartition("@")[2] == PLATFORM_EMAIL_DOMAIN
-
-
-def company_sender_allowed(address: str) -> bool:
-    """Whether a company's registered sender may be the From: only when SES is
-    the primary (the relay accepts our domain alone), and never on our own
-    domain, which would let a company write as Vivekium."""
-    return primary() == "ses" and not on_platform_domain(address)
 
 
 def _sender_allowed(address: str) -> bool:

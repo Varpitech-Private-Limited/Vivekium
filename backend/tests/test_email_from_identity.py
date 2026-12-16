@@ -2,10 +2,11 @@
 
 Four things are pinned:
 
-* the single From resolver (`services/email_sender_resolution`): a company's
-  ACTIVE sender, else the platform address under the company name as a
-  RECORDED fallback, `noreply@vivekium.com` for security codes and
-  `contact@vivekium.com` for other platform mail;
+* the single From resolver (`services/email_sender_resolution`): outside a
+  connected mailbox, a company's mail leaves from the platform address under
+  the company name as a RECORDED fallback (the registered company sender was
+  removed on 2026-12-16, W-45), `noreply@vivekium.com` for security codes
+  and `contact@vivekium.com` for other platform mail;
 * the same answers end to end on a real database, through the real worker
   functions with only the SES client replaced by a fake (`email_log.from_*`
   and the delivery audit row carry the fallback, never a silent one);
@@ -23,7 +24,6 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings, get_settings
-from app.models.email_sender import SENDER_ACTIVE, SENDER_DISABLED
 from app.services import email_sender_resolution as resolution
 from app.services import email_outbox, platform_email, ses_service
 from app.workers import tasks
@@ -37,13 +37,6 @@ TENANT = SimpleNamespace(id=uuid.uuid4(), name="Acme Corp")
 def ses_provider(monkeypatch):
     """This module is the SES provider; `test_platform_email` is the relay."""
     monkeypatch.setattr(get_settings(), "email_provider", "ses")
-
-
-def _sender(status: str = SENDER_ACTIVE, tenant_id: uuid.UUID = TENANT.id):
-    return SimpleNamespace(
-        id=uuid.uuid4(), tenant_id=tenant_id, email="hr@acme.test", name="Rahul",
-        status=status,
-    )
 
 
 # ── The resolver, no database ────────────────────────────────────────────────
@@ -62,18 +55,9 @@ def test_platform_mail_comes_from_contact() -> None:
     assert identity.source == resolution.SOURCE_PLATFORM
 
 
-def test_an_active_company_sender_is_the_from_under_the_company_name() -> None:
-    sender = _sender()
-    identity = resolution.tenant_identity(TENANT, sender)
-    assert identity.email == "hr@acme.test"
-    assert identity.name == "Acme Corp"
-    assert identity.source == resolution.SOURCE_COMPANY_SENDER
-    assert identity.sender_id == sender.id
-
-
-def test_no_sender_falls_back_to_contact_and_the_fallback_is_logged(caplog) -> None:
+def test_company_mail_falls_back_to_contact_and_the_fallback_is_logged(caplog) -> None:
     with caplog.at_level(logging.WARNING, logger=resolution.logger.name):
-        identity = resolution.tenant_identity(TENANT, None)
+        identity = resolution.tenant_identity(TENANT)
     assert identity.email == "contact@vivekium.com"
     assert identity.name == "Acme Corp via Vivekium"
     assert identity.source == resolution.SOURCE_PLATFORM_FALLBACK
@@ -81,42 +65,18 @@ def test_no_sender_falls_back_to_contact_and_the_fallback_is_logged(caplog) -> N
     assert str(TENANT.id) in caplog.text
 
 
-@pytest.mark.parametrize(
-    "sender",
-    [_sender(SENDER_DISABLED), _sender(tenant_id=uuid.uuid4())],
-    ids=["not active", "another tenant's"],
-)
-def test_a_sender_that_cannot_send_is_refused_not_used(sender) -> None:
-    with pytest.raises(ValueError):
-        resolution.tenant_identity(TENANT, sender)
-
-
-async def test_platform_mail_ignores_a_tenant_default_sender(monkeypatch) -> None:
-    async def _boom(session, tenant_id):
-        raise AssertionError("platform mail must not look for a company sender")
-
-    monkeypatch.setattr(resolution, "default_active_sender", _boom)
+def test_platform_templates_are_platform_mail_even_with_a_tenant() -> None:
     for tenant, template in ((None, "staff_invite"), (TENANT, "client_invite"),
                              (TENANT, "credit_invoice")):
-        identity = await resolution.resolve_identity(
-            None, tenant=tenant, template_name=template
-        )
+        identity = resolution.resolve_identity(tenant=tenant, template_name=template)
         assert identity.source == resolution.SOURCE_PLATFORM
         assert identity.email == "contact@vivekium.com"
 
 
-async def test_tenant_mail_looks_up_the_default_sender(monkeypatch) -> None:
-    sender = _sender()
-
-    async def _default(session, tenant_id):
-        assert tenant_id == TENANT.id
-        return sender
-
-    monkeypatch.setattr(resolution, "default_active_sender", _default)
-    identity = await resolution.resolve_identity(
-        None, tenant=TENANT, template_name="staff_invite"
-    )
-    assert identity.email == "hr@acme.test"
+def test_tenant_mail_is_the_recorded_fallback() -> None:
+    identity = resolution.resolve_identity(tenant=TENANT, template_name="staff_invite")
+    assert identity.source == resolution.SOURCE_PLATFORM_FALLBACK
+    assert identity.email == "contact@vivekium.com"
 
 
 # ── The boot check ───────────────────────────────────────────────────────────
@@ -160,17 +120,17 @@ class _FakeSes:
 async def test_the_ses_call_carries_the_resolved_from_and_the_reply_to(monkeypatch) -> None:
     fake = _FakeSes()
     monkeypatch.setattr(ses_service, "_ses_client", lambda: fake)
-    identity = resolution.tenant_identity(TENANT, _sender())
+    identity = resolution.tenant_identity(TENANT)
     message_id = await tasks._deliver_email(
         to="cand@example.test", subject="Hello", html="<p>x</p>", text="x",
         identity=identity, reply_to="conversations+tok@reply.test",
     )
     assert message_id == "fake-ses-id"
     [call] = fake.sent
-    assert call["FromEmailAddress"] == "hr@acme.test"
+    assert call["FromEmailAddress"] == "contact@vivekium.com"
     assert call["Destination"] == {"ToAddresses": ["cand@example.test"]}
     raw = call["Content"]["Raw"]["Data"].decode()
-    assert "From: Acme Corp <hr@acme.test>" in raw
+    assert "Acme Corp via Vivekium" in raw
     assert "Reply-To: conversations+tok@reply.test" in raw
 
 
@@ -201,7 +161,7 @@ async def test_production_refuses_an_untracked_send(monkeypatch) -> None:
 @pytest.fixture
 async def world():
     if not await comms_world.reachable():
-        pytest.skip("no database reachable: the sender resolution tests did not run")
+        pytest.skip("no database reachable: the From resolution tests did not run")
     sessions = comms_world.factory()
     w = await comms_world.seed(sessions)
     try:
@@ -259,29 +219,7 @@ async def _queue_and_send(world) -> dict:
     )[0]
 
 
-async def test_lifecycle_mail_leaves_from_the_default_company_sender(
-    world, fake_ses
-) -> None:
-    sender_id = await comms_world.add_sender(
-        comms_world.factory(), world, is_default=True
-    )
-    email = (
-        await comms_world.rows(
-            comms_world.factory(),
-            "SELECT email FROM client_email_senders WHERE id = :id",
-            {"id": str(sender_id)},
-        )
-    )[0]["email"]
-    row = await _queue_and_send(world)
-    [call] = fake_ses
-    assert call["from_email"] == email
-    assert call["from_name"] == await _tenant_name(world)
-    assert (row["transport"], row["from_email"], row["from_source"]) == (
-        "ses", email, "company_sender",
-    )
-
-
-async def test_lifecycle_mail_with_no_sender_records_the_fallback(
+async def test_lifecycle_mail_with_no_mailbox_records_the_fallback(
     world, fake_ses, caplog
 ) -> None:
     with caplog.at_level(logging.WARNING):
@@ -323,24 +261,9 @@ def stub_render(monkeypatch):
     monkeypatch.setattr(email_render, "render", _render)
 
 
-async def test_tenant_templates_use_the_company_sender_and_platform_ones_do_not(
+async def test_platform_templates_stay_platform_mail(
     world, fake_ses, stub_render
 ) -> None:
-    sender_id = await comms_world.add_sender(
-        comms_world.factory(), world, is_default=True
-    )
-    email = (
-        await comms_world.rows(
-            comms_world.factory(),
-            "SELECT email FROM client_email_senders WHERE id = :id",
-            {"id": str(sender_id)},
-        )
-    )[0]["email"]
-
-    audit = await _send_template(world, "staff_invite")
-    assert fake_ses[-1]["from_email"] == email
-    assert audit["from_source"] == "company_sender" and audit["from_email"] == email
-
     audit = await _send_template(world, "client_invite")
     assert fake_ses[-1]["from_email"] == "contact@vivekium.com"
     assert audit["from_source"] == "platform"
@@ -368,7 +291,7 @@ GONE = re.compile(
 #: Manager secret has no undo and is the owner's call. The hygiene test pins it
 #: as present and granted to no service, and the placeholder test as unread.
 EXEMPT = (
-    BACKEND / "tests" / "test_company_sender_ses.py",
+    BACKEND / "tests" / "test_email_from_identity.py",
     BACKEND / "tests" / "test_deploy_secret_hygiene.py",
     BACKEND / "tests" / "test_placeholder_secret.py",
 )

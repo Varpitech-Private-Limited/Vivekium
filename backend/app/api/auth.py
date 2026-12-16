@@ -308,7 +308,7 @@ async def firebase_session(
     # verification, so calling it directly blocked the event loop for the
     # whole trip, on the busiest path in the product. Every other blocking
     # vendor call in this tree is already offloaded (document_storage,
-    # ses_service, email_senders/eligibility); this was the one that was
+    # ses_service); this was the one that was
     # missed. `HTTPException` propagates out of the threadpool unchanged.
     identity = await run_in_threadpool(firebase_auth.verify_id_token, body.id_token)
 

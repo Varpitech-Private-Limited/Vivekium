@@ -422,12 +422,51 @@ async def is_billing_exempt(session: AsyncSession, tenant_id: uuid.UUID) -> bool
     return bool(flag)
 
 
+_OPEN_ASSESSMENTS_SQL = text(
+    """
+    SELECT j.role_classification, count(*) AS n
+      FROM assessment_conversations c
+      JOIN jobs j ON j.id = c.job_id
+     WHERE c.tenant_id = :tid
+       AND c.invitation_sent_at IS NOT NULL
+       AND c.completed_at IS NULL
+       AND c.credit_reconciled_at IS NULL
+       AND c.id IS DISTINCT FROM CAST(:exclude AS uuid)
+     GROUP BY j.role_classification
+    """
+)
+
+
+async def _open_assessment_subunits(
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    *,
+    exclude_conversation_id: uuid.UUID | None,
+) -> int:
+    """What the company's open invitations and running assessments will cost
+    when they complete: invited, not completed, not yet settled by the
+    reconciliation sweep. Each at its own job's role rate."""
+    rows = (
+        await session.execute(
+            _OPEN_ASSESSMENTS_SQL,
+            {
+                "tid": str(tenant_id),
+                "exclude": str(exclude_conversation_id) if exclude_conversation_id else None,
+            },
+        )
+    ).all()
+    return sum(
+        consumption_subunits(EVENT_COMPLETED, role) * n for role, n in rows
+    )
+
+
 async def can_start_assessment(
     session: AsyncSession,
     tenant_id: uuid.UUID,
     *,
     role_classification: str | None,
     count: int = 1,
+    starting_conversation_id: uuid.UUID | None = None,
 ) -> tuple[bool, Decimal, Decimal]:
     """May `count` assessments START against a job of this classification?
 
@@ -451,8 +490,19 @@ async def can_start_assessment(
     the start route in `api/assessment_conversation`), because two batches
     that each fit the balance are not jointly covered by it, and the start is
     the last moment the work is still a choice.
+
+    OPEN WORK IS RESERVED (W-47, finding SVC-03). Every invitation still open
+    and every assessment still running will be charged when it completes, so
+    `required` adds one completed-assessment credit for each of them. Without
+    that, a pool of one credit let a recruiter invite one person per request
+    and every one of them passed. `starting_conversation_id` is the
+    conversation whose START is being asked: it is already among the open
+    ones, so it is left out there and counted once, as `count`. The question
+    runs under a per-company advisory lock held until the caller's commit, so
+    two invitations or starts racing each other are answered one after the
+    other and the second sees the first one's row.
     """
-    from app.models.billing import EVENT_COMPLETED
+    from app.services import locks
 
     if count < 1:
         # A programming error: an empty batch starts nothing and asks nothing,
@@ -469,7 +519,11 @@ async def can_start_assessment(
     # summed a balance still carrying expired credits would START an assessment
     # the customer cannot pay for, and the first anyone would hear of it is the
     # deduction that takes them negative.
+    await locks.advisory_xact_lock(session, locks.CREDIT_GATE, tenant_id)
     await credit_lots.expire_due(session, tenant_id)
+    required += await _open_assessment_subunits(
+        session, tenant_id, exclude_conversation_id=starting_conversation_id
+    )
     balance = await balance_subunits(session, tenant_id)
     return (
         balance >= required,

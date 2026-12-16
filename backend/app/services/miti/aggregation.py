@@ -21,9 +21,9 @@ for a dimension band, because both are checkable against the evidence they
 cite. It is NOT tolerable for the step that turns five bands into the grade a
 client reads and a hiring decision rests on. If aggregation sampled, then two
 runs over identical inputs could produce different grades, and there would be no
-way to tell a rubric problem from noise -- which is precisely the argument
-`TASK_TEMPERATURE` already makes for scoring calls, applied to the one step that
-cannot be re-asked.
+way to tell a rubric problem from noise -- and the models accept no temperature
+but their default (AI-05), so this one step that cannot be re-asked is the one
+that must be code.
 
 THE THREE BAND CAPS ARE APPLIED HERE
 --------------------------------------

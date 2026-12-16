@@ -45,8 +45,14 @@ const HEALTH_CHIP: Record<IntelligenceHealth, { label: string; tone: string }> =
   },
 };
 
+// FE-15: a composite index, ratio or score-like unit is shown as the server's
+// health word, never as a decimal. Durations, money and process percentages
+// are operational facts and keep their number.
+const WORD_ONLY_UNITS = new Set(["index", "ratio", "points"]);
+
 function formatValue(metric: IntelligenceMetric): string {
   if (metric.value === null) return "";
+  if (WORD_ONLY_UNITS.has(metric.unit)) return HEALTH_CHIP[metric.status].label;
   const value = Number.isInteger(metric.value)
     ? metric.value.toString()
     : metric.value.toFixed(2);

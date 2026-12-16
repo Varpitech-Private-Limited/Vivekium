@@ -1035,6 +1035,10 @@ def test_the_interview_manager_holds_only_what_section_13_grants() -> None:
         # through a colleague, which is how a bug loses the detail that made
         # it actionable. Migration 0093 seeds it and states the same reason.
         caps.OPEN_SUPPORT_THREADS,
+        # Owner 2026-12-16 (W-41): every role that reads the V-HINT Analysis
+        # may say whether it was accurate. Reads nothing more, changes nothing
+        # in the pipeline; migration 0150 seeds it.
+        caps.GIVE_AI_FEEDBACK,
     }
     for capability in INTERVIEW_MANAGER_MUST_NOT:
         assert not caps.DEFAULT_PERMISSION_MATRIX[Role.interview_manager].get(

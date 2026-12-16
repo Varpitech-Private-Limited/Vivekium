@@ -74,3 +74,24 @@ describe("the apply dialog", () => {
     }
   });
 });
+
+describe("the paged search (SEC-A09)", () => {
+  it("loads the next page through the server's cursor", async () => {
+    const SECOND = { id: "job-2", title: "Data Analyst", company_name: "Acrm Corp" };
+    http.apiGet.mockImplementation(async (path: string) => {
+      if (path === "/portal/jobs") return { jobs: [] };
+      if (path === "/portal/jobs?search=data") return { jobs: [LISTED], next_cursor: "c+1" };
+      if (path === "/portal/jobs?search=data&cursor=c%2B1") return { jobs: [SECOND], next_cursor: null };
+      throw new Error(`unexpected read ${path}`);
+    });
+    render(<PortalJobsPage />);
+    fireEvent.change(screen.getByRole("searchbox", { name: /Search jobs/ }), {
+      target: { value: "data" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Show more roles" }));
+
+    await screen.findByText("Data Analyst");
+    expect(screen.getByText("Data Engineer")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show more roles" })).toBeNull();
+  });
+});

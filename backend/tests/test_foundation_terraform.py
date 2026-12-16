@@ -95,9 +95,13 @@ def test_live_alias_is_the_one_thing_terraform_does_not_own():
             # Aurora upgrades its own minor version; a pinned one would plan a rejected downgrade.
             assert fields.strip() == "engine_version", f"{where}: only engine_version may be ignored here"
             continue
+        if where == "infra/modules/nat/main.tf":
+            # W-33: each NAT instance the group launches takes the Elastic IP itself at boot.
+            assert fields.strip() == "instance, network_interface, associate_with_private_ip", f"{where}: only the address binding may be ignored"
+            continue
         assert "function_version" in fields, f"{where}: ignore_changes [{fields}] hides drift outside the live alias exception"
     assert all(
-        where.startswith(("infra/modules/functions/", "infra/modules/webhooks/", "infra/modules/database/"))
+        where.startswith(("infra/modules/functions/", "infra/modules/webhooks/", "infra/modules/database/", "infra/modules/nat/"))
         for where, _ in ignores
     )
 
@@ -202,7 +206,8 @@ def test_only_the_migration_function_reads_the_master_secret():
     shared_env = re.search(r"env = merge\(var\.environment, \{(.*?)\}\)", main, re.S).group(1)
     assert "DB_SECRET_ARN" not in shared_env
     assert 'DB_IAM_USER             = "vivekium_app"' in shared_env
-    assert 'DB_POOL_SIZE            = "1"' in shared_env and 'DB_MAX_OVERFLOW         = "0"' in shared_env
+    # REL-D05: two, so one in-request side session does not wait 30 s; kept small (W-35).
+    assert 'DB_POOL_SIZE            = "2"' in shared_env and 'DB_MAX_OVERFLOW         = "0"' in shared_env
 
 
 def test_the_database_closes_idle_connections_so_it_can_pause():
@@ -238,10 +243,12 @@ def test_google_domain_verification_survives_delegation():
 
 
 def test_nat_leaves_ap_south_1a_and_domain_names_are_optional():
-    """2026-12-09: no t4g.nano in ap-south-1a, and the old holder kept the four names."""
+    """2026-12-09: no t4g.nano in ap-south-1a, and the old holder kept the four names.
+    W-33: the self-replacing group spans both zones, so a capacity failure in one
+    zone starts the replacement in the other."""
     main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
-    assert "module.network.public_subnet_ids[1]" in main
-    assert "public_subnet_ids[0]" not in main
+    assert "public_subnet_ids        = module.network.public_subnet_ids" in main
+    assert "vpc_zone_identifier = var.public_subnet_ids" in (REPO / "infra" / "modules" / "nat" / "main.tf").read_text(encoding="utf-8")
     edge = (REPO / "infra" / "modules" / "edge" / "distribution.tf").read_text(encoding="utf-8")
     assert "aliases             = var.attach_domain_names ? var.domain_names : []" in edge
     variables = (PRODUCTION / "variables.tf").read_text(encoding="utf-8")
@@ -266,7 +273,8 @@ def test_the_nat_swaps_before_installing_and_a_new_script_means_a_new_instance()
     assert script.index("swapon /swapfile") < script.index("dnf install")
     assert '[ "$installed" = 1 ]' in script
     nat = (REPO / "infra" / "modules" / "nat" / "main.tf").read_text(encoding="utf-8")
-    assert "user_data_replace_on_change = true" in nat
+    # W-33: a new script is a new launch template version, rolled out by instance refresh.
+    assert "version = aws_launch_template.this.latest_version" in nat and "instance_refresh {" in nat
     production = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
     assert re.search(r'module "nat".*?ami_id\s*=\s*"ami-[0-9a-f]+"', production, re.S), "production pins the NAT image"
 
@@ -419,3 +427,45 @@ def test_base_images_are_pinned_by_digest_and_node_is_a_supported_release():
         assert froms and all(re.search(r"@sha256:[0-9a-f]{64}$", f) for f in froms), (name, froms)
     frontend = (REPO / "frontend" / "Dockerfile").read_text(encoding="utf-8")
     assert "node:24-alpine" in frontend and "npm install" not in frontend
+
+
+def test_the_release_role_cannot_delete_the_database_or_a_backup():
+    """W-40: the only deletion left is the temporary release-<sha> snapshot."""
+    roles = _source(REPO / "infra" / "bootstrap" / "roles.tf")
+    guard = re.search(r'data "aws_iam_policy_document" "release_guardrails" \{(.*)\n\}', roles, re.S).group(1)
+    for action in ("rds:DeleteDBCluster", "rds:DeleteDBInstance", "rds:DeleteDBClusterAutomatedBackup",
+                   "rds:DeleteDBSnapshot", "backup:DeleteRecoveryPoint", "dynamodb:DeleteBackup"):
+        assert f'"{action}"' in guard, action
+    snap = re.search(r'sid\s*=\s*"OnlyTemporaryReleaseSnapshotsMayBeDeleted"(.*?)\n  \}', guard, re.S).group(1)
+    assert '"rds:DeleteDBClusterSnapshot"' in snap and "cluster-snapshot:release-*" in snap and "not_resources" in snap
+    release = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert 'snapshot="release-${GITHUB_SHA::12}"' in release, "release.yml no longer names its snapshots release-<sha>"
+
+
+def test_guardduty_and_config_are_in_bootstrap_and_the_release_cannot_stop_them():
+    """W-36: smallest settings, daily Config recording, MEDIUM findings mailed."""
+    detection = _source(REPO / "infra" / "bootstrap" / "detection.tf")
+    assert 'resource "aws_guardduty_detector"' in detection and "enable                       = true" in detection
+    assert 'recording_frequency = "DAILY"' in detection and "all_supported = false" in detection
+    assert 'numeric = [">=", 4]' in detection
+    roles = _source(REPO / "infra" / "bootstrap" / "roles.tf")
+    assert re.search(r'"NoSecurityServiceTampering".*?"guardduty:\*", "config:\*"', roles, re.S)
+
+
+def test_public_and_worker_functions_hold_reserved_concurrency():
+    """W-34: no WAF, so a flood is bounded by reservation (the account pool is 400,
+    AWS keeps 100 unreserved) and the budget warns at 50 and 80 percent."""
+    main = _source(MODULES / "functions" / "main.tf")
+    values = dict(re.findall(r'\b(api|web|worker|worker-long|migrate)\s*=\s*\{[^{}]*?reserved = (\d+|null)', main))
+    assert values == {"api": "100", "web": "100", "worker": "20", "worker-long": "15", "migrate": "null"}, values
+    assert sum(int(v) for v in values.values() if v != "null") <= 300
+    assert "reserved_concurrent_executions = each.value.reserved" in main
+    budget = _source(PRODUCTION / "budget.tf")
+    assert "threshold = 50" in budget and "threshold = 80" in budget
+
+
+def test_only_abandoned_raw_recording_segments_expire_by_age():
+    """INF-10: kept candidate data leaves with its job (V-30), not by a timer."""
+    storage = _source(MODULES / "storage" / "main.tf")
+    assert 'prefix = rule.value' in storage and '"assessment-raw/"' in storage
+    assert storage.count("expiration {\n        days") == 2  # incoming/ and assessment-raw/

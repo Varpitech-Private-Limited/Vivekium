@@ -1,7 +1,8 @@
-"""The ONE model call Yukti makes: a batch of resumes read against one job.
+"""The ONE model call Yukti makes: a resume read against one job.
 
-Task type `yukti_matching` (Terra, the judging tier; temperature 0.0, the
-judge policy). One call per batch of `BATCH_SIZE` candidates, with ONE
+Task type `yukti_matching` (Terra, the judging tier). One call per batch of
+`BATCH_SIZE` candidates, which is one (AI-03: no resume shares a prompt with
+another applicant's), with ONE
 corrective retry that names the exact defects, the house pattern
 `swot_analysis.draft` and the old matching batch already follow.
 

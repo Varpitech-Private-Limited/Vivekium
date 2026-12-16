@@ -43,7 +43,7 @@ function page(overrides: Partial<DashboardPage> = {}): DashboardPage {
       ai_match: "AI Match, from the resume only",
       ready_pick_grade: "Vivekium Grade",
       ready_pick_note: "Vivekium Note",
-      ready_pick_profile: "Vivekium Profile",
+      ready_pick_profile: "Candidate Evidence",
       team_review: "Team Review",
       stage: "Stage",
     },
@@ -95,7 +95,7 @@ describe("the candidate dashboard table", () => {
       "AI MatchAI Match, from the resume only",
       "Vivekium GradeVivekium Grade",
       "Vivekium NoteVivekium Note",
-      "ProfileVivekium Profile",
+      "ProfileCandidate Evidence",
       "Team ReviewTeam Review",
       "StageStage",
     ]);

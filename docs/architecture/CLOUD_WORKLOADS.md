@@ -55,7 +55,7 @@ All work is queued in SQS and keeps the `background_jobs` ledger as the status o
 |---|---|---|---|
 | **Waiting person** | `send_security_email`, `process_candidate_project`, `generate_candidate_questions`, `generate_job_swot`, `draft_job_skills`, `draft_leadership` | Function | A person watches. A container takes about a minute to start (E). Project parsing ran 13 to 26 s on the old pilot (record of 2026-11-02) |
 | **Scoring** | `run_functional_assessment`, `generate_proctoring_report` | Function, one checkpoint per stage | Mostly waiting on models. Total time is unmeasured; if a stage nears 30 minutes it is split per skill, not moved to a container |
-| **Bulk** | `run_matching`, `yukti_score_profile`, `parse_resume`, `index_document`, `parse_bgv_reply`, `process_assessment_video` (starts its container) | Functions; `run_matching` fans out one message per batch of five resumes (decided, pending: today one message runs the whole pool within 900 s) | One run over many resumes at up to 120 s a batch can exceed any single limit |
+| **Bulk** | `run_matching`, `yukti_score_profile`, `parse_resume`, `index_document`, `parse_bgv_reply`, `process_assessment_video` (starts its container) | Functions; `run_matching` fans out one message per batch of resumes, each resume judged in its own model call (decided, pending: today one message runs the whole pool within 900 s) | One run over many resumes at up to 120 s a batch can exceed any single limit |
 | **Mail** | `send_email`, `send_lifecycle_email`, `send_application_confirmation`, `send_assessment_invitation`, `send_assessment_reminder`, `notify_candidate_of_message`, `notify_support_message`, `send_bgv_inquiry`, `send_credit_warning_email`, `send_credit_invoice_email` | Function | Short; capped at the mail send rate |
 | **Data duties** | `cascade_erasure`, `release_held_assessments`, `bgv_auto_maintenance` and the timed jobs of group 4 | Function | Short, retried |
 
@@ -63,19 +63,19 @@ Today these six run on containers: matching, assessment scoring, project parsing
 
 ## 4. Group 4: timed jobs
 
-A 5 or 15 minute job keeps the database awake for ever. The replacement is: queue retries for failures, a one-time schedule at the moment something is due, and one nightly window.
+A 5 or 15 minute job keeps the database awake for ever. The replacement is: queue retries for failures, a one-time schedule at the moment something is due, and one nightly window. One exception: the outbox check runs hourly from 08:00 to 21:00 India time (owner decision W-38, 2026-12-16).
 
 | Today | Jobs | Becomes |
 |---|---|---|
-| Every 5 min | `sweep_background_jobs` | Queue redrive and dead-letter alarm; a nightly check |
+| Every 5 min | `sweep_background_jobs` | Queue redrive and dead-letter alarm; an hourly check from 08:00 to 21:00 India time (W-38) |
 | Every 5 min | `refresh_dashboard_views` | Nightly. No screen reads `dashboard_job_metrics` (the dashboard reads the live tables), so a refresh queued after every change would serve nobody |
 | Every 5 min, 15 min | `probe_code_execution`, `reconcile_coding_submissions` | Deleted (no sandbox, S-20) |
 | Every 15 min | `reconcile_job_setup`, `reconcile_queued_emails` | Delayed check queued with the work (needs the queue dispatch of rebuild task 3.5, not built); nightly check |
 | Hourly, time-bound | `remind_unsaved_skills`, `reconcile_proctoring_sessions`, `reconcile_assessment_recordings`, `release_held_assessments` | One-time schedule at the due moment: draft landed plus the reminder hours, device pause plus its grace, recording start plus its maximum length and orphan grace; `release_held_assessments` keeps the credit purchase event. Nightly check for all four |
-| Hourly, housekeeping | `reconcile_assessment_credits`, `reconcile_project_intake`, `purge_assessment_media`, `purge_closed_job_assessments`, `reconcile_candidate_erasures`, `reconcile_context_index`, `repair_semantic_index`, `purge_proctoring_events` | Nightly |
+| Hourly, housekeeping | `reconcile_assessment_credits`, `reconcile_project_intake`, `purge_assessment_media`, `purge_closed_job_assessments`, `erase_archived_tenant_objects`, `reconcile_candidate_erasures`, `reconcile_context_index`, `repair_semantic_index`, `purge_proctoring_events` | Nightly |
 | Daily | `sweep_consent_lifecycle`, `sweep_bgv_reminders`, `sweep_bgv_runs` (also one-time on days 3, 6, 8 and after a reply), `expire_credit_lots` | Nightly |
 
-Trade-off: a silently lost task is found within a day instead of an hour. Dead-letter alarms cover failures within minutes.
+Trade-off: a silently lost task is found within an hour in working hours and by the next morning otherwise; other sweeps find their work within a day. Dead-letter alarms cover failures within minutes.
 
 ## 5. Group 5: media, AI and operations
 

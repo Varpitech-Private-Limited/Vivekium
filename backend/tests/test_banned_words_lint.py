@@ -28,7 +28,6 @@ FRONTEND = BACKEND.parent / "frontend"
 EM_DASH = chr(0x2014)
 
 EMAIL_MODULES = (
-    "app/services/email_templates.py",
     "app/services/email_render.py",
     "app/services/lifecycle_email.py",
     "app/services/security_email.py",

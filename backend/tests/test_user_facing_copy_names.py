@@ -54,7 +54,6 @@ COPY_MODULES = (
     "services/generation_sufficiency.py",
     "services/activity/phrasing.py",
     "services/email_render.py",
-    "services/email_templates.py",
     "services/lifecycle_email.py",
     "services/siddhi/delivery.py",
 )

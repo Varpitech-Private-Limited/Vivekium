@@ -2,7 +2,7 @@
 
 Real Postgres. `within` narrows the run to the rows this test made, so the
 suite's other tenants are never candidates for removal; every other decision
-(the allowlist, the demo guard, the environment check, the cascade through
+(the allowlist, the demo guard, the environment check, the archive through
 `services/tenant_deletion`) is the command's own, and the result is read back
 from a second connection.
 """
@@ -19,7 +19,7 @@ from app.core.config import get_settings
 from app.core.db import superadmin_scope
 from app.models.company_registration import CompanyRegistration
 from app.models.enums import Role, UserStatus
-from app.models.tenant import Tenant
+from app.models.tenant import TENANT_DELETED, Tenant
 from app.models.user import User
 from app.scripts import cleanup_test_accounts as cleanup
 
@@ -96,7 +96,9 @@ async def _present(factory, ids) -> set[str]:
     async with factory() as session, session.begin():
         async with superadmin_scope(session):
             found = set((await session.execute(
-                select(Tenant.id).where(Tenant.id.in_(ids.values()))
+                select(Tenant.id).where(
+                    Tenant.id.in_(ids.values()), Tenant.status != TENANT_DELETED
+                )
             )).scalars().all())
     return {name for name, tenant_id in ids.items() if tenant_id in found}
 
@@ -108,7 +110,7 @@ async def test_a_dry_run_counts_and_writes_nothing(world) -> None:
         include_demo_tenants=[], apply=False, within=within,
     )
     assert status == 0
-    assert "tenants_to_remove=1" in lines
+    assert "tenants_to_archive=1" in lines
     assert "tenants_kept_by_email=1" in lines
     assert "demo_tenants_skipped=1" in lines
     assert "registrations_to_remove=1" in lines
@@ -124,15 +126,18 @@ async def test_apply_removes_only_what_the_allowlist_and_the_demo_guard_allow(wo
         environment=ENV, keep_emails=[f"kept-{marker}@cleanup-{marker}.com"],
         include_demo_tenants=[], apply=True, within=within,
     )
-    assert status == 0 and "tenants_removed=1" in lines
+    assert status == 0 and "tenants_archived=1" in lines
     assert await _present(factory, ids) == {"kept", "demo"}
     async with factory() as session, session.begin():
         async with superadmin_scope(session):
             left = set((await session.execute(select(CompanyRegistration.id).where(
                 CompanyRegistration.id.in_(regs.values())))).scalars().all())
-            users = (await session.execute(select(func.count()).select_from(User).where(
-                User.tenant_id == ids["disposable"]))).scalar_one()
-    assert left == {regs["kept"]} and users == 0
+            statuses = set((await session.execute(select(User.status).where(
+                User.tenant_id == ids["disposable"]))).scalars().all())
+            rows = (await session.execute(select(func.count()).select_from(Tenant).where(
+                Tenant.id.in_(ids.values())))).scalar_one()
+    # Archived, not removed (W-43): the row stays and its user is locked out.
+    assert left == {regs["kept"]} and statuses == {UserStatus.disabled} and rows == 3
 
     # A demonstration tenant goes only when it is named.
     status, _lines = await cleanup.run(

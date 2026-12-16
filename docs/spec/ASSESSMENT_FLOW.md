@@ -53,7 +53,8 @@ not a reservation. A closed job or unsaved skills invite nobody.
 ## 3. The start
 
 In ONE transaction: the credit re-check for one report
-(`credits.can_start_assessment`), `assessment_contract.lock_contract` under
+(`credits.can_start_assessment`, with every OTHER open invitation and running
+assessment of the company reserved, under a per-company lock, W-47), `assessment_contract.lock_contract` under
 the skills advisory lock (writes `job_skill_snapshots` version N if none, and
 binds the conversation's `skill_snapshot_id` and `contract_digest`),
 `log_digest("vaada", ...)`, and the `started_at` stamp. The proctoring gate
@@ -170,8 +171,8 @@ MitiResult`
 - **Items**: `miti/items.py` grades every contract skill. Objective formats
   read `assessment_answers.auto_score`; coding reads the sandbox evidence (70
   hidden tests, 30 review; pending, unavailable or not executed is not
-  assessed; empty is unanswered) **as built; decided (S-20): the sandbox evidence is replaced by a static checker result plus AI review, scoring split unresolved (T-02)**; other prose is `answer_evaluation` (Terra,
-  temperature 0) against the stored rubric (`method=general_standard` when a
+  assessed; empty is unanswered) **as built; decided (S-20): the sandbox evidence is replaced by a static checker result plus AI review, scoring split unresolved (T-02)**; other prose is `answer_evaluation` (Terra)
+  against the stored rubric (`method=general_standard` when a
   row has none); Behavioural is one judgement over every answer about the
   skill. Passages ride in their own payload field and never raise a score by
   themselves; every skill records `retrieval` (`used | degraded |

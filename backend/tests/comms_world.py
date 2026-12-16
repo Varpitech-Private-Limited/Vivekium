@@ -135,14 +135,15 @@ async def seed(
     return world
 
 
-async def add_sender(
+async def add_mailbox(
     sessions: async_sessionmaker[AsyncSession],
     world: World,
     *,
     status: str = "active",
-    is_default: bool = False,
 ) -> uuid.UUID:
-    sender_id = uuid.uuid4()
+    """A connected company mailbox (W-45: the only way recruiting mail is
+    sent). The sealed token is a placeholder: nothing here calls a provider."""
+    mailbox_id = uuid.uuid4()
     async with sessions() as session:
         async with session.begin():
             await session.execute(
@@ -150,20 +151,20 @@ async def add_sender(
             )
             await session.execute(
                 sa.text(
-                    "INSERT INTO client_email_senders (id, tenant_id, name, email, "
-                    " status, email_verified, is_default, created_at, updated_at) "
-                    "VALUES (:id, :tid, 'Rahul', :email, :status, false, :dflt, "
-                    " now(), now())"
+                    "INSERT INTO mailbox_connections (id, tenant_id, provider, "
+                    " email, provider_subject, status, is_default, "
+                    " sealed_refresh_token) "
+                    "VALUES (:id, :tid, 'google', :email, :sub, :status, true, 'x')"
                 ),
                 {
-                    "id": str(sender_id),
+                    "id": str(mailbox_id),
                     "tid": str(world.tenant),
-                    "email": f"hr-{sender_id.hex[:8]}@corp.comms.test",
+                    "email": f"hr-{mailbox_id.hex[:8]}@corp.comms.test",
+                    "sub": mailbox_id.hex,
                     "status": status,
-                    "dflt": is_default,
                 },
             )
-    return sender_id
+    return mailbox_id
 
 
 async def cleanup(sessions: async_sessionmaker[AsyncSession], world: World) -> None:

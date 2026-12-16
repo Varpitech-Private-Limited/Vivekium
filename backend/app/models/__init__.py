@@ -67,6 +67,7 @@ from app.models.employment import CandidateEmployment
 from app.models.dual_mode import AssessmentConsent, VideoRecording, VideoRecordingSegment
 from app.models.voice import VoiceAnswer
 from app.models.vhint import (
+    AIFeedback,
     JoinStayAnswers,
     JobVHintSettings,
     JobVHintSettingsChange,
@@ -100,7 +101,6 @@ from app.models.compliance import (
 )
 from app.models.email_log import EMAIL_TYPES, EmailLog
 from app.models.mailbox import MailboxConnection, MailboxMessage  # noqa: F401  registers the tables
-from app.models.email_sender import ClientEmailSender
 from app.models.enums import (
     APPROVAL_CHAIN,
     ApprovalDecision,
@@ -216,7 +216,6 @@ __all__ = [
     "DOCUMENT_LABELS",
     "DOCUMENT_TYPES",
     "EMAIL_TYPES",
-    "ClientEmailSender",
     "EmailLog",
     "EmailTemplate",
     "HiringManager",
@@ -297,4 +296,5 @@ __all__ = [
     "JobVHintSettingsChange",
     "VHintAnalysis",
     "VHintDecision",
+    "AIFeedback",
 ]

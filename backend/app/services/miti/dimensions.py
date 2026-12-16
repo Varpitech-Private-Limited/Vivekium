@@ -73,6 +73,7 @@ __all__ = [
     "EvidenceView",
     "DimensionResult",
     "render_prompt",
+    "prompt_version",
     "scrub",
     "BANDS",
     "band_for",
@@ -563,6 +564,23 @@ BANDS, one per row of the rubric above, best first:
 
 Return one JSON object:
 {{"band": "...", "rationale": "25-30 words", "insufficient_evidence": false, "evidence_refs": ["..."], "per_competency": {{"competency name": "band"}}}}"""
+
+
+def prompt_version() -> str:
+    """The evaluators' prompt version for report provenance (AI-06).
+
+    The prompt is inline, not a registry file, so it is versioned by a digest
+    of everything static that reaches the model: `_SYSTEM`, every dimension's
+    label and question, and every rubric anchor table read from
+    `runbook_data/dimensions.yaml`. An edit to any of them changes the label.
+    """
+    from app.prompts.registry import text_digest
+
+    parts = [_SYSTEM] + [
+        f"{d}|{DIMENSION_LABELS[d]}|{DIMENSION_QUESTIONS[d]}|{rubric_anchor_text(d)}"
+        for d in DIMENSIONS
+    ]
+    return "inline+" + text_digest("\n".join(parts))
 
 
 def render_prompt(payload: EvaluatorInput) -> list[dict[str, str]]:

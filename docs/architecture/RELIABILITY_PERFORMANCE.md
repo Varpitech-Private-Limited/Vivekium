@@ -23,7 +23,7 @@ Each is fixed before launch.
 
 | Risk | Today | Fix |
 |---|---|---|
-| Database connections run out | Pool of 12 plus 3 overflow per process (`db_pool_size`, `db_max_overflow`). 100 function environments could ask for 1,500 | One connection per environment, a concurrency cap per function, the total held under the database limit and checked by a test |
+| Database connections run out | Pool of 12 plus 3 overflow per process (`db_pool_size`, `db_max_overflow`). 100 function environments could ask for 1,500 | At most two connections per api environment (REL-D05; the second only when a request opens a side session), a concurrency cap per function, the total held under the database limit and checked by a test |
 | Safety state held in memory | The model circuit breaker (`llm_router._breakers`) and request coalescing (`coalescing._inflight`) live in one process | Shared breaker state in DynamoDB; queue concurrency caps protect the model quota |
 | Requests over 6 MB | Video parts up to 16 MB and project files up to 100 MB pass through the API | Direct uploads to S3; large downloads by signed link |
 | New account limits | Few concurrent functions, 25 speech streams, sandboxed mail, model quotas | Raise all before launch; alarms near each limit |
@@ -62,4 +62,4 @@ The owner decided on 2026-11-30 against a second network box and a second databa
 | Budgets in every pull request: database queries per route (the existing query counter), page script size | Every change |
 | Restore from backup | Before launch, then on a schedule |
 
-A release that misses a target in rehearsal does not ship. In production the same measures raise alarms.
+A release that misses a target in rehearsal does not ship. In production the same measures raise alarms. The model vendor is watched through the router's own log lines (`llm_router.breaker_open`, `llm_router.degraded`), one alarm to the alerts topic (`infra/modules/observability/model_vendor.tf`, DOC-08); there is no vendor-side metric to read.

@@ -575,7 +575,6 @@ def test_the_prompt_meets_the_gated_prompt_contract() -> None:
 def test_the_task_type_writes_on_the_reasoning_tier_and_is_bounded_twice() -> None:
     task = gen.TASK_TYPE
     assert llm_providers.model_for(task) == llm_providers.MODEL_TERRA
-    assert llm_providers.temperature_for(task) == 0.4
     timeout, budget = llm_providers.timeout_for(task), llm_providers.total_budget_for(task)
     assert timeout < budget <= timeout * llm_providers.retry_budget_for(task) + 1
     assert llm_providers.max_tokens_for(task) == 8192

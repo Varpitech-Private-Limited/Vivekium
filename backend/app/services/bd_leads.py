@@ -38,7 +38,7 @@ from app.models.bd import (
     TENANT_PROSPECT,
     BDLead,
 )
-from app.models.tenant import CUSTOMER_ARCHIVED, Tenant
+from app.models.tenant import CUSTOMER_ARCHIVED, TENANT_DELETED, Tenant
 from app.services import employer_pages
 from app.schemas.bd import CSV_COLUMNS, BDCustomerOut, JobCardOut
 from app.services.reach_embeddings import (
@@ -257,7 +257,8 @@ async def set_agreement(
     if agreement is True:
         if lead.promoted_tenant_id is not None:
             tenant = await session.get(Tenant, lead.promoted_tenant_id)
-            if tenant is not None:
+            # A deleted company stays deleted (W-43); a fresh one is minted.
+            if tenant is not None and tenant.status != TENANT_DELETED:
                 tenant.status = TENANT_PROSPECT
                 tenant.archived_at = None
                 lead.tenant_id = tenant.id
@@ -273,7 +274,7 @@ async def set_agreement(
     tenant: Tenant | None = None
     if lead.tenant_id is not None:
         tenant = await session.get(Tenant, lead.tenant_id)
-        if tenant is not None and tenant.status != CUSTOMER_ARCHIVED:
+        if tenant is not None and tenant.status not in (CUSTOMER_ARCHIVED, TENANT_DELETED):
             tenant.status = CUSTOMER_ARCHIVED
             tenant.archived_at = at
         lead.tenant_id = None

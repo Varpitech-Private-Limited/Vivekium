@@ -1,5 +1,5 @@
 """V-HINT Analysis tables (migrations 0140_vhint_core_data_model, 0143_join_and_stay,
-0148_vhint_kpi_file).
+0148_vhint_kpi_file, 0150_ai_feedback).
 
 The CHECK constraints, the one-way lock trigger and the insert-only triggers
 live in the migration; these mappings mirror its columns.
@@ -154,4 +154,27 @@ class JoinStayAnswers(Base, UUIDPKMixin, CreatedAtMixin):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class AIFeedback(Base, UUIDPKMixin, CreatedAtMixin):
+    """A company user's verdict on an Analysis (migration 0150, register W-41).
+
+    Insert-only by grant: the application role may SELECT and INSERT.
+    """
+
+    __tablename__ = "ai_feedback"
+
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    job_candidate_link_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("job_candidate_links.id", ondelete="CASCADE"), nullable=False
+    )
+    analysis_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("vhint_analyses.id", ondelete="CASCADE"), nullable=False
+    )
+    section: Mapped[str | None] = mapped_column(String(20))
+    verdict: Mapped[str] = mapped_column(String(20), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)
+    given_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )

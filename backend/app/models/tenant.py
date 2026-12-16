@@ -36,9 +36,9 @@ class Tenant(Base, UUIDPKMixin, CreatedAtMixin):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     # Legacy: the tenant's email domain. Kept (harmless, and still the stable
     # UNIQUE key) but no longer collected in the onboarding UI — it is derived
-    # from the owner's email address. Outbound mail leaves from an approved
-    # sender (`client_email_senders`), so there is no per-tenant sending domain
-    # to verify.
+    # from the owner's email address. A company's own mail leaves through its
+    # connected mailbox (W-45), so there is no per-tenant sending domain to
+    # verify.
     domain: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     # Legacy sending-domain verification state. Retained for schema stability;
     # sender resolution does not consult it.
@@ -168,6 +168,17 @@ class Tenant(Base, UUIDPKMixin, CreatedAtMixin):
     is_public: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    # ── Deletion is an archive (W-43, migration 0150) ─────────────────────────
+    # `services/tenant_deletion` sets status `deleted` and these. The row, its
+    # invoices and its ledger stay; the stored files are erased by
+    # `pickready.erase_archived_tenant_objects` once the due date passes.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    objects_erase_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    objects_erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    objects_erase_attempts: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )
+    objects_erase_last_failure: Mapped[str | None] = mapped_column(String(100))
 
 
 #: `tenants.status` values. Mirrors the CHECK constraint in migration 0020.
@@ -182,6 +193,9 @@ CUSTOMER_STATUSES: tuple[str, ...] = (CUSTOMER_ACTIVE, CUSTOMER_ARCHIVED)
 #: sign in until `POST /company-onboarding/activate` flips it to `active`
 #: (`services/company_onboarding.login_refusal`).
 TENANT_ONBOARDING = "onboarding"
+#: A FIFTH: the company was deleted (W-43). Hidden from every list and lookup,
+#: its users disabled, never shown again; nothing reverses it.
+TENANT_DELETED = "deleted"
 
 
 class RolePermission(Base, UUIDPKMixin):

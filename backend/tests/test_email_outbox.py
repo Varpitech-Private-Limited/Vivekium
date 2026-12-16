@@ -1,12 +1,12 @@
-"""The one writer of candidate email: sender, thread, commit (Phase 6 WP6-C).
+"""The one writer of candidate email: mailbox, thread, commit (Phase 6 WP6-C).
 
 THE DEFECT
 ----------
-Four places built `email_log` rows by hand and NONE of them set `sender_id`,
-so a corporate sender a client had registered and authorized was never used
-for a single email. `api/emails.send_emails` even validated the requested
-sender and then dropped it. Automatic emails had no request to name a sender
-in at all, and every writer dispatched the send before its request committed.
+Four places built `email_log` rows by hand and every one of them dispatched
+the send before its request committed. The registered corporate sender that
+used to be chosen here was removed on 2026-12-16 (W-45): company mail leaves
+through the connected mailbox, and a recruiter's own send is refused without
+one.
 
 WHAT IS ASSERTED, AND FROM WHERE
 --------------------------------
@@ -14,11 +14,8 @@ Every row is read back from a SECOND connection after the request answered,
 because a write that answered 200 and rolled back at commit is invisible to an
 assertion on the response body.
 
-Mutation checks (each broke the code, saw the failure, restored):
-  * `resolve_sender` ignoring the default -> the default-sender tests fail;
-  * `_transition_or_409` not clearing `is_default` -> the revoke test fails;
-  * `queue_candidate_email` dispatching with `dispatch` instead of after the
-    commit -> the rollback test fails.
+Mutation check: `queue_candidate_email` dispatching with `dispatch` instead
+of after the commit -> the rollback test fails.
 """
 from __future__ import annotations
 
@@ -80,7 +77,7 @@ async def _queue(world, **overrides):
 async def _email_row(email_log_id) -> dict:
     found = await comms_world.rows(
         comms_world.factory(),
-        "SELECT sender_id, conversation_id, status, dedupe_key, sent_by "
+        "SELECT mailbox_connection_id, conversation_id, status, dedupe_key, sent_by "
         "FROM email_log WHERE id = :id",
         {"id": str(email_log_id)},
     )
@@ -91,39 +88,17 @@ async def _email_row(email_log_id) -> dict:
 # ── Who it is from ───────────────────────────────────────────────────────────
 
 
-async def test_a_named_active_sender_is_saved_on_the_row(world) -> None:
-    sender = await comms_world.add_sender(comms_world.factory(), world)
-    row_id = await _queue(world, requested_sender_id=sender)
-    assert (await _email_row(row_id))["sender_id"] == sender
-
-
-async def test_no_sender_named_uses_the_tenants_default(world) -> None:
-    """The case that could never work before: an AUTOMATIC email carrying the
-    company's own address."""
-    default = await comms_world.add_sender(comms_world.factory(), world, is_default=True)
-    await comms_world.add_sender(comms_world.factory(), world)
+async def test_the_connected_mailbox_is_stamped_on_the_row(world) -> None:
+    mailbox = await comms_world.add_mailbox(comms_world.factory(), world)
     row_id = await _queue(world)
-    assert (await _email_row(row_id))["sender_id"] == default
+    assert (await _email_row(row_id))["mailbox_connection_id"] == mailbox
 
 
-async def test_no_default_is_the_platform_mailbox(world) -> None:
-    await comms_world.add_sender(comms_world.factory(), world)
+async def test_no_mailbox_is_the_recorded_platform_fallback(world) -> None:
+    """An AUTOMATIC email still goes out without a mailbox: the worker sends
+    it from the platform address under the company name (W-45)."""
     row_id = await _queue(world)
-    assert (await _email_row(row_id))["sender_id"] is None
-
-
-async def test_a_named_sender_must_be_active_and_this_tenants(world) -> None:
-    sessions = comms_world.factory()
-    disabled = await comms_world.add_sender(sessions, world, status="disabled")
-    with pytest.raises(email_outbox.SenderNotActive):
-        await _queue(world, requested_sender_id=disabled)
-    other = await comms_world.seed(sessions)
-    try:
-        theirs = await comms_world.add_sender(sessions, other)
-        with pytest.raises(email_outbox.SenderNotFound):
-            await _queue(world, requested_sender_id=theirs)
-    finally:
-        await comms_world.cleanup(sessions, other)
+    assert (await _email_row(row_id))["mailbox_connection_id"] is None
 
 
 # ── Once, when it must be once ───────────────────────────────────────────────
@@ -213,11 +188,11 @@ def as_staff(world):
         app.dependency_overrides.update(previous)
 
 
-async def test_a_recruiters_email_carries_the_default_and_joins_the_thread(
+async def test_a_recruiters_email_goes_through_the_mailbox_and_joins_the_thread(
     world, as_staff
 ) -> None:
     http, _ = as_staff
-    default = await comms_world.add_sender(comms_world.factory(), world, is_default=True)
+    mailbox = await comms_world.add_mailbox(comms_world.factory(), world)
     sent = http.post(
         "/api/v1/emails/send",
         json={
@@ -231,7 +206,7 @@ async def test_a_recruiters_email_carries_the_default_and_joins_the_thread(
     row_id = sent.json()["logs"][0]["id"]
 
     row = await _email_row(row_id)
-    assert row["sender_id"] == default
+    assert row["mailbox_connection_id"] == mailbox
     assert row["sent_by"] == world.recruiter
     assert row["conversation_id"] is not None
     # The email is IN the thread, so a reply to it has context, and the
@@ -259,20 +234,21 @@ async def test_a_recruiters_email_carries_the_default_and_joins_the_thread(
     assert [i.args[0] for i in dispatch_mod.recorded() if i.name == SEND] == [row_id]
 
 
-async def test_a_named_sender_that_is_not_active_is_refused_and_writes_nothing(
+async def test_a_recruiters_email_without_a_mailbox_is_refused_and_writes_nothing(
     world, as_staff
 ) -> None:
+    """W-45: recruiting mail a person writes goes only through a connected
+    mailbox. Without one the send is a 409 that says to connect one."""
     http, _ = as_staff
-    revoked = await comms_world.add_sender(comms_world.factory(), world, status="revoked")
     refused = http.post(
         "/api/v1/emails/send",
         json={
             "email_type": "shortlist",
-            "sender_id": str(revoked),
             "messages": [{"link_id": str(world.link), "subject": "S", "body": "B"}],
         },
     )
     assert refused.status_code == 409
+    assert "Connect your company mailbox" in refused.json()["detail"]
     counted = await comms_world.rows(
         comms_world.factory(),
         "SELECT count(*) AS n FROM email_log WHERE tenant_id = :tid",
@@ -280,75 +256,3 @@ async def test_a_named_sender_that_is_not_active_is_refused_and_writes_nothing(
     )
     assert counted[0]["n"] == 0
     assert SEND not in dispatch_mod.recorded_names()
-
-
-# ── The default sender routes ────────────────────────────────────────────────
-
-
-async def _defaults(world) -> list[uuid.UUID]:
-    return [
-        row["id"]
-        for row in await comms_world.rows(
-            comms_world.factory(),
-            "SELECT id FROM client_email_senders WHERE tenant_id = :tid AND is_default",
-            {"tid": str(world.tenant)},
-        )
-    ]
-
-
-async def test_one_default_per_tenant_and_the_new_one_replaces_the_old(
-    world, as_staff
-) -> None:
-    http, set_role = as_staff
-    set_role(Role.client)
-    first = await comms_world.add_sender(comms_world.factory(), world)
-    second = await comms_world.add_sender(comms_world.factory(), world)
-
-    assert http.post(f"/api/v1/email-senders/{first}/default").status_code == 200
-    assert await _defaults(world) == [first]
-    answered = http.post(f"/api/v1/email-senders/{second}/default")
-    assert answered.status_code == 200 and answered.json()["is_default"] is True
-    assert await _defaults(world) == [second]
-
-    cleared = http.delete(f"/api/v1/email-senders/{second}/default")
-    assert cleared.status_code == 200 and cleared.json()["is_default"] is False
-    assert await _defaults(world) == []
-
-
-async def test_only_an_active_sender_can_be_the_default(world, as_staff) -> None:
-    http, set_role = as_staff
-    set_role(Role.client)
-    pending = await comms_world.add_sender(
-        comms_world.factory(), world, status="pending_verification"
-    )
-    assert http.post(f"/api/v1/email-senders/{pending}/default").status_code == 409
-    assert await _defaults(world) == []
-
-
-async def test_a_recruiter_cannot_choose_the_default(world, as_staff) -> None:
-    http, _ = as_staff  # a recruiter holds no authorize_email_senders
-    sender = await comms_world.add_sender(comms_world.factory(), world)
-    assert http.post(f"/api/v1/email-senders/{sender}/default").status_code == 403
-
-
-async def test_revoking_the_default_clears_it_and_the_next_email_is_the_platforms(
-    world, as_staff
-) -> None:
-    http, set_role = as_staff
-    set_role(Role.client)
-    sender = await comms_world.add_sender(comms_world.factory(), world, is_default=True)
-    assert http.post(f"/api/v1/email-senders/{sender}/revoke").status_code == 200
-    assert await _defaults(world) == []
-    row_id = await _queue(world)
-    assert (await _email_row(row_id))["sender_id"] is None
-
-
-async def test_the_composer_lists_active_senders_default_first(world, as_staff) -> None:
-    http, _ = as_staff  # a recruiter: SEND_OUTREACH, no sender management
-    plain = await comms_world.add_sender(comms_world.factory(), world)
-    default = await comms_world.add_sender(comms_world.factory(), world, is_default=True)
-    await comms_world.add_sender(comms_world.factory(), world, status="disabled")
-    listed = http.get("/api/v1/email-senders/active")
-    assert listed.status_code == 200, listed.text
-    assert [row["id"] for row in listed.json()] == [str(default), str(plain)]
-    assert listed.json()[0]["is_default"] is True

@@ -430,7 +430,7 @@ def test_the_dashboard_never_imports_the_report_schemas():
 
 
 def test_the_note_is_read_from_the_evaluation_not_from_the_report():
-    """spec-doc6 C15: the row's pending state refers to the Vivekium Profile,
+    """spec-doc6 C15: the row's pending state refers to the Candidate Evidence,
     not to the delivered V-HINT Analysis. Sourcing this cell from
     `functional_skills_reports` would make it a statement about the document."""
     assembled = dashboard.assemble_row(
@@ -451,7 +451,7 @@ def test_a_blank_note_is_pending_rather_than_an_empty_cell():
     assert assembled.note_is_pending
 
 
-# ── Column 6: the Vivekium Profile ─────────────────────────────────────────
+# ── Column 6: the Candidate Evidence ─────────────────────────────────────────
 
 
 def test_the_profile_button_is_disabled_with_a_reason_before_a_profile_exists():
@@ -557,7 +557,7 @@ def test_all_three_source_values_render(monkeypatch):
         assert assembled.source_label == dashboard.SOURCE_LABELS[value]
 
 
-# ── The Vivekium Profile panel ─────────────────────────────────────────────
+# ── The Candidate Evidence panel ─────────────────────────────────────────────
 
 
 def test_the_panel_shows_named_ratings_and_no_raw_dimension_number():
@@ -588,7 +588,7 @@ def test_the_panel_shows_named_ratings_and_no_raw_dimension_number():
     )
     flat = repr(panel)
     for leaked in ("raw_composite", "adjusted_composite", "category_scores", "78.4"):
-        assert leaked not in flat, f"{leaked} reached the Vivekium Profile panel"
+        assert leaked not in flat, f"{leaked} reached the Candidate Evidence panel"
     ratings = {d["dimension"]: d["rating"] for d in panel["dimensions"]}
     assert ratings["verified_competence"] == "strong"
     # A dimension the evaluators never reached is UNRATED, not `absent`.

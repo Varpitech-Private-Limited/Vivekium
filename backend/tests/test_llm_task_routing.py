@@ -190,7 +190,6 @@ def test_the_deleted_task_types_are_unknown(task_type: str) -> None:
         llm_providers.TASK_TIMEOUTS,
         llm_providers.TASK_TOTAL_BUDGET,
         llm_providers.TASK_MAX_TOKENS,
-        llm_providers.TASK_TEMPERATURE,
         llm_providers.TASK_RETRY_BUDGET,
         llm_providers.TASK_COST_CEILING_USD,
     ):
@@ -467,33 +466,21 @@ def test_every_task_is_bounded_twice_over(task_type: str) -> None:
     assert budget <= timeout * attempts + 1, task_type
 
 
-def test_every_judging_task_is_deterministic() -> None:
-    """A grade must not depend on when it was computed.
+def test_there_is_no_per_task_temperature() -> None:
+    """AI-05 sweep. The models accept only their default temperature, so the
+    old table claiming judging tasks ran at 0.0 was dead config. It must not
+    come back, and no request may carry a temperature."""
+    from app.services import llm_router
 
-    `dimension_evaluation` is the one that matters most now: it IS the grade,
-    and a rescore that disagreed would read as a broken rubric rather than as
-    sampling noise.
-    """
-    for task in (
-        "behavioral_assessment",
-        "report_synthesis",
-        "rerank",
-        "extraction",
-        "claim_extraction",
-        "evidence_tiering",
-        "dimension_evaluation",
-        "triangulation",
-        "situation_classification",
-        "yukti_matching",
-    ):
-        assert llm_providers.temperature_for(task) == 0.0, task
-
-
-def test_an_unlisted_task_defaults_to_deterministic() -> None:
-    """The safe direction: a new creative task reads flat, a new SCORING task
-    silently sampling above zero would make grades non-reproducible and nothing
-    would announce it."""
-    assert llm_providers.temperature_for("something_new_and_unlisted") == 0.0
+    for name in ("TASK_TEMPERATURE", "DEFAULT_TEMPERATURE", "temperature_for"):
+        assert not hasattr(llm_providers, name), name
+    payload = llm_router.build_payload(
+        model=llm_providers.MODEL_TERRA,
+        messages=[{"role": "user", "content": "u"}],
+        json_mode=False,
+        max_tokens=16,
+    )
+    assert "temperature" not in payload
 
 
 def test_backoff_is_bounded() -> None:

@@ -152,6 +152,9 @@ def _chunks(items: list[str], size: int) -> list[list[str]]:
 async def _embed_batch(
     client: httpx.AsyncClient, api_key: str, texts: list[str], input_type: str
 ) -> list[list[float]]:
+    from app.core.db import end_transaction_for_model_call  # noqa: PLC0415
+
+    await end_transaction_for_model_call()  # REL-D12, as in llm_router.invoke_llm
     try:
         resp = await client.post(
             VOYAGE_EMBEDDINGS_URL,

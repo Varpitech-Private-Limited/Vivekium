@@ -7,11 +7,13 @@
 | Mail | From | Display name |
 |---|---|---|
 | Security codes and the account notice | `noreply@vivekium.com` | Vivekium |
-| Mail sent on a company's behalf (candidate lifecycle mail, outreach, interview and offer mail, staff invitations, background-verification requests) with an ACTIVE company sender | the company's default active sender | the company name |
-| The same mail when the company has no active sender | `contact@vivekium.com` | "<company> via Vivekium" |
+| Mail sent on a company's behalf when the company has a connected mailbox (I-58, W-45) | the connected Gmail or Microsoft 365 mailbox, sent through the provider's API | the mailbox's own name |
+| Automatic mail on a company's behalf when it has NO connected mailbox (application confirmation, assessment invitation and reminders, pipeline transition emails, databank invitation, background-verification requests, report and message notices, staff invitations) | `contact@vivekium.com` | "<company> via Vivekium" |
 | Every other platform email (customer invitation, credit notices, departmental inquiry, account-deletion confirmation, consent notices) | `contact@vivekium.com` | Vivekium |
 
-The company-name fallback is never silent: `email_log.from_source` is `platform_fallback` (`company_sender`, `platform` and `security` are the other values, with `from_email` beside it, migration 0140), the delivery audit row carries the same two fields, and each fallback logs `email.sender_fallback tenant_id=...`. Reply-To is unchanged: a conversation's own reply address when the email belongs to a thread, else none, so a reply goes to the From. The platform addresses must be on `vivekium.com` or the process refuses to boot (`PLATFORM_SENDER_EMAIL`, `PLATFORM_SECURITY_SENDER_EMAIL`). Under the relay a company sender on its own domain cannot be a From: it becomes the Reply-To of the `platform_fallback` mail. Tests use fake providers. Unresolved: no live send through either provider is recorded in `docs/verification/`, and what `manjunath@vivekium.com` receives (T-03).
+**Recruiting mail a person writes needs a connected mailbox (W-45, decided 2026-12-16).** The recruiter's composer (`POST /api/v1/emails/send`: shortlist, rejected, hold) is refused with a 409 and nothing is queued when the company has no connected mailbox: "Connect your company mailbox before sending recruiting email. Go to Settings, Company email, and connect your Google Workspace or Microsoft 365 hiring address." The automatic mail in the table above is not refused; it keeps the recorded platform fallback. The old "register a sender" feature (SES under a company address, the Sender Authorization page and the Email senders card) was removed on 2026-12-16 (W-45). Its table `client_email_senders` and the column `email_log.sender_id` are left in the schema, unread and unwritten, until the owner approves dropping them (R-02). Connecting a mailbox needs the Google and Microsoft OAuth app credentials, which are not configured yet (owner task); until they are, every company is on the fallback and the composer refuses.
+
+The company-name fallback is never silent: `email_log.from_source` is `platform_fallback` (`company_mailbox`, `platform` and `security` are the other values written now; `company_sender` appears only on rows sent before 2026-12-16, with `from_email` beside it, migration 0140), the delivery audit row carries the same two fields, and each fallback logs `email.sender_fallback tenant_id=...`. Reply-To is unchanged: a conversation's own reply address when the email belongs to a thread, else none, so a reply goes to the From. The platform addresses must be on `vivekium.com` or the process refuses to boot (`PLATFORM_SENDER_EMAIL`, `PLATFORM_SECURITY_SENDER_EMAIL`). Tests use fake providers. Unresolved: no live send through either provider is recorded in `docs/verification/`, and what `manjunath@vivekium.com` receives (T-03).
 
 ---
 
@@ -170,22 +172,16 @@ working in production until that is done and observed.**
 
 ---
 
-## 6. Outbound email: one writer, a sender, no duplicates
+## 6. Outbound email: one writer, a mailbox, no duplicates
 
 - **`services/email_outbox.queue_candidate_email` is the one writer** of a
   candidate-facing `email_log` row, for the recruiter's composer, the
   lifecycle transition emails, the databank invitation and the automatic
   emails alike. It dispatches the send after commit.
-- **Every row carries a sender.** The one a person chose (an ACTIVE sender of
-  this tenant), else the tenant's default sender, else NULL, meaning the
-  recorded platform fallback of the table at the top. The sender is
-  re-validated at send time, so a sender revoked between queueing and sending
-  is not used.
-- **The default sender** is chosen on the Email senders card by a holder of
-  `authorize_email_senders`. Only an ACTIVE sender may hold it, one per
-  tenant, and any transition away from `active` clears it in the same
-  statement. The composer preselects it; somebody who may not list senders
-  posts none and gets the same default.
+- **Every row carries the tenant's connected mailbox** (`mailbox_connection_id`),
+  or NULL, meaning the recorded platform fallback of the table at the top.
+  There is no sender to choose (W-45). The composer's own send is refused
+  without a mailbox (see the top of this document).
 - **A send is claimed atomically** (`queued -> processing`), so two
   deliveries of one dispatch send one email. A row stuck in `processing` is
   logged and counted, NEVER resent: the send may have happened, and a
@@ -207,6 +203,12 @@ working in production until that is done and observed.**
   deleting the Firebase account would lock that staff member out, so the
   identity stays and the response says so.
 - The browser signs out of Firebase before it leaves the page.
+- **A consent or dormancy warning is recorded only after it went out**
+  (W-46): the nightly sweep sends each letter itself and writes the warning
+  stamp (and the renewal token) only when the transport accepted it. A
+  refused send leaves the person un-warned, is audited by the send path and
+  counted as `unsent` in the sweep's log, and the next sweep tries again.
+  The deletion stages read those stamps, and automatic deletion is off.
 - **The inactivity erasure run by a worker keeps the Firebase identity, by
   design**: workers hold no Firebase key, and a person who never asked to
   leave keeps the door back.

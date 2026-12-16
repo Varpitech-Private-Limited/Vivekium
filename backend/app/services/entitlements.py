@@ -44,7 +44,7 @@ from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.billing import ROLE_STEM
+from app.models.billing import EVENT_COMPLETED, ROLE_STEM, consumption_subunits
 from app.services import credits
 
 ACTION_CREATE_JOB = "create_job"
@@ -88,16 +88,22 @@ def shortfall_detail(
     *, count: int, role_classification: str | None, required: Decimal, balance: Decimal
 ) -> str:
     """The one sentence a short invitation batch is refused with: how many,
-    at what rate, the balance and the gap, and that nobody was invited."""
+    at what rate, the balance and the gap, and that nobody was invited.
+    `required` includes what open invitations and running assessments
+    already hold (W-47), so the sentence says so."""
     role_word = "STEM" if role_classification == ROLE_STEM else "Non-STEM"
-    per_report = (required / count).quantize(Decimal("0.01"))
+    per_report = credits.credits_from_subunits(
+        consumption_subunits(EVENT_COMPLETED, role_classification)
+    )
     short = (required - balance).quantize(Decimal("0.01"))
     people = "1 candidate" if count == 1 else f"{count} candidates"
     return (
         f"Insufficient credits. Inviting {people} to this {role_word} role "
-        f"requires {required} credits ({per_report} per assessment). Current "
-        f"balance: {balance} credits, {short} short. Nobody was invited. Top "
-        "up, or invite fewer candidates."
+        f"needs {per_report} credits per assessment, and open invitations and "
+        "assessments already under way hold credits too: "
+        f"{required} credits in all. Current balance: {balance} credits, "
+        f"{short} short. Not enough credits for another invitation. Nobody "
+        "was invited. Top up, or invite fewer candidates."
     )
 
 
@@ -108,12 +114,15 @@ async def restriction_reason(
     *,
     role_classification: str | None = None,
     count: int = 1,
+    starting_conversation_id: uuid.UUID | None = None,
 ) -> str | None:
     """None when `action` may proceed now; otherwise the sentence to show.
 
     `role_classification` and `count` matter to the two assessment actions
     only: each completed assessment consumes one credit, and an invitation
-    batch is asked about as a whole.
+    batch is asked about as a whole. Open invitations and running
+    assessments are reserved against the pool first (W-47); a START passes
+    `starting_conversation_id` so its own open row is not counted twice.
     An unknown action RAISES: a typo here would otherwise read as "allowed".
     """
     if action not in ACTIONS:
@@ -131,6 +140,7 @@ async def restriction_reason(
         tenant_id,
         role_classification=role_classification,
         count=count,
+        starting_conversation_id=starting_conversation_id,
     )
     if allowed:
         return None

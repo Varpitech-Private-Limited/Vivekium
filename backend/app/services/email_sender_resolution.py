@@ -1,6 +1,6 @@
 """The ONE place that decides which From identity an outbound email carries.
 
-Registers I-20 and I-60: three kinds of mail, three answers.
+Registers I-20, I-58, I-60 and W-45: three kinds of mail, three answers.
 
 * SECURITY (a code, an account notice): `noreply@vivekium.com`. Never a
   company address, never an address a request supplied.
@@ -8,38 +8,29 @@ Registers I-20 and I-60: three kinds of mail, three answers.
   anything addressed from Vivekium to somebody with no tenant context):
   `contact@vivekium.com`.
 * TENANT (candidate lifecycle mail, outreach, staff invitations, background
-  verification requests: every email sent on a company's behalf): the
-  company's own approved sender, displayed under the company name. A company
-  with no ACTIVE sender is not an error and is not silent: the mail leaves
-  from `contact@vivekium.com` under the company name, and the fallback is
-  recorded as `email_log.from_source = platform_fallback`, as a log field
-  and as a field of the delivery audit row.
+  verification requests: every email sent on a company's behalf). A company
+  writes AS itself only through its connected mailbox (`services/mailbox`,
+  register I-58), which records `company_mailbox` on the row and never comes
+  through here. Everything else on a company's behalf leaves from
+  `contact@vivekium.com` displayed as "<Company> via Vivekium", and the
+  fallback is recorded as `email_log.from_source = platform_fallback`, as a log
+  field and as a field of the delivery audit row. Never silent.
 
-Under `google_smtp` no company sender can be a From (register I-60): that mail
-takes the recorded fallback with the company's sender as Reply-To. A company
-sender on `vivekium.com` is never used, under either provider.
-
-The From domain is `vivekium.com` or an ACTIVE sender the company's Super
-Admin authorised (`models/email_sender`). Settings enforce the first half at
-boot (`core/config`); the second half is the status check below, repeated at
-send time by the worker.
+The registered "company sender" (SES under a company address) was removed on
+2026-12-16 (W-45). `company_sender` stays in `FROM_SOURCES` only
+because rows sent before then carry it; nothing writes it any more.
 """
 from __future__ import annotations
 
 import logging
-import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.core.config import get_settings
-from app.models.email_sender import SENDER_ACTIVE, ClientEmailSender
 from app.models.tenant import Tenant
-from app.services.platform_email import company_sender_allowed, on_platform_domain
 
 logger = logging.getLogger(__name__)
 
+#: Historic only (W-45): rows sent before 2026-12-16. Never written.
 SOURCE_COMPANY_SENDER = "company_sender"
 SOURCE_COMPANY_MAILBOX = "company_mailbox"
 SOURCE_PLATFORM_FALLBACK = "platform_fallback"
@@ -73,8 +64,6 @@ class FromIdentity:
     email: str
     name: str
     source: str
-    sender_id: uuid.UUID | None = None
-    #: The company's own address, when the provider cannot send as it.
     reply_to: str | None = None
 
 
@@ -99,39 +88,12 @@ def platform_identity(
     )
 
 
-async def default_active_sender(
-    session: AsyncSession, tenant_id: uuid.UUID
-) -> ClientEmailSender | None:
-    return (
-        await session.execute(
-            select(ClientEmailSender).where(
-                ClientEmailSender.tenant_id == tenant_id,
-                ClientEmailSender.is_default.is_(True),
-                ClientEmailSender.status == SENDER_ACTIVE,
-            )
-        )
-    ).scalar_one_or_none()
-
-
-def tenant_identity(
-    tenant: Tenant, sender: ClientEmailSender | None
-) -> FromIdentity:
-    """From for mail sent on `tenant`'s behalf. `sender` must already be an
-    ACTIVE sender of this tenant, or None for the recorded fallback."""
-    if sender is not None:
-        if sender.status != SENDER_ACTIVE or sender.tenant_id != tenant.id:
-            raise ValueError("a tenant From identity needs an active sender of that tenant")
-    if sender is not None and company_sender_allowed(sender.email):
-        return FromIdentity(
-            email=sender.email,
-            name=tenant.name,
-            source=SOURCE_COMPANY_SENDER,
-            sender_id=sender.id,
-        )
+def tenant_identity(tenant: Tenant) -> FromIdentity:
+    """From for mail sent on `tenant`'s behalf outside its connected mailbox:
+    the platform address under the company name, recorded as the fallback."""
     logger.warning(
-        "email.sender_fallback tenant_id=%s reason=%s from=%s",
+        "email.sender_fallback tenant_id=%s reason=no_connected_mailbox from=%s",
         tenant.id,
-        "no_active_sender" if sender is None else "sender_domain_not_permitted",
         get_settings().platform_sender_email,
     )
     # The address is the platform's, so the display name says so: a tenant name
@@ -139,25 +101,13 @@ def tenant_identity(
     return platform_identity(
         source=SOURCE_PLATFORM_FALLBACK,
         name=f"{tenant.name.strip()} via {get_settings().platform_sender_name.strip() or 'Vivekium'}",
-        reply_to=(
-            sender.email
-            if sender is not None and not on_platform_domain(sender.email)
-            else None
-        ),
     )
 
 
-async def resolve_identity(
-    session: AsyncSession,
-    *,
-    tenant: Tenant | None,
-    template_name: str,
-    sender: ClientEmailSender | None = None,
-) -> FromIdentity:
+def resolve_identity(*, tenant: Tenant | None, template_name: str) -> FromIdentity:
     """From for a `pickready.send_email` message: platform mail by nature
-    (no tenant, or a platform template) or mail on a company's behalf."""
+    (no tenant, or a platform template) or the recorded fallback on a
+    company's behalf."""
     if tenant is None or template_name in PLATFORM_TEMPLATES:
         return platform_identity()
-    if sender is None:
-        sender = await default_active_sender(session, tenant.id)
-    return tenant_identity(tenant, sender)
+    return tenant_identity(tenant)

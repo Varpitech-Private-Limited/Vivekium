@@ -8,9 +8,12 @@ Super Admin cross-tenant reads use `superadmin_scope(session)`, which sets
 `app.bypass_rls` for the dedicated bypass policies and must only be reached
 through the audit-logged super-admin code path.
 """
+import asyncio
+import functools
 import re
 import uuid
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from typing import AsyncIterator
 
 from sqlalchemy import URL, event, text
@@ -89,11 +92,18 @@ def _database_url(settings) -> str:
     ).render_as_string(hide_password=False)
 
 
-def _sign_each_connection(engine, settings) -> None:
-    """An IAM token lives 15 minutes, so each new connection gets its own."""
+@functools.cache
+def _rds_client():
+    """One RDS client per process (PERF-D01). Building a boto3 client costs
+    50 to 150 ms of CPU; token signing itself is local and needs no network."""
     import boto3
 
-    client = boto3.client("rds")
+    return boto3.client("rds")
+
+
+def _sign_each_connection(engine, settings) -> None:
+    """An IAM token lives 15 minutes, so each new connection gets its own."""
+    client = _rds_client()
 
     @event.listens_for(engine.sync_engine, "do_connect")
     def _token(dialect, conn_rec, cargs, cparams):
@@ -191,3 +201,45 @@ async def superadmin_scope(session: AsyncSession):
     )
     await session.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
     yield session
+
+
+# -- No transaction across a model call (REL-D12) ------------------------------
+
+_model_call_session: ContextVar[AsyncSession | None] = ContextVar(
+    "model_call_session", default=None
+)
+
+
+@asynccontextmanager
+async def commit_before_model_calls(session: AsyncSession):
+    """Inside this block, every model call first COMMITS `session`'s open
+    transaction (`end_transaction_for_model_call`, called by the model layer).
+
+    The cluster ends any session idle in a transaction for 60 s, and a model
+    call may take 120 s, so a run that kept its transaction open across one was
+    killed part way. A run that opts in commits what it has done so far (its
+    reads, and any write it made before the call, which therefore must stand on
+    its own) and writes the model's answer in a fresh short transaction. The
+    run's exclusivity must then come from a lease (`locks.lease`), never an xact
+    lock, which this commit would release. Loaded objects survive: sessions here
+    are `expire_on_commit=False`.
+    """
+    token = _model_call_session.set(session)
+    try:
+        yield session
+    finally:
+        _model_call_session.reset(token)
+
+
+async def end_transaction_for_model_call() -> None:
+    """Commit the opted-in session's open transaction, if there is one.
+
+    Serialised per session: concurrent model calls (`asyncio.gather`) share the
+    session through the context, and two commits at once would be refused."""
+    session = _model_call_session.get()
+    if session is None:
+        return
+    lock = session.info.setdefault("model_call_commit_lock", asyncio.Lock())
+    async with lock:
+        if session.in_transaction():
+            await session.commit()

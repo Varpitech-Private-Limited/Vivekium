@@ -63,12 +63,11 @@ a timeout, malformed JSON, a model echoing "null" or a response long enough to
 be a speech. A candidate is mid-assessment on a live request, so a provider
 problem costs the adaptivity and nothing else.
 
-TEMPERATURE
------------
-Routed as `conversation_turn`, 0.7, the only task in the product above 0.5.
-Phrasing SHOULD vary between candidates; at 0.0 the interviewer repeats itself
-verbatim to everyone, which is the scripted feel this module exists to remove.
-Scoring stays deterministic (config/llm_providers.TASK_TEMPERATURE).
+SAMPLING
+--------
+Routed as `conversation_turn`. The models run at their default temperature
+(none other is accepted, AI-05), so phrasing varies between candidates; WHAT is
+asked is fixed by the matrix, not by the sampler.
 """
 from __future__ import annotations
 
@@ -201,7 +200,7 @@ def _strip_praise(text: str) -> str:
     """Remove a leading acknowledgment, however the model phrased it.
 
     The brief forbids templated acknowledgments outright. There are none in the
-    product's own strings, but a model at temperature 0.7 will happily open with
+    product's own strings, but a sampled model will happily open with
     "Great, and..." unprompted, which reads exactly like the hardcoded filler it
     was told not to write.
     """

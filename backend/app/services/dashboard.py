@@ -11,7 +11,7 @@ nothing here calls a model.
 
 THE EIGHT COLUMNS, IN THE SPECIFIED ORDER
 -----------------------------------------
-Candidate, Source, AI Match, Vivekium Grade, Vivekium Note, Vivekium Profile,
+Candidate, Source, AI Match, Vivekium Grade, Vivekium Note, Candidate Evidence,
 Team Review, Stage. `COLUMNS` below is that order as data, so the API, the
 table and the tab-order test all read one list rather than three copies of it.
 
@@ -136,7 +136,7 @@ COLUMN_SCREEN_READER_LABELS: dict[str, str] = {
     COLUMN_AI_MATCH: "AI Match, from the resume only",
     COLUMN_READY_PICK_GRADE: "Vivekium Grade",
     COLUMN_READY_PICK_NOTE: "Vivekium Note",
-    COLUMN_READY_PICK_PROFILE: "Vivekium Profile",
+    COLUMN_READY_PICK_PROFILE: "Candidate Evidence",
     COLUMN_TEAM_REVIEW: "Team Review",
     COLUMN_STAGE: "Stage",
 }
@@ -410,7 +410,7 @@ def confidence_label(confidence: str | None) -> str:
 # C15 exists to settle. Nothing in this package imports `schemas/reports.py`.
 READY_PICK_NOTE_KEY = "why_this_candidate"
 
-NOTE_PENDING = "Vivekium Profile not written yet."
+NOTE_PENDING = "Candidate Evidence not written yet."
 NOTE_UNDER_REVIEW = (
     "Held for integrity review. No note is written until a person has "
     "dispositioned the finding."
@@ -537,7 +537,7 @@ def grade_range(grade: str) -> tuple[int, int | None]:
 
 # ── The two artefacts, as two types (spec-doc6 C10) ──────────────────────────
 #
-# "Vivekium Profile" is the dashboard's evidence panel over an `Evaluation`.
+# "Candidate Evidence" is the dashboard's evidence panel over an `Evaluation`.
 # "V-HINT Analysis" is the delivered, immutable, employer-facing document, a
 # `functional_skills_reports` row. spec-doc6 §8.2 requires the codebase to stop
 # using the names interchangeably and to enforce the distinction with types
@@ -642,11 +642,11 @@ class DashboardPage:
 #: says "Awaiting Profile"; this is the sentence behind it, which is what a
 #: screen reader announces and what a tooltip shows.
 PROFILE_PENDING_REASON = (
-    "The Vivekium Profile has not been written yet. This says nothing about "
+    "The Candidate Evidence has not been written yet. This says nothing about "
     "the V-HINT Analysis, which is a different document."
 )
 PROFILE_PENDING_UNDER_REVIEW = (
-    "The Vivekium Profile is held while an integrity finding awaits a human "
+    "The Candidate Evidence is held while an integrity finding awaits a human "
     "disposition."
 )
 
@@ -1125,7 +1125,7 @@ def assemble_row(row: Mapping[str, Any]) -> DashboardRow:
     )
 
 
-# ── The Vivekium Profile panel ─────────────────────────────────────────────
+# ── The Candidate Evidence panel ─────────────────────────────────────────────
 
 
 def profile_panel(

@@ -42,6 +42,10 @@ SCOPED_PREFIXES = (f"{V1}/admin/", f"{V1}/billing/", f"{V1}/telemetry/")
 #: (method, path) -> why it has no screen. Every reason is a sentence a
 #: reviewer can disagree with, never a label.
 OPERATOR_SURFACE: dict[tuple[str, str], str] = {
+    ("GET", f"{V1}/admin/ai-feedback"): (
+        "W-41: the developers read and export the companies' AI feedback to "
+        "improve the AI; an operator export, deliberately not a screen."
+    ),
     ("GET", f"{V1}/admin/audit-log"): (
         "The Owner reads the cross-tenant audit trail from the API while "
         "investigating an incident; the Provider Portal deliberately has no "
@@ -55,10 +59,10 @@ OPERATOR_SURFACE: dict[tuple[str, str], str] = {
         "list."
     ),
     ("DELETE", f"{V1}/admin/tenants/{{tenant_id}}"): (
-        "The irreversible tenant delete, which requires the company name "
-        "retyped in the query. It is kept off every screen on purpose so it "
-        "is never one click away from Edit; archive is the reversible hide "
-        "the Provider Portal offers."
+        "The irreversible company delete, which archives the tenant (W-43) "
+        "and requires the company name retyped in the query. It is kept off "
+        "every screen on purpose so it is never one click away from Edit; "
+        "archive is the reversible hide the Provider Portal offers."
     ),
     ("GET", f"{V1}/admin/llm/stats"): (
         "Per-model health, latency, token and cost counters for the operator "

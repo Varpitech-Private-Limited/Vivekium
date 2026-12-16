@@ -148,23 +148,6 @@ resource "aws_cloudwatch_metric_alarm" "db_awake_no_traffic" {
   }
 }
 
-# Bedrock publishes per ModelId; the query sums every model.
-resource "aws_cloudwatch_metric_alarm" "bedrock_throttles" {
-  alarm_name          = "${var.name_prefix}-bedrock-throttles"
-  evaluation_periods  = 1
-  comparison_operator = "GreaterThanThreshold"
-  threshold           = 0
-  treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-
-  metric_query {
-    id          = "throttles"
-    expression  = "SELECT SUM(InvocationThrottles) FROM SCHEMA(\"AWS/Bedrock\", ModelId)"
-    period      = 300
-    return_data = true
-  }
-}
-
 resource "aws_cloudwatch_metric_alarm" "ses" {
   for_each = {
     bounce-rate    = { metric = "Reputation.BounceRate", threshold = 0.05 }

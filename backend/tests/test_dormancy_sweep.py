@@ -53,6 +53,20 @@ def _run(coro_factory):
     return asyncio.run(_wrapped())
 
 
+def _capture_letters(monkeypatch, tasks, sent: list, *, refuse: bool = False) -> None:
+    """Stand in for the sweep's inline send. `refuse` makes the transport
+    refuse every letter, the SES-sandbox case of W-46."""
+    from app.services.delivery_errors import PermanentDeliveryError
+
+    async def fake(session, tenant_id, to, template, context, *a, **kw):
+        if refuse:
+            raise PermanentDeliveryError("ses", 400, "MessageRejected", "sandbox")
+        sent.append(("pickready.send_email", [tenant_id, to, template, context]))
+        return {"status": "sent", "message_id": "test"}
+
+    monkeypatch.setattr(tasks, "_send_email_async", fake)
+
+
 def _skip_without_database() -> None:
     from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -193,9 +207,7 @@ def test_a_dormant_candidate_is_warned_and_not_erased(monkeypatch) -> None:
     w = _World()
 
     sent: list[tuple] = []
-    monkeypatch.setattr(
-        tasks, "dispatch", lambda name, args=None, **kw: sent.append((name, args))
-    )
+    _capture_letters(monkeypatch, tasks, sent)
     monkeypatch.setattr(get_settings(), "consent_auto_deletion_enabled", True)
 
     try:
@@ -237,7 +249,7 @@ def test_the_armed_sweep_erases_only_after_the_grace_period(monkeypatch) -> None
     _skip_without_database()
     w = _World()
 
-    monkeypatch.setattr(tasks, "dispatch", lambda name, args=None, **kw: None)
+    _capture_letters(monkeypatch, tasks, [])
     monkeypatch.setattr(get_settings(), "consent_auto_deletion_enabled", True)
 
     try:
@@ -272,7 +284,7 @@ def test_nothing_is_erased_while_the_gate_is_shut(monkeypatch) -> None:
     _skip_without_database()
     w = _World()
 
-    monkeypatch.setattr(tasks, "dispatch", lambda name, args=None, **kw: None)
+    _capture_letters(monkeypatch, tasks, [])
     monkeypatch.setattr(get_settings(), "consent_auto_deletion_enabled", False)
 
     try:
@@ -311,7 +323,7 @@ def test_an_erasure_on_the_dormancy_path_opens_a_deletion_record(
     _skip_without_database()
     w = _World()
 
-    monkeypatch.setattr(tasks, "dispatch", lambda name, args=None, **kw: None)
+    _capture_letters(monkeypatch, tasks, [])
     monkeypatch.setattr(get_settings(), "consent_auto_deletion_enabled", True)
 
     async def _request(factory):
@@ -380,3 +392,21 @@ def test_a_deletion_reason_is_never_written_to_actor_role() -> None:
         "the sweep is writing a deletion reason into actor_role again, which "
         "cannot commit"
     )
+
+
+def test_a_refused_dormancy_warning_starts_no_grace_window(monkeypatch) -> None:
+    """W-46 (REL-D14, X-06): the warning stamp is the deletion clock's start,
+    so it is written only when the letter really went out."""
+    from app.core.config import get_settings
+    from app.workers import tasks
+
+    _skip_without_database()
+    w = _World()
+    _capture_letters(monkeypatch, tasks, [], refuse=True)
+    monkeypatch.setattr(get_settings(), "consent_auto_deletion_enabled", True)
+    try:
+        _run(lambda f: _seed(f, w))
+        tasks.sweep_consent_lifecycle()
+        assert _run(lambda f: _row(f, w.warning_due)) == (None,)
+    finally:
+        _run(lambda f: _cleanup(f, w))

@@ -15,13 +15,13 @@ What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.
 - Terraform owns everything except which function version the `live` alias serves; the release and `rollback.yml` move it. No script updates a function behind Terraform.
 - IAM is one narrow role per function, enumerated, never a prefix or wildcard, under the permissions boundary `vivekium-workload-boundary`. A `for_each` or `count` keyed on an ARN cannot be planned; key by a literal name.
 - Secrets are SSM SecureString parameters under `/vivekium/production/`, typed by the owner; Terraform never writes a value. The application signs in to the database with IAM, not a password.
-- Idle cost near zero: no load balancer, no NAT gateway (a NAT instance), no standing container, no customer-managed KMS key. A database that can pause must not be woken by frequent sweeps: no schedule runs more often than nightly (CLOUD_WORKLOADS group 4).
+- Idle cost near zero: no load balancer, no NAT gateway (a NAT instance), no standing container, no customer-managed KMS key. A database that can pause must not be woken by frequent sweeps: no schedule runs more often than nightly (CLOUD_WORKLOADS group 4). The one exception is the outbox check `sweep_background_jobs`, hourly from 08:00 to 21:00 India time (owner decision W-38, 2026-12-16), so lost work is found within an hour while people use the product and the database still pauses at night.
 - Never delete `*.tfstate`, `terraform.tfvars`, `backend.hcl`, retained plans or the lock file. `.terraform/providers` and downloaded modules are reproducible; the shared `TF_PLUGIN_CACHE_DIR` stays.
 
 ## Releasing and verifying
 
 - Images are built once, natively for ARM, in GitHub Actions and promoted by digest. Verify by digest, not exit code: the release checks each new function version's resolved image and the digest `/api/health` serves, directly and through CloudFront.
-- Migrations run before `live` moves and are additive; a destructive step needs its own approved release and a fresh snapshot.
+- Migrations run before `live` moves and are additive (expand, then contract: a destructive step carries a `# contract-after:` marker naming the release that stopped using the column, [database.md](database.md)).
 - Rollback moves `live` back; it never rolls back the schema.
 - Switches that are off on production (transcription, inbound email) are described as off until observed working ([../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md](../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md)).
 

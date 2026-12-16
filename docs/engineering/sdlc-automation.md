@@ -26,7 +26,7 @@ The owner signs in on the machine (`aws sso login --profile vivekium-admin`). Ve
 Recorded because the controls below are working rules, not technical barriers.
 
 - The local agent holds full AWS and GitHub access. "The owner approves releases", "the pipeline alone changes production" and "the agent does not read secrets or candidate data" (D16) depend on the agent following them.
-- The agent's machine can approve a release and bypass branch protection (administrator bypass is on, so the Production gate is a pause, [AWS_BOOTSTRAP.md](../operations/AWS_BOOTSTRAP.md)).
+- The agent's machine can merge a pull request, and a merge to `main` releases (I-61). It cannot merge past red checks: the required checks bind administrators (W-32, [BRANCH_PROTECTION.md](../operations/BRANCH_PROTECTION.md)).
 - An SSO session expires, but while it is open anyone on the machine controls the account. The repository is public.
 
 ## 4. The lifecycle

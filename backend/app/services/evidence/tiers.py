@@ -39,8 +39,8 @@ THE MAPPING IS DETERMINISTIC AND CALLS NO MODEL
 Every tier below is decided by the ledger row's own recorded source type, trust
 level and whether the text carried checkable specifics. Asking a model what
 tier a piece of evidence is would put a sampled value underneath a hard
-abstention rule, which is the failure mode `TASK_TEMPERATURE` already argues
-against for scoring calls, applied to the one control that decides whether a
+abstention rule, a sampled value the product cannot make deterministic (the
+models accept no temperature but their default, AI-05), applied to the one control that decides whether a
 candidate can be delivered at all.
 
 STRENGTHS ARE READ FROM `runbook_data`, NEVER TYPED HERE

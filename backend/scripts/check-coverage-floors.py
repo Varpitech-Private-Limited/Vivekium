@@ -53,6 +53,10 @@ class Package:
     name: str
     prefixes: tuple[str, ...]
     why: str
+    #: None means REPORT ONLY: the figure is printed and a path that matches no
+    #: file still fails, but a low number does not (TEST-03: set a floor from
+    #: the first measured run, never a guessed one).
+    floor: float | None = FLOOR
 
 
 PACKAGES: tuple[Package, ...] = (
@@ -101,6 +105,47 @@ PACKAGES: tuple[Package, ...] = (
         ),
         why="the router, the contract checks and the embedding client",
     ),
+    # Report only (TEST-03). Money, identity, tenancy and the candidate's
+    # conversation had no figure at all; these print one in every CI run.
+    Package(
+        name="api",
+        prefixes=("app/api/",),
+        why="every router",
+        floor=None,
+    ),
+    Package(
+        name="tenancy",
+        prefixes=("app/core/db.py",),
+        why="the RLS-aware session",
+        floor=None,
+    ),
+    Package(
+        name="auth",
+        prefixes=(
+            "app/services/firebase_auth.py",
+            "app/services/auth_sessions.py",
+            "app/services/security_codes.py",
+        ),
+        why="sign-in, sessions and one-time codes",
+        floor=None,
+    ),
+    Package(
+        name="billing",
+        prefixes=(
+            "app/services/credits.py",
+            "app/services/credit_lots.py",
+            "app/services/razorpay.py",
+            "app/services/billing_webhook.py",
+        ),
+        why="the credit ledger and payments",
+        floor=None,
+    ),
+    Package(
+        name="assessment_conversation",
+        prefixes=("app/services/assessment_conversation/",),
+        why="the candidate's assessment",
+        floor=None,
+    ),
 )
 
 
@@ -130,10 +175,12 @@ class Measurement:
 
     @property
     def ok(self) -> bool:
+        if self.package.floor is None:
+            return self.files > 0
         return (
             self.files > 0
-            and self.line_percent >= FLOOR
-            and self.branch_percent >= FLOOR
+            and self.line_percent >= self.package.floor
+            and self.branch_percent >= self.package.floor
         )
 
 
@@ -200,6 +247,8 @@ def main(argv: list[str] | None = None) -> int:
     failures: list[Measurement] = []
     for m in results:
         verdict = "pass" if m.ok else "FAIL"
+        if m.ok and m.package.floor is None:
+            verdict = "report"
         if not m.ok:
             failures.append(m)
         print(

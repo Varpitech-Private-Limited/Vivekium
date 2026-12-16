@@ -187,6 +187,9 @@ class Settings(BaseSettings):
     consent_renewal_months: int = 6
     consent_grace_days: int = 15
     consent_inactivity_months: int = 24
+    # W-43: a deleted company is archived; its stored files are erased this
+    # many days later by `pickready.erase_archived_tenant_objects`.
+    tenant_archive_object_retention_days: int = 30
 
     # THE SWEEP WRITES TO PEOPLE BY DEFAULT AND ERASES THEM ONLY WHEN THIS IS
     # ON, and the split is deliberate. Reminders are reversible and are the
@@ -202,6 +205,12 @@ class Settings(BaseSettings):
     # computed from registration, which is the safe direction for the
     # measurement and the wrong direction for the deletion.
     consent_auto_deletion_enabled: bool = False
+
+    # Per-company limits on paid AI work (W-34, `services/ai_caps`): AI-scored
+    # items (resume scoring, matching) admitted per India calendar day, and
+    # such jobs running at once. A job over either waits; none is dropped.
+    ai_daily_cap_per_company: int = Field(default=200, ge=1)
+    ai_concurrent_jobs_per_company: int = Field(default=5, ge=1)
 
     # Whether to install the per-request timing and query-count middleware.
     #

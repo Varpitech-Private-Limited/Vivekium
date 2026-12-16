@@ -32,8 +32,10 @@ resource "aws_iam_openid_connect_provider" "github" {
 #      A repository deleted and re-created under the same name, or a fork, has
 #      different ids and cannot assume these roles.
 #   2. `aud` is sts.amazonaws.com and nothing else.
-#   3. The release role accepts only a job that names the gated environment.
-#      That environment requires a reviewer and, in GitHub, is limited to main.
+#   3. The release role accepts only a job that names the Production
+#      environment, which in GitHub deploys only from main with administrator
+#      bypass off (W-32); the required checks on main are the gate (I-61).
+#   4. The plan role on a pull request refuses a bot actor (CICD-05).
 #
 # A condition key the policy language does not recognise matches nothing, so a
 # mistake in any of these fails closed.
@@ -54,15 +56,44 @@ data "aws_iam_policy_document" "plan_trust" {
       values   = ["sts.amazonaws.com"]
     }
 
-    # A pull request from this repository, and a run on main. A fork pull
-    # request receives no OIDC token from GitHub at all.
+    # A run on main. A fork pull request receives no OIDC token from GitHub
+    # at all.
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
-      values = [
-        "${var.github_subject_prefix}:pull_request",
-        "${var.github_subject_prefix}:ref:refs/heads/main",
-      ]
+      values   = ["${var.github_subject_prefix}:ref:refs/heads/main"]
+    }
+  }
+
+  # A pull request from this repository, started by a person (CICD-05). A
+  # pull_request run executes the workflow file and Terraform from the PR head,
+  # so a bot-opened branch (Dependabot bumping a provider) would run unreviewed
+  # code with this role. `actor` is set by GitHub, not by the PR.
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${local.oidc_host}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${local.oidc_host}:sub"
+      values   = ["${var.github_subject_prefix}:pull_request"]
+    }
+
+    condition {
+      test     = "StringNotLike"
+      variable = "${local.oidc_host}:actor"
+      values   = ["*[bot]"]
     }
   }
 }

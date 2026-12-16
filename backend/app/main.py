@@ -13,6 +13,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.api import ai_feedback
 from app.api import health as health_api
 from app.api import leadership as leadership_api
 from app.api import (
@@ -30,7 +31,6 @@ from app.api import (
     company_onboarding,
     conversations,
     dashboard,
-    email_senders,
     mailboxes,
     emails,
     employer_pages,
@@ -45,6 +45,7 @@ from app.api import (
     proctoring,
     provider,
     report_access,
+    ses_events,
     support,
     telemetry,
     uploads,
@@ -205,14 +206,10 @@ app.include_router(dashboard.router, prefix=f"{API_PREFIX}/dashboard", tags=["da
 app.include_router(portal.router, prefix=f"{API_PREFIX}/portal", tags=["portal"])
 app.include_router(telemetry.router, prefix=f"{API_PREFIX}/telemetry", tags=["telemetry"])
 app.include_router(emails.router, prefix=f"{API_PREFIX}/emails", tags=["emails"])
-# Corporate email senders (Corporate Email System spec, 2026-09-05): the
-# registration/OTP/authorization lifecycle, the fixed template registry, and
-# the SES delivery-event webhook. New in this release, mounted once.
-app.include_router(
-    email_senders.router,
-    prefix=f"{API_PREFIX}/email-senders",
-    tags=["email-senders"],
-)
+# The SES delivery-event webhook (register I-60). Its URL keeps the old
+# sender-feature prefix because the SNS subscription posts to it; the sender
+# feature itself was removed on 2026-12-16 (W-45).
+app.include_router(ses_events.router, prefix=API_PREFIX, tags=["ses-events"])
 # Company mailboxes: OAuth to Google Workspace / Microsoft 365 (I-20, 2026-12-14).
 app.include_router(mailboxes.router, prefix=f"{API_PREFIX}/mailboxes", tags=["mailboxes"])
 app.include_router(pipeline.router, prefix=f"{API_PREFIX}/pipeline", tags=["pipeline"])
@@ -300,6 +297,10 @@ app.include_router(
 # URL is unchanged.
 app.include_router(job_setup.router, prefix="/api/v2/assessments", tags=["assessments-v2"])
 app.include_router(vhint.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
+# AI feedback (W-41): the company side beside the Analysis, the developers'
+# export in the owner console.
+app.include_router(ai_feedback.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
+app.include_router(ai_feedback.admin_router, prefix=f"{API_PREFIX}/admin", tags=["admin"])
 # The candidate side and the recording routes were carved out of the same
 # module on 2026-09-24 (PLAN-p3 WP0). Same prefix and tag, included in the
 # order the routes used to be declared, so every URL is unchanged.

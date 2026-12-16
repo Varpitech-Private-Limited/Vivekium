@@ -1040,3 +1040,21 @@ for _role, _granted in (
         for capability in ALL_CAPABILITIES
         if capability not in _NEVER_IN_A_CUSTOMER_TEMPLATE
     }
+
+
+# ── AI feedback (owner 2026-12-16, register W-41) ────────────────────────────
+#
+# Company users tell the developers whether the V-HINT Analysis was right: a
+# verdict in words and an optional note, stored per company. Granted to exactly
+# the roles that read the Analysis (`view_review_screen`, the capability its
+# page is gated by), so anyone who can see it can say whether it was accurate.
+# Not an RBAC 24 row, so the grant engine decides it alone. Seeded by migration
+# 0150 (a capability constant is only half a change).
+GIVE_AI_FEEDBACK = "give_ai_feedback"
+
+# Appended, never interleaved (see the notes above).
+ALL_CAPABILITIES.append(GIVE_AI_FEEDBACK)
+
+for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
+    if _role is not Role.bd:
+        _grants[GIVE_AI_FEEDBACK] = bool(_grants.get(VIEW_REVIEW_SCREEN, False))

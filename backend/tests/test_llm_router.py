@@ -104,14 +104,13 @@ def _stub_calls(monkeypatch, results):
     """
     calls: list[dict] = []
 
-    async def _fake(client, key, model, messages, json_mode, max_tokens, temperature):
+    async def _fake(client, key, model, messages, json_mode, max_tokens):
         calls.append(
             {
                 "model": model,
                 "messages": messages,
                 "json_mode": json_mode,
                 "max_tokens": max_tokens,
-                "temperature": temperature,
                 "key": key.fingerprint,
             }
         )
@@ -334,7 +333,6 @@ def test_the_deadline_predicts_the_next_attempt() -> None:
         client=None,  # type: ignore[arg-type]
         retry_budget=4,
         max_tokens=100,
-        temperature=0.0,
         attempt_timeout=20.0,
         deadline=time.monotonic() + 15.0,
     )
@@ -357,7 +355,6 @@ def test_a_failed_attempts_duration_counts_toward_the_prediction(monkeypatch) ->
         client=None,  # type: ignore[arg-type]
         retry_budget=4,
         max_tokens=100,
-        temperature=0.0,
         attempt_timeout=20.0,
         deadline=time.monotonic() + 5.0,
     )
@@ -379,7 +376,6 @@ def test_no_deadline_means_no_budget_check() -> None:
         client=None,  # type: ignore[arg-type]
         retry_budget=4,
         max_tokens=100,
-        temperature=0.0,
         attempt_timeout=20.0,
         deadline=None,
     )
@@ -448,16 +444,14 @@ def test_a_payload_carries_the_ceiling_and_the_seed_and_never_the_two_refused_na
     The negative assertions matter more than the positive ones. Sending either
     refused name fails EVERY request, so a regression is loud rather than
     subtle, but only if something checks that they are absent. `temperature` in
-    particular is the one a future contributor is most likely to re-add, because
-    the standing rule that judging tasks sample at 0.0 is written down in three
-    places and this vendor cannot honour it.
+    particular is the one a future contributor is most likely to re-add; the
+    dead per-task temperature table that claimed 0.0 was deleted (AI-05).
     """
     payload = llm_router.build_payload(
         model=llm_providers.MODEL_TERRA,
         messages=[{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
         json_mode=False,
         max_tokens=512,
-        temperature=0.3,
     )
     assert payload["model"] == llm_providers.MODEL_TERRA
     assert payload["max_completion_tokens"] == 512
@@ -486,7 +480,6 @@ def test_a_payload_with_no_system_message_carries_no_system_turn() -> None:
         messages=[{"role": "user", "content": "u"}],
         json_mode=False,
         max_tokens=64,
-        temperature=0.0,
     )
     assert payload["messages"] == [{"role": "user", "content": "u"}]
     assert all(m["role"] != "system" for m in payload["messages"])
@@ -508,7 +501,6 @@ def test_json_mode_asks_for_the_native_format_and_says_the_required_token() -> N
         messages=[{"role": "user", "content": "u"}],
         json_mode=True,
         max_tokens=64,
-        temperature=0.0,
     )
     assert payload["response_format"] == llm_providers.JSON_OBJECT_RESPONSE_FORMAT
     system = payload["messages"][0]
@@ -524,7 +516,6 @@ def test_a_non_json_call_asks_for_no_response_format() -> None:
         messages=[{"role": "user", "content": "u"}],
         json_mode=False,
         max_tokens=64,
-        temperature=0.0,
     )
     assert "response_format" not in payload
 
@@ -543,7 +534,6 @@ def test_the_prefill_machinery_is_gone_rather_than_disabled() -> None:
         messages=[{"role": "user", "content": "u"}],
         json_mode=True,
         max_tokens=64,
-        temperature=0.0,
     )
     assert payload["messages"][-1]["role"] != "assistant"
     assert not hasattr(llm_router, "_JSON_PREFILL")
@@ -684,10 +674,9 @@ async def test_chat_completion_is_a_pure_alias(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_task_types_temperature_and_ceiling_reach_the_call(monkeypatch) -> None:
+async def test_the_task_types_ceiling_reaches_the_call(monkeypatch) -> None:
     calls = _stub_calls(monkeypatch, ["ok"])
     await llm_router.invoke_llm(
         "dimension_evaluation", [{"role": "user", "content": "hi"}]
     )
-    assert calls[0]["temperature"] == 0.0, "a grade must not vary with when it ran"
     assert calls[0]["max_tokens"] == llm_providers.max_tokens_for("dimension_evaluation")

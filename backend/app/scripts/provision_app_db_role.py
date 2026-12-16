@@ -111,6 +111,27 @@ _OWNER_PROBE = (
     " AND relkind = 'r'"
 )
 
+#: The insert-only tables and what the migrations took away from the app role
+#: on each (0001 audit_log, 0117, 0118, 0124, 0130, 0135, 0140). The blanket
+#: grant below re-grants these, so every one is revoked again after it, or a
+#: rotation silently makes consent and evidence rows rewritable (SVC-13, X-08).
+#: `tests/test_insert_only_grants.py` compares this with the migrated database.
+INSERT_ONLY_REVOKES: tuple[tuple[str, str], ...] = (
+    ("audit_log", "UPDATE, DELETE"),
+    ("candidate_consent_events", "UPDATE"),
+    ("job_skill_snapshots", "UPDATE"),
+    ("coding_question_keys", "UPDATE"),
+    ("functional_skills_reports", "UPDATE"),
+    ("report_dimensions", "UPDATE"),
+    ("leadership_profiles", "UPDATE"),
+    ("leadership_department_expectations", "UPDATE"),
+    ("job_leadership_contexts", "UPDATE"),
+    ("job_vhint_settings_changes", "UPDATE"),
+    ("vhint_analyses", "UPDATE"),
+    ("vhint_decisions", "UPDATE"),
+    ("ai_feedback", "UPDATE, DELETE"),
+)
+
 #: Exactly what `0014_job_grade_and_grants` and every migration since maintain.
 #: Restated here so a role that was created by hand, or a table that predates
 #: the default privileges, cannot leave a gap that only shows up as a 500 on
@@ -124,9 +145,12 @@ _CANONICAL_GRANTS = (
     "ALTER DEFAULT PRIVILEGES IN SCHEMA public"
     " GRANT USAGE, SELECT ON SEQUENCES TO {role}",
     # LAST, and the order matters: the blanket grant above would re-grant what
-    # this takes away. An audit row is a record of something that happened, so
-    # the application may add to the log and may not rewrite it.
-    "REVOKE UPDATE, DELETE ON audit_log FROM {role}",
+    # these take away. An insert-only row is a record of something that
+    # happened, so the application may add to it and may not rewrite it.
+    *(
+        f"REVOKE {privileges} ON {table} FROM {{role}}"
+        for table, privileges in INSERT_ONLY_REVOKES
+    ),
 )
 
 

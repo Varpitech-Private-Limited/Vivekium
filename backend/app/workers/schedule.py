@@ -5,7 +5,11 @@ for ever, and the database's awake hours are the largest idle cost. So timed
 work has exactly two shapes:
 
   NIGHTLY. Every sweep in `SCHEDULE` runs once a night, in one window
-  (`NIGHTLY_EXPRESSION`, India time). The sweeps are idempotent repairs that
+  (`NIGHTLY_EXPRESSION`, India time). One exception, owner decision W-38
+  (2026-12-16): the outbox check `sweep_background_jobs` runs hourly in
+  working hours (`WORKING_HOURS_EXPRESSION`), so lost work is found within
+  an hour while people use the product and the database still pauses at
+  night. The sweeps are idempotent repairs that
   ask the TABLE and do nothing when there is nothing to repair, so running
   them late is safe. A failure inside the day is the queue's business: a
   message that keeps failing is redriven and then dead-lettered, and the
@@ -43,6 +47,8 @@ logger = logging.getLogger(__name__)
 #: 02:00 India time, every night. Mirrored by `infra/modules/schedules`.
 NIGHTLY_EXPRESSION = "cron(0 2 * * ? *)"
 NIGHTLY_TIMEZONE = "Asia/Kolkata"
+#: Hourly from 08:00 to 21:00 India time (W-38). Mirrored by `infra/modules/schedules`.
+WORKING_HOURS_EXPRESSION = "cron(0 8-21 * * ? *)"
 
 #: A one-time schedule fires this long after the moment it was asked for, so
 #: the row it is about is past its bound by the time the sweep reads it.
@@ -53,6 +59,7 @@ ONE_TIME_MARGIN = timedelta(minutes=1)
 class ScheduledTask:
     task: str
     why: str
+    expression: str = NIGHTLY_EXPRESSION
 
     @property
     def rule(self) -> str:
@@ -70,6 +77,7 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
             "working on, fails one past its bound with a stated class, and "
             "purges old terminal rows."
         ),
+        expression=WORKING_HOURS_EXPRESSION,
     ),
     ScheduledTask(
         task="pickready.refresh_dashboard_views",
@@ -157,6 +165,13 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         why=(
             "Change request 22: a closed job's assessment data is withheld for "
             "thirty days and then deleted. Late and twice are both safe."
+        ),
+    ),
+    ScheduledTask(
+        task="pickready.erase_archived_tenant_objects",
+        why=(
+            "W-43: a deleted company is archived and its stored files are "
+            "erased once the retention window passes, HEAD-confirmed."
         ),
     ),
     ScheduledTask(

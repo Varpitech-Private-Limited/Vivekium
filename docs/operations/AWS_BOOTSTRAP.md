@@ -19,7 +19,7 @@ Subject prefix (immutable form): `repo:Varpitech-Private-Limited@313325933/Vivek
 
 | Role | Used by | Trust (audience `sts.amazonaws.com`) | Rights |
 |---|---|---|---|
-| `vivekium-gha-plan` | `plan.yml`, `release.yml` (plan job), `scheduled.yml`, connection check | `:pull_request` or `:ref:refs/heads/main` | `ReadOnlyAccess` with data, secret and object reads denied |
+| `vivekium-gha-plan` | `plan.yml`, `release.yml` (plan job), `scheduled.yml`, connection check | `:ref:refs/heads/main`, or `:pull_request` with an `actor` that is not a bot (CICD-05; in code 2026-12-16, live once the administrator applies `infra/bootstrap/`) | `ReadOnlyAccess` with data, secret, object, database-log and console-output reads denied |
 | `vivekium-gha-release` | `release.yml` (apply job), `rollback.yml`, connection check | `:environment:production`, `ref` `refs/heads/main`, workflow file from `main` | Services of the approved design, under explicit denies, a region lock and the permissions boundary `vivekium-workload-boundary` |
 
 ## Repository variables (not secrets)
@@ -36,7 +36,7 @@ Subject prefix (immutable form): `repo:Varpitech-Private-Limited@313325933/Vivek
 
 ## Production environment
 
-The GitHub environment `Production` (workflows write `production`; tokens carry the workflow's spelling) must keep required reviewers `manjuchro` and `SaravanKumarMK` and deployment branches limited to `main`. Administrator bypass and self-review stay allowed (I-42), so for the two administrators the gate is a pause, not a barrier.
+The GitHub environment `Production` (workflows write `production`; tokens carry the workflow's spelling) has no required reviewer (continuous deployment, I-61) and must keep deployment branches limited to `main` with administrator bypass off (W-32). The required checks on `main` are the gate and bind administrators too ([BRANCH_PROTECTION.md](BRANCH_PROTECTION.md)); `scripts/verify-approval-gate.sh` fails when either setting regresses.
 
 ## Applying `infra/bootstrap/`
 
@@ -68,4 +68,6 @@ Run the workflow `AWS connection check` on `main`. The plan role job runs at onc
 
 ## Cost control
 
-`infra/production/budget.tf` defines `vivekium-monthly`, 25 USD, alerts at 80 percent actual and 100 percent forecast, and `release.yml` creates it. A budget only notifies: nothing stops spend (a web ACL and reserved concurrency are not built).
+`infra/production/budget.tf` defines `vivekium-monthly`, 25 USD, with alerts at 50 and 80 percent actual or forecast and at 100 percent forecast (W-34); forecast alerts start after about five weeks of usage. `release.yml` creates it. A budget only notifies. There is no web ACL (W-34): the api and web functions hold reserved concurrency of 100 each, the workers 20 and 15, so a flood cannot take the account pool of 400 or starve the workers.
+
+
