@@ -95,9 +95,13 @@ def test_live_alias_is_the_one_thing_terraform_does_not_own():
             # Aurora upgrades its own minor version; a pinned one would plan a rejected downgrade.
             assert fields.strip() == "engine_version", f"{where}: only engine_version may be ignored here"
             continue
+        if where == "infra/modules/nat/main.tf":
+            # W-33: each NAT instance the group launches takes the Elastic IP itself at boot.
+            assert fields.strip() == "instance, network_interface, associate_with_private_ip", f"{where}: only the address binding may be ignored"
+            continue
         assert "function_version" in fields, f"{where}: ignore_changes [{fields}] hides drift outside the live alias exception"
     assert all(
-        where.startswith(("infra/modules/functions/", "infra/modules/webhooks/", "infra/modules/database/"))
+        where.startswith(("infra/modules/functions/", "infra/modules/webhooks/", "infra/modules/database/", "infra/modules/nat/"))
         for where, _ in ignores
     )
 
@@ -238,10 +242,12 @@ def test_google_domain_verification_survives_delegation():
 
 
 def test_nat_leaves_ap_south_1a_and_domain_names_are_optional():
-    """2026-12-09: no t4g.nano in ap-south-1a, and the old holder kept the four names."""
+    """2026-12-09: no t4g.nano in ap-south-1a, and the old holder kept the four names.
+    W-33: the self-replacing group spans both zones, so a capacity failure in one
+    zone starts the replacement in the other."""
     main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
-    assert "module.network.public_subnet_ids[1]" in main
-    assert "public_subnet_ids[0]" not in main
+    assert "public_subnet_ids        = module.network.public_subnet_ids" in main
+    assert "vpc_zone_identifier = var.public_subnet_ids" in (REPO / "infra" / "modules" / "nat" / "main.tf").read_text(encoding="utf-8")
     edge = (REPO / "infra" / "modules" / "edge" / "distribution.tf").read_text(encoding="utf-8")
     assert "aliases             = var.attach_domain_names ? var.domain_names : []" in edge
     variables = (PRODUCTION / "variables.tf").read_text(encoding="utf-8")
@@ -266,7 +272,8 @@ def test_the_nat_swaps_before_installing_and_a_new_script_means_a_new_instance()
     assert script.index("swapon /swapfile") < script.index("dnf install")
     assert '[ "$installed" = 1 ]' in script
     nat = (REPO / "infra" / "modules" / "nat" / "main.tf").read_text(encoding="utf-8")
-    assert "user_data_replace_on_change = true" in nat
+    # W-33: a new script is a new launch template version, rolled out by instance refresh.
+    assert "version = aws_launch_template.this.latest_version" in nat and "instance_refresh {" in nat
     production = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
     assert re.search(r'module "nat".*?ami_id\s*=\s*"ami-[0-9a-f]+"', production, re.S), "production pins the NAT image"
 

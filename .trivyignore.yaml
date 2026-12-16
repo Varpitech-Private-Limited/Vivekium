@@ -95,6 +95,7 @@ misconfigurations:
   - id: AWS-0095
     paths:
       - "infra/modules/observability/alarms.tf"
+      - "infra/modules/edge/alarms.tf"
     statement: >-
       Alarms cannot publish to the AWS-managed SNS key. The topic holds alarm
       states only, and a customer-managed key would bill while idle.
