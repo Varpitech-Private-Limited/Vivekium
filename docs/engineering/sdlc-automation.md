@@ -1,6 +1,6 @@
 # Software lifecycle and agent automation
 
-**Status:** decided, pending (register I-41 and I-42, 2026-11-30). **Reviewed:** 2026-11-30 (read against `.github/workflows/deploy.yml`, repository settings, local tool logins and tooling files). Nothing here is built. Pipelines and releases are [../architecture/DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md).
+**Status:** current for the working rule and access (register I-41, I-42 as amended by I-52); the gates in section 5 are measured, those under "To add" are decided, pending. **Reviewed:** 2026-12-16 (read against `.github/workflows/ci.yml`, `release.yml`, `.github/CODEOWNERS`, `.github/pull_request_template.md` and `docs/operations/AWS_BOOTSTRAP.md`). Pipelines and releases are [../architecture/DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md).
 
 ## 1. Goal and working rule
 
@@ -12,22 +12,22 @@ The agent writes, tests, proposes, observes and prepares. The pipeline changes p
 
 | Who | Credential | Access |
 |---|---|---|
-| Agent on the owner's machine, AWS | Access key and secret of the new account's IAM administrator user | Full |
+| Agent on the owner's machine, AWS | The administrator's IAM Identity Center (SSO) session, CLI profile `vivekium-admin`; no IAM user, no access key (I-52) | Full, for the session's lifetime |
 | Agent on the owner's machine, GitHub | The existing logins `SaravanKumarMK` and `manjuchro`; no new account | Full, including administration |
 | GitHub pipelines | OIDC roles; no AWS key stored in GitHub | Plan: read. Release: apply, only from the `production` environment |
 | Review bot in CI | OIDC role | One model from OpenAI (A-32) |
 | Running functions | One role each | Only what that function needs |
 | Vendor keys (Firebase, Razorpay, Tavily) | Typed by the owner straight into AWS | Read by the functions that use them |
 
-Keys are entered by the owner on the machine (`aws configure`). They never go into chat, files in the repository, logs or Terraform state.
+The owner signs in on the machine (`aws sso login --profile vivekium-admin`). Vendor secrets are typed by the owner and never go into chat, files in the repository, logs or Terraform state.
 
 ## 3. Accepted risks
 
 Recorded because the controls below are working rules, not technical barriers.
 
 - The local agent holds full AWS and GitHub access. "The owner approves releases", "the pipeline alone changes production" and "the agent does not read secrets or candidate data" (D16) depend on the agent following them.
-- The agent's machine can approve a release and bypass branch protection.
-- The AWS key does not expire. Anyone who obtains it controls the account. The repository is public.
+- The agent's machine can approve a release and bypass branch protection (administrator bypass is on, so the Production gate is a pause, [AWS_BOOTSTRAP.md](../operations/AWS_BOOTSTRAP.md)).
+- An SSO session expires, but while it is open anyone on the machine controls the account. The repository is public.
 
 ## 4. The lifecycle
 
@@ -46,14 +46,12 @@ Recorded because the controls below are working rules, not technical barriers.
 
 | Exists today | To add |
 |---|---|
-| Backend tests, harness, golden journey, frontend tests, design check, build | A linter in CI (an ESLint configuration exists and no job runs it; no Python linter) |
-| Strict typing, import cycles, dead code, honesty of vendor claims | Commit hooks with secret scanning |
-| Dependency and file scan; Terraform format, validate, lint, policy | Browser end-to-end smoke test |
-| | API breaking-change check; migration safety check |
-| | Load and performance budgets ([RELIABILITY_PERFORMANCE.md](../architecture/RELIABILITY_PERFORMANCE.md)) |
-| | AI quality evaluation gate (with the AI design) |
-| | Pinned actions, software bill of materials, build attestations |
-| | Pull request and issue templates, code owners |
+| Backend tests, harness, golden journey, frontend tests, design check, build | Commit hooks with secret scanning |
+| ESLint and ruff in CI; strict typing, import cycles, dead code, honesty of vendor claims | Browser end-to-end smoke test |
+| Dependency and file scan; Terraform format, validate, lint, policy | API breaking-change check |
+| Migration safety (`scripts/release/check_migrations.py`) and the previous release on the new schema | Load and performance budgets ([RELIABILITY_PERFORMANCE.md](../architecture/RELIABILITY_PERFORMANCE.md)) |
+| Actions pinned to a SHA; code owners; pull request template | AI quality evaluation gate (with the AI design) |
+| | Software bill of materials, build attestations |
 
 Gates run only for what changed, in parallel.
 
@@ -65,4 +63,4 @@ Gates run only for what changed, in parallel.
 
 ## 7. Only a person can do these
 
-Create the AWS account, administrator user, keys and payment method; set MFA; accept terms and model-access forms; add DNS records at Squarespace (I-53); Google Workspace administration; payment provider verification; type vendor secrets; approve releases and irreversible deletions.
+Create the AWS account, the administrator's SSO user and payment method; set MFA; accept terms and model-access forms; add DNS records at Squarespace (I-53); Google Workspace administration; payment provider verification; type vendor secrets; approve releases and irreversible deletions.

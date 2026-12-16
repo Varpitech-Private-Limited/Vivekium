@@ -268,7 +268,7 @@ safety or adversarial scenario failing outright.
 
 **THREE EXIT CODES, AND CI RESPECTS ALL THREE.** 0 pass, 1 a scenario failed or
 a run regressed, 3 UNAVAILABLE. The `harness` job in
-`.github/workflows/deploy.yml` runs each tier as its own step and every step
+`.github/workflows/ci.yml` runs each tier as its own step and every step
 fails on ANY non-zero status, which is what makes 3 a failure. That is the whole
 reason the third code exists: an unavailable result means the thing could not be
 measured, and treating it as success is the green-while-broken outcome this
