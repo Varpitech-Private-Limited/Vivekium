@@ -1,7 +1,7 @@
 # Database rules
 
 **Status:** current. **Reviewed:** 2026-10-14. Loaded on demand by `.claude/rules/database.md`.
-**Scope:** `backend/app/models/`, `backend/alembic/versions/` (head `0147_email_attempt_count`; linear chain, `alembic heads` is one; `0127` was never used), RLS, grants.
+**Scope:** `backend/app/models/`, `backend/alembic/versions/` (head `0149_databank_visibility`; linear chain, `alembic heads` is one; `0127` was never used), RLS, grants.
 
 ## Tenant isolation
 
@@ -9,6 +9,7 @@
 - Application role: `pickready_app` (own credential, NOINHERIT; only the migration job holds the owner role through `POSTGRES_MIGRATION_ROLE`). The app cannot run DDL and cannot UPDATE or DELETE `audit_log`.
 - Workers: `tenant_worker_session(tenant_id)` for `rls="tenant"` tasks; `resolve_tenant_id(kind, id)` is the one bypass read of a tenant. Every cache key contains the tenant id (`test_cache_tenant_keying.py`).
 - `set_config('app.bypass_rls','on',true)` is transaction-local. Probing with it outside a transaction reads zero rows and looks like an empty database. Pass `false` for a session-level setting.
+- A self-registered candidate (`tenant_id` or `source_tenant_id` NULL) is visible to a tenant session only by `consent_databank` or by that tenant's own `job_candidate_links` row (0149). The bypass paths (candidate portal, workers, owner console) see all; a tenant route reading a candidate by id also checks the link itself.
 - FORCE RLS binds the table owner too: a count outside the bypass scope reads zero over a full table. Prove a guard can see rows before trusting its count.
 
 ## Migrations
