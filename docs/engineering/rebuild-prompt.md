@@ -2,11 +2,11 @@
 
 **Status:** current. **Reviewed:** 2026-11-30. Paste the block below into a new agent session opened in this repository. It starts the build of what the register records as decided on 2026-11-29 and 2026-11-30. The designs it names are the authority; this page only starts the work.
 
-Before pasting it: the AWS account is on the Paid plan with a payment method, MFA is on, an IAM administrator user and its access key exist, and `aws configure --profile vivekium` has been run with region `ap-south-1`.
+Before pasting it: the AWS account is on the Paid plan with a payment method, MFA is on, the administrator can sign in through IAM Identity Center (`aws sso login --profile vivekium-admin`, no IAM user or access key, register I-52), region `ap-south-1`.
 
 ```text
 Rebuild Vivekium to the approved design and take it live. Repository: this folder
-(GitHub Varpitech-Private-Limited/Vivekium). AWS profile: vivekium, region ap-south-1.
+(GitHub Varpitech-Private-Limited/Vivekium). AWS profile: vivekium-admin, region ap-south-1.
 
 READ FIRST, in this order
 1. CLAUDE.md
