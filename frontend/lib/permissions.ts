@@ -125,6 +125,11 @@ export const CAP = {
    */
   authorLeadershipIntelligence: "author_leadership_intelligence",
   viewLeadershipIntelligence: "view_leadership_intelligence",
+  /**
+   * Feedback on the AI's V-HINT Analysis (W-41, migration 0150): every role
+   * that reads the Analysis may say whether it was accurate.
+   */
+  giveAiFeedback: "give_ai_feedback",
 } as const;
 
 export type CapabilityName = (typeof CAP)[keyof typeof CAP];
