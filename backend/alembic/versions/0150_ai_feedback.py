@@ -70,6 +70,8 @@ def upgrade() -> None:
         f"USING ({TENANT} OR {BYPASS}) WITH CHECK ({TENANT} OR {BYPASS})"
     )
     op.execute("GRANT SELECT, INSERT ON ai_feedback TO pickready_app")
+    # Default privileges would otherwise hand the role UPDATE and DELETE too.
+    op.execute("REVOKE UPDATE, DELETE ON ai_feedback FROM pickready_app")
 
     for role in ROLES:
         capability = "give_ai_feedback"
