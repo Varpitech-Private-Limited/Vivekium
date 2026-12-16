@@ -69,6 +69,7 @@ from app.services import provider_analytics
 from app.services.audit import ACTIVITY_ACTIONS, audit
 from app.services.audit import activity as audit_activity
 from app.services.document_storage import fetch_document_bytes
+from app.services.stem_classification import confidence_word
 
 router = APIRouter()
 
@@ -857,7 +858,7 @@ async def classification_review_queue(
             customer_name=name,
             title=job.title,
             role_classification=job.role_classification,
-            classification_confidence=job.classification_confidence,
+            classification_confidence=confidence_word(job.classification_confidence),
             classification_signals=list(job.classification_signals or []),
             classification_locked=job.classification_locked,
             classification_overridden=job.classification_overridden,

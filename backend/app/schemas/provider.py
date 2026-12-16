@@ -291,7 +291,8 @@ class ClassificationReviewItem(BaseModel):
     customer_name: str | None = None
     title: str
     role_classification: str
-    classification_confidence: float
+    #: A word (High, Medium, Low), made server-side: no number reaches the client.
+    classification_confidence: str
     classification_signals: list[str] = []
     classification_locked: bool
     classification_overridden: bool

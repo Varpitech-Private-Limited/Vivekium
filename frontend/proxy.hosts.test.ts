@@ -42,7 +42,9 @@ describe("proxy across hosts", () => {
   });
 
   it("refuses a next that a browser would read as another host", () => {
-    expect(safeNextPath("/\t/evil.example")).toBeNull();
+    for (const bad of ["/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/\\evil.example", "//evil.example", "https://evil.example"]) {
+      expect(safeNextPath(bad), JSON.stringify(bad)).toBeNull();
+    }
     expect(safeNextPath("/org?x=1")).toBe("/org?x=1");
   });
 });

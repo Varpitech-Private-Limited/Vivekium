@@ -80,6 +80,13 @@ STEM_THRESHOLD = 0.50
 #: Queue: 0.30–0.79 in stem-score terms, either side of the boundary.
 REVIEW_BAND = (0.30, 0.80)
 
+
+def confidence_word(confidence: float) -> str:
+    """The word for a label confidence (FE-15): no number reaches a client."""
+    if confidence >= REVIEW_BAND[1]:
+        return "High"
+    return "Medium" if confidence >= 0.60 else "Low"
+
 # ── §4.3 counterweights: phrases REMOVED before the signal pass ─────────────
 # Each names a technical-sounding phrase that is not genuinely STEM. Removing
 # the phrase (rather than special-casing each signal) means 'financial

@@ -55,7 +55,7 @@ interface ReviewItem {
   customer_name: string | null;
   title: string;
   role_classification: string;
-  classification_confidence: number;
+  classification_confidence: string;
   classification_signals: string[];
   classification_locked: boolean;
   classification_overridden: boolean;
@@ -220,7 +220,7 @@ export default function ClassificationAdminPage() {
                           {row.classification_overridden ? " (overridden)" : ""}
                         </TableCell>
                         <TableCell>
-                          {(row.classification_confidence * 100).toFixed(0)}%
+                          {row.classification_confidence}
                         </TableCell>
                         <TableCell className="max-w-[22rem]">
                           <span className="line-clamp-2 text-xs">

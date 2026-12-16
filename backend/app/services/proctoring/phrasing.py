@@ -553,7 +553,7 @@ _CAMERA_REASONS = frozenset(
 def outcome_sentence(outcome: str, *, warnings: int, termination_reason: str | None) -> str:
     if outcome == OUTCOME_COMPLETED:
         if warnings <= 0:
-            return "Assessment completed with no issues detected."
+            return "Assessment completed. The candidate's browser reported no issues."
         return (
             "Assessment completed. The candidate was warned "
             f"{count_word(warnings)} during the session."
@@ -894,6 +894,7 @@ REPORT_STATE_MESSAGES: dict[str, str] = {
         "Proctoring Report below describes less than the whole session."
     ),
     "no_events": (
-        "Monitoring ran for the whole assessment and nothing was recorded."
+        "Monitoring ran for the whole assessment and the candidate's browser "
+        "reported nothing."
     ),
 }

@@ -12,8 +12,6 @@ function contentSecurityPolicy() {
     "script-src": [
       "'self'",
       "'unsafe-inline'",
-      "'unsafe-eval'",
-      "'wasm-unsafe-eval'",
       "https://checkout.razorpay.com",
       "https://apis.google.com",
       "https://www.gstatic.com",
@@ -177,9 +175,12 @@ const nextConfig = {
   // cannot be hijacked to re-point every relative URL, and `form-action`
   // cannot be pointed at an attacker's collector.
   //
-  // shortcut: `unsafe-eval` and `wasm-unsafe-eval` were added for in-browser
-  // inference that is gone (P-32); tighten once the coding editor and checkout
-  // are verified in a real browser without them.
+  // `unsafe-eval` and `wasm-unsafe-eval` are gone (FE-05): they were added for
+  // in-browser inference that was removed (P-32), and nothing in the tree uses
+  // eval, `new Function` or WebAssembly. `unsafe-inline` stays because Next
+  // emits inline bootstrap scripts and a nonce would force every route dynamic
+  // (the trade above). shortcut: the Monaco coding editor has not been run in a
+  // real browser under this policy; do that once before the next release.
   //
   // Every origin below is one this app genuinely contacts. Fonts are absent on
   // purpose: they are self-hosted through next/font, so `font-src 'self'` is
