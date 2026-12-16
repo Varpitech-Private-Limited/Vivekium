@@ -230,3 +230,27 @@ async def test_programming_errors_raise_inside_the_request_and_register_nothing(
 def test_on_commit_refuses_something_that_is_not_a_session() -> None:
     with pytest.raises(TypeError):
         after_commit.on_commit(object(), lambda: None, label="not-a-session")
+
+
+async def test_a_dispatch_registered_in_a_rolled_back_savepoint_is_dropped() -> None:
+    """LOW-D08: work whose rows a savepoint undid must not be sent on the
+    outer commit; a dispatch outside the savepoint still goes."""
+    engine = await _db_or_skip()
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+            kept = dispatch_mod.dispatch_after_commit(session, TASK, args=["kept"])
+            savepoint = await session.begin_nested()
+            dispatch_mod.dispatch_after_commit(session, TASK, args=["undone"])
+            inner = await session.begin_nested()
+            dispatch_mod.dispatch_after_commit(session, TASK, args=["undone-too"])
+            await inner.rollback()
+            await savepoint.rollback()
+            released = await session.begin_nested()
+            dispatch_mod.dispatch_after_commit(session, TASK, args=["released"])
+            await released.commit()
+            await session.commit()
+            sent = [(r.id, r.args) for r in dispatch_mod.recorded()]
+            assert sent[0] == (kept.id, ("kept",))
+            assert [args for _id, args in sent] == [("kept",), ("released",)]
+    finally:
+        await engine.dispose()
