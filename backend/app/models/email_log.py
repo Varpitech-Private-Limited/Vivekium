@@ -217,13 +217,12 @@ class EmailLog(Base, UUIDPKMixin, CreatedAtMixin):
     #: to the copy that produced it without re-deriving it from `email_type`,
     #: which is a coarser thing: several templates share one type.
     template_id: Mapped[str | None] = mapped_column(String(120))
-    #: The corporate sender this message was queued under, when the recruiter
-    #: chose one. SET NULL so revoking-then-deleting a sender never erases the
-    #: delivery record; the send-time chokepoint in workers/tasks.py re-loads
-    #: this row and refuses anything that is not `active` (spec section 11).
-    sender_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("client_email_senders.id", ondelete="SET NULL")
-    )
+    #: HISTORIC ONLY (W-45, 2026-12-16): the registered corporate sender a row
+    #: sent before then was queued under. Nothing writes it any more. The
+    #: column and its database foreign key to `client_email_senders` stay
+    #: until the owner approves dropping that table (register R-02); the ORM
+    #: carries no ForeignKey because the table has no model any more.
+    sender_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     #: WHICH BGV VERIFICATION THIS MESSAGE IS (migration 0114). The bounce
     #: handler used to correlate back through the recipient ADDRESS, and one
     #: HR mailbox confirming two candidates at the same employer is the normal

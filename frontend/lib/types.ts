@@ -1315,57 +1315,6 @@ export interface BgvList {
   can_add: boolean;
 }
 
-/* ── Corporate email senders (Corporate Email System spec, 2026-09-05) ───── */
-
-export type EmailSenderStatus =
-  | "pending_verification"
-  | "active"
-  | "disabled"
-  | "revoked"
-  | "rejected"
-  // Retired with the mailbox OTP on 2026-09-08 and KEPT IN THE UNION, because
-  // rows written before it still carry them. A union missing a value the API
-  // can return makes every consumer of that row a type error or, worse, an
-  // empty render.
-  | "email_verified"
-  | "verification_expired";
-
-export interface EmailSender {
-  id: string;
-  name: string;
-  email: string;
-  status: EmailSenderStatus;
-  // Retained for rows verified under the withdrawn mailbox check. Nothing
-  // sets it any more; the provider's own identity verification is the
-  // ownership check now.
-  email_verified: boolean;
-  authorized_at: string | null;
-  created_at: string;
-  /** Whether mail would actually leave for this address, asked of the
-   *  provider at read time. Never a stored copy: the answer changes without
-   *  this product being told. */
-  can_send: boolean;
-  /** One plain sentence for the Super Admin. Deliberately carries no AWS
-   *  vocabulary: not SES, not an identity, not DKIM. */
-  sending_detail: string;
-  /** The tenant's ONE default sender: what every email that does not name a
-   *  sender goes out under, the automatic ones included. Only an active
-   *  sender can hold it, and leaving `active` clears it on the server. */
-  is_default: boolean;
-}
-
-export interface EmailSenderList {
-  senders: EmailSender[];
-  can_manage: boolean;
-  can_authorize: boolean;
-  company_mailbox?: string | null;
-}
-
-/** The code itself is never in a response; it travels only to the mailbox. */
-// EmailSenderOtpIssue was REMOVED on 2026-09-08 with the sender mailbox OTP.
-
-// EmailSenderVerifyResult went with it: nothing verifies a code any more.
-
 // ── The single-mode assessment (2026-09-24, Appendix B section 1) ────────────
 //
 // There is one assessment mode. The dual-mode types that lived here (the mode

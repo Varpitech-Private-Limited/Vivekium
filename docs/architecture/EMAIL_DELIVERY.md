@@ -65,7 +65,7 @@ STARTTLS with certificate verification is not configurable. The EHLO name and th
 
 A sender identity is a From address. A mailbox is something that can receive. The relay setting "Only addresses in my domains" lets the backend use any `@vivekium.com` From without a licensed user for it, but a reply or a bounce reaches only an address that is a user, alias or group in Workspace.
 
-A company's registered sender on `vivekium.com` is never a From and cannot be approved. With Google as the primary, no company sender can be a From either, because the From is chosen before the provider is known. Such mail leaves from `contact@vivekium.com` as "Company via Vivekium", with the company's sender as Reply-To, recorded as `from_source = platform_fallback`. New approvals for those addresses are refused with a pointer to Settings, Company email. Under `ses` the earlier behaviour returns.
+A company never writes as itself through the platform providers. Its own mail leaves through its connected mailbox (I-58); without one, automatic mail on its behalf leaves from `contact@vivekium.com` as "Company via Vivekium", recorded as `from_source = platform_fallback`, and recruiter-written mail is refused. The registered company sender that used to send under a company address through SES was removed on 2026-12-16 (W-45).
 
 ## 6. Queue, retries, idempotency, tracking
 
@@ -99,7 +99,7 @@ Suppression (`services/platform_email`, shared key store, 90 days, address store
 
 If the key store is unreachable the send goes ahead and a warning is logged.
 
-The SES event webhook (`/api/v1/email-senders/events/ses`) answers only while SES is the primary or the failover. Bounces and complaints for SES-carried mail are recorded and feed the suppression list.
+The SES event webhook (`/api/v1/email-senders/events/ses`, served by `api/ses_events.py`; the path keeps its old prefix because the SNS subscription posts to it) answers only while SES is the primary or the failover. Bounces and complaints for SES-carried mail are recorded and feed the suppression list.
 
 ## 8. Security
 

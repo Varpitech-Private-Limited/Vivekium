@@ -9,9 +9,8 @@ the candidate got the email twice. The fix is one conditional UPDATE
 (`email_outbox.claim`), committed before the transport is called, so exactly
 one invocation can move the row out of `queued`.
 
-The send-time sender chokepoint tests that lived in `test_email_senders.py`
-moved here and onto a REAL database: a fake session cannot execute the claim,
-and a test that stubs the one statement under test asserts nothing.
+These run on a REAL database: a fake session cannot execute the claim, and a
+test that stubs the one statement under test asserts nothing.
 
 Mutation check: replacing the claim with the old read-then-send made
 `test_two_workers_on_one_row_send_it_once` see two transport calls.
@@ -24,13 +23,6 @@ import uuid
 import pytest
 
 from app.core.config import get_settings
-from app.models.email_sender import (
-    SENDER_DISABLED,
-    SENDER_EMAIL_VERIFIED,
-    SENDER_PENDING_VERIFICATION,
-    SENDER_REVOKED,
-    SENDER_VERIFICATION_EXPIRED,
-)
 from app.services import email_outbox
 from app.services.delivery_errors import TransientDeliveryError
 from app.workers import tasks
@@ -49,7 +41,7 @@ async def world():
         await comms_world.cleanup(sessions, w)
 
 
-async def _queue(world, *, sender_id=None, thread=False) -> uuid.UUID:
+async def _queue(world, *, thread=False) -> uuid.UUID:
     sessions = comms_world.factory()
     async with sessions() as session:
         async with session.begin():
@@ -67,7 +59,6 @@ async def _queue(world, *, sender_id=None, thread=False) -> uuid.UUID:
                 generated_by_ai=False,
                 edited_by_human=True,
                 sent_by=world.recruiter if thread else None,
-                requested_sender_id=sender_id,
                 thread=thread,
             )
             return row.id
@@ -154,45 +145,12 @@ async def test_a_transient_failure_releases_the_claim_for_the_retry(
     assert (await _row(row_id))["attempt_count"] == 2
 
 
-@pytest.mark.parametrize(
-    "sender_status",
-    [
-        SENDER_PENDING_VERIFICATION,
-        SENDER_EMAIL_VERIFIED,
-        SENDER_VERIFICATION_EXPIRED,
-        SENDER_DISABLED,
-        SENDER_REVOKED,
-    ],
-)
-async def test_a_sender_no_longer_active_fails_the_queued_email_honestly(
-    world, monkeypatch, sender_status: str
+async def test_without_a_mailbox_the_platform_fallback_reaches_the_transport(
+    world, monkeypatch
 ) -> None:
-    """The worker re-loads the sender AT SEND TIME; anything not active fails
-    the message with the reason on the row, and nothing is delivered."""
-    sessions = comms_world.factory()
-    sender = await comms_world.add_sender(sessions, world)
-    row_id = await _queue(world, sender_id=sender)
-    await comms_world.rows(
-        sessions,
-        "UPDATE client_email_senders SET status = :s WHERE id = :id RETURNING id",
-        {"s": sender_status, "id": str(sender)},
-    )
-
-    async def _never(**kwargs):
-        raise AssertionError("a non-active sender must never reach the transport")
-
-    monkeypatch.setattr(tasks, "_deliver_email", _never)
-    assert await _send(row_id) == {"status": "failed", "error": "sender_not_active"}
-    row = await _row(row_id)
-    assert row["status"] == "failed"
-    assert sender_status.replace("_", " ") in (row["error"] or "")
-
-
-async def test_an_active_sender_reaches_the_transport_door(world, monkeypatch) -> None:
-    # A company-domain From needs the SES provider (register I-60).
-    monkeypatch.setattr(get_settings(), "email_provider", "ses")
-    sender = await comms_world.add_sender(comms_world.factory(), world)
-    row_id = await _queue(world, sender_id=sender)
+    """W-45: no registered sender exists any more. A tenant with no connected
+    mailbox sends from the platform address under its name, recorded."""
+    row_id = await _queue(world)
     seen: dict = {}
 
     async def _transport(**kwargs):
@@ -201,8 +159,8 @@ async def test_an_active_sender_reaches_the_transport_door(world, monkeypatch) -
 
     monkeypatch.setattr(tasks, "_deliver_email", _transport)
     assert (await _send(row_id))["status"] == "sent"
-    assert seen["identity"].sender_id == sender
-    assert seen["identity"].source == "company_sender"
+    assert seen["identity"].email == get_settings().platform_sender_email
+    assert seen["identity"].source == "platform_fallback"
     row = await _row(row_id)
     assert row["provider_message_id"] == "provider-id-4"
 

@@ -382,7 +382,7 @@ def test_company_wide_surfaces_are_refused(caller: Caller, world: World) -> None
         f"{V1}/billing/overview",
         f"{V1}/companies/me/staff",
         f"{V1}/companies/me/compliance-documents",
-        f"{V1}/email-senders",
+        f"{V1}/mailboxes",
         f"{V1}/intelligence/dashboards",
     ):
         assert fh.get(path).status_code == 403, path
@@ -433,10 +433,9 @@ def test_billing_invoices_compliance_and_the_team_are_readable(
     assert str(world.users["fh_engineering"]) in seen
     assert all(row["can_manage"] is False for row in seen.values())
     assert seen[str(world.users["fh_engineering"])]["department_name"] == "Engineering"
-    senders = leader.get(f"{V1}/email-senders")
-    assert senders.status_code == 200
-    assert senders.json()["can_manage"] is False
-    assert senders.json()["can_authorize"] is False
+    mailboxes = leader.get(f"{V1}/mailboxes")
+    assert mailboxes.status_code == 200
+    assert mailboxes.json()["can_manage"] is False
 
 
 @pytest.mark.parametrize("key,role", [("ceo", Role.ceo), ("md", Role.md)])

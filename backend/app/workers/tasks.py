@@ -202,8 +202,8 @@ async def _send_email_async(
     err_meta: dict = {}
     identity: sender_resolution.FromIdentity | None = None
     try:
-        identity = await sender_resolution.resolve_identity(
-            session, tenant=tenant, template_name=template_name
+        identity = sender_resolution.resolve_identity(
+            tenant=tenant, template_name=template_name
         )
         # Structured, secret-free log so delivery failures are diagnosable  -
         # never the message body/context (may carry OTP codes, ESD §16).
@@ -330,9 +330,9 @@ def send_email(
     the list.
 
     tenant_id None = platform-level email: default template, sent from
-    `contact@vivekium.com`. A tenant's mail leaves from its default ACTIVE
-    sender, else from the same platform address under the company name with
-    the fallback recorded (`services/email_sender_resolution`).
+    `contact@vivekium.com`. A tenant's mail leaves from the same platform
+    address under the company name with the fallback recorded
+    (`services/email_sender_resolution`, W-45).
 
     Failure handling:
       * PermanentDeliveryError → swallowed after logging + audit (no retry).
@@ -420,43 +420,9 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
 
         return await outbound.deliver(session, row)
 
-    # ── The sender validation chokepoint (Corporate Email System spec
-    #    sections 10 and 11) ─────────────────────────────────────────────────
-    # When the row carries a sender, the sender is re-loaded HERE, at send
-    # time, not trusted from queue time. That is what makes revocation take
-    # effect for already-queued emails: a sender revoked between queue and
-    # send fails the message honestly rather than sending under an identity
-    # the client has withdrawn.
-    sender = None
-    if row.sender_id is not None:
-        from app.models.email_sender import SENDER_ACTIVE, ClientEmailSender
-
-        sender = await session.get(ClientEmailSender, row.sender_id)
-        if sender is None or sender.status != SENDER_ACTIVE:
-            reason = (
-                "Sender was removed" if sender is None
-                else f"Sender is {sender.status.replace('_', ' ')}, not active"
-            )
-            row.status = STATUS_FAILED
-            row.error = f"Refused at send time: {reason}"
-            await email_outbox.settle_thread_message(
-                session, row.id, state=DELIVERY_FAILED, detail=row.error
-            )
-            await session.commit()
-            await _audit(
-                session, str(row.tenant_id), "lifecycle_email_sender_refused",
-                "email_log", str(row.id),
-                {
-                    "email_type": row.email_type,
-                    "sender_id": str(row.sender_id),
-                    "sender_status": sender.status if sender is not None else "missing",
-                },
-            )
-            return {"status": "failed", "error": "sender_not_active"}
-
-    # THE FROM IDENTITY, decided once (`email_sender_resolution`): the row's
-    # ACTIVE company sender, else the platform address under the company name,
-    # recorded on the row as `platform_fallback`.
+    # THE FROM IDENTITY, decided once (`email_sender_resolution`): with no
+    # connected mailbox, the platform address under the company name, recorded
+    # on the row as `platform_fallback` (W-45).
     tenant = await session.get(Tenant, row.tenant_id)
     if tenant is None:
         row.status = STATUS_FAILED
@@ -467,7 +433,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
         )
         await session.commit()
         return {"status": "failed", "error": "tenant_missing"}
-    identity = sender_resolution.tenant_identity(tenant, sender)
+    identity = sender_resolution.tenant_identity(tenant)
     row.from_email = identity.email
     row.from_source = identity.source
 
@@ -500,7 +466,6 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
             # tag pointing at something the webhook does not look up.
             correlation={
                 "tenant_id": row.tenant_id,
-                "sender_id": row.sender_id,
                 "candidate_id": row.candidate_id,
                 "job_id": row.job_id,
                 "notification_id": row.id,
@@ -632,7 +597,7 @@ async def _autosend_lifecycle_email(
     the 24 hour one and was never sent. The key is checked BEFORE drafting, so
     a redelivery does not pay for a model call, and the outbox's insert is
     `ON CONFLICT DO NOTHING` on the unique key, so two concurrent runs still
-    produce one row. The row carries the tenant's DEFAULT sender, resolved by
+    produce one row. The row carries the tenant's connected mailbox, chosen by
     the outbox, and is not threaded: nobody watches replies to a message
     nobody wrote.
     """
@@ -3311,8 +3276,8 @@ def notify_support_message(thread_id: str, message_id: str):
                     "pickready.send_email",
                     args=[
                         # The staff notification is a PLATFORM email and
-                        # carries no tenant, so it uses the default sender
-                        # rather than the customer's own verified one: sending
+                        # carries no tenant, so it uses the platform sender
+                        # rather than anything of the customer's: sending
                         # Vivekium's internal queue notice as the customer
                         # would be wrong in both directions.
                         str(thread.tenant_id)

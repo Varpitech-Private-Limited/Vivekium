@@ -33,10 +33,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.x509.oid import NameOID
 
-from app.api import email_senders as api
+from app.api import ses_events as api
 
 CERT_URL = "https://sns.ap-south-1.amazonaws.com/SimpleNotificationService-test.pem"
-LOGGER = "app.api.email_senders"
+LOGGER = "app.api.ses_events"
 
 
 def _certificate(key) -> bytes:
@@ -130,7 +130,7 @@ async def test_an_altered_message_is_refused_and_the_refusal_is_logged(
 
     assert await api._verify_sns_signature(payload) is False
     assert _warnings(caplog) == [
-        "email_senders.sns_signature_invalid reason=InvalidSignature"
+        "ses_events.sns_signature_invalid reason=InvalidSignature"
     ]
 
 
@@ -147,7 +147,7 @@ async def test_a_certificate_whose_key_is_not_rsa_is_refused_and_logged(
 
     assert await api._verify_sns_signature(_signed_payload(rsa_key)) is False
     assert _warnings(caplog) == [
-        "email_senders.sns_signature_invalid reason=TypeError"
+        "ses_events.sns_signature_invalid reason=TypeError"
     ]
 
 
@@ -164,7 +164,7 @@ async def test_an_untrusted_certificate_url_is_refused_without_a_fetch(
     assert await api._verify_sns_signature(payload) is False
     assert fetched == []
     assert _warnings(caplog) == [
-        "email_senders.sns_signature_invalid reason=untrusted_cert_url"
+        "ses_events.sns_signature_invalid reason=untrusted_cert_url"
     ]
 
 
@@ -179,7 +179,7 @@ async def test_an_undecodable_signature_is_refused_and_logged(
 
     assert await api._verify_sns_signature(payload) is False
     assert fetched == []
-    assert _warnings(caplog) == ["email_senders.sns_signature_invalid reason=Error"]
+    assert _warnings(caplog) == ["ses_events.sns_signature_invalid reason=Error"]
 
 
 @pytest.mark.asyncio
@@ -197,7 +197,7 @@ async def test_a_certificate_that_cannot_be_fetched_is_refused_and_logged(
     caplog.set_level(logging.WARNING, logger=LOGGER)
 
     assert await api._verify_sns_signature(_signed_payload(rsa_key)) is False
-    assert _warnings(caplog) == [f"email_senders.sns_cert_fetch_failed reason={reason}"]
+    assert _warnings(caplog) == [f"ses_events.sns_cert_fetch_failed reason={reason}"]
 
 
 @pytest.mark.asyncio
@@ -210,7 +210,7 @@ async def test_a_transport_failure_is_refused_and_logged(monkeypatch, rsa_key, c
 
     assert await api._verify_sns_signature(_signed_payload(rsa_key)) is False
     assert _warnings(caplog) == [
-        "email_senders.sns_cert_fetch_failed reason=ConnectError"
+        "ses_events.sns_cert_fetch_failed reason=ConnectError"
     ]
 
 
@@ -264,3 +264,29 @@ def test_the_url_that_is_fetched_is_rebuilt_from_a_fixed_host_pattern():
         "",
     ):
         assert api._sns_url(evil) is None, evil
+
+
+@pytest.fixture(autouse=True)
+def _empty_cert_cache():
+    """The certificate cache is process-wide; every test starts cold."""
+    api._CERT_CACHE.clear()
+    yield
+    api._CERT_CACHE.clear()
+
+
+def test_the_china_partition_host_is_trusted_and_kept():
+    """SEC-A08: AWS's documented pattern allows the `.cn` partition."""
+    url = "https://sns.cn-north-1.amazonaws.com.cn/x.pem"
+    assert api._sns_url(url) == url
+
+
+@pytest.mark.asyncio
+async def test_the_certificate_is_fetched_once_and_then_cached(monkeypatch, rsa_key):
+    """SEC-A08: the public route must not turn every event into an outbound
+    fetch."""
+    pem = _certificate(rsa_key)
+    fetched = _serve(monkeypatch, lambda request: httpx.Response(200, content=pem))
+
+    assert await api._verify_sns_signature(_signed_payload(rsa_key)) is True
+    assert await api._verify_sns_signature(_signed_payload(rsa_key)) is True
+    assert fetched == [CERT_URL]

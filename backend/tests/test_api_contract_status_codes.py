@@ -22,11 +22,12 @@ them:
 
 THE RESOURCE
 ------------
-`/api/v1/email-senders`. It is the only tenant-scoped, capability-gated
-resource in the product that ALSO carries a rate limiter, which is what makes
-all five reachable on one surface. Two of its routes are used: the collection
-POST for 401, 403, 422 and 429, and the per-sender POST for 404, because a
-collection endpoint has no id to make cross-tenant.
+`/api/v1/mailboxes` (the registered-sender resource this file used to drive
+was removed on 2026-12-16, W-45). It is tenant-scoped, capability-gated AND
+rate limited, which is what makes all five reachable on one surface. Two of
+its routes are used: `POST /detect` for 401, 403, 422 and 429, and
+`DELETE /{id}` for 404, because a collection endpoint has no id to make
+cross-tenant.
 
 WHAT NEEDS A DATABASE AND WHAT DOES NOT
 -----------------------------------------
@@ -58,7 +59,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.api import email_senders as senders_api
+from app.api import mailboxes as mailboxes_api
 from app.api.deps import CurrentUser, get_current_user, get_tenant_db
 from app.core import kv
 from app.core.config import get_settings
@@ -68,7 +69,9 @@ from app.main import app
 from app.models.enums import Role
 from app.services import capabilities as caps
 
-SENDERS = "/api/v1/email-senders"
+MAILBOXES = "/api/v1/mailboxes"
+DETECT = f"{MAILBOXES}/detect"
+LIMIT = 30  # mailbox_detect: 30 per 3600 seconds
 
 
 def _run(coro):
@@ -90,7 +93,7 @@ async def _reachable() -> bool:
     engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
     try:
         async with engine.connect() as conn:
-            await conn.execute(sa.text("SELECT 1 FROM client_email_senders LIMIT 0"))
+            await conn.execute(sa.text("SELECT 1 FROM mailbox_connections LIMIT 0"))
         return True
     except Exception:  # noqa: BLE001 -- no database here
         return False
@@ -133,7 +136,7 @@ def test_an_anonymous_request_is_401_and_not_403(limiter_off) -> None:
     """
     with TestClient(app) as http:
         refused = http.post(
-            SENDERS, json={"name": "Rahul", "email": "hr@sarkarcorp.com"}
+            DETECT, json={"email": "hr@sarkarcorp.com"}
         )
     assert refused.status_code == 401, refused.text
 
@@ -144,8 +147,8 @@ def test_a_garbage_cookie_is_401_and_never_a_500(limiter_off) -> None:
     an error page."""
     with TestClient(app) as http:
         refused = http.post(
-            SENDERS,
-            json={"name": "Rahul", "email": "hr@sarkarcorp.com"},
+            DETECT,
+            json={"email": "hr@sarkarcorp.com"},
             cookies={"pr_access": "not-a-jwt-at-all"},
         )
     assert refused.status_code == 401, refused.text
@@ -178,7 +181,7 @@ def test_a_session_from_another_portal_is_403_and_not_401(
     try:
         with TestClient(app) as http:
             refused = http.post(
-                SENDERS, json={"name": "Rahul", "email": "hr@sarkarcorp.com"}
+                DETECT, json={"email": "hr@sarkarcorp.com"}
             )
     finally:
         app.dependency_overrides.clear()
@@ -217,11 +220,11 @@ def test_the_route_is_actually_rate_limited() -> None:
     """
     limited = [
         route
-        for route in senders_api.router.routes
-        if getattr(route, "path", None) == ""
+        for route in mailboxes_api.router.routes
+        if getattr(route, "path", None) == "/detect"
         and "POST" in getattr(route, "methods", set())
     ]
-    assert limited, "the collection POST is gone"
+    assert limited, "the detect POST is gone"
     names = [
         getattr(dependency.call, "__qualname__", "")
         for dependency in limited[0].dependant.dependencies
@@ -233,7 +236,7 @@ def test_the_route_is_actually_rate_limited() -> None:
 def test_over_the_limit_is_429_with_a_retry_after(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Eleven anonymous POSTs against a limit of ten per hour.
+    """LIMIT + 1 anonymous POSTs against a limit of LIMIT per hour.
 
     Anonymous on purpose: the limiter runs as a route dependency, BEFORE
     authentication, so the 429 must arrive in front of the 401. That ordering
@@ -245,24 +248,24 @@ def test_over_the_limit_is_429_with_a_retry_after(
     # call would reset the window on every request and report 401 for ever,
     # which is the exact shape of a limiter test that measures nothing.
     monkeypatch.setattr(kv, "add", _FakeCounter())
-    body = {"name": "Rahul", "email": "hr@sarkarcorp.com"}
+    body = {"email": "hr@sarkarcorp.com"}
     with TestClient(app) as http:
-        statuses = [http.post(SENDERS, json=body).status_code for _ in range(11)]
+        statuses = [http.post(DETECT, json=body).status_code for _ in range(LIMIT + 1)]
 
-    # THE ORDERING ASSERTION. The first ten are 401, which proves the limiter
-    # ran BEFORE authentication and let them through rather than never having
-    # run at all, and the eleventh is 429, which proves it counted them.
-    assert statuses[:10] == [401] * 10, statuses
-    assert statuses[10] == 429, statuses
+    # THE ORDERING ASSERTION. The first LIMIT are 401, which proves the
+    # limiter ran BEFORE authentication and let them through rather than never
+    # having run at all, and the next is 429, which proves it counted them.
+    assert statuses[:LIMIT] == [401] * LIMIT, statuses
+    assert statuses[LIMIT] == 429, statuses
 
     with TestClient(app) as http:
-        final = http.post(SENDERS, json=body)
+        final = http.post(DETECT, json=body)
     assert final.status_code == 429
     # A caller told to back off needs to know for how long, and by how much
     # they overshot.
     assert final.headers["Retry-After"].isdigit()
-    assert final.headers["X-RateLimit-Limit"] == "10"
-    assert "10 per 3600 seconds" in final.json()["detail"]
+    assert final.headers["X-RateLimit-Limit"] == str(LIMIT)
+    assert f"{LIMIT} per 3600 seconds" in final.json()["detail"]
 
 
 # ── 403, 404, 422: these need rows ──────────────────────────────────────────
@@ -272,9 +275,9 @@ class World:
     def __init__(self) -> None:
         self.tenant_a = uuid.uuid4()
         self.tenant_b = uuid.uuid4()
-        self.allowed = uuid.uuid4()      # holds MANAGE_EMAIL_SENDERS
+        self.allowed = uuid.uuid4()      # holds AUTHORIZE_EMAIL_SENDERS
         self.refused = uuid.uuid4()      # does not
-        self.sender_b = uuid.uuid4()     # tenant B's sender
+        self.mailbox_b = uuid.uuid4()    # tenant B's connected mailbox
 
 
 @pytest.fixture
@@ -333,13 +336,14 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
                         )
                     await session.execute(
                         sa.text(
-                            "INSERT INTO client_email_senders "
-                            "(id, tenant_id, name, email, status) "
-                            "VALUES (:id, :tid, 'Their Sender', :email, "
-                            " 'active')"
+                            "INSERT INTO mailbox_connections "
+                            "(id, tenant_id, provider, email, provider_subject, "
+                            " status, sealed_refresh_token) "
+                            "VALUES (:id, :tid, 'google', :email, :id, "
+                            " 'active', 'x')"
                         ),
                         {
-                            "id": str(w.sender_b),
+                            "id": str(w.mailbox_b),
                             "tid": str(w.tenant_b),
                             "email": f"hr@{w.tenant_b.hex[:10]}.example.com",
                         },
@@ -411,23 +415,23 @@ def test_a_caller_without_the_capability_is_403_and_names_it(
     detail for exactly that reason."""
     client.acting_as(world.refused, world.tenant_a, Role.hiring_manager)
     refused = client.http.post(
-        SENDERS, json={"name": "Rahul", "email": "hr@sarkarcorp.com"}
+        DETECT, json={"email": "hr@sarkarcorp.com"}
     )
     assert refused.status_code == 403, refused.text
-    assert caps.MANAGE_EMAIL_SENDERS in refused.json()["detail"]
+    assert caps.AUTHORIZE_EMAIL_SENDERS in refused.json()["detail"]
 
 
-def test_another_tenants_sender_is_404_and_not_403(
+def test_another_tenants_mailbox_is_404_and_not_403(
     client: Caller, world: World
 ) -> None:
     """The caller holds the capability, so the only thing that can refuse
     this is the tenant boundary, and a 403 here would confirm the id."""
-    refused = client.http.post(f"{SENDERS}/{world.sender_b}/disable")
+    refused = client.http.delete(f"{MAILBOXES}/{world.mailbox_b}")
     assert refused.status_code == 404, refused.text
 
     # Identical to an id that has never existed, which is the property the
     # 404 was chosen for.
-    imaginary = client.http.post(f"{SENDERS}/{uuid.uuid4()}/disable")
+    imaginary = client.http.delete(f"{MAILBOXES}/{uuid.uuid4()}")
     assert imaginary.status_code == 404
     assert refused.json() == imaginary.json()
 
@@ -435,10 +439,9 @@ def test_another_tenants_sender_is_404_and_not_403(
 @pytest.mark.parametrize(
     ("label", "body"),
     [
-        ("missing_email", {"name": "Rahul"}),
-        ("missing_name", {"email": "hr@sarkarcorp.com"}),
-        ("empty_name", {"name": "", "email": "hr@sarkarcorp.com"}),
-        ("wrong_type", {"name": 17, "email": ["hr@sarkarcorp.com"]}),
+        ("missing_email", {}),
+        ("empty_email", {"email": ""}),
+        ("wrong_type", {"email": ["hr@sarkarcorp.com"]}),
         ("not_an_object", []),
     ],
 )
@@ -452,7 +455,7 @@ def test_an_invalid_body_is_422_and_not_500(
     the shape that most often produces a 500 in a handler that indexes the
     payload before validating it.
     """
-    refused = client.http.post(SENDERS, json=body)
+    refused = client.http.post(DETECT, json=body)
     assert refused.status_code == 422, (label, refused.status_code, refused.text)
 
 
@@ -467,14 +470,14 @@ def test_a_business_rule_refusal_is_also_422_and_carries_its_reason(
     of the sentence explaining why a gmail address cannot send for a company.
     """
     refused = client.http.post(
-        SENDERS, json={"name": "Rahul", "email": "rahul.sarkar@gmail.com"}
+        DETECT, json={"email": "rahul.sarkar@gmail.com"}
     )
     assert refused.status_code == 422, refused.text
     assert "gmail.com" in str(refused.json()["detail"])
 
 
 def test_a_valid_request_from_an_authorized_caller_succeeds(
-    client: Caller, world: World
+    client: Caller, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """THE DIRECTION THAT MATTERS MOST.
 
@@ -483,15 +486,17 @@ def test_a_valid_request_from_an_authorized_caller_succeeds(
     outage, and it is what makes the 403 a permission answer rather than a
     broken endpoint.
     """
-    created = client.http.post(
-        SENDERS,
-        json={
-            "name": "Rahul Sarkar",
-            "email": f"hr@{world.tenant_a.hex[:10]}.example.com",
-        },
+    from types import SimpleNamespace
+
+    async def _google(_email):  # no DNS lookup from a test
+        return SimpleNamespace(provider="google")
+
+    monkeypatch.setattr(mailboxes_api, "detect_provider", _google)
+    found = client.http.post(
+        DETECT, json={"email": f"hr@{world.tenant_a.hex[:10]}.contract.test"}
     )
-    assert created.status_code == 201, created.text
-    assert created.json()["email"] == f"hr@{world.tenant_a.hex[:10]}.example.com"
+    assert found.status_code == 200, found.text
+    assert found.json()["provider"] == "google"
 
 
 def test_all_five_refusals_are_distinct_on_this_one_resource(
@@ -513,7 +518,7 @@ def test_all_five_refusals_are_distinct_on_this_one_resource(
     try:
         with TestClient(app) as anonymous:
             observed["401 unauthenticated"] = anonymous.post(
-                SENDERS, json={"name": "Rahul", "email": "hr@sarkarcorp.com"}
+                DETECT, json={"email": "hr@sarkarcorp.com"}
             ).status_code
     finally:
         app.dependency_overrides.clear()
@@ -521,15 +526,15 @@ def test_all_five_refusals_are_distinct_on_this_one_resource(
 
     client.acting_as(world.refused, world.tenant_a, Role.hiring_manager)
     observed["403 unauthorized"] = client.http.post(
-        SENDERS, json={"name": "Rahul", "email": "hr@sarkarcorp.com"}
+        DETECT, json={"email": "hr@sarkarcorp.com"}
     ).status_code
 
     client.acting_as(world.allowed, world.tenant_a, Role.client)
-    observed["404 cross tenant"] = client.http.post(
-        f"{SENDERS}/{world.sender_b}/disable"
+    observed["404 cross tenant"] = client.http.delete(
+        f"{MAILBOXES}/{world.mailbox_b}"
     ).status_code
     observed["422 invalid body"] = client.http.post(
-        SENDERS, json={"name": "Rahul"}
+        DETECT, json={}
     ).status_code
 
     assert observed == {
