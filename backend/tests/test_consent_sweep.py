@@ -61,6 +61,20 @@ def _run(coro_factory):
     return asyncio.run(_wrapped())
 
 
+def _capture_letters(monkeypatch, tasks, sent: list, *, refuse: bool = False) -> None:
+    """Stand in for the sweep's inline send. `refuse` makes the transport
+    refuse every letter, the SES-sandbox case of W-46."""
+    from app.services.delivery_errors import PermanentDeliveryError
+
+    async def fake(session, tenant_id, to, template, context, *a, **kw):
+        if refuse:
+            raise PermanentDeliveryError("ses", 400, "MessageRejected", "sandbox")
+        sent.append(("pickready.send_email", [tenant_id, to, template, context]))
+        return {"status": "sent", "message_id": "test"}
+
+    monkeypatch.setattr(tasks, "_send_email_async", fake)
+
+
 def _skip_without_database() -> None:
     from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -173,9 +187,7 @@ def test_the_sweep_writes_letters_and_erases_NOBODY_while_unarmed(
     w = _World()
 
     sent: list[tuple] = []
-    monkeypatch.setattr(
-        tasks, "dispatch", lambda name, args=None, **kw: sent.append((name, args))
-    )
+    _capture_letters(monkeypatch, tasks, sent)
     # Explicit rather than relying on the default, so this test states the
     # posture it is testing instead of inheriting it.
     monkeypatch.setattr(get_settings(), "consent_auto_deletion_enabled", False)
@@ -231,7 +243,7 @@ def test_the_armed_sweep_erases_the_right_person_and_only_that_person(
     _skip_without_database()
     w = _World()
 
-    monkeypatch.setattr(tasks, "dispatch", lambda name, args=None, **kw: None)
+    _capture_letters(monkeypatch, tasks, [])
     monkeypatch.setattr(get_settings(), "consent_auto_deletion_enabled", True)
 
     try:
@@ -271,9 +283,7 @@ def test_a_second_sweep_does_not_write_to_the_same_person_twice(
     w = _World()
 
     sent: list[tuple] = []
-    monkeypatch.setattr(
-        tasks, "dispatch", lambda name, args=None, **kw: sent.append((name, args))
-    )
+    _capture_letters(monkeypatch, tasks, sent)
     monkeypatch.setattr(get_settings(), "consent_auto_deletion_enabled", False)
 
     try:
@@ -298,14 +308,43 @@ def test_the_sweep_pages_through_the_databank_and_misses_nobody(monkeypatch) -> 
     _skip_without_database()
     w = _World()
     sent: list[tuple] = []
-    monkeypatch.setattr(
-        tasks, "dispatch", lambda name, args=None, **kw: sent.append((name, args))
-    )
+    _capture_letters(monkeypatch, tasks, sent)
     monkeypatch.setattr(get_settings(), "consent_auto_deletion_enabled", False)
     monkeypatch.setattr(tasks, "CONSENT_SWEEP_PAGE", 1)
     try:
         _run(lambda f: _seed(f, w))
         tasks.sweep_consent_lifecycle()
+        templates = [args[2] for _, args in sent]
+        assert templates.count("consent_renewal_reminder") == 1
+        assert templates.count("consent_final_warning") == 1
+    finally:
+        _run(lambda f: _cleanup(f, w))
+
+
+def test_a_refused_letter_leaves_the_person_unwarned_until_one_goes_out(
+    monkeypatch,
+) -> None:
+    """W-46 (REL-D14, X-06): "warned" is written by the send result. A refused
+    send stamps nothing, so no deletion clock starts on a letter nobody got;
+    the next sweep, with the transport working, sends and stamps."""
+    from app.core.config import get_settings
+    from app.workers import tasks
+
+    _skip_without_database()
+    w = _World()
+    monkeypatch.setattr(get_settings(), "consent_auto_deletion_enabled", False)
+    try:
+        _run(lambda f: _seed(f, w))
+        _capture_letters(monkeypatch, tasks, [], refuse=True)
+        tasks.sweep_consent_lifecycle()
+        assert _run(lambda f: _row(f, w.reminder_due))[0] is None
+        assert _run(lambda f: _row(f, w.warning_due))[1] is None
+
+        sent: list[tuple] = []
+        _capture_letters(monkeypatch, tasks, sent)
+        tasks.sweep_consent_lifecycle()
+        assert _run(lambda f: _row(f, w.reminder_due))[0] is not None
+        assert _run(lambda f: _row(f, w.warning_due))[1] is not None
         templates = [args[2] for _, args in sent]
         assert templates.count("consent_renewal_reminder") == 1
         assert templates.count("consent_final_warning") == 1

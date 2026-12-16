@@ -53,7 +53,8 @@ not a reservation. A closed job or unsaved skills invite nobody.
 ## 3. The start
 
 In ONE transaction: the credit re-check for one report
-(`credits.can_start_assessment`), `assessment_contract.lock_contract` under
+(`credits.can_start_assessment`, with every OTHER open invitation and running
+assessment of the company reserved, under a per-company lock, W-47), `assessment_contract.lock_contract` under
 the skills advisory lock (writes `job_skill_snapshots` version N if none, and
 binds the conversation's `skill_snapshot_id` and `contract_digest`),
 `log_digest("vaada", ...)`, and the `started_at` stamp. The proctoring gate

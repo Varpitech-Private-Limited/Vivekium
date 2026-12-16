@@ -84,3 +84,28 @@ async def test_a_running_assessment_is_never_stopped_over_credit(candidate, monk
         assert resumed.json()["turn_seq"] == 1
     finally:
         await cw.cleanup(factory, world)
+
+
+async def test_the_start_does_not_count_its_own_invitation_twice(candidate, monkeypatch) -> None:
+    """W-47: open invitations are reserved against the pool, and the one
+    being started is among them. One credit pays for exactly this one start."""
+    from app.core.db import superadmin_scope
+    from app.models.billing import SUBUNITS_PER_CREDIT
+    from app.services import credits
+
+    cw.quiet_models(monkeypatch)
+    factory = cw.sessions()
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, demo=False)
+    try:
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    await credits.grant(
+                        s, tenant_id=world.tenant, subunits=SUBUNITS_PER_CREDIT,
+                        idempotency_key=f"start-own-{world.tenant}",
+                    )
+        with cw.client(candidate) as http:
+            started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+        assert started.status_code == 200, started.text
+    finally:
+        await cw.cleanup(factory, world)

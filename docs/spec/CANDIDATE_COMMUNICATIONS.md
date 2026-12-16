@@ -207,6 +207,12 @@ working in production until that is done and observed.**
   deleting the Firebase account would lock that staff member out, so the
   identity stays and the response says so.
 - The browser signs out of Firebase before it leaves the page.
+- **A consent or dormancy warning is recorded only after it went out**
+  (W-46): the nightly sweep sends each letter itself and writes the warning
+  stamp (and the renewal token) only when the transport accepted it. A
+  refused send leaves the person un-warned, is audited by the send path and
+  counted as `unsent` in the sweep's log, and the next sweep tries again.
+  The deletion stages read those stamps, and automatic deletion is off.
 - **The inactivity erasure run by a worker keeps the Firebase identity, by
   design**: workers hold no Firebase key, and a person who never asked to
   leave keeps the door back.

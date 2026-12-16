@@ -149,8 +149,8 @@ async def test_a_batch_the_balance_cannot_cover_is_refused_whole_and_writes_noth
     assert refused.status_code == 402, refused.text
     detail = refused.json()["detail"]
     assert "3 candidates" in detail
-    assert "STEM role requires 3.00 credits" in detail
-    assert "1.00 per assessment" in detail
+    assert "STEM role needs 1.00 credits per assessment" in detail
+    assert "3.00 credits in all" in detail
     assert "Current balance: 2.00 credits, 1.00 short" in detail
     assert "Nobody was invited" in detail
 
@@ -222,6 +222,25 @@ async def test_a_batch_the_balance_covers_is_invited_and_mailed_after_the_commit
     assert audited[0]["metadata_json"]["invited"] == 2
 
 
+async def test_open_invitations_hold_credit_against_the_next_batch(
+    seeded, no_drafting_in_the_request
+) -> None:
+    """W-47 (SVC-03): two reports of credit, two people invited one request at
+    a time, then a third. Each request alone fits the balance; the third is
+    refused because the two open invitations already hold both credits."""
+    world = await seeded(applicants=3, grant_subunits=2 * STEM_REPORT)
+    with _client(world) as http:
+        assert _invite(http, world, world.links[:1]).status_code == 202
+        assert _invite(http, world, world.links[1:2]).status_code == 202
+        refused = _invite(http, world, world.links[2:])
+
+    assert refused.status_code == 402, refused.text
+    detail = refused.json()["detail"]
+    assert "Not enough credits for another invitation" in detail
+    assert "3.00 credits in all" in detail
+    assert await _conversations(world) == 2
+
+
 async def test_a_demo_tenant_is_never_refused_and_still_charged_nothing_now(
     seeded, no_drafting_in_the_request
 ) -> None:
@@ -241,7 +260,8 @@ async def test_skips_are_named_and_a_duplicate_is_one_invitation(
     """A stranger id, an application on another job, and an application
     already past `applied` are each skipped WITH a reason; the same id ticked
     twice is one invitation, and only the eligible count is asked about."""
-    world = await seeded(applicants=3, grant_subunits=STEM_REPORT)
+    # Two reports: the first invitation stays open and holds one (W-47).
+    world = await seeded(applicants=3, grant_subunits=2 * STEM_REPORT)
     other = await seeded(applicants=1, grant_subunits=0)
     stranger = uuid.uuid4()
     with _client(world) as http:

@@ -97,6 +97,11 @@ SKILLS = "job_skills.contract"
 #: never wait: the holder is already reading this resume against this job, and
 #: a second reading would pay for the same model call to write the same row.
 YUKTI_LINK = "yukti.link"
+#: One credit question per COMPANY at a time (W-47): an invitation batch or a
+#: first start asks whether the pool covers the open work plus its own, then
+#: writes its row. WAITS, held until the caller's commit, so the second of two
+#: racing requests counts the first one's row. The subject is the tenant id.
+CREDIT_GATE = "credits.gate"
 
 #: Postgres advisory lock keys are signed 64-bit. BLAKE2b rather than Python's
 #: `hash()`, which is salted per process by default: two containers would

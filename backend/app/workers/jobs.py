@@ -74,6 +74,9 @@ FAIL_WORKER_ERROR = "worker_error"
 FAIL_PERMANENT = "permanent"
 FAIL_WORKER_LOST = "worker_lost"
 FAIL_UNKNOWN_TASK = "unknown_task"
+#: Not failures: a waiting job a company limit deferred (W-34, `services/ai_caps`).
+DEFERRED_DAILY_CAP = "daily_cap"
+DEFERRED_COMPANY_BUSY = "company_busy"
 
 # -- Bounds (seconds unless named) ------------------------------------------
 #: A `queued` row this old was probably never invoked. The fast path normally
@@ -637,6 +640,18 @@ _FAILURE_MESSAGES = {
     FAIL_UNKNOWN_TASK: "This could not be started.",
 }
 
+#: A job a company limit deferred (W-34, `services/ai_caps`). Words, no counts.
+_DEFERRED_MESSAGES = {
+    DEFERRED_DAILY_CAP: (
+        "Your company has reached today's limit for AI scoring. This continues "
+        "on its own after midnight India time."
+    ),
+    DEFERRED_COMPANY_BUSY: (
+        "Your company has several AI jobs running. This starts on its own as "
+        "soon as one finishes."
+    ),
+}
+
 
 def public_view(
     row: BackgroundJob, *, now: datetime | None = None, estimate: Estimate | None = None
@@ -664,6 +679,8 @@ def public_view(
         message = _FAILURE_MESSAGES.get(
             row.failure_class or "", "This did not complete."
         )
+    elif row.state in WAITING_TO_START and row.failure_class in _DEFERRED_MESSAGES:
+        message = _DEFERRED_MESSAGES[row.failure_class]
     else:
         message = _MESSAGES[row.state]
     return {
