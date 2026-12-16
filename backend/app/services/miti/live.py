@@ -44,6 +44,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
+from app.services import compensation_guard
 from app.services.hiring import gates
 from app.services.miti import dimensions, grades, items, pipeline, tiering
 from app.services.miti.dimensions import EvidenceView
@@ -279,10 +280,12 @@ async def gather_evidence(
                 mapping[ref].append(competency)
             if ref in views:
                 continue
-            text = await ledger.resolve_text(
-                session, tenant_id=tenant_id, item=item
+            # Pay stated in a resume line or an answer is not evidence of
+            # competence and must not reach the grader or the vendor (AI-13).
+            text = compensation_guard.redact_text(
+                await ledger.resolve_text(session, tenant_id=tenant_id, item=item)
             )
-            if not text:
+            if not text.strip():
                 lost.append(ref)
                 mapping.pop(ref, None)
                 continue

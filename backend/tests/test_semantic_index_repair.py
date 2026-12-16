@@ -27,6 +27,8 @@ from __future__ import annotations
 import logging
 
 import pytest
+
+from app.services import embeddings
 from sqlalchemy import text
 
 from app.config.llm_providers import EMBEDDING_CONTRACT_VERSION, EMBEDDING_MODEL
@@ -63,7 +65,7 @@ async def world(monkeypatch):
     engine, factory = await rag_world.factory_or_skip()
     fx = rag_world.World()
     await rag_world.seed(factory, fx)
-    monkeypatch.setattr(index, "is_semantic", lambda: True)
+    monkeypatch.setattr(embeddings, "is_semantic", lambda: True)
     monkeypatch.setattr(index, "embed", _failing_embed)
     await rag_world.index_all(factory, fx)
     try:
@@ -87,7 +89,7 @@ def _semantic(monkeypatch, *, embed) -> None:
     """A configured key and a stand-in vendor, in both modules that read them."""
     from app.services.rag import index, repair
 
-    monkeypatch.setattr(index, "is_semantic", lambda: True)
+    monkeypatch.setattr(embeddings, "is_semantic", lambda: True)
     monkeypatch.setattr(repair, "is_semantic", lambda: True)
     monkeypatch.setattr(index, "embed", embed)
 

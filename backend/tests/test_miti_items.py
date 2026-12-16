@@ -817,3 +817,23 @@ def test_every_model_backed_method_names_a_real_prompt() -> None:
         assert registry.version(prompt), prompt
     assert grades.METHOD_OBJECTIVE not in items.MODEL_PROMPT_FOR_METHOD
     assert grades.METHOD_UNANSWERED not in items.MODEL_PROMPT_FOR_METHOD
+
+
+@pytest.mark.asyncio
+async def test_a_fill_blank_the_model_could_not_judge_is_not_assessed_never_wrong() -> None:
+    """AI-08: the answer was given; an outage is not a finding about it."""
+    skill = _skill()
+    question = _question(skill, question_type=question_types.FILL_BLANK)
+    record = SimpleNamespace(
+        auto_score=None,
+        answer_json={"values": ["PostgreSQL"]},
+        ai_evaluation_json={"blank_results": ["not_assessed"]},
+    )
+
+    grade = await _grade(
+        skill, [question], {str(question.id): ["PostgreSQL"]}, judge=_Judge(),
+        structured={str(question.id): record},
+    )
+
+    assert grade.status == grades.ANSWER_NOT_ASSESSED
+    assert grade.score is None

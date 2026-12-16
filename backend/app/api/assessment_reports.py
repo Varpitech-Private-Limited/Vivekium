@@ -432,10 +432,14 @@ def _answer_detail(
         detail.answer = dict(record.answer_json or {}) if record is not None else {}
         detail.answer_key = _answer_key(row)
     if row.question_type in question_types.OBJECTIVE_TYPES:
-        detail.correctness = format_scoring.correctness_word(
-            record.auto_score if record is not None else None
-        )
         detail.blank_results = [str(item) for item in evaluation.get("blank_results") or []]
+        detail.correctness = (
+            format_scoring.NOT_ASSESSED
+            if format_scoring.RESULT_NOT_ASSESSED in detail.blank_results
+            else format_scoring.correctness_word(
+                record.auto_score if record is not None else None
+            )
+        )
     if row.question_type in (question_types.EVIDENCE_BASED, question_types.CODING):
         detail.evaluation_reasoning = evaluation.get("reasoning") or None
         detail.evaluation_citations = [str(item) for item in evaluation.get("citations") or []]

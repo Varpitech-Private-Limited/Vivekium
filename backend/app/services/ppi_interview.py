@@ -57,6 +57,7 @@ from app.models.job import Job
 from app.prompts import fragments, registry
 from app.services import (
     agent_loop,
+    compensation_guard,
     conversation_guardrails,
     interviewer,
     llm_router,
@@ -780,7 +781,9 @@ def _evidence_anchor(row: CandidateQuestion) -> str | None:
     tests hand this module rows that predate the format columns."""
     if getattr(row, "question_type", None) != question_types.EVIDENCE_BASED:
         return None
-    anchor = " ".join(str(getattr(row, "resume_anchor", "") or "").split())
+    anchor = " ".join(
+        compensation_guard.redact_text(str(getattr(row, "resume_anchor", "") or "")).split()
+    )
     return anchor or None
 
 
@@ -810,7 +813,7 @@ def _recent_turns(transcript: list[dict[str, Any]] | None, turns: int = 6) -> li
     """
     rows: list[dict[str, str]] = []
     for message in (transcript or [])[-turns * 2:]:
-        content = str(message.get("content") or "").strip()
+        content = compensation_guard.redact_text(str(message.get("content") or "")).strip()
         if not content:
             continue
         speaker = "interviewer" if message.get("speaker") == "agent" else "candidate"
@@ -835,8 +838,9 @@ def request_payload(
     """The user-turn payload the question writer sends. A pure function of its
     inputs, so a sweep over prompt builders can call it without a model."""
     return {
-        "job_description": (job.jd_markdown or "")[:2500],
-        "candidate_resume": (resume_excerpt or "")[:2500],
+        # Pay lines never reach a prompt: the JD and a resume both carry them (AI-13).
+        "job_description": compensation_guard.redact_text(job.jd_markdown)[:2500],
+        "candidate_resume": compensation_guard.redact_text(resume_excerpt)[:2500],
         "conversation_so_far": recent,
         "already_asked": list(asked_before or [])[-20:],
     }
@@ -878,6 +882,7 @@ async def write_question(
     """
     skill = context.skill
     rubric_required = is_rubric_scored(skill.bucket)
+    resume_excerpt = compensation_guard.redact_text(resume_excerpt)
     recent = _recent_turns(transcript)
     anchor = _evidence_anchor(row)
     # THE DEPARTMENT EVIDENCE GRAPH ENTERS HERE, on the live path, for every

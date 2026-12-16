@@ -66,6 +66,7 @@ from app.schemas.bd import (
     progress_steps,
 )
 from app.services import bd_leads, rbac, web_research
+from app.services.rate_limit import rate_limit
 from app.services.audit import audit
 
 router = APIRouter()
@@ -645,7 +646,12 @@ async def update_bd_profile(
 
 # ── AI Reach ─────────────────────────────────────────────────────────────────
 
-@router.post("/ai-reach/search", response_model=AIReachOut)
+# One search fans out to about 22 search calls and up to 8 model calls (AI-10).
+@router.post(
+    "/ai-reach/search",
+    response_model=AIReachOut,
+    dependencies=[Depends(rate_limit("ai_reach", limit=10, window=60))],
+)
 async def ai_reach_search(
     body: AIReachIn,
     session: AsyncSession = Depends(get_bd_db),

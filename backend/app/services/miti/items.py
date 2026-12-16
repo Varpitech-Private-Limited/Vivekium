@@ -590,6 +590,7 @@ async def _rubric_scored(
     so a skill with nothing substantive to judge costs no retrieval.
     """
     from app.services.assessment_formats import rendering as format_rendering
+    from app.services.assessment_formats import scoring as format_scoring
 
     items: list[ItemEvaluation] = []
     used: list[str] = []
@@ -602,6 +603,20 @@ async def _rubric_scored(
         record = structured.get(key)
 
         if question_type in question_types.OBJECTIVE_TYPES:
+            if record is not None and record.auto_score is None and (
+                format_scoring.RESULT_NOT_ASSESSED
+                in ((getattr(record, "ai_evaluation_json", None) or {}).get("blank_results") or [])
+            ):
+                # The answer was given and a model could not judge a synonym:
+                # not assessed, never unanswered and never marked wrong.
+                _log_not_assessed(context, skill, question.id, FAILURE_EVALUATION_DEGRADED)
+                items.append(
+                    ItemEvaluation(
+                        question.id, ANSWER_NOT_ASSESSED, None, weight, METHOD_OBJECTIVE,
+                        FAILURE_EVALUATION_DEGRADED,
+                    )
+                )
+                continue
             if record is None or record.auto_score is None:
                 items.append(ItemEvaluation(question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED))
                 continue

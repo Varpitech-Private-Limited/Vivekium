@@ -158,3 +158,37 @@ def test_no_hits_and_no_candidates_are_both_no_ops() -> None:
     evaluated = [_company("https://www.cybotrix.com/")]
     assert web_research.harvest_contacts(evaluated, []) is evaluated
     assert "contact_email" not in evaluated[0]
+
+
+# ── A model-supplied contact must be in the page it cites (AI-15) ────────────
+
+
+def test_a_model_supplied_contact_is_kept_only_when_the_cited_page_shows_it() -> None:
+    hits = [
+        {
+            "url": "https://www.cybotrix.com/team",
+            "title": "Team",
+            "content": "Priya Sharma, Head of Talent. Call +91 98765 43210.",
+        }
+    ]
+    item = {
+        "company_url": "https://www.cybotrix.com/",
+        "contact_source_url": "https://www.cybotrix.com/team",
+        "contact_name": "Priya Sharma",
+        "contact_role": "Head of Talent",
+        "contact_phone": "+91 98765 43210",
+    }
+    [kept] = web_research.ground_contacts([item], hits)
+    assert kept["contact_name"] == "Priya Sharma" and kept["contact_phone"]
+
+    invented = {**item, "contact_name": "Rahul Verma", "contact_phone": "+91 91111 22222"}
+    [dropped] = web_research.ground_contacts([invented], hits)
+    assert "contact_name" not in dropped and "contact_phone" not in dropped
+    assert dropped["contact_role"] == "Head of Talent"
+
+
+def test_a_contact_citing_a_page_that_was_never_retrieved_is_dropped() -> None:
+    hits = [{"url": "https://www.cybotrix.com/team", "title": "Team", "content": "Priya Sharma"}]
+    item = {"contact_source_url": "https://elsewhere.test/x", "contact_name": "Priya Sharma"}
+    [dropped] = web_research.ground_contacts([item], hits)
+    assert "contact_name" not in dropped

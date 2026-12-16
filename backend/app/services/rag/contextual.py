@@ -73,7 +73,7 @@ from typing import Sequence
 from app.config import llm_providers
 from app.core.config import get_settings
 from app.prompts import registry
-from app.services import conversation_guardrails
+from app.services import compensation_guard, conversation_guardrails
 from app.services.llm_router import LLMUnavailableError, invoke_llm
 from app.services.rag.context import CHARS_PER_TOKEN
 
@@ -249,7 +249,9 @@ async def _generate_one(
     *, document: str, chunk_content: str, source_type: str, model: str
 ) -> PrefixResult:
     """One model call for one chunk. Never raises for a vendor problem."""
-    chunk = str(chunk_content or "").strip()
+    # What leaves for the vendor carries no pay line (AI-13); `document` was
+    # redacted once in `generate_prefixes`.
+    chunk = compensation_guard.redact_text(str(chunk_content or "")).strip()
     if not chunk:
         return PrefixResult(degraded=True, reason=REASON_EMPTY_INPUT)
     if len(chunk) > MAX_CHUNK_CHARS:
@@ -331,7 +333,7 @@ async def generate_prefixes(
             for _ in chunk_contents
         ]
 
-    frame = _clean(guard.sanitized)[:MAX_DOCUMENT_CHARS]
+    frame = _clean(compensation_guard.redact_text(guard.sanitized))[:MAX_DOCUMENT_CHARS]
     if not frame:
         return [
             PrefixResult(degraded=True, reason=REASON_EMPTY_INPUT)

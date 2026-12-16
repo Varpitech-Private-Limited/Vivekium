@@ -680,6 +680,21 @@ TASK_TEMPERATURE: dict[str, float] = {
     "conversation_turn": 0.7,
 }
 
+#: Tasks whose request is NEVER shortened to fit the context window. The router
+#: compresses an over-long request by dropping whole turns or sentences; for a
+#: task that judges, the dropped part can be the answer or the evidence, and the
+#: grade would then be stored as if the model had seen everything (AI-14). On an
+#: overflow these fail as unavailable, so the item is "not assessed".
+NEVER_COMPRESSED_TASKS: frozenset[str] = frozenset(
+    {
+        "dimension_evaluation",
+        "answer_evaluation",
+        "coding_quality_review",
+        "yukti_matching",
+        "fill_blank_equivalence",
+    }
+)
+
 #: Anything unlisted is treated as a judging task. Defaulting to deterministic
 #: is the safe direction: a new task that should have been creative reads a
 #: little flat, whereas a new SCORING task silently sampling at 0.5 would make

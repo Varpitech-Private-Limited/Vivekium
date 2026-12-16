@@ -438,6 +438,14 @@ FORBIDDEN_NUMBERS = [
     "Final score: 91",
     "82% match on primary skills so far.",
     "You lost 2 marks on the last one.",
+    # The same scores in words (AI-16).
+    "You scored eight out of ten on that answer.",
+    "Your rating is four out of five.",
+    "That would grade at seventy percent overall.",
+    "You are in the top ten percent of applicants.",
+    "I would give that a seven out of ten.",
+    "Your match is ninety-one percent against the requirement.",
+    "Eighty percent match on primary skills so far.",
 ]
 
 
@@ -467,6 +475,11 @@ LEGITIMATE_NUMBERS = [
     # An assessment word bound to a SYSTEM, which is the candidate's own work.
     "Your scoring service handles 500 requests per second, so how do you shard?",
     "How does the ranking pipeline stay under 50ms?",
+    # Spelled-out numbers about the candidate's own work stay alone.
+    "You mentioned seven out of ten services ran on Kubernetes. Which stayed behind?",
+    "Seventy percent of the traffic hit one shard. How did you rebalance?",
+    "What would you do with three engineers and ten weeks?",
+    "How did you cut the batch from one hundred minutes to ten?",
 ]
 
 
