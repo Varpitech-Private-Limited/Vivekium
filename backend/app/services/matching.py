@@ -58,6 +58,7 @@ from typing import TYPE_CHECKING, Sequence
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.db import commit_before_model_calls
 from app.models import Job, JobCandidateLink, LinkSource, Profile
 from app.models.candidate import SOURCE_TYPE_DATABANK
 from app.services import assessment_contract, hiring_pipeline, locks
@@ -404,30 +405,42 @@ async def run_matching(
     cannot describe work that did not happen, and a degraded run says why in
     `degraded_reasons` rather than looking like a full one.
 
-    ONE commit, at the end. The per-link Yukti locks `score_links` takes are
-    transaction scoped, so they are held until exactly that commit.
+    NO TRANSACTION ACROSS A MODEL CALL (REL-D12). The run holds a lease, not
+    an xact lock, and commits before every model or embedding call
+    (`core.db.commit_before_model_calls`); `score_links` commits the readings
+    before it releases their per-link leases.
     """
     from app.services import matching_progress  # noqa: PLC0415
 
     job_id = uuid.UUID(str(job_id))
     reporter = progress or matching_progress.Progress()
     reporter.start("understanding")
-    job = await session.get(Job, job_id)
-    if job is None:
-        raise ValueError(f"Job {job_id} not found")
-
     # ── ONE RUN PER JOB, ACROSS PROCESSES (services/locks). Taken BEFORE the
     #    first vendor call, because a duplicate refused after the JD embedding
     #    has already been paid for is a report, not a guard. Every dispatch
-    #    is its own queue message and worker instance, so in-process coalescing cannot see
-    #    this duplicate, and the task's own transaction holds until the final
-    #    commit, so the xact-scoped lock covers the whole run with no unlock
-    #    to forget. The second caller RETURNS: the first run is doing exactly
-    #    the work it came to do, and its results reach the same rows. ──
-    if not await locks.try_advisory_lock(session, locks.MATCHING, job_id):
-        logger.info("matching.already_running job_id=%s returning", job_id)
-        reporter.skip("understanding", ALREADY_RUNNING)
-        return 0
+    #    is its own queue message and worker instance, so in-process coalescing
+    #    cannot see this duplicate. The second caller RETURNS: the first run is
+    #    doing exactly the work it came to do, and its results reach the same
+    #    rows. ──
+    async with locks.lease(locks.MATCHING, job_id) as acquired:
+        if not acquired:
+            logger.info("matching.already_running job_id=%s returning", job_id)
+            reporter.skip("understanding", ALREADY_RUNNING)
+            return 0
+        async with commit_before_model_calls(session):
+            return await _run_matching(session, job_id, top_n, reporter)
+
+
+async def _run_matching(
+    session: AsyncSession,
+    job_id: uuid.UUID,
+    top_n: int,
+    reporter: "matching_progress.Progress",
+) -> int:
+    """`run_matching` under its lease."""
+    job = await session.get(Job, job_id)
+    if job is None:
+        raise ValueError(f"Job {job_id} not found")
 
     if job.ratified_at is None or job.closed_at is not None or job.archived_at is not None:
         logger.info("matching.job_not_open job_id=%s returning", job_id)

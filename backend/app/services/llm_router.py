@@ -1632,6 +1632,10 @@ async def invoke_llm(
     # identical pure lookup `_invoke_llm_inner` makes as its first statement, so
     # an unknown task type still raises the identical error from the identical
     # function, one frame earlier.
+    # REL-D12: a worker run that opted in never holds a transaction across this call.
+    from app.core.db import end_transaction_for_model_call  # noqa: PLC0415
+
+    await end_transaction_for_model_call()
     with otel.genai_span(
         otel.OPERATION_CHAT,
         request_model=model_for(task_type),

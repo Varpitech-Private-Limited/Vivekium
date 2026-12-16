@@ -174,6 +174,20 @@ async def get_and_delete(pk: str, sk: str = NO_SUB) -> str | None:
     return _live_value(out.get("Attributes"))
 
 
+async def delete_if(pk: str, expected: str, sk: str = NO_SUB) -> bool:
+    """Remove the item only when its value is `expected`. True when it did."""
+    try:
+        await _call(
+            "delete_item",
+            Key=_key(pk, sk),
+            ConditionExpression="v = :expected",
+            ExpressionAttributeValues={":expected": {"S": expected}},
+        )
+    except _ConditionFailed:
+        return False
+    return True
+
+
 async def count(pk: str, sk: str = NO_SUB) -> int:
     """A counter's total, or 0 when it is absent or expired. Never writes."""
     out = await _call("get_item", Key=_key(pk, sk), ConsistentRead=True)

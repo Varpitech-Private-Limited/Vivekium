@@ -71,9 +71,9 @@ def test_the_lock_is_taken_before_anything_is_spent() -> None:
         ]
         return min(lines) if lines else None
 
-    lock_line = called_at("try_advisory_lock")
+    lock_line = called_at("lease")
     assert lock_line is not None, (
-        "run_matching no longer CALLS the matching lock; a duplicate dispatch "
+        "run_matching no longer CALLS the matching lease; a duplicate dispatch "
         "runs the whole pipeline twice"
     )
     for later in ("embed", "_semantic_stage", "_keyword_stage"):
@@ -127,10 +127,9 @@ async def test_a_held_lock_makes_the_second_run_an_honest_no_op() -> None:
             await second.execute(
                 text("SELECT set_config('app.bypass_rls','on',false)")
             )
-            assert (
-                await locks.try_advisory_lock(holder, locks.MATCHING, job_id)
-                is True
-            )
+            # REL-D12: the run is guarded by a lease, not an xact lock.
+            token = await locks.try_lease(locks.MATCHING, job_id)
+            assert token is not None
 
             progress = matching_progress.Progress()
             scored = await matching.run_matching(second, job_id, progress=progress)
@@ -151,6 +150,7 @@ async def test_a_held_lock_makes_the_second_run_an_honest_no_op() -> None:
                 if stage["key"] == "jd_embedding"
             )
             assert jd_stage["status"] not in ("complete", "running"), jd_stage
+            await locks.release_lease(locks.MATCHING, job_id, token)
     except Exception:
         raise
     finally:

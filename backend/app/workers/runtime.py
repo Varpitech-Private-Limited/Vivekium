@@ -247,14 +247,17 @@ async def worker_session():
     proven under `tenant_worker_session`. A task that belongs to one tenant
     and has been proven opens `tenant_worker_session` instead.
     """
-    engine = new_engine(pool_pre_ping=True)
+    # The bypass is a CONNECTION STARTUP PARAMETER, as in
+    # `tenant_worker_session`: a run that commits before a model call
+    # (REL-D12) may come back to a connection the database closed while idle,
+    # and the one `pool_pre_ping` opens in its place must carry it too.
+    engine = new_engine(
+        pool_pre_ping=True,
+        connect_args={"server_settings": {"app.bypass_rls": "on"}},
+    )
     try:
         factory = async_sessionmaker(engine, expire_on_commit=False)
         async with factory() as session:
-            # false => session-level (not transaction-local): survives commits.
-            await session.execute(
-                text("SELECT set_config('app.bypass_rls', 'on', false)")
-            )
             yield session
     finally:
         await engine.dispose()
