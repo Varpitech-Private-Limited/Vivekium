@@ -116,7 +116,7 @@ def inspect(data: bytes, limits: ProjectLimits) -> list[zipfile.ZipInfo]:
 
 
 @dataclass
-class _Budget:
+class Budget:
     """Spent across EVERY nesting level, so nested archives share one
     extraction limit instead of each receiving their own."""
 
@@ -125,7 +125,7 @@ class _Budget:
 
 
 def extract(
-    data: bytes, limits: ProjectLimits, *, depth: int = 0, budget: _Budget | None = None
+    data: bytes, limits: ProjectLimits, *, depth: int = 0, budget: Budget | None = None
 ) -> list[ExtractedFile]:
     """Extract inspected members, recursing into nested ZIPs up to the depth
     limit. Actual read sizes are enforced independently of declared sizes, and
@@ -134,7 +134,7 @@ def extract(
         raise ArchiveRejected(
             "The archive nests other archives deeper than the processing limit."
         )
-    budget = budget or _Budget()
+    budget = budget or Budget()
     members = inspect(data, limits)
     archive = zipfile.ZipFile(io.BytesIO(data))
     extracted: list[ExtractedFile] = []

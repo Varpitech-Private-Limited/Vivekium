@@ -146,7 +146,7 @@ def _upload_or_get_existing(
     filename: str,
     mime_type: str,
 ) -> dict[str, Any]:
-    """Create the content-addressed object exactly once."""
+    """Create the seed script's object exactly once (keyed by content)."""
     object_name = durable_key(sha256)
     try:
         stored = object_storage.put_if_absent(
@@ -191,9 +191,12 @@ def _as_utc(value: Any) -> datetime:
     return datetime.now(timezone.utc)
 
 
-def durable_key(sha256: str) -> str:
-    """Content-addressed: a second upload of the same bytes is the same object."""
-    return f"{OBJECT_PREFIX}/{sha256}"
+def durable_key(owner_id: str) -> str:
+    """One object per upload (`owner_id` is the upload's id), never per content:
+    a shared object would be deleted with whichever owner is erased first, in
+    any tenant. The operator seed script alone passes the sha256, so a re-run
+    resolves to the object it stored."""
+    return f"{OBJECT_PREFIX}/{owner_id}"
 
 
 def asset_from_upload(upload: Any) -> ResumeAsset:

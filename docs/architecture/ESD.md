@@ -57,7 +57,7 @@ Four authenticated workspaces (Provider, Company, Candidate, Business Developmen
 | Cache and state | DynamoDB on demand (`core/kv.py`, table `vivekium-state`): tenant-keyed caches, auth sessions, context tokens, security codes, rate limits, the web-search breaker, proctoring state and run status (rebuild task 3.4). No Redis in production; the readiness route `/health` still pings Redis at its localhost default (audit L3), and local Compose still runs Redis |
 | Models | OpenAI `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), Voyage `voyage-4` (every embedding) plus a Voyage rerank model; closed mapping, no fallback chain |
 | Identity | Firebase Authentication (Google, email and password) plus application-issued JWT sessions |
-| Files | Private S3, content-addressed, SSE-S3 (AES256) |
+| Files | Private S3, one object per upload (the sha256 is stored beside it, never the key), SSE-S3 (AES256) |
 | Payments | Razorpay Orders (C-11 plans); subscription webhooks for the retired monthly plans; webhooks deduplicated |
 | Email | Google Workspace SMTP relay, Amazon SES failover; company mailboxes by Gmail API and Microsoft Graph; see section 14 |
 | Speech | Amazon Transcribe in code, switched off on production (`TRANSCRIBE_ENABLED` unset); Whisper small is decided, pending (A-33) |
@@ -119,7 +119,7 @@ Posting state is derived from publish, end and grace dates (generated columns), 
 
 ## 10. Candidate intake, files and parsing
 
-An application creates or links the candidate record and snapshots the reusable profile and resume onto the job-candidate link; it writes no assessment. Resumes (PDF and DOCX) are content-addressed in S3, served only through authenticated routes, previewed as sanitized HTML. Bulk databank ingestion accepts up to 25 files with per-file results and enters candidates at `sourced`. Resume parsing is dispatched after commit and survives an embedding outage (text committed, vector backfilled). Project Evidence Intelligence turns optional submissions into derived evidence and deletes the originals ([../spec/PROJECT_EVIDENCE_INTELLIGENCE.md](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md)); uploads are hostile input and never executed.
+An application creates or links the candidate record and snapshots the reusable profile and resume onto the job-candidate link; it writes no assessment. Resumes (PDF and DOCX) are one object per upload in S3, copied to the durable key only if the object is still the one that was checked, served only through authenticated routes, previewed as sanitized HTML. Bulk databank ingestion accepts up to 25 files with per-file results and enters candidates at `sourced`. Resume parsing is dispatched after commit and survives an embedding outage (text committed, vector backfilled). Project Evidence Intelligence turns optional submissions into derived evidence and deletes the originals ([../spec/PROJECT_EVIDENCE_INTELLIGENCE.md](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md)); uploads are hostile input and never executed.
 
 ## 11. Resume reading and ranking
 
@@ -197,7 +197,7 @@ About 480 backend test modules plus Vitest, the agent evaluations, the golden jo
 
 ## 23. Storage
 
-Private S3 buckets (`uploads` for application files, `media` for session media, `web_assets` for static web files), SSE-S3 on every write; objects content-addressed by sha256; no raw bucket URL or key ever reaches a browser; durable database values are `s3://` references read through authenticated, tenant-scoped, capability-checked routes. Prefixes and lifecycle (resumes and compliance durable; `project-intake/` temporary and HEAD-verified deleted; assessment recordings segmented with a stored purge date; voice answers one day; noncurrent versions expire after 30 days; unclaimed `incoming/` uploads after 2 days): [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md). Not deployed: malware scanning on upload.
+Private S3 buckets (`uploads` for application files, `media` for session media, `web_assets` for static web files), SSE-S3 on every write; one object per upload, so erasing one owner never deletes another's file, and a file is copied to its durable key only if it is still the checked object (ETag match); no raw bucket URL or key ever reaches a browser; durable database values are `s3://` references read through authenticated, tenant-scoped, capability-checked routes. Prefixes and lifecycle (resumes and compliance durable; `project-intake/` temporary and HEAD-verified deleted; assessment recordings segmented with a stored purge date; voice answers one day; noncurrent versions expire after 30 days; unclaimed `incoming/` uploads after 2 days): [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md). Not deployed: malware scanning on upload.
 
 ## 24. Deployment
 

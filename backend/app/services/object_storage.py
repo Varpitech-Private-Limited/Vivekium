@@ -72,6 +72,10 @@ class ObjectStorageError(RuntimeError):
     """The object store could not be reached, or answered with nothing."""
 
 
+class SourceChanged(ObjectStorageError):
+    """The object being copied is no longer the one that was checked."""
+
+
 class ObjectStorageNotConfigured(ObjectStorageError):
     """No bucket is configured. Distinct from a transport failure on purpose:
     one is an operator's missing setting and the other is an outage, and a
@@ -283,11 +287,18 @@ def get_bytes(key: str) -> bytes:
     and returning `b""` would send a zero-byte PDF to a browser and look like a
     corrupt upload rather than a retrieval failure.
     """
+    return get_bytes_with_etag(key)[0]
+
+
+def get_bytes_with_etag(key: str) -> tuple[bytes, str]:
+    """`get_bytes` plus the ETag of the very object those bytes came from, so a
+    later copy can insist on that exact object (`copy_if_absent(source_etag=)`)."""
     from botocore.exceptions import ClientError  # noqa: PLC0415
 
     try:
         response = client().get_object(Bucket=_bucket_name(), Key=key)
         data = response["Body"].read()
+        etag = str(response.get("ETag") or "").strip('"')
     except ClientError as exc:
         code = str(exc.response.get("Error", {}).get("Code", ""))
         raise ObjectStorageError(f"Object store GET failed: {code}") from exc
@@ -295,7 +306,7 @@ def get_bytes(key: str) -> bytes:
         raise ObjectStorageError("Object store GET returned no body.") from exc
     if not data:
         raise ObjectStorageError("Object store returned an empty file.")
-    return data
+    return data, etag
 
 
 def exists(key: str) -> bool:
@@ -386,13 +397,23 @@ def presigned_put(
 
 
 def copy_if_absent(
-    *, source_key: str, key: str, content_type: str, metadata: dict[str, str]
+    *,
+    source_key: str,
+    key: str,
+    content_type: str,
+    metadata: dict[str, str],
+    source_etag: str | None = None,
 ) -> StoredObject:
     """Copy `source_key` to `key` inside the bucket unless `key` already exists.
 
     The server-side twin of `put_if_absent`, for bytes a browser uploaded
     straight to storage: the checked upload moves to its durable key without
     passing through this process.
+
+    `source_etag` pins the copy to the object whose bytes were checked: the
+    presigned PUT stays usable for its whole life, so the object at
+    `source_key` may have been replaced since. A different object raises
+    `SourceChanged` and nothing is written.
     """
     from botocore.exceptions import ClientError  # noqa: PLC0415
 
@@ -400,11 +421,13 @@ def copy_if_absent(
     sse = sse_arguments()
     existing = _head(key)
     if existing is None:
+        pin = {"CopySourceIfMatch": f'"{source_etag}"'} if source_etag else {}
         try:
             client().copy_object(
                 Bucket=bucket,
                 Key=key,
                 CopySource={"Bucket": bucket, "Key": source_key},
+                **pin,
                 ContentType=content_type,
                 Metadata=metadata,
                 MetadataDirective="REPLACE",
@@ -412,6 +435,8 @@ def copy_if_absent(
             )
         except ClientError as exc:
             code = str(exc.response.get("Error", {}).get("Code", ""))
+            if code == "PreconditionFailed":
+                raise SourceChanged("The object changed after it was checked.") from exc
             raise ObjectStorageError(f"Object store COPY failed: {code}") from exc
         existing = _head(key)
     if existing is None:

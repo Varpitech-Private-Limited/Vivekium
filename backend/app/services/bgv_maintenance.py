@@ -119,7 +119,7 @@ async def auto_open_verifications(
 
     from app.models.bgv_verification import DELIVERY_SENT, VERIFICATION_PENDING
     from app.services import bgv_agent, bgv_delivery, bgv_form
-    from app.workers.dispatch import dispatch
+    from app.workers.dispatch import dispatch_after_commit
 
     employment = (
         (
@@ -227,7 +227,8 @@ async def auto_open_verifications(
             generated_by_ai=False,
             edited_by_human=False,
         )
-        dispatch(
+        dispatch_after_commit(
+            session,
             "pickready.send_email",
             args=[
                 str(tenant["tenant_id"]),

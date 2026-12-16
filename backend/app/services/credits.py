@@ -265,6 +265,14 @@ async def grant(
     """
     if subunits <= 0:
         raise ValueError("A grant must be positive")
+    # Charges the ledger already took that no lot paid for (`consume` is never
+    # refused). Read BEFORE the grant lands: the new lot must not hold credits
+    # the ledger has spent, or its expiry would debit the customer twice.
+    uncovered = max(
+        0,
+        await _live_lot_total(session, tenant_id)
+        - await balance_subunits(session, tenant_id),
+    )
     entry = await write_entry(
         session,
         tenant_id=tenant_id,
@@ -281,6 +289,15 @@ async def grant(
         ledger_entry_id=entry.id,
         subunits=subunits,
     )
+    if uncovered:
+        # The draw is booked against the grant's own entry: the debits it settles
+        # were written, and logged as `charge_exceeded_lots`, long before.
+        await credit_lots.draw_fifo(
+            session,
+            tenant_id=tenant_id,
+            ledger_entry_id=entry.id,
+            subunits=min(uncovered, subunits),
+        )
     # Master Directive Part 5 Rule 5: every purchase resets BOTH warning
     # flags, so Warning 1 fires again when the new combined balance drops back
     # to 20 and Warning 2 again at 10.
@@ -292,6 +309,21 @@ async def grant(
         {"tid": str(tenant_id)},
     )
     return True
+
+
+async def _live_lot_total(session: AsyncSession, tenant_id: uuid.UUID) -> int:
+    """Sub-units still held by lots that have not expired."""
+    return int(
+        (
+            await session.execute(
+                text(
+                    "SELECT COALESCE(SUM(remaining_subunits), 0) FROM credit_lots "
+                    "WHERE tenant_id = :tid AND (expires_at IS NULL OR expires_at > now())"
+                ),
+                {"tid": str(tenant_id)},
+            )
+        ).scalar_one()
+    )
 
 
 async def consume(
@@ -529,11 +561,12 @@ async def _sync_warning_flags(session: AsyncSession, tenant_id: uuid.UUID) -> No
     burst of concurrent completions cannot double-send, and `grant` resets
     both flags (Rule 5) so the system starts fresh after each top-up.
 
-    The email is a dispatched task and the dispatch is best-effort: an outage
-    must never turn a credit deduction into an error, so the failure is logged
-    and the flag stays set (the in-app banner from the summary API still
-    shows).
+    The email is a task dispatched after the commit (the outbox row commits or
+    rolls back with the deduction), so an outage never turns a credit deduction
+    into an error and a rolled-back deduction never sends.
     """
+    from app.workers.dispatch import dispatch_after_commit
+
     if await is_billing_exempt(session, tenant_id):
         return
     balance = await balance_subunits(session, tenant_id)
@@ -554,18 +587,13 @@ async def _sync_warning_flags(session: AsyncSession, tenant_id: uuid.UUID) -> No
         ).first()
         if transitioned is None:
             continue
-        try:
-            from app.workers.dispatch import dispatch
-
-            dispatch(
-                "pickready.send_credit_warning_email",
-                args=[str(tenant_id), level],
-            )
-        except Exception:  # noqa: BLE001 — alerting must never break billing
-            log.warning(
-                "credits.warning_email_enqueue_failed tenant=%s level=%s",
-                tenant_id, level, exc_info=True,
-            )
+        # After the commit, through the outbox: a rolled-back deduction sends
+        # nothing, and a lost send is re-driven by the sweep.
+        dispatch_after_commit(
+            session,
+            "pickready.send_credit_warning_email",
+            args=[str(tenant_id), level],
+        )
         break  # the deeper tier subsumes the shallower one for this event
 
 

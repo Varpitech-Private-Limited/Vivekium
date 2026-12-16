@@ -378,7 +378,7 @@ async def test_a_loss_reported_after_it_ended_spends_a_pause_and_credits_the_clo
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
-        await _seed(factory, fx)
+        await _seed(factory, fx, heartbeat_at=T0)
         heard = T0 + timedelta(minutes=3)
         out = await _ingest(factory, fx, _loss(duration_ms=30 * MS, at=T0), heard)
         assert out.termination is None
@@ -401,7 +401,7 @@ async def test_a_loss_reported_afterwards_but_longer_than_the_grace_ends_the_ses
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
-        await _seed(factory, fx)
+        await _seed(factory, fx, heartbeat_at=T0)
         too_long = int(GRACE.total_seconds() * MS) + MS
         heard = T0 + timedelta(minutes=5)
         out = await _ingest(factory, fx, _loss(duration_ms=too_long), heard)
@@ -582,6 +582,29 @@ async def test_the_candidate_is_resolved_through_the_one_resolver_and_nobody_els
                     with pytest.raises(HTTPException) as caught:
                         await api.acknowledge_warning(fx.ps_id, user=stranger, session=s)
                     assert caught.value.status_code == 404
+    finally:
+        await _cleanup(factory, fx)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_claimed_duration_never_reaches_back_past_the_last_heartbeat() -> None:
+    """SVC-07: the browser's duration is its own word. A candidate whose
+    heartbeats kept arriving was not offline, so the pause opens no earlier than
+    the server's last contact and the clock is credited only for that."""
+    engine, factory = await _factory_or_skip()
+    fx = _Fx()
+    try:
+        heard = T0 + timedelta(minutes=3)
+        await _seed(factory, fx, heartbeat_at=heard - timedelta(seconds=5))
+        await _ingest(factory, fx, _loss(duration_ms=90 * MS, at=T0), heard)
+        from app.core.db import superadmin_scope
+
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    rows = await _device_pauses(s, fx)
+                    assert rows[0].started_at == heard - timedelta(seconds=5)
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

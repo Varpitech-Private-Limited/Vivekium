@@ -411,3 +411,35 @@ def test_a_bgv_failure_does_not_undo_the_stage_change(world: World, monkeypatch)
     assert _run(_status()) == hiring_pipeline.SHORTLISTED
     # Nothing half-written: the savepoint took the verification row with it.
     assert _run(_verifications(world, world.candidate)) == []
+
+
+def test_a_move_holds_the_application_row_until_it_commits(world: World):
+    """SVC-08: two moves on one application take turns. While the first is
+    uncommitted a second reader that wants the row is refused (NOWAIT), so the
+    second move can only ever start from the first one's committed status."""
+
+    async def _scenario() -> None:
+        sessions = _sessions()
+        async with sessions() as first:
+            async with first.begin():
+                async with tenant_scope(first, world.tenant):
+                    await hiring_pipeline.apply_transition(
+                        first,
+                        link_id=world.fresher_link,
+                        tenant_id=world.tenant,
+                        target=hiring_pipeline.SHORTLISTED,
+                        actor_user_id=world.recruiter,
+                    )
+                    async with sessions() as second:
+                        async with second.begin():
+                            async with superadmin_scope(second):
+                                with pytest.raises(sa.exc.DBAPIError):
+                                    await second.execute(
+                                        sa.text(
+                                            "SELECT 1 FROM job_candidate_links "
+                                            "WHERE id = :l FOR UPDATE NOWAIT"
+                                        ),
+                                        {"l": str(world.fresher_link)},
+                                    )
+
+    _run(_scenario())

@@ -769,8 +769,8 @@ async def candidate_object_keys(
         found.append({"key": str(key), "kind": KIND_CONVERSATION_ATTACHMENT})
 
     # Deduplicated on (key, kind) while KEEPING ORDER. Two profiles holding the
-    # same content-addressed resume is the normal case for a candidate who
-    # applied twice with the same file, and deleting one key twice would make
+    # same resume object is the normal case for a candidate who reuses a
+    # resume, and deleting one key twice would make
     # `objects_total` a number that can never be reached.
     seen: set[tuple[str, str]] = set()
     unique: list[dict[str, str]] = []
