@@ -31,3 +31,85 @@ iptables -F FORWARD
 iface=$(ip route show default | awk '{print $5; exit}')
 iptables -t nat -A POSTROUTING -o "$iface" -s ${vpc_cidr} -j MASQUERADE
 iptables-save > /etc/sysconfig/iptables
+
+# Every minute: take the address and the route if another instance holds them,
+# check forwarding, publish NatForwarding, and after three failed local checks
+# ask the Auto Scaling group for a replacement (owner decision W-33).
+cat > /usr/local/bin/nat-check <<'CHECK'
+#!/bin/bash
+set -uo pipefail
+token=$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 300')
+md() { curl -sf -H "X-aws-ec2-metadata-token: $token" "http://169.254.169.254/latest/meta-data/$1"; }
+instance=$(md instance-id)
+region=$(md placement/region)
+eni=$(md "network/interfaces/macs/$(md mac)/interface-id")
+export AWS_DEFAULT_REGION="$region"
+iface=$(ip route show default | awk '{print $5; exit}')
+ok=1
+
+[ "$(sysctl -n net.ipv4.ip_forward)" = 1 ] || ok=0
+iptables -t nat -C POSTROUTING -o "$iface" -s ${vpc_cidr} -j MASQUERADE 2>/dev/null || ok=0
+local_ok=$ok
+
+# Forwarding needs the source/destination check off; a launch template cannot
+# say so. Retried every minute until it succeeds, like the takeover below.
+if [ ! -f /var/lib/nat-check.sdc ]; then
+  if aws ec2 modify-instance-attribute --instance-id "$instance" --no-source-dest-check; then
+    touch /var/lib/nat-check.sdc
+  else
+    ok=0
+  fi
+fi
+
+# Take over once, until it fully succeeds. Never again afterwards: during an
+# instance refresh the old instance must not take the route back from the new one.
+if [ ! -f /var/lib/nat-check.took ]; then
+  took=1
+  if [ "$(md public-ipv4)" != "${public_ip}" ]; then
+    aws ec2 associate-address --allocation-id ${allocation_id} --network-interface-id "$eni" --allow-reassociation >/dev/null || took=0
+  fi
+  for table in ${route_table_ids}; do
+    target=$(aws ec2 describe-route-tables --route-table-ids "$table" \
+      --query "RouteTables[0].Routes[?DestinationCidrBlock=='0.0.0.0/0'].NetworkInterfaceId | [0]" --output text) || { took=0; continue; }
+    [ "$target" = "$eni" ] && continue
+    if [ "$target" = "None" ]; then
+      aws ec2 create-route --route-table-id "$table" --destination-cidr-block 0.0.0.0/0 --network-interface-id "$eni" >/dev/null || took=0
+    else
+      aws ec2 replace-route --route-table-id "$table" --destination-cidr-block 0.0.0.0/0 --network-interface-id "$eni" >/dev/null || took=0
+    fi
+  done
+  if [ "$took" = 1 ]; then touch /var/lib/nat-check.took; else ok=0; fi
+fi
+curl -s -o /dev/null -m 10 "https://sts.$region.amazonaws.com/" || ok=0
+
+aws cloudwatch put-metric-data --namespace '${namespace}' --metric-name NatForwarding --value "$ok" || true
+
+# Only a broken instance is replaced; a refused takeover is reported, not looped.
+fails=$(cat /var/lib/nat-check.fails 2>/dev/null || echo 0)
+if [ "$local_ok" = 1 ]; then fails=0; else fails=$((fails + 1)); fi
+echo "$fails" > /var/lib/nat-check.fails
+if [ "$fails" -ge 3 ]; then
+  aws autoscaling set-instance-health --instance-id "$instance" --health-status Unhealthy || true
+fi
+CHECK
+chmod 755 /usr/local/bin/nat-check
+
+cat > /etc/systemd/system/nat-check.service <<'UNIT'
+[Unit]
+Description=NAT takeover and forwarding check
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nat-check
+UNIT
+cat > /etc/systemd/system/nat-check.timer <<'UNIT'
+[Unit]
+Description=NAT takeover and forwarding check, every minute
+[Timer]
+OnBootSec=30
+OnUnitActiveSec=60
+[Install]
+WantedBy=timers.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now nat-check.timer

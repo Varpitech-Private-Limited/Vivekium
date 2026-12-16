@@ -2,12 +2,27 @@ data "aws_region" "current" {}
 
 data "aws_partition" "current" {}
 
+data "aws_caller_identity" "current" {}
+
 data "aws_ssm_parameter" "al2023_arm64" {
   name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
 }
 
+# The NAT replaces itself (owner decision 2026-12-16, W-33): an Auto Scaling
+# group of one across both public subnets. Each new instance takes the Elastic
+# IP (Google's SMTP relay allowlists it, docs/operations/EMAIL_DELIVERY.md) and
+# the private default route, then checks its own forwarding every minute,
+# publishes NatForwarding, and asks to be replaced when forwarding breaks.
+locals {
+  partition = data.aws_partition.current.partition
+  region    = data.aws_region.current.region
+  account   = data.aws_caller_identity.current.account_id
+  name      = "${var.name_prefix}-nat"
+  namespace = "Vivekium/${var.name_prefix}"
+}
+
 resource "aws_security_group" "this" {
-  name        = "${var.name_prefix}-nat"
+  name        = local.name
   description = "NAT instance: forwards traffic from inside the VPC to the internet"
   vpc_id      = var.vpc_id
 
@@ -27,25 +42,145 @@ resource "aws_security_group" "this" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  tags = { Name = "${var.name_prefix}-nat" }
+  tags = { Name = local.name }
 }
 
-resource "aws_instance" "this" {
-  # checkov:skip=CKV_AWS_88: a NAT instance needs a public address; the auto-assigned one lets dnf work at boot before the Elastic IP attaches
-  # checkov:skip=CKV2_AWS_41: the contract forbids an IAM role on the NAT instance; it calls no AWS API
-  # checkov:skip=CKV_AWS_126: detailed monitoring bills per metric; the 5 minute status checks drive recovery
-  ami                         = coalesce(var.ami_id, data.aws_ssm_parameter.al2023_arm64.insecure_value)
-  instance_type               = var.instance_type
-  subnet_id                   = var.public_subnet_id
-  vpc_security_group_ids      = [aws_security_group.this.id]
-  associate_public_ip_address = true
-  source_dest_check           = false
-  ebs_optimized               = true
-  monitoring                  = false
+# The single instance and its route left Terraform on 2026-12-16 without being
+# destroyed: the old instance keeps forwarding until the group's first instance
+# takes the route and the address over, so the change has no egress gap.
+# Terminate the old instance by hand afterwards (docs/operations/ALARM_RUNBOOK.md#nat-not-forwarding).
+removed {
+  from = aws_instance.this
+  lifecycle {
+    destroy = false
+  }
+}
 
-  user_data = templatefile("${path.module}/user_data.sh.tftpl", { vpc_cidr = var.vpc_cidr })
-  # cloud-init runs the script once per instance, so a changed script needs a new instance.
-  user_data_replace_on_change = true
+removed {
+  from = aws_route.default
+  lifecycle {
+    destroy = false
+  }
+}
+
+resource "aws_eip" "this" {
+  domain = "vpc"
+
+  tags = { Name = local.name }
+
+  # The running instance associates the address to itself at boot.
+  lifecycle {
+    ignore_changes = [instance, network_interface, associate_with_private_ip]
+  }
+}
+
+data "aws_iam_policy_document" "trust" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["ec2.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "this" {
+  name                 = "vivekium-wl-${local.name}"
+  assume_role_policy   = data.aws_iam_policy_document.trust.json
+  permissions_boundary = var.permissions_boundary_arn
+}
+
+data "aws_iam_policy_document" "takeover" {
+  statement {
+    sid     = "TakeTheDefaultRoute"
+    actions = ["ec2:CreateRoute", "ec2:ReplaceRoute"]
+    resources = [
+      for id in var.private_route_table_ids : "arn:${local.partition}:ec2:${local.region}:${local.account}:route-table/${id}"
+    ]
+  }
+
+  statement {
+    sid       = "ReadTheRoutes"
+    actions   = ["ec2:DescribeRouteTables"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid     = "TakeTheAddress"
+    actions = ["ec2:AssociateAddress"]
+    resources = [
+      "arn:${local.partition}:ec2:${local.region}:${local.account}:elastic-ip/${aws_eip.this.allocation_id}",
+      "arn:${local.partition}:ec2:${local.region}:${local.account}:network-interface/*",
+      "arn:${local.partition}:ec2:${local.region}:${local.account}:instance/*",
+    ]
+  }
+
+  statement {
+    sid       = "ForwardOnItsOwnInstance"
+    actions   = ["ec2:ModifyInstanceAttribute"]
+    resources = ["arn:${local.partition}:ec2:${local.region}:${local.account}:instance/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Name"
+      values   = [local.name]
+    }
+  }
+
+  statement {
+    sid       = "AskToBeReplaced"
+    actions   = ["autoscaling:SetInstanceHealth"]
+    resources = ["arn:${local.partition}:autoscaling:${local.region}:${local.account}:autoScalingGroup:*:autoScalingGroupName/${local.name}"]
+  }
+
+  statement {
+    sid       = "PublishForwarding"
+    actions   = ["cloudwatch:PutMetricData"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "cloudwatch:namespace"
+      values   = [local.namespace]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "takeover" {
+  name   = "take-over-and-report"
+  role   = aws_iam_role.this.id
+  policy = data.aws_iam_policy_document.takeover.json
+}
+
+resource "aws_iam_instance_profile" "this" {
+  name = "vivekium-${local.name}"
+  role = aws_iam_role.this.name
+}
+
+resource "aws_launch_template" "this" {
+  name                   = local.name
+  image_id               = coalesce(var.ami_id, data.aws_ssm_parameter.al2023_arm64.insecure_value)
+  instance_type          = var.instance_type
+  ebs_optimized          = true
+  update_default_version = true
+
+  user_data = base64encode(templatefile("${path.module}/user_data.sh.tftpl", {
+    vpc_cidr        = var.vpc_cidr
+    allocation_id   = aws_eip.this.allocation_id
+    public_ip       = aws_eip.this.public_ip
+    route_table_ids = join(" ", var.private_route_table_ids)
+    group_name      = local.name
+    namespace       = local.namespace
+  }))
+
+  iam_instance_profile {
+    arn = aws_iam_instance_profile.this.arn
+  }
+
+  network_interfaces {
+    # The auto-assigned address lets dnf work at boot before the Elastic IP moves over.
+    associate_public_ip_address = true
+    security_groups             = [aws_security_group.this.id]
+    delete_on_termination       = true
+  }
 
   metadata_options {
     http_endpoint               = "enabled"
@@ -53,61 +188,78 @@ resource "aws_instance" "this" {
     http_put_response_hop_limit = 1
   }
 
-  root_block_device {
-    encrypted   = true
-    volume_type = "gp3"
+  monitoring {
+    enabled = false
   }
 
-  tags = { Name = "${var.name_prefix}-nat" }
+  block_device_mappings {
+    device_name = "/dev/xvda"
+    ebs {
+      encrypted   = true
+      volume_type = "gp3"
+    }
+  }
+
+  tag_specifications {
+    resource_type = "instance"
+    tags          = { Name = local.name }
+  }
+
+  tag_specifications {
+    resource_type = "volume"
+    tags          = { Name = local.name }
+  }
 }
 
-resource "aws_eip" "this" {
-  domain   = "vpc"
-  instance = aws_instance.this.id
+resource "aws_autoscaling_group" "this" {
+  name                = local.name
+  min_size            = 1
+  max_size            = 1
+  desired_capacity    = 1
+  vpc_zone_identifier = var.public_subnet_ids
+  health_check_type   = "EC2"
+  # dnf on a t4g.nano takes minutes; the instance is not judged before it can forward.
+  health_check_grace_period = 420
 
-  tags = { Name = "${var.name_prefix}-nat" }
+  launch_template {
+    id      = aws_launch_template.this.id
+    version = aws_launch_template.this.latest_version
+  }
+
+  # A changed image or script rolls a new instance in BEFORE the old one goes:
+  # the new one takes the route and the address, then the old one is ended.
+  instance_refresh {
+    strategy = "Rolling"
+    preferences {
+      min_healthy_percentage = 100
+      max_healthy_percentage = 200
+      instance_warmup        = 420
+    }
+  }
+
+  tag {
+    key                 = "Name"
+    value               = local.name
+    propagate_at_launch = true
+  }
+
+  depends_on = [aws_iam_role_policy.takeover]
 }
 
-resource "aws_route" "default" {
-  count = length(var.private_route_table_ids)
-
-  route_table_id         = var.private_route_table_ids[count.index]
-  destination_cidr_block = "0.0.0.0/0"
-  network_interface_id   = aws_instance.this.primary_network_interface_id
-}
-
-resource "aws_cloudwatch_metric_alarm" "system" {
-  alarm_name          = "${var.name_prefix}-nat-system-check"
-  alarm_description   = "NAT instance failed the system status check; EC2 recovers it onto new hardware"
-  namespace           = "AWS/EC2"
-  metric_name         = "StatusCheckFailed_System"
-  dimensions          = { InstanceId = aws_instance.this.id }
-  statistic           = "Maximum"
+# Published by the instance every minute: 1 while it forwards for the VPC, 0 when
+# it does not. No data means no NAT at all, which is the same alarm.
+resource "aws_cloudwatch_metric_alarm" "forwarding" {
+  alarm_name          = "${local.name}-not-forwarding"
+  alarm_description   = "The NAT instance is not forwarding traffic from the private subnets (or is not running). Every AWS and vendor call from the functions fails. Runbook: docs/operations/ALARM_RUNBOOK.md#nat-not-forwarding"
+  namespace           = local.namespace
+  metric_name         = "NatForwarding"
+  statistic           = "Minimum"
   period              = 60
-  evaluation_periods  = 2
-  comparison_operator = "GreaterThanThreshold"
-  threshold           = 0
-  alarm_actions = [
-    "arn:${data.aws_partition.current.partition}:automate:${data.aws_region.current.region}:ec2:recover",
-    var.alarm_topic_arn,
-  ]
-  ok_actions = [var.alarm_topic_arn]
-}
-
-resource "aws_cloudwatch_metric_alarm" "instance" {
-  alarm_name          = "${var.name_prefix}-nat-instance-check"
-  alarm_description   = "NAT instance failed the instance status check; EC2 reboots it"
-  namespace           = "AWS/EC2"
-  metric_name         = "StatusCheckFailed_Instance"
-  dimensions          = { InstanceId = aws_instance.this.id }
-  statistic           = "Maximum"
-  period              = 60
-  evaluation_periods  = 3
-  comparison_operator = "GreaterThanThreshold"
-  threshold           = 0
-  alarm_actions = [
-    "arn:${data.aws_partition.current.partition}:automate:${data.aws_region.current.region}:ec2:reboot",
-    var.alarm_topic_arn,
-  ]
-  ok_actions = [var.alarm_topic_arn]
+  evaluation_periods  = 5
+  datapoints_to_alarm = 3
+  comparison_operator = "LessThanThreshold"
+  threshold           = 1
+  treat_missing_data  = "breaching"
+  alarm_actions       = [var.alarm_topic_arn]
+  ok_actions          = [var.alarm_topic_arn]
 }

@@ -68,6 +68,8 @@ RESOURCELESS_ACTIONS = {
     "ec2:DeleteNetworkInterface": "detaches the ENI created above, whose id is not knowable in advance.",
     "ec2:AssignPrivateIpAddresses": "addresses the ENI created above.",
     "ec2:UnassignPrivateIpAddresses": "addresses the ENI created above.",
+    "ec2:DescribeRouteTables": "an EC2 Describe call; the AWS API defines no resource-level permission for it. The NAT reads which interface holds the default route.",
+    "cloudwatch:PutMetricData": "has no resource type; the NAT's grant is narrowed by the cloudwatch:namespace condition beside it.",
 }
 
 #: OWNER-RULED BROAD GRANTS, the one place a wildcard Allow is accepted.

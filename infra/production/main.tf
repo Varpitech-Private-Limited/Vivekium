@@ -44,11 +44,13 @@ module "nat" {
   name_prefix = local.name_prefix
   vpc_id      = module.network.vpc_id
   vpc_cidr    = module.network.vpc_cidr
-  # ap-south-1a had no t4g.nano capacity on 2026-12-09 (InsufficientInstanceCapacity); ap-south-1b had.
-  public_subnet_id        = module.network.public_subnet_ids[1]
-  private_route_table_ids = module.network.private_route_table_ids
-  alarm_topic_arn         = module.observability.alarm_topic_arn
-  # Pinned 2026-12-11: a newer image must not replace the running NAT during a release.
+  # Both zones: ap-south-1a had no t4g.nano capacity on 2026-12-09, and the
+  # group then starts the replacement in ap-south-1b.
+  public_subnet_ids        = module.network.public_subnet_ids
+  private_route_table_ids  = module.network.private_route_table_ids
+  alarm_topic_arn          = module.observability.alarm_topic_arn
+  permissions_boundary_arn = local.workload_boundary_arn
+  # Pinned 2026-12-11: a newer image must not roll the NAT during a release.
   ami_id = "ami-07509c0220a6594e1"
 }
 
