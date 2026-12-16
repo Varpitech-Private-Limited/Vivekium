@@ -3087,7 +3087,12 @@ def send_bgv_inquiry(ctx: TaskContext, inquiry_id: str):
 
     async def _task():
         async with _worker_session() as session:
-            inquiry = await session.get(BGVInquiry, uuid.UUID(str(inquiry_id)))
+            # Row lock: two queued sends of one inquiry run one after the
+            # other, and the second sees `dispatched` and does nothing
+            # (SEC-D05); the lock holds until this task's commit.
+            inquiry = await session.get(
+                BGVInquiry, uuid.UUID(str(inquiry_id)), with_for_update=True
+            )
             if inquiry is None:
                 raise ValueError(f"BGVInquiry {inquiry_id} not found")
             if inquiry.status not in DISPATCHABLE_STATUSES:
