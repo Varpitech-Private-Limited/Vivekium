@@ -44,9 +44,10 @@ forget and no leak when a container is killed mid-run. The session-scoped
 variant needs an explicit unlock, and a task that dies between lock and unlock
 leaves the application unscorable until the connection is reaped.
 
-It costs no extra connection: the caller is already inside a transaction that
-stays open for the whole task, so the lock is held on a connection the run was
-holding anyway.
+It must never be held across a model call: the cluster ends a session idle in
+a transaction for 60 s. SCORING, MATCHING and YUKTI_LINK guard runs that call
+models, so they are taken as LEASES (`lease`, `try_lease`, REL-D12, at the end
+of this module); the xact lock remains for guards around database work only.
 
 THE KEY COMES FROM STABLE LOGICAL INPUTS
 ------------------------------------------
@@ -184,3 +185,68 @@ async def single_run(
             subject,
         )
     yield acquired
+
+
+# -- Run leases (REL-D12) ------------------------------------------------------
+#
+# WHY A LEASE AND NOT THE XACT LOCK for a run that calls a model. The xact lock
+# lives as long as one open transaction, so a run holding it held a transaction
+# across every model call. The cluster ends a session idle in a transaction
+# for 60 s (`idle_in_transaction_session_timeout`), and report synthesis may
+# take 120 s: the session was killed, the lock went with it, the run failed and
+# its retry paid for the chain again. A lease is held OUTSIDE the database, in
+# the short-lived store, so the run can commit and release its transaction
+# before every model call (`core.db.commit_before_model_calls`) and still
+# exclude a second run for its whole length.
+#
+# Same rules as the xact lock: TRY, never wait; the key comes from stable
+# logical inputs (the same namespace and subject); the holder releases it in a
+# `finally`. A worker killed mid-run cannot release, so the lease expires after
+# the longest worker timeout (900 s, `infra/modules/functions`), when that
+# worker is certainly gone.
+
+LEASE_TTL_SECONDS = 900
+
+
+def _lease_key(namespace: str, subject: str | uuid.UUID) -> str:
+    return f"lease:{namespace}:{subject}"
+
+
+async def try_lease(namespace: str, subject: str | uuid.UUID) -> str | None:
+    """The holder token when THIS caller now holds the lease, None when another
+    run does. A store outage raises `KvUnavailable`: the run fails and retries
+    rather than running unguarded."""
+    from app.core import kv  # noqa: PLC0415
+
+    token = uuid.uuid4().hex
+    if await kv.set_if_absent(_lease_key(namespace, subject), token, LEASE_TTL_SECONDS):
+        return token
+    logger.info("locks.lease_held namespace=%s subject=%s another run holds it", namespace, subject)
+    return None
+
+
+async def release_lease(namespace: str, subject: str | uuid.UUID, token: str) -> None:
+    """Release a lease this caller holds. Compare-and-set, so a lease that
+    expired and was taken by another run is never released from under it.
+    Never raises: a lease left behind expires on its own."""
+    from app.core import kv  # noqa: PLC0415
+
+    try:
+        await kv.delete_if(_lease_key(namespace, subject), token)
+    except kv.KvUnavailable:
+        logger.warning(
+            "locks.lease_release_failed namespace=%s subject=%s it expires in %ds",
+            namespace, subject, LEASE_TTL_SECONDS,
+        )
+
+
+@asynccontextmanager
+async def lease(namespace: str, subject: str | uuid.UUID) -> AsyncIterator[bool]:
+    """`async with lease(...) as acquired:` and CHECK `acquired`, for the reason
+    `single_run` gives. Released on exit, whatever the body did."""
+    token = await try_lease(namespace, subject)
+    try:
+        yield token is not None
+    finally:
+        if token is not None:
+            await release_lease(namespace, subject, token)

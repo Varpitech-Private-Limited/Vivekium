@@ -59,7 +59,7 @@ Retrieval is a ranking prior. A candidate linked to a job is always scored, and 
 
 ## Concurrency
 
-`services/locks.py`. `run_functional_assessment` takes `pg_try_advisory_xact_lock` before the credit check and the model chain; a second run returns. `uq_functional_report_link` stops two reports existing and nothing else: it fires at commit, after both runs paid for the whole chain. The key is BLAKE2b, never `hash()`; a subprocess test with a different `PYTHONHASHSEED` pins it. `services/coalescing` is in-process and cannot see across `Route.ECS` containers.
+`services/locks.py`. `run_functional_assessment` takes the SCORING lease (`locks.lease`, held in the short-lived store, expiring after the 900 s worker timeout) before the credit check and the model chain; a second run returns. The run commits before every model call (`core.db.commit_before_model_calls`), because the cluster ends a session idle in a transaction for 60 s (REL-D12). `uq_functional_report_link` stops two reports existing and nothing else: it fires at commit, after both runs paid for the whole chain. The key is BLAKE2b, never `hash()`; a subprocess test with a different `PYTHONHASHSEED` pins it. `services/coalescing` is in-process and cannot see across `Route.ECS` containers.
 
 ## Evaluation
 

@@ -443,18 +443,36 @@ async def score_links(
     return one outcome per link read.
 
     Every outcome is written onto its link through `apply_outcome` (the one
-    writer of the Yukti columns) and nothing is committed here: the caller
-    (the matching run, the per-profile rescore) commits in the SAME
-    transaction, because the per-link advisory lock taken here is transaction
-    scoped. It is held until that transaction ends, which is exactly the
-    window in which a second scorer of the same link must stand aside
-    (`locks.YUKTI_LINK`). A link whose lock is held is skipped and listed,
-    never waited on and never written: the holder is doing this link's work
-    already. A caller that rolls back writes nothing at all.
+    writer of the Yukti columns). Each link is read under a lease
+    (`locks.YUKTI_LINK`, REL-D12), not an xact lock, so no transaction is held
+    across the judge's model calls. The outcomes are COMMITTED here, before the
+    leases are released, which is exactly the window in which a second scorer
+    of the same link must stand aside. A link whose lease is held is skipped
+    and listed, never waited on and never written: the holder is doing this
+    link's work already. A run that raises commits nothing of its own.
 
     The profile paired with a link MUST be the one the link was made with;
     `inputs.candidate_input` refuses anything else.
     """
+    held: dict[Any, str] = {}
+    try:
+        summary = await _score_links(db, job, pairs, on_progress=on_progress, held=held)
+        await db.commit()
+        return summary
+    finally:
+        for link_id, token in held.items():
+            await locks.release_lease(locks.YUKTI_LINK, link_id, token)
+
+
+async def _score_links(
+    db: AsyncSession,
+    job: Any,
+    pairs: Sequence[tuple[Any, Any | None]],
+    *,
+    on_progress: Callable[[int, int], None] | None,
+    held: dict[Any, str],
+) -> ScoreSummary:
+    """`score_links` without the lease bookkeeping; `held` collects the leases."""
     from app.config import llm_providers  # noqa: PLC0415
     from app.prompts import registry  # noqa: PLC0415
     from app.services.yukti import judge  # noqa: PLC0415
@@ -473,9 +491,11 @@ async def score_links(
 
     ready: list[tuple[Any, inputs.CandidateInput]] = []
     for link, profile in unique.values():
-        if not await locks.try_advisory_lock(db, locks.YUKTI_LINK, link.id):
+        token = await locks.try_lease(locks.YUKTI_LINK, link.id)
+        if token is None:
             summary.skipped_locked.append(link.id)
             continue
+        held[link.id] = token
         prepared = await inputs.candidate_input(db, ctx, link, profile)
         if isinstance(prepared, inputs.NotEvaluable):
             summary.outcomes[link.id] = failed_outcome(

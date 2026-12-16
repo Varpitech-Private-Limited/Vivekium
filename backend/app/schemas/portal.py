@@ -148,6 +148,9 @@ class PortalJobOut(BaseModel):
 
 class PortalJobsOut(BaseModel):
     jobs: list[PortalJobOut]
+    #: Search and the full board are paged (SEC-A09); None on the last page and
+    #: on the relevance board.
+    next_cursor: str | None = None
 
 
 class ApplyOut(BaseModel):

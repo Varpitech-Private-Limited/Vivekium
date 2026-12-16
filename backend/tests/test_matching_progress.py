@@ -19,8 +19,11 @@ from app.services import matching, matching_progress as mp
 
 
 def _emitted_stage_keys() -> set[str]:
-    """Every stage key `matching.run_matching` names in its own source."""
-    source = inspect.getsource(matching.run_matching)
+    """Every stage key `matching.run_matching` names in its own source, and in
+    `_run_matching`, the body it runs under its lease (REL-D12)."""
+    source = inspect.getsource(matching.run_matching) + inspect.getsource(
+        matching._run_matching
+    )
     return set(
         re.findall(r'reporter\.(?:start|finish|skip|fail)\(\s*"([a-z_]+)"', source)
     )

@@ -54,14 +54,19 @@ async def _score(profile_id: uuid.UUID, *, hold: uuid.UUID | None = None) -> int
     maker = fx.sessions()
     async with maker() as holder, maker() as session:
         await holder.begin()
+        held = None
         try:
             if hold is not None:
-                assert await locks.try_advisory_lock(holder, locks.YUKTI_LINK, hold)
+                # REL-D12: another reader holds the link's lease.
+                held = await locks.try_lease(locks.YUKTI_LINK, hold)
+                assert held is not None
             await session.begin()
             async with superadmin_scope(session):
                 return await matching.score_profile(session, profile_id)
         finally:
             await holder.rollback()
+            if held is not None:
+                await locks.release_lease(locks.YUKTI_LINK, hold, held)
 
 
 async def test_only_links_on_open_jobs_with_saved_skills_are_read(monkeypatch) -> None:

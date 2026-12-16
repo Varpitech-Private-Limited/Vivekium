@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Iterable, Sequence
 
-from sqlalchemy import text
+from sqlalchemy import String, and_, case, cast, func, literal, text, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.candidate import Profile
@@ -40,7 +40,7 @@ from app.services.hiring import ontology
 # The GRADE, never `jobs.level`: that free-text field went out of the Create
 # Job form on 2026-07-28 and out of every reader in the Vivekium release, so
 # a job created since reads as nothing there.
-from app.services.job_candidates import grade_label
+from app.services.job_candidates import GRADE_LABELS, grade_label
 
 logger = logging.getLogger(__name__)
 
@@ -228,6 +228,44 @@ def matches_search(job: Job, query: str) -> bool:
     # Every whitespace-separated token must appear, so "python senior" narrows
     # rather than widens. Substring matching keeps "eng" finding "engineer".
     return all(token in haystack for token in needle.split())
+
+
+def search_clause(query: str):
+    """A SQL SUPERSET of `matches_search`, so the database narrows the board
+    before any row is loaded (SEC-A09). `matches_search` still runs on what
+    comes back; this only has to never exclude a job it would admit.
+
+    The JSON is matched as its text, which holds every flattened value (plus
+    keys and punctuation, the safe direction). A token is split on the two
+    characters JSON escapes in text (`"` and backslash), so its pieces are what
+    must appear.
+    """
+
+    grade = case(
+        *[(Job.assessment_grade == key, label) for key, label in GRADE_LABELS.items()],
+        else_=GRADE_LABELS["non_managerial"],
+    )
+    haystack = func.lower(
+        func.concat_ws(
+            literal(" "),
+            Job.title,
+            Job.department,
+            grade,
+            cast(Job.jd_json["skills"], String),
+            cast(Job.jd_json["role"], String),
+        )
+    )
+    pieces = [
+        piece
+        for token in query.strip().lower().split()
+        for piece in re.split(r'["\\]', token)
+        if piece
+    ]
+    if not pieces:
+        return true()
+    return and_(
+        *[haystack.contains(piece, autoescape=True) for piece in pieces]
+    )
 
 
 @dataclass(frozen=True)

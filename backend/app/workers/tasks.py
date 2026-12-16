@@ -1229,10 +1229,10 @@ def run_functional_assessment(link_id: str):
     race rewriting one in place is that rule failing without a sound.
 
     So the second run RETURNS. That is not an error and not a degradation: the
-    first run is doing exactly what the second came to do. The lock is
-    transaction scoped, released by this task's own commit or by the rollback
-    that replaces it, with no `finally` to forget and no leak when a container
-    is killed mid-run.
+    first run is doing exactly what the second came to do. The guard is a
+    lease (`locks.lease`, REL-D12), released on exit and expiring on its own
+    when a container is killed mid-run, so the run can commit before every
+    model call instead of holding one transaction across the chain.
 
     SINCE THE VIVEKIUM RELEASE (PLAN-p5 WP5-D) the writer has no UPDATE branch
     at all: the report is INSERT-only, refused an UPDATE by trigger and by
@@ -1245,6 +1245,7 @@ def run_functional_assessment(link_id: str):
     from app.models.assessment import AssessmentConversation
     from app.models.candidate import JobCandidateLink
     from app.models.job import Job
+    from app.core.db import commit_before_model_calls
     from app.services import entitlements, locks
     from app.services.assessment_pipeline import persistence
     from app.services.coding_assessment import submissions as coding_submissions
@@ -1252,82 +1253,86 @@ def run_functional_assessment(link_id: str):
     from app.workers.dispatch import dispatch_after_commit
 
     async def _task():
-        async with _worker_session() as session:
-            # BEFORE the work, never after. A lock taken after the model calls
-            # would report a duplicate rather than prevent one.
-            if not await locks.try_advisory_lock(session, locks.SCORING, link_id):
+        # BEFORE the work, never after. A lease taken after the model calls
+        # would report a duplicate rather than prevent one. A lease, not the
+        # xact lock: the run commits before every model call (REL-D12).
+        async with locks.lease(locks.SCORING, link_id) as acquired:
+            if not acquired:
                 logger.info(
                     "functional_assessment.already_running link_id=%s "
-                    "another run holds the scoring lock, returning",
+                    "another run holds the scoring lease, returning",
                     link_id,
                 )
                 return
-            link = await session.get(JobCandidateLink, uuid.UUID(str(link_id)))
-            if link is None:
-                raise ValueError(f"Application {link_id} not found")
-            # A SECOND RUN IS A NO-OP (CONTRACT v1 "Grading"). The report is
-            # immutable and insert-only; under the lock, an existing one means
-            # the work is done, and a redelivered dispatch, the retry sweep or
-            # a coding completion racing the conversation's own dispatch all
-            # land here and return.
-            if await persistence.report_exists(session, link.id):
-                logger.info(
-                    "functional_assessment.already_written link_id=%s", link_id
-                )
-                return
-            job = await session.get(Job, link.job_id)
-            conversation = (
-                await session.execute(
-                    select(AssessmentConversation).where(
-                        AssessmentConversation.job_candidate_link_id == link.id
-                    )
-                )
-            ).scalars().first()
-            # SCORING WAITS FOR AN OWED CODING ANSWER (CONTRACT v2 P4, v8).
-            # Answering the last question completes the conversation and
-            # dispatches scoring while a final coding submission may still be
-            # executing. Held, not failed: the submission's own completion
-            # dispatches scoring again (`coding_submissions` hands it over when
-            # the last open one closes), and once every open one is older than
-            # `coding_execution_max_wait_hours` this proceeds and the evidence
-            # reads unavailable, which Miti states as Not assessed.
-            if conversation is not None:
-                hold = await coding_submissions.scoring_hold(
-                    session, conversation_id=conversation.id
-                )
-                if hold.hold:
+            async with _worker_session() as session:
+                link = await session.get(JobCandidateLink, uuid.UUID(str(link_id)))
+                if link is None:
+                    raise ValueError(f"Application {link_id} not found")
+                # A SECOND RUN IS A NO-OP (CONTRACT v1 "Grading"). The report is
+                # immutable and insert-only; under the lock, an existing one means
+                # the work is done, and a redelivered dispatch, the retry sweep or
+                # a coding completion racing the conversation's own dispatch all
+                # land here and return.
+                if await persistence.report_exists(session, link.id):
                     logger.info(
-                        "functional_assessment.held_for_coding link_id=%s open=%d",
-                        link_id, hold.open_submissions,
+                        "functional_assessment.already_written link_id=%s", link_id
                     )
                     return
-            if await entitlements.restriction_reason(
-                session, link.tenant_id, entitlements.ACTION_BILLABLE_AI_WORK
-            ) is not None:
-                logger.warning(
-                    "functional_assessment.held_pending_credits link_id=%s tenant_id=%s",
-                    link_id, link.tenant_id,
-                )
-                return
-            result = await run_assessment(session, job, link)
-            if result.report_id is not None:
-                # The proctoring report is written AFTER the V-HINT Analysis and
-                # by a separate task, so the two never race on the same rows
-                # and a proctoring failure can never take the assessment
-                # report with it. After commit: a rolled-back report
-                # dispatches nothing.
-                dispatch_after_commit(
-                    session, "pickready.generate_proctoring_report", args=[str(link_id)]
-                )
-                # Its own task for the same reason: a V-HINT draft that fails
-                # never takes the assessment report with it. It returns at
-                # once for a job whose V-HINT settings are not locked.
-                dispatch_after_commit(
-                    session, "pickready.generate_vhint_analysis", args=[str(link_id)],
-                    resource_type="job_candidate_link", resource_id=link.id,
-                    idempotent=True,
-                )
-            await session.commit()
+                job = await session.get(Job, link.job_id)
+                conversation = (
+                    await session.execute(
+                        select(AssessmentConversation).where(
+                            AssessmentConversation.job_candidate_link_id == link.id
+                        )
+                    )
+                ).scalars().first()
+                # SCORING WAITS FOR AN OWED CODING ANSWER (CONTRACT v2 P4, v8).
+                # Answering the last question completes the conversation and
+                # dispatches scoring while a final coding submission may still be
+                # executing. Held, not failed: the submission's own completion
+                # dispatches scoring again (`coding_submissions` hands it over when
+                # the last open one closes), and once every open one is older than
+                # `coding_execution_max_wait_hours` this proceeds and the evidence
+                # reads unavailable, which Miti states as Not assessed.
+                if conversation is not None:
+                    hold = await coding_submissions.scoring_hold(
+                        session, conversation_id=conversation.id
+                    )
+                    if hold.hold:
+                        logger.info(
+                            "functional_assessment.held_for_coding link_id=%s open=%d",
+                            link_id, hold.open_submissions,
+                        )
+                        return
+                if await entitlements.restriction_reason(
+                    session, link.tenant_id, entitlements.ACTION_BILLABLE_AI_WORK
+                ) is not None:
+                    logger.warning(
+                        "functional_assessment.held_pending_credits link_id=%s tenant_id=%s",
+                        link_id, link.tenant_id,
+                    )
+                    return
+                # REL-D12: no transaction is held across the model chain.
+                async with commit_before_model_calls(session):
+                    result = await run_assessment(session, job, link)
+                if result.report_id is not None:
+                    # The proctoring report is written AFTER the V-HINT Analysis and
+                    # by a separate task, so the two never race on the same rows
+                    # and a proctoring failure can never take the assessment
+                    # report with it. After commit: a rolled-back report
+                    # dispatches nothing.
+                    dispatch_after_commit(
+                        session, "pickready.generate_proctoring_report", args=[str(link_id)]
+                    )
+                    # Its own task for the same reason: a V-HINT draft that fails
+                    # never takes the assessment report with it. It returns at
+                    # once for a job whose V-HINT settings are not locked.
+                    dispatch_after_commit(
+                        session, "pickready.generate_vhint_analysis", args=[str(link_id)],
+                        resource_type="job_candidate_link", resource_id=link.id,
+                        idempotent=True,
+                    )
+                await session.commit()
     _run(_task())
 
 
@@ -1341,6 +1346,7 @@ def run_functional_assessment(link_id: str):
 def generate_vhint_analysis(link_id: str):
     """Write one V-HINT Analysis from the stored report. A draft that never
     meets the rules raises: nothing is written and the job reads failed."""
+    from app.core.db import commit_before_model_calls
     from app.services import locks
     from app.services.vhint import generation
 
@@ -1349,12 +1355,15 @@ def generate_vhint_analysis(link_id: str):
         if tenant_id is None:
             logger.warning("vhint.link_missing link_id=%s", link_id)
             return
-        async with _tenant_worker_session(tenant_id) as session:
-            if not await locks.try_advisory_lock(session, locks.SCORING, link_id):
+        async with locks.lease(locks.SCORING, link_id) as acquired:
+            if not acquired:
                 logger.info("vhint.already_running link_id=%s", link_id)
                 return
-            await generation.generate(session, uuid.UUID(str(link_id)))
-            await session.commit()
+            async with _tenant_worker_session(tenant_id) as session:
+                # REL-D12: no transaction is held across the model call.
+                async with commit_before_model_calls(session):
+                    await generation.generate(session, uuid.UUID(str(link_id)))
+                await session.commit()
     _run(_task())
 
 
@@ -1840,11 +1849,14 @@ def yukti_score_profile(profile_id: str):
     second paid reading of the same resume. Dispatched by
     `pickready.parse_resume` after its commit, and by nothing else.
     """
+    from app.core.db import commit_before_model_calls
     from app.services import matching
 
     async def _task():
         async with _worker_session() as session:
-            await matching.score_profile(session, profile_id)
+            # REL-D12: no transaction is held across the Yukti model calls.
+            async with commit_before_model_calls(session):
+                await matching.score_profile(session, profile_id)
     _run(_task())
 
 

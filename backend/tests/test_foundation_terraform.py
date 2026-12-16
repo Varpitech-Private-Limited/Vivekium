@@ -206,7 +206,8 @@ def test_only_the_migration_function_reads_the_master_secret():
     shared_env = re.search(r"env = merge\(var\.environment, \{(.*?)\}\)", main, re.S).group(1)
     assert "DB_SECRET_ARN" not in shared_env
     assert 'DB_IAM_USER             = "vivekium_app"' in shared_env
-    assert 'DB_POOL_SIZE            = "1"' in shared_env and 'DB_MAX_OVERFLOW         = "0"' in shared_env
+    # REL-D05: two, so one in-request side session does not wait 30 s; kept small (W-35).
+    assert 'DB_POOL_SIZE            = "2"' in shared_env and 'DB_MAX_OVERFLOW         = "0"' in shared_env
 
 
 def test_the_database_closes_idle_connections_so_it_can_pause():

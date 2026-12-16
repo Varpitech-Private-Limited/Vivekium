@@ -164,9 +164,9 @@ def test_the_scoring_task_takes_the_lock_before_it_spends_anything() -> None:
         ]
         return min(lines) if lines else None
 
-    lock_line = called_at("try_advisory_lock")
+    lock_line = called_at("lease")
     assert lock_line is not None, (
-        "run_functional_assessment no longer CALLS the scoring lock. Five call "
+        "run_functional_assessment no longer CALLS the scoring lease (REL-D12). Five call "
         "sites dispatch it and each gets its own container; without this a "
         "duplicate is only caught by uq_functional_report_link, at COMMIT, "
         "after both runs have paid for the whole model chain."
