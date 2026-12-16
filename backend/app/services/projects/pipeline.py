@@ -74,6 +74,8 @@ async def _gather_files(
     files: list[tuple[str, bytes]] = []
     limitations: list[str] = []
     raw_bytes = 0
+    # One extraction budget for the whole submission, not one per archive.
+    budget = archive_safety.Budget()
     for row in project.intake_objects_json or []:
         key = str(row.get("key") or "")
         filename = str(row.get("filename") or key.rsplit("/", 1)[-1])
@@ -86,7 +88,7 @@ async def _gather_files(
             continue
         raw_bytes += len(data)
         if filename.lower().endswith(".zip"):
-            extracted = archive_safety.extract(data, limits)
+            extracted = archive_safety.extract(data, limits, budget=budget)
             files.extend(
                 (f"{filename}/{member.path}", member.data) for member in extracted
             )
