@@ -211,7 +211,6 @@ from app.config.llm_providers import (
     model_for,
     recovery_for,
     retry_budget_for,
-    temperature_for,
     timeout_for,
     total_budget_for,
 )
@@ -897,7 +896,6 @@ def build_payload(
     messages: list[dict[str, Any]],
     json_mode: bool,
     max_tokens: int,
-    temperature: float,
 ) -> dict[str, Any]:
     """The request body, built once so the shape is reviewable in one place.
 
@@ -1048,14 +1046,12 @@ async def _call_openai(
     messages: list[dict[str, Any]],
     json_mode: bool,
     max_tokens: int,
-    temperature: float,
 ) -> _Result:
     payload = build_payload(
         model=model,
         messages=messages,
         json_mode=json_mode,
         max_tokens=max_tokens,
-        temperature=temperature,
     )
     resp = await client.post(
         OPENAI_CHAT_COMPLETIONS_URL,
@@ -1115,7 +1111,6 @@ class _RouteContext:
     client: httpx.AsyncClient
     retry_budget: int
     max_tokens: int
-    temperature: float
     attempt_timeout: float
     deadline: float | None
     errors: list[str] = field(default_factory=list)
@@ -1292,7 +1287,6 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
             outgoing,
             ctx.json_mode,
             ctx.max_tokens,
-            ctx.temperature,
         )
     except Exception as exc:  # noqa: BLE001 -- classified immediately below
         elapsed = time.monotonic() - started
@@ -1369,7 +1363,6 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
                     messages=outgoing,
                     json_mode=ctx.json_mode,
                     max_tokens=ctx.max_tokens,
-                    temperature=ctx.temperature,
                 ),
             ):
                 ctx.errors.append(f"known request hazard: {hazard}")
@@ -1720,7 +1713,6 @@ async def _invoke_llm_inner(
             client=client,
             retry_budget=retry_budget_for(task_type),
             max_tokens=max_tokens,
-            temperature=temperature_for(task_type),
             attempt_timeout=request_timeout,
             deadline=time.monotonic() + budget if budget else None,
             validate=validate,

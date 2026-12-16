@@ -10,7 +10,7 @@
 | A background task | `workers/tasks.py` or `workers/tasks_*.py` | `@task(name, route, rls)`; dispatch with `dispatch_after_commit`; a real-Postgres test for `rls="tenant"` |
 | A scheduled sweep | `SCHEDULE` in `workers/schedule.py` and the `nightly` list in `infra/modules/schedules`; work due at a known moment uses `schedule_once_after_commit` | `tests/test_schedule_parity.py` compares both and refuses any rule more frequent than nightly |
 | Public demo mode (A-23) | `DEMO_MODE`, `NEXT_PUBLIC_DEMO_MODE`, `DEMO_MODE_SECRET`, `DEMO_MODE_SECRET_SHA256`, `services/demo_access.py`, and the demo routes | The secret gate (V-50) is the one check, in `demo_access.enabled`. The code default is off; production never sets it (I-36). [../operations/DEMO_MODE.md](../operations/DEMO_MODE.md) |
-| An LLM call | `config/llm_providers.py` first | Task type, timeout, budget, temperature, tokens, retries; register the prompt builder in `tests/test_ctc_never_in_prompt.py` |
+| An LLM call | `config/llm_providers.py` first | Task type, timeout, budget, tokens, retries (no temperature: the models accept only their default, AI-05); register the prompt builder in `tests/test_ctc_never_in_prompt.py` |
 | A prompt | `backend/app/prompts/*.txt` | Bump `# version:`; good, bad and edge examples; sufficiency decided first |
 | The V-HINT Analysis | `services/vhint/`, `api/vhint.py`, `frontend/components/vhint/` | Words are constants in `vhint/spec.py` and `services/rating.py`, mirrored in the 0140 CHECKs; `docs/spec/V_HINT_ANALYSIS.md` first |
 | A scoring rule | `services/hiring/runbook_data/*.yaml` | Cite the Runbook section; `test_runbook_parity.py` enforces it |

@@ -103,8 +103,7 @@ def render(event: ev.ActivityEvent, *, operation_id: str, sequence: int) -> ev.A
 
     Determinism is the point of doing this in code. A status that varies between
     two runs of identical work makes a real change indistinguishable from the
-    provider having sampled differently, which is the argument
-    `config/llm_providers` already makes about temperature.
+    provider having sampled differently.
     """
     phrase = phrasing.phrase_for(event.task, event.kind)
     if phrase is not None:

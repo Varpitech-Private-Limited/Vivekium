@@ -89,14 +89,9 @@ async def test_the_model_is_given_the_conversation_so_far(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_it_is_routed_as_a_conversation_turn(monkeypatch) -> None:
-    """So it picks up the one task temperature above 0.5. At a scoring
-    temperature the interviewer repeats itself verbatim to every candidate,
-    which is the scripted feel this module exists to remove."""
-    from app.config.llm_providers import temperature_for
-
+    """The conversation task, not a judging one."""
     _, router = await _ask(monkeypatch, "Say more?")
     assert router.calls[0]["task_type"] == "conversation_turn"
-    assert temperature_for("conversation_turn") > 0.5
 
 
 # ── Termination: the ceiling holds even when the model wants more ────────────

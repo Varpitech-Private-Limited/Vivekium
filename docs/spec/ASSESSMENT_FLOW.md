@@ -170,8 +170,8 @@ MitiResult`
 - **Items**: `miti/items.py` grades every contract skill. Objective formats
   read `assessment_answers.auto_score`; coding reads the sandbox evidence (70
   hidden tests, 30 review; pending, unavailable or not executed is not
-  assessed; empty is unanswered) **as built; decided (S-20): the sandbox evidence is replaced by a static checker result plus AI review, scoring split unresolved (T-02)**; other prose is `answer_evaluation` (Terra,
-  temperature 0) against the stored rubric (`method=general_standard` when a
+  assessed; empty is unanswered) **as built; decided (S-20): the sandbox evidence is replaced by a static checker result plus AI review, scoring split unresolved (T-02)**; other prose is `answer_evaluation` (Terra)
+  against the stored rubric (`method=general_standard` when a
   row has none); Behavioural is one judgement over every answer about the
   skill. Passages ride in their own payload field and never raise a score by
   themselves; every skill records `retrieval` (`used | degraded |

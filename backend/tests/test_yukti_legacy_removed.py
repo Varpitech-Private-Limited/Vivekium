@@ -142,7 +142,6 @@ TASK_TYPE_CALLS = frozenset(
         "timeout_for",
         "total_budget_for",
         "max_tokens_for",
-        "temperature_for",
         "retry_budget_for",
         "is_known_task",
     }

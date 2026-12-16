@@ -49,7 +49,7 @@ def _clean(monkeypatch):
 
 
 def _usage(prompt: int, completion: int, text: str = "ok"):
-    async def _call(client, key, model, messages, json_mode, max_tokens, temperature):
+    async def _call(client, key, model, messages, json_mode, max_tokens):
         return llm_router._Result(
             content=text,
             prompt_tokens=prompt,
@@ -111,7 +111,7 @@ async def test_a_response_with_no_usage_is_distinguishable_from_zero(
     nothing was sent or whether nothing was reported, and those have completely
     different follow-ups.
     """
-    async def _silent(client, key, model, messages, json_mode, max_tokens, temperature):
+    async def _silent(client, key, model, messages, json_mode, max_tokens):
         return llm_router._Result(content="ok")
 
     monkeypatch.setattr(llm_router, "_call_openai", _silent)
@@ -128,7 +128,7 @@ async def test_a_bare_string_response_still_counts_as_a_success(monkeypatch) -> 
     """Accounting is monitoring. It must never be the thing that fails a
     request, so an un-instrumented call layer under-reports rather than
     raising."""
-    async def _plain(client, key, model, messages, json_mode, max_tokens, temperature):
+    async def _plain(client, key, model, messages, json_mode, max_tokens):
         return "just text"
 
     monkeypatch.setattr(llm_router, "_call_openai", _plain)
@@ -159,7 +159,7 @@ def test_the_price_table_covers_every_permitted_model() -> None:
 
 @pytest.mark.asyncio
 async def test_a_failure_is_identifiable_by_fingerprint(monkeypatch) -> None:
-    async def _fail(client, key, model, messages, json_mode, max_tokens, temperature):
+    async def _fail(client, key, model, messages, json_mode, max_tokens):
         raise _http_error(500)
 
     monkeypatch.setattr(llm_router, "_call_openai", _fail)
@@ -175,7 +175,7 @@ async def test_a_failure_is_identifiable_by_fingerprint(monkeypatch) -> None:
 async def test_latency_is_recorded_for_failed_attempts_too(monkeypatch) -> None:
     """A timeout is the slowest thing that can happen, so excluding it from the
     latency record would make the average describe only the good days."""
-    async def _fail(client, key, model, messages, json_mode, max_tokens, temperature):
+    async def _fail(client, key, model, messages, json_mode, max_tokens):
         raise _http_error(503)
 
     monkeypatch.setattr(llm_router, "_call_openai", _fail)
@@ -191,7 +191,7 @@ async def test_latency_is_recorded_for_failed_attempts_too(monkeypatch) -> None:
 async def test_one_success_closes_the_breaker_again(monkeypatch) -> None:
     calls = {"n": 0}
 
-    async def _flaky(client, key, model, messages, json_mode, max_tokens, temperature):
+    async def _flaky(client, key, model, messages, json_mode, max_tokens):
         calls["n"] += 1
         if calls["n"] == 1:
             raise _http_error(503)

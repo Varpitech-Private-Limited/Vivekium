@@ -28,7 +28,7 @@ the cost of routing around them.
 One vendor on a real account removes the class of problem, so it removes the
 machinery. What survives is the discipline that was always provider-agnostic:
 per-task timeouts, a total wall-clock budget separate from the per-attempt
-timeout, an explicit output ceiling, per-task temperature, a bounded retry
+timeout, an explicit output ceiling, a bounded retry
 budget, and a circuit breaker. Those are in this file and in `llm_router`
 unchanged in intent.
 
@@ -610,100 +610,14 @@ def max_tokens_for(task_type: str) -> int:
     return TASK_MAX_TOKENS.get(task_type, DEFAULT_MAX_TOKENS)
 
 
-# ── Temperature ──────────────────────────────────────────────────────────────
+# ── Temperature: not sent ────────────────────────────────────────────────────
 #
-# The split is by whether the task JUDGES or WRITES, and it is unchanged.
-#
-# A scoring call must return the same grade for the same answer every time it
-# runs. Anything above zero means a candidate's grade depends partly on when
-# they were scored, which is indefensible in a hiring decision and, worse,
-# unfalsifiable: a rescore that disagrees looks like a bug in the rubric rather
-# than sampling noise.
-#
-# A conversational turn is the opposite case. Asking a follow-up at 0.0 makes
-# the interviewer sound like a form, repeating near-identical phrasing to every
-# candidate, which is exactly the "static script" complaint. Phrasing may vary;
-# WHAT is asked is fixed by the matrix, not by the sampler.
-TASK_TEMPERATURE: dict[str, float] = {
-    # ── Deterministic: these judge. ─────────────────────────────────────────
-    "behavioral_assessment": 0.0,
-    "report_synthesis": 0.0,        # states the grades a client reads
-    "extraction": 0.0,
-    "bgv_reply_extraction": 0.0,
-    "dimension_evaluation": 0.0,    # THE grade. Never above zero.
-    "triangulation": 0.0,
-    # Judges resume evidence. Two runs over the same resumes must not read
-    # them differently, or the order depends on when matching ran.
-    "yukti_matching": 0.0,
-    # Deterministic, and it is a RE-INDEX argument rather than a grading one:
-    # the same chunk of the same document must situate the same way on every
-    # pass, or a re-index silently moves every vector in the corpus.
-    "context_prefix": 0.0,
-    "project_evidence": 0.0,        # judges claims against evidence
-    "answer_evaluation": 0.0,       # judges an answer against its rubric
-    "coding_quality_review": 0.0,   # judges a program beside its test results
-    "fill_blank_equivalence": 0.0,  # classifies two strings as equivalent or not
-    # Judges retrieved pages for truthfulness and relevance and drops what it
-    # cannot support. A judging task, so deterministic: two runs over the same
-    # search results must not disagree about which companies are real.
-    "bd_reach_evaluate": 0.0,
-
-    # ── Generative: these write. ────────────────────────────────────────────
-    # Writes the payload of a structured question and the wording of an
-    # anchored evidence question. Same tier of creativity as the question
-    # bank writer it sits beside; what is asked is fixed by the matrix.
-    "format_composition": 0.4,
-    # Writes one coding problem and its tests. Same tier as the other question
-    # writers; correctness is enforced by the sandbox, not by the sampler.
-    "coding_question_generation": 0.4,
-    # WRITES, never judges: phrasing may vary per candidate; WHAT is asked is
-    # fixed by the contract and the composer, not by the sampler.
-    "question_generation": 0.4,
-    "jd_generation": 0.5,
-    "swot_analysis": 0.5,
-    # Proposes a list a person edits. Low: the same JD and SWOT should not
-    # produce a different list on every press.
-    "skills_drafting": 0.3,
-    # A draft a person rewrites; some variety between presses is the point.
-    "leadership_draft": 0.3,
-    # The evidence line is what a candidate is assessed against. Near
-    # deterministic, and the observable-evidence gate enforces the substance.
-    "assessment_context": 0.2,
-    "email_composition": 0.5,
-    # Writes three sections of prose from retrieved content. Low rather than
-    # zero: every sentence must stay anchored to what was retrieved, and the
-    # deterministic guards (word range, no invented number, no generic phrase)
-    # are what enforce that rather than the sampling temperature.
-    "company_profile_research": 0.3,
-    # The unified candidate conversation. The highest in the product, and the
-    # only place where sounding different to different people is the point.
-    "conversation_turn": 0.7,
-}
-
-#: Tasks whose request is NEVER shortened to fit the context window. The router
-#: compresses an over-long request by dropping whole turns or sentences; for a
-#: task that judges, the dropped part can be the answer or the evidence, and the
-#: grade would then be stored as if the model had seen everything (AI-14). On an
-#: overflow these fail as unavailable, so the item is "not assessed".
-NEVER_COMPRESSED_TASKS: frozenset[str] = frozenset(
-    {
-        "dimension_evaluation",
-        "answer_evaluation",
-        "coding_quality_review",
-        "yukti_matching",
-        "fill_blank_equivalence",
-    }
-)
-
-#: Anything unlisted is treated as a judging task. Defaulting to deterministic
-#: is the safe direction: a new task that should have been creative reads a
-#: little flat, whereas a new SCORING task silently sampling at 0.5 would make
-#: grades non-reproducible and nothing would announce it.
-DEFAULT_TEMPERATURE = 0.0
-
-
-def temperature_for(task_type: str) -> float:
-    return TASK_TEMPERATURE.get(task_type, DEFAULT_TEMPERATURE)
+# There is no per-task temperature (AI-05). Both models refuse any value but
+# their default of 1 (verified 2026-08-31, see `llm_router.build_payload`), so
+# a table of intended temperatures was dead config that claimed grading ran at
+# 0.0 when it did not. What every request sends instead is a fixed `seed`,
+# which is best effort. Grade stability rests on the deterministic aggregator
+# and the immutable stored analysis, not on the sampler.
 
 
 # ── Retry budget ─────────────────────────────────────────────────────────────

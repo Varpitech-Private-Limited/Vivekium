@@ -62,8 +62,7 @@ __all__ = [
 ]
 
 #: The task type the five evaluators run under. The reasoning tier,
-#: temperature 0.0, and `config/llm_providers.py` is the closed mapping that
-#: says so. Named here so no caller can route a grading call somewhere else.
+#: and `config/llm_providers.py` is the closed mapping that says so. Named here so no caller can route a grading call somewhere else.
 EVALUATION_TASK = "dimension_evaluation"
 
 #: How the five evaluators' prompt is named in provenance. It is not a registry
@@ -459,7 +458,7 @@ async def _item_invoke(
 ) -> str:
     """The real model call for the item stage, injected into `items`.
 
-    `items.EVALUATION_TASK` routes it (Terra, temperature 0.0). The session is
+    `items.EVALUATION_TASK` routes it (Terra). The session is
     passed so the router attributes the cost to this scoring run.
     """
     from app.services import llm_router

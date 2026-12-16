@@ -9,7 +9,7 @@ asserted it. A claim with no test is how the same defect gets reported fixed
 twice.
 
 The second half of this file guards the sharper risk introduced by delivering
-questions through a model at temperature 0.7. A base question is scored against
+questions through a sampled model. A base question is scored against
 its OWN stored rubric, so a rewrite that quietly dropped "Kafka" would be graded
 against a rubric for a Kafka question the candidate was never asked -- and that
 reaches a client as a grade nobody can explain.

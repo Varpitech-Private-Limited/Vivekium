@@ -58,8 +58,8 @@ TWO HAZARDS WERE DELETED HERE ON 2026-08-31, and they are worth naming so a
 reader does not go looking for them: `PREFILL_REJECTING_MODELS` and
 `SAMPLING_REJECTING_MODELS` recorded that the Anthropic 5-series rejected a
 last-assistant-turn prefill and a non-default temperature. The prefill no longer
-exists -- JSON mode is `response_format` now -- and the temperature constraint
-was a property of that vendor's models, not of this transport. Both are gone
+exists -- JSON mode is `response_format` now -- and no temperature is sent to
+any model (AI-05), so there is no sampling value to reject. Both are gone
 rather than disabled.
 """
 from __future__ import annotations

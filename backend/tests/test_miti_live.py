@@ -468,12 +468,11 @@ def test_the_live_path_makes_exactly_five_model_calls_and_all_are_evaluators(
 
 def test_the_evaluation_task_is_the_only_task_this_module_can_route_to() -> None:
     """A grading call routed somewhere else would be graded by a different
-    model at a different temperature, which makes a candidate's grade depend on
+    model, which makes a candidate's grade depend on
     who wrote the call site."""
     from app.config import llm_providers
 
     assert live.EVALUATION_TASK in llm_providers.MODEL_FOR_TASK
-    assert llm_providers.TASK_TEMPERATURE[live.EVALUATION_TASK] == 0.0
 
 
 # -- 4. DETERMINISM ---------------------------------------------------------
