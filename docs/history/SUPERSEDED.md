@@ -84,3 +84,10 @@ Sections of `docs/product/PRD.md` and `docs/architecture/ESD.md` that described 
 - **Why obsolete:** register C-10, C-11 and V-48: plans of a fixed number of reports, priced by the billing API.
 - **Replaced by:** `billing_plans` and one Razorpay Order per purchase. Renewals and cancellation of existing subscriptions remain until OPEN T-04 is answered.
 - **Original:** `git show e91aba5e:backend/app/services/monthly_plans.py` and `git show e91aba5e:backend/app/services/credit_packs.py`.
+
+## First-release notes for account 646145579297 (written 2026-12-05, removed 2026-12-16)
+
+- **What:** the closing section of `docs/operations/AWS_BOOTSTRAP.md` said no budget existed yet, that `vivekium.com` DNS stays at Squarespace (I-53), that merging to `main` started a first release, and that the drift job would report the stack as missing until then.
+- **Why obsolete:** the stack has been released many times since 2026-12-10, the name servers moved to Route 53 (I-56), and the budget is created by the release.
+- **Replaced by:** [../operations/AWS_BOOTSTRAP.md](../operations/AWS_BOOTSTRAP.md) (cost control) and [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md).
+- **Original:** `git show 479e503d:docs/operations/AWS_BOOTSTRAP.md`.

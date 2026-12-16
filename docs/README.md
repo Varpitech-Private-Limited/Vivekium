@@ -1,6 +1,6 @@
 # Vivekium documentation
 
-**Status:** current. **Reviewed:** 2026-10-14. The index of every document. Read the row you need, not the library: each page links to the next one it depends on.
+**Status:** current. **Reviewed:** 2026-10-14; the `verification/` table below was brought up to date 2026-12-16. The index of every document. Read the row you need, not the library: each page links to the next one it depends on.
 
 Six files stay at the repository root because a tool or a convention resolves them there: [`README.md`](../README.md) (entry point), [`CLAUDE.md`](../CLAUDE.md) and [`AGENTS.md`](../AGENTS.md) (agent instructions), [`CONTRIBUTING.md`](../CONTRIBUTING.md), and [`PRODUCT.md`](../PRODUCT.md) with [`DESIGN.md`](../DESIGN.md) (the Impeccable design tooling reads them from the root). Path-scoped agent rules are in `.claude/rules/`.
 
@@ -132,6 +132,17 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [GITHUB_AWS_OIDC_2026-12-05.md](verification/GITHUB_AWS_OIDC_2026-12-05.md) | Bootstrap of account `646145579297` and the runs that prove GitHub can sign in (measurement) |
 | [GITHUB_AWS_OIDC_2026-12-02.md](verification/GITHUB_AWS_OIDC_2026-12-02.md) | Historical: the same proof for the suspended account `589885114704` |
 | [PHASE2_RELEASE_2026-12-03.md](verification/PHASE2_RELEASE_2026-12-03.md) | First release of the new foundation: the two failed runs and their fixes, the digest served, the database asleep, DNS unchanged (measurement) |
+| [BUG_PUBLIC_ECR_PULL_LIMIT_2026-12-09.md](verification/BUG_PUBLIC_ECR_PULL_LIMIT_2026-12-09.md) | A release build hit the public ECR anonymous pull limit; a rerun passed (measurement) |
+| [BUG_WORKER_DB_AND_SES_2026-12-11.md](verification/BUG_WORKER_DB_AND_SES_2026-12-11.md) | Workers could not reach the database or send mail; cause and fix (measurement) |
+| [DEVOPS_SCOREBOARD_2026-12-15.md](verification/DEVOPS_SCOREBOARD_2026-12-15.md) | The DevOps upgrade, measured figures only (measurement) |
+| [DEVOPS_UPGRADE_PHASE0_2026-12-15.md](verification/DEVOPS_UPGRADE_PHASE0_2026-12-15.md) | The upgrade findings re-checked read-only against AWS (measurement) |
+| [DNS_DELEGATION_2026-12-10.md](verification/DNS_DELEGATION_2026-12-10.md) | Name servers moved to Route 53 without stopping mail, as read from public DNS and the AWS CLI (measurement) |
+| [EMAIL_DELIVERY_2026-12-14.md](verification/EMAIL_DELIVERY_2026-12-14.md) | Why no security code email arrived in production (measurement) |
+| [JOIN_AND_STAY_RELEASE_2026-12-14.md](verification/JOIN_AND_STAY_RELEASE_2026-12-14.md) | The Join and Stay release: run, approval and what was served (measurement) |
+| [OVERNIGHT_PROGRESS.md](verification/OVERNIGHT_PROGRESS.md) | Live log of the unattended run under register I-57 |
+| [OVERNIGHT_REPORT.md](verification/OVERNIGHT_REPORT.md) | Report of the overnight run under register I-54: what was done, what was not |
+| [WAVE1_RELEASES_2026-12-10.md](verification/WAVE1_RELEASES_2026-12-10.md) | Two releases of 2026-12-10 through release.yml, with the migration and the digests (measurement) |
+| [WAVE3_RELEASE_2026-12-15.md](verification/WAVE3_RELEASE_2026-12-15.md) | Releases of 2026-12-14 and 2026-12-15 (PRs 107 to 112) (measurement) |
 
 ### `history/`: provenance, never instructions
 

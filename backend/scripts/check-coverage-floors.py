@@ -110,7 +110,7 @@ class Measurement:
     statements: int = 0
     missing: int = 0
     branches: int = 0
-    partial: int = 0
+    covered_branches: int = 0
     files: int = 0
 
     @property
@@ -126,7 +126,7 @@ class Measurement:
             # conditionals in it, and reporting 0% would be reporting the
             # absence of a thing as a shortfall.
             return 100.0
-        return 100.0 * (self.branches - self.partial) / self.branches
+        return 100.0 * self.covered_branches / self.branches
 
     @property
     def ok(self) -> bool:
@@ -160,7 +160,10 @@ def measure(report: dict[str, object]) -> list[Measurement]:
             result.statements += int(summary.get("num_statements", 0))
             result.missing += int(summary.get("missing_lines", 0))
             result.branches += int(summary.get("num_branches", 0))
-            result.partial += int(summary.get("num_partial_branches", 0))
+            # `num_partial_branches` counts LINES that took some exits, not the
+            # branches never taken (and nothing from lines never entered), so it
+            # overstates coverage. `covered_branches` is the real numerator.
+            result.covered_branches += int(summary.get("covered_branches", 0))
     return results
 
 
