@@ -533,7 +533,45 @@ _TECHNICAL_NOUN = (
     r"module|job|logic|layer|library))"
 )
 
+# A number spelled out ("eight out of ten", "seventy percent"). The digit
+# patterns cannot see these (AI-16), so each word form is held to the same bar
+# as its digit twin and no looser: only the shapes that mean a score.
+_NUMBER_WORD = (
+    r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|"
+    r"thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)"
+    r"(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?"
+)
+_OUT_OF_SCALE = r"out\s+of\s+(?:a\s+)?(?:five|ten|hundred)\b"
+
 _FORBIDDEN_NUMBER_PATTERNS: tuple[re.Pattern[str], ...] = (
+    # "you scored eight out of ten", "graded at seventy percent".
+    re.compile(
+        _ASSESSMENT_TERM + _TECHNICAL_NOUN + r"[^.!?\n]{0,20}?\b" + _NUMBER_WORD
+        + r"\s+(?:" + _OUT_OF_SCALE + r"|(?:percent|per\s+cent)\b)",
+        re.IGNORECASE,
+    ),
+    # "eight out of ten", but not "eight out of ten services migrated".
+    re.compile(
+        r"\b" + _NUMBER_WORD + r"\s+" + _OUT_OF_SCALE + r"(?!\s+[A-Za-z])",
+        re.IGNORECASE,
+    ),
+    # "top ten percent", "bottom twenty per cent".
+    re.compile(
+        r"\b(?:top|bottom)\s+" + _NUMBER_WORD + r"\s+(?:percent|per\s+cent)\b",
+        re.IGNORECASE,
+    ),
+    # "seventy percent match", "a good fit at eighty percent".
+    re.compile(
+        r"\b" + _NUMBER_WORD + r"\s+(?:percent|per\s+cent)[^.!?\n]{0,12}"
+        r"(?:match|matching|fit)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:match|matching|fit)[^.!?\n]{0,12}\b" + _NUMBER_WORD
+        + r"\s+(?:percent|per\s+cent)\b",
+        re.IGNORECASE,
+    ),
     # "you scored 82", "your rating is 4", "graded at 78%".
     re.compile(_ASSESSMENT_TERM + _TECHNICAL_NOUN + r"[^.!?\n]{0,20}?" + _NUMBER,
                re.IGNORECASE),
