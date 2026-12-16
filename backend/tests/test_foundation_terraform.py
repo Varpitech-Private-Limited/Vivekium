@@ -448,7 +448,7 @@ def test_public_and_worker_functions_hold_reserved_concurrency():
     """W-34: no WAF, so a flood is bounded by reservation (the account pool is 400,
     AWS keeps 100 unreserved) and the budget warns at 50 and 80 percent."""
     main = _source(MODULES / "functions" / "main.tf")
-    values = dict(re.findall(r'\b(api|web|worker|worker-long|migrate)\s*=\s*\{(?:[^{}]|\n)*?reserved = (\d+|null)', main))
+    values = dict(re.findall(r'\b(api|web|worker|worker-long|migrate)\s*=\s*\{[^{}]*?reserved = (\d+|null)', main))
     assert values == {"api": "100", "web": "100", "worker": "20", "worker-long": "15", "migrate": "null"}, values
     assert sum(int(v) for v in values.values() if v != "null") <= 300
     assert "reserved_concurrent_executions = each.value.reserved" in main
