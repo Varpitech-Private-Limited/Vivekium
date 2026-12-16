@@ -65,11 +65,7 @@ def test_the_modules_and_pages_are_deleted() -> None:
 
 
 def test_only_the_ses_event_webhook_keeps_the_old_prefix() -> None:
-    paths = {
-        getattr(route, "path", "")
-        for route in app.routes
-        if "/email-senders" in getattr(route, "path", "")
-    }
+    paths = {path for path in app.openapi()["paths"] if "/email-senders" in path}
     assert paths == {"/api/v1/email-senders/events/ses"}
 
 

@@ -339,11 +339,12 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
                             "INSERT INTO mailbox_connections "
                             "(id, tenant_id, provider, email, provider_subject, "
                             " status, sealed_refresh_token) "
-                            "VALUES (:id, :tid, 'google', :email, :id, "
+                            "VALUES (:id, :tid, 'google', :email, :sub, "
                             " 'active', 'x')"
                         ),
                         {
                             "id": str(w.mailbox_b),
+                            "sub": w.mailbox_b.hex,
                             "tid": str(w.tenant_b),
                             "email": f"hr@{w.tenant_b.hex[:10]}.example.com",
                         },

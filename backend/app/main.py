@@ -205,9 +205,9 @@ app.include_router(dashboard.router, prefix=f"{API_PREFIX}/dashboard", tags=["da
 app.include_router(portal.router, prefix=f"{API_PREFIX}/portal", tags=["portal"])
 app.include_router(telemetry.router, prefix=f"{API_PREFIX}/telemetry", tags=["telemetry"])
 app.include_router(emails.router, prefix=f"{API_PREFIX}/emails", tags=["emails"])
-# The SES delivery-event webhook (register I-60). Its URL keeps the
-# `/email-senders` prefix the SNS subscription posts to; the sender feature
-# itself was removed on 2026-12-16 (W-45).
+# The SES delivery-event webhook (register I-60). Its URL keeps the old
+# sender-feature prefix because the SNS subscription posts to it; the sender
+# feature itself was removed on 2026-12-16 (W-45).
 app.include_router(ses_events.router, prefix=API_PREFIX, tags=["ses-events"])
 # Company mailboxes: OAuth to Google Workspace / Microsoft 365 (I-20, 2026-12-14).
 app.include_router(mailboxes.router, prefix=f"{API_PREFIX}/mailboxes", tags=["mailboxes"])
