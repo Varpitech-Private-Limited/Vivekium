@@ -49,3 +49,22 @@ gh api repos/Varpitech-Private-Limited/Vivekium/branches/main/protection \
 ```
 
 The `Production` environment has no required reviewer (I-61), deploys only from `main`, and administrators cannot bypass that branch policy (`can_admins_bypass: false`, 2026-12-16). `scripts/verify-approval-gate.sh` (the `The production approval gate exists` job on every push to `main`) fails if the environment loses its `main`-only policy, if administrators can bypass it, or if the required checks on `main` stop applying to everyone (`enforcement_level` read from `GET /branches/main`, which a `contents: read` token can see).
+
+## Repository security settings
+
+Applied and read back 2026-12-16 with `gh api` (CICD-04, GH-01 to GH-04).
+
+| Setting | Value |
+|---|---|
+| Actions | `allowed_actions: selected`, `sha_pinning_required: true`. GitHub-owned actions plus an explicit list: `anchore/sbom-action`, `aquasecurity/trivy-action`, `aquasecurity/setup-trivy` (used inside trivy-action), `aws-actions/configure-aws-credentials`, `bridgecrewio/checkov-action`, `docker/build-push-action`, `docker/login-action`, `docker/setup-buildx-action`, `dorny/paths-filter`, `hashicorp/setup-terraform`, `imjasonh/setup-crane`, `terraform-linters/setup-tflint`. A workflow that adds an action from another owner fails until the list is extended (`PUT /actions/permissions/selected-actions`). |
+| Dependabot alerts and security updates | on |
+| Secret scanning and push protection | on |
+| Code scanning | CodeQL and Trivy upload on every pull request; both are required checks and fail on a new alert of high or critical security severity. Alerts on a path that no longer exists close when the next default-branch analysis stops reporting them. |
+| Dependency updates | `.github/dependabot.yml` groups minor and patch updates per ecosystem weekly. `dependabot-automerge.yml` queues the merge of the grouped pip (`backend/`) and npm (`frontend/`) minor-and-patch pull requests; they merge only when the required checks pass. Majors and GitHub Actions, Docker and Terraform updates are merged by a person. A merge made by the workflow's token does not start a release; the change ships with the next one. |
+| Repository secrets | none. Variables are all read by a workflow. |
+
+```bash
+gh api repos/Varpitech-Private-Limited/Vivekium/actions/permissions
+gh api repos/Varpitech-Private-Limited/Vivekium/actions/permissions/selected-actions
+gh api repos/Varpitech-Private-Limited/Vivekium --jq .security_and_analysis
+```
