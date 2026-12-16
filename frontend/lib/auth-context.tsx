@@ -6,10 +6,11 @@ import {
   apiGet,
   apiPost,
   isAuthError,
-  isNetworkError,
   onForbidden,
   resetRefreshBackoff,
 } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { backoffDelay } from "@/lib/visible-poll";
 import { firebaseAuth } from "@/lib/firebase";
 import { installInteractionTracking, markInteraction } from "@/lib/user-activity";
 import type { Capability, Role, User } from "@/lib/types";
@@ -34,6 +35,13 @@ const ACTIVITY_REVALIDATE_MS = 5 * 60 * 1000;
  * tab-happy user issuing one /auth/me per click.
  */
 const NAVIGATION_REVALIDATE_MS = 60 * 1000;
+
+/**
+ * The shortest gap between two FORCED revalidations (a 403 forces one). A
+ * dashboard whose eight calls are all refused would otherwise issue eight
+ * /auth/me, and a polled panel one per tick.
+ */
+const FORCED_REVALIDATE_MS = 2 * 1000;
 
 /**
  * Routes that render signed-out. A dead session on one of these is normal and
@@ -108,6 +116,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [capabilities, setCapabilities] = React.useState<Capability[]>([]);
 
   const [loading, setLoading] = React.useState(true);
+  // The first /auth/me got no definite answer (a 5xx, a cold start, a dropped
+  // connection). That is not "signed out": say so and ask again.
+  const [unreachable, setUnreachable] = React.useState(false);
+  const [retryTick, setRetryTick] = React.useState(0);
+  const [logoutFailed, setLogoutFailed] = React.useState(false);
 
   const refresh = React.useCallback(async () => {
     try {
@@ -119,14 +132,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       );
       setUser(res.user);
       setCapabilities(res.capabilities ?? []);
+      setUnreachable(false);
     } catch (error) {
       // Only a definite answer FROM the server ends the session. A network
       // failure, the API restarting, a dropped connection, the laptop waking
       // up, says nothing about whether the session is still valid, and
       // clearing `user` here is what bounced signed-in users to a login screen
-      // and made them think they had been logged out.
-      if (isNetworkError(error) && user) return;
-      if (!isAuthError(error) && user) return;
+      // and made them think they had been logged out. The same holds on the
+      // FIRST load, when the database may still be waking: only a 401 or 403
+      // ends the session; anything else is retried and said out loud.
+      if (!isAuthError(error)) {
+        if (!user) setUnreachable(true);
+        return;
+      }
+      setUnreachable(false);
       setUser(null);
       setCapabilities([]);
       // The server has definitively refused the session and the silent refresh
@@ -158,6 +177,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshRef.current();
   }, []);
 
+  // Ask again with backoff while the first answer is missing.
+  React.useEffect(() => {
+    if (!unreachable) return;
+    const timer = setTimeout(() => {
+      setRetryTick((tick) => tick + 1);
+      void refreshRef.current();
+    }, backoffDelay(2000, retryTick));
+    return () => clearTimeout(timer);
+  }, [unreachable, retryTick]);
+
   // ── Keeping the capability snapshot honest (spec section 36) ─────────────
   //
   // The server resolves permissions per request, so it is never stale. The
@@ -170,9 +199,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const revalidateCapabilities = React.useCallback((force: boolean) => {
     if (!userRef.current) return;
     const now = Date.now();
-    if (!force && now - lastRevalidateRef.current < NAVIGATION_REVALIDATE_MS) {
-      return;
-    }
+    const gap = force ? FORCED_REVALIDATE_MS : NAVIGATION_REVALIDATE_MS;
+    if (now - lastRevalidateRef.current < gap) return;
     lastRevalidateRef.current = now;
     void refreshRef.current();
   }, []);
@@ -236,10 +264,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = React.useCallback(async () => {
-    try {
-      await apiPost("/auth/logout");
-    } catch {
-      /* ignore */
+    setLogoutFailed(false);
+    // The auth cookies are httpOnly: only the server can clear them. A logout
+    // that did not reach it leaves the next person at this machine signed in as
+    // this one, so ask twice and, if it still fails, say so and stay. A 401 or
+    // 403 means the session is already gone, which is what we wanted.
+    let signedOut = false;
+    for (let attempt = 0; attempt < 2 && !signedOut; attempt += 1) {
+      try {
+        await apiPost("/auth/logout");
+        signedOut = true;
+      } catch (error) {
+        signedOut = isAuthError(error);
+      }
+    }
+    if (!signedOut) {
+      setLogoutFailed(true);
+      return;
     }
     // Also clear the Firebase session so a subsequent login starts clean.
     try {
@@ -266,7 +307,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
       }}
     >
-      {children}
+      {unreachable && !user && !isPublicPath(pathname ?? "") ? (
+        <div
+          role="alert"
+          className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center"
+        >
+          <p className="text-lg font-semibold">We could not reach the server</p>
+          <p className="max-w-md text-sm">
+            You are still signed in. We are trying again, or you can try now.
+          </p>
+          <Button onClick={() => void refresh()}>Try again</Button>
+        </div>
+      ) : (
+        children
+      )}
+      {logoutFailed ? (
+        <div
+          role="alert"
+          className="fixed inset-x-0 bottom-0 z-50 flex flex-wrap items-center justify-center gap-3 border-t bg-background p-4 text-sm"
+        >
+          <span>
+            We could not sign you out. Try again, or close this browser window
+            before anyone else uses this computer.
+          </span>
+          <Button size="sm" onClick={() => void logout()}>
+            Try again
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setLogoutFailed(false)}>
+            Dismiss
+          </Button>
+        </div>
+      ) : null}
     </AuthContext.Provider>
   );
 }

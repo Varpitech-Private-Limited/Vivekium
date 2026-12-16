@@ -133,6 +133,29 @@ describe("register your company", () => {
     expect(posted().filter((path) => path.startsWith("/billing"))).toEqual([]);
   });
 
+  it("does not invite a second payment when the verify call fails after Razorpay took the money", async () => {
+    stage = { stage: "choose_pack", email: "founder@circa.com", company_name: "Circa Corp" };
+    serve({
+      "/company-onboarding/purchase/verify": () => {
+        throw new Error("gateway timeout");
+      },
+    });
+    checkout.openOrderCheckout.mockImplementation(async (options) => {
+      options.onSuccess({ razorpay_order_id: "order_1", razorpay_payment_id: "pay_1", razorpay_signature: "sig" });
+      return true;
+    });
+    render(<CompanyRegisterFlow />);
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Buy / }))[0]);
+    await screen.findByText(/Do not pay again/);
+    expect(screen.queryByText(/Please try again/)).toBeNull();
+    for (const button of screen.getAllByRole("button", { name: /^Buy / })) {
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+    }
+    // The server settles it (its webhook); the next state read moves on.
+    stage = { stage: "set_password", email: "founder@circa.com", company_name: "Circa Corp" };
+    await screen.findByText("Set your password", {}, { timeout: 5000 });
+  });
+
   it("sets the password and opens the workspace", async () => {
     stage = { stage: "set_password", email: "founder@circa.com" };
     serve();
