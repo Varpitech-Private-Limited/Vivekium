@@ -80,7 +80,6 @@ resource "aws_sns_topic_policy" "security" {
 resource "aws_s3_bucket" "config" {
   # checkov:skip=CKV2_AWS_62: nothing consumes Config object events
   # checkov:skip=CKV_AWS_145: SSE-S3 on purpose; a customer-managed key bills monthly while idle (idle cost rule) and the bucket holds resource configuration, not personal data
-  # checkov:skip=CKV_AWS_21: a Config snapshot is written once and never rewritten
   # checkov:skip=CKV_AWS_18: access logging of an audit bucket nobody reads would cost more than it shows
   bucket = "vivekium-config-${local.account_id}"
 }
@@ -109,8 +108,17 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "config" {
   }
 }
 
+resource "aws_s3_bucket_versioning" "config" {
+  bucket = aws_s3_bucket.config.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
 resource "aws_s3_bucket_lifecycle_configuration" "config" {
   bucket = aws_s3_bucket.config.id
+
+  depends_on = [aws_s3_bucket_versioning.config]
 
   rule {
     id     = "expire-after-ninety-days"
@@ -118,6 +126,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "config" {
     filter {}
     expiration {
       days = 90
+    }
+    noncurrent_version_expiration {
+      noncurrent_days = 90
     }
     abort_incomplete_multipart_upload {
       days_after_initiation = 7

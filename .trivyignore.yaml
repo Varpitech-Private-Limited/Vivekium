@@ -159,9 +159,8 @@ misconfigurations:
   - id: AWS-0090
     paths:
       - "infra/bootstrap/trail.tf"
-      - "infra/bootstrap/detection.tf"
     statement: >-
-      Trail objects and Config snapshots are written once; log file validation detects any change
+      Trail objects are written once; log file validation detects any change
       or deletion.
 
   # AWS-0089 "Bucket has logging disabled". The account trail records API
