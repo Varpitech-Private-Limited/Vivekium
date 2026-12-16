@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, get_current_user, get_tenant_db, require_capability
+from app.api.deps import CurrentUser, get_tenant_db, require_capability
 from app.core.config import get_settings
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.email_log import EmailLog
