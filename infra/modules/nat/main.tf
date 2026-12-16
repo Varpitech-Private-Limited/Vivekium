@@ -64,6 +64,7 @@ removed {
 }
 
 resource "aws_eip" "this" {
+  # checkov:skip=CKV2_AWS_19: the running NAT instance associates the address to itself at boot (user_data), which Terraform cannot see
   domain = "vpc"
 
   tags = { Name = local.name }
@@ -156,6 +157,7 @@ resource "aws_iam_instance_profile" "this" {
 }
 
 resource "aws_launch_template" "this" {
+  # checkov:skip=CKV_AWS_88: a NAT instance needs a public address; the auto-assigned one lets dnf work at boot before the Elastic IP moves over
   name                   = local.name
   image_id               = coalesce(var.ami_id, data.aws_ssm_parameter.al2023_arm64.insecure_value)
   instance_type          = var.instance_type
