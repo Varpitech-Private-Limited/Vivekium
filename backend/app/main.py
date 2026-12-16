@@ -13,6 +13,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.api import ai_feedback
 from app.api import health as health_api
 from app.api import leadership as leadership_api
 from app.api import (
@@ -300,6 +301,10 @@ app.include_router(
 # URL is unchanged.
 app.include_router(job_setup.router, prefix="/api/v2/assessments", tags=["assessments-v2"])
 app.include_router(vhint.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
+# AI feedback (W-41): the company side beside the Analysis, the developers'
+# export in the owner console.
+app.include_router(ai_feedback.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
+app.include_router(ai_feedback.admin_router, prefix=f"{API_PREFIX}/admin", tags=["admin"])
 # The candidate side and the recording routes were carved out of the same
 # module on 2026-09-24 (PLAN-p3 WP0). Same prefix and tag, included in the
 # order the routes used to be declared, so every URL is unchanged.
