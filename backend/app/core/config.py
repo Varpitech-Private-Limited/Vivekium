@@ -187,6 +187,9 @@ class Settings(BaseSettings):
     consent_renewal_months: int = 6
     consent_grace_days: int = 15
     consent_inactivity_months: int = 24
+    # W-43: a deleted company is archived; its stored files are erased this
+    # many days later by `pickready.erase_archived_tenant_objects`.
+    tenant_archive_object_retention_days: int = 30
 
     # THE SWEEP WRITES TO PEOPLE BY DEFAULT AND ERASES THEM ONLY WHEN THIS IS
     # ON, and the split is deliberate. Reminders are reversible and are the

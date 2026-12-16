@@ -207,6 +207,30 @@ def purge_due_at(closed_at: datetime) -> datetime:
     return closed_at + timedelta(days=RETENTION_DAYS)
 
 
+async def close_posting(
+    session: AsyncSession, job: Job, *, reason: str | None, at: datetime
+) -> None:
+    """The one closure of a job: `POST /jobs/{id}/close` and a company's
+    deletion (W-43) both call it. Stops applications and BGV requests, starts
+    the thirty days and schedules the session-media purge. Audits and notices
+    stay with the caller."""
+    from app.services import bgv_runs, hiring_pipeline  # noqa: PLC0415 -- avoids a cycle
+    from app.workers.schedule import schedule_once_after_commit  # noqa: PLC0415
+
+    job.closed_at = at
+    job.closed_reason = reason
+    # RBAC 17's terminal state. Written here rather than inferred, for the same
+    # reason publication writes PUBLISHED: a derived state records no actor.
+    job.lifecycle_state = hiring_pipeline.JobLifecycleState.CLOSED_ARCHIVED.value
+    # Stamped from `closed_at`, so the promise and the act share one clock.
+    job.assessment_purge_due_at = purge_due_at(at)
+    await session.flush()
+    # V-12: pending BGV requests stop. V-30: session media goes now, not at
+    # the end of the thirty days; the nightly sweep is the check behind it.
+    await bgv_runs.stop_for_job(session, job.id, at)
+    schedule_once_after_commit(session, "pickready.purge_assessment_media", at)
+
+
 def describe(job: _ClosableJob, *, now: datetime | None = None) -> RetentionState:
     """Derive the lifecycle state from the columns. Pure, no database.
 

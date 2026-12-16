@@ -27,6 +27,7 @@ locals {
     "pickready.reconcile_project_intake",
     "pickready.purge_assessment_media",
     "pickready.purge_closed_job_assessments",
+    "pickready.erase_archived_tenant_objects",
     "pickready.reconcile_candidate_erasures",
     "pickready.reconcile_context_index",
     "pickready.repair_semantic_index",

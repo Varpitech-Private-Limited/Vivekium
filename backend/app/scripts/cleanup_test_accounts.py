@@ -1,9 +1,9 @@
-"""Remove disposable test COMPANY accounts from a test environment.
+"""Archive disposable test COMPANY accounts from a test environment.
 
     python -m app.scripts.cleanup_test_accounts \\
         --confirm-environment pilot \\
         --keep-email owner@example.com --keep-email tester@example.com
-    ... add --apply to delete what the dry run counted.
+    ... add --apply to archive what the dry run counted.
 
 Owner spec 2026-09-29, section 35: keep the explicit test identities needed
 for manual validation and clean the other disposable customer accounts, with
@@ -13,11 +13,12 @@ only then adds `--apply`.
 
 WHAT IT TOUCHES
 ---------------
-COMPANY accounts only: a tenant (with everything that cascades from it, by
-`services/tenant_deletion`, the one implementation the Provider's delete also
-uses) is removed when NONE of its users' addresses is on the keep list, and a
-company registration (`company_registrations`) is removed when its address is
-not on the keep list. Platform staff (the Provider owner, business
+COMPANY accounts only: a tenant is ARCHIVED (W-43: `services/tenant_deletion`,
+the one implementation the Provider's delete also uses; users locked out, jobs
+closed, files erased after the retention window, no row removed) when NONE of
+its users' addresses is on the keep list, and a company registration with no
+company (`company_registrations`) is removed when its address is not on the
+keep list. Platform staff (the Provider owner, business
 development) and candidates have no tenant and are never touched; a
 candidate's data leaves only through Delete My Profile and the erasure path.
 Firebase identities are not touched either: they live in Firebase.
@@ -29,7 +30,7 @@ WHAT IT REFUSES
   database they believe they are pointed at.
 * Without at least one `--keep-email`: an empty allowlist would mean "every
   company", which is never what a cleanup of TEST accounts means.
-* A demonstration tenant (`tenants.is_demo`) is never removed unless it is
+* A demonstration tenant (`tenants.is_demo`) is never archived unless it is
   named with `--include-demo-tenant "<exact name>"`.
 
 It prints COUNTS only: no company name, no address, nothing a terminal log
@@ -48,7 +49,7 @@ from sqlalchemy import func, select, text
 from app.core.config import get_settings
 from app.core.db import get_session_factory, superadmin_scope
 from app.models.company_registration import CompanyRegistration
-from app.models.tenant import Tenant
+from app.models.tenant import TENANT_DELETED, Tenant
 from app.models.user import User
 from app.services import tenant_deletion
 
@@ -57,7 +58,7 @@ __all__ = ["Plan", "main", "plan", "run"]
 
 @dataclass
 class Plan:
-    """What a run would remove. Ids are carried, never printed."""
+    """What a run would archive or remove. Ids are carried, never printed."""
 
     tenant_ids: list[uuid.UUID] = field(default_factory=list)
     tenants_kept_by_email: int = 0
@@ -67,10 +68,10 @@ class Plan:
 
     def lines(self) -> list[str]:
         return [
-            f"tenants_to_remove={len(self.tenant_ids)}",
+            f"tenants_to_archive={len(self.tenant_ids)}",
             f"tenants_kept_by_email={self.tenants_kept_by_email}",
             f"demo_tenants_skipped={self.demo_tenants_skipped}",
-            f"users_in_removed_tenants={self.users_in_removed_tenants}",
+            f"users_to_lock={self.users_in_removed_tenants}",
             f"registrations_to_remove={len(self.registration_ids)}",
         ]
 
@@ -90,7 +91,11 @@ async def plan(
     considered to a known set; the command line never passes it (the test
     suite does, so a test cannot remove another test's rows)."""
     out = Plan()
-    tenants = (await session.execute(select(Tenant).order_by(Tenant.created_at))).scalars().all()
+    tenants = (
+        await session.execute(
+            select(Tenant).where(Tenant.status != TENANT_DELETED).order_by(Tenant.created_at)
+        )
+    ).scalars().all()
     for tenant in tenants:
         if within is not None and tenant.id not in within:
             continue
@@ -117,8 +122,9 @@ async def plan(
             continue
         if registration.email.strip().lower() in keep_emails:
             continue
-        if registration.tenant_id is not None and registration.tenant_id not in out.tenant_ids:
-            # Its company is being kept (a kept colleague, or a demo tenant).
+        if registration.tenant_id is not None:
+            # Its company is kept or archived, and the record of the signup
+            # stays with it (the apply step cancels an open one).
             continue
         out.registration_ids.append(registration.id)
     return out
@@ -153,7 +159,7 @@ async def run(
             )
     lines = decided.lines()
     if not apply:
-        lines.append("DRY RUN: nothing was written. Add --apply to remove what is counted above.")
+        lines.append("DRY RUN: nothing was written. Add --apply to archive what is counted above.")
         return 0, lines
 
     removed_tenants = 0
@@ -173,7 +179,7 @@ async def run(
                 tenant = await session.get(Tenant, tenant_id)
                 if tenant is None:
                     continue
-                await tenant_deletion.delete_tenant(
+                await tenant_deletion.archive_tenant(
                     session, tenant, actor_user_id=None,
                     metadata={"via": "cleanup_test_accounts"},
                 )
@@ -187,7 +193,7 @@ async def run(
                     {"ids": decided.registration_ids},
                 )
                 removed_registrations = result.rowcount or 0
-    lines.append(f"tenants_removed={removed_tenants}")
+    lines.append(f"tenants_archived={removed_tenants}")
     lines.append(f"registrations_removed={removed_registrations}")
     return 0, lines
 
@@ -195,7 +201,7 @@ async def run(
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Remove disposable test company accounts. Dry run unless --apply; "
+            "Archive disposable test company accounts. Dry run unless --apply; "
             "refuses without --confirm-environment and --keep-email."
         )
     )
@@ -206,9 +212,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--include-demo-tenant", action="append", default=[],
-        help="The exact name of a demonstration tenant to remove too. Repeatable.",
+        help="The exact name of a demonstration tenant to archive too. Repeatable.",
     )
-    parser.add_argument("--apply", action="store_true", help="Delete what the dry run counts.")
+    parser.add_argument("--apply", action="store_true", help="Archive what the dry run counts.")
     args = parser.parse_args()
     status, lines = asyncio.run(
         run(
