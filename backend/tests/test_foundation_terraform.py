@@ -91,8 +91,15 @@ def test_live_alias_is_the_one_thing_terraform_does_not_own():
             ignores.append((path.relative_to(REPO).as_posix(), match.group(1)))
     assert ignores, "the live alias must ignore function_version"
     for where, fields in ignores:
+        if where.startswith("infra/modules/database/"):
+            # Aurora upgrades its own minor version; a pinned one would plan a rejected downgrade.
+            assert fields.strip() == "engine_version", f"{where}: only engine_version may be ignored here"
+            continue
         assert "function_version" in fields, f"{where}: ignore_changes [{fields}] hides drift outside the live alias exception"
-    assert all(where.startswith(("infra/modules/functions/", "infra/modules/webhooks/")) for where, _ in ignores)
+    assert all(
+        where.startswith(("infra/modules/functions/", "infra/modules/webhooks/", "infra/modules/database/"))
+        for where, _ in ignores
+    )
 
 
 def test_every_workload_role_carries_the_boundary():
