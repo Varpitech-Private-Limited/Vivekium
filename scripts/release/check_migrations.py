@@ -33,8 +33,14 @@ def offences(files: dict[str, str]) -> list[str]:
     return [
         f"{name}: drops, renames or retypes without a `# contract-after: release-...` line"
         for name, text in sorted(files.items())
-        if RISKY.search(text) and not MARKER.search(text)
+        if RISKY.search(_upgrade_part(text)) and not MARKER.search(text)
     ]
+
+
+def _upgrade_part(text: str) -> str:
+    """Only what `upgrade` runs can break the release still serving traffic; a
+    `downgrade` that drops the columns its own upgrade added is the undo, not a contract."""
+    return re.split(r"^def downgrade\(", text, maxsplit=1, flags=re.M)[0]
 
 
 def added(base: str) -> dict[str, str]:

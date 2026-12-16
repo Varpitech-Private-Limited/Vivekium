@@ -118,6 +118,13 @@ def test_additive_migrations_pass_unmarked():
     assert not check_migrations.offences(additive)
 
 
+def test_a_downgrade_that_drops_its_own_additions_passes_unmarked():
+    undo = {"a.py": "def upgrade():\n    op.add_column('jobs', sa.Column('x', sa.Text()))\n\n\ndef downgrade():\n    op.drop_column('jobs', 'x')\n"}
+    assert not check_migrations.offences(undo)
+    drops = {"b.py": "def upgrade():\n    op.drop_column('jobs', 'x')\n\n\ndef downgrade():\n    op.add_column('jobs', sa.Column('x', sa.Text()))\n"}
+    assert len(check_migrations.offences(drops)) == 1
+
+
 def test_migrations_run_with_a_lock_and_a_statement_timeout():
     env = (pathlib.Path(__file__).resolve().parents[1] / "alembic" / "env.py").read_text(encoding="utf-8")
     assert "SET lock_timeout" in env and "SET statement_timeout" in env
