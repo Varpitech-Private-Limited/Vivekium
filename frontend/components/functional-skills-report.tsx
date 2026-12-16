@@ -124,19 +124,22 @@ export interface LeadershipAlignment {
  * One spoke of one radar chart, built server-side (spec §10.4).
  *
  * Two shapes are plotted on the same axes: what the job requires and what the
- * candidate demonstrated. `*_index` (1 innermost .. 4 outermost) is a RENDERING
- * COORDINATE, not a disclosed score, because a radar cannot be drawn without a radius,
- * and the four grades are the radial axis. It is never displayed: no axis
- * ticks, no data labels, no tooltips.
+ * candidate demonstrated. The radius of a point is worked out HERE from its
+ * band word (`bandRadius`, 1 innermost .. 4 outermost): no number crosses the
+ * wire for it, and it is never displayed (no axis ticks, no data labels, no
+ * tooltips).
  */
 export interface RadarAxis {
   axis: string;
   /** Null when the report recorded no requirement for this spoke: the chart
    *  then draws the candidate's shape only, never a requirement nobody stated. */
   requirement_band: RatingGrade | null;
-  requirement_index: number | null;
   candidate_band: RatingGrade;
-  candidate_index: number;
+}
+
+/** The spoke length for a band word: Not Matching innermost, Highly Matching outermost. */
+export function bandRadius(band: RatingGrade): number {
+  return RATING_GRADES.length - RATING_GRADES.indexOf(band);
 }
 
 export interface GapProbeItem {
@@ -446,14 +449,14 @@ function DualRadar({ chart, series }: { chart: RadarChartSpec; series: string[] 
   // states "requires nothing": a requirement nobody recorded. The server
   // sends one series label when no spoke anywhere carries a requirement.
   const drawsRequirement =
-    series.length > 1 && chart.axes.every((entry) => entry.requirement_index !== null);
+    series.length > 1 && chart.axes.every((entry) => entry.requirement_band !== null);
   const requirementLabel = series.length > 1 ? series[0] : "Job Requirement";
   const candidateLabel = series[series.length - 1] ?? "Candidate Assessment";
 
   const data = chart.axes.map((entry) => ({
     dimension: entry.axis,
-    ...(drawsRequirement ? { [requirementLabel]: entry.requirement_index } : {}),
-    [candidateLabel]: entry.candidate_index,
+    ...(drawsRequirement ? { [requirementLabel]: bandRadius(entry.requirement_band as RatingGrade) } : {}),
+    [candidateLabel]: bandRadius(entry.candidate_band),
   }));
 
   return (
