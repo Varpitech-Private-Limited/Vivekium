@@ -6,7 +6,8 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useVisibleInterval, whenVisible } from "./visible-poll";
+import { backoffDelay, useVisibleInterval, whenVisible } from "./visible-poll";
+import { markInteraction, resetInteractions } from "./user-activity";
 
 let visibility: DocumentVisibilityState = "visible";
 
@@ -105,5 +106,65 @@ describe("useVisibleInterval", () => {
     await act(async () => finish());
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(tick).toHaveBeenCalledTimes(2);
+  });
+
+  it("backs off after a failed tick and recovers after a good one", async () => {
+    let fail = true;
+    const tick = vi.fn(() => (fail ? false : true));
+    renderHook(() => useVisibleInterval(tick, 1000));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(tick).toHaveBeenCalledTimes(1);
+    // The failed tick doubles the wait (at least 1600 ms with jitter).
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(tick).toHaveBeenCalledTimes(1);
+    fail = false;
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(tick).toHaveBeenCalledTimes(2);
+    // A good tick returns the period to normal.
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(tick).toHaveBeenCalledTimes(3);
+  });
+
+  it("treats a thrown error as a failed tick", async () => {
+    const tick = vi.fn(() => {
+      throw new Error("down");
+    });
+    renderHook(() => useVisibleInterval(tick, 1000));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(tick).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops for good when the tick answers stop", async () => {
+    const tick = vi.fn(() => "stop");
+    renderHook(() => useVisibleInterval(tick, 1000));
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(tick).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("pauses when idle and resumes on the next interaction", async () => {
+    const tick = vi.fn();
+    renderHook(() => useVisibleInterval(tick, 1000, true, { idleAfterMs: 5000 }));
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(tick).toHaveBeenCalledTimes(4);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    const before = tick.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(tick.mock.calls.length).toBe(before);
+    await act(async () => {
+      markInteraction();
+      window.dispatchEvent(new Event("pointerdown"));
+    });
+    expect(tick.mock.calls.length).toBe(before + 1);
+  });
+});
+
+describe("backoffDelay", () => {
+  it("doubles, jitters within 20 percent and caps at a minute", () => {
+    expect(backoffDelay(5000, 0)).toBe(5000);
+    expect(backoffDelay(5000, 1, () => 0.5)).toBe(10_000);
+    expect(backoffDelay(5000, 2, () => 0)).toBe(16_000);
+    expect(backoffDelay(5000, 10, () => 1)).toBe(72_000);
   });
 });

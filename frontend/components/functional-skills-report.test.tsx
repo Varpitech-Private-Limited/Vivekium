@@ -30,6 +30,7 @@ import {
 import {
   AI_MATCH_TITLE,
   CLAIM_EVIDENCE_TITLE,
+  bandRadius,
   FunctionalSkillsReportView,
   REPORT_SECTION_ORDER,
   VALIDATION_POINTS_TITLE,
@@ -98,6 +99,12 @@ function report(overrides: Partial<FunctionalReport> = {}): FunctionalReport {
     ...overrides,
   } as FunctionalReport;
 }
+
+describe("the radar radius", () => {
+  it("comes from the band word, so the server sends no number for it", () => {
+    expect(["Not Matching", "Partly Matching", "Matching", "Highly Matching"].map((w) => bandRadius(w as never))).toEqual([1, 2, 3, 4]);
+  });
+});
 
 describe("the section order", () => {
   it("carries both new sections and keeps Gap Analysis before Validation", () => {

@@ -20,6 +20,7 @@ import {
   describeResumeUrl,
   kindFromMimeType,
   resumeTabUrl,
+  toDownloadUrl,
 } from "./resume-viewer";
 
 afterEach(cleanup);
@@ -163,6 +164,21 @@ describe("resume viewer", () => {
 // longer carries a storage URL at all, so the only inputs are the profile id
 // and the two descriptive fields; everything this builds has to be the
 // authorized proxy, never an object reference.
+describe("toDownloadUrl", () => {
+  it("asks Cloudinary for a download only on its real host", () => {
+    expect(toDownloadUrl("https://res.cloudinary.com/x/raw/upload/v1/cv.pdf")).toBe(
+      "https://res.cloudinary.com/x/raw/upload/fl_attachment/v1/cv.pdf",
+    );
+    const lookalike = "https://evil.example/?res.cloudinary.com/upload/";
+    expect(toDownloadUrl(lookalike)).toBe(lookalike);
+  });
+  it("gives no link for a value that is not an https URL", () => {
+    expect(toDownloadUrl("javascript:alert(1)")).toBeNull();
+    expect(toDownloadUrl("not a url")).toBeNull();
+    expect(toDownloadUrl("http://res.cloudinary.com/upload/a.pdf")).toBeNull();
+  });
+});
+
 describe("resumeTabUrl", () => {
   it("sends a Word document to the server-side renderer", () => {
     // A tab handed raw DOCX bytes silently turns the tap into a download,

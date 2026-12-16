@@ -1,0 +1,108 @@
+// @vitest-environment jsdom
+//
+// A first /auth/me with no definite answer is not "signed out" (FE-09), and a
+// logout the server never confirmed is not a logout (FE-11).
+
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  apiGet: vi.fn(),
+  apiPost: vi.fn(),
+}));
+
+vi.mock("@/lib/api", () => {
+  class ApiError extends Error {
+    status: number;
+    detail: unknown = null;
+    constructor(status: number) {
+      super(`API error ${status}`);
+      this.status = status;
+    }
+  }
+  return {
+    ApiError,
+    apiGet: api.apiGet,
+    apiPost: api.apiPost,
+    isAuthError: (e: unknown) => e instanceof ApiError && (e.status === 401 || e.status === 403),
+    isNetworkError: () => false,
+    onForbidden: () => () => {},
+    resetRefreshBackoff: () => {},
+  };
+});
+vi.mock("@/lib/firebase", () => ({ firebaseAuth: { signOut: vi.fn(async () => {}) } }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/org/jobs" }));
+
+import { ApiError } from "@/lib/api";
+import { AuthProvider, useAuth } from "@/lib/auth-context";
+
+const replace = vi.fn();
+
+function Probe() {
+  const { user, logout } = useAuth();
+  return (
+    <div>
+      <span>{user ? `in:${user.email}` : "out"}</span>
+      <button onClick={() => void logout()}>sign out</button>
+    </div>
+  );
+}
+
+const me = { user: { email: "r@example.com", role: "client" }, capabilities: [] };
+
+beforeEach(() => {
+  api.apiGet.mockReset();
+  api.apiPost.mockReset();
+  replace.mockReset();
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: { pathname: "/org/jobs", search: "", replace, href: "/org/jobs" },
+  });
+});
+afterEach(cleanup);
+
+describe("first /auth/me", () => {
+  it("says the server is unreachable on a 503 instead of sending the user to /login", async () => {
+    api.apiGet.mockRejectedValueOnce(new ApiError(503, null)).mockResolvedValue(me);
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await screen.findByText("We could not reach the server");
+    expect(replace).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    await screen.findByText("in:r@example.com");
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("still sends a definite 401 to /login", async () => {
+    api.apiGet.mockRejectedValue(new ApiError(401, null));
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/login?next=%2Forg%2Fjobs"));
+  });
+});
+
+describe("logout", () => {
+  it("asks twice, then says so and stays when the server never answers", async () => {
+    api.apiGet.mockResolvedValue(me);
+    api.apiPost.mockRejectedValue(new ApiError(503, null));
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await screen.findByText("in:r@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "sign out" }));
+    await screen.findByText(/We could not sign you out/);
+    expect(api.apiPost).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("in:r@example.com")).toBeTruthy();
+  });
+});
