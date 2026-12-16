@@ -31,7 +31,7 @@ from app.models.enums import Role
 from app.models.tenant import RolePermission
 from app.models.user import User
 from app.services.capabilities import ALL_CAPABILITIES
-from app.services import tenant_cache
+from app.services import auth_sessions, tenant_cache
 
 
 def _role_cache_key(tenant_id: uuid.UUID | None, role: Role) -> str:
@@ -1213,6 +1213,10 @@ async def transfer_super_admin(
         text("UPDATE users SET role = :role WHERE id = :uid"),
         {"role": Role.client.value, "uid": str(to_user_id)},
     )
+    # The demoted holder's token still names the Super Admin role; end it so
+    # the demotion applies now, not at token expiry (SEC-A02).
+    if previous_holder is not None:
+        await auth_sessions.revoke_all(previous_holder)
     return {
         "tenant_id": str(tenant_id),
         "previous_state": {
