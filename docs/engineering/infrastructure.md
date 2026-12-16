@@ -21,7 +21,7 @@ What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.
 ## Releasing and verifying
 
 - Images are built once, natively for ARM, in GitHub Actions and promoted by digest. Verify by digest, not exit code: the release checks each new function version's resolved image and the digest `/api/health` serves, directly and through CloudFront.
-- Migrations run before `live` moves and are additive; a destructive step needs its own approved release and a fresh snapshot.
+- Migrations run before `live` moves and are additive (expand, then contract: a destructive step carries a `# contract-after:` marker naming the release that stopped using the column, [database.md](database.md)).
 - Rollback moves `live` back; it never rolls back the schema.
 - Switches that are off on production (transcription, inbound email) are described as off until observed working ([../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md](../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md)).
 

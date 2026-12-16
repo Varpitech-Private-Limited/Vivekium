@@ -19,7 +19,7 @@ Subject prefix (immutable form): `repo:Varpitech-Private-Limited@313325933/Vivek
 
 | Role | Used by | Trust (audience `sts.amazonaws.com`) | Rights |
 |---|---|---|---|
-| `vivekium-gha-plan` | `plan.yml`, `release.yml` (plan job), `scheduled.yml`, connection check | `:pull_request` or `:ref:refs/heads/main` | `ReadOnlyAccess` with data, secret and object reads denied |
+| `vivekium-gha-plan` | `plan.yml`, `release.yml` (plan job), `scheduled.yml`, connection check | `:ref:refs/heads/main`, or `:pull_request` with an `actor` that is not a bot (CICD-05; in code 2026-12-16, live once the administrator applies `infra/bootstrap/`) | `ReadOnlyAccess` with data, secret, object, database-log and console-output reads denied |
 | `vivekium-gha-release` | `release.yml` (apply job), `rollback.yml`, connection check | `:environment:production`, `ref` `refs/heads/main`, workflow file from `main` | Services of the approved design, under explicit denies, a region lock and the permissions boundary `vivekium-workload-boundary` |
 
 ## Repository variables (not secrets)
@@ -36,7 +36,7 @@ Subject prefix (immutable form): `repo:Varpitech-Private-Limited@313325933/Vivek
 
 ## Production environment
 
-The GitHub environment `Production` (workflows write `production`; tokens carry the workflow's spelling) must keep required reviewers `manjuchro` and `SaravanKumarMK` and deployment branches limited to `main`. Administrator bypass and self-review stay allowed (I-42), so for the two administrators the gate is a pause, not a barrier.
+The GitHub environment `Production` (workflows write `production`; tokens carry the workflow's spelling) has no required reviewer (continuous deployment, I-61) and must keep deployment branches limited to `main` with administrator bypass off (W-32). The required checks on `main` are the gate and bind administrators too ([BRANCH_PROTECTION.md](BRANCH_PROTECTION.md)); `scripts/verify-approval-gate.sh` fails when either setting regresses.
 
 ## Applying `infra/bootstrap/`
 

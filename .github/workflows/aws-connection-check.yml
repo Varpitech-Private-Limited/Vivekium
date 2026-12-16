@@ -32,7 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # A fork pull request receives no OIDC token and no variables.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # A bot-started pull request run is refused by the plan role's trust (CICD-05).
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]'))
     permissions:
       contents: read
       id-token: write

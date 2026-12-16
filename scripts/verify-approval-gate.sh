@@ -148,7 +148,19 @@ $(cat "$error_output")
 NOTE
     exit 1
   fi
-  echo "OK: '${ENVIRONMENT_NAME}' deploys continuously (I-61) and only the main branch may deploy."
+  # W-32: with no reviewer, the required checks on main are the only gate, so
+  # nobody (administrators included) may skip them. Both values are readable
+  # with a contents:read token.
+  if printf '%s' "$response" | grep -q '"can_admins_bypass"[[:space:]]*:[[:space:]]*true'; then
+    echo "FAIL: administrators can bypass the '${ENVIRONMENT_NAME}' branch policy (W-32)." >&2
+    exit 1
+  fi
+  enforcement="$(gh api "repos/${REPO}/branches/main" --jq '.protection.required_status_checks.enforcement_level')"
+  if [ "$enforcement" != "everyone" ]; then
+    echo "FAIL: required checks on main apply to '${enforcement}', not everyone (W-32). Enable 'Do not allow bypassing' for administrators." >&2
+    exit 1
+  fi
+  echo "OK: '${ENVIRONMENT_NAME}' deploys continuously (I-61), only main may deploy, and its checks bind administrators (W-32)."
   exit 0
 fi
 
