@@ -385,3 +385,81 @@ async def test_a_dead_run_is_reclaimed_only_when_it_is_safe_to_run_again(factory
         async with superadmin_scope(session):
             assert await jobs.claim(session, str(unsafe)) == jobs.DUPLICATE
             assert await jobs.claim(session, str(safe)) == jobs.CLAIMED
+
+
+# -- REL-D04: the sweep window holds only due rows ----------------------------
+
+
+async def test_due_rows_behind_a_wall_of_healthy_runs_are_still_swept(factory) -> None:
+    """A hundred long, healthy runs older than the due row used to fill the
+    fetch-then-filter window; the due row behind them was never examined."""
+    now = datetime.now(timezone.utc)
+    old = now - timedelta(hours=3)
+    for _ in range(30):
+        await seed(
+            factory, state="running", attempts=1, queued_at=old, started_at=old,
+            heartbeat_at=now,
+        )
+    stuck = await seed(factory, queued_at=now - timedelta(minutes=10))
+    seen: list[uuid.UUID] = []
+
+    async def accepted(job, attempt):
+        seen.append(job.id)
+        return jobs.Outcome(True)
+
+    async with factory() as session:
+        async with superadmin_scope(session):
+            await jobs.sweep(session, accepted, limit=5)
+    assert seen == [stuck]
+
+
+async def test_the_sweep_keeps_taking_batches_until_nothing_is_due(factory) -> None:
+    old = datetime.now(timezone.utc) - timedelta(minutes=30)
+    ids = {await seed(factory, queued_at=old) for _ in range(7)}
+    seen: set[uuid.UUID] = set()
+
+    async def accepted(job, attempt):
+        seen.add(job.id)
+        return jobs.Outcome(True)
+
+    async with factory() as session:
+        async with superadmin_scope(session):
+            report = await jobs.sweep(session, accepted, limit=3)
+    assert seen == ids and report.redriven == 7
+
+
+async def test_the_sql_due_clause_agrees_with_the_python_one(factory) -> None:
+    now = datetime.now(timezone.utc)
+    ago = lambda seconds: now - timedelta(seconds=seconds)  # noqa: E731
+    cases = [
+        dict(queued_at=ago(30)),
+        dict(queued_at=ago(jobs.QUEUE_GRACE + 5)),
+        dict(state="accepted", route="lambda", queued_at=ago(900), dispatched_at=ago(60)),
+        dict(state="accepted", route="lambda", queued_at=ago(900), dispatched_at=ago(400)),
+        dict(state="accepted", route="ecs", queued_at=ago(900), dispatched_at=ago(400)),
+        dict(state="accepted", route="ecs", queued_at=ago(2000), dispatched_at=ago(1000)),
+        dict(state="running", attempts=1, queued_at=ago(900), started_at=ago(800), heartbeat_at=ago(10)),
+        dict(state="running", attempts=1, queued_at=ago(900), started_at=ago(800),
+             heartbeat_at=ago(jobs.STALE_HEARTBEAT + 20)),
+        dict(state="capacity_blocked", queued_at=ago(900), next_retry_at=now + timedelta(minutes=5)),
+        dict(state="capacity_blocked", queued_at=ago(900), next_retry_at=ago(5)),
+        dict(state="succeeded", queued_at=ago(900), completed_at=ago(5)),
+    ]
+    by_id = {await seed(factory, **case): case for case in cases}
+    async with factory() as session:
+        async with superadmin_scope(session):
+            in_sql = set(
+                (
+                    await session.execute(
+                        select(BackgroundJob.id).where(
+                            BackgroundJob.id.in_(list(by_id)), jobs.due_clause(now)
+                        )
+                    )
+                ).scalars()
+            )
+            rows = (
+                await session.execute(select(BackgroundJob).where(BackgroundJob.id.in_(list(by_id))))
+            ).scalars().all()
+            in_python = {row.id for row in rows if jobs.due(row, now)}
+    assert in_sql == in_python
+    assert 0 < len(in_sql) < len(cases)  # a floor and a positive control
