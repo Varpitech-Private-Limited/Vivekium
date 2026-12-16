@@ -39,10 +39,16 @@ def offences(files: dict[str, str]) -> list[str]:
     return [
         f"{name}: drops, renames, retypes or adds NOT NULL without a `# contract-after: release-...` line"
         for name, text in sorted(files.items())
-        if (RISKY.search(text) or any(
-            NOT_NULL.search(c) and "server_default" not in c for c in ADD_COLUMN.findall(text)
+        if (RISKY.search(up := _upgrade_part(text)) or any(
+            NOT_NULL.search(c) and "server_default" not in c for c in ADD_COLUMN.findall(up)
         )) and not MARKER.search(text)
     ]
+
+
+def _upgrade_part(text: str) -> str:
+    """Only what `upgrade` runs can break the release still serving traffic; a
+    `downgrade` that drops the columns its own upgrade added is the undo, not a contract."""
+    return re.split(r"^def downgrade\(", text, maxsplit=1, flags=re.M)[0]
 
 
 def added(base: str) -> dict[str, str]:

@@ -1560,6 +1560,44 @@ def purge_closed_job_assessments():
 
 
 @task(
+    name="pickready.erase_archived_tenant_objects",
+    queue=Queue.DATA_DUTIES,
+    rls="bypass",
+    rls_reason="a sweep: deleted companies are read across every tenant",
+)
+def erase_archived_tenant_objects():
+    """Erase a deleted (archived) company's stored files once its retention
+    window has passed (W-43, SEC-D11). Asks the table; one tenant per
+    transaction; never gives up, and past `ATTEMPTS_BEFORE_ALARM` the log
+    line becomes an error."""
+    from app.services import deletion_requests, tenant_deletion
+
+    async def _task():
+        async with _worker_session() as session:
+            due = await tenant_deletion.tenants_due_for_erasure(session)
+            for tenant in due:
+                finished = await tenant_deletion.erase_objects(session, tenant)
+                tenant_id = tenant.id
+                attempts = tenant.objects_erase_attempts
+                failure = tenant.objects_erase_last_failure
+                await session.commit()
+                if finished:
+                    continue
+                log = (
+                    logger.error
+                    if attempts >= deletion_requests.ATTEMPTS_BEFORE_ALARM
+                    else logger.warning
+                )
+                log(
+                    "tenant_deletion.objects_unfinished tenant_id=%s attempts=%d failure=%s",
+                    tenant_id, attempts, failure,
+                )
+            if due:
+                logger.info("tenant_deletion.objects_swept due=%d", len(due))
+    _run(_task())
+
+
+@task(
     name="pickready.release_held_assessments",
     queue=Queue.DATA_DUTIES,
     rls="bypass",

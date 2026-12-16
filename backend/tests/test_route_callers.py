@@ -55,10 +55,10 @@ OPERATOR_SURFACE: dict[tuple[str, str], str] = {
         "list."
     ),
     ("DELETE", f"{V1}/admin/tenants/{{tenant_id}}"): (
-        "The irreversible tenant delete, which requires the company name "
-        "retyped in the query. It is kept off every screen on purpose so it "
-        "is never one click away from Edit; archive is the reversible hide "
-        "the Provider Portal offers."
+        "The irreversible company delete, which archives the tenant (W-43) "
+        "and requires the company name retyped in the query. It is kept off "
+        "every screen on purpose so it is never one click away from Edit; "
+        "archive is the reversible hide the Provider Portal offers."
     ),
     ("GET", f"{V1}/admin/llm/stats"): (
         "Per-model health, latency, token and cost counters for the operator "

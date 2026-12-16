@@ -139,9 +139,8 @@ class TenantDeleteOut(BaseModel):
     id: uuid.UUID
     name: str
     deleted: Literal[True] = True
-    # What the cascade removed / released, for the confirmation toast and the
-    # audit trail.
-    removed: dict[str, int] = Field(default_factory=dict)
+    # What the archive locked or closed (W-43): nothing is removed.
+    archived: dict[str, int] = Field(default_factory=dict)
 
 
 class AdminUserOut(BaseModel):

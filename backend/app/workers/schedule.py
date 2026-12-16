@@ -168,6 +168,13 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         ),
     ),
     ScheduledTask(
+        task="pickready.erase_archived_tenant_objects",
+        why=(
+            "W-43: a deleted company is archived and its stored files are "
+            "erased once the retention window passes, HEAD-confirmed."
+        ),
+    ),
+    ScheduledTask(
         task="pickready.reconcile_candidate_erasures",
         why=(
             "Finishes every erasure whose stored objects are not yet deleted, "

@@ -42,7 +42,7 @@ from app.models.invite import (
     invite_expiry,
 )
 from app.models.bd import BDLead
-from app.models.tenant import AuditLog, RolePermission, Tenant
+from app.models.tenant import TENANT_DELETED, AuditLog, RolePermission, Tenant
 from app.models.user import User
 from app.schemas.admin import (
     SuperAdminTransferIn,
@@ -245,7 +245,8 @@ async def create_tenant(
 
 async def _load_tenant(session: AsyncSession, tenant_id: uuid.UUID) -> Tenant:
     tenant = await session.get(Tenant, tenant_id)
-    if tenant is None:
+    # A deleted company is archived, and hidden from every lookup (W-43).
+    if tenant is None or tenant.status == TENANT_DELETED:
         raise HTTPException(status_code=404, detail="Tenant not found")
     return tenant
 
@@ -261,21 +262,11 @@ async def delete_tenant(
     user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_superadmin_db),
 ) -> TenantDeleteOut:
-    """Permanently remove a tenant and everything scoped to it.
-
-    Runs inside the request transaction (`get_superadmin_db` opens
-    `session.begin()`), so a failure anywhere rolls the whole thing back.
-
-    Rows with a FK to `tenants` cascade at the database level: users,
-    staff_invites, companies, hiring_managers, email_templates, jobs,
-    job_approvals, job_candidate_links, verification_requests, interviews,
-    pipeline_status, role_permissions.
-
-    Two tables carry a tenant reference WITHOUT a FK, on purpose:
-      * `candidates.tenant_id` / `profiles.source_tenant_id` — Databank rows
-        may be shared across tenants, so they are RELEASED (set NULL) rather
-        than deleted. Deleting them would destroy other tenants' matches.
-      * `audit_log.tenant_id` — append-only; history survives the tenant.
+    """Delete a company, which ARCHIVES it (W-43): hidden, users locked out,
+    open jobs closed, invoices and ledger kept, candidates kept on this tenant
+    and invisible to every other one, stored files erased after the retention
+    window. `services/tenant_deletion` is the one implementation. Runs inside
+    the request transaction, so a failure anywhere rolls it all back.
     """
     tenant = await _load_tenant(session, tenant_id)
     if not confirmation_matches(confirm, tenant.name):
@@ -285,12 +276,11 @@ async def delete_tenant(
         )
 
     name = tenant.name
-    # The one implementation, shared with the operator's cleanup script
-    # (services/tenant_deletion carries the cascade and release rules).
-    removed = await tenant_deletion.delete_tenant(
+    # The one implementation, shared with the operator's cleanup script.
+    done = await tenant_deletion.archive_tenant(
         session, tenant, actor_user_id=user.user_id
     )
-    return TenantDeleteOut(id=tenant_id, name=name, removed=removed)
+    return TenantDeleteOut(id=tenant_id, name=name, archived=done)
 
 
 # ── Owner-side team management (invite staff INTO a tenant) ──────────────────
