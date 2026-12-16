@@ -202,11 +202,11 @@ export function ProfileButton({
       className={cn("h-8", !available && "cursor-not-allowed")}
       aria-label={
         available
-          ? `Open the Vivekium Profile for ${row.full_name}`
-          : `Vivekium Profile not available for ${row.full_name}`
+          ? `Open the Candidate Evidence for ${row.full_name}`
+          : `Candidate Evidence not available for ${row.full_name}`
       }
     >
-      {available ? "Vivekium Profile" : "Awaiting Profile"}
+      {available ? "Candidate Evidence" : "Awaiting Profile"}
     </Button>
   );
   if (available) return button;

@@ -327,7 +327,7 @@ def test_the_finance_candidates_are_refused(caller: Caller, world: World) -> Non
 
 def test_the_finance_report_is_refused(caller: Caller, world: World) -> None:
     fh = _fh(caller)
-    # The Vivekium Profile on the dashboard, through `require_authorized`.
+    # The Candidate Evidence on the dashboard, through `require_authorized`.
     eng = fh.get(
         f"{V1}/dashboard/jobs/{world.eng_job}/candidates/{world.eng_link}/profile"
     )

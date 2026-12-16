@@ -481,7 +481,7 @@ async def ready_pick_profile(
     NAMED per-dimension ratings, never raw D1-D5 numbers (spec-doc6 D8 / C2).
     No route returns the raw numbers to a client.
 
-    404 when no Vivekium Profile has been written. Not an empty panel: a
+    404 when no Candidate Evidence has been written. Not an empty panel: a
     panel with five blank dimensions is indistinguishable from a candidate the
     evaluators found nothing on, and the row's disabled button has already said
     the honest thing.

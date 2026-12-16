@@ -126,7 +126,7 @@ class DashboardRowOut(BaseModel):
     note: str
     note_is_pending: bool
 
-    # 6. Vivekium Profile.
+    # 6. Candidate Evidence.
     profile: ReadyPickProfileRefOut | None = None
     profile_pending_reason: str | None = None
 
