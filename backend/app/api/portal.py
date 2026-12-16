@@ -22,7 +22,7 @@ from fastapi import (
 )
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -294,10 +294,32 @@ async def _employers_for(
     return tenants, companies
 
 
+#: SEC-A09: a board page, its ceiling, and the newest-jobs pool the relevance
+#: board ranks. shortcut: relevance sees only the newest RANK_POOL jobs; rank in
+#: SQL by embedding distance if the live catalogue outgrows it.
+BOARD_PAGE_SIZE = 50
+BOARD_PAGE_MAX = 100
+RANK_POOL = 500
+
+
+def _parse_board_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+    """`created_at|id` of the last row of the previous page, or 422."""
+    try:
+        created, _, job_id = cursor.partition("|")
+        at = datetime.fromisoformat(created)
+        if at.tzinfo is None:
+            raise ValueError("naive cursor")
+        return at, uuid.UUID(job_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid cursor") from None
+
+
 @router.get("/jobs", response_model=PortalJobsOut)
 async def portal_jobs(
-    search: str | None = None,
+    search: str | None = Query(default=None, max_length=200),
     all_jobs: bool = False,
+    cursor: str | None = None,
+    limit: int = Query(default=BOARD_PAGE_SIZE, ge=1, le=BOARD_PAGE_MAX),
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db),
 ) -> PortalJobsOut:
@@ -313,6 +335,11 @@ async def portal_jobs(
 
     This ranking is candidate-side presentation ONLY. It never decides who is
     scored — every non-archived link on a job still enters the scoring pool.
+
+    BOUNDED (SEC-A09). Search and the full board are pages of `limit`, newest
+    first, keyset on (created_at, id) through `cursor`, with search narrowed in
+    SQL. The relevance board ranks the newest `RANK_POOL` jobs and shows its
+    best `limit`; anything older is one search away.
     """
     candidate = await candidate_identity.require_candidate(session, user.user_id)
     # ── The SQL pre-filter is a strict SUPERSET of `can_view_job` ────────────
@@ -342,6 +369,14 @@ async def portal_jobs(
     #
     # A job the SQL admits may still be refused by `can_view_job`. That is the
     # safe direction and the only one that keeps one implementation of the rule.
+    searching = bool(search and search.strip())
+    paged = searching or all_jobs
+    pool = limit if paged else RANK_POOL
+    keyset = []
+    if searching:
+        keyset.append(job_relevance.search_clause(search or ""))
+    if paged and cursor:
+        keyset.append(tuple_(Job.created_at, Job.id) < _parse_board_cursor(cursor))
     now = datetime.now(timezone.utc)
     jobs = list(
         (
@@ -363,10 +398,20 @@ async def portal_jobs(
                 # type object 'Job' has no attribute 'embedding'` on every call
                 # to this endpoint, and the cost it claimed to remove had never
                 # been paid in the first place.
-                .order_by(Job.created_at.desc())
+                .where(*keyset)
+                .order_by(Job.created_at.desc(), Job.id.desc())
+                .limit(pool + 1)
             )
         ).scalars().all()
     )
+    # The cursor follows the last ROW READ, not the last job shown: the window
+    # rule below may drop rows, and the next page starts after them.
+    next_cursor = None
+    if paged and len(jobs) > pool:
+        jobs = jobs[:pool]
+        next_cursor = f"{jobs[-1].created_at.isoformat()}|{jobs[-1].id}"
+    elif not paged:
+        jobs = jobs[:pool]
 
     # ── The 30-day posting window (spec §2.2) ────────────────────────────────
     # Applied BEFORE relevance ranking and before search, deliberately: this is
@@ -394,14 +439,13 @@ async def portal_jobs(
         )
     ]
 
-    searching = bool(search and search.strip())
     if searching:
         jobs = [job for job in jobs if job_relevance.matches_search(job, search or "")]
     elif not all_jobs:
         main = await _main_resume_profile(session, candidate)
         signal = job_relevance.candidate_signal(main, candidate.profile_form_json)
         ranked = await job_relevance.rank_jobs(session, jobs, signal)
-        jobs = job_relevance.visible(ranked, signal)
+        jobs = job_relevance.visible(ranked, signal)[:limit]
 
     tenants, companies = await _employers_for(session, jobs)
     applications = await _applications_by_job(
@@ -415,7 +459,7 @@ async def portal_jobs(
             applications.get(job.id),
         )
         for job in jobs
-    ])
+    ], next_cursor=next_cursor)
 
 
 @router.get("/jobs/{job_id}", response_model=PortalJobOut)

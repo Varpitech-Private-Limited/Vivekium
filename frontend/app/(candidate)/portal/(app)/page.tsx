@@ -52,10 +52,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
+type BoardPage = { jobs: PortalJob[]; next_cursor?: string | null };
+
 const SEARCH_DEBOUNCE_MS = 300;
 
 export default function PortalJobsPage() {
   const [jobs, setJobs] = React.useState<PortalJob[]>([]);
+  // Search is paged on the server (SEC-A09); the cursor of the next page.
+  const [nextCursor, setNextCursor] = React.useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   // A failed read is its own state. Rendering it as an empty board told a
   // candidate there were no roles for them when the request had simply failed.
@@ -87,14 +92,16 @@ export default function PortalJobsPage() {
     const query = activeSearch
       ? `?search=${encodeURIComponent(activeSearch)}`
       : "";
-    apiGet<PortalJob[] | { jobs: PortalJob[] }>(`/portal/jobs${query}`)
+    apiGet<BoardPage>(`/portal/jobs${query}`)
       .then((res) => {
         if (cancelled) return;
-        setJobs(Array.isArray(res) ? res : res.jobs ?? []);
+        setJobs(res.jobs ?? []);
+        setNextCursor(res.next_cursor ?? null);
       })
       .catch((failure) => {
         if (cancelled) return;
         setJobs([]);
+        setNextCursor(null);
         setLoadError(apiErrorMessage(failure));
       })
       .finally(() => {
@@ -104,6 +111,20 @@ export default function PortalJobsPage() {
       cancelled = true;
     };
   }, [activeSearch, attempt]);
+
+  const loadMore = () => {
+    if (!nextCursor || !activeSearch) return;
+    setLoadingMore(true);
+    apiGet<BoardPage>(
+      `/portal/jobs?search=${encodeURIComponent(activeSearch)}&cursor=${encodeURIComponent(nextCursor)}`
+    )
+      .then((res) => {
+        setJobs((current) => [...current, ...(res.jobs ?? [])]);
+        setNextCursor(res.next_cursor ?? null);
+      })
+      .catch((failure) => setLoadError(apiErrorMessage(failure)))
+      .finally(() => setLoadingMore(false));
+  };
 
   const closeDialog = () => {
     openJobId.current = null;
@@ -293,6 +314,13 @@ export default function PortalJobsPage() {
           ))}
         </Stagger>
       )}
+      {!loading && !loadError && nextCursor ? (
+        <div className="mt-6 flex justify-center">
+          <Button variant="outline" onClick={loadMore} disabled={loadingMore}>
+            {loadingMore ? "Loading" : "Show more roles"}
+          </Button>
+        </div>
+      ) : null}
 
       <Dialog
         open={applyJob !== null}
