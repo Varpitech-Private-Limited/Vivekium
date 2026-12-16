@@ -1726,7 +1726,12 @@ async def _store_one_databank_resume(
         )
         session.add(candidate)
         await session.flush()
-    elif not candidate.full_name and identity.get("full_name"):
+    elif (
+        not candidate.full_name
+        and identity.get("full_name")
+        # Never write onto a record this tenant does not own (SEC-A06).
+        and candidate.tenant_id == user.tenant_id
+    ):
         candidate.full_name = identity["full_name"]
 
     existing = (
