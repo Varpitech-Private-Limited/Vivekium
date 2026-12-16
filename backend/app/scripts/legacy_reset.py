@@ -2482,11 +2482,10 @@ REGRADE_TASK = yukti_config.TASK_TYPE
 #: exists so the work plan can say which constant it used.
 REGRADE_BATCH_ATTRIBUTE = "BATCH_SIZE"
 #: Rough per-call token shape for the estimate, and labelled as an estimate
-#: everywhere it surfaces. A batch prompt carries the JD, the job's categories
-#: and up to ten profile summaries; the completion is one JSON object per
-#: profile with four short comments each.
+#: everywhere it surfaces. A call carries the JD, the job's skills and needs and
+#: ONE resume (AI-03); the completion is one JSON object for that resume.
 ESTIMATED_PROMPT_TOKENS_PER_BATCH = 6000
-ESTIMATED_COMPLETION_TOKENS_PER_BATCH = 2500
+ESTIMATED_COMPLETION_TOKENS_PER_BATCH = 600
 
 
 @dataclass

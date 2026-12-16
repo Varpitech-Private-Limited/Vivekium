@@ -435,7 +435,7 @@ TASK_TIMEOUTS: dict[str, float] = {
     "dimension_evaluation": 60.0,
     "triangulation": 60.0,
     # Background (the matching run on the bulk queue, the per-profile rescore
-    # too). Up to five resumes in and one structured reading each
+    # too). One resume in (AI-03) and one structured reading
     # out, on the reasoning tier: the output is the largest of any judging
     # task, so the per-attempt cap matches report_synthesis rather than the
     # single-verdict evaluators.
@@ -568,7 +568,7 @@ TASK_MAX_TOKENS: dict[str, int] = {
     "behavioral_assessment": 4096,
     "dimension_evaluation": 4096,
     "triangulation": 4096,
-    # Five candidates, each with a verdict and a quote per skill (up to ten),
+    # One candidate (AI-03): a verdict and a quote per skill (up to ten),
     # per named need (up to twelve), plus experience and role fit. The
     # completion ceiling also carries the reasoning tier's own reasoning
     # tokens, so it is sized above report_synthesis rather than beside it.
@@ -1262,7 +1262,7 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     "behavioral_assessment": 0.25,
     "dimension_evaluation": 0.25,
     "triangulation": 0.25,
-    # Five resumes in, the largest judging output out: above report_synthesis
+    # One resume in (AI-03); the ceiling was sized for five and is kept: above report_synthesis
     # because its completion ceiling is, and twice its own worst case as
     # tests/test_router_recovery.py requires of every row.
     "yukti_matching": 0.50,
