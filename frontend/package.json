@@ -2,6 +2,9 @@
   "name": "readypick-frontend",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "predev": "node scripts/copy-monaco.mjs",
     "dev": "next dev",
@@ -75,6 +78,7 @@
     "node-fetch": "^2.6.7",
     "nanoid": "^3.3.18",
     "dompurify": "3.5.1",
-    "@grpc/grpc-js": "1.14.5"
+    "@grpc/grpc-js": "1.14.5",
+    "minimatch": "^11.0.13"
   }
 }

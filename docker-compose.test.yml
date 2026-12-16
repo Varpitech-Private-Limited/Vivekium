@@ -77,7 +77,7 @@ services:
     # ElastiCache-only designation and the open-source line carrying its feature
     # set shipped as 7.2. 7.2 is the closest faithful match inside the same
     # `redis7` parameter-group family. See CONTRIBUTING.md.
-    image: redis:7.2-alpine
+    image: redis:7.2-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335
     # noeviction, NOT allkeys-lru.
     # Redis stopped being a task broker when Celery was removed (2026-09-05),
     # and noeviction stayed for a reason of its own: it holds the proctoring
