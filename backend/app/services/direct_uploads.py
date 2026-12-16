@@ -81,6 +81,7 @@ NOT_FOUND_DETAIL = "That upload was not found. Please upload the file again."
 PENDING_DETAIL = "The file is still being checked. Please try again in a moment."
 EMPTY_DETAIL = "The selected file is empty."
 NOT_WHOLE_DETAIL = "The file did not arrive whole. Please upload it again."
+CHANGED_DETAIL = "The file changed after it was checked. Please upload it again."
 
 
 def _media_type(content_type: str | None) -> str:
@@ -157,7 +158,7 @@ def _project_check(data: bytes, filename: str, content_type: str) -> str:
 _RESUME = dict(
     declare=resume_storage.declare_upload,
     check=_resume_check,
-    durable_key=lambda record: resume_storage.durable_key(record["sha256"]),
+    durable_key=lambda record: resume_storage.durable_key(record["id"]),
 )
 
 KINDS: dict[str, Kind] = {
@@ -171,7 +172,7 @@ KINDS: dict[str, Kind] = {
             name="compliance-document",
             declare=document_storage.declare_upload,
             check=lambda data, filename, _ct: document_storage.check_upload(data, filename),
-            durable_key=lambda record: document_storage.durable_key(record["sha256"]),
+            durable_key=lambda record: document_storage.durable_key(record["id"]),
         ),
         Kind(
             name="project-file",
@@ -317,7 +318,7 @@ async def verify(key: str) -> str:
     if record["state"] != PENDING:
         return "already_checked"
     kind = KINDS[record["kind"]]
-    data = await run_in_threadpool(object_storage.get_bytes, key)
+    data, etag = await run_in_threadpool(object_storage.get_bytes_with_etag, key)
     updated = dict(record)
     try:
         if len(data) != int(record["size"]):
@@ -327,7 +328,10 @@ async def verify(key: str) -> str:
         updated.update(state=REJECTED, message=_message(exc))
     else:
         updated.update(
-            state=READY, mime_type=mime_type, sha256=hashlib.sha256(data).hexdigest()
+            state=READY,
+            mime_type=mime_type,
+            sha256=hashlib.sha256(data).hexdigest(),
+            etag=etag,
         )
     if not await kv.compare_and_set(_pk(upload_id), raw, _dump(updated), RECORD_TTL_SECONDS):
         return "already_checked"
@@ -366,7 +370,13 @@ async def _move(record: dict[str, Any]) -> VerifiedUpload:
                 "mime_type": record["mime_type"],
                 "sha256": record["sha256"],
             },
+            source_etag=record.get("etag"),
         )
+    except object_storage.SourceChanged as exc:
+        # The signed link outlives the check: bytes put after it are not the
+        # bytes that passed. The object is dropped and the person starts over.
+        await run_in_threadpool(object_storage.delete, incoming_key(record["id"]))
+        raise HTTPException(status_code=422, detail=CHANGED_DETAIL) from exc
     except object_storage.ObjectStorageError as exc:
         raise HTTPException(
             status_code=503,

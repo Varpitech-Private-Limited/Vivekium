@@ -12,9 +12,9 @@ were chosen for good reasons and diverging would be a silent regression:
   * bytes never touch the application filesystem, nor this process: the
     browser uploads straight to storage and the bytes are checked on arrival
     (`services/direct_uploads`, rebuild phase 3 task 3.7);
-  * the object key is CONTENT-ADDRESSED (sha256), so a retry after a
-    lost response resolves to the asset already stored instead of creating a
-    second one;
+  * the object key is the UPLOAD's id, so a retry after a lost response
+    resolves to the asset already stored instead of creating a second one, and
+    no two owners ever share an object;
 
 Never name the vendor in user-facing copy (claude.md, 2026-07-26): every
 message below states the limits, not where the bytes land.
@@ -157,8 +157,10 @@ def check_upload(data: bytes, filename: str) -> str:
     return MIME_BY_EXTENSION[extension]
 
 
-def durable_key(sha256: str) -> str:
-    return f"{OBJECT_PREFIX}/{sha256}"
+def durable_key(upload_id: str) -> str:
+    """One object per upload, never per content: erasing one owner must not
+    delete a copy another tenant still references."""
+    return f"{OBJECT_PREFIX}/{upload_id}"
 
 
 def document_from_upload(upload: Any) -> StoredDocument:

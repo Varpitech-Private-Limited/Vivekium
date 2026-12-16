@@ -61,7 +61,7 @@ flowchart LR
 ## 5. Company setup
 
 - **Company Profile.** Three sections the client authors once: About the company, Work life, Benefits. A research agent can draft them from the web; an explicit Edit saves. **Job creation is refused until About says something** (the refusal names the page). Each job snapshots the profile at creation, so later edits reach future jobs only; a recruiter may override per job.
-- **Compliance.** Seven records can be uploaded, replaced, downloaded and removed: GSTIN certificate, PAN, TAN, bank details, signed agreement, purchase order, MSME document. Providers see them read-only. Files are private, content-addressed objects served only through authenticated, tenant-scoped, capability-checked routes.
+- **Compliance.** Seven records can be uploaded, replaced, downloaded and removed: GSTIN certificate, PAN, TAN, bank details, signed agreement, purchase order, MSME document. Providers see them read-only. Files are private objects, one per upload, served only through authenticated, tenant-scoped, capability-checked routes.
 - **Dashboard.** Operational summaries from job, candidate, assessment and pipeline data; the materialized views refresh about every five minutes. A Functional Head sees only their department.
 - **Leadership Intelligence.** CEO, MD or a Functional Head may record observable leadership input. Versions are insert-only and compiled deterministically; an AI draft is never saved. Save Skills freezes the version the job's contract carries.
 
