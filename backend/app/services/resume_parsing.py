@@ -42,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Profile
 from app.services import compensation_guard, llm_router
-from app.services.embeddings import EmbeddingError, embed
+from app.services.embeddings import EmbeddingError, embed, provenance_for
 from app.services.projects import invisible_text
 from app.services.resume_storage import ResumeStorageError, fetch_resume_bytes, profile_has_resume
 from app.prompts import registry
@@ -355,13 +355,18 @@ async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> No
     if intake_scan is not None:
         profile.intake_scan_json = intake_scan.as_json()
     try:
-        profile.embedding = (await embed([resume_text]))[0]
+        vector = (await embed([resume_text]))[0]
+        profile.embedding = vector
+        for column, value in provenance_for(vector).items():
+            setattr(profile, column, value)
     except EmbeddingError:
         # The parse is KEPT. A NULL vector hides this profile from the semantic
         # retrieval stage only; the keyword stage, Yukti's reading and the
         # candidate's application all work from the text committed here, and
         # the matching run embeds it on its next pass.
         profile.embedding = None
+        for column, value in provenance_for(None).items():
+            setattr(profile, column, value)
         logger.warning(
             "resume_parsing.embedding_unavailable profile_id=%s, parse kept "
             "without a vector",

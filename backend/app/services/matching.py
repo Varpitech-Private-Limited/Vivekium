@@ -61,7 +61,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Job, JobCandidateLink, LinkSource, Profile
 from app.models.candidate import SOURCE_TYPE_DATABANK
 from app.services import assessment_contract, hiring_pipeline, locks
-from app.services.embeddings import EmbeddingError, embed
+from app.services.embeddings import EmbeddingError, embed, provenance_for
 from app.services.hiring import ontology
 from app.services.yukti import config as yukti_config
 from app.services.yukti import inputs as yukti_inputs
@@ -331,6 +331,8 @@ async def _backfill_missing_embeddings(
         else:
             for profile, vector in zip(embeddable, vectors):
                 profile.embedding = vector
+                for column, value in provenance_for(vector).items():
+                    setattr(profile, column, value)
             await session.flush()
             logger.info("matching.embeddings_backfilled count=%d", len(embeddable))
 
@@ -454,8 +456,13 @@ async def run_matching(
     else:
         jd_vec = _vector_literal(jd_embedding)
         await session.execute(
-            text("UPDATE jobs SET embedding = CAST(:v AS vector) WHERE id = :id"),
-            {"v": jd_vec, "id": str(job_id)},
+            text(
+                "UPDATE jobs SET embedding = CAST(:v AS vector), "
+                "embedding_model = :embedding_model, "
+                "embedding_contract_version = :embedding_contract_version, "
+                "embedding_generated_at = :embedding_generated_at WHERE id = :id"
+            ),
+            {"v": jd_vec, "id": str(job_id), **provenance_for(jd_embedding)},
         )
         reporter.finish("jd_embedding")
 

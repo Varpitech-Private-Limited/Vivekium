@@ -48,6 +48,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
+from app.prompts import fragments
+
 __all__ = [
     "BUCKET_DIMENSION",
     "CROSS_CUTTING",
@@ -563,15 +565,6 @@ Return one JSON object:
 {{"band": "...", "rationale": "25-30 words", "insufficient_evidence": false, "evidence_refs": ["..."], "per_competency": {{"competency name": "band"}}}}"""
 
 
-def _as_data(text: str) -> str:
-    """Candidate text made safe to quote: one line, and every angle bracket
-    escaped, so no spelling of a tag (nested, mixed case, spaced) can close the
-    <evidence> element early or forge a ref line or a rubric row (AI-01). The
-    words are kept; only the layout and the brackets change."""
-    flat = " ".join(str(text).split())
-    return flat.replace("<", "&lt;").replace(">", "&gt;")
-
-
 def render_prompt(payload: EvaluatorInput) -> list[dict[str, str]]:
     """Build the evaluator's messages FROM the input object and nothing else.
 
@@ -599,7 +592,7 @@ def render_prompt(payload: EvaluatorInput) -> list[dict[str, str]]:
                 f"  [{view.ref}] ({view.source_kind}, {view.trust}, {view.freshness}, "
                 f"source group {view.independence_group})"
             )
-            lines.append(f"      <evidence>{_as_data(view.text)}</evidence>")
+            lines.append(f"      <evidence>{fragments.as_data(view.text)}</evidence>")
         lines.append("")
         lines.append(
             f"That is {payload.evidence_count} piece(s) of evidence from "
