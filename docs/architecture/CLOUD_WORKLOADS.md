@@ -63,11 +63,11 @@ Today these six run on containers: matching, assessment scoring, project parsing
 
 ## 4. Group 4: timed jobs
 
-A 5 or 15 minute job keeps the database awake for ever. The replacement is: queue retries for failures, a one-time schedule at the moment something is due, and one nightly window.
+A 5 or 15 minute job keeps the database awake for ever. The replacement is: queue retries for failures, a one-time schedule at the moment something is due, and one nightly window. One exception: the outbox check runs hourly from 08:00 to 21:00 India time (owner decision W-38, 2026-12-16).
 
 | Today | Jobs | Becomes |
 |---|---|---|
-| Every 5 min | `sweep_background_jobs` | Queue redrive and dead-letter alarm; a nightly check |
+| Every 5 min | `sweep_background_jobs` | Queue redrive and dead-letter alarm; an hourly check from 08:00 to 21:00 India time (W-38) |
 | Every 5 min | `refresh_dashboard_views` | Nightly. No screen reads `dashboard_job_metrics` (the dashboard reads the live tables), so a refresh queued after every change would serve nobody |
 | Every 5 min, 15 min | `probe_code_execution`, `reconcile_coding_submissions` | Deleted (no sandbox, S-20) |
 | Every 15 min | `reconcile_job_setup`, `reconcile_queued_emails` | Delayed check queued with the work (needs the queue dispatch of rebuild task 3.5, not built); nightly check |
@@ -75,7 +75,7 @@ A 5 or 15 minute job keeps the database awake for ever. The replacement is: queu
 | Hourly, housekeeping | `reconcile_assessment_credits`, `reconcile_project_intake`, `purge_assessment_media`, `purge_closed_job_assessments`, `reconcile_candidate_erasures`, `reconcile_context_index`, `repair_semantic_index`, `purge_proctoring_events` | Nightly |
 | Daily | `sweep_consent_lifecycle`, `sweep_bgv_reminders`, `sweep_bgv_runs` (also one-time on days 3, 6, 8 and after a reply), `expire_credit_lots` | Nightly |
 
-Trade-off: a silently lost task is found within a day instead of an hour. Dead-letter alarms cover failures within minutes.
+Trade-off: a silently lost task is found within an hour in working hours and by the next morning otherwise; other sweeps find their work within a day. Dead-letter alarms cover failures within minutes.
 
 ## 5. Group 5: media, AI and operations
 

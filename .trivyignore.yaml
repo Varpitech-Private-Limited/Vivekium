@@ -97,6 +97,7 @@ misconfigurations:
     paths:
       - "infra/modules/observability/alarms.tf"
       - "infra/bootstrap/detection.tf"
+      - "infra/modules/edge/alarms.tf"
     statement: >-
       Alarms and EventBridge (GuardDuty findings) cannot publish to the AWS-managed SNS key. The topic holds alarm
       states only, and a customer-managed key would bill while idle.

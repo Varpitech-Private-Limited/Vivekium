@@ -1,5 +1,5 @@
-output "instance_id" {
-  value = aws_instance.this.id
+output "group_name" {
+  value = aws_autoscaling_group.this.name
 }
 
 output "public_ip" {
