@@ -18,6 +18,7 @@
 - A live-data migration converts in place; never delete and re-insert rows that other rows cascade from.
 - Never an irreversible drop of a table that may hold customer rows. A table proven empty may be dropped by a migration that counts first and raises. See [../operations/LEGACY_TABLES.md](../operations/LEGACY_TABLES.md) for what was dropped and what is kept as history.
 - A migration is a dated record. Do not edit an applied one.
+- Expand, then contract. The release migrates before `live` moves and a rollback keeps the newer schema, so the previous release must keep working on it. A new migration that drops, renames or retypes a column or table, or makes a column NOT NULL without a server default, carries `# contract-after: release-YYYYMMDD-<sha12>` naming the release that already stopped using it; `scripts/release/check_migrations.py` fails the pull request otherwise (CICD-14).
 
 ## Design rules that have cost defects
 

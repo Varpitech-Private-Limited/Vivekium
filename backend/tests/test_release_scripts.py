@@ -107,14 +107,21 @@ def test_a_new_destructive_migration_needs_a_contract_after_marker():
         "b.py": "def upgrade():\n    op.execute('ALTER TABLE jobs RENAME COLUMN a TO b')\n",
         "c.py": "def upgrade():\n    op.alter_column('jobs', 'a', type_=sa.Text())\n",
         "d.py": "def upgrade():\n    op.execute('DROP TABLE legacy')\n",
+        "e.py": "def upgrade():\n    op.alter_column('jobs', 'a', existing_type=sa.Text(), nullable=False)\n",
+        "f.py": "def upgrade():\n    op.execute('ALTER TABLE jobs ALTER COLUMN a SET NOT NULL')\n",
+        "g.py": "def upgrade():\n    op.add_column('jobs', sa.Column('x', sa.Text(), nullable=False))\n",
     }
-    assert len(check_migrations.offences(risky)) == 4
+    assert len(check_migrations.offences(risky)) == 7
     marked = {k: "# contract-after: release-20261215-0123456789ab\n" + v for k, v in risky.items()}
     assert not check_migrations.offences(marked)
 
 
 def test_additive_migrations_pass_unmarked():
-    additive = {"a.py": "def upgrade():\n    op.add_column('jobs', sa.Column('x', sa.Text()))\n    op.create_index('i', 'jobs', ['x'])\n"}
+    additive = {
+        "a.py": "def upgrade():\n    op.add_column('jobs', sa.Column('x', sa.Text()))\n    op.create_index('i', 'jobs', ['x'])\n",
+        "b.py": "def upgrade():\n    op.add_column('jobs', sa.Column('y', sa.Text(), nullable=False, server_default='a'))\n",
+        "c.py": "def upgrade():\n    op.add_column('jobs', sa.Column('z', sa.Text()))\n    op.alter_column('jobs', 'w', nullable=True)\n    op.create_table('t', sa.Column('id', sa.Integer(), nullable=False))\n",
+    }
     assert not check_migrations.offences(additive)
 
 
@@ -143,7 +150,7 @@ def test_weekly_metrics_counts_deploys_failures_and_recovery():
     assert "none yet" in weekly_metrics.summarise([], 7, now)
 
 
-def _run_gate(tmp_path, environment_json: str, branches: str):
+def _run_gate(tmp_path, environment_json: str, branches: str, enforcement: str = "everyone"):
     import os
     import shutil
     import subprocess
@@ -155,6 +162,7 @@ def _run_gate(tmp_path, environment_json: str, branches: str):
         "#!/usr/bin/env bash\n"
         'case "$2" in\n'
         '  *deployment-branch-policies) printf "%s" "$BRANCHES";;\n'
+        '  */branches/main) printf "%s" "$ENFORCEMENT";;\n'
         '  *) printf "%s" "$ENVIRONMENT";;\n'
         "esac\n",
         encoding="utf-8",
@@ -165,7 +173,7 @@ def _run_gate(tmp_path, environment_json: str, branches: str):
     return subprocess.run(
         [bash, str(gate)],
         env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "GITHUB_REPOSITORY": "o/r",
-             "ENVIRONMENT": environment_json, "BRANCHES": branches},
+             "ENVIRONMENT": environment_json, "BRANCHES": branches, "ENFORCEMENT": enforcement},
         capture_output=True, text=True, check=False,
     )
 
@@ -173,6 +181,16 @@ def _run_gate(tmp_path, environment_json: str, branches: str):
 def test_the_gate_accepts_no_reviewer_when_only_main_may_deploy(tmp_path):
     done = _run_gate(tmp_path, '{"protection_rules":[{"type":"branch_policy"}]}', "main")
     assert done.returncode == 0 and "deploys continuously" in done.stdout, (done.stdout, done.stderr)
+
+
+def test_the_gate_refuses_an_administrator_bypass_of_the_environment(tmp_path):
+    done = _run_gate(tmp_path, '{"can_admins_bypass":true,"protection_rules":[{"type":"branch_policy"}]}', "main")
+    assert done.returncode == 1 and "W-32" in done.stderr
+
+
+def test_the_gate_refuses_checks_that_administrators_can_skip(tmp_path):
+    done = _run_gate(tmp_path, '{"can_admins_bypass":false,"protection_rules":[{"type":"branch_policy"}]}', "main", "non_admins")
+    assert done.returncode == 1 and "not everyone" in done.stderr
 
 
 def test_the_gate_refuses_no_reviewer_when_another_branch_may_deploy(tmp_path):

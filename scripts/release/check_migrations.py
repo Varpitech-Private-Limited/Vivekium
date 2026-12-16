@@ -5,8 +5,9 @@
 
 Between the migration and the switch of `live`, and after any rollback, the
 previous code runs on the new schema. So a NEW migration file (added since
-BASE_REF) that drops or renames a column or table, or changes a type, must say
-which earlier release already stopped using it:
+BASE_REF) that drops or renames a column or table, changes a type, or makes a
+column NOT NULL with no server default (the old code's inserts omit it, CICD-14),
+must say which earlier release already stopped using it:
 
     # contract-after: release-20261215-0123456789ab
 
@@ -21,19 +22,26 @@ import sys
 
 VERSIONS = "backend/alembic/versions"
 RISKY = re.compile(
-    r"op\.(drop_column|drop_table|rename_table|alter_column\([^)]*(type_|new_column_name))"
-    r"|ALTER\s+TABLE\s+\S+\s+(DROP\s+COLUMN|RENAME|ALTER\s+COLUMN\s+\S+\s+(SET\s+DATA\s+)?TYPE)"
+    r"op\.(drop_column|drop_table|rename_table"
+    r"|alter_column\((?:[^()]|\([^()]*\))*?(type_|new_column_name|nullable\s*=\s*False))"
+    r"|ALTER\s+TABLE\s+\S+\s+(DROP\s+COLUMN|RENAME"
+    r"|ALTER\s+COLUMN\s+\S+\s+((SET\s+DATA\s+)?TYPE|SET\s+NOT\s+NULL))"
     r"|DROP\s+TABLE",
     re.I | re.S,
 )
+# One add_column call, up to the next `op.`: NOT NULL with no server default.
+ADD_COLUMN = re.compile(r"op\.add_column\((?:(?!op\.)[\s\S])*", re.I)
+NOT_NULL = re.compile(r"nullable\s*=\s*False", re.I)
 MARKER = re.compile(r"^#\s*contract-after:\s*release-\d{8}-[0-9a-f]{12}\s*$", re.M)
 
 
 def offences(files: dict[str, str]) -> list[str]:
     return [
-        f"{name}: drops, renames or retypes without a `# contract-after: release-...` line"
+        f"{name}: drops, renames, retypes or adds NOT NULL without a `# contract-after: release-...` line"
         for name, text in sorted(files.items())
-        if RISKY.search(text) and not MARKER.search(text)
+        if (RISKY.search(text) or any(
+            NOT_NULL.search(c) and "server_default" not in c for c in ADD_COLUMN.findall(text)
+        )) and not MARKER.search(text)
     ]
 
 
