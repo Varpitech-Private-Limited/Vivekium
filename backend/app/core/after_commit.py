@@ -28,6 +28,12 @@ THE THREE RULES
   can fail for a programming reason (an unknown task name, an argument that is
   not JSON) BEFORE registering, inside the request, where raising is correct.
 - Callbacks run in registration order, once each.
+- Under `await session.commit()` a callback runs on a worker THREAD and the
+  commit awaits it (PERF-D02). The callbacks are blocking boto3 calls (SQS,
+  Scheduler); run on the event loop they would stall every request in the
+  process for as long as the provider takes. Awaited, not fired and
+  forgotten: a Lambda freezes once the response is sent, and a send still in
+  flight then would be lost.
 
 SAVEPOINTS
 ----------
@@ -38,11 +44,13 @@ transaction it was registered in.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Callable
 
 from sqlalchemy import event
 from sqlalchemy.orm import Session, SessionTransaction
+from sqlalchemy.util.concurrency import await_only, in_greenlet
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +78,11 @@ def _run_callbacks(sync: Session) -> None:
     sync.info[_CALLBACKS_KEY] = []
     for label, callback, _registered_in in callbacks:
         try:
-            callback()
+            if in_greenlet():
+                # AsyncSession.commit(): we are in SQLAlchemy's greenlet on the loop.
+                await_only(asyncio.to_thread(callback))
+            else:
+                callback()
         except Exception:  # noqa: BLE001 -- inside commit(); see module docstring
             logger.exception("after_commit.callback_failed label=%s", label)
 

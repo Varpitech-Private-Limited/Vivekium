@@ -46,13 +46,17 @@ locals {
     }
   }
 
-  # One connection per function instance (task 3.3): an instance serves one
-  # request at a time, and the database closes a connection idle 5 minutes so
-  # it can pause. DB_IAM_USER signs in with an IAM token; no password exists.
+  # Up to two connections per function instance (REL-D05): an instance serves
+  # one request at a time, but a request may open one side session (the
+  # pipeline-halt audit row commits on its own), and with one slot that side
+  # session waited the 30 s pool timeout. The pool opens lazily, so most
+  # instances still hold one. Kept small: there is no RDS Proxy (W-35). The
+  # database closes a connection idle 5 minutes so it can pause. DB_IAM_USER
+  # signs in with an IAM token; no password exists.
   env = merge(var.environment, {
     DB_IAM_USER             = "vivekium_app"
     PGSSLROOTCERT           = "/app/certs/rds-global-bundle.pem"
-    DB_POOL_SIZE            = "1"
+    DB_POOL_SIZE            = "2"
     DB_MAX_OVERFLOW         = "0"
     DB_POOL_RECYCLE_SECONDS = "240"
     DB_ENDPOINT             = var.db_endpoint

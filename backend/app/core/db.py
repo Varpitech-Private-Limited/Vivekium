@@ -8,6 +8,7 @@ Super Admin cross-tenant reads use `superadmin_scope(session)`, which sets
 `app.bypass_rls` for the dedicated bypass policies and must only be reached
 through the audit-logged super-admin code path.
 """
+import functools
 import re
 import uuid
 from contextlib import asynccontextmanager
@@ -89,11 +90,18 @@ def _database_url(settings) -> str:
     ).render_as_string(hide_password=False)
 
 
-def _sign_each_connection(engine, settings) -> None:
-    """An IAM token lives 15 minutes, so each new connection gets its own."""
+@functools.cache
+def _rds_client():
+    """One RDS client per process (PERF-D01). Building a boto3 client costs
+    50 to 150 ms of CPU; token signing itself is local and needs no network."""
     import boto3
 
-    client = boto3.client("rds")
+    return boto3.client("rds")
+
+
+def _sign_each_connection(engine, settings) -> None:
+    """An IAM token lives 15 minutes, so each new connection gets its own."""
+    client = _rds_client()
 
     @event.listens_for(engine.sync_engine, "do_connect")
     def _token(dialect, conn_rec, cargs, cparams):

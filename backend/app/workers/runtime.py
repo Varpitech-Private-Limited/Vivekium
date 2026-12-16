@@ -60,6 +60,7 @@ from typing import Any, Callable, Literal
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.services.delivery_errors import TransientDeliveryError
@@ -166,7 +167,7 @@ class TaskContext:
 
         async def _go() -> None:
             try:
-                async with worker_session() as session:
+                async with ledger_session() as session:
                     await jobs.set_stage(
                         session, self.run_id, stage,
                         done=done, total=total, waiting_external=waiting_external,
@@ -193,6 +194,39 @@ _PUBLISHES_IN_FLIGHT: set[asyncio.Task] = set()
 
 
 # -- Session helper ----------------------------------------------------------
+
+
+_ledger_engine = None
+
+
+def _shared_bypass_engine():
+    """ONE engine per worker process for the short bookkeeping statements
+    (claim, complete, stage, heartbeat, tenant lookup), PERF-D01.
+
+    `NullPool`: every checkout opens a connection and every release closes it,
+    so nothing pooled survives a Lambda freeze and nothing is tied to the event
+    loop of an earlier `asyncio.run` (the heartbeat runs on its own thread and
+    loop). The bypass flag is a CONNECTION STARTUP PARAMETER, so every
+    connection this engine opens carries it, including one opened after a
+    commit. What this saves per op is the engine and the RDS client; the
+    connection itself is still per op, as before.
+    """
+    global _ledger_engine
+    if _ledger_engine is None:
+        _ledger_engine = new_engine(
+            poolclass=NullPool,
+            connect_args={"server_settings": {"app.bypass_rls": "on"}},
+        )
+    return _ledger_engine
+
+
+@asynccontextmanager
+async def ledger_session():
+    """A bypass session on the process-wide ledger engine. One short transaction
+    of bookkeeping; never a task body (that is `worker_session`)."""
+    factory = async_sessionmaker(_shared_bypass_engine(), expire_on_commit=False)
+    async with factory() as session:
+        yield session
 
 
 @asynccontextmanager
@@ -307,7 +341,7 @@ async def resolve_tenant_id(kind: TenantOwnerKind, entity_id: Any) -> uuid.UUID 
     """
     table = TENANT_OWNER_TABLES[kind]
     row_id = uuid.UUID(str(entity_id))
-    async with worker_session() as session:
+    async with ledger_session() as session:
         value = (
             await session.execute(
                 text(f"SELECT tenant_id FROM {table} WHERE id = :id"),
@@ -359,7 +393,7 @@ def _ledger(fn, *args, **kwargs):
     """
 
     async def _go():
-        async with worker_session() as session:
+        async with ledger_session() as session:
             return await fn(session, *args, **kwargs)
 
     try:
