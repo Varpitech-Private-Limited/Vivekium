@@ -36,6 +36,9 @@ MAY_NAME_THE_KEY = {
     APP / "models" / "coding.py",
     # The export line that puts the table on `Base.metadata`.
     APP / "models" / "__init__.py",
+    # Names the table only to REVOKE UPDATE on it after a credential rotation
+    # (SVC-13, X-08); it never reads the key.
+    APP / "scripts" / "provision_app_db_role.py",
 }
 
 #: Field names that ARE the answer key. No response schema may declare one.
