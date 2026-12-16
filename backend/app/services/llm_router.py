@@ -207,6 +207,7 @@ from app.config.llm_providers import (
     is_truncation_finish_reason,
     jittered_backoff_seconds,
     max_tokens_for,
+    NEVER_COMPRESSED_TASKS,
     model_for,
     recovery_for,
     retry_budget_for,
@@ -1330,6 +1331,9 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
                     f"context overflow persisted after {ctx.compressions} "
                     f"compressions; another halving would not fix it"
                 )
+                return {"attempts": attempts, "error": "__terminal__"}
+            if ctx.task_type in NEVER_COMPRESSED_TASKS:
+                ctx.errors.append("a judging request is never shortened to fit")
                 return {"attempts": attempts, "error": "__terminal__"}
             compression = context_budget.compress_messages(ctx.messages)
             if not compression.compressed:
