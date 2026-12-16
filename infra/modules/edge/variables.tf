@@ -73,3 +73,8 @@ variable "permissions_boundary_arn" {
   description = "The workload permissions boundary from infra/bootstrap."
   type        = string
 }
+
+variable "alert_email" {
+  description = "Receives the edge alarms; the email subscription must be confirmed once."
+  type        = string
+}

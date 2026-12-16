@@ -178,6 +178,7 @@ module "edge" {
   web_assets_base_policy_json  = module.storage.web_assets_tls_policy_json
   firebase_auth_host           = var.firebase_auth_host
   permissions_boundary_arn     = local.workload_boundary_arn
+  alert_email                  = var.alert_email
 }
 
 module "mail" {
