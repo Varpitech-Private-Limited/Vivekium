@@ -19,7 +19,8 @@ concurrency:
 jobs:
   plan:
     name: Terraform plan (production)
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # A bot-started run (Dependabot) is refused by the plan role's trust too (CICD-05).
+    if: github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

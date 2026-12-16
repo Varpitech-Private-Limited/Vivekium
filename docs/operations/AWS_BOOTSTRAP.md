@@ -19,7 +19,7 @@ Subject prefix (immutable form): `repo:Varpitech-Private-Limited@313325933/Vivek
 
 | Role | Used by | Trust (audience `sts.amazonaws.com`) | Rights |
 |---|---|---|---|
-| `vivekium-gha-plan` | `plan.yml`, `release.yml` (plan job), `scheduled.yml`, connection check | `:pull_request` or `:ref:refs/heads/main` | `ReadOnlyAccess` with data, secret and object reads denied |
+| `vivekium-gha-plan` | `plan.yml`, `release.yml` (plan job), `scheduled.yml`, connection check | `:ref:refs/heads/main`, or `:pull_request` with an `actor` that is not a bot (CICD-05; in code 2026-12-16, live once the administrator applies `infra/bootstrap/`) | `ReadOnlyAccess` with data, secret, object, database-log and console-output reads denied |
 | `vivekium-gha-release` | `release.yml` (apply job), `rollback.yml`, connection check | `:environment:production`, `ref` `refs/heads/main`, workflow file from `main` | Services of the approved design, under explicit denies, a region lock and the permissions boundary `vivekium-workload-boundary` |
 
 ## Repository variables (not secrets)
