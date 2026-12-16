@@ -69,6 +69,10 @@ export const listMessagesBefore = (
  *  late is the accepted cost of having no socket (CLOUD_WORKLOADS group 1). */
 export const MESSAGE_POLL_MS = 5_000;
 
+/** An open thread stops polling after this long without a touch, and reads
+ *  again on the next one. A forgotten tab must not keep the database awake. */
+export const MESSAGE_IDLE_MS = 15 * 60_000;
+
 /** How many messages one history request returns (`DEFAULT_PAGE` server-side).
  *  A page SHORTER than this is the start of the thread. */
 export const MESSAGE_PAGE_SIZE = 50;

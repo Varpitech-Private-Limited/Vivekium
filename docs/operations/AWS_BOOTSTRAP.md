@@ -68,10 +68,4 @@ Run the workflow `AWS connection check` on `main`. The plan role job runs at onc
 
 ## Cost control
 
-**No budget exists in this account yet.** `infra/production/budget.tf` defines `vivekium-monthly`, 25 USD, alerts at 80 percent actual and 100 percent forecast, and it is created only by the first production release.
-
-## Before the first release into this account
-
-- `vivekium.com` DNS stays at Squarespace (I-53). The certificate validation CNAMEs are added there, so certificate validation in `infra/production/` does not need the Route 53 zone delegated ([evidence](../verification/DNS_MAIL_LOSS_2026-12-09.md)).
-- Merging to `main` now starts a release against this account. It stops at the `Production` approval.
-- The weekly drift job will report the whole production stack as missing until that release.
+`infra/production/budget.tf` defines `vivekium-monthly`, 25 USD, alerts at 80 percent actual and 100 percent forecast, and `release.yml` creates it. A budget only notifies: nothing stops spend (a web ACL and reserved concurrency are not built).

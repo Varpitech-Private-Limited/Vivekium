@@ -68,10 +68,22 @@ resource "aws_rds_cluster" "this" {
   db_cluster_parameter_group_name     = aws_rds_cluster_parameter_group.this.name
   enabled_cloudwatch_logs_exports     = ["postgresql"]
 
+  # Automated backups outlive a destroyed cluster for their 7 days instead of
+  # going with it; the final snapshot is then not the only copy.
+  delete_automated_backups = false
+
   serverlessv2_scaling_configuration {
     min_capacity             = var.min_capacity
     max_capacity             = var.max_capacity
     seconds_until_auto_pause = var.seconds_until_auto_pause
+  }
+
+  # Aurora applies minor upgrades itself (auto_minor_version_upgrade on the
+  # writer). Pinning the version here would plan a rejected downgrade the day
+  # that happens and stop every release apply. Major upgrades are a deliberate
+  # edit of var.engine_version together with removing this line for the change.
+  lifecycle {
+    ignore_changes = [engine_version]
   }
 
   depends_on = [aws_cloudwatch_log_group.postgresql]
@@ -87,4 +99,8 @@ resource "aws_rds_cluster_instance" "writer" {
   publicly_accessible          = false
   auto_minor_version_upgrade   = true
   performance_insights_enabled = false
+
+  lifecycle {
+    ignore_changes = [engine_version]
+  }
 }

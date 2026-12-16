@@ -43,7 +43,7 @@ import { formatClock } from "@/components/assessment/turn-timer";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
 import { putToStorage, type SignedUpload } from "@/lib/direct-upload";
-import { whenVisible } from "@/lib/visible-poll";
+import { backoffDelay, whenVisible } from "@/lib/visible-poll";
 import type { VoiceAnswerOut } from "@/lib/assessment/contracts";
 
 export type VoicePhase =
@@ -77,6 +77,11 @@ export const VOICE_OCCUPIED_PHASES: readonly VoicePhase[] = [
 
 /** How often the transcription status is asked for while the server works. */
 export const TRANSCRIPT_POLL_MS = 1500;
+
+/** After this many reads without an answer the poll slows to a fifth of its
+ *  pace: a job stuck in a non-terminal state must not cost a request every
+ *  second and a half for as long as the tab is open. */
+export const TRANSCRIPT_SLOW_AFTER = 40;
 
 /** Consecutive status reads that may fail on the network before the screen
  *  says so instead of polling quietly. */
@@ -376,9 +381,11 @@ export const VoiceAnswer = React.forwardRef<VoiceAnswerHandle, Props>(function V
     if (phase !== "transcribing" || voice === null) return;
     let cancelled = false;
     let failures = 0;
+    let attempts = 0;
     const poll = async () => {
       await whenVisible();
       if (cancelled) return;
+      attempts += 1;
       try {
         const read = await apiGet<VoiceAnswerOut>(`${base}/${voice.id}`);
         if (cancelled) return;
@@ -417,7 +424,10 @@ export const VoiceAnswer = React.forwardRef<VoiceAnswerHandle, Props>(function V
             (error instanceof Error ? error.message : "unknown")
         );
       }
-      if (!cancelled) timer = window.setTimeout(() => void poll(), TRANSCRIPT_POLL_MS);
+      if (!cancelled) {
+        const pace = attempts >= TRANSCRIPT_SLOW_AFTER ? TRANSCRIPT_POLL_MS * 5 : TRANSCRIPT_POLL_MS;
+        timer = window.setTimeout(() => void poll(), backoffDelay(pace, failures));
+      }
     };
     let timer = window.setTimeout(() => void poll(), TRANSCRIPT_POLL_MS);
     return () => {
