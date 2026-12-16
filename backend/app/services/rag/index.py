@@ -54,7 +54,7 @@ from dataclasses import dataclass
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.embeddings import EmbeddingError, embed, is_semantic, provenance_for
+from app.services.embeddings import EmbeddingError, embed, provenance_for
 from app.services.rag import chunking, contextual, sources
 
 logger = logging.getLogger(__name__)
