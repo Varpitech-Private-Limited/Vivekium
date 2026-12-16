@@ -1,6 +1,6 @@
 # Decision register
 
-**Status:** current. **Reviewed:** 2026-10-14 (documentation audit; entries were read against code names, tests and specs, not re-run). **Updated:** 2026-12-14 (Join and Stay, V-53 to V-58, from the owner's document of 2026-12-11; the earlier rows are unchanged). Earlier: 2026-12-09 (owner answers V-16 to V-52 of 2026-12-09); 2026-12-08 (owner decisions of 2026-11-29 to 2026-12-07, and the 2026-12-08 decisions; the reversed rows moved to [../history/RULINGS.md](../history/RULINGS.md)).
+**Status:** current. **Reviewed:** 2026-10-14 (documentation audit; entries were read against code names, tests and specs, not re-run). **Updated:** 2026-12-16 (vulnerability report answers, W-32 to W-52); 2026-12-14 (Join and Stay, V-53 to V-58, from the owner's document of 2026-12-11; the earlier rows are unchanged). Earlier: 2026-12-09 (owner answers V-16 to V-52 of 2026-12-09); 2026-12-08 (owner decisions of 2026-11-29 to 2026-12-07, and the 2026-12-08 decisions; the reversed rows moved to [../history/RULINGS.md](../history/RULINGS.md)).
 **What this is:** every owner and architecture decision that is in force today, one row each. A decision that was reversed or replaced is not here; it is in [../history/RULINGS.md](../history/RULINGS.md).
 **What this is not:** a place for detail. The "Where" column names the document or test that holds the detail.
 
@@ -91,6 +91,34 @@ Source: the owner's answers to the open questions of 2026-12-09. All are **Decid
 | V-50 | **Demo-mode sign-in code is kept, switched off by default.** It can be enabled only by an internal secret that a developer sets in their own environment. The secret is never written into the repository or chat. | The "delete it" recommendation (not chosen) | [../engineering/security.md](../engineering/security.md) |
 | V-51 | **Sign-in across vivekium.com and app.vivekium.com follows the proposal in [../engineering/rebuild/sign-in-across-hosts.md](../engineering/rebuild/sign-in-across-hosts.md).** | Today's single-origin cookies | [../engineering/rebuild/sign-in-across-hosts.md](../engineering/rebuild/sign-in-across-hosts.md) |
 | V-52 | **Model names: `gpt-6-terra` and `gpt-6-luna` are kept (owner, 2026-12-09).** They are the names in V-43, A-32 and the code. No live call under these names is recorded yet. The live runs recorded under the `gpt-5.6` names in [VERIFICATION_RESULTS.md](../verification/VERIFICATION_RESULTS.md) are a record of that run, not evidence for the new names. | The `gpt-5.6-terra` and `gpt-5.6-luna` names in V-43 and A-32 | [../architecture/AI_DESIGN.md](../architecture/AI_DESIGN.md) |
+
+## Owner answers of 2026-12-16 (vulnerability report questions)
+
+Source: the owner's answers to `task_qna.md` (2026-12-16), Q1 to Q17 and tasks T1 to T9. Rows are **Decided, pending** until the wave 4 pull requests merge and release; the release record goes in [../verification/](../verification/).
+
+| ID | Decision | Replaces | Where |
+|---|---|---|---|
+| W-32 | **Q1 B.** Required status checks on `main` apply to everyone, administrators included. No human approval step; continuous deployment (I-61) stays. | Admin bypass of checks | [../operations/BRANCH_PROTECTION.md](../operations/BRANCH_PROTECTION.md) |
+| W-33 | **Q2 B.** The NAT instance replaces itself automatically when it fails, with an alarm when it stops forwarding. No managed NAT gateway. | Single unmonitored NAT instance | `infra/` |
+| W-34 | **Q3 B.** Limits inside the product: a daily cap of 200 AI-scored items per company (setting, default 200; the owner did not name a number, 200 was the recommendation) and a cap on simultaneous background jobs per company; the budget alarm warns earlier. No WAF. | No limits | backend settings, `infra/` |
+| W-35 | **Q4 A.** No RDS Proxy now. Revisit when many companies use the product at once. | | `infra/` |
+| W-36 | **Q5 B.** GuardDuty and the AWS Config recorder are on, in infrastructure code. | Nothing watching the account | `infra/` |
+| W-37 | **Q6 B.** The production database pauses only after about one hour idle. | Pause after 5 minutes | `infra/` |
+| W-38 | **Q7 C.** The rescue sweep for lost background work runs hourly between 08:00 and 21:00 India time. | Once a night | `infra/`, `workers/` |
+| W-39 | **Q8 A.** Free credits stay unlimited while payments are off. The owner plans a payment firewall soon. | | `services/credit_packs.py` |
+| W-40 | **Q9 B.** The release role may not delete the database or any backup other than the temporary pre-release snapshots it creates itself. | Release role could delete both | `infra/` |
+| W-41 | **Q10 (owner's own option).** Company users get a feedback form on the AI's output. Feedback is stored per company and read by the developers to improve the AI. Replaces the recruiter grading pilot; task T8 is dropped. | Grading pilot proposal | backend feedback routes, report page |
+| W-42 | **Q11 B.** A small controlled load test on the live site at 03:00 India time: about 25 simulated users for 15 minutes, with a stop switch. | Capacity is a guess | `scripts/`, [../verification/](../verification/) |
+| W-43 | **Q12 A.** Deleting a company archives it: hidden, its users locked out, invoices and the payment ledger kept, candidates stay linked to the old company and are invisible to every other company, stored files get a deletion schedule. | Hard delete with NULL-tenant candidates | `services/` tenant deletion |
+| W-44 | **Q13 A.** Company mailboxes launch sending-only. Replies are not read; no inbox reading is built (task T9 skipped). | | `services/mailbox/` |
+| W-45 | **Q14 B.** The old manual "register a sender" feature is removed now. Every company connects a Gmail API or Microsoft Graph mailbox to send recruiting mail from its own address. | Registered senders | `api/email_senders.py`, `services/mailbox/` |
+| W-46 | **Q15 A.** Automatic deletion stays off. A consent or dormancy warning is recorded as sent only after the email really went out. | Recorded before sending | consent sweep |
+| W-47 | **Q16 A.** Open invitations and in-flight assessments count against the credit balance when a company invites or starts. | Balance checked alone | credit gate |
+| W-48 | **Q17a A.** The Join and Stay grading rules in [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) section 18 are approved as written. Closes O-J1. | Draft rules | spec section 18 |
+| W-49 | **Q17b A.** No extra credit for Join and Stay: one credit per analysis (V-39). Closes O-J2. | | V-39 |
+| W-50 | **Q17c B.** The candidate dashboard panel "Vivekium Profile" is renamed "Candidate Evidence". | Panel name | `frontend/components/candidate-dashboard/` |
+| W-51 | **T5.** The lawyer approved the consent wording, including the Join and Stay answers. The wording in [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) section 11 is final. Closes O-J3. | Draft wording | spec section 11 |
+| W-52 | **T1 to T6 done by the owner, 2026-12-16.** AWS CLI SSO works (account 646145579297, profile `vivekium`); the alert subscription for `manjunath@vivekium.com` is confirmed; SES production access is granted; the Google Cloud project `vivekium-mail` has no Workload Identity Federation pools, and `pick-ready-503913` is out of scope and must not be inspected or changed; about 10 sample assessments ran and the OpenAI and Voyage usage was checked (the totals were not sent, so O-J4 stays open). T7 (landing page against the report) is an audit for the owner's review. | | this table |
 
 ## Owner decisions of 2026-12-11 (Join and Stay)
 

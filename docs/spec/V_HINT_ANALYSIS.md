@@ -1,6 +1,6 @@
 # V-HINT Analysis
 
-**Status:** partly built; releases are recorded in [../verification/](../verification/). In code: the data model, job settings with the one-way lock, generation, the report page and the candidate list (plan steps 1 to 4 and 12; routes under `/api/v2/vhint`), and consent, access, download, removal and the BGV section (sections 11 and 12; routes under `/api/v2/report-access`, shown below the report on screen), and the two downloads, the report with its BGV section and the Q and A (`/api/v2/vhint/links/{id}/pdf` and `/qa-pdf`). Also in code, not yet released: the KPI or KRA attachment (section 6; `POST /api/v2/vhint/jobs/{id}/settings/kpi-file`, deleted at the lock) and the proof note (section 7). Decided, pending: the ESI fact (section 9) and the evidence pie and outcome tiles as drawings in the PDF (section 8; the PDF draws the kite chart and the meters and states the rest in words). The banned-word lint (V-14) runs in CI over templates, emails and frontend copy, and generated text is checked by the same list at generation. The acceptance check is [../verification/VHINT_ACCEPTANCE_2026-12-12.md](../verification/VHINT_ACCEPTANCE_2026-12-12.md). Join and Stay (section 18) is built and released, 2026-12-14 ([../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md](../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)); owner questions O-J1 to O-J5 stay open and their draft defaults are live. The report written before this structure still exists and is what the analysis is generated from.
+**Status:** partly built; releases are recorded in [../verification/](../verification/). In code: the data model, job settings with the one-way lock, generation, the report page and the candidate list (plan steps 1 to 4 and 12; routes under `/api/v2/vhint`), and consent, access, download, removal and the BGV section (sections 11 and 12; routes under `/api/v2/report-access`, shown below the report on screen), and the two downloads, the report with its BGV section and the Q and A (`/api/v2/vhint/links/{id}/pdf` and `/qa-pdf`). Also in code, not yet released: the KPI or KRA attachment (section 6; `POST /api/v2/vhint/jobs/{id}/settings/kpi-file`, deleted at the lock) and the proof note (section 7). Decided, pending: the ESI fact (section 9) and the evidence pie and outcome tiles as drawings in the PDF (section 8; the PDF draws the kite chart and the meters and states the rest in words). The banned-word lint (V-14) runs in CI over templates, emails and frontend copy, and generated text is checked by the same list at generation. The acceptance check is [../verification/VHINT_ACCEPTANCE_2026-12-12.md](../verification/VHINT_ACCEPTANCE_2026-12-12.md). Join and Stay (section 18) is built and released, 2026-12-14 ([../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md](../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)); owner questions O-J4 and O-J5 stay open; the grading rules and price are approved (W-48, W-49). The report written before this structure still exists and is what the analysis is generated from.
 **Source:** the owner's V-HINT Analysis developer specification dated 7 December 2026 (accepted with its open items marked, V-42), revised with its section 19 (Join and Stay), with the V-HINT Analysis sample page and the landing page guidelines of the same date, and the owner's Join and Stay document dated 11 December 2026. The decisions are recorded as V-01 to V-51 and V-53 to V-58 in [../decisions/REGISTER.md](../decisions/REGISTER.md). V-16 to V-51 are the owner's answers of 9 December 2026 and V-53 to V-58 those of 11 December 2026; they override this document where they differ. [../decisions/OPEN.md](../decisions/OPEN.md) holds technical debt and the Join and Stay owner items O-J1 to O-J5.
 **Precedence:** the later dated owner statement wins. This page restates the owner's decisions so a builder does not need the attachments.
 
@@ -169,7 +169,7 @@ Rules:
 
 ## 11. Consent, access, download and removal
 
-**Consent (candidate flow).** Before the assessment starts, every candidate sees one separate tick, never bundled with other terms. Draft wording, not final:
+**Consent (candidate flow).** Before the assessment starts, every candidate sees one separate tick, never bundled with other terms. Final wording, approved by the lawyer on 2026-12-16 (W-51):
 
 > "The employer may download my reports for this job only. They may not use them for another job or purpose within the organisation without my consent."
 
@@ -386,14 +386,14 @@ The attached "V-HINT Analysis Samples" file holds only its title and introductio
 
 ## 18. Join and Stay
 
-**Status:** built and released to production on 2026-12-14 (V-53 to V-58; PR #100, release run 49188812672; [../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md](../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). Owner questions O-J1 to O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)); the draft defaults are live as built. No signed-in use on production is recorded yet. **Source:** the owner's specification section 19 and the owner's Join and Stay document of 11 December 2026.
+**Status:** built and released to production on 2026-12-14 (V-53 to V-58; PR #100, release run 49188812672; [../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md](../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). The grading rules and the one-credit price are approved (W-48, W-49, 2026-12-16); owner questions O-J4 and O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)). No signed-in use on production is recorded yet. **Source:** the owner's specification section 19 and the owner's Join and Stay document of 11 December 2026.
 
 ### 18.1 Purpose
 
 Join and Stay adds one section to the V-HINT Analysis. It shows how likely the candidate is to join, and how likely to stay for the number of years the employer sets. It is a feature for every employer, not a custom build for one (V-53). It informs the decision and never makes it.
 
 - It is not a parameter and is not part of the Overall phrase. It never changes any grade.
-- No extra credit: it is inside the same one credit (V-39). Owner to confirm (O-J2).
+- No extra credit: it is inside the same one credit (V-39; confirmed 2026-12-16, W-49).
 - It sits under the existing consent, is made for one job only, and is removed at job closure.
 - It goes live with launch, in version one.
 
@@ -487,7 +487,7 @@ Sample, for the owner's sample candidate Priya N. (the reference for the sample 
 
 ### 18.6 Grading
 
-**Owner's draft rules** (to confirm, O-J1):
+**Owner's rules** (approved 2026-12-16, W-48):
 - Very High: the main facts line up and nothing important is open.
 - High: the main facts line up, with one open point.
 - Medium: the facts are mixed.
@@ -495,7 +495,7 @@ Sample, for the owner's sample candidate Priya N. (the reference for the sample 
 - For join, the facts are notice against the needed-by date, other offers and their timing, counter-offer stance, pay fit and interest in the role. For stay, the facts are the top three drivers against what the role offers, and the tenure pattern against the years chosen.
 - Tenure alone never decides a grade. Other offers and a pay gap are shown as facts, never as verdicts.
 
-**Rules in code** (draft, owner to confirm (O-J1)). Each fact reads "lines up", "open" or "conflict"; a fact that is not counted is left out.
+**Rules in code** (approved with the owner's rules, W-48). Each fact reads "lines up", "open" or "conflict"; a fact that is not counted is left out.
 
 Join, with the analysis day as the date of reference:
 - Notice. The earliest join date is the candidate's own date if given, otherwise today plus the notice days. It lines up when the notice days are within the longest acceptable notice and the earliest date is on or before the needed-by date. Otherwise it lines up when a buy-out is allowed and the candidate says the notice is negotiable; it is open when only the candidate says it is negotiable; else it is a conflict. Skipped: open.
@@ -522,7 +522,7 @@ Check against the sample. Join: the notice is long but a buy-out is allowed and 
 - Facts, not verdicts: other offers, a pay gap and a counter-offer are shown as facts.
 - People decide. The section informs the employer's decision and never recommends rejecting a candidate.
 - Always "Likely to", always with the footnote. Never "prediction", "match" or "score" in this section.
-- Same consent, one job only, removed at job closure. The consent wording goes to the lawyer before launch (O-J3).
+- Same consent, one job only, removed at job closure. The consent wording was approved by the lawyer on 2026-12-16 (W-51).
 
 ### 18.8 Storage and removal
 
@@ -558,13 +558,10 @@ Each row is a build decision, Tech Lead, recorded so there is one answer. None i
 
 ### 18.11 Open owner items
 
-Built with the draft default and labelled so. Recorded in [../decisions/OPEN.md](../decisions/OPEN.md).
+O-J1 to O-J3 were answered on 2026-12-16 (W-48, W-49, W-51). The two still open are recorded in [../decisions/OPEN.md](../decisions/OPEN.md).
 
 | Item | Question | Draft default built |
 |---|---|---|
-| O-J1 | Confirm the draft grading rules (18.6) | The rules in code above |
-| O-J2 | Confirm there is no extra credit | None; the same one credit (V-39) |
-| O-J3 | Lawyer review of the consent wording | The existing consent tick |
 | O-J4 | The founder re-measures the cost per report with the added questions before launch | Not measured |
 | O-J5 | The founder checks the finished product and the sample page against the landing page wording | Not checked |
 
