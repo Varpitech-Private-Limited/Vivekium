@@ -240,11 +240,13 @@ jobs:
         # The plan role is read-only, so it cannot write the lock file.
         # The binary plan is never uploaded: the repository is public and an
         # artifact is downloadable by anyone signed in. The apply job re-plans
-        # and must reach the same fingerprint as the plan the owner reviewed.
+        # and must reach the same fingerprint as the plan the owner reviewed:
+        # before, after and the unknown-at-plan set of every change (CICD-02),
+        # so a drifted state or a different computed set stops the apply.
         run: |
           set -euo pipefail
           terraform plan -input=false -no-color -lock=false -out=tfplan -var "python_image_digest=${PYTHON_DIGEST}" -var "node_image_digest=${NODE_DIGEST}"
-          fingerprint="$(terraform show -json tfplan | jq -S '[.resource_changes[] | {address, actions: .change.actions, after: .change.after}]' | sha256sum | cut -d' ' -f1)"
+          fingerprint="$(terraform show -json tfplan | jq -S '[.resource_changes[] | {address, actions: .change.actions, before: .change.before, after: .change.after, after_unknown: .change.after_unknown}]' | sha256sum | cut -d' ' -f1)"
           echo "fingerprint=${fingerprint}" >> "$GITHUB_OUTPUT"
           terraform show -json tfplan | python3 ../../scripts/release/guard_plan.py ../destroy-overrides.txt
           terraform show -no-color tfplan             | sed -E 's/[0-9]{12}/ACCOUNT/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/EMAIL/g' > "$RUNNER_TEMP/plan.txt"
@@ -381,7 +383,7 @@ jobs:
             -backend-config="region=${{ vars.AWS_REGION }}" \
             -backend-config="use_lockfile=true"
           terraform plan -input=false -no-color -out=tfplan -var "python_image_digest=${PYTHON_DIGEST}" -var "node_image_digest=${NODE_DIGEST}" > /dev/null
-          fingerprint="$(terraform show -json tfplan | jq -S '[.resource_changes[] | {address, actions: .change.actions, after: .change.after}]' | sha256sum | cut -d' ' -f1)"
+          fingerprint="$(terraform show -json tfplan | jq -S '[.resource_changes[] | {address, actions: .change.actions, before: .change.before, after: .change.after, after_unknown: .change.after_unknown}]' | sha256sum | cut -d' ' -f1)"
           if [ "$fingerprint" != "$REVIEWED_FINGERPRINT" ]; then
             echo "::error::The plan changed after review (${REVIEWED_FINGERPRINT} -> ${fingerprint}). Re-run the release."
             exit 1
