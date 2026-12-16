@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, get_current_user, get_tenant_db, require_capability
+from app.api.deps import CurrentUser, get_tenant_db, require_capability
 from app.core.config import get_settings
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.email_log import EmailLog
@@ -320,7 +320,9 @@ async def list_email_log(
     candidate_id: uuid.UUID | None = Query(default=None),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
-    user: CurrentUser = Depends(get_current_user),
+    # The log holds every recipient and body the tenant sent: the same grant as
+    # sending outreach, not any organisation role (SEC-D02).
+    user: CurrentUser = Depends(require_capability(caps.SEND_OUTREACH)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> list[EmailLogOut]:
     """What was sent, to whom, when, and whether it arrived."""

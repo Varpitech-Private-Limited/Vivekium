@@ -492,6 +492,18 @@ async def cascade_erasure(
     )
     projects_deleted = len(projects.fetchall())
 
+    # 3b. Mail to the person. `email_log.candidate_id` is SET NULL, so after the
+    # delete below the rows would survive with the address and the body
+    # (SEC-D13). Scrubbed while the foreign key still names the candidate.
+    await session.execute(
+        text(
+            "UPDATE email_log SET recipient_email = '[erased]', "
+            "subject = '[erased]', body = '[erased]', error = NULL "
+            "WHERE candidate_id = :candidate_id"
+        ),
+        {"candidate_id": str(identifier)},
+    )
+
     # 4. The person. Every remaining reference cascades or is set null.
     #
     # Read the sign-in account BEFORE the delete, because `candidates.user_id`
@@ -684,7 +696,13 @@ async def candidate_object_keys(
             "SELECT resume_public_id, resume_storage_provider, resume_url "
             "FROM profiles "
             "WHERE candidate_id = :candidate_id "
-            "AND resume_public_id IS NOT NULL AND btrim(resume_public_id) <> ''"
+            "AND resume_public_id IS NOT NULL AND btrim(resume_public_id) <> '' "
+            # Resume objects are content-addressed: identical bytes on another
+            # candidate's profile are the SAME object, which is not ours to
+            # delete (SEC-A07). The last reference's erasure removes it.
+            "AND NOT EXISTS (SELECT 1 FROM profiles other "
+            "WHERE other.resume_public_id = profiles.resume_public_id "
+            "AND other.candidate_id <> profiles.candidate_id)"
         ),
         params,
     )

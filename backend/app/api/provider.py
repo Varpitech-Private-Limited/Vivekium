@@ -38,6 +38,7 @@ from app.models.invite import (
     hash_invite_token,
     invite_expiry,
 )
+from app.services import auth_sessions
 from app.services.owner import OwnerRoleViolation, ensure_owner_invariant
 from app.workers.dispatch import dispatch_after_commit
 from app.api.deps import CurrentUser, get_current_user, get_superadmin_db
@@ -538,6 +539,7 @@ async def set_primary_contact(
                 # the OLD person signed in under the NEW address.
                 contact.firebase_uid = None
                 rebound = True
+                await auth_sessions.revoke_all(contact.id)
             if contact.status != UserStatus.disabled:
                 contact.status = UserStatus.invited
         if body.full_name is not None:

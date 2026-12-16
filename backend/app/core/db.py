@@ -63,6 +63,9 @@ def new_engine(**kwargs):
     """An engine on this environment's database. Every runtime engine is built
     here: a bare `settings.database_url` is localhost on the functions."""
     settings = get_settings()
+    # Bound parameters carry names, emails and audit metadata; with this off,
+    # every logged DBAPIError would print them to CloudWatch (SEC-D03).
+    kwargs.setdefault("hide_parameters", True)
     engine = create_async_engine(_database_url(settings), **kwargs)
     if settings.db_iam_user:
         _sign_each_connection(engine, settings)

@@ -456,6 +456,56 @@ def test_another_tenants_candidate_profile_reads_as_missing(
         assert theirs.label not in refused.text
 
 
+def test_a_self_registered_candidate_with_no_link_here_reads_as_missing(
+    client: Caller, world: World
+) -> None:
+    """SEC-A06: a candidate who registered themselves has no tenant and a
+    main profile with no source tenant, so the databank policies show both to
+    every tenant. Without a link of the caller's own the profile route must
+    still answer 404, whatever RLS admits."""
+    candidate, profile = uuid.uuid4(), uuid.uuid4()
+    sessions = _sessions()
+
+    async def _seed() -> None:
+        async with sessions() as session:
+            async with session.begin():
+                async with superadmin_scope(session):
+                    await session.execute(
+                        sa.text(
+                            "INSERT INTO candidates (id, full_name, email, consent_databank) "
+                            "VALUES (:c, 'Self-Registered-Person', :e, false)"
+                        ),
+                        {"c": str(candidate), "e": f"{candidate.hex[:10]}@iso.test"},
+                    )
+                    await session.execute(
+                        sa.text(
+                            "INSERT INTO profiles (id, candidate_id, resume_text) "
+                            "VALUES (:p, :c, 'private')"
+                        ),
+                        {"p": str(profile), "c": str(candidate)},
+                    )
+
+    async def _cleanup() -> None:
+        async with sessions() as session:
+            async with session.begin():
+                async with superadmin_scope(session):
+                    await session.execute(
+                        sa.text("DELETE FROM profiles WHERE id = :p"), {"p": str(profile)}
+                    )
+                    await session.execute(
+                        sa.text("DELETE FROM candidates WHERE id = :c"), {"c": str(candidate)}
+                    )
+
+    _run(_seed())
+    try:
+        client.acting_for(world.a)
+        refused = client.http.get(f"{V1}/candidates/{candidate}/profile")
+        assert refused.status_code == 404, refused.text
+        assert "Self-Registered-Person" not in refused.text
+    finally:
+        _run(_cleanup())
+
+
 def test_another_tenants_resume_file_is_not_served(
     client: Caller, world: World
 ) -> None:

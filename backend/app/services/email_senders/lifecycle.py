@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 
-from app.core.config import get_settings
+from app.core.config import PLATFORM_EMAIL_DOMAIN, get_settings
 from app.models.email_sender import (
     SENDER_ACTIVE,
     SENDER_DISABLED,
@@ -103,10 +103,11 @@ class SenderEmailInvalid(ValueError):
 class SenderDomainBlocked(ValueError):
     """A personal/free provider domain; refused with the domain named."""
 
-    def __init__(self, domain: str) -> None:
+    def __init__(self, domain: str, message: str | None = None) -> None:
         self.domain = domain
         super().__init__(
-            f"{domain} is a personal email provider. Corporate senders must "
+            message
+            or f"{domain} is a personal email provider. Corporate senders must "
             "use a business domain your company controls."
         )
 
@@ -132,6 +133,13 @@ def validate_business_email(email: str) -> str:
             "Enter a full email address, like hr@yourcompany.com."
         )
     domain = match.group(1)
+    # The platform's own domain is the one every tenant's mail shares an SES
+    # account with: a tenant may never send as it (SEC-D04). In code, not in
+    # the operator-editable blocklist.
+    if domain == PLATFORM_EMAIL_DOMAIN or domain.endswith(f".{PLATFORM_EMAIL_DOMAIN}"):
+        raise SenderDomainBlocked(
+            domain, f"{domain} is the platform's own domain and cannot be used as a sender."
+        )
     blocked = get_settings().sender_blocked_domains()
     parts = domain.split(".")
     for start in range(len(parts) - 1):

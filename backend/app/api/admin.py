@@ -58,7 +58,7 @@ from app.schemas.admin import (
     TenantOut,
     derive_tenant_domain,
 )
-from app.services import cost_telemetry, employer_pages, rbac, tenant_deletion
+from app.services import auth_sessions, cost_telemetry, employer_pages, rbac, tenant_deletion
 from app.services.audit import audit, record_action
 from app.services.capabilities import DEFAULT_PERMISSION_MATRIX
 from app.services.owner import OwnerRoleViolation, ensure_owner_invariant
@@ -452,6 +452,7 @@ async def update_bd_user(
             if bd_user.firebase_uid:
                 bd_user.firebase_uid = None
                 rebound = True
+                await auth_sessions.revoke_all(bd_user.id)
             bd_user.email_verified_at = None
             if bd_user.status != UserStatus.disabled:
                 bd_user.status = UserStatus.invited
@@ -462,6 +463,7 @@ async def update_bd_user(
     if "status" in changes and changes["status"] is not None:
         if changes["status"] == "disabled":
             bd_user.status = UserStatus.disabled
+            await auth_sessions.revoke_all(bd_user.id)
         else:
             # Re-enable to the truthful state: an account that has never been
             # bound to a Firebase identity is still only invited.

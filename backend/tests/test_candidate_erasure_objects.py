@@ -615,3 +615,105 @@ async def test_an_s3_object_under_the_old_default_label_is_still_erased(
             async with superadmin_scope(session):
                 await _cleanup(session, world)
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_resume_object_another_candidate_still_uses_is_not_enumerated() -> None:
+    """SEC-A07: resume keys are content-addressed, so identical bytes on two
+    candidates are ONE object. Erasing one person must not delete the file the
+    other still reads; the last reference's erasure removes it."""
+    engine, factory = await _factory_or_skip()
+    world = World()
+    sharer, sharer_profile = uuid.uuid4(), uuid.uuid4()
+    try:
+        async with factory() as session:
+            async with superadmin_scope(session):
+                await _seed(session, world)
+                await session.execute(
+                    text(
+                        "INSERT INTO candidates (id, full_name, email, consent_databank) "
+                        "VALUES (:c, 'Sharer', :e, false)"
+                    ),
+                    {"c": str(sharer), "e": f"{sharer}@objects.test"},
+                )
+                await session.execute(
+                    text(
+                        "INSERT INTO profiles (id, candidate_id, resume_public_id, "
+                        "resume_storage_provider) VALUES (:p, :c, :k, 's3')"
+                    ),
+                    {
+                        "p": str(sharer_profile),
+                        "c": str(sharer),
+                        "k": f"resumes/{world.subject}.pdf",
+                    },
+                )
+                await session.commit()
+                found = await erasure.candidate_object_keys(session, world.subject)
+                last = await erasure.candidate_object_keys(session, sharer)
+
+        keys = {entry["key"] for entry in found}
+        assert f"resumes/{world.subject}.pdf" not in keys
+        assert keys == world.subject_keys - {f"resumes/{world.subject}.pdf"}
+        # Positive control: the sharer owns the same key, and the subject's
+        # profile also references it, so neither may delete it while both exist.
+        assert {entry["key"] for entry in last} == set()
+    finally:
+        async with factory() as session:
+            async with superadmin_scope(session):
+                await session.execute(
+                    text("DELETE FROM candidates WHERE id = :c"), {"c": str(sharer)}
+                )
+                await _cleanup(session, world)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_erasure_scrubs_the_mail_sent_to_the_person() -> None:
+    """SEC-D13: `email_log.candidate_id` is SET NULL on delete, so without the
+    scrub the address and the bodies outlive the erasure."""
+    engine, factory = await _factory_or_skip()
+    world = World()
+    own_mail, other_mail = uuid.uuid4(), uuid.uuid4()
+    try:
+        async with factory() as session:
+            async with superadmin_scope(session):
+                await _seed(session, world)
+                for mail, candidate in ((own_mail, world.subject), (other_mail, world.bystander)):
+                    await session.execute(
+                        text(
+                            "INSERT INTO email_log (id, tenant_id, email_type, "
+                            "recipient_email, candidate_id, subject, body) VALUES "
+                            "(:i, :t, 'application_confirmation', :e, :c, 'Hello Test Person', 'Dear Test Person')"
+                        ),
+                        {
+                            "i": str(mail),
+                            "t": str(world.tenant),
+                            "e": f"{candidate}@objects.test",
+                            "c": str(candidate),
+                        },
+                    )
+                await session.commit()
+                await erasure.cascade_erasure(session, world.subject)
+                await session.commit()
+
+        async with factory() as session:
+            async with superadmin_scope(session):
+                rows = {
+                    str(i): (e, s, b)
+                    for i, e, s, b in (
+                        await session.execute(
+                            text(
+                                "SELECT id, recipient_email, subject, body FROM email_log "
+                                "WHERE id IN (:a, :b)"
+                            ),
+                            {"a": str(own_mail), "b": str(other_mail)},
+                        )
+                    ).all()
+                }
+        assert rows[str(own_mail)] == ("[erased]", "[erased]", "[erased]")
+        assert rows[str(other_mail)][0] == f"{world.bystander}@objects.test"
+    finally:
+        async with factory() as session:
+            async with superadmin_scope(session):
+                await _cleanup(session, world)
+        await engine.dispose()

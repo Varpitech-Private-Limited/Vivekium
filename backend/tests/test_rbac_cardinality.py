@@ -26,6 +26,7 @@ the history, so a revoked assignment could not sit beside its replacement and
 from __future__ import annotations
 
 import uuid
+from unittest.mock import AsyncMock, patch
 from datetime import datetime, timezone
 
 import pytest
@@ -239,14 +240,17 @@ async def test_the_seat_transfers_atomically() -> None:
                             {"uid": str(fx.users["a_second"])},
                         )
 
-        async with factory() as session:
-            async with session.begin():
-                async with superadmin_scope(session):
-                    result = await rbac.transfer_super_admin(
-                        session,
-                        tenant_id=fx.tenant_a,
-                        to_user_id=fx.users["a_second"],
-                    )
+        with patch.object(rbac.auth_sessions, "revoke_all", new=AsyncMock()) as revoked:
+            async with factory() as session:
+                async with session.begin():
+                    async with superadmin_scope(session):
+                        result = await rbac.transfer_super_admin(
+                            session,
+                            tenant_id=fx.tenant_a,
+                            to_user_id=fx.users["a_second"],
+                        )
+        # SEC-A02: the demoted holder's token still names the old role.
+        revoked.assert_awaited_once_with(str(fx.users["a_admin"]))
         assert result["new_state"]["super_admin_user_id"] == str(fx.users["a_second"])
         assert result["previous_state"]["super_admin_user_id"] == str(fx.users["a_admin"])
 
