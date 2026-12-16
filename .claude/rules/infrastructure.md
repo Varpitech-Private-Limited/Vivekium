@@ -8,7 +8,7 @@ paths:
 ---
 # Infrastructure (digest; full rules in docs/engineering/infrastructure.md)
 
-- One environment, production: account `646145579297`, `ap-south-1`, `infra/modules/` composed by `infra/production/`, released only by `release.yml` with owner approval; `infra/bootstrap/` is applied by the administrator. Do not run `terraform apply`, a migration or a release unless the owner says so.
+- One environment, production: account `646145579297`, `ap-south-1`, `infra/modules/` composed by `infra/production/`, released only by `release.yml` on a merge to `main` once the required checks pass (continuous deployment, I-61; checks bind administrators, W-32); `infra/bootstrap/` is applied by the administrator. Do not run `terraform apply`, a migration or a release unless the owner says so.
 - `main` is the only deployable branch; a push to it starts the release. Verify by image digest, not exit code. Rollback moves the `live` alias (`rollback.yml`).
 - IAM is one narrow role per function, enumerated, no wildcards, under the workload boundary. Never delete state, tfvars, backend config or the lock file.
 - A new nightly sweep needs the Python schedule entry AND its entry in `infra/modules/schedules`. No rule runs more often than nightly (CLOUD_WORKLOADS group 4).
