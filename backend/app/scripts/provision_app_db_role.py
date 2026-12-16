@@ -129,6 +129,7 @@ INSERT_ONLY_REVOKES: tuple[tuple[str, str], ...] = (
     ("job_vhint_settings_changes", "UPDATE"),
     ("vhint_analyses", "UPDATE"),
     ("vhint_decisions", "UPDATE"),
+    ("ai_feedback", "UPDATE, DELETE"),
 )
 
 #: Exactly what `0014_job_grade_and_grants` and every migration since maintain.
