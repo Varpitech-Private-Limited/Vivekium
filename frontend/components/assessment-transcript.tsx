@@ -145,6 +145,7 @@ export const CORRECTNESS_COPY: Record<string, string> = {
   partially_correct: "Partially correct",
   incorrect: "Not correct",
   not_answered: "Not answered",
+  not_assessed: "Could not be assessed",
 };
 
 const BLANK_RESULT_COPY: Record<string, string> = {
@@ -152,6 +153,7 @@ const BLANK_RESULT_COPY: Record<string, string> = {
   equivalent: "Accepted as equivalent",
   incorrect: "Not accepted",
   not_answered: "Left blank",
+  not_assessed: "Could not be assessed",
 };
 
 function asStringList(value: unknown): string[] {

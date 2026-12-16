@@ -23,7 +23,7 @@ Text formats go through the conversational machinery: the question is written fo
 
 - single-answer multiple choice is binary;
 - multi-answer multiple choice uses partial credit `(correct_selected - incorrect_selected) / total_correct` floored at zero, so selecting everything scores zero;
-- fill-in-the-blank matches case-insensitively and whitespace-trimmed (case-sensitive per blank where the key says so) and escalates an exact-match failure to an AI equivalence check before marking it wrong.
+- fill-in-the-blank matches case-insensitively and whitespace-trimmed (case-sensitive per blank where the key says so) and escalates an exact-match failure to an AI equivalence check before marking it wrong. When the check cannot run, the blank and the item are not assessed (never marked wrong, never credited).
 
 Subjective formats are evaluated after submission against the stored rubric, with reasoning that cites specific parts of the answer: specificity, ownership clarity, technical depth for the claimed seniority, coherence with the resume claim and honesty markers. Coding evaluation follows [CODING_ASSESSMENT.md](CODING_ASSESSMENT.md); the recruiter is always told whether code was run. Nothing from proctoring enters any of this.
 

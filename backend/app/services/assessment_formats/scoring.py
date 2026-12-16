@@ -21,9 +21,9 @@ otherwise. A value that matches no accepted answer is put to the model as a
 yes-or-no equivalence question BEFORE it is marked incorrect, because a
 candidate who writes "PostgreSQL" against a key that says "Postgres" has
 answered. The model runs inside the bounded loop with a deterministic
-evaluation; a degraded loop marks the blank incorrect and logs that it did,
-which is the product's rule before the fallback existed and is never a
-silent success.
+evaluation; a degraded loop leaves the blank NOT ASSESSED, and so the item:
+a model failure is never a substitute grade, and a correct synonym is never
+marked wrong because a vendor was down.
 """
 from __future__ import annotations
 
@@ -58,7 +58,12 @@ RESULT_EXACT = "exact"
 RESULT_EQUIVALENT = "equivalent"
 RESULT_INCORRECT = "incorrect"
 RESULT_NOT_ANSWERED = "not_answered"
-BLANK_RESULTS: tuple[str, ...] = (RESULT_EXACT, RESULT_EQUIVALENT, RESULT_INCORRECT, RESULT_NOT_ANSWERED)
+#: The model could not judge a synonym. Never read as incorrect: a model failure
+#: is "not assessed", not a substitute grade.
+RESULT_NOT_ASSESSED = "not_assessed"
+BLANK_RESULTS: tuple[str, ...] = (
+    RESULT_EXACT, RESULT_EQUIVALENT, RESULT_INCORRECT, RESULT_NOT_ANSWERED, RESULT_NOT_ASSESSED
+)
 
 #: Correctness of a whole objective answer, as a WORD. The only projection of
 #: `auto_score` that ever crosses a boundary.
@@ -66,7 +71,10 @@ CORRECT = "correct"
 PARTIALLY_CORRECT = "partially_correct"
 INCORRECT = "incorrect"
 NOT_ANSWERED = "not_answered"
-CORRECTNESS_WORDS: tuple[str, ...] = (CORRECT, PARTIALLY_CORRECT, INCORRECT, NOT_ANSWERED)
+NOT_ASSESSED = "not_assessed"
+CORRECTNESS_WORDS: tuple[str, ...] = (
+    CORRECT, PARTIALLY_CORRECT, INCORRECT, NOT_ANSWERED, NOT_ASSESSED
+)
 
 FULL_CREDIT = 1.0
 NO_CREDIT = 0.0
@@ -74,7 +82,8 @@ NO_CREDIT = 0.0
 
 @dataclass(frozen=True)
 class FillBlankResult:
-    score: float
+    #: None when any blank could not be judged: the item is then not assessed.
+    score: float | None
     blank_results: list[str] = field(default_factory=list)
 
 
@@ -83,7 +92,7 @@ class ObjectiveScore:
     """INTERNAL. `auto_score` is 0.0 to 1.0 and never leaves the server as a
     number; `correctness_word` is what does."""
 
-    auto_score: float
+    auto_score: float | None
     blank_results: list[str] = field(default_factory=list)
 
 
@@ -154,14 +163,15 @@ async def semantically_equivalent(
     template: str,
     blank: types.FillBlank,
     value: str,
-) -> bool:
+) -> bool | None:
     """Does `value` mean the same thing as one of the blank's accepted answers?
 
     A yes-or-no classification on the candidate's own request path, so it
     runs on the extraction tier with the interactive attempt and deadline
     bounds. The deterministic evaluation is that the answer is a boolean at
-    all; the fallback is False, logged, because a value the model could not
-    judge is not one the product may mark right on nobody's authority.
+    all. None means the model could not judge it: the product neither marks it
+    right on nobody's authority nor marks a possibly correct answer wrong, so
+    the caller records the blank as not assessed.
     """
     system = registry.render(
         "assessment_fill_blank_equivalence",
@@ -192,7 +202,7 @@ async def semantically_equivalent(
         evaluate=lambda verdict: agent_loop.ok() if isinstance(verdict, bool) else agent_loop.reject(
             "return JSON with a boolean 'equivalent'"
         ),
-        fallback=False,
+        fallback=None,
         max_attempts=agent_loop.INTERACTIVE_ATTEMPTS,
         deadline_seconds=agent_loop.INTERACTIVE_DEADLINE,
     )
@@ -201,10 +211,11 @@ async def semantically_equivalent(
             "assessment_formats.equivalence_unavailable blank=%d attempts=%d reasons=%s",
             blank.index, result.attempts, list(result.reasons),
         )
+        return None
     return bool(result.value)
 
 
-EquivalenceCheck = Callable[..., Awaitable[bool]]
+EquivalenceCheck = Callable[..., Awaitable[bool | None]]
 
 
 async def score_fill_blank(
@@ -229,11 +240,17 @@ async def score_fill_blank(
     for blank in blanks:
         value = values[blank.index] if blank.index < len(values) else ""
         outcome = match_blank(value, blank)
-        if outcome == RESULT_INCORRECT and await check(
-            session, template=question.template, blank=blank, value=value
-        ):
-            outcome = RESULT_EQUIVALENT
+        if outcome == RESULT_INCORRECT:
+            verdict = await check(
+                session, template=question.template, blank=blank, value=value
+            )
+            if verdict is None:
+                outcome = RESULT_NOT_ASSESSED
+            elif verdict:
+                outcome = RESULT_EQUIVALENT
         results.append(outcome)
+    if RESULT_NOT_ASSESSED in results:
+        return FillBlankResult(score=None, blank_results=results)
     credited = sum(1 for outcome in results if outcome in (RESULT_EXACT, RESULT_EQUIVALENT))
     return FillBlankResult(score=credited / len(results), blank_results=results)
 

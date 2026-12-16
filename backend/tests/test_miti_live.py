@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import re
 import subprocess
 import sys
 import types
@@ -171,7 +172,10 @@ class _Harness:
                 "band": self.band_by_dimension[dimension],
                 "rationale": "a stubbed rationale for a wiring test",
                 "insufficient_evidence": False,
-                "evidence_refs": ["e1"],
+                # What the evaluator was shown: a citation outside it is dropped.
+                "evidence_refs": re.findall(
+                    r"^\s+\[([^\]\n]+)\] \(", messages[-1]["content"], re.M
+                )[:1],
             }
         )
 

@@ -473,3 +473,23 @@ def test_the_interactive_bounds_stay_inside_the_conversation_budget() -> None:
         >= llm_providers.total_budget_for("conversation_turn")
     )
     assert agent_loop.INTERACTIVE_DEADLINE < 60
+
+
+@pytest.mark.asyncio
+async def test_a_router_that_gave_up_is_not_asked_again_by_the_loop() -> None:
+    """AI-11: the router spends its own retry budget before it raises
+    `LLMUnavailableError`; a second loop around it would multiply the two."""
+    from app.services.llm_router import LLMUnavailableError
+
+    attempts = {"n": 0}
+
+    async def execute(_reflection: str) -> str:
+        attempts["n"] += 1
+        raise LLMUnavailableError("the vendor is down")
+
+    result = await agent_loop.run_loop(
+        name="t", execute=execute, evaluate=_accept_all, fallback="fb", max_attempts=3
+    )
+    assert attempts["n"] == 1
+    assert result.degraded is True and result.value == "fb"
+    assert result.error == "LLMUnavailableError"

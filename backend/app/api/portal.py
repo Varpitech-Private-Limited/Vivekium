@@ -1258,7 +1258,13 @@ async def _claim_resume(upload_id: uuid.UUID, user: CurrentUser):
     )
 
 
-@router.put("/me/resume", response_model=StoredResumeOut)
+# Each call below starts paid model work (a parse, an index, embeddings), so it
+# is throttled (AI-10). Abuse and cost control, not authorization.
+@router.put(
+    "/me/resume",
+    response_model=StoredResumeOut,
+    dependencies=[Depends(rate_limit("candidate_resume", limit=10, window=60))],
+)
 async def replace_main_resume(
     resume_upload_id: uuid.UUID = Form(...),
     user: CurrentUser = Depends(get_current_candidate),
@@ -1447,7 +1453,10 @@ async def list_my_projects(
 
 
 @router.post(
-    "/me/projects", response_model=ProjectOut, status_code=status.HTTP_201_CREATED
+    "/me/projects",
+    response_model=ProjectOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("candidate_project", limit=10, window=60))],
 )
 async def add_project(
     name: str = Form(...),
@@ -1563,7 +1572,11 @@ async def get_my_project(
     return _project_out(project)
 
 
-@router.post("/me/projects/{project_id}/reprocess", response_model=ProjectOut)
+@router.post(
+    "/me/projects/{project_id}/reprocess",
+    response_model=ProjectOut,
+    dependencies=[Depends(rate_limit("candidate_project", limit=10, window=60))],
+)
 async def reprocess_my_project(
     project_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),

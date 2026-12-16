@@ -218,9 +218,9 @@ async def test_a_multi_blank_question_scores_per_blank_then_aggregates() -> None
 
 @pytest.mark.asyncio
 async def test_an_unavailable_equivalence_check_marks_the_blank_wrong(monkeypatch) -> None:
-    """FAILS CLOSED. The alternative is the product crediting an answer no
-    model ever judged, which is the silent degradation this codebase has a
-    standing rule about."""
+    """NOT ASSESSED, never wrong and never right. Crediting an answer no model
+    judged, or marking a possibly correct synonym wrong during an outage, are
+    both a substitute grade (AI-08)."""
     from app.services import llm_router
 
     async def _boom(*args, **kwargs):
@@ -230,7 +230,19 @@ async def test_an_unavailable_equivalence_check_marks_the_blank_wrong(monkeypatc
     equivalent = await scoring.semantically_equivalent(
         None, template="We store it in ___.", blank=_blank(accepted=["Postgres"]), value="PostgreSQL"
     )
-    assert equivalent is False
+    assert equivalent is None
+
+    async def _unavailable(session, *, template, blank, value):
+        return None
+
+    result = await scoring.score_fill_blank(
+        None,
+        {"template": "We store it in ___.", "blanks": [{"index": 0, "accepted": ["Postgres"]}]},
+        {"values": ["PostgreSQL"]},
+        equivalence=_unavailable,
+    )
+    assert result.score is None
+    assert result.blank_results == [scoring.RESULT_NOT_ASSESSED]
 
 
 @pytest.mark.asyncio
@@ -243,7 +255,7 @@ async def test_a_malformed_equivalence_response_is_not_read_as_yes(monkeypatch) 
     monkeypatch.setattr(llm_router, "invoke_llm", _shapeless)
     assert await scoring.semantically_equivalent(
         None, template="x ___", blank=_blank(), value="something"
-    ) is False
+    ) is None
 
 
 @pytest.mark.asyncio

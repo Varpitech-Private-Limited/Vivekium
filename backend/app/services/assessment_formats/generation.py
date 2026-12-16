@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 from app.prompts import fragments, registry
-from app.services import agent_loop, conversation_guardrails, llm_router
+from app.services import agent_loop, compensation_guard, conversation_guardrails, llm_router
 from app.services.assessment_formats import config as format_config
 from app.services.assessment_contract import ContractSkill
 from app.services.assessment_formats import types
@@ -273,9 +273,11 @@ async def anchor_evidence(
             }
             for position, slot in enumerate(evidence_slots)
         ],
-        "candidate_resume": resume_text,
-        "resume_summary": resume_excerpt,
-        "project_evidence": project_evidence,
+        # Pay lines never reach a prompt (AI-13); a quote the model takes from
+        # what is left is still a quote of the real resume.
+        "candidate_resume": compensation_guard.redact_text(resume_text),
+        "resume_summary": compensation_guard.redact_text(resume_excerpt),
+        "project_evidence": compensation_guard.redact_text(project_evidence),
     }
     best: dict[int, AnchoredQuestion] = {}
 
@@ -444,8 +446,8 @@ async def write_structured(
         values["option_count"] = types.MCQ_OPTIONS_DEFAULT
     system = registry.render(_PROMPT_FOR_TYPE[question_type], **values)
     payload = {
-        "role_summary": role_summary,
-        "candidate_resume": (resume_excerpt or "")[:2500],
+        "role_summary": compensation_guard.redact_text(role_summary),
+        "candidate_resume": compensation_guard.redact_text(resume_excerpt)[:2500],
     }
 
     async def execute(reflection: str) -> _StructuredAttempt:

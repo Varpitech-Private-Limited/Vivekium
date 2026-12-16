@@ -284,8 +284,20 @@ def _degraded(dimension: str, reason: str) -> DimensionResult:
     )
 
 
-def parse_result(payload: Mapping[str, Any], dimension: str) -> DimensionResult:
+def parse_result(
+    payload: Mapping[str, Any],
+    dimension: str,
+    *,
+    supplied_refs: frozenset[str] | None = None,
+    competencies: frozenset[str] | None = None,
+) -> DimensionResult:
     """Turn one evaluator's JSON into a `DimensionResult`.
+
+    `supplied_refs` is what the evaluator was actually shown: a citation outside
+    it is dropped (and recorded), because a fabricated citation reads as
+    provenance on an immutable scorecard. A band left with no real citation is
+    then not usable, exactly as if none had been given. `competencies` does the
+    same for the per-competency bands.
 
     A band the model invented is REFUSED rather than defaulted, because a silent
     default would convert a malformed response into a real grade for a real
@@ -306,6 +318,13 @@ def parse_result(payload: Mapping[str, Any], dimension: str) -> DimensionResult:
         for ref in (payload.get("evidence_refs") or [])
         if ref is not None and str(ref).strip()
     )
+    if supplied_refs is not None:
+        unknown = [ref for ref in refs if ref not in supplied_refs]
+        if unknown:
+            logger.warning(
+                "miti.citation_not_supplied dimension=%s dropped=%d", dimension, len(unknown)
+            )
+            refs = tuple(ref for ref in refs if ref in supplied_refs)
     insufficient = bool(payload.get("insufficient_evidence"))
     if not refs and not insufficient:
         # A band with no citation. Not usable: Siddhi cannot write a sentence
@@ -316,6 +335,7 @@ def parse_result(payload: Mapping[str, Any], dimension: str) -> DimensionResult:
         str(k): str(v)
         for k, v in (payload.get("per_competency") or {}).items()
         if str(v).strip().lower() in dict(dimensions.BANDS)
+        and (competencies is None or str(k) in competencies)
     }
     return DimensionResult(
         dimension=dimension,
@@ -351,7 +371,12 @@ async def _run_evaluator(
         return _degraded(payload.dimension, "malformed JSON")
     if not isinstance(parsed, Mapping):
         return _degraded(payload.dimension, "response was not an object")
-    return parse_result(parsed, payload.dimension)
+    return parse_result(
+        parsed,
+        payload.dimension,
+        supplied_refs=frozenset(str(view.ref) for view in payload.evidence),
+        competencies=frozenset(payload.competencies),
+    )
 
 
 async def evaluate(

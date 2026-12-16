@@ -96,7 +96,7 @@ WIDEN_THRESHOLD_HITS = 12
 #: Hard ceiling on the WHOLE internet segment, enforced by the caller with
 #: asyncio.wait_for. AI Reach is user-initiated and interactive so it may run
 #: in-request (rather than as a background task), but only because it is bounded:
-#: at 30 seconds the request returns `status="timeout"` instead of hanging.
+#: at this many seconds the request returns `status="timeout"` instead of hanging.
 SEARCH_BUDGET_SECONDS = 61.0
 #: THE FOUR TIMEOUTS ABOVE MUST SUM UNDER THIS, and under the load balancer's
 #: 65-second idle timeout beneath that. Search, an optional widened round,
@@ -786,6 +786,53 @@ def _dedupe_by_company(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(best.values())
 
 
+_CONTACT_KEYS = ("contact_name", "contact_role", "contact_phone", "contact_email")
+
+
+def _squash(value: str) -> str:
+    return " ".join(value.casefold().split())
+
+
+def _digits(value: str) -> str:
+    return "".join(character for character in value if character.isdigit())
+
+
+def ground_contacts(
+    evaluated: list[dict[str, Any]], hits: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Keep a contact field only when the page it cites really shows it.
+
+    The model names a `contact_source_url`; that proves nothing by itself. The
+    URL must be one of the retrieved hits, and the name, role, phone or email
+    must appear in what the model was shown of that hit (title and snippet).
+    A contact the retrieved text does not support is dropped, never kept with
+    a citation: BD staff write to these people (AI-15).
+    """
+    shown: dict[str, tuple[str, str]] = {}
+    for hit in hits:
+        url = _normalise_url(hit.get("url"))
+        if url:
+            text = f"{hit.get('title') or ''} {str(hit.get('content') or '')[:_SNIPPET_CHARS]}"
+            shown[url] = (_squash(text), _digits(text))
+    grounded: list[dict[str, Any]] = []
+    for item in evaluated:
+        item = dict(item)
+        page = shown.get(_normalise_url(item.get("contact_source_url")) or "")
+        for key in _CONTACT_KEYS:
+            value = str(item.get(key) or "").strip()
+            if not value:
+                continue
+            if key == "contact_phone":
+                found = page is not None and len(_digits(value)) >= 6 and _digits(value) in page[1]
+            else:
+                found = page is not None and _squash(value) in page[0]
+            if not found:
+                logger.info("web_research.contact_not_in_source field=%s", key)
+                item.pop(key, None)
+        grounded.append(item)
+    return grounded
+
+
 def shape_cards(evaluated: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Turn verified results into card dicts, dropping the unusable ones.
 
@@ -1012,6 +1059,7 @@ async def _evaluate_node(state: ResearchState) -> dict:
                 )
                 continue
             evaluated.extend(outcome)
+        evaluated = ground_contacts(evaluated, hits)
         if failed and not evaluated:
             # EVERY batch failed, which is the single-call failure this used to
             # be. Fall through to the honest unverified path rather than

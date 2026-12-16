@@ -816,3 +816,19 @@ def test_the_cost_refusal_log_is_bounded() -> None:
     assert refusals[-1]["estimated_usd"] == float(
         llm_router._COST_REFUSAL_LOG_LIMIT + 24
     )
+
+
+@pytest.mark.asyncio
+async def test_a_judging_request_is_never_shortened_to_fit(monkeypatch) -> None:
+    """AI-14: dropping turns from a grading prompt can drop the answer itself,
+    and the grade would be stored as if the model had seen it all. The call
+    fails as unavailable instead, so the item is not assessed."""
+    sent = _install_transport(monkeypatch, [(400, _overflow_error())])
+    messages = [{"role": "system", "content": "Grade the answer."}] + [
+        {"role": "user", "content": f"Turn number {index} of the transcript."}
+        for index in range(8)
+    ]
+    with pytest.raises(LLMUnavailableError) as excinfo:
+        await llm_router.invoke_llm("answer_evaluation", messages, total_budget=1000.0)
+    assert len(sent) == 1, "no compressed second attempt was made"
+    assert "never shortened" in str(excinfo.value)

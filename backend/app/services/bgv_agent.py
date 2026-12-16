@@ -204,10 +204,9 @@ async def _generate(instruction: str, facts: FactBlock) -> str:
     if instruction:
         user = f"{user}\nCORRECT THESE DEFECTS:\n{instruction}\n"
     raw = await llm_router.invoke_llm(
-        task_type=TASK_TYPE,
-        system=system,
-        user=user,
-        json_mode=True,
+        TASK_TYPE,
+        [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        response_format_json=True,
     )
     payload = json.loads(raw)
     if not isinstance(payload, dict):

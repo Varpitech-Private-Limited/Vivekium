@@ -14,9 +14,8 @@ THREE PARTS, AND WHAT EACH ONE PROVES
    the application's `validation_json` (current and expected CTC), the parsed
    resume's `current_ctc`, a resume line, a job description line and a SWOT
    sentence. Neither the sentinel token nor the amount may appear in anything
-   sent. A builder registered `PENDING` has the same canary as a STRICT xfail
-   naming the hunk that fixes it: it fails loudly the day the fix lands until
-   the mark is removed, so a pending entry cannot outlive its reason.
+   sent. There is no `PENDING` state: a call that sends resume, JD or answer text
+   needs a CANARY, and the five that were once pending (TEST-01) have one.
 3. THE GUARD ITSELF. `compensation_guard` unit cases, in both directions: pay
    lines go, technical lines that merely look like pay stay.
 
@@ -51,7 +50,6 @@ APP = pathlib.Path(__file__).resolve().parents[1] / "app"
 ROUTER_ENTRY_POINTS = frozenset({"chat_completion", "invoke_llm"})
 
 CANARY = "canary"
-PENDING = "pending"
 REVIEWED = "reviewed"
 EXCEPTION = "owner_exception"
 
@@ -130,12 +128,12 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         REVIEWED,
     ),
     "app/services/assessment_formats/generation.py::anchor_evidence.execute": Builder(
-        "Phase 3", "resume items to anchor an evidence question", PENDING,
-        "Phase 3 redacts resume text with compensation_guard",
+        "Phase 3", "the resume, its summary and project evidence, each redacted", CANARY,
+        "test_the_evidence_anchoring_prompt_carries_no_compensation",
     ),
     "app/services/assessment_formats/generation.py::write_structured.execute": Builder(
-        "Phase 3 / Phase 4", "JD markdown and skills for a structured question", PENDING,
-        "Phase 3 redacts the JD with compensation_guard",
+        "Phase 3 / Phase 4", "the role summary and resume excerpt, each redacted", CANARY,
+        "test_the_structured_question_prompt_carries_no_compensation",
     ),
     "app/services/assessment_formats/coding_generation.py::write_coding_question.execute": Builder(
         "Phase 4 WP-4B1",
@@ -144,8 +142,8 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "build_messages is the one place the request is assembled; no compensation, JD or resume field",
     ),
     "app/services/ppi_interview.py::write_question.execute": Builder(
-        "Phase 3", "JD markdown and resume for one question", PENDING,
-        "Phase 3 retires or redacts this writer",
+        "Phase 3", "JD markdown, resume, anchor and recent turns, each redacted", CANARY,
+        "test_the_question_writer_prompt_carries_no_compensation",
     ),
     "app/services/interviewer.py::_decide_assess": Builder(
         "Phase 3", "the question and the candidate's answer", REVIEWED
@@ -164,12 +162,12 @@ PROMPT_BUILDERS: dict[str, Builder] = {
     ),
     # ── Phase 5: grading and reporting ──────────────────────────────────────
     "app/services/miti/live.py::_invoke": Builder(
-        "Phase 5", "evidence passages through the tool layer", PENDING,
-        "Phase 5's tool layer adopts compensation_guard (tools/implementations keeps a third copy of the key markers today)",
+        "Phase 5", "evidence text, redacted where the evaluator's views are built", CANARY,
+        "test_the_evaluators_evidence_carries_no_compensation",
     ),
     "app/services/rag/contextual.py::_generate_one": Builder(
-        "Phase 5", "a document and one of its chunks (resumes and JDs are indexed)", PENDING,
-        "Phase 5 redacts documents before indexing or before the prefix call",
+        "Phase 5", "a document and one of its chunks, each redacted", CANARY,
+        "test_the_chunk_prefix_prompt_carries_no_compensation",
     ),
     # The grading split (WP5-D): the item judge is Miti's, the remark writer
     # Siddhi's. `functional_assessment` calls no model any more.
@@ -274,9 +272,9 @@ def test_every_prompt_builder_is_registered_and_no_registration_is_stale() -> No
 
 def test_every_registration_says_how_and_who() -> None:
     for site, builder in PROMPT_BUILDERS.items():
-        assert builder.guard in {CANARY, PENDING, REVIEWED, EXCEPTION}, site
+        assert builder.guard in {CANARY, REVIEWED, EXCEPTION}, site
         assert builder.owner and builder.reads, site
-        if builder.guard in {PENDING, EXCEPTION}:
+        if builder.guard == EXCEPTION:
             assert builder.note, f"{site} must say what closes it"
 
 
@@ -707,6 +705,94 @@ async def test_the_prose_question_request_carries_no_compensation(monkeypatch) -
         project_evidence="",
     )
     _assert_no_pay(router)
+
+
+# The five call sites that were once registered PENDING (TEST-01 / AI-13). Each
+# runs the real builder with the pay lines in every input it reads.
+
+
+async def test_the_evidence_anchoring_prompt_carries_no_compensation(monkeypatch) -> None:
+    from tests import test_assessment_formats_generation as gen
+
+    router = CapturingRouter(lambda task, messages: json.dumps({"questions": []}))
+    _install(monkeypatch, router)
+    await gen._anchor(gen._slots(1), resume=RESUME_WITH_PAY)
+    _assert_no_pay(router)
+    assert "Owned the Kafka ingestion pipeline" in router.text()
+
+
+async def test_the_structured_question_prompt_carries_no_compensation(monkeypatch) -> None:
+    from app.services.assessment_formats import generation, types
+    from tests import test_assessment_formats_generation as gen
+
+    router = CapturingRouter(lambda task, messages: "{}")
+    _install(monkeypatch, router)
+    await generation.write_structured(
+        None, job=gen._job(), skill=gen._skill(), role_summary=gen.ROLE_SUMMARY,
+        slot=gen._structured_slot(types.MCQ_SINGLE), resume_excerpt=RESUME_WITH_PAY,
+    )
+    _assert_no_pay(router)
+    assert "Owned the Kafka ingestion pipeline" in router.text()
+
+
+async def test_the_question_writer_prompt_carries_no_compensation(monkeypatch) -> None:
+    from app.services import ppi_interview
+    from tests import test_loop_engineering as le
+
+    router = CapturingRouter(lambda task, messages: "{}")
+    _install(monkeypatch, router)
+    job, row, competency, context = le._question()
+    job.jd_markdown = JD_WITH_PAY
+    row.question_type = "evidence_based"
+    row.resume_anchor = f"Current CTC: {AMOUNT} per annum ({SENTINEL})"
+    await ppi_interview.write_question(
+        session=None, job=job, row=row, competency=competency, context=context,
+        resume_excerpt=RESUME_WITH_PAY,
+        transcript=[{"speaker": "candidate", "content": f"I earn {AMOUNT} CTC {SENTINEL}.\nI ran Kafka."}],
+    )
+    _assert_no_pay(router)
+    assert "Owned the Kafka ingestion pipeline" in router.text()
+
+
+async def test_the_chunk_prefix_prompt_carries_no_compensation(monkeypatch) -> None:
+    from app.services.rag import contextual
+
+    router = CapturingRouter(lambda task, messages: "Situates the chunk in the resume.")
+    monkeypatch.setattr(contextual, "invoke_llm", router)
+    monkeypatch.setattr(contextual, "enabled", lambda: True)
+    await contextual.generate_prefixes(
+        document=RESUME_WITH_PAY, chunk_contents=[RESUME_WITH_PAY], source_type="resume"
+    )
+    _assert_no_pay(router)
+    assert "Owned the Kafka ingestion pipeline" in router.text()
+
+
+async def test_the_evaluators_evidence_carries_no_compensation(monkeypatch) -> None:
+    """The text the five Miti evaluators are shown is built here, from the
+    ledger, so this is where a pay line has to be gone."""
+    from app.services.evidence import ledger
+    from app.services.miti import live
+
+    item = SimpleNamespace(
+        evidence_id=uuid.uuid4(), provenance={}, trust="verified",
+        source_type="resume", freshness={"band": "current"},
+    )
+    claim = SimpleNamespace(dimension="Kafka", live_support=[item])
+
+    async def load_claims(session, **kwargs):
+        return [claim]
+
+    async def resolve_text(session, **kwargs):
+        return RESUME_WITH_PAY
+
+    monkeypatch.setattr(ledger, "load_claims", load_claims)
+    monkeypatch.setattr(ledger, "resolve_text", resolve_text)
+    views, _mapping, _lost = await live.gather_evidence(
+        None, tenant_id=uuid.uuid4(), job_id=uuid.uuid4(), link_id=uuid.uuid4()
+    )
+    sent = json.dumps([view.text for view in views])
+    assert "Owned the Kafka ingestion pipeline" in sent
+    assert not [needle for needle in NEEDLES if needle in sent]
 
 
 # ── 3. The guard ─────────────────────────────────────────────────────────────
