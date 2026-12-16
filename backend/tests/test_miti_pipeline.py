@@ -993,12 +993,20 @@ def _inputs(**kwargs) -> pipeline.EvaluationInputs:
     return pipeline.EvaluationInputs(**base)
 
 
+def _shown_refs(messages) -> list[str]:
+    """The evidence refs an evaluator was actually shown (`[ref] (` lines). A
+    citation outside them is dropped (AI-02), so an honest stub cites these."""
+    import re
+
+    return re.findall(r"^\s+\[([^\]\n]+)\] \(", messages[-1]["content"], re.M)[:1]
+
+
 async def _ok(task, messages, response_format_json=False):
     return json.dumps(
         {
             "band": "solid",
             "rationale": "ok",
-            "evidence_refs": ["e1"],
+            "evidence_refs": _shown_refs(messages),
             "insufficient_evidence": False,
         }
     )

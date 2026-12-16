@@ -25,12 +25,14 @@ import pytest
 from app.services.miti import dimensions, pipeline
 
 
-def _payload(dimension: str = "verified_competence") -> pipeline.EvaluatorInput:
+def _payload(
+    dimension: str = "verified_competence", evidence: tuple = ()
+) -> pipeline.EvaluatorInput:
     return pipeline.EvaluatorInput(
         dimension=dimension,
         competencies=("Stream processing",),
         rubric_anchor="anchor",
-        evidence=(),
+        evidence=evidence,
         role_context="",
     )
 
@@ -155,7 +157,11 @@ async def test_a_well_formed_answer_is_read() -> None:
             '"insufficient_evidence": false}'
         )
 
-    result = await pipeline._run_evaluator(_payload(), _answer)
+    shown = dimensions.EvidenceView(
+        ref="ref:1", text="built it", trust="verified", source_kind="answer",
+        independence_group="candidate", freshness="current",
+    )
+    result = await pipeline._run_evaluator(_payload(evidence=(shown,)), _answer)
     assert result.insufficient_evidence is False
     assert result.band == "solid"
     assert result.evidence_refs == ("ref:1",)
@@ -218,3 +224,38 @@ def test_a_per_competency_band_outside_the_scale_is_dropped_not_guessed() -> Non
     )
     assert result.insufficient_evidence is False
     assert result.per_competency == {"Stream processing": "solid"}
+
+
+def test_a_citation_the_evaluator_was_never_shown_is_dropped_and_leaves_no_grade() -> None:
+    """AI-02: a fabricated citation reads as provenance on an immutable
+    scorecard, so only the refs actually supplied survive."""
+    shown = frozenset({"ref:1"})
+    result = pipeline.parse_result(
+        {"band": "solid", "evidence_refs": ["ref:1", "ref:forged"]},
+        "verified_competence",
+        supplied_refs=shown,
+    )
+    assert result.evidence_refs == ("ref:1",)
+    assert result.insufficient_evidence is False
+
+    forged_only = pipeline.parse_result(
+        {"band": "solid", "evidence_refs": ["ref:forged"]},
+        "verified_competence",
+        supplied_refs=shown,
+    )
+    assert forged_only.insufficient_evidence is True
+    assert forged_only.evidence_refs == ()
+
+
+def test_a_per_competency_band_for_a_competency_not_judged_is_dropped() -> None:
+    result = pipeline.parse_result(
+        {
+            "band": "solid",
+            "evidence_refs": ["ref:1"],
+            "per_competency": {"Ownership": "solid", "Invented": "solid"},
+        },
+        "verified_competence",
+        supplied_refs=frozenset({"ref:1"}),
+        competencies=frozenset({"Ownership"}),
+    )
+    assert result.per_competency == {"Ownership": "solid"}
