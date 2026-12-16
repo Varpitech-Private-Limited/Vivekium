@@ -21,6 +21,7 @@ from __future__ import annotations
 import pytest
 
 from app.config.llm_providers import EMBEDDING_CONTRACT_VERSION, EMBEDDING_MODEL
+from app.services import embeddings
 from app.services.embeddings import EMBEDDING_DIM, EmbeddingError
 from tests import rag_world
 
@@ -57,7 +58,7 @@ async def test_a_real_embedding_is_stamped_with_model_contract_and_time(
     from app.services.rag import index
 
     factory, fx = world
-    monkeypatch.setattr(index, "is_semantic", lambda: True)
+    monkeypatch.setattr(embeddings, "is_semantic", lambda: True)
     monkeypatch.setattr(index, "embed", _fake_embed())
 
     await rag_world.index_all(factory, fx)
@@ -80,7 +81,7 @@ async def test_the_development_fallback_is_never_stamped_as_a_real_model(
     from app.services.rag import index
 
     factory, fx = world
-    monkeypatch.setattr(index, "is_semantic", lambda: False)
+    monkeypatch.setattr(embeddings, "is_semantic", lambda: False)
 
     await rag_world.index_all(factory, fx)
 
@@ -103,7 +104,7 @@ async def test_an_embedding_failure_leaves_no_vector_and_no_stamp(
     async def failing(texts, *, input_type="document"):
         raise EmbeddingError("provider down")
 
-    monkeypatch.setattr(index, "is_semantic", lambda: True)
+    monkeypatch.setattr(embeddings, "is_semantic", lambda: True)
     monkeypatch.setattr(index, "embed", failing)
 
     await rag_world.index_all(factory, fx)
@@ -130,7 +131,7 @@ async def test_a_reindex_after_an_outage_stamps_the_rewritten_chunk(
     async def failing(texts, *, input_type="document"):
         raise EmbeddingError("provider down")
 
-    monkeypatch.setattr(index, "is_semantic", lambda: True)
+    monkeypatch.setattr(embeddings, "is_semantic", lambda: True)
     monkeypatch.setattr(index, "embed", failing)
     await rag_world.index_all(factory, fx)
 
