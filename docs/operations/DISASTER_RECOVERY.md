@@ -10,7 +10,7 @@ Rolling back code is [DEPLOY_AWS.md](DEPLOY_AWS.md) (move `live`). This page is 
 |---|---|---|
 | Aurora cluster `vivekium` | Automated backups with point-in-time restore | 7 days |
 | Aurora, before each release | Cluster snapshot `release-<sha12>` taken by `release.yml` | Until deleted |
-| Aurora, on teardown | Deletion protection on; final snapshot `vivekium-final` | Until deleted |
+| Aurora, on teardown | Deletion protection on; final snapshot `vivekium-final`; automated backups are kept for their window (`delete_automated_backups = false`) | Snapshot until deleted; backups 7 days |
 | S3 `uploads`, `media`, `web_assets` | Versioning; old versions expire | 30 days (unclaimed `incoming/` uploads: 2 days) |
 | DynamoDB `vivekium-state` | Point-in-time recovery on; the data is short-lived by design | Not worth restoring: sessions, caches and counters rebuild |
 | Terraform state | Versioned state bucket ([AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md)) | Indefinite |
