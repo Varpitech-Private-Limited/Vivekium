@@ -203,6 +203,12 @@ class Settings(BaseSettings):
     # measurement and the wrong direction for the deletion.
     consent_auto_deletion_enabled: bool = False
 
+    # Per-company limits on paid AI work (W-34, `services/ai_caps`): AI-scored
+    # items (resume scoring, matching) admitted per India calendar day, and
+    # such jobs running at once. A job over either waits; none is dropped.
+    ai_daily_cap_per_company: int = Field(default=200, ge=1)
+    ai_concurrent_jobs_per_company: int = Field(default=5, ge=1)
+
     # Whether to install the per-request timing and query-count middleware.
     #
     # OPT IN, DEFAULT OFF, AND NOT DERIVED FROM `is_production`. It used to be

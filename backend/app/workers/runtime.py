@@ -64,6 +64,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.core.config import get_settings
 from app.services.delivery_errors import TransientDeliveryError
 from app.core.db import new_engine
+from app.services import ai_caps
 from app.workers import jobs, status
 from app.workers.registry import TaskSpec, resolve
 
@@ -427,6 +428,11 @@ def run_task(
         logger.warning("taskrun.duplicate_skipped task=%s run_id=%s", name, run_id)
         return None
     tracked = verdict == jobs.CLAIMED
+    # W-34: a company's paid AI work over its daily or simultaneous-jobs cap
+    # goes back to the ledger with a retry time, before anything is paid for.
+    if tracked and name in ai_caps.CAPPED_KINDS:
+        if _ledger(ai_caps.admit, run_id, name) not in (None, ai_caps.ADMITTED):
+            return None
     heartbeat = _Heartbeat(run_id) if tracked else None
     if heartbeat is not None:
         heartbeat.__enter__()
