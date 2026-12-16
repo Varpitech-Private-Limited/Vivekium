@@ -63,12 +63,14 @@ async def _record_delivery(
     backoff_max_seconds=10.0,
     retry_on=(TransientDeliveryError,),
 )
-def send_security_email(to: str, template: str, context: dict):
-    """Render the fixed template and send it from the platform sender."""
+def send_security_email(to: str, template: str, envelope: str):
+    """Open the sealed context, render the fixed template and send it from the
+    platform sender. The code is never an argument: see `security_email.seal`."""
     from app.services import email_render, security_email
     from app.services.delivery_errors import DeliveryError
 
     async def _task():
+        context = security_email.unseal(to, template, envelope)
         subject, body = security_email.render(template, context)
         html = email_render.text_to_html(body)
         status = "sent"

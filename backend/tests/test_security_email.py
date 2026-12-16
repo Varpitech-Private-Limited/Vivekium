@@ -95,7 +95,7 @@ def test_the_task_is_registered_as_a_short_platform_task() -> None:
     # The signature has no sender field: a From address cannot be passed in.
     import inspect
 
-    assert list(inspect.signature(spec.fn).parameters) == ["to", "template", "context"]
+    assert list(inspect.signature(spec.fn).parameters) == ["to", "template", "envelope"]
 
 
 def test_dispatch_validates_first_then_dispatches() -> None:
@@ -106,7 +106,26 @@ def test_dispatch_validates_first_then_dispatches() -> None:
         "a@b.test", "security_code_password", {"code": "123456", "action": "reset"}
     )
     [record] = [r for r in dispatch.recorded() if r.name == "pickready.send_security_email"]
-    assert record.args == ("a@b.test", "security_code_password", {"code": "123456", "action": "reset"})
+    to, template, envelope = record.args
+    assert (to, template) == ("a@b.test", "security_code_password")
+    # SEC-D01: the arguments hold ciphertext, never the code.
+    assert isinstance(envelope, str) and "123456" not in envelope
+    assert security_email.unseal(to, template, envelope) == {"code": "123456", "action": "reset"}
+
+
+def test_an_envelope_is_bound_to_its_recipient_and_template_and_expires(monkeypatch) -> None:
+    envelope = security_email.seal("a@b.test", "security_code_password", {"code": "123456", "action": "reset"})
+    assert security_email.unseal("A@B.test", "security_code_password", envelope)["code"] == "123456"
+    with pytest.raises(security_email.SecurityEmailRefused):
+        security_email.unseal("other@b.test", "security_code_password", envelope)
+    with pytest.raises(security_email.SecurityEmailRefused):
+        security_email.unseal("a@b.test", "security_code_registration", envelope)
+    with pytest.raises(security_email.SecurityEmailRefused):
+        security_email.unseal("a@b.test", "security_code_password", "not-an-envelope")
+    later = security_email.time.time() + 10_000
+    monkeypatch.setattr(security_email.time, "time", lambda: later)
+    with pytest.raises(security_email.SecurityEmailRefused, match="expired"):
+        security_email.unseal("a@b.test", "security_code_password", envelope)
 
 
 def test_the_task_never_logs_the_context(settings, monkeypatch, caplog) -> None:
@@ -131,7 +150,7 @@ def test_the_task_never_logs_the_context(settings, monkeypatch, caplog) -> None:
     monkeypatch.setattr(tasks_security_email, "_record_delivery", _record)
     caplog.set_level(logging.DEBUG)
     result = tasks_security_email.send_security_email(
-        "person@x.test", "security_code_password", {"code": "918273", "action": "change"}
+        "person@x.test", "security_code_password", security_email.seal("person@x.test", "security_code_password", {"code": "918273", "action": "change"})
     )
     assert result == {"status": "sent"}
     assert "918273" in delivered[0]["text"]
@@ -191,7 +210,7 @@ def test_a_refused_send_is_logged_plainly_and_remembered_once(
     caplog.set_level(logging.ERROR)
     with pytest.raises(PermanentDeliveryError):
         tasks_security_email.send_security_email(
-            "Person@X.test", "security_code_password", {"code": "918273", "action": "change"}
+            "Person@X.test", "security_code_password", security_email.seal("Person@X.test", "security_code_password", {"code": "918273", "action": "change"})
         )
     assert "security_email.undeliverable" in caplog.text
     assert "error_name=MessageRejected" in caplog.text
@@ -208,7 +227,7 @@ def test_a_refused_password_reset_is_never_remembered(settings, monkeypatch, mem
     tasks_security_email = _refuse(monkeypatch, settings)
     with pytest.raises(PermanentDeliveryError):
         tasks_security_email.send_security_email(
-            "person@x.test", "security_code_password", {"code": "918273", "action": "reset"}
+            "person@x.test", "security_code_password", security_email.seal("person@x.test", "security_code_password", {"code": "918273", "action": "reset"})
         )
     assert memory_kv == {}
 
@@ -259,10 +278,57 @@ def test_no_address_in_an_ses_refusal_reaches_the_error_or_the_log(settings, mon
     caplog.set_level(logging.DEBUG)
     with pytest.raises(PermanentDeliveryError) as raised:
         tasks_security_email.send_security_email(
-            "secret.person@mail.test", "security_code_registration", {"code": "918273"}
+            "secret.person@mail.test", "security_code_registration", security_email.seal("secret.person@mail.test", "security_code_registration", {"code": "918273"})
         )
     assert raised.value.cause == "iam_denied"
     assert raised.value.__cause__ is None
     assert "secret.person" not in str(raised.value)
     assert "cause=iam_denied" in caplog.text
     assert "secret.person" not in caplog.text
+
+
+# ── SEC-D01: no secret is ever a task argument ───────────────────────────────
+
+_SECRET_KEYS = {"code", "token", "secret", "password", "otp"}
+
+
+def _secret_args(source: str) -> list[int]:
+    """Lines of dispatch calls whose args literal names a secret-looking key."""
+    import ast
+
+    hits: list[int] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+        if name not in {"dispatch", "dispatch_after_commit", "dispatch_once_after_commit"}:
+            continue
+        for keyword in node.keywords:
+            if keyword.arg not in {"args", "kwargs"}:
+                continue
+            for sub in ast.walk(keyword.value):
+                if isinstance(sub, ast.Dict) and any(
+                    isinstance(k, ast.Constant) and k.value in _SECRET_KEYS for k in sub.keys
+                ):
+                    hits.append(node.lineno)
+                if isinstance(sub, ast.keyword) and sub.arg in _SECRET_KEYS:
+                    hits.append(node.lineno)
+    return hits
+
+
+def test_no_dispatch_in_the_app_passes_a_secret_as_an_argument() -> None:
+    from pathlib import Path
+
+    # Positive control: the scan finds the shape it exists for.
+    assert _secret_args('dispatch("t", args=[{"code": "123456"}])') == [1]
+    assert _secret_args('dispatch_after_commit(s, "t", kwargs={"token": x})') == [1]
+    assert _secret_args('dispatch("t", args=[sealed])') == []
+    files = sorted((Path(__file__).resolve().parents[1] / "app").rglob("*.py"))
+    assert len(files) > 100
+    offenders = {
+        f"{path.name}:{line}"
+        for path in files
+        for line in _secret_args(path.read_text(encoding="utf-8"))
+    }
+    assert not offenders, f"a task argument names a secret: {sorted(offenders)}"

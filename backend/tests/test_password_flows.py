@@ -32,7 +32,7 @@ from app.schemas.auth import (
     PasswordResetRequestIn,
     PasswordResetVerifyIn,
 )
-from app.services import auth_sessions, firebase_auth, security_codes
+from app.services import auth_sessions, firebase_auth, security_codes, security_email
 from app.workers import dispatch
 from tests.candidate_session import close_candidate_session, create_candidate_session, open_session
 
@@ -82,9 +82,9 @@ def _sent_code(to: str) -> str:
         if r.name == "pickready.send_security_email" and r.args[0] == to
     ]
     assert records, f"no security email was dispatched to {to}"
-    to_address, template, context = records[-1].args
+    to_address, template, envelope = records[-1].args
     assert template == "security_code_password"
-    return context["code"]
+    return security_email.unseal(to_address, template, envelope)["code"]
 
 
 async def _audits(factory, action: str, user_id) -> list[AuditLog]:

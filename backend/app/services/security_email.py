@@ -28,9 +28,15 @@ separate queue is a later change to the transport, not to this module.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
+import hmac
+import json
 import logging
+import os
 import re
+import time
 from typing import Any
 
 from app.core.config import get_settings
@@ -42,6 +48,8 @@ __all__ = [
     "SecurityEmailRefused",
     "deliver",
     "dispatch_security_email",
+    "seal",
+    "unseal",
     "mark_undeliverable",
     "render",
     "take_undeliverable",
@@ -199,6 +207,57 @@ async def deliver(*, to: str, subject: str, html: str, text: str) -> str | None:
     )
 
 
+# ── The envelope: the code never travels in clear (SEC-D01, X-04) ────────────
+#
+# The task's arguments are written to `background_jobs.payload`, sent in an SQS
+# message and kept in the dead-letter queue for 14 days. The context holds a
+# live sign-in code, so the arguments carry only this sealed envelope: AES-GCM
+# under a key derived from the JWT secret, bound to the recipient and template,
+# and refused once the code's own lifetime (plus five minutes) has passed. Whoever
+# can read the table, the queue or a dead letter holds ciphertext, not a code.
+
+
+def _envelope_key() -> bytes:
+    return hmac.new(
+        get_settings().jwt_secret.encode("utf-8"),
+        b"vivekium:security-email-envelope:v1",
+        hashlib.sha256,
+    ).digest()
+
+
+def _envelope_aad(to: str, template: str) -> bytes:
+    return f"{to.strip().lower()}|{template}".encode("utf-8")
+
+
+def seal(to: str, template: str, context: dict[str, Any]) -> str:
+    """The validated context as an opaque, authenticated string."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    validate(template, context)
+    nonce = os.urandom(12)
+    body = json.dumps({"c": dict(context), "t": int(time.time())}).encode("utf-8")
+    sealed = AESGCM(_envelope_key()).encrypt(nonce, body, _envelope_aad(to, template))
+    return base64.urlsafe_b64encode(nonce + sealed).decode("ascii")
+
+
+def unseal(to: str, template: str, envelope: str) -> dict[str, Any]:
+    """The context inside `envelope`, or `SecurityEmailRefused` (never retried)."""
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    try:
+        raw = base64.urlsafe_b64decode(str(envelope).encode("ascii"))
+        data = json.loads(
+            AESGCM(_envelope_key()).decrypt(raw[:12], raw[12:], _envelope_aad(to, template))
+        )
+        context, issued = data["c"], int(data["t"])
+    except (InvalidTag, ValueError, KeyError, TypeError, binascii.Error) as exc:
+        raise SecurityEmailRefused("the security email envelope is not valid") from exc
+    if time.time() - issued > get_settings().security_code_ttl_seconds + 300:
+        raise SecurityEmailRefused("the security email envelope has expired")
+    return context
+
+
 def dispatch_security_email(
     to: str, template: str, context: dict[str, Any], *, session: Any = None
 ) -> None:
@@ -212,7 +271,7 @@ def dispatch_security_email(
     validate(template, context)
     from app.workers.dispatch import dispatch, dispatch_after_commit
 
-    args = [to, template, dict(context)]
+    args = [to, template, seal(to, template, context)]
     if session is not None:
         dispatch_after_commit(session, SECURITY_EMAIL_TASK, args=args)
     else:
