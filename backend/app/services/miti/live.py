@@ -67,7 +67,7 @@ EVALUATION_TASK = "dimension_evaluation"
 
 #: How the five evaluators' prompt is named in provenance. It is not a registry
 #: prompt: `dimensions.render_prompt` builds it inline from the frozen
-#: `EvaluatorInput`, so the image version is its version.
+#: `EvaluatorInput`; `dimensions.prompt_version` is its version (AI-06).
 EVALUATOR_PROMPT = "miti.dimensions.render_prompt"
 
 
@@ -148,7 +148,7 @@ class MitiResult:
         judgement failed is not a call that produced anything. The five
         evaluators appear only when at least one of them returned a usable band
         (their prompt is inline in `dimensions.render_prompt` and versioned by
-        the image, so it is named by its task).
+        `dimensions.prompt_version`).
         """
         calls: set[tuple[str, str]] = set()
         for grade in self.skills:

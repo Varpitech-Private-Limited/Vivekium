@@ -49,6 +49,7 @@ EXTERNAL: dict[str, str] = {
     "BACKEND_INTERNAL_URL": "read by the frontend's same-origin API proxy, per request",
     "NEXT_PUBLIC_DEMO_MODE": "frontend submit handlers, not a Settings field",
     "PARAMETER_PATH": "read by core/config._load_parameters from os.environ before Settings exists",
+    "IMAGE_DIGEST": "set by Terraform; read from os.environ by api/health.py and report provenance",
 }
 
 #: `Settings` fields deliberately NOT in `.env.example`, grouped by the reason.

@@ -42,6 +42,7 @@ async def grade(
     """
     from app.prompts import registry
     from app.services import evidence_retrieval
+    from app.services.miti import dimensions
     from app.services.miti import live as miti_live
 
     result = await miti_live.evaluate_application(
@@ -60,9 +61,14 @@ async def grade(
     )
     registered = set(registry.names())
     for task_type, prompt in result.model_calls():
-        # The five evaluators' prompt is inline and versioned by the image, so
-        # the task is recorded and no registry label is claimed for it.
-        provenance.model_call(task_type, prompt if prompt in registered else None)
+        if prompt in registered:
+            provenance.model_call(task_type, prompt)
+        elif prompt == miti_live.EVALUATOR_PROMPT:
+            # The five evaluators' prompt is inline: its label is a digest of
+            # the prompt text and the rubric anchors (AI-06).
+            provenance.model_call(task_type, prompt, dimensions.prompt_version())
+        else:
+            provenance.model_call(task_type, None)
     return result
 
 

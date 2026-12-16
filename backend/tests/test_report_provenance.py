@@ -41,11 +41,12 @@ def test_the_prompt_versions_are_real_registry_labels() -> None:
         assert re.fullmatch(r"\d+\+[0-9a-f]+", version), part
 
 
-def test_a_run_with_no_accepted_model_call_claims_no_model() -> None:
+def test_a_run_with_no_accepted_model_call_claims_no_model(monkeypatch) -> None:
     """THE FALLBACK DIRECTION. Templates are recorded as templates and name no
     model and no prompt, so a report no model wrote stores NULL for both."""
     from app.services.assessment_pipeline.types import ProvenanceRecorder
 
+    monkeypatch.delenv("IMAGE_DIGEST", raising=False)
     recorder = ProvenanceRecorder()
     recorder.template("remark:Distributed Systems")
     recorder.template("probes:Kafka")
@@ -55,6 +56,7 @@ def test_a_run_with_no_accepted_model_call_claims_no_model() -> None:
         "models": [],
         "prompts": [],
         "templates": ["remark:Distributed Systems", "probes:Kafka"],
+        "build": None,
     }
 
 
@@ -88,3 +90,27 @@ def test_the_columns_exist_and_are_nullable() -> None:
     for name in ("model_id", "prompt_version", "generation_provenance_json"):
         assert name in table.columns, name
         assert table.columns[name].nullable, name
+
+
+def test_every_report_names_the_build_that_wrote_it(monkeypatch) -> None:
+    """AI-06: the deployed image digest rides in the internal provenance."""
+    from app.services.assessment_pipeline.types import ProvenanceRecorder
+
+    monkeypatch.setenv("IMAGE_DIGEST", "sha256:" + "a" * 64)
+    assert ProvenanceRecorder().as_json()["build"] == "sha256:" + "a" * 64
+
+
+def test_the_inline_evaluator_prompt_is_versioned_by_its_content(monkeypatch) -> None:
+    """AI-06: an edit to the evaluators' inline prompt or rubric text changes
+    the label a report records, so a grade can be traced to the text."""
+    from app.services.assessment_pipeline.types import ProvenanceRecorder
+    from app.services.miti import dimensions, live
+
+    before = dimensions.prompt_version()
+    assert re.fullmatch(r"inline\+[0-9a-f]{8}", before)
+    monkeypatch.setattr(dimensions, "_SYSTEM", dimensions._SYSTEM + " edited")
+    assert dimensions.prompt_version() != before
+
+    recorder = ProvenanceRecorder()
+    recorder.model_call(live.EVALUATION_TASK, live.EVALUATOR_PROMPT, before)
+    assert recorder.prompt_version() == f"{live.EVALUATOR_PROMPT}@{before}"
