@@ -122,7 +122,7 @@ jobs:
           --health-cmd "pg_isready -U pickready"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"
@@ -297,7 +297,7 @@ jobs:
           --health-cmd "pg_isready -U pickready"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"
@@ -515,7 +515,7 @@ jobs:
           --health-cmd "pg_isready -U pickready"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"
@@ -608,7 +608,7 @@ jobs:
           --health-cmd "pg_isready -U pickready"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"
