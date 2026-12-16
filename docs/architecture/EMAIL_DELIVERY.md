@@ -40,7 +40,7 @@ Entry points:
 
 | Task | Carries | Record |
 |---|---|---|
-| `pickready.send_security_email` | security codes, account-exists notice | `audit_log` |
+| `pickready.send_security_email` | security codes, account-exists notice. The code is never a task argument: it travels as an AES-GCM envelope (`security_email.seal`), bound to the recipient and template and refused after the code lifetime, so `background_jobs`, the queue and the dead-letter queue hold ciphertext | `audit_log` |
 | `pickready.send_email` | staff and client invites, BGV, support, credits, outreach | `audit_log` |
 | `pickready.send_lifecycle_email` | candidate mail (confirmation, invitation, reminder, status) | `email_log` and `audit_log` |
 
