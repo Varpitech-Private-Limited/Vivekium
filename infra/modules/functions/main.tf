@@ -17,17 +17,17 @@ locals {
   # api sets it; the web image always runs the adapter, on its PORT.
   functions = {
     api = {
-      command = ["api"], timeout = 120, memory = 1024
+      command = ["api"], timeout = 120, memory = 1024, reserved = 100
       env     = { AWS_LWA_PORT = "8000", AWS_LWA_READINESS_CHECK_PATH = "/api/health", REQUIRE_JWT_SECRET = "true" }
     }
-    web = { command = null, timeout = 30, memory = 1024, env = {} }
+    web = { command = null, timeout = 30, memory = 1024, reserved = 100, env = {} }
     worker = {
-      command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 120, memory = 1024
+      command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 120, memory = 1024, reserved = 20
       env     = { REQUIRE_JWT_SECRET = "true" }
     }
     # Also starts the video task from its bulk message (backend/app/workers/container.py).
     worker-long = {
-      command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 900, memory = 1024
+      command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 900, memory = 1024, reserved = 15
       env = {
         REQUIRE_JWT_SECRET = "true"
         MEDIA_TASK = jsonencode({
@@ -41,10 +41,16 @@ locals {
     }
     # Run by the release before `live` moves (task 3.9); the only reader of the master secret.
     migrate = {
-      command = ["lambda", "app.workers.entrypoints.migrate.lambda_handler"], timeout = 900, memory = 1024
+      command = ["lambda", "app.workers.entrypoints.migrate.lambda_handler"], timeout = 900, memory = 1024, reserved = null
       env     = { DB_SECRET_ARN = var.db_secret_arn }
     }
   }
+
+  # Reserved concurrency (W-34): a flood on the public functions cannot take the
+  # whole account pool (400 today, AWS keeps 100 unreserved) nor starve the
+  # workers, and it bounds database connections (one per instance). The worker
+  # caps cover the queue intake (waiting-person 10 + mail 2; scoring 5 + bulk 2
+  # + data-duties 1) with headroom; migrate runs once per release.
 
   # One connection per function instance (task 3.3): an instance serves one
   # request at a time, and the database closes a connection idle 5 minutes so
@@ -97,7 +103,7 @@ resource "aws_cloudwatch_log_group" "this" {
 }
 
 resource "aws_lambda_function" "this" {
-  # checkov:skip=CKV_AWS_115: reserved concurrency would carve out of a small new-account pool; queue intake is capped per event source instead
+  # checkov:skip=CKV_AWS_115: migrate runs once per release and holds none; every other function is reserved (see the comment on local.functions)
   # checkov:skip=CKV_AWS_50: X-Ray is outside the workload boundary; logs carry the request id
   for_each = local.functions
 
@@ -109,6 +115,8 @@ resource "aws_lambda_function" "this" {
   memory_size   = each.value.memory
   timeout       = each.value.timeout
   publish       = true
+
+  reserved_concurrent_executions = each.value.reserved
 
   dynamic "image_config" {
     for_each = each.value.command == null ? [] : [each.value.command]

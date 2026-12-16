@@ -419,3 +419,45 @@ def test_base_images_are_pinned_by_digest_and_node_is_a_supported_release():
         assert froms and all(re.search(r"@sha256:[0-9a-f]{64}$", f) for f in froms), (name, froms)
     frontend = (REPO / "frontend" / "Dockerfile").read_text(encoding="utf-8")
     assert "node:24-alpine" in frontend and "npm install" not in frontend
+
+
+def test_the_release_role_cannot_delete_the_database_or_a_backup():
+    """W-40: the only deletion left is the temporary release-<sha> snapshot."""
+    roles = _source(REPO / "infra" / "bootstrap" / "roles.tf")
+    guard = re.search(r'data "aws_iam_policy_document" "release_guardrails" \{(.*)\n\}', roles, re.S).group(1)
+    for action in ("rds:DeleteDBCluster", "rds:DeleteDBInstance", "rds:DeleteDBClusterAutomatedBackup",
+                   "rds:DeleteDBSnapshot", "backup:DeleteRecoveryPoint", "dynamodb:DeleteBackup"):
+        assert f'"{action}"' in guard, action
+    snap = re.search(r'sid\s*=\s*"OnlyTemporaryReleaseSnapshotsMayBeDeleted"(.*?)\n  \}', guard, re.S).group(1)
+    assert '"rds:DeleteDBClusterSnapshot"' in snap and "cluster-snapshot:release-*" in snap and "not_resources" in snap
+    release = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert 'snapshot="release-${GITHUB_SHA::12}"' in release, "release.yml no longer names its snapshots release-<sha>"
+
+
+def test_guardduty_and_config_are_in_bootstrap_and_the_release_cannot_stop_them():
+    """W-36: smallest settings, daily Config recording, MEDIUM findings mailed."""
+    detection = _source(REPO / "infra" / "bootstrap" / "detection.tf")
+    assert 'resource "aws_guardduty_detector"' in detection and "enable                       = true" in detection
+    assert 'recording_frequency = "DAILY"' in detection and "all_supported = false" in detection
+    assert 'numeric = [">=", 4]' in detection
+    roles = _source(REPO / "infra" / "bootstrap" / "roles.tf")
+    assert re.search(r'"NoSecurityServiceTampering".*?"guardduty:\*", "config:\*"', roles, re.S)
+
+
+def test_public_and_worker_functions_hold_reserved_concurrency():
+    """W-34: no WAF, so a flood is bounded by reservation (the account pool is 400,
+    AWS keeps 100 unreserved) and the budget warns at 50 and 80 percent."""
+    main = _source(MODULES / "functions" / "main.tf")
+    values = dict(re.findall(r'\b(api|web|worker|worker-long|migrate)\s*=\s*\{[^{}]*?reserved = (\d+|null)', main))
+    assert values == {"api": "100", "web": "100", "worker": "20", "worker-long": "15", "migrate": "null"}, values
+    assert sum(int(v) for v in values.values() if v != "null") <= 300
+    assert "reserved_concurrent_executions = each.value.reserved" in main
+    budget = _source(PRODUCTION / "budget.tf")
+    assert "threshold = 50" in budget and "threshold = 80" in budget
+
+
+def test_only_abandoned_raw_recording_segments_expire_by_age():
+    """INF-10: kept candidate data leaves with its job (V-30), not by a timer."""
+    storage = _source(MODULES / "storage" / "main.tf")
+    assert 'prefix = rule.value' in storage and '"assessment-raw/"' in storage
+    assert storage.count("expiration {\n        days") == 2  # incoming/ and assessment-raw/

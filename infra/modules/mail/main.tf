@@ -165,3 +165,10 @@ resource "aws_route53_record" "dmarc" {
   ttl     = 1800
   records = ["v=DMARC1; p=none"]
 }
+
+# SES refuses to send to an address that bounced or complained, account-wide,
+# on top of the application's own suppression of the events it receives
+# (INF-09; routes/email_senders.py records them from the SNS subscription above).
+resource "aws_sesv2_account_suppression_attributes" "this" {
+  suppressed_reasons = ["BOUNCE", "COMPLAINT"]
+}

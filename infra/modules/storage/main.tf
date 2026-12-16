@@ -103,6 +103,31 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     }
   }
 
+  # Raw recording segments are an intermediate: the pipeline joins them into the
+  # compressed MP4 and deletes them (services/video/processing.py). One that is
+  # still here after 30 days belongs to a failed or abandoned recording. No
+  # fixed retention exists for kept candidate data (it is removed with its job,
+  # V-30), so nothing else expires by age (INF-10).
+  dynamic "rule" {
+    for_each = each.key == "uploads" ? ["assessment-raw/"] : []
+    content {
+      id     = "abandoned-raw-recording-segments"
+      status = "Enabled"
+
+      filter {
+        prefix = rule.value
+      }
+
+      expiration {
+        days = 30
+      }
+
+      abort_incomplete_multipart_upload {
+        days_after_initiation = 1
+      }
+    }
+  }
+
   depends_on = [aws_s3_bucket_versioning.this]
 }
 

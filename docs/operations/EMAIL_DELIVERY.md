@@ -22,6 +22,8 @@ Signed in as a Workspace administrator:
 
 Measured 2026-12-15, before the release: the apex has no SPF record and `google._domainkey` does not exist.
 
+Bounces and spoofing (INF-09): SES bounce and complaint events reach the API route `/api/v1/email-senders/events/ses` through the SNS subscription in `infra/modules/mail`, which suppresses the address; the account-level suppression list for BOUNCE and COMPLAINT is on in the same module. The apex SPF record and a monitor-only DMARC record (`p=none`) are published by Terraform. **Owner step, after about two weeks of clean DMARC reports:** raise `p=none` to `p=quarantine` (with `rua=mailto:` an address you read) in `infra/modules/mail/main.tf`, because a stricter policy can send real mail to spam if a sender is missed. DNS is served by the Route 53 zone (register I-56); no Squarespace change is needed.
+
 Allow up to 24 hours for the settings to take effect.
 
 ## 2. Release

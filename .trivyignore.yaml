@@ -66,6 +66,7 @@ misconfigurations:
     paths:
       - "infra/modules/storage/main.tf"
       - "infra/bootstrap/trail.tf"
+      - "infra/bootstrap/detection.tf"
     statement: >-
       Encrypted with SSE-S3. A customer-managed key bills monthly while idle,
       against the near-zero idle cost direction (I-30 to I-38).
@@ -95,8 +96,9 @@ misconfigurations:
   - id: AWS-0095
     paths:
       - "infra/modules/observability/alarms.tf"
+      - "infra/bootstrap/detection.tf"
     statement: >-
-      Alarms cannot publish to the AWS-managed SNS key. The topic holds alarm
+      Alarms and EventBridge (GuardDuty findings) cannot publish to the AWS-managed SNS key. The topic holds alarm
       states only, and a customer-managed key would bill while idle.
 
   # AWS-0104 "Security group rule allows unrestricted egress to any IP address"
@@ -167,6 +169,7 @@ misconfigurations:
   - id: AWS-0089
     paths:
       - "infra/bootstrap/trail.tf"
+      - "infra/bootstrap/detection.tf"
       - "infra/modules/storage/main.tf"
     statement: >-
       The account trail is the access record. Server access logs are

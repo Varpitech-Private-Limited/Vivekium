@@ -447,6 +447,72 @@ data "aws_iam_policy_document" "release_guardrails" {
     resources = ["*"]
   }
 
+  # W-40 (owner 2026-12-16): the release role may not delete the database or any
+  # backup. Taking a snapshot before a schema change and pruning the old ones
+  # (scripts/release/prune-snapshots.sh) is the only deletion it keeps, and only
+  # for the temporary snapshots it names release-<sha>. Removing the cluster,
+  # an instance, any other snapshot or any automated backup is an admin-machine
+  # action. The plan guard (scripts/release/guard_plan.py) stops a replace
+  # earlier; this is the second lock if that guard is edited away.
+  statement {
+    sid    = "NoDeletingTheDatabaseOrItsBackups"
+    effect = "Deny"
+    actions = [
+      "backup:DeleteBackupVault",
+      "backup:DeleteBackupVaultAccessPolicy",
+      "backup:DeleteBackupVaultLockConfiguration",
+      "backup:DeleteRecoveryPoint",
+      "dynamodb:DeleteBackup",
+      "dynamodb:DeleteTable",
+      "rds:DeleteDBCluster",
+      "rds:DeleteDBClusterAutomatedBackup",
+      "rds:DeleteDBInstance",
+      "rds:DeleteDBInstanceAutomatedBackup",
+      "rds:DeleteDBSnapshot",
+      "rds:DeleteGlobalCluster",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid           = "OnlyTemporaryReleaseSnapshotsMayBeDeleted"
+    effect        = "Deny"
+    actions       = ["rds:DeleteDBClusterSnapshot"]
+    not_resources = ["arn:${local.partition}:rds:*:${local.account_id}:cluster-snapshot:release-*"]
+  }
+
+  # Data buckets: a release changes their settings but never removes the bucket
+  # or an object version (versions are the undo for the application's deletes).
+  statement {
+    sid     = "NoDeletingDataBucketsOrVersions"
+    effect  = "Deny"
+    actions = ["s3:DeleteBucket", "s3:DeleteObjectVersion", "s3:PutBucketVersioning"]
+    resources = [
+      "arn:${local.partition}:s3:::vivekium-uploads-*",
+      "arn:${local.partition}:s3:::vivekium-uploads-*/*",
+      "arn:${local.partition}:s3:::vivekium-media-*",
+      "arn:${local.partition}:s3:::vivekium-media-*/*",
+    ]
+  }
+
+  # Key deletion is not a deployment step (a scheduled key makes every object it
+  # protects unreadable after the window).
+  statement {
+    sid       = "NoKeyDeletion"
+    effect    = "Deny"
+    actions   = ["kms:ScheduleKeyDeletion"]
+    resources = ["*"]
+  }
+
+  # The account's threat detection and configuration record are bootstrap
+  # resources (guardduty.tf, config.tf); a release must not switch them off.
+  statement {
+    sid       = "NoSecurityServiceTampering"
+    effect    = "Deny"
+    actions   = ["guardduty:*", "config:*"]
+    resources = ["*"]
+  }
+
   # Secrets are created empty and filled by the owner; values never enter state
   # (DEVOPS_DELIVERY section 4). Nothing in a release reads application data.
   statement {
