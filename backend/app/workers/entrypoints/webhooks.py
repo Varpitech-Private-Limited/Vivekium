@@ -64,6 +64,19 @@ def _queue(name: str, kwargs: dict[str, Any]) -> tuple[int, dict]:
     return 200, {"status": "queued"}
 
 
+def _fallback_event_id(body: dict) -> str:
+    """Without the delivery header, the entity the event is about keeps two
+    customers' same-second events apart (SEC-A04); a timestamp alone does not."""
+    entities = (body.get("payload") or {}).values()
+    ids = sorted(
+        str(entity["id"])
+        for item in entities
+        if isinstance(item, dict) and isinstance((entity := item.get("entity")), dict)
+        and entity.get("id")
+    )
+    return f"{body.get('event')}:{'+'.join(ids)}:{body.get('created_at')}"
+
+
 def _razorpay(headers: dict[str, str], raw: bytes) -> tuple[int, dict]:
     # AN ABSENT SECRET REFUSES. Accepting an unsigned payment event grants
     # credits and cannot be taken back; a check that cannot run has failed.
@@ -82,7 +95,7 @@ def _razorpay(headers: dict[str, str], raw: bytes) -> tuple[int, dict]:
         return 400, {"detail": "Malformed webhook payload"}
     # Razorpay's delivery id header is the stable per-delivery identity; the
     # payload carries no event id of its own.
-    event_id = headers.get("x-razorpay-event-id") or f"{body.get('event')}:{body.get('created_at')}"
+    event_id = headers.get("x-razorpay-event-id") or _fallback_event_id(body)
     return _queue(tasks_webhooks.RAZORPAY_EVENT, {"event_id": event_id, "body": body})
 
 
