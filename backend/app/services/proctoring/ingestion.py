@@ -504,8 +504,14 @@ async def _pause(
     if completed_loss:
         # The browser reports a loss it already saw end (its batch was held
         # while it was offline). The pause is dated back by the measured
-        # duration so the clock is credited, and settled at once below.
+        # duration so the clock is credited, and settled at once below. The
+        # duration is the browser's word, so it never reaches back past the
+        # last moment the SERVER heard from the browser: a candidate whose
+        # heartbeats kept arriving was not offline, whatever the batch claims.
         started_at = run.now - timedelta(milliseconds=duration_ms)
+        heard = run.ps.last_heartbeat_at or run.ps.started_at or run.ps.consented_at
+        if heard is not None:
+            started_at = max(started_at, min(heard, run.now))
     decision = await device_pause.begin(
         run.session, run.ps, now=run.now, ref_id=event_id, config=run.config,
         started_at=started_at,

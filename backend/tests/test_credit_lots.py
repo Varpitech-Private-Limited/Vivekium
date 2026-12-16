@@ -585,3 +585,85 @@ async def test_the_balance_equals_the_live_lots_after_every_operation() -> None:
             assert await credits.balance_subunits(session, tenant_id) == 0
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_top_up_after_a_deficit_does_not_double_charge_at_expiry() -> None:
+    """SVC-02: a charge into the negative (no lot to draw) and then a grant
+    must leave the lot holding only what the ledger still counts, so the expiry
+    debit equals the unspent remainder and the balance ends at zero."""
+    engine, factory = await _factory_or_skip()
+    try:
+        async with factory() as session:
+            await _bypass(session)
+            tenant_id = await _tenant(session)
+            await session.commit()
+
+            await credits.consume(
+                session, tenant_id=tenant_id, event_type=EVENT_COMPLETED,
+                idempotency_key=f"def-1:{tenant_id}", role_classification="STEM",
+            )
+            await credits.grant(
+                session, tenant_id=tenant_id, subunits=10 * SUBUNITS_PER_CREDIT,
+                idempotency_key=f"def-2:{tenant_id}",
+            )
+            await session.commit()
+            balance = await credits.balance_subunits(session, tenant_id)
+            lot_total = sum(
+                lot.remaining_subunits
+                for lot in await credit_lots.live_lots(session, tenant_id)
+            )
+            assert lot_total == max(0, balance) > 0
+
+            await session.execute(
+                text(
+                    "UPDATE credit_lots SET expires_at = now() - interval '1 day' "
+                    "WHERE tenant_id = :tid AND remaining_subunits > 0"
+                ),
+                {"tid": str(tenant_id)},
+            )
+            await session.commit()
+            await credit_lots.expire_due(session, tenant_id)
+            await session.commit()
+            assert await credits.balance_subunits(session, tenant_id) == 0
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_the_credit_warning_email_goes_through_the_after_commit_outbox(
+    monkeypatch,
+) -> None:
+    """SVC-04: the alert is queued with the deduction's own transaction, never
+    sent from inside it."""
+    from app.workers import dispatch as dispatch_module
+
+    queued: list[tuple] = []
+    monkeypatch.setattr(
+        dispatch_module,
+        "dispatch_after_commit",
+        lambda session, name, **kw: queued.append((name, kw["args"])),
+    )
+    monkeypatch.setattr(
+        dispatch_module,
+        "dispatch",
+        lambda *a, **k: pytest.fail("a plain dispatch inside the transaction"),
+    )
+    engine, factory = await _factory_or_skip()
+    try:
+        async with factory() as session:
+            await _bypass(session)
+            tenant_id = await _tenant(session)
+            await session.commit()
+            await credits.grant(
+                session, tenant_id=tenant_id, subunits=2 * SUBUNITS_PER_CREDIT,
+                idempotency_key=f"warn-1:{tenant_id}",
+            )
+            await credits.consume(
+                session, tenant_id=tenant_id, event_type=EVENT_COMPLETED,
+                idempotency_key=f"warn-2:{tenant_id}", role_classification="STEM",
+            )
+            await session.commit()
+            assert queued == [("pickready.send_credit_warning_email", [str(tenant_id), 2])]
+    finally:
+        await engine.dispose()

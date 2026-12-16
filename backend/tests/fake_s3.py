@@ -24,6 +24,7 @@ without. The real module attribute is patched, never `sys.modules`
 """
 from __future__ import annotations
 
+import hashlib
 import itertools
 import pathlib
 from typing import Any
@@ -60,6 +61,10 @@ class FakeS3:
             raise _error("NoSuchUpload", operation)
         return upload
 
+    def _etag(self, key: str) -> str:
+        """The content hash, quoted as S3 returns it: new bytes, new ETag."""
+        return '"' + hashlib.md5(self.objects[key]).hexdigest() + '"'  # noqa: S324
+
     # ── single objects ───────────────────────────────────────────────────
     def put_object(self, *, Bucket, Key, Body, ContentType, **sse) -> dict:
         self._check(Key, "PutObject")
@@ -84,7 +89,7 @@ class FakeS3:
             raise _error("403", "HeadObject")
         if Key not in self.objects:
             raise _error("404", "HeadObject")
-        return {"ContentLength": len(self.objects[Key])}
+        return {"ContentLength": len(self.objects[Key]), "ETag": self._etag(Key)}
 
     def get_object(self, *, Bucket, Key) -> dict:
         import io
@@ -92,13 +97,16 @@ class FakeS3:
         self._check(Key, "GetObject")
         if Key not in self.objects:
             raise _error("NoSuchKey", "GetObject")
-        return {"Body": io.BytesIO(self.objects[Key])}
+        return {"Body": io.BytesIO(self.objects[Key]), "ETag": self._etag(Key)}
 
     def copy_object(self, *, Bucket, Key, CopySource, **kwargs) -> dict:
         self._check(Key, "CopyObject")
         source = CopySource["Key"]
         if source not in self.objects:
             raise _error("NoSuchKey", "CopyObject")
+        match = kwargs.get("CopySourceIfMatch")
+        if match is not None and match != self._etag(source):
+            raise _error("PreconditionFailed", "CopyObject")
         self.writes.append({"op": "CopyObject", "key": Key, "source": source, **kwargs})
         self.objects[Key] = self.objects[source]
         return {}

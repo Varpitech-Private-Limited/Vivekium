@@ -123,3 +123,19 @@ def test_the_alert_inputs_finish_fast(unit):
     assert _elapsed(lambda: jd_generation.strip_em_dashes("," + text + "x")) < BUDGET_SECONDS
     assert _elapsed(lambda: jd_generation.parse_jd_markdown("## " + text + "x")) < BUDGET_SECONDS
     assert _elapsed(lambda: jd_generation._unfence("```" + text + "x")) < BUDGET_SECONDS
+
+
+def test_the_json_fence_strip_is_linear_and_still_unwraps():
+    assert jd_generation._loads_lenient('```json\n{"a": 1}\n```') == {"a": 1}
+    assert jd_generation._loads_lenient('```\n{"a": 2}```') == {"a": 2}
+    assert (
+        _elapsed(lambda: _swallow(jd_generation._loads_lenient, "```json" + RUN + "x"))
+        < BUDGET_SECONDS
+    )
+
+
+def _swallow(fn, *args):
+    try:
+        fn(*args)
+    except ValueError:
+        pass

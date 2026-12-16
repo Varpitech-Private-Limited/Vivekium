@@ -127,9 +127,12 @@ def _loads_lenient(raw: str) -> Any:
         raise ValueError("empty response")
     text = raw.strip()
     # Strip a leading/trailing code fence if present.
-    fence = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.DOTALL)
-    if fence:
-        text = fence.group(1).strip()
+    if len(text) >= 6 and text.startswith("```") and text.endswith("```"):
+        # Plain string code: the regex form is polynomial on a long whitespace run.
+        text = text[3:-3]
+        if text.startswith("json"):
+            text = text[4:]
+        text = text.strip()
     try:
         return json.loads(text)
     except json.JSONDecodeError:

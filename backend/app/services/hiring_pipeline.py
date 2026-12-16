@@ -352,7 +352,10 @@ async def apply_transition(
                 "j.correlation_id "
                 "FROM job_candidate_links l "
                 "LEFT JOIN jobs j ON j.id = l.job_id "
-                "WHERE l.id = :lid"
+                # The row lock makes two moves on one application take turns:
+                # the second reads the first's committed status, so a terminal
+                # state cannot be overwritten by a stale read.
+                "WHERE l.id = :lid FOR UPDATE OF l"
             ),
             {"lid": str(link_id)},
         )

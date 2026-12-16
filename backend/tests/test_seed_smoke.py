@@ -61,3 +61,13 @@ def test_seeded_validation_matches_the_application_field_list():
     assert [field["key"] for field in validation["fields"]] == list(MANDATORY_KEYS)
     # Captured, never rated (spec §7).
     assert "score" not in validation and "grade" not in validation
+
+
+def test_the_mock_seed_refuses_to_run_in_production(monkeypatch):
+    """SVC-11: it fabricates report prose on existing rows."""
+    import app.scripts.seed_mock_data as m
+
+    monkeypatch.setattr(m.sys, "argv", ["seed_mock_data"])
+    monkeypatch.setattr(m, "get_settings", lambda: type("S", (), {"is_production": True})())
+    monkeypatch.setattr(m.asyncio, "run", lambda _c: pytest.fail("ran against production"))
+    assert m.main() == 2

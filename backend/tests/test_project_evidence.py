@@ -846,3 +846,15 @@ def test_the_task_type_is_registered_on_the_reasoning_tier() -> None:
 
     assert llm_providers.model_for("project_evidence") == llm_providers.MODEL_TERRA
     assert llm_providers.temperature_for("project_evidence") == 0.0
+
+
+def test_separate_archives_of_one_submission_share_one_extraction_budget() -> None:
+    """SVC-12: the budget is per submission, not per archive."""
+    archive = _zip_bytes({"blob.txt": bytes(range(256)) * 160})  # 40 KB
+    limits = small_limits(max_extracted_bytes=100_000)
+    budget = archive_safety.Budget()
+    archive_safety.extract(archive, limits, budget=budget)
+    archive_safety.extract(archive, limits, budget=budget)
+    with pytest.raises(archive_safety.ArchiveRejected) as excinfo:
+        archive_safety.extract(archive, limits, budget=budget)
+    assert "extraction limit" in excinfo.value.reason

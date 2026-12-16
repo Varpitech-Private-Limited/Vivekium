@@ -2417,6 +2417,11 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
+    if get_settings().is_production:
+        # It writes generated report prose and ratings onto real rows; template
+        # output is never presented as generation (rule 6).
+        logger.error("REFUSED: seed_mock_data never runs where real users are served.")
+        return 2
     global REFRESH_RANKINGS
     REFRESH_RANKINGS = args.refresh_rankings
     if args.dry_run:

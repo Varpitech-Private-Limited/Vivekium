@@ -248,3 +248,36 @@ def test_every_kind_has_a_sign_route_with_its_own_permission() -> None:
 
     paths = {route.path for route in uploads.router.routes if "POST" in route.methods}
     assert paths == {f"/{kind}" for kind in direct_uploads.KINDS}
+
+
+def test_bytes_put_after_the_check_are_never_copied_to_the_durable_key(stores) -> None:
+    """SVC-05: the signed link outlives `verify`, so a second PUT of other bytes
+    must not ride the first one's check into storage."""
+    store, _kv = stores
+    upload_id = _upload(store, "resume", CANDIDATE, "cv.pdf", "application/pdf", PDF)
+    swapped = b"%PDF-1.7\n" + b"y" * 200  # same size, same type, other bytes
+    store.objects[direct_uploads.incoming_key(upload_id)] = swapped
+    with pytest.raises(HTTPException) as refused:
+        _run(direct_uploads.claim(uuid.UUID(upload_id), kind="resume", user=CANDIDATE))
+    assert refused.value.status_code == 422
+    assert swapped not in store.objects.values()
+
+
+@pytest.mark.parametrize("kind,user,filename,content_type", [
+    ("resume", CANDIDATE, "cv.pdf", "application/pdf"),
+    ("compliance-document", RECRUITER, "gstin.png", "image/png"),
+])
+def test_the_same_bytes_from_two_owners_are_two_objects(
+    stores, kind, user, filename, content_type
+) -> None:
+    """SVC-06: erasing one owner's file must not delete another owner's."""
+    store, _kv = stores
+    data = PDF if kind == "resume" else PNG
+    other = types.SimpleNamespace(user_id=uuid.uuid4(), tenant_id=user.tenant_id)
+    keys = []
+    for owner in (user, other):
+        upload_id = _upload(store, kind, owner, filename, content_type, data)
+        claimed = _run(direct_uploads.claim(uuid.UUID(upload_id), kind=kind, user=owner))
+        keys.append(claimed.key)
+    assert keys[0] != keys[1]
+    assert store.objects[keys[0]] == store.objects[keys[1]] == data
