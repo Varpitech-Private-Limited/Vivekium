@@ -393,7 +393,7 @@ def test_a_bounced_inquiry_alerts_the_candidate_with_a_masked_address(
     """
     from types import SimpleNamespace
 
-    from app.api import email_senders as es_api
+    from app.api import ses_events as es_api
     from app.core.db import superadmin_scope
     from app.workers import dispatch as dispatch_mod
 

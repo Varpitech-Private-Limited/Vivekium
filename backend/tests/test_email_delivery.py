@@ -7,7 +7,7 @@ Covers:
   * that every template name the app sends has a default.
 
 SES is replaced by a fake client throughout: these tests must never hit the
-network. The resolver itself is proven in `test_company_sender_ses.py`.
+network. The resolver itself is proven in `test_email_from_identity.py`.
 """
 import uuid
 from contextlib import asynccontextmanager
@@ -80,17 +80,6 @@ async def _capture_sender(monkeypatch, *, tenant):
         session, tenant_id, "hr@corp.test", "otp", {"code": "1"}
     )
     return captured
-
-
-@pytest.fixture(autouse=True)
-def _no_default_sender(monkeypatch):
-    """No tenant here has an active default sender."""
-    from app.services import email_sender_resolution
-
-    async def _none(session, tenant_id):
-        return None
-
-    monkeypatch.setattr(email_sender_resolution, "default_active_sender", _none)
 
 
 @pytest.mark.asyncio

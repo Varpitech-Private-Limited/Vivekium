@@ -83,13 +83,6 @@ class EmailSendItem(BaseModel):
 class EmailSendIn(BaseModel):
     email_type: EmailType
     messages: list[EmailSendItem] = Field(min_length=1, max_length=50)
-    #: Optional ACTIVE corporate sender to send under (Corporate Email System
-    #: spec section 6). Validated at queue time in api/emails AND re-validated
-    #: at send time in workers/tasks, so a revocation between the two still
-    #: takes effect (spec section 11). None means the tenant's DEFAULT active
-    #: sender when one is set (Phase 6, `services/email_outbox`), else the
-    #: platform mailbox.
-    sender_id: uuid.UUID | None = None
 
 
 class EmailLogOut(BaseModel):
@@ -110,7 +103,6 @@ class EmailLogOut(BaseModel):
     sent_at: datetime | None
     # Delivery tracking (Corporate Email System spec section 8). All optional
     # so pre-0080 rows serialise unchanged.
-    sender_id: uuid.UUID | None = None
     delivered_at: datetime | None = None
     bounced_at: datetime | None = None
     complained_at: datetime | None = None

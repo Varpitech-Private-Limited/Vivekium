@@ -81,7 +81,6 @@ export const CAP = {
   manageComplianceDocuments: "manage_compliance_documents",
   manageBilling: "manage_billing",
   viewBilling: "view_billing",
-  manageEmailSenders: "manage_email_senders",
   authorizeEmailSenders: "authorize_email_senders",
   viewIntelligenceDashboards: "view_intelligence_dashboards",
   viewCandidateReports: "view_candidate_reports",

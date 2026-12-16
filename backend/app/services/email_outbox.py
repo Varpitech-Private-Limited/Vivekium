@@ -2,22 +2,17 @@
 
 Four places used to build an `EmailLog` by hand (the recruiter's send, the
 pipeline transition email, the databank invitation and the automatic
-confirmation and reminder) and none of them set `sender_id`, so a corporate
-sender a client had registered, verified and authorized was never used for a
-single email. Every one of them also dispatched the send BEFORE the request
-committed. This module is where all of that is decided once:
+confirmation and reminder), and every one of them dispatched the send BEFORE
+the request committed. This module is where all of that is decided once:
 
 WHO IT IS FROM
 --------------
-`resolve_sender` answers "which corporate sender does this email carry". A
-sender the caller named must be one of this tenant's ACTIVE senders (the early,
-actionable refusal; the worker re-checks at send time, which is the security
-boundary). No sender named means the tenant's DEFAULT active sender, and no
-default means None: the worker then sends from the platform address under the
-company name and records the fallback (`email_sender_resolution`, register
-I-20). So an automatic email with
-no human behind it still goes out under the company's own address once the
-company has picked one.
+The tenant's connected mailbox (`mailbox_service.sending_connection`,
+register I-58) is stamped on the row, and the worker sends through it. A
+tenant with no connected mailbox gets no stamp: the worker sends from the
+platform address under the company name and records the fallback
+(`email_sender_resolution`, W-45). There is no other choice to make:
+the registered company sender was removed on 2026-12-16.
 
 ONCE, WHEN IT MUST BE ONCE
 --------------------------
@@ -78,8 +73,6 @@ from app.models.email_log import (
     STATUS_QUEUED,
     EmailLog,
 )
-from app.models.email_sender import SENDER_ACTIVE, ClientEmailSender
-from app.services.email_sender_resolution import default_active_sender
 from app.services.mailbox import service as mailbox_service
 from app.workers.dispatch import dispatch_after_commit
 
@@ -87,15 +80,6 @@ logger = logging.getLogger(__name__)
 
 #: The task that delivers one queued row.
 SEND_TASK = "pickready.send_lifecycle_email"
-
-
-class SenderNotFound(LookupError):
-    """The named sender does not exist in this tenant. A 404 at the route,
-    never a 403: existence in another tenant is not confirmed."""
-
-
-class SenderNotActive(RuntimeError):
-    """The named sender exists and cannot send. A 409 at the route."""
 
 
 def confirmation_key(link_id: uuid.UUID | str) -> str:
@@ -121,32 +105,6 @@ def invitation_key(link_id: uuid.UUID | str) -> str:
     first, never be a new invitation. The key is what lets a redelivered task
     and the reconciliation's repair both run safely."""
     return f"assessment_invitation:{link_id}"
-
-
-async def resolve_sender(
-    session: AsyncSession,
-    tenant_id: uuid.UUID,
-    requested_id: uuid.UUID | None,
-) -> uuid.UUID | None:
-    """The sender an email to be queued now should carry.
-
-    Named: it must be this tenant's and ACTIVE, or this RAISES. Not named: the
-    tenant's default ACTIVE sender, or None for the platform mailbox. The
-    default being revoked in the meantime is not an error, because a revoke
-    clears the flag in the same statement.
-    """
-    if requested_id is not None:
-        sender = await session.get(ClientEmailSender, requested_id)
-        if sender is None or sender.tenant_id != tenant_id:
-            raise SenderNotFound("Sender not found")
-        if sender.status != SENDER_ACTIVE:
-            raise SenderNotActive(
-                "That sender is not active. Only an active, authorized sender "
-                "can be used for automated emails."
-            )
-        return sender.id
-    default = await default_active_sender(session, tenant_id)
-    return default.id if default is not None else None
 
 
 async def dedupe_key_exists(session: AsyncSession, key: str) -> bool:
@@ -175,7 +133,6 @@ async def queue_candidate_email(
     generated_by_ai: bool,
     edited_by_human: bool,
     sent_by: uuid.UUID | None,
-    requested_sender_id: uuid.UUID | None = None,
     dedupe_key: str | None = None,
     thread: bool | None = None,
     conversation_id: uuid.UUID | None = None,
@@ -201,17 +158,9 @@ async def queue_candidate_email(
     if thread and candidate_id is None:
         raise ValueError("a threaded email needs the candidate it is written to")
 
-    # THE COMPANY'S CONNECTED MAILBOX WINS (register I-20, 2026-12-14): company
-    # mail leaves through it, not SES. A sender the caller NAMED is still the
-    # legacy corporate-sender path until that registration is retired.
-    mailbox = (
-        await mailbox_service.sending_connection(session, tenant_id)
-        if requested_sender_id is None
-        else None
-    )
-    sender_id = (
-        None if mailbox is not None else await resolve_sender(session, tenant_id, requested_sender_id)
-    )
+    # THE COMPANY'S CONNECTED MAILBOX (I-58, W-45): company mail
+    # leaves through it, never SES. None means the recorded platform fallback.
+    mailbox = await mailbox_service.sending_connection(session, tenant_id)
 
     values = {
         "id": uuid.uuid4(),
@@ -227,7 +176,6 @@ async def queue_candidate_email(
         "edited_by_human": edited_by_human,
         "generated_by_ai": generated_by_ai,
         "sent_by": sent_by,
-        "sender_id": sender_id,
         "mailbox_connection_id": mailbox.id if mailbox is not None else None,
         "dedupe_key": dedupe_key,
         "conversation_id": conversation_id,

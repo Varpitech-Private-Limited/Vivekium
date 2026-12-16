@@ -128,7 +128,7 @@ def client() -> Any:
                     # EXPLICIT TIMEOUTS AND A BOUNDED RETRY COUNT, the rule
                     # every other boto3 client in this tree already follows
                     # (workers/dispatch, ses_service, video/processing,
-                    # email_senders/eligibility, the assessment trigger). This
+                    # the assessment trigger). This
                     # client was the exception, and it is the one reached from
                     # REQUEST HANDLERS: the resume viewer, document storage,
                     # project intake and the video routes.

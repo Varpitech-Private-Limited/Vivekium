@@ -169,8 +169,8 @@ def test_malformed_push_is_a_400(queued):
 _MAY_IMPORT_MAILBOX = {
     "app/services/mailbox", "app/api/mailboxes.py", "app/services/email_outbox.py",
     "app/workers/tasks.py", "app/workers/tasks_webhooks.py",
-    # The sender list only reads which mailbox company mail leaves from.
-    "app/api/email_senders.py",
+    # The recruiter's send refuses a tenant with no connected mailbox (W-45).
+    "app/api/emails.py",
 }
 
 
@@ -198,10 +198,11 @@ def test_security_and_platform_senders_do_not_know_mailboxes():
         )
 
 
-def test_the_send_endpoint_passes_only_the_sender_the_person_chose():
-    """Passing the resolved default sender would override the connected mailbox."""
+def test_the_send_endpoint_refuses_a_tenant_without_a_mailbox():
+    """W-45: recruiting mail a person writes goes only through a mailbox. The
+    behaviour is asserted on a database in `test_email_outbox.py`."""
     source = (pathlib.Path(__file__).resolve().parents[1] / "app/api/emails.py").read_text(encoding="utf-8")
-    assert "requested_sender_id=body.sender_id," in source
+    assert "mailbox_service.sending_connection(session, user.tenant_id) is None" in source
 
 
 def test_only_the_receivers_own_authentication_result_is_believed():

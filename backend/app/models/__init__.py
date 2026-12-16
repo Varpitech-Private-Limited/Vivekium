@@ -101,7 +101,6 @@ from app.models.compliance import (
 )
 from app.models.email_log import EMAIL_TYPES, EmailLog
 from app.models.mailbox import MailboxConnection, MailboxMessage  # noqa: F401  registers the tables
-from app.models.email_sender import ClientEmailSender
 from app.models.enums import (
     APPROVAL_CHAIN,
     ApprovalDecision,
@@ -217,7 +216,6 @@ __all__ = [
     "DOCUMENT_LABELS",
     "DOCUMENT_TYPES",
     "EMAIL_TYPES",
-    "ClientEmailSender",
     "EmailLog",
     "EmailTemplate",
     "HiringManager",

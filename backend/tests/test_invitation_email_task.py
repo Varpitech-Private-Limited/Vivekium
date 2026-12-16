@@ -5,7 +5,7 @@ WHAT CHANGED
 The invitation used to be drafted inside the recruiter's click and written by
 hand into `email_log` with no sender. It is now `pickready.send_assessment_invitation`,
 dispatched after the invitation commits, which drafts through
-`email_outbox.queue_transition_email`: the tenant's default sender is on the
+`email_outbox.queue_transition_email`: the tenant's connected mailbox is on the
 row, the row carries `assessment_invitation:<link>` as its dedupe key, and the
 send is dispatched after the TASK's commit.
 
@@ -120,7 +120,7 @@ async def _run_task(link, actor) -> dict:
 async def _invitation_rows(link) -> list[dict]:
     return await comms_world.rows(
         comms_world.factory(),
-        "SELECT id, email_type, sender_id, sent_by, dedupe_key, conversation_id, "
+        "SELECT id, email_type, mailbox_connection_id, sent_by, dedupe_key, conversation_id, "
         " status, recipient_email, body, edited_by_human "
         "FROM email_log WHERE job_candidate_link_id = :l "
         "AND email_type = 'assessment_invitation'",
@@ -138,12 +138,12 @@ async def _execute(sql: str, params: dict) -> None:
 # ── The task ─────────────────────────────────────────────────────────────────
 
 
-async def test_the_task_queues_one_invitation_from_the_default_sender_and_a_rerun_none(
+async def test_the_task_queues_one_invitation_through_the_mailbox_and_a_rerun_none(
     seeded, drafts
 ) -> None:
     world = await seeded(applicants=1, grant_subunits=STEM_REPORT)
     link = world.links[0]
-    default = await comms_world.add_sender(comms_world.factory(), world.base, is_default=True)
+    mailbox = await comms_world.add_mailbox(comms_world.factory(), world.base)
     await _invite(world, [link])
     dispatch_mod.clear_recorded()
 
@@ -153,7 +153,7 @@ async def test_the_task_queues_one_invitation_from_the_default_sender_and_a_reru
     rows = await _invitation_rows(link)
     assert len(rows) == 1
     row = rows[0]
-    assert row["sender_id"] == default
+    assert row["mailbox_connection_id"] == mailbox
     assert row["sent_by"] == world.recruiter
     assert row["dedupe_key"] == email_outbox.invitation_key(link)
     assert row["status"] == "queued"

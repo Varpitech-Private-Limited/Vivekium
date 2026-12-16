@@ -160,7 +160,7 @@ The offer gate (a declared employer must be verified by a person before an offer
 
 ## 14. Communications and verification
 
-One writer of candidate email (`email_outbox.queue_candidate_email`) resolves the sender (a named active company sender, else the tenant default, else `contact@vivekium.com` under the company name as a recorded fallback), claims the row before sending, and is idempotent per stage. Content is AI-drafted with a deterministic fallback and editable where composition is offered. The transport is Amazon SES only; `services/email_sender_resolution` decides the From (security codes `noreply@vivekium.com`, other platform mail `contact@vivekium.com`) and the fallback is recorded on `email_log`.
+One writer of candidate email (`email_outbox.queue_candidate_email`) stamps the tenant's connected mailbox (W-45; with none, `contact@vivekium.com` under the company name as a recorded fallback), claims the row before sending, and is idempotent per stage. Content is AI-drafted with a deterministic fallback and editable where composition is offered. The transport is Amazon SES only; `services/email_sender_resolution` decides the From (security codes `noreply@vivekium.com`, other platform mail `contact@vivekium.com`) and the fallback is recorded on `email_log`.
 
 Background verification: the candidate's employment history is submitted once and immutable; each hiring tenant runs its own verifications; a request carries a reply address; a person marks the result. Inbound reply threading is inert on production: `INBOUND_WEBHOOK_SECRET` and `INBOUND_EMAIL_DOMAIN` are not set (audit M1). Candidate chat is native: written to Postgres, and both chat screens poll the message list every 5 s while their tab is visible (no socket, rebuild task 3.6).
 

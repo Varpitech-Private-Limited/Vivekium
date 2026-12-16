@@ -36,7 +36,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.api import email_senders as email_senders_api
+from app.api import ses_events as ses_events_api
 from app.api.deps import (
     CurrentUser,
     get_candidate_db,
@@ -294,8 +294,8 @@ def client(world: World, monkeypatch) -> Iterator[TestClient]:
         """
         return True
 
-    monkeypatch.setattr(email_senders_api, "_verify_sns_signature", _signature_ok)
-    monkeypatch.setattr(email_senders_api, "get_settings", lambda: _Settings())
+    monkeypatch.setattr(ses_events_api, "_verify_sns_signature", _signature_ok)
+    monkeypatch.setattr(ses_events_api, "get_settings", lambda: _Settings())
 
     previous = dict(app.dependency_overrides)
     app.dependency_overrides[get_public_db] = _public_db

@@ -44,6 +44,7 @@ from app.services import department_access
 from app.services import generation_sufficiency
 from app.services import assessment_invite, email_outbox, lifecycle_email
 from app.services.audit import audit
+from app.services.mailbox import service as mailbox_service
 from app.services.yukti import projection
 
 router = APIRouter()
@@ -232,6 +233,14 @@ async def draft_emails(
     return EmailDraftsOut(email_type=body.email_type, drafts=drafts, skipped=skipped)
 
 
+#: The refusal a company with no connected mailbox sees (W-45).
+NO_MAILBOX_DETAIL = (
+    "Connect your company mailbox before sending recruiting email. "
+    "Go to Settings, Company email, and connect your Google Workspace or "
+    "Microsoft 365 hiring address."
+)
+
+
 @router.post("/send", response_model=EmailSendOut, status_code=status.HTTP_202_ACCEPTED)
 async def send_emails(
     body: EmailSendIn,
@@ -240,29 +249,22 @@ async def send_emails(
 ) -> EmailSendOut:
     """Record and queue the messages exactly as the recruiter left them.
 
-    Every `email_log` row carries the sender it will go out under: the one the
-    recruiter chose, else the tenant's default, else the platform mailbox.
+    Recruiting mail a person writes leaves ONLY through the tenant's connected
+    Gmail or Microsoft 365 mailbox (W-44, W-45). With none connected the whole
+    send is refused with a 409 that says to connect one; nothing is queued.
+    (Automatic notices, such as the assessment invitation, still go out from
+    the platform address under the company name: `email_outbox`.)
     The deliveries are dispatched AFTER the request commits, so a request that
     fails part way queues nothing at all.
     """
+    if await mailbox_service.sending_connection(session, user.tenant_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=NO_MAILBOX_DETAIL,
+        )
+
     by_link = {m.link_id: m for m in body.messages}
     targets, skipped = await _load_targets(session, user, list(by_link))
-
-    # Queue-time sender validation (Corporate Email System spec section 6):
-    # a chosen corporate sender must exist in THIS tenant and be active. The
-    # worker re-validates at send time (spec section 11), so this check is the
-    # early, actionable refusal, not the security boundary. Resolved ONCE,
-    # before any row is written, so a refusal leaves nothing behind.
-    try:
-        await email_outbox.resolve_sender(session, user.tenant_id, body.sender_id)
-    except email_outbox.SenderNotFound as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
-        ) from exc
-    except email_outbox.SenderNotActive as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
-        ) from exc
 
     logs: list[EmailLog] = []
     for link, candidate, job in targets:
@@ -280,9 +282,6 @@ async def send_emails(
             generated_by_ai=message.generated_by_ai,
             edited_by_human=message.edited_by_human,
             sent_by=user.user_id,
-            # What the person chose, not the resolved default: the connected
-            # mailbox wins unless they named a sender.
-            requested_sender_id=body.sender_id,
             candidate_name=candidate.full_name,
         )
         if log is None:

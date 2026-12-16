@@ -236,21 +236,12 @@ async def test_the_relay_sends_from_the_platform_domain_only(server, sender) -> 
     assert server.calls == []
 
 
-def test_a_company_sender_off_the_domain_becomes_the_reply_to() -> None:
-    tenant = SimpleNamespace(id="t", name="Acme Corp")
-    sender = SimpleNamespace(id="s", tenant_id="t", email="hr@acme.test", status="active")
-    identity = resolution.tenant_identity(tenant, sender)
-    assert identity.email == SENDER
-    assert identity.source == resolution.SOURCE_PLATFORM_FALLBACK
-    assert identity.reply_to == "hr@acme.test"
-
-
 @pytest.mark.parametrize("provider", ["google_smtp", "ses"])
-def test_a_company_can_never_write_as_vivekium(monkeypatch, provider) -> None:
+def test_company_mail_outside_a_mailbox_is_the_platform_fallback(monkeypatch, provider) -> None:
+    """W-45: no registered company sender exists; under either provider a
+    company's mail outside its connected mailbox leaves from the platform."""
     monkeypatch.setattr(get_settings(), "email_provider", provider)
-    tenant = SimpleNamespace(id="t", name="Acme Corp")
-    sender = SimpleNamespace(id="s", tenant_id="t", email="security@vivekium.com", status="active")
-    identity = resolution.tenant_identity(tenant, sender)
+    identity = resolution.tenant_identity(SimpleNamespace(id="t", name="Acme Corp"))
     assert identity.email == SENDER
     assert identity.source == resolution.SOURCE_PLATFORM_FALLBACK
     assert identity.reply_to is None

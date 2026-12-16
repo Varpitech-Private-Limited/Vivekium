@@ -43,7 +43,7 @@ from app.models.mailbox import (
 )
 from app.models.tenant import Tenant
 from app.services.audit import audit
-from app.services.email_senders import SenderDomainBlocked, SenderEmailInvalid, validate_business_email
+from app.services.mailbox.address import AddressDomainBlocked, AddressInvalid, validate_business_email
 from app.services.mailbox import crypto
 from app.services.mailbox.base import (
     AuthRevoked,
@@ -115,7 +115,7 @@ def _assert_company_domain(tenant: Tenant, email: str) -> None:
 def normalise_email(email: str) -> str:
     try:
         return validate_business_email(email)
-    except (SenderEmailInvalid, SenderDomainBlocked) as exc:
+    except (AddressInvalid, AddressDomainBlocked) as exc:
         raise MailboxRefused(str(exc)) from exc
 
 
