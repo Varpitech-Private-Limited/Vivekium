@@ -450,18 +450,18 @@ def test_append_enforces_the_last_two_and_fires_auto_maintenance(
 
     _skip_without_database()
     w = _World()
-    sent: list[tuple] = []
-    monkeypatch.setattr(
-        "app.services.bgv_maintenance.dispatch",
-        lambda name, args=None, **kw: sent.append((name, args)),
-        raising=False,
-    )
     import app.workers.dispatch as dispatch_mod
 
-    monkeypatch.setattr(
-        dispatch_mod, "dispatch",
-        lambda name, args=None, **kw: sent.append((name, args)),
-    )
+    # The send is queued after the commit (SVC-09), so it is read from the
+    # recorded dispatches once the transaction has committed.
+    dispatch_mod.clear_recorded()
+
+    def _sent() -> list[tuple]:
+        return [
+            (item.name, item.args)
+            for item in dispatch_mod.recorded()
+            if item.name == "pickready.send_email"
+        ]
 
     async def _flow(factory):
         # Seed the standard world (one employer 2021-2023, one pending
@@ -554,6 +554,7 @@ def test_append_enforces_the_last_two_and_fires_auto_maintenance(
                             employment_id=uuid.UUID(result["added_id"]),
                         )
             assert opened == 1
+            sent = _sent()
             assert sent and sent[-1][1][2] == "bgv_verification"
             assert sent[-1][1][1] == "people@newest.example"
             assert "/verify-employment/" in sent[-1][1][3]["body"]
