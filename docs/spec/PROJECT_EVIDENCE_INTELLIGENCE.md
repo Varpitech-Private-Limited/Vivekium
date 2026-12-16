@@ -50,7 +50,7 @@ Everything lives in `backend/app/services/projects/`:
 | `parsers.py`     | deterministic extraction, one `ParsedArtifact` per file, total (never raises on content) |
 | `repository.py`  | public-repository ingestion; provider registry keyed by host (GitHub implemented) |
 | `evidence.py`    | evidence units (dedupe, rank, cap), the Evidence Record, the reduced AI pack |
-| `ai_reasoning.py`| the ONE reasoning call (`project_evidence` task, Terra, temperature 0.0), validated deterministically |
+| `ai_reasoning.py`| the ONE reasoning call (`project_evidence` task, Terra), validated deterministically |
 | `pipeline.py`    | lifecycle orchestration, idempotency, verified deletion |
 | `context.py`     | consumption: recruiter view (words only) and the AI context block |
 

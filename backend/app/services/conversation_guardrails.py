@@ -14,7 +14,7 @@ path that previously had neither:
 * OUTBOUND. Whatever the agent says goes straight to a candidate, and the
   product's hardest rule is that NO NUMBER REACHES A CLIENT. Every other place
   that rule is kept, the conversion from an internal score to a word happens in
-  code we wrote. Here it depends on a sampled model at temperature 0.7 not
+  code we wrote. Here it depends on a sampled model not
   volunteering "that was about a 7 out of 10", which is not a guarantee either.
 
 WHY DETERMINISTIC, AND NOT A MODEL CALL

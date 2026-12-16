@@ -336,7 +336,6 @@ async def _run_credential_failure(outcome: Outcome) -> None:
                 messages=[{"role": "user", "content": "verification probe"}],
                 json_mode=False,
                 max_tokens=16,
-                temperature=llm_providers.temperature_for("extraction"),
             ),
         )
     outcome.elapsed_ms = (time.monotonic() - started) * 1000

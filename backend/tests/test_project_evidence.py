@@ -845,7 +845,6 @@ def test_the_task_type_is_registered_on_the_reasoning_tier() -> None:
     from app.config import llm_providers
 
     assert llm_providers.model_for("project_evidence") == llm_providers.MODEL_TERRA
-    assert llm_providers.temperature_for("project_evidence") == 0.0
 
 
 def test_separate_archives_of_one_submission_share_one_extraction_budget() -> None:

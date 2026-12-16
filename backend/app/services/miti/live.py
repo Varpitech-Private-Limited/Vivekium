@@ -62,13 +62,12 @@ __all__ = [
 ]
 
 #: The task type the five evaluators run under. The reasoning tier,
-#: temperature 0.0, and `config/llm_providers.py` is the closed mapping that
-#: says so. Named here so no caller can route a grading call somewhere else.
+#: and `config/llm_providers.py` is the closed mapping that says so. Named here so no caller can route a grading call somewhere else.
 EVALUATION_TASK = "dimension_evaluation"
 
 #: How the five evaluators' prompt is named in provenance. It is not a registry
 #: prompt: `dimensions.render_prompt` builds it inline from the frozen
-#: `EvaluatorInput`, so the image version is its version.
+#: `EvaluatorInput`; `dimensions.prompt_version` is its version (AI-06).
 EVALUATOR_PROMPT = "miti.dimensions.render_prompt"
 
 
@@ -149,7 +148,7 @@ class MitiResult:
         judgement failed is not a call that produced anything. The five
         evaluators appear only when at least one of them returned a usable band
         (their prompt is inline in `dimensions.render_prompt` and versioned by
-        the image, so it is named by its task).
+        `dimensions.prompt_version`).
         """
         calls: set[tuple[str, str]] = set()
         for grade in self.skills:
@@ -459,7 +458,7 @@ async def _item_invoke(
 ) -> str:
     """The real model call for the item stage, injected into `items`.
 
-    `items.EVALUATION_TASK` routes it (Terra, temperature 0.0). The session is
+    `items.EVALUATION_TASK` routes it (Terra). The session is
     passed so the router attributes the cost to this scoring run.
     """
     from app.services import llm_router

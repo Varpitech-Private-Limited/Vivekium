@@ -155,10 +155,9 @@ async def test_a_row_with_no_rubric_uses_the_general_standard_and_says_so() -> N
     assert all(text in judge.system_prompts()[0] for text in DEFAULT_RUBRIC.values())
 
 
-def test_the_item_task_is_the_judging_tier_at_temperature_zero() -> None:
+def test_the_item_task_is_the_judging_tier() -> None:
     assert items.EVALUATION_TASK == "answer_evaluation"
     assert items.EVALUATION_TASK in llm_providers.MODEL_FOR_TASK
-    assert llm_providers.TASK_TEMPERATURE[items.EVALUATION_TASK] == 0.0
 
 
 @pytest.mark.asyncio

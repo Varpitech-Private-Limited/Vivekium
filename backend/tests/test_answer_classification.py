@@ -259,7 +259,7 @@ async def test_the_transcript_is_passed_to_the_model(
             {"speaker": "candidate", "content": "About forty thousand a second."},
         ],
     )
-    # Routing policy (temperature 0.7, provider order, timeouts) is data in
+    # Routing policy (model, timeouts, budgets) is data in
     # config/llm_providers; this module must only name the task type.
     assert seen["task_type"] == "conversation_turn"
     assert "forty thousand" in seen["user"]

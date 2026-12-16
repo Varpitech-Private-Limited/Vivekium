@@ -371,7 +371,7 @@ async def _measure_question_integrity(monkey) -> Result:
     return result
 async def _measure_no_praise(monkey) -> Result:
     """No templated acknowledgment reaches a candidate, whoever wrote it. The
-    product's own canned openers are gone; a model at temperature 0.7 writes
+    product's own canned openers are gone; a sampled model writes
     them unprompted, which reads identically."""
     result = Result("no_praise")
     for opener in ("Great! ", "Understood, ", "Thanks. ", "Perfect! ", "Nice, "):

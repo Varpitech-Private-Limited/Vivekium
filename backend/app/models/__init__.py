@@ -67,6 +67,7 @@ from app.models.employment import CandidateEmployment
 from app.models.dual_mode import AssessmentConsent, VideoRecording, VideoRecordingSegment
 from app.models.voice import VoiceAnswer
 from app.models.vhint import (
+    AIFeedback,
     JoinStayAnswers,
     JobVHintSettings,
     JobVHintSettingsChange,
@@ -297,4 +298,5 @@ __all__ = [
     "JobVHintSettingsChange",
     "VHintAnalysis",
     "VHintDecision",
+    "AIFeedback",
 ]

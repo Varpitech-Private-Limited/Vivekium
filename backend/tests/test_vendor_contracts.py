@@ -432,7 +432,6 @@ def test_the_deadline_predicts_rather_than_merely_observing() -> None:
         client=None,  # type: ignore[arg-type]  # never dereferenced here
         retry_budget=3,
         max_tokens=1024,
-        temperature=0.0,
         attempt_timeout=20.0,
         deadline=time.monotonic() + 15.0,
     )
@@ -748,8 +747,7 @@ def test_the_embedding_client_raises_on_a_contract_violation(
 #
 # The two hazards this replaced were Anthropic-specific and are gone with the
 # vendor: a last-assistant-turn prefill (there is no prefill any more) and a
-# non-default temperature (a property of that vendor's models, not of this
-# transport).
+# non-default temperature (no temperature is sent to any model now, AI-05).
 
 
 def test_the_json_mode_payload_satisfies_the_published_constraint() -> None:
@@ -759,7 +757,6 @@ def test_the_json_mode_payload_satisfies_the_published_constraint() -> None:
         messages=[{"role": "user", "content": "extract this"}],
         json_mode=True,
         max_tokens=1024,
-        temperature=0.0,
     )
     assert payload["response_format"] == llm_providers.JSON_OBJECT_RESPONSE_FORMAT
     assert (
@@ -780,7 +777,6 @@ def test_the_hazard_is_recorded_when_the_required_token_is_missing() -> None:
         messages=[{"role": "user", "content": "extract this"}],
         json_mode=True,
         max_tokens=1024,
-        temperature=0.0,
     )
     payload["messages"] = [{"role": "user", "content": "extract this"}]
     hazards = vendor_contract.describe_request_hazards(
@@ -799,7 +795,6 @@ def test_a_plain_text_request_carries_no_hazard() -> None:
         messages=[{"role": "user", "content": "write the report"}],
         json_mode=False,
         max_tokens=1024,
-        temperature=0.0,
     )
     assert "response_format" not in payload
     assert (
