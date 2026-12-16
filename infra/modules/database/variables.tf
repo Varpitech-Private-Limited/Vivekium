@@ -32,7 +32,7 @@ variable "max_capacity" {
 
 variable "seconds_until_auto_pause" {
   type    = number
-  default = 300
+  default = 3600
 }
 
 variable "deletion_protection" {

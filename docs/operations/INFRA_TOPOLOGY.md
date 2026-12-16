@@ -12,7 +12,7 @@ One environment, production: AWS account `646145579297`, region `ap-south-1`, co
 | DNS | Route 53 zone for `vivekium.com` with alias records; the name servers moved from Squarespace to this zone on 2026-12-10 ([DNS_DELEGATION_2026-12-10.md](../verification/DNS_DELEGATION_2026-12-10.md)); mail stays on Google Workspace |
 | Origins | `/api/*` to the api function URL, everything else to the web function URL, `/_next/static/*` from the web assets bucket; the Razorpay and inbound-mail webhook paths to the webhooks function |
 | Origin access | Function URLs use `AWS_IAM`; CloudFront signs requests, and a Lambda@Edge function (`vivekium-edge-body-hash`) adds the body hash a signed POST needs |
-| Origin timeout | 60 s (the design asks 120 s: audit finding M3) |
+| Origin timeout | 120 s, equal to the api function timeout, one connection attempt (no edge retry re-runs work) |
 | WAF | None (proposed only if abuse appears, [DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md) section 9) |
 
 ## 2. Compute (`functions`, `webhooks`, `media_task`)
@@ -34,7 +34,7 @@ Memory is 1024 MB for each function in `functions`. The **media task** (`vivekiu
 
 | Store | Detail |
 |---|---|
-| PostgreSQL | Aurora PostgreSQL `17.11`, Serverless v2, 0 to 4 capacity units, pauses after 300 s idle; IAM database sign-in; backups kept 7 days; deletion protection on; private subnets only |
+| PostgreSQL | Aurora PostgreSQL `17.11`, Serverless v2, 0 to 4 capacity units, pauses after about one hour (3600 s) idle (owner decision W-37); no RDS Proxy (W-35, revisit when many companies use the product at once), so each function environment holds at most one connection (`DB_POOL_SIZE=1`, `DB_MAX_OVERFLOW=0`); IAM database sign-in; backups kept 7 days; deletion protection on; private subnets only |
 | Short-lived state | DynamoDB table `vivekium-state`, on demand, TTL on `expires_at` (`core/kv.py`): caches, sessions, rate limits, proctoring state, run status |
 
 No Redis is created. The readiness route `/health` still pings Redis at its localhost default; CloudFront does not route to it (audit finding L3). The release smoke test uses `/api/health`, which touches no dependency.
@@ -49,7 +49,7 @@ Five SQS queues, each with a dead-letter queue: `waiting-person` and `mail` (300
 
 ## 6. Network (`network`, `nat`)
 
-One VPC across two availability zones, public and private subnets. Gateway endpoints for S3 and DynamoDB. Outbound traffic from the private subnets goes through one NAT **instance** (`t4g.nano`, ap-south-1b, pinned image, replaced automatically on a failed health check), not a NAT gateway.
+One VPC across two availability zones, public and private subnets. Gateway endpoints for S3 and DynamoDB. Outbound traffic from the private subnets goes through one NAT **instance** (`t4g.nano`, pinned image), not a NAT gateway (owner decision W-33). It is an Auto Scaling group of one across both public subnets: each new instance takes the Elastic IP and the private default route at boot, checks its own forwarding every minute, publishes `NatForwarding`, and marks itself unhealthy after three failed checks so the group replaces it. The alarm `vivekium-production-nat-not-forwarding` fires when forwarding stops or no instance reports ([runbook](ALARM_RUNBOOK.md#nat-not-forwarding)).
 
 ## 7. Mail (`mail`)
 
