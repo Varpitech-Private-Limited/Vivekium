@@ -21,6 +21,7 @@ const conversations = vi.hoisted(() => {
   let minted = 0;
   return {
     MESSAGE_POLL_MS: 5_000,
+    MESSAGE_IDLE_MS: 900_000,
     attachmentUrl: vi.fn(),
     listMessages: vi.fn(async (): Promise<unknown[]> => []),
     listMessagesBefore: vi.fn(async () => []),

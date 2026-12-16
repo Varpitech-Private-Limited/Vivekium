@@ -156,13 +156,23 @@ export function resumeTabUrl({
  * storage migration. It is kept because a profile row written before it still
  * carries a Cloudinary URL: that host serves a real download rather than an
  * inline render only when the `fl_attachment` delivery flag is present. Any
- * other host gets the plain URL.
+ * other https host gets the plain URL; anything that is not an https URL (a
+ * `javascript:` value in a stored row, say) gets no link at all.
  */
-export function toDownloadUrl(url: string): string {
-  if (!url.includes("res.cloudinary.com")) return url;
-  if (url.includes("fl_attachment")) return url;
-  if (!url.includes("/upload/")) return url;
-  return url.replace("/upload/", "/upload/fl_attachment/");
+export function toDownloadUrl(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch (e) {
+    if (e instanceof TypeError) return null;
+    throw e;
+  }
+  if (parsed.protocol !== "https:") return null;
+  if (parsed.hostname !== "res.cloudinary.com") return url;
+  if (parsed.pathname.includes("fl_attachment")) return url;
+  if (!parsed.pathname.includes("/upload/")) return url;
+  parsed.pathname = parsed.pathname.replace("/upload/", "/upload/fl_attachment/");
+  return parsed.toString();
 }
 
 function FallbackPanel({
