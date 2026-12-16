@@ -236,7 +236,19 @@ async def get_profile(
 
     await _require_full_profile_access(session, user)
 
-    profile_query = select(Profile).where(Profile.candidate_id == candidate_id)
+    # The candidate must be linked to a job in THIS tenant (SEC-A06): the
+    # databank policies show every self-registered candidate (tenant_id NULL)
+    # to every tenant, so RLS alone does not bound this read. No link here
+    # answers 404, and only profiles a link of this tenant uses are served.
+    linked_profiles = select(JobCandidateLink.profile_id).where(
+        JobCandidateLink.candidate_id == candidate_id,
+        JobCandidateLink.tenant_id == user.tenant_id,
+    )
+    if (await session.execute(linked_profiles.limit(1))).first() is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    profile_query = select(Profile).where(
+        Profile.candidate_id == candidate_id, Profile.id.in_(linked_profiles)
+    )
     if profile_id is not None:
         profile_query = profile_query.where(Profile.id == profile_id)
     else:
