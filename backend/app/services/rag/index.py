@@ -50,13 +50,11 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config.llm_providers import EMBEDDING_CONTRACT_VERSION, EMBEDDING_MODEL
-from app.services.embeddings import EmbeddingError, embed, is_semantic
+from app.services.embeddings import EmbeddingError, embed, is_semantic, provenance_for
 from app.services.rag import chunking, contextual, sources
 
 logger = logging.getLogger(__name__)
@@ -98,28 +96,6 @@ class IndexResult:
 
 def _vector_literal(vector: list[float]) -> str:
     return "[" + ",".join(f"{value:.7f}" for value in vector) + "]"
-
-
-def provenance_for(vector: list[float] | None) -> dict[str, object]:
-    """The three provenance columns for one vector, as bind parameters.
-
-    ONE definition, shared with `rag/repair`, so the indexer and the sweep can
-    never disagree about what a stamped chunk looks like: a disagreement there
-    is a sweep that re-embeds its own output every hour with a bill as the only
-    symptom. NULL for all three when there is no vector, or when the vector is
-    the development fallback's (see the module docstring).
-    """
-    if vector is None or not is_semantic():
-        return {
-            "embedding_model": None,
-            "embedding_contract_version": None,
-            "embedding_generated_at": None,
-        }
-    return {
-        "embedding_model": EMBEDDING_MODEL,
-        "embedding_contract_version": EMBEDDING_CONTRACT_VERSION,
-        "embedding_generated_at": datetime.now(timezone.utc),
-    }
 
 
 async def _embed_batched(texts: list[str]) -> tuple[list[list[float] | None], bool]:
