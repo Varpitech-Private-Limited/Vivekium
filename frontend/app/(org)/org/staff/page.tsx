@@ -14,7 +14,7 @@ import {
   UserX,
 } from "lucide-react";
 
-import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
+import { ApiError, apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
 import type { OrgChartNode, StaffMember, StaffRole } from "@/lib/types";
 import { useAuth } from "@/lib/auth-context";
 import { CAP } from "@/lib/permissions";
@@ -96,6 +96,7 @@ export default function StaffPage() {
   const [staff, setStaff] = React.useState<StaffMember[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [forbidden, setForbidden] = React.useState(false);
   const [chart, setChart] = React.useState<OrgChartNode[] | null>(null);
   const [chartError, setChartError] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState(false);
@@ -131,6 +132,10 @@ export default function StaffPage() {
       );
       setStaff(Array.isArray(result) ? result : result.staff ?? []);
     } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        setForbidden(true);
+        return;
+      }
       setLoadError(
         error instanceof Error ? error.message : "Could not load the team."
       );
@@ -156,8 +161,8 @@ export default function StaffPage() {
 
   // Any change to the team changes the chart.
   React.useEffect(() => {
-    if (!loading) void loadChart();
-  }, [loading, staff, loadChart]);
+    if (!loading && !forbidden) void loadChart();
+  }, [loading, forbidden, staff, loadChart]);
 
   const managerOptions = React.useMemo(
     () =>
@@ -386,6 +391,18 @@ export default function StaffPage() {
   const active = staff.filter(
     (member) => member.status.toLowerCase() !== "disabled"
   ).length;
+
+  if (forbidden) {
+    return (
+      <div>
+        <PageHeader eyebrow="Company Workspace" title="Team" />
+        <ErrorState
+          title="The team is not part of your access"
+          description="Ask your Company Admin to grant you access to this page."
+        />
+      </div>
+    );
+  }
 
   return (
     <div>

@@ -95,11 +95,12 @@ def shortfall_detail(
     per_report = credits.credits_from_subunits(
         consumption_subunits(EVENT_COMPLETED, role_classification)
     )
-    short = (required - balance).quantize(Decimal("0.01"))
+    short = credits.display_amount(required - balance)
+    unit = "report" if per_report == 1 else "reports"
     people = "1 candidate" if count == 1 else f"{count} candidates"
     return (
         f"Not enough reports. Inviting {people} to this {role_word} role "
-        f"needs {per_report} reports per V-HINT Analysis, and open invitations and "
+        f"needs {per_report} {unit} per V-HINT Analysis, and open invitations and "
         "assessments already under way hold reports too: "
         f"{required} reports in all. Current balance: {balance} reports, "
         f"{short} short. Nobody was "

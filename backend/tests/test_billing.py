@@ -79,6 +79,9 @@ def test_a_grant_is_not_a_consumption_rate() -> None:
 def test_display_conversion_is_decimal_not_float() -> None:
     """0.33 credits must be exactly 0.33 on a statement, not 0.3333333333."""
     assert credits.credits_from_subunits(60) == Decimal("1.00")
+    # Every sentence says "20 reports", never "20.00 reports".
+    assert str(credits.credits_from_subunits(1200)) == "20"
+    assert str(credits.credits_from_subunits(90)) == "1.50"
     assert credits.credits_from_subunits(20) == Decimal("0.33")
     assert credits.credits_from_subunits(4) == Decimal("0.07")
     assert credits.credits_from_subunits(3) == Decimal("0.05")

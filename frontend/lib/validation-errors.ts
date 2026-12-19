@@ -40,6 +40,10 @@ export function apiErrorMessage(error: unknown): string {
       .map(issueText);
     if (issues.length) return issues.join(" · ");
   }
+  // The server names the capability for a developer; a person is told what to do.
+  if (typeof payload === "string" && /^(Missing capability|Not permitted): /.test(payload)) {
+    return "This is not part of your access. Ask an administrator to grant it.";
+  }
   if (typeof payload === "string") return payload;
   if (payload && typeof payload === "object" && "message" in payload) {
     return String((payload as { message: unknown }).message);
