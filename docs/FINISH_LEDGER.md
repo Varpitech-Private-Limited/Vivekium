@@ -25,9 +25,9 @@ Migration chain: `0152_staff_hierarchy` (down `0151_tenant_archive`), `0153_lead
 | R-002 | Dev script | `upgrade-postgres.sh` refuses every complete dump (marker check on last line) | Check last 5 lines | DONE | commit 689396e7; rerun reached restore step |
 | R-003 | Frontend tests | 24 tests fail on Node 26 (`window.localStorage` undefined) | `--no-experimental-webstorage` in vitest | DONE | `components/assessment` 133 passed |
 | R-004 | Backend tests | `scripts/test.sh` needs `python` on PATH (exit 49 without it) | Run with `backend/.venv/Scripts` on PATH. Baseline taken from CI, local full run stopped at 9% to free the shared test stack | DONE | CI run 49878704187 on 71c31d0d: success |
-| R-010 | W2 rename | "Client-Org Portal" in `org/layout.tsx:195`, `showcase-screens.tsx:96`, comments, `docs/spec/RBAC_SPECIFICATION.md` | Spec, seed and tests done by the orchestrator; `org/layout.tsx` in L-W9, showcase deleted in L-W6, backend comments in L-W8. Applied migration `0002` keeps its comment | IN_PROGRESS | |
-| R-020 | W8 | No last-owner protection, ownership transfer, reporting lines, org chart, role-change audit action, `docs/ROLES.md` | Build in L-W8 | IN_PROGRESS | |
-| R-030 | W7 | No leader guest invites, statuses, conflict surface, role brief, confirm step, server gate, leader emails | Build in L-W7 | IN_PROGRESS | |
+| R-010 | W2 rename | "Client-Org Portal" in `org/layout.tsx:195`, `showcase-screens.tsx:96`, comments, `docs/spec/RBAC_SPECIFICATION.md` | Spec, seed and tests done by the orchestrator; `org/layout.tsx` in L-W9, showcase deleted in L-W6, backend comments in L-W8. Applied migration `0002` keeps its comment | DONE | `git grep -iE "client[ _-]?org"` outside history: only applied migration `0002`; "Customer Portal" also replaced |
+| R-020 | W8 | No last-owner protection, ownership transfer, reporting lines, org chart, role-change audit action, `docs/ROLES.md` | Build in L-W8 | IN_PROGRESS | Merged; database tests run in CI on PR 171 |
+| R-030 | W7 | No leader guest invites, statuses, conflict surface, role brief, confirm step, server gate, leader emails | Build in L-W7 | IN_PROGRESS | Merged; migrations `0152`, `0153` applied to a seeded database, 31 of 31 published jobs backfilled; database tests run in CI |
 | R-040 | W5 | Landing `ProductShowcase` + `showcase-screens.tsx` + `ProductGallery` leak product UI | Delete components and assets | DONE | Components and 7 SVGs deleted; `website-spec.test.tsx`; `docs/verification/finish-2026-12-19/www-home-*.jpeg`. Live check in R-080 |
 | R-041 | W6 | Company page lacks six sections | Rebuild per Appendix A | DONE | `website-spec.test.tsx`; `www-company-*.jpeg`. Live check in R-080 |
 | R-042 | W6 | Report page has elements to remove | Per Appendix A §3 | DONE | `website-spec.test.tsx`; `www-report-*.jpeg`. Live check in R-080 |
@@ -37,14 +37,20 @@ Migration chain: `0152_staff_hierarchy` (down `0151_tenant_archive`), `0153_lead
 | R-046 | W6 | Demo form has no consent line at mobile number | Add consent line | DONE | `website-spec.test.tsx`; `www-demo-*.jpeg`. Live check in R-080 |
 | R-047 | W6 | HITEC CITY ASCII art in footer | Delete | DONE | `ascii-skyline.tsx` deleted. Live check in R-080 |
 | R-048 | W6 | `llms.txt` and `/docs` say credits | Reports | DONE | `llms.txt` fixed; `/docs` retired (F-11), 307 to `/why`. Live check in R-080 |
-| R-050 | W9 | "credits" across org billing, layout, jobs, badges, admin | "reports" | IN_PROGRESS | |
-| R-051 | W9 | Agent name "Sutra" in `job-skills.tsx`, `job-swot-analysis.tsx` | Plain wording | IN_PROGRESS | |
-| R-052 | W9 | Candidate status not in five stages | Applied, In process, Action needed, Decision, Closed | IN_PROGRESS | |
-| R-053 | W9 | Rollover three months from purchase, Trial once per customer: verify backend | Fix if wrong, tests | IN_PROGRESS | |
-| R-060 | W1 | No demo simulation | Build demo app on demo host | IN_PROGRESS | |
-| R-070 | W4 | Old docs at top level; stale README | Move to `docs/history/`, rewrite README | TODO | |
+| R-050 | W9 | "credits" across org billing, layout, jobs, badges, admin | "reports" | DONE | Merged `finish/w9-terms`; `vitest` 946 passed |
+| R-051 | W9 | Agent name "Sutra" in `job-skills.tsx`, `job-swot-analysis.tsx` | Plain wording | DONE | Merged `finish/w9-terms`; `job-skills.test.tsx` |
+| R-052 | W9 | Candidate status not in five stages | Applied, In process, Action needed, Decision, Closed | DONE | `frontend/lib/candidate-stage.ts`, test reads the backend enum (13 statuses) |
+| R-053 | W9 | Rollover three months from purchase, Trial once per customer: verify backend | Fix if wrong, tests | DONE | `backend/tests/test_plan_terms.py`; 247 billing tests passed; Trial race closed for free checkout |
+| R-060 | W1 | No demo simulation | Build demo app on demo host | DONE | Candidate and BD portals merged; 73 demo tests; 23 addresses at 1440 and 390 with no off-origin request |
+| R-070 | W4 | Old docs at top level; stale README | Move to `docs/history/`, rewrite README | IN_PROGRESS | 32 documents moved, links checked; `ARCHITECTURE.md`, `DEPLOYMENT.md`; README refreshed |
 | R-080 | W3 | Deploy finish branch via main and smoke-test live | release.yml | TODO | |
 | R-005 | Local dev | Dev database empty | Seeded with `app.scripts.seed_dev_data` | DONE | 21 users, 32 jobs; 19 pages probed: 200, or 307 to login for portals |
 | R-049 | W3 | Every marketing page logged `401 /auth/me` for signed-out visitors | Session probe waits until a page that needs it | DONE | `auth-context.test.tsx`; 10 pages at 1440 and 390: zero console errors, zero failed requests, zero overflow, 21 internal links OK |
 | R-054 | W6 | Public `/docs` published that plaintext secrets exist, and stale infrastructure | Page retired | DONE | commit in `finish/vivekium-final`; F-11 |
-| R-061 | W1 | Company Workspace and Provider demo portals | Second demo lane after the foundation merges | TODO | |
+| R-061 | W1 | Company Workspace and Provider demo portals | Second demo lane after the foundation merges | IN_PROGRESS | Lanes `finish/w1-demo-hiring`, `finish/w1-demo-admin` |
+| R-071 | W4 | Unused code and packages in the frontend | 7 files, 7 packages and 5 motion helpers removed (knip) | DONE | `tsc`, `eslint`, `vitest` 946 passed; backend `check-dead-code.py`: "No dead code" |
+| R-081 | W3 | Web image failed its scan: busybox CVE-2026-124747 has no arm64 fix in Alpine | Image moved to Debian slim | DONE | Trivy exit 0 on the built image; it serves every public page and the demo host |
+| R-082 | W3 | Web image could not build: a demo test imported a script outside `frontend/` | Script moved to `frontend/scripts/` | DONE | Local production build exit 0 |
+| R-090 | W8 | Permissions above the RBAC ceiling were advertised as refused but accepted by the API | `rbac.has_capability` enforces the ceiling; Company Admin and HR Head may manage staff below them (W-53) | IN_PROGRESS | Database tests run in CI |
+| R-091 | W9 | Click-through of every real portal at 1440 and 390 | Lanes `finish/w9-sweep-org`, `finish/w9-sweep-rest` | IN_PROGRESS | |
+| R-092 | Local dev | The local backend pointed at the live mail relay | Dead loopback port during the run; nothing had been sent | DONE | `email_log` was empty |
