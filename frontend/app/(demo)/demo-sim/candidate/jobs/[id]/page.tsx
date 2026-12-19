@@ -91,6 +91,11 @@ export default function ApplyPage() {
               <Link href={`/demo-sim/candidate/applications?application=${application.id}`}>View application</Link>
             </Button>
           </Section>
+        ) : job.status !== "Open" ? (
+          <Section title="Applications are closed">
+            <p className="text-sm">{company.name} is not taking applications for this job.</p>
+            <Button asChild className="mt-5"><Link href="/demo-sim/candidate">See open jobs</Link></Button>
+          </Section>
         ) : (
           <div className="space-y-6">
             <ResumeCard candidate={candidate} />

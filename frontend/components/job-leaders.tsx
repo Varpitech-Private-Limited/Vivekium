@@ -292,7 +292,8 @@ function LeadersCard({
                           type="date"
                           aria-label={`Due date for ${invite.name}`}
                           className="h-9 w-40"
-                          value={invite.due_at.slice(0, 10)}
+                          // en-CA writes YYYY-MM-DD, in the day this person sees.
+                          value={new Date(invite.due_at).toLocaleDateString("en-CA")}
                           disabled={busy !== null}
                           onChange={(event) => {
                             const value = event.target.value;

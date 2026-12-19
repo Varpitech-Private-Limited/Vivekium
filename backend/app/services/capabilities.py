@@ -38,7 +38,7 @@ EDIT_COMPANY_PROFILE = "edit_company_profile"
 # directly on create), but the spec's permission matrix lists it separately so
 # an HR Head can grant JD authorship without publishing rights.
 PUBLISH_JOB = "publish_job"
-# Customer Portal -> Compliance: uploading the customer's own tax and
+# Company Workspace -> Compliance: uploading the customer's own tax and
 # commercial records (Provider Portal spec §3.3). Granted to the Company Admin
 # (HR Head) alone by default — the three staff roles are otherwise identical,
 # so this is the one place the flat model deliberately does NOT flatten:
@@ -47,7 +47,7 @@ PUBLISH_JOB = "publish_job"
 # HR Head can delegate it to a specific person via the per-user overlay.
 MANAGE_COMPLIANCE_DOCUMENTS = "manage_compliance_documents"
 
-# Customer Portal -> Billing: choosing a plan, opening Razorpay Checkout, and
+# Company Workspace -> Billing: choosing a plan, opening Razorpay Checkout, and
 # changing or cancelling the subscription. Granted to the Company Admin (HR
 # Head) alone by default, for the same reason as the compliance documents above:
 # committing the company to a recurring charge is a financial act, not
@@ -148,6 +148,10 @@ VIEW_CANDIDATE_RATINGS = "view_candidate_ratings"
 #: deciding what authority that seat carries are separable, and 24 lists them
 #: as separate rows.
 ASSIGN_ROLES = "assign_roles"
+
+#: 7.1 and 7.3: handing the one Company Owner seat to a colleague. The owner's
+#: alone (migration 0152, docs/ROLES.md).
+TRANSFER_OWNERSHIP = "transfer_ownership"
 
 #: spec-doc6 C7: an integrity finding is disposed of by the HR Manager by
 #: right and by the Super Admin as an audited override, and by nobody else.
@@ -490,13 +494,22 @@ _N = Invariant.NEVER
 #: Recruiter, Hiring Manager, Interview Manager, matching CLIENT_ROLES.
 RBAC_INVARIANTS: dict[str, dict[Role, Invariant]] = {
     # | Manage staff | YES | NO* | NO | NO | NO |
+    # | Assign roles | YES | NO* | NO | NO | NO |
+    # Both HR Manager cells AMENDED to YES by the owner's statement of
+    # 2026-12-19 (register W-53): the tier beneath the owner runs the team.
+    # `role_hierarchy` keeps it strictly beneath their own rank.
     MANAGE_STAFF: {
-        Role.client: _A, Role.hr_manager: _DC, Role.recruiter: _D,
+        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _D,
         Role.hiring_manager: _D, Role.interview_manager: _D,
     },
-    # | Assign roles | YES | NO* | NO | NO | NO |
     ASSIGN_ROLES: {
-        Role.client: _A, Role.hr_manager: _DC, Role.recruiter: _D,
+        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _D,
+        Role.hiring_manager: _D, Role.interview_manager: _D,
+    },
+    # Not a 24 row. 7.1 and 7.3 give the seat's transfer to the Super Admin, so
+    # no row or overlay can hand it to anybody else.
+    TRANSFER_OWNERSHIP: {
+        Role.client: _A, Role.hr_manager: _D, Role.recruiter: _D,
         Role.hiring_manager: _D, Role.interview_manager: _D,
     },
     # | View all company jobs | YES | YES | Scoped | Scoped | Scoped |
@@ -1062,10 +1075,9 @@ for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
 
 # ── The staff hierarchy (migration 0152, docs/ROLES.md) ──────────────────────
 #
-# TRANSFER_OWNERSHIP hands the one Company Owner seat to a colleague (RBAC 7.1):
-# the owner's alone. VIEW_STAFF_AUDIT reads the staff change log: the owner and
-# the tier beneath, whose two roles hold identical grants by rule.
-TRANSFER_OWNERSHIP = "transfer_ownership"
+# TRANSFER_OWNERSHIP is the owner's alone (see its constant). VIEW_STAFF_AUDIT
+# reads the staff change log: the owner and the tier beneath, whose two roles
+# hold identical grants by rule.
 VIEW_STAFF_AUDIT = "view_staff_audit"
 
 # Appended, never interleaved (see the notes above).

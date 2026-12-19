@@ -67,12 +67,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const IDS: Record<string, string> = { "./candidate/jobs/[id]/page.tsx": "job-sales", "./candidate/assessment/[id]/page.tsx": "app-john-backend", "./company/intelligence/[key]/page.tsx": "stagnation-tracker" };
+const IDS: Record<string, string> = { "./candidate/jobs/[id]/page.tsx": "job-sales", "./candidate/assessment/[id]/page.tsx": "app-john-backend" };
+const HIRING = { id: "job-backend", applicationId: "app-jane-backend" };
+const PARAMS: Record<string, Record<string, string>> = {
+  "./company/intelligence/[key]/page.tsx": { key: "stagnation-tracker" },
+  "./company/jobs/[id]/page.tsx": HIRING,
+  "./company/jobs/[id]/vhint/page.tsx": HIRING,
+  "./company/jobs/[id]/vhint/[applicationId]/page.tsx": HIRING,
+  "./leader/[token]/page.tsx": { token: "job-fleet-rahul" },
+  "./verify-employment/[token]/page.tsx": { token: "check-jane-2" },
+};
 const files = Object.keys(pages).filter((file) => !file.includes("[...missing]"));
 
 describe("every demo page", () => {
   it.each(files)("%s has one title, the sample banner, labelled controls and no network call", async (file) => {
-    await open(file, IDS[file] ? { id: IDS[file], key: IDS[file] } : {});
+    await open(file, PARAMS[file] ?? (IDS[file] ? { id: IDS[file] } : {}));
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByText("Sample data, nothing here is real")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reset demo data" })).toBeTruthy();
@@ -151,13 +160,18 @@ describe("the journey", () => {
 describe("the company and provider pages", () => {
   const as = (id: string) => update((draft) => void (draft.session.company = id));
 
-  it("shows the team controls to the owner, and the reason to everyone else", async () => {
+  it("shows each role the team controls it has, or the reason it has none", async () => {
     await open("./company/staff/page.tsx");
     expect(screen.getByRole("button", { name: "Deactivate Arjun Sample" })).toBeTruthy();
     cleanup();
     as("p-hr");
     await open("./company/staff/page.tsx");
-    expect(screen.getByText(/Only the Company Owner can invite people/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Deactivate Arjun Sample" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /(Asha|Vikram|Meera|Gita|Dev|Rahul) Sample|Transfer/ })).toBeNull();
+    cleanup();
+    as("p-recruiter");
+    await open("./company/staff/page.tsx");
+    expect(screen.getByText(/Only the Company Owner, a Company Admin and the HR Head can invite people/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Edit|Deactivate|Permissions|Transfer/ })).toBeNull();
     cleanup();
     as("p-interviewer");
@@ -175,6 +189,17 @@ describe("the company and provider pages", () => {
     fireEvent.change(screen.getByLabelText(/^Phone/), { target: { value: "+91 90000 00000" } });
     fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
     await waitFor(() => expect(getState().staff.at(-1)).toMatchObject({ name: "Zoya Sample", status: "invited" }));
+  });
+
+  it("joins from the invitation email and appears active on the Staff page", async () => {
+    await open("./company/join/page.tsx", {}, "?invite=e-12");
+    fireEvent.click(screen.getByRole("button", { name: "Accept and join" }));
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/demo-sim/company"));
+    expect(getState().session.company).toBe("staff-nila");
+    cleanup();
+    as("p-owner");
+    await open("./company/staff/page.tsx");
+    expect(screen.queryByRole("button", { name: "Demo: accept the invitation as Nila Sample" })).toBeNull();
   });
 
   it("turns a deactivated person away at the door", async () => {

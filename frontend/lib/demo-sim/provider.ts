@@ -6,6 +6,7 @@ import { newId } from "./store";
 import type { DemoState, Job, Persona } from "./types";
 import {
   EMAIL,
+  addOwner,
   balance,
   emailInvite,
   ownerOf,
@@ -98,25 +99,11 @@ export function onboardCustomer(draft: DemoState, values: NewCustomer): void {
   const name = values.name.trim();
   const email = values.email.trim().toLowerCase();
   if (customerRecords(draft).some((item) => item.name.toLowerCase() === name.toLowerCase())) refuse("A customer with this name already exists.");
-  if (draft.staff.some((member) => member.email.toLowerCase() === email)) refuse("Someone already uses this email address.");
   const companyId = newId("co");
   const by = providerName(draft);
   draft.companies.push({ id: companyId, name, industry: values.industry, location: "", about: values.about.trim(), culture: values.culture.trim(), benefits: "" });
   draft.workspaces.push(blankWorkspace(companyId, now()));
-  const owner: StaffMember = {
-    id: newId("staff"),
-    companyId,
-    name: email.split("@")[0],
-    email,
-    phone: "",
-    role: "client",
-    department: null,
-    reportsTo: null,
-    status: "invited",
-    joined: false,
-    pins: {},
-  };
-  draft.staff.push(owner);
+  const owner = addOwner(draft, companyId, email.split("@")[0], email);
   emailInvite(draft, owner, by);
   record(draft, { companyId, team: false, actor: by, target: "Customer", summary: "Onboarded, and the Company Owner invited." });
 }

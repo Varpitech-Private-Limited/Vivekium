@@ -22,9 +22,13 @@ export const TEMPLATE_LABELS: Record<EmailTemplate, string> = {
   candidate_decision: "Decision",
   candidate_closed: "Closed",
   staff_invite: "Staff invitation",
+  employment_check: "Employment verification",
   account_deleted: "Profile deleted",
   outreach: "Outreach",
 };
+
+/** An email written without a link opens the workspace. */
+const open = (d: Record<string, string>, label: string) => ({ label, href: d.link ?? "/demo-sim/company" });
 
 type Template = (d: Record<string, string>) => RenderedEmail;
 
@@ -56,7 +60,7 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
       `${d.inviter} at ${d.company} is defining the ${d.role} role and would like your view as ${d.leaderRole}.`,
       `There are a few short questions and no password. Please answer ${d.due}. No candidate is contacted until the role is confirmed.`,
     ],
-    action: { label: "See the company workspace", href: "/demo-sim/company" },
+    action: open(d, "Answer the questions"),
   }),
   leader_reminder: (d) => ({
     subject: `Reminder: your input on ${d.role}`,
@@ -65,7 +69,7 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
       `${d.company} is waiting for your input as ${d.leaderRole} on the ${d.role} role. It is due ${d.due}.`,
       "The questions are short, and you can save and come back.",
     ],
-    action: { label: "See the company workspace", href: "/demo-sim/company" },
+    action: open(d, "Answer the questions"),
   }),
   leader_submitted: (d) => ({
     subject: `${d.leader} has answered for ${d.role}`,
@@ -74,13 +78,13 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
       `${d.leader}, ${d.leaderRole}, has sent their input for the ${d.role} role.`,
       "Read it beside the other answers, then confirm the role when everyone agrees.",
     ],
-    action: { label: "See the company workspace", href: "/demo-sim/company" },
+    action: open(d, "Read the answers"),
   }),
   leader_conflict: (d) => ({
     subject: `Two views to settle on ${d.role}`,
     heading: "Two leaders want different things",
     paragraphs: [d.first, d.second, "Choose which view the role should follow. It cannot be confirmed until this is settled."],
-    action: { label: "See the company workspace", href: "/demo-sim/company" },
+    action: open(d, "Settle it on the Leaders tab"),
   }),
   role_confirmed: (d) => ({
     subject: `${d.role} is confirmed`,
@@ -89,7 +93,7 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
       `${d.confirmer} confirmed the ${d.role} role at ${d.company}.`,
       "The job can now be published, shared by link and used to invite candidates.",
     ],
-    action: { label: "See the company workspace", href: "/demo-sim/company" },
+    action: open(d, "See the role"),
   }),
   candidate_applied: (d) => ({
     subject: `We have your application for ${d.role}`,
@@ -137,7 +141,16 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
       `You have been invited to the ${d.company} Company Workspace as ${d.staffRole}.`,
       "Accept the invitation to set up your sign-in. The link works once and expires after seven days.",
     ],
-    action: { label: "See the company workspace", href: "/demo-sim/company" },
+    action: { label: "Accept the invitation", href: `/demo-sim/company/join?invite=${d.email}` },
+  }),
+  employment_check: (d) => ({
+    subject: `Employment verification for ${d.candidate}`,
+    heading: "Please confirm a past employment",
+    paragraphs: [
+      `${d.candidate} has named ${d.employer} as an employer and agreed that ${d.company} may ask you to confirm it.`,
+      "There are a few statements to confirm, with nothing to type. The link works once.",
+    ],
+    action: open(d, "Open the form"),
   }),
   account_deleted: () => ({
     subject: "Your Vivekium profile has been deleted",
@@ -156,6 +169,7 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
   }),
 };
 
-export function renderEmail(email: Pick<DemoEmail, "template" | "data">): RenderedEmail {
-  return TEMPLATES[email.template](email.data);
+export function renderEmail(email: Pick<DemoEmail, "template" | "data"> & { id?: string }): RenderedEmail {
+  // A staff invitation is accepted by the id of its own email.
+  return TEMPLATES[email.template]({ ...email.data, email: email.id ?? "" });
 }

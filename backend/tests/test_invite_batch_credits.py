@@ -236,7 +236,7 @@ async def test_open_invitations_hold_credit_against_the_next_batch(
 
     assert refused.status_code == 402, refused.text
     detail = refused.json()["detail"]
-    assert "Not enough credits for another invitation" in detail
+    assert "Not enough reports for another invitation" in detail
     assert "3.00 reports in all" in detail
     assert await _conversations(world) == 2
 

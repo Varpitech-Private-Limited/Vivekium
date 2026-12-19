@@ -160,7 +160,7 @@ const EVERYONE: CompanyRole[] = [...CHAIN, ...TOP, "functional_head"];
 
 /** Who holds each permission by default. A test reads docs/ROLES.md and fails when the two differ. */
 export const GRANTS: Record<string, readonly CompanyRole[]> = {
-  manage_staff: OWNER,
+  manage_staff: HEADS,
   edit_job_description: TEAM,
   create_job: TEAM,
   add_compensation: TEAM,
@@ -193,7 +193,7 @@ export const GRANTS: Record<string, readonly CompanyRole[]> = {
   add_team_review_remark: CHAIN,
   view_candidate_reports: EVERYONE,
   view_candidate_ratings: EVERYONE,
-  assign_roles: OWNER,
+  assign_roles: HEADS,
   integrity_disposition: HEADS,
   view_intelligence_dashboards: [...TEAM, ...TOP],
   open_support_threads: CHAIN,
@@ -258,9 +258,9 @@ export function record(draft: DemoState, entry: Omit<AuditEntry, "id" | "at">): 
 
 const ABOUT: Record<CompanyRole, string> = {
   client: "Owns the workspace, the plan and every permission in it.",
-  recruitment_manager: "Runs the workspace day to day.",
-  hr_manager: "Owns hiring across departments and confirms each role.",
-  recruiter: "Finds candidates, keeps them informed and moves them forward.",
+  recruitment_manager: "Runs the workspace day to day and manages the team below.",
+  hr_manager: "Owns hiring across departments, confirms each role and manages the team below.",
+  recruiter: "Publishes jobs, keeps candidates informed and records decisions.",
   hiring_manager: "Writes the JD and reads each analysis.",
   interview_manager: "Reads the analysis and probing questions before an interview.",
   ceo: "Says what the company needs from the people it hires.",
@@ -277,19 +277,26 @@ export function syncPersona(draft: DemoState, member: StaffMember): void {
   Object.assign(persona, { name: member.name, email: member.email, role });
 }
 
-/** The person acting and the person acted on, both in one company, the first allowed to manage. */
+export const WHO_MANAGES = "Only the Company Owner, a Company Admin and the HR Head manage the team.";
+const LEADERS: CompanyRole[] = [...TOP, "functional_head"];
+
+/** Whether `actor` may change `target`: strictly below, and a leader only by the Company Owner. */
+export const manages = (actor: StaffMember, target: StaffMember) =>
+  actor.companyId === target.companyId && holds(actor, "manage_staff") && (manageableRoles(actor.role) as CompanyRole[]).includes(target.role);
+
+/** The person acting and the person acted on, in one company. */
 function pair(draft: DemoState, actorId: string, targetId: string): { actor: StaffMember; target: StaffMember } {
   const actor = findStaff(draft, actorId);
   const target = findStaff(draft, targetId);
   if (!actor || !target || target.companyId !== actor.companyId) return refuse("This person is not in your company.");
-  if (!holds(actor, "manage_staff")) return refuse("Only the Company Owner manages the team.");
   return { actor, target };
 }
 
 function managed(draft: DemoState, actorId: string, targetId: string): { actor: StaffMember; target: StaffMember } {
   const people = pair(draft, actorId, targetId);
-  if (people.actor === people.target) refuse("You cannot change your own role or account. Transfer ownership first.");
-  if (!(manageableRoles(people.actor.role) as CompanyRole[]).includes(people.target.role)) refuse("You can only manage people below your own role.");
+  if (!holds(people.actor, "manage_staff")) refuse(WHO_MANAGES);
+  if (people.actor === people.target) refuse(people.actor.role === "client" ? "You cannot change your own role or account. Transfer ownership first." : "You cannot change your own role or account.");
+  if (!manages(people.actor, people.target)) refuse(LEADERS.includes(people.target.role) ? "Only the Company Owner manages a CEO, an MD or a Functional Head." : "You can only manage people below your own level.");
   return people;
 }
 
@@ -315,10 +322,21 @@ export function emailInvite(draft: DemoState, member: StaffMember, inviter: stri
   });
 }
 
+/** A new company's one owner, invited. Give the company its name first. */
+export function addOwner(draft: DemoState, companyId: string, name: string, email: string): StaffMember {
+  const address = email.trim().toLowerCase();
+  if (draft.staff.some((member) => member.email.toLowerCase() === address)) refuse("Someone already uses this email address.");
+  const owner: StaffMember = {
+    id: newId("staff"), companyId, name: name.trim(), email: address, phone: "", role: "client", department: null, reportsTo: null, status: "invited", joined: false, pins: {},
+  };
+  draft.staff.push(owner);
+  return owner;
+}
+
 export function inviteStaff(draft: DemoState, actorId: string, values: StaffValues): string {
   const actor = findStaff(draft, actorId);
-  if (!actor || !holds(actor, "manage_staff")) return refuse("Only the Company Owner manages the team.");
-  if (!manageableRoles(actor.role).includes(values.role)) refuse("You can only invite people into a role below your own.");
+  if (!actor || !holds(actor, "manage_staff")) return refuse(WHO_MANAGES);
+  if (!manageableRoles(actor.role).includes(values.role)) refuse("You can only invite people into a role you manage, below your own level.");
   const email = values.email.trim().toLowerCase();
   if (!values.name.trim() || !EMAIL.test(email)) refuse("Enter a name and a valid email address.");
   if (draft.staff.some((member) => member.email.toLowerCase() === email)) refuse("Someone already uses this email address.");
@@ -350,9 +368,10 @@ export function resendInvite(draft: DemoState, actorId: string, id: string): voi
 }
 
 /** The invited person signs in, and can then be chosen in the persona switcher. */
-export function acceptInvite(draft: DemoState, id: string): void {
+export function acceptInvite(draft: DemoState, id: string, name?: string): void {
   const member = findStaff(draft, id);
   if (!member || member.status !== "invited") return refuse("This invitation is no longer open.");
+  if (name?.trim()) member.name = name.trim();
   member.status = "active";
   member.joined = true;
   draft.personas.push({
@@ -397,7 +416,7 @@ export function editStaff(
   const name = values.name.trim();
   const phone = values.phone.trim();
   if (!name) refuse("Enter a name.");
-  if (!manageableRoles(actor.role).includes(values.role)) refuse("You can only give a role below your own.");
+  if (!manageableRoles(actor.role).includes(values.role)) refuse("You can only give a role you manage, below your own level.");
   if (requiresDepartment(values.role) && !values.department) refuse("Choose the department this Functional Head leads.");
   if (values.reportsTo && values.reportsTo !== target.reportsTo && !managersFor(draft, target, values.role).some((person) => person.id === values.reportsTo)) {
     refuse("That person cannot be their manager. A manager is at the same level or higher.");

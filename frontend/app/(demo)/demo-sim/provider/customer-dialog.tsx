@@ -118,7 +118,7 @@ export function CustomerDialog({ customer, onClose }: { customer: CustomerRecord
   const { workspace } = customer;
   const archived = Boolean(workspace?.archivedAt);
   const activity = state.audit.filter((entry) => entry.companyId === customer.id).slice(0, 20);
-  const openJobs = customer.jobs.filter((job) => job.status === "Open").length;
+  const jobs = (status: string) => customer.jobs.filter((job) => job.status === status).length;
   const since = workspace?.createdAt ?? customer.signedAt;
 
   return (
@@ -145,7 +145,7 @@ export function CustomerDialog({ customer, onClose }: { customer: CustomerRecord
             <dl className="grid gap-4 sm:grid-cols-2">
               <DetailItem label="Primary contact">{customer.contact}, {customer.email}</DetailItem>
               <DetailItem label="Customer since">{since ? day(since) : "Not recorded"}</DetailItem>
-              <DetailItem label="Jobs">{customer.jobs.length} posted, {openJobs} open, {customer.jobs.length - openJobs} closed</DetailItem>
+              <DetailItem label="Jobs">{jobs("Open")} open, {jobs("Draft")} draft, {jobs("Closed")} closed</DetailItem>
               <DetailItem label="Candidates who applied">{customer.candidates}</DetailItem>
             </dl>
           </Section>

@@ -3,7 +3,7 @@
 Vocabulary (the spec is strict about this and the code follows it):
 
     Provider Portal   the Vivekium owner's console — these schemas
-    Customer Portal   a client company's own HR/recruitment dashboard
+    Company Workspace   a client company's own HR/recruitment dashboard
     Candidate Portal  the public candidate surface
 
 A "customer" is one onboarded client company, i.e. a `tenants` row. The Owner
@@ -79,7 +79,7 @@ class PrimaryContactOut(BaseModel):
     """The customer's HR Head / Client Company Admin.
 
     Sourced live from their `users` row rather than denormalised onto the
-    customer: they maintain these details themselves in the Customer Portal, so
+    customer: they maintain these details themselves in the Company Workspace, so
     a copy here would be stale the first time they edit it. The Provider views
     and never edits (spec §2.3).
     """

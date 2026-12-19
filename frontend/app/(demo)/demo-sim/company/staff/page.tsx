@@ -14,6 +14,7 @@ import { moment } from "@/lib/demo-sim/format";
 import {
   acceptInvite,
   findStaff,
+  manages,
   orgChart,
   resendInvite,
   setActive,
@@ -81,7 +82,7 @@ export default function StaffPage() {
           disabled={busy}
           aria-label={`Transfer ownership to ${member.name}`}
           title={`Make ${member.name} the Company Owner?`}
-          description="They take over the company's one owner account and you become a Company Admin, who cannot manage the team. Only the new owner can give it back."
+          description="They take over the company's one owner account and you become a Company Admin, who cannot manage leaders or other admins. Only the new owner can give it back."
           confirmLabel="Transfer ownership"
           onConfirm={() => void run((draft) => transferOwnership(draft, me.id, member.id), { title: `${member.name} is now the Company Owner`, description: "You are now a Company Admin." })}
         >
@@ -95,7 +96,7 @@ export default function StaffPage() {
     <CompanyPage
       title="Team"
       needs={["view_staff"]}
-      description={`${activeCount} team member${activeCount === 1 ? "" : "s"} with an account.${canManage ? " Manage roles and permissions for the people beneath you." : ""}`}
+      description={`${activeCount} team member${activeCount === 1 ? "" : "s"} with an account.${canManage ? " Manage roles and permissions for the people below your level." : ""}`}
       actions={
         canManage ? (
           <Button onClick={() => setDialog({ kind: "person", member: null })}>
@@ -108,8 +109,9 @@ export default function StaffPage() {
         canEdit={canManage}
         resource="the team"
         className="mb-6"
-        message={`You are ${COMPANY_ROLE_LABELS[me.role]}. Only the Company Owner can invite people, change roles or permissions, and deactivate accounts.`}
+        message={`You are ${COMPANY_ROLE_LABELS[me.role]}. Only the Company Owner, a Company Admin and the HR Head can invite people, change roles or permissions, and deactivate accounts.`}
       />
+      {canManage && me.role !== "client" ? <p className="mb-6 max-w-prose text-sm">You manage people below your own level. The Company Owner looks after admins, the HR Head and leaders.</p> : null}
       <Tabs defaultValue="team">
         <TabsList>
           <TabsTrigger value="team">Team</TabsTrigger>
@@ -136,7 +138,7 @@ export default function StaffPage() {
                       <Badge variant="outline">{STATUS[member.status]}</Badge>
                     </div>
                   </div>
-                  {canManage && member.id !== me.id ? controls(member) : null}
+                  {manages(me, member) ? controls(member) : null}
                 </li>
               );
             })}

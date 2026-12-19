@@ -34,7 +34,7 @@ export default function CompanySettingsPage() {
             })
           }
         />
-        <Section title="Sign-in and role" description="Your sign-in address stays the same. Only the Company Owner can change a role, from the Staff page.">
+        <Section title="Sign-in and role" description="Your sign-in address stays the same. Someone above your level changes your role, from the Staff page.">
           <dl className="grid gap-4 sm:grid-cols-2">
             <DetailItem label="Email">{me.email}</DetailItem>
             <DetailItem label="Role">{COMPANY_ROLE_LABELS[me.role]}</DetailItem>

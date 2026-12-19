@@ -89,7 +89,7 @@ def credits_from_subunits(subunits: int) -> Decimal:
 
 @dataclass(frozen=True)
 class BalanceSummary:
-    """What the Customer Portal billing page renders."""
+    """What the Company Workspace billing page renders."""
 
     balance_subunits: int
     granted_subunits: int

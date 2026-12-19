@@ -72,9 +72,9 @@ describe("permissions", () => {
     setPins(s, OWNER, "p-interviewer", { view_staff: true, view_dashboard: false });
     expect(holds(person("p-interviewer"), "view_staff")).toBe(true);
     expect(holds(person("p-interviewer"), "view_dashboard")).toBe(false);
-    expect(() => setPins(s, OWNER, "p-admin", { manage_staff: true })).toThrow(/can never hold/);
-    person("p-admin").pins = { manage_staff: true };
-    expect(holds(person("p-admin"), "manage_staff")).toBe(false);
+    expect(() => setPins(s, OWNER, "p-recruiter", { manage_staff: true })).toThrow(/can never hold/);
+    person("p-recruiter").pins = { manage_staff: true };
+    expect(holds(person("p-recruiter"), "manage_staff")).toBe(false);
     expect(canEverHold("recruiter", "view_email_senders")).toBe(true);
   });
 
@@ -84,16 +84,37 @@ describe("permissions", () => {
 });
 
 describe("the team", () => {
-  it("is managed by the Company Owner and nobody else", () => {
-    for (const actor of teamOf(s, NW).filter((member) => member.id !== OWNER && member.id !== "p-interviewer")) {
+  it("is managed by the owner, the admins and the HR Head, and nobody else", () => {
+    for (const actor of teamOf(s, NW).filter((member) => ![OWNER, "p-admin", "p-hr", "p-interviewer"].includes(member.id))) {
       const before = JSON.stringify(s);
-      expect(() => inviteStaff(s, actor.id, invite()), actor.role).toThrow(/Only the Company Owner/);
-      expect(() => editStaff(s, actor.id, "p-interviewer", values("p-interviewer")), actor.role).toThrow(/Only the Company Owner/);
-      expect(() => setActive(s, actor.id, "p-interviewer", false), actor.role).toThrow(/Only the Company Owner/);
-      expect(() => setPins(s, actor.id, "p-interviewer", {}), actor.role).toThrow(/Only the Company Owner/);
-      expect(() => transferOwnership(s, actor.id, "p-interviewer"), actor.role).toThrow(/Only the Company Owner/);
+      expect(() => inviteStaff(s, actor.id, invite()), actor.role).toThrow(/^Only the Company Owner/);
+      expect(() => editStaff(s, actor.id, "p-interviewer", values("p-interviewer")), actor.role).toThrow(/^Only the Company Owner/);
+      expect(() => setActive(s, actor.id, "p-interviewer", false), actor.role).toThrow(/^Only the Company Owner/);
+      expect(() => setPins(s, actor.id, "p-interviewer", {}), actor.role).toThrow(/^Only the Company Owner/);
+      expect(() => transferOwnership(s, actor.id, "p-interviewer"), actor.role).toThrow(/^Only the Company Owner/);
       expect(JSON.stringify(s)).toBe(before);
     }
+  });
+
+  it.each(["p-admin", "p-hr"])("lets %s manage strictly below, and never a peer, the owner or a leader", (actor) => {
+    const peer = actor === "p-hr" ? "p-admin" : "p-hr";
+    editStaff(s, actor, "p-recruiter", values("p-recruiter", { role: "hiring_manager" }));
+    setActive(s, actor, "p-interviewer", false);
+    expect(person(inviteStaff(s, actor, invite())).status).toBe("invited");
+    for (const id of [peer, OWNER]) expect(() => setActive(s, actor, id, false), id).toThrow(/below your own level/);
+    for (const id of ["p-staff-ceo", "p-staff-md", "p-functional"]) expect(() => setActive(s, actor, id, false), id).toThrow(/Only the Company Owner manages a CEO/);
+    expect(() => setActive(s, actor, actor, false)).toThrow(/your own role/);
+    for (const role of ["recruitment_manager", "hr_manager", "ceo", "functional_head"] as const) {
+      expect(() => inviteStaff(s, actor, invite({ email: "c@northwind.example", role, department: "Planning" })), role).toThrow(/a role you manage/);
+      expect(() => editStaff(s, actor, "p-manager", values("p-manager", { role, department: "Planning" })), role).toThrow(/a role you manage/);
+    }
+    expect(() => transferOwnership(s, actor, peer)).toThrow(/Only the Company Owner can transfer/);
+  });
+
+  it("lets an admin grant only what an admin holds", () => {
+    setPins(s, "p-admin", "p-interviewer", { view_staff: true });
+    expect(holds(person("p-interviewer"), "view_staff")).toBe(true);
+    expect(() => setPins(s, "p-admin", "p-recruiter", { authorize_email_senders: true })).toThrow(/you hold yourself/);
   });
 
   it("refuses another company, and changing yourself", () => {
@@ -111,7 +132,7 @@ describe("the team", () => {
     expect(s.emails[0]).toMatchObject({ template: "staff_invite", to: "zoya.sample@northwind.example" });
     expect(() => inviteStaff(s, OWNER, invite())).toThrow(/already uses/);
     expect(() => inviteStaff(s, OWNER, invite({ email: "b@northwind.example", role: "functional_head" }))).toThrow(/department/);
-    expect(() => inviteStaff(s, OWNER, invite({ email: "b@northwind.example", role: "client" }))).toThrow(/below your own/);
+    expect(() => inviteStaff(s, OWNER, invite({ email: "b@northwind.example", role: "client" }))).toThrow(/below your own level/);
     acceptInvite(s, id);
     expect(s.personas.find((item) => item.id === id)).toMatchObject({ portal: "company", role: "Recruiter" });
     expect(() => acceptInvite(s, id)).toThrow(/no longer open/);

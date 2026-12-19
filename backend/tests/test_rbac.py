@@ -98,8 +98,8 @@ def test_the_flat_model_diverges_only_where_24_says_so() -> None:
     expected = set(HIRING_MANAGER_CONTROLLED) | {
         # 24: "Reject JD" is the HR Manager's and the Super Admin's.
         REJECT_JD,
-        # 7.3 / 24: staff and role administration is the Super Admin's, and
-        # the HR Manager's cell is the conservative NO*.
+        # 7.3 / 24, as the owner amended it on 2026-12-19: role administration
+        # is the Super Admin's and the HR Manager's, never the Recruiter's.
         ASSIGN_ROLES,
         # spec-doc6 C7: HR Manager by right, Super Admin by audited override.
         INTEGRITY_DISPOSITION,

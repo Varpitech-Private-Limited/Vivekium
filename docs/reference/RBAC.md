@@ -104,8 +104,11 @@ row could switch off is not that. This is the same two-layer shape
 `services/hiring/layers.py` already uses: BOUNDS may tune, INVARIANTS may not
 be suspended.
 
-`rbac.apply_invariant_ceiling` also trims the capability list `/auth/me`
-returns, so the product does not render a control the API will refuse.
+`rbac.has_capability` applies the same ceiling (`rbac.apply_invariant_ceiling`)
+before it reads a grant, so a route gated by `require_capability` alone refuses
+what `decide` refuses. The same function trims the list `/auth/me` returns:
+what is advertised is what is enforced. Until 2026-12-19 `has_capability` read
+the grant alone and such a route accepted the grants listed in section 3.
 
 ### The asterisks are encoded, not flattened
 
@@ -134,8 +137,8 @@ Column order matches RBAC 24. `SA` = Client Super Admin (`Role.client`).
 
 | RBAC 24 capability | Repo capability | SA | HR | Rec | HM | IM |
 |---|---|---|---|---|---|---|
-| Manage staff | `manage_staff` | ALLOW | DENY\* | DENY | DENY | DENY |
-| Assign roles | `assign_roles` | ALLOW | DENY\* | DENY | DENY | DENY |
+| Manage staff | `manage_staff` | ALLOW | ALLOW (amended) | DENY | DENY | DENY |
+| Assign roles | `assign_roles` | ALLOW | ALLOW (amended) | DENY | DENY | DENY |
 | View all company jobs | `view_company_jobs` | ALLOW | ALLOW | SCOPED | SCOPED | SCOPED |
 | Create initial JD | `create_job` | ALLOW | ALLOW | ALLOW | ALLOW\*\* | DENY |
 | Generate initial JD | `create_job` | ALLOW | ALLOW | ALLOW | ALLOW\*\* | DENY |
@@ -161,6 +164,20 @@ Column order matches RBAC 24. `SA` = Client Super Admin (`Role.client`).
 Where two RBAC rows map onto one repo capability ("Create"/"Generate initial
 JD", "Shortlist"/"Reject candidates"), the two rows carry identical values in
 RBAC 24, so nothing is lost by collapsing them.
+
+### Two cells the owner amended: HR Manager, staff and roles
+
+RBAC 24 marked Manage staff and Assign roles NO\* for the HR Manager. The owner's
+statement of 2026-12-19 (register W-53) makes them YES for the HR Manager and the
+Recruitment Manager, strictly beneath their own rank
+(`role_hierarchy.can_manage`). [../ROLES.md](../ROLES.md) states the rules.
+
+### Team Review is an opinion, not a decision
+
+Both write routes (`PUT /candidates/links/{link_id}/team-reviews` and the
+dashboard's `PUT .../team-review`) follow `team_review.require_reviewer`:
+`add_team_review_remark`, plus `view_candidate_ratings` on that job, so a per-job
+role must be assigned to it.
 
 ### The one cell that departs from RBAC 24: HR Manager publish
 
@@ -191,25 +208,24 @@ which is what its rank in `role_hierarchy.HIERARCHY` already meant.
 
 ### Grants that exceed the ceiling
 
-Six grants predate the specification and sit above its ceiling. All six come
-from the flat staff model CLAUDE.md records as a client decision. All six are
-refused at runtime and removed from the advertised capability list, and all six
-are enumerated in `KNOWN_GRANTS_ABOVE_THE_CEILING`
-(`tests/test_rbac_conformance.py`) with a per-row test proving the refusal.
+Six grants predate the specification and sit above its ceiling. All come from
+the flat staff model. All are inert: `rbac.has_capability` and `rbac.decide`
+refuse them from the default template, a tenant row or a per-user overlay alike,
+and they are not advertised. They are enumerated in
+`KNOWN_GRANTS_ABOVE_THE_CEILING` (`tests/test_rbac_conformance.py`) with
+per-row tests proving the refusal.
 
 | Role | Capability | RBAC 24 says |
 |---|---|---|
-| HR Manager | `manage_staff` | NO\* |
-| HR Manager | `assign_roles` | NO\* |
-| HR Manager | `publish_job` | YES\*, withheld against 9.6 |
+| HR Manager, Recruitment Manager | `publish_job` | YES\*, withheld against 9.6 |
 | Recruiter | `manage_staff` | NO |
 | Hiring Manager | `publish_job` | NO |
 | Hiring Manager | `decide_profile` | NO\* |
 | Hiring Manager | `update_pipeline_status` | NO\* |
 
 Narrowing the underlying `role_permissions` rows is a live-data change with a
-support consequence and is left for a product decision. A seventh divergence
-fails a test.
+support consequence and is left for a product decision. A new divergence fails
+a test.
 
 ---
 
@@ -549,7 +565,7 @@ rather than a person's sign-in.
 | Rule | Enforced by |
 |---|---|
 | Permissions are data | `role_permissions` + `users.permissions_json`, `require_capability` |
-| RBAC 24 ceiling | `capabilities.RBAC_INVARIANTS`, applied in `rbac.decide` |
+| RBAC 24 ceiling | `capabilities.RBAC_INVARIANTS`, applied in `rbac.decide` and `rbac.has_capability` |
 | Tenant isolation | Postgres RLS (real boundary) + `rbac.decide` cross-tenant branch (defence in depth) |
 | Per-job scope | `job_assignments` + `rbac.decide` |
 | Cardinality | Partial unique indexes (migration 0061), proven to fire in `test_rbac_cardinality.py` |

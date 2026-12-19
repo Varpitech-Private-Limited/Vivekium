@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { check, parseRows, realRoutes } from "../../../scripts/check-demo-coverage.mjs";
+import { check, parseRows, realRoutes } from "../../scripts/check-demo-coverage.mjs";
 
 describe("the demo coverage check", () => {
   const rows = parseRows(

@@ -309,7 +309,7 @@ export function DashboardSummaryView() {
   return (
     <div>
       <PageHeader
-        eyebrow="Customer Portal"
+        eyebrow="Company Workspace"
         title="Dashboard"
         description="Funnel volumes across the jobs assigned to you."
         actions={

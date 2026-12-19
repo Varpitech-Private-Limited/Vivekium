@@ -53,7 +53,7 @@ class Candidate(Base, UUIDPKMixin, CreatedAtMixin):
     # Same boolean-with-timestamp pattern the proctoring session uses for its
     # consent stamp, stored beside `consent_databank` because they answer the
     # same class of question. Semantics of each pair:
-    #   True  = retain for future jobs (client portal Download enabled)
+    #   True  = retain for future jobs (Company Workspace Download enabled)
     #   False = this job only (View-only)
     #   NULL  = never asked, treated as False, the safe direction
     # Read ONLY through services/retention_consent.py so the NULL rule cannot

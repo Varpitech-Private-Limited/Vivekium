@@ -7,7 +7,7 @@ describes a company-level statement of what this organisation is, gathered
 behind guiding questions rather than an empty textbox, editable afterwards, and
 read by the job setup that follows. `Company.about_company`, `work_life` and
 `benefits_text` are exactly that: the sections a client authors once on
-Customer Portal -> Company Profile, which every new job SNAPSHOTS at creation
+Company Workspace -> Company Profile, which every new job SNAPSHOTS at creation
 and which the research agent can draft for a person to edit.
 
 Building a second company-level questionnaire beside it would give one product

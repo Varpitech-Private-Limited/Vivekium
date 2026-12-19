@@ -16,6 +16,12 @@
 > HR Manager's Publish cell (section 24 matrix, now NO), the section 9.6 publishing rule
 > and the section 17 lifecycle gain an HR approval step. The amendments are recorded in
 > `docs/decisions/REGISTER.md` (J-10 to J-16); read them with sections 9.6, 17 and 24.
+>
+> **Amended by the owner on 2026-12-19 (register W-53):** the HR Manager's Manage staff
+> and Assign roles cells in section 24 are now YES, for the HR Manager and the Recruitment
+> Manager (shown as HR Head and Company Admin), strictly beneath their own level and
+> granting only what they hold. Section 6 is read with the strict hierarchy in
+> `docs/ROLES.md`. Section 7.1 (exactly one Super Admin) is unchanged.
 
 ## 1. Purpose
 
@@ -1011,8 +1017,8 @@ The following matrix defines the baseline permissions.
 
 | Capability | Super Admin | HR Manager | Recruiter | Hiring Manager | Interview Manager |
 |---|---|---|---|---|---|
-| Manage staff | YES | NO* | NO | NO | NO |
-| Assign roles | YES | NO* | NO | NO | NO |
+| Manage staff | YES | YES (amended 2026-12-19) | NO | NO | NO |
+| Assign roles | YES | YES (amended 2026-12-19) | NO | NO | NO |
 | View all company jobs | YES | YES | Scoped | Scoped | Scoped |
 | Create initial JD | YES | YES | YES | YES** | NO |
 | Generate initial JD | YES | YES | YES | YES** | NO |

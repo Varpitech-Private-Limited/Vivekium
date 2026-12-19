@@ -984,7 +984,7 @@ export interface DashboardSummary {
 
 // ---- AI Dashboard: REMOVED (spec 30) ----
 // `AIGradeCount`, `AIAssessmentFunnel`, `AIFrameworkHealth` and `AIDashboard`
-// lived here. The feature was removed from the customer portal entirely: the
+// lived here. The feature was removed from the Company Workspace entirely: the
 // page, the component, the route and its response schemas all went in the same
 // change, so these types described a payload nothing sends.
 
