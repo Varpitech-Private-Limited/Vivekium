@@ -3,7 +3,7 @@
 THE FOURTH PORTAL
 -----------------
     Provider Portal   the Vivekium owner's console            /admin  -> /provider
-    Customer Portal   a client company's own dashboard         /org    -> /companies
+    Company Workspace   a client company's own dashboard         /org    -> /companies
     Candidate Portal  the public candidate surface             /portal -> /portal
     BD Portal         the sales pipeline that FINDS customers  /bd     -> /bd
 

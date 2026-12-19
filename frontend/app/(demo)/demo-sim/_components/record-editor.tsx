@@ -167,7 +167,7 @@ export function RecordEditor<K extends string>({
 }
 
 /** Takes the wiring `FormField` adds and puts it on the trigger. */
-function ChoiceField({
+export function ChoiceField({
   id,
   value,
   options,

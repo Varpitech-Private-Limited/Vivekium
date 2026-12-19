@@ -114,14 +114,6 @@ function endOfDay(date: string): string {
   return new Date(`${date}T23:59:59`).toISOString();
 }
 
-/** The calendar day a stored deadline falls on where this person is. */
-function localDate(value: string): string {
-  const at = new Date(value);
-  return [at.getFullYear(), at.getMonth() + 1, at.getDate()]
-    .map((part) => String(part).padStart(2, "0"))
-    .join("-");
-}
-
 /** Saves on leaving the field: a date is typed in three parts, and each part
  *  already reads as a whole date. */
 function DueDateInput({
@@ -133,7 +125,8 @@ function DueDateInput({
   disabled: boolean;
   onChange: (date: string) => void;
 }) {
-  const saved = localDate(invite.due_at);
+  // en-CA writes YYYY-MM-DD, in the day this person sees.
+  const saved = new Date(invite.due_at).toLocaleDateString("en-CA");
   const [value, setValue] = React.useState(saved);
   return (
     <Input

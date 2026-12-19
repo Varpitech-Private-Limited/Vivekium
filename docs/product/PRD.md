@@ -12,7 +12,7 @@ Vivekium (Varpitech Private Limited, V-22; formerly ReadyPick) is a multi-tenant
 | Workspace | Users | Purpose |
 |---|---|---|
 | Provider | Vivekium owner and operators | Provision customers and BD accounts, inspect customer health, view portfolio billing; read-only over customer data |
-| Company (Customer Portal) | Company staff, leadership, department heads | Jobs, candidate review, assessments, compliance, staff, billing, hiring decisions |
+| Company Workspace | Company staff, leadership, department heads | Jobs, candidate review, assessments, compliance, staff, billing, hiring decisions |
 | Candidate | Applicants and sourced candidates | Reusable profile and resume, apply, take an invited assessment, track applications, message the company |
 | Business development | Vivekium BD users | Leads, AI-assisted reach, conversion of signed prospects into customers |
 

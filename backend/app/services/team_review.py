@@ -47,7 +47,13 @@ this module returns anything a UI could render as disapproval.
 """
 from __future__ import annotations
 
-from app.services import rating
+import uuid
+
+from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.services import capabilities as caps
+from app.services import rating, rbac
 
 __all__ = [
     "VERDICT_PASS",
@@ -58,6 +64,7 @@ __all__ = [
     "GRADES_FOR_VERDICT",
     "verdict_for_grade",
     "agrees_with_grade",
+    "require_reviewer",
 ]
 
 #: Machine values. Stored in `candidate_team_reviews.rating`, accepted by the
@@ -134,3 +141,32 @@ def agrees_with_grade(verdict: str, grade: str | None) -> bool:
     if grade is None:
         return True
     return grade in GRADES_FOR_VERDICT[verdict]
+
+
+async def require_reviewer(
+    session: AsyncSession, user: rbac.Principal, job_id: uuid.UUID
+) -> None:
+    """The one rule for writing a Team Review, for both routes that do it
+    (`api/dashboard` and `api/candidates`).
+
+    RBAC 24 grants the remark to every panel member; the Interview Manager's is
+    scoped to their jobs (403). It marks SEEING the candidate as scoped for all
+    three per-job roles, and remarking on a candidate you may not see is
+    incoherent, so that is required too (404, the answer the view gives). Never
+    `decide_profile`: a remark is an opinion on the panel, not a decision.
+    """
+    resource = await rbac.load_job_resource(session, job_id)
+    if resource is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    principal = rbac.Principal(
+        user_id=user.user_id, tenant_id=user.tenant_id, role=user.role
+    )
+    remark = await rbac.authorize(
+        session, principal, caps.ADD_TEAM_REVIEW_REMARK, resource
+    )
+    rbac.raise_for(remark, caps.ADD_TEAM_REVIEW_REMARK)
+    view = await rbac.authorize(
+        session, principal, caps.VIEW_CANDIDATE_RATINGS, resource
+    )
+    if not view.allowed:
+        raise HTTPException(status_code=404, detail="Not found")

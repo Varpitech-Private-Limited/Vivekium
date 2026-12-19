@@ -136,6 +136,7 @@ export function MainResumeCard({
             ref={inputRef}
             id="main-resume-file"
             type="file"
+            aria-label="Choose a new main resume"
             accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             disabled={uploading}
             onChange={(event) => {

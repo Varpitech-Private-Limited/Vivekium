@@ -66,7 +66,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe("the customer portal navigation", () => {
+describe("the Company Workspace navigation", () => {
   it("offers Leadership Intelligence to a leader who authors it", () => {
     held.add(CAP.authorLeadershipIntelligence);
     expect(navHrefs()).toContain("/org/leadership");

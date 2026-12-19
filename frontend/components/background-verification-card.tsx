@@ -98,9 +98,9 @@ export function BackgroundVerificationCard() {
         // own explicit action, this button is it.
         latest = await apiPost<BgvList>(`/portal/me/bgv/${added.id}/dispatch`);
         toast({
-          title: "Inquiry sent",
+          title: "Inquiry recorded",
           description:
-            "We emailed the employer. Following up with them is up to you.",
+            "We are emailing the employer now. The status here changes once it is sent. Following up with them is up to you.",
         });
       }
       setData(latest);
@@ -128,7 +128,10 @@ export function BackgroundVerificationCard() {
     setBusy(true);
     try {
       setData(await apiPost<BgvList>(`/portal/me/bgv/${inquiry.id}/dispatch`));
-      toast({ title: "Inquiry sent" });
+      toast({
+        title: "Trying again",
+        description: "The status here changes once the inquiry is sent.",
+      });
     } catch (error) {
       toast({
         title: "Inquiry not sent",

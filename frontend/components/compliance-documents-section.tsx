@@ -62,7 +62,7 @@ export function ComplianceDocumentsSection({
       <p className="text-sm">
         {editable
           ? `Filed by your company and visible to Vivekium. ${UPLOAD_HINT}`
-          : "Filed by the customer's HR Head. Read-only."}
+          : "Filed by the customer. Read-only."}
       </p>
 
       {GROUP_ORDER.map((group) => {

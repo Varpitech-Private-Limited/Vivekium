@@ -81,7 +81,7 @@ export function CustomerDetailPanel({
         </DialogHeader>
 
         {loading || !customer ? (
-          <p className="py-10 text-center text-sm">
+          <p role="status" className="py-10 text-center text-sm">
             Loading customer
           </p>
         ) : (
@@ -127,7 +127,7 @@ export function CustomerDetailPanel({
 
             <section>
               <h3 className="mb-2 text-subheading font-semibold">
-                Primary Contact (HR Head)
+                Primary Contact (Super Admin)
               </h3>
               <dl className="grid gap-3 sm:grid-cols-2">
                 <div className="flex items-center gap-2">

@@ -1398,7 +1398,19 @@ async def get_staff_permissions(
     role_defaults = await rbac.resolve_role_capabilities(
         session, user.tenant_id, staff_user.role
     )
-    overrides = rbac.sanitize_overrides(staff_user.permissions_json)
+    # Only what this role can hold at all: a switch the ceiling keeps off is not
+    # offered, and neither is a platform-only one. A stored pin for either is
+    # inert and goes away on the next save.
+    holdable = [
+        c
+        for c in rbac.apply_invariant_ceiling(staff_user.role, caps.ALL_CAPABILITIES)
+        if c in caps.DEFAULT_PERMISSION_MATRIX[Role.client]
+    ]
+    overrides = {
+        c: allowed
+        for c, allowed in rbac.sanitize_overrides(staff_user.permissions_json).items()
+        if c in holdable
+    }
     effective = await rbac.resolve_role_capabilities(
         session, user.tenant_id, staff_user.role, staff_user.id
     )
@@ -1413,7 +1425,7 @@ async def get_staff_permissions(
         role_label=role_hierarchy.ROLE_LABELS.get(staff_user.role),
         full_name=staff_user.full_name,
         email=staff_user.email,
-        all_capabilities=list(caps.ALL_CAPABILITIES),
+        all_capabilities=holdable,
         role_defaults=role_defaults,
         overrides=overrides,
         effective=effective,
@@ -1476,6 +1488,17 @@ async def update_staff_permissions(
             ),
         )
 
+    granted = [c for c, allowed in overrides.items() if allowed]
+    above = sorted(set(granted) - set(rbac.apply_invariant_ceiling(staff_user.role, granted)))
+    if above:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"The role {role_hierarchy.ROLE_LABELS[staff_user.role]} can never "
+                "hold these permissions: " + ", ".join(above)
+            ),
+        )
+
     if staff_user.id == user.user_id and overrides.get(caps.MANAGE_STAFF) is False:
         raise HTTPException(
             status_code=409,
@@ -1513,7 +1536,7 @@ async def update_staff_permissions(
     return await get_staff_permissions(staff_user.id, user=user, session=session)
 
 
-# â”€â”€ Compliance & legal documents (Customer Portal side) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# â”€â”€ Compliance & legal documents (Company Workspace side) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 #
 # The WRITE half of the Provider Portal's compliance section (spec Â§3.3): the
 # customer's HR Head files their own tax and commercial records here, and the

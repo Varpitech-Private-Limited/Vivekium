@@ -13,6 +13,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ search: "" }));
+// The shell pulls in the auth provider and, through it, a Firebase client that
+// refuses to initialise without a key. The page header is all this page uses.
+vi.mock("@/components/app-shell", () => ({
+  PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
+}));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
 }));

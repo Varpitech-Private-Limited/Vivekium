@@ -98,13 +98,8 @@ describe("the component roles", () => {
 });
 
 describe("no invented sizes outside the roles", () => {
-  // The workflow animation draws a miniature product UI at a fraction of its
-  // real size, so its sub-role pixel sizes are geometry, not typography.
-  const EXEMPT = ["components/workflow-animation/"];
-
   it("no component sets a pixel or rem font size by hand", () => {
     for (const file of FILES.filter((f) => extname(f) !== ".css")) {
-      if (EXEMPT.some((prefix) => rel(file).startsWith(prefix))) continue;
       expect(read(file), rel(file)).not.toMatch(/\btext-\[\d+(\.\d+)?(px|rem)\]/);
     }
   });

@@ -72,7 +72,7 @@ export default function ProviderBillingPage() {
         actions={
           rows.length ? (
             <ExportXlsxButton
-              fileName="readypick-provider-billing"
+              fileName="vivekium-provider-billing"
               rows={rows.map((row) => ({
                 customer: row.customer_name,
                 reports: row.balance_credits,
@@ -145,7 +145,7 @@ export default function ProviderBillingPage() {
                         {row.customer_name}
                       </TableCell>
                       <TableCell className="text-right font-medium">
-                        <span className="block">{row.balance_credits} reports</span>
+                        <span className="block">{Number(row.balance_credits)}</span>
                         {row.in_deficit ? (
                           <span className="ml-2 align-middle">
                             <Badge variant="rating5">In deficit</Badge>
@@ -174,7 +174,7 @@ export default function ProviderBillingPage() {
                     <div className="flex items-baseline justify-between gap-3 text-sm">
                       <span>Reports available</span>
                       <span className="font-medium">
-                        {row.balance_credits}
+                        {Number(row.balance_credits)}
                       </span>
                     </div>
                   </RowCard>

@@ -13,6 +13,8 @@ import type { Metadata } from "next";
  * sits beside it. A candidate's applications, updates and messages are theirs.
  */
 export const metadata: Metadata = {
+  // The portal opens on New Jobs; every other page names itself.
+  title: { default: "New Jobs", template: "%s | Vivekium" },
   robots: { index: false, follow: false },
 };
 

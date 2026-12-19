@@ -16,6 +16,7 @@
 // that skips a step meets the same 409 the screens prevent.
 
 import * as React from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 
@@ -23,7 +24,8 @@ import { AssessmentConsentScreen } from "@/components/assessment/assessment-cons
 import { AssessmentConversation } from "@/components/assessment/assessment-conversation";
 import { JoinStayStep, type JoinStay } from "@/components/assessment/join-stay-step";
 import { ProctoringShell } from "@/components/proctoring/proctoring-shell";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorState } from "@/components/page-primitives";
+import { Button } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
 import type { AssessmentConsentState } from "@/lib/types";
 
@@ -116,14 +118,17 @@ export default function AssessmentPage() {
   if (step === "load_failed") {
     return (
       <div className="mx-auto max-w-2xl">
-        <Card>
-          <CardHeader>
-            <CardTitle>This assessment is not available</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm">{error}</p>
-          </CardContent>
-        </Card>
+        <ErrorState
+          title="This assessment is not available"
+          description={error ?? undefined}
+          action={
+            <Button asChild variant="outline">
+              <Link href={`/portal/applications?application=${linkId}`}>
+                Go to your application
+              </Link>
+            </Button>
+          }
+        />
       </div>
     );
   }

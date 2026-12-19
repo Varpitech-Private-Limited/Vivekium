@@ -37,6 +37,21 @@ describe("proxy across hosts", () => {
     expect(go("app.vivekium.com", "/org")).toContain("/company/login");
   });
 
+  it("sends somebody in another portal to their own", () => {
+    const as = (role: string) => `pr_access=h.${btoa(JSON.stringify({ role }))}.s`;
+    expect(go(null, "/admin/cost?x=1", as("bd"))).toBe("http://web.internal/bd");
+    expect(go(null, "/org/jobs", as("candidate"))).toBe("http://web.internal/portal");
+    expect(go(null, "/portal", as("recruiter"))).toBe("http://web.internal/org");
+    expect(go(null, "/bd", as("super_admin"))).toBeNull();
+    expect(go(null, "/portal/updates", as("candidate"))).toBeNull();
+  });
+
+  it("carries the whole destination in next, once", () => {
+    expect(go(null, "/portal/applications?application=x")).toBe(
+      "http://web.internal/login?next=%2Fportal%2Fapplications%3Fapplication%3Dx",
+    );
+  });
+
   it("moves nothing on a laptop", () => {
     expect(go(null, "/login")).toBeNull();
   });

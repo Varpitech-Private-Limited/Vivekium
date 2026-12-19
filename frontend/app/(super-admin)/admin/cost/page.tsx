@@ -114,8 +114,22 @@ function rupees(value: Money): string {
 
 function dollars(value: Money): string {
   return value.status === "available"
-    ? `about $${value.usd.toFixed(2)}`
-    : value.reason;
+    ? `About $${value.usd.toFixed(2)}`
+    : sentence(value.reason);
+}
+
+/** The server words its reasons as clauses; here each one stands as a sentence. */
+function sentence(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1).replace(/\.?$/, ".");
+}
+
+/** "2026-12" as "December 2026". */
+function monthName(month: string): string {
+  return new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 /** One headline figure with the caveat that qualifies it directly underneath. */
@@ -205,7 +219,7 @@ export default function ProviderCostPage() {
                   {RUPEES.format(summary.alert.threshold_inr)}
                 </p>
                 <p className="text-sm">
-                  {summary.month} is averaging{" "}
+                  {monthName(summary.month)} is averaging{" "}
                   {RUPEES.format(summary.alert.average_inr ?? 0)} per assessment.
                   This is a flag, not a limit: nothing in the product refuses
                   work because of it.
@@ -216,12 +230,12 @@ export default function ProviderCostPage() {
             <div className="rounded-xl border border-border p-5">
               <p className="font-semibold">Not measured this month</p>
               <p className="text-sm">
-                {summary.alert.reason ?? "The average could not be computed."}
+                {sentence(summary.alert.reason ?? "the average could not be computed")}
               </p>
             </div>
           ) : null}
 
-          <Section title={`This month (${summary.month})`}>
+          <Section title={`This month (${monthName(summary.month)})`}>
             <div className="grid gap-4 sm:grid-cols-3">
               <Figure
                 label="Average per assessment"
@@ -231,7 +245,7 @@ export default function ProviderCostPage() {
               <Figure
                 label="Total model spend"
                 value={summary.total_spend}
-                caption={summary.cost_basis}
+                caption={sentence(summary.cost_basis)}
               />
               <Figure
                 label="Report synthesis alone"
@@ -241,7 +255,7 @@ export default function ProviderCostPage() {
             </div>
             <p className="mt-3 text-sm">
               Rupee figures use a fixed rate of {summary.fx.usd_to_inr} to the
-              dollar, so they are approximate. {summary.cost_basis}.{" "}
+              dollar, so they are approximate. {sentence(summary.cost_basis)}{" "}
               {COUNT.format(summary.coverage.calls_with_usage)} of{" "}
               {COUNT.format(summary.coverage.calls)} model calls reported usage
               to measure from.
@@ -253,7 +267,10 @@ export default function ProviderCostPage() {
               {COUNT.format(summary.prompt_cache.calls_reporting_cache)} calls
               reported a cache figure, covering{" "}
               {COUNT.format(summary.prompt_cache.cached_input_tokens)} input
-              tokens. {summary.prompt_cache.saving.reason ?? ""}
+              tokens.{" "}
+              {summary.prompt_cache.saving.reason
+                ? sentence(summary.prompt_cache.saving.reason)
+                : ""}
             </p>
           </Section>
 

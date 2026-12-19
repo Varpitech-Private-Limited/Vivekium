@@ -1,6 +1,6 @@
 "use client";
 
-// Customer Portal billing: C-11 plans, and a legacy monthly subscription if held.
+// Company Workspace billing: C-11 plans, and a legacy monthly subscription if held.
 //
 // Four things this page has to get right, because each of them is a question a
 // customer will otherwise ask by email:

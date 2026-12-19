@@ -82,9 +82,9 @@ export function missingValidationFields(
 /** Fallback only. The real copy is served with the field list
  *  (`apply-context.validation_intro`) so it cannot drift from the behaviour. */
 export const VALIDATION_INTRO_FALLBACK =
-  "The following information is mandatory. You need to fill this information " +
-  "only one time and automatically applicable to all other jobs which you " +
-  "apply, otherwise you edit.";
+  "The following information is mandatory. You fill it in only one time: we " +
+  "reuse it for every other job you apply to, and you can change it on any " +
+  "application.";
 
 export function ApplicationValidationForm({
   fields,

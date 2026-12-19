@@ -238,9 +238,11 @@ export default function PublicApplyPage() {
         // A 404 on the public read, and a 401, 403 or 404 on the candidate
         // route (signed out, a staff session, a role outside its window), are
         // the expected answers of a role this visitor cannot read: the next
-        // path is tried. Anything else is a failure and is kept to be said.
+        // path is tried. So is a 422: the address is cut short or mistyped and
+        // names no role. Anything else is a failure and is kept to be said.
         const expected =
-          error instanceof ApiError && [401, 403, 404].includes(error.status);
+          error instanceof ApiError &&
+          [401, 403, 404, 422].includes(error.status);
         if (!expected && failure === null) failure = error;
       }
     }

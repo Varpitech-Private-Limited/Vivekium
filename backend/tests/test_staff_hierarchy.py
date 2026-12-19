@@ -23,10 +23,9 @@ from app.core.db import superadmin_scope, tenant_scope
 from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
-from app.scripts.print_role_matrix import render
 from app.services import auth_sessions
 from app.services import capabilities as caps
-from app.services.role_hierarchy import LEAF_ROLES, can_manage, can_report_to
+from app.services.role_hierarchy import LEAF_ROLES, ROLE_LABELS, can_manage, can_report_to
 
 STAFF = "/api/v1/companies/me/staff"
 COMPANY_ROLES = caps.CLIENT_ROLES
@@ -36,8 +35,9 @@ READERS = {
     Role.client, Role.recruitment_manager, Role.hr_manager, Role.recruiter,
     Role.ceo, Role.md,
 }
-MANAGERS = {Role.client, Role.recruitment_manager, Role.hr_manager, Role.recruiter}
-AUDITORS = {Role.client, Role.recruitment_manager, Role.hr_manager}
+#: The RBAC 24 ceiling: no other role holds `manage_staff`, by any route.
+MANAGERS = {Role.client, Role.recruitment_manager, Role.hr_manager}
+AUDITORS = MANAGERS
 
 
 # ── Pure rules ───────────────────────────────────────────────────────────────
@@ -62,12 +62,31 @@ def test_ownership_belongs_to_the_owner_alone() -> None:
         assert grants.get(caps.VIEW_STAFF_AUDIT, False) is (role in AUDITORS)
 
 
+def role_matrix() -> str:
+    """The docs/ROLES.md table. "yes" is what `rbac.has_capability` enforces."""
+    lines = [
+        "| Permission | " + " | ".join(ROLE_LABELS.values()) + " |",
+        "|---|" + "---|" * len(ROLE_LABELS),
+    ]
+    for capability in caps.ALL_CAPABILITIES:
+        cells = [
+            "yes"
+            if caps.DEFAULT_PERMISSION_MATRIX[role].get(capability, False)
+            and caps.permits(caps.invariant_for(role, capability))
+            else "no"
+            for role in ROLE_LABELS
+        ]
+        # A platform-only capability belongs to no company role.
+        if set(cells) != {"no"}:
+            lines.append(f"| `{capability}` | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
 def test_roles_document_carries_the_generated_matrix() -> None:
     root = pathlib.Path(__file__).resolve().parents[2]
     document = (root / "docs" / "ROLES.md").read_text(encoding="utf-8")
-    assert render() in document, (
-        "docs/ROLES.md is stale: paste `python -m app.scripts.print_role_matrix`"
-    )
+    table = role_matrix()
+    assert table in document, f"docs/ROLES.md is stale; its table is now:\n{table}"
 
 
 # ── The world: one person per company role, plus a second company ────────────
@@ -223,7 +242,7 @@ def test_every_role_against_every_endpoint_class(world: World, role: Role) -> No
     world.act_as(role)
     target = f"/{world.target}"
     create = {
-        "email": f"{uuid.uuid4().hex[:10]}@roles.test", "full_name": "John Doe",
+        "email": f"{uuid.uuid4().hex[:10]}@example.com", "full_name": "John Doe",
         "role": "interview_manager",
     }
 
@@ -264,15 +283,64 @@ def test_nobody_promotes_themselves(world: World, role: Role) -> None:
 
 
 def test_nobody_grants_above_their_own_level(world: World) -> None:
-    world.act_as(Role.recruitment_manager)
-    pins = {"overrides": {caps.TRANSFER_OWNERSHIP: True}}
-    assert world.call("PATCH", f"/{world.target}/permissions", json=pins).status_code == 403
-    for role in (Role.hr_manager, Role.recruitment_manager, Role.ceo):
-        assert world.put(world.target, role).status_code == 403
-    # The seat cannot be assigned as a role, even by the owner.
     world.act_as(Role.client)
+    path = f"/{world.target}/permissions"
+
+    def pin(capability: str) -> int:
+        return world.call("PATCH", path, json={"overrides": {capability: True}}).status_code
+
+    assert pin(caps.EDIT_ROLE_PERMISSIONS) == 403, "the owner does not hold it"
+    assert pin(caps.MANAGE_STAFF) == 422, "an Interviewer can never hold it"
+    assert pin(caps.TRANSFER_OWNERSHIP) == 422
+    assert _person(world.target)["permissions_json"] is None
+    assert pin(caps.VIEW_DATABANK) == 200
+    # The seat cannot be assigned as a role, even by the owner.
     assert world.put(world.target, Role.client).status_code == 400
     assert _person(world.target)["role"] == "interview_manager"
+
+
+@pytest.mark.parametrize("role", [Role.recruitment_manager, Role.hr_manager])
+def test_a_company_admin_grants_only_what_they_hold(world: World, role: Role) -> None:
+    world.act_as(role)
+    path = f"/{world.target}/permissions"
+    held = {"overrides": {caps.VIEW_DATABANK: True}}
+    above = {"overrides": {caps.RETRIEVE_DISPUTED_ASSESSMENT: True}}
+    assert world.call("PATCH", path, json=held).status_code == 200
+    assert world.call("PATCH", path, json=above).status_code == 403
+    for promoted in (Role.recruitment_manager, Role.hr_manager, Role.ceo):
+        assert world.put(world.target, promoted).status_code == 403
+    assert _person(world.target)["role"] == "interview_manager"
+
+
+def test_the_permission_editor_offers_only_what_the_role_can_hold(world: World) -> None:
+    """A pin stored before the ceiling was enforced is inert, so not shown."""
+    recruiter = world.people[Role.recruiter]
+    _run(_sql(
+        "UPDATE users SET permissions_json = '{\"manage_staff\": true}'::jsonb "
+        "WHERE id = :id", id=recruiter,
+    ))
+    world.act_as(Role.client)
+    body = world.call("GET", f"/{recruiter}/permissions").json()
+    offered = set(body["all_capabilities"])
+    assert not offered & {
+        caps.MANAGE_STAFF, caps.TRANSFER_OWNERSHIP, caps.EDIT_ROLE_PERMISSIONS,
+    }
+    assert {caps.PUBLISH_JOB, caps.VIEW_STAFF_AUDIT} <= offered
+    assert body["overrides"] == {} and caps.MANAGE_STAFF not in body["effective"]
+
+
+@pytest.mark.parametrize("role", [r for r in COMPANY_ROLES if r not in MANAGERS])
+def test_a_pin_cannot_open_staff_management(world: World, role: Role) -> None:
+    """A per-person grant of `manage_staff` stays under the ceiling, even over
+    somebody strictly beneath."""
+    _run(_sql(
+        "UPDATE users SET permissions_json = '{\"manage_staff\": true}'::jsonb "
+        "WHERE id = :id", id=world.people[role],
+    ))
+    world.act_as(role)
+    assert world.put(world.target, Role.interview_manager).status_code == 403
+    assert world.call("DELETE", f"/{world.target}").status_code == 403
+    assert _person(world.target)["status"] == "active"
 
 
 def test_another_company_is_not_found(world: World) -> None:

@@ -29,7 +29,7 @@ compressed object is directly playable mp4, so delivery is a signed GET
 
 DOWNLOAD is additionally gated on the candidate's own retention consent
 (`retention_consent.video_download_allowed`): an explicit False or a
-never-asked NULL keeps the record preview-only in the client portal.
+never-asked NULL keeps the record preview-only in the Company Workspace.
 
 ONE RECORDING KIND IS WRITTEN NOW, the proctored session's, and a row of the
 deleted video-interview kind is served by exactly the same rules. A recruiter

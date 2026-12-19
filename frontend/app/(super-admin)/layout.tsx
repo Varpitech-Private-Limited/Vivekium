@@ -13,6 +13,8 @@ import type { Metadata } from "next";
  * cross-tenant surface in the product.
  */
 export const metadata: Metadata = {
+  // The console opens on Customers; every other page names itself.
+  title: { default: "Customers", template: "%s | Vivekium" },
   robots: { index: false, follow: false },
 };
 

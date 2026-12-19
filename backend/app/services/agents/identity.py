@@ -261,7 +261,7 @@ AGENTS: dict[str, Agent] = {
         role="V-HINT Analysis Synthesis Agent",
         runtime_id=permissions.AGENT_PPI_REPORT,
         trigger="The moment Vaada's conversation ends and Miti has finished scoring.",
-        # Customer portal ONLY. The candidate never sees the report or any
+        # Company Workspace ONLY. The candidate never sees the report or any
         # component of it.
         portal=PORTAL_CUSTOMER,
         skills=("build_vhint_analysis", "generate_gap_analysis", "verify_report_consistency"),

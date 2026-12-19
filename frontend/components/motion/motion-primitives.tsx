@@ -1,10 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { motion } from "framer-motion";
-
-import { cn } from "@/lib/utils";
-import { usePrefersReducedMotion } from "./use-reduced-motion";
 
 /**
  * Shared motion wrappers.
@@ -41,10 +37,10 @@ interface BaseMotionProps {
 /**
  * CONTENT NEVER WAITS FOR AN ENTRANCE (owner, 2026-11-26).
  *
- * These five used to fade and slide their children in, on mount or on scroll,
+ * These used to fade and slide their children in, on mount or on scroll,
  * which showed a blank screen and then the words. They now render their
  * element at once. Motion is kept for what answers a person's action
- * (`Pressable`, `HoverLift`, the list and panel transitions).
+ * (the list and panel transitions).
  */
 function Still({ children, className, as: Component = "div" }: BaseMotionProps) {
   return <Component className={className}>{children}</Component>;
@@ -53,76 +49,3 @@ function Still({ children, className, as: Component = "div" }: BaseMotionProps) 
 export const FadeIn = Still;
 export const Stagger = Still;
 export const StaggerItem = Still;
-export const Reveal = Still;
-export const RevealStagger = Still;
-
-/**
- * Pressable: the tap half of a micro-interaction. Scales down a little while
- * the pointer is held, which is the cheapest way to make a CTA feel like a
- * physical control rather than a link with a background.
- *
- * Wrap the button, do not replace it -- the child keeps its own semantics,
- * focus ring and disabled handling.
- */
-export function Pressable({
-  children,
-  className,
-  /** How far it rises on hover, in pixels. 0 disables the lift. */
-  lift = 1,
-}: {
-  children: React.ReactNode;
-  className?: string;
-  lift?: number;
-}) {
-  const reduced = usePrefersReducedMotion();
-
-  // `inline-flex` keeps the wrapper the size of the button in a row layout.
-  // `[&>*]:w-full` is what stops it changing the layout it was dropped into:
-  // in a `flex-col` CTA stack the wrapper stretches to the container, and
-  // without this the button inside would shrink to its text and the full-width
-  // mobile CTA would quietly become a small one.
-  const shape = cn("inline-flex [&>*]:w-full", className);
-
-  if (reduced) {
-    return <div className={shape}>{children}</div>;
-  }
-
-  return (
-    <motion.div
-      className={shape}
-      whileHover={{ y: -lift }}
-      whileTap={{ scale: 0.97 }}
-      transition={{ duration: 0.15, ease: EASE }}
-    >
-      {children}
-    </motion.div>
-  );
-}
-
-/**
- * HoverLift: a card that rises very slightly under the pointer. Purely
- * decorative, so it is the first thing reduced motion removes.
- */
-export function HoverLift({
-  children,
-  className,
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  const reduced = usePrefersReducedMotion();
-
-  if (reduced) {
-    return <div className={className}>{children}</div>;
-  }
-
-  return (
-    <motion.div
-      className={cn(className)}
-      whileHover={{ y: -4 }}
-      transition={{ duration: 0.18, ease: EASE }}
-    >
-      {children}
-    </motion.div>
-  );
-}

@@ -490,6 +490,40 @@ def test_dashboard_control_matrix(
     )
 
 
+@pytest.mark.parametrize("scope", SCOPES)
+@pytest.mark.parametrize("role", MATRIX_ROLES, ids=lambda role: role.value)
+def test_both_team_review_routes_follow_one_rule(
+    role: Role, scope: str, client: Caller, world: World, reset_rows
+) -> None:
+    """A Team Review is a panel opinion, not a hiring decision (RBAC 24, 29).
+
+    Until 2026-12-20 the candidates route asked for `decide_profile`, so it
+    refused the Hiring Manager and the Interview Manager the dashboard accepts.
+    """
+    job_id = world.job_for(scope)
+    link_id = world.link[job_id]
+    expected = _expected("team_review", role, scope)
+    client.as_role(world, role, world.tenant_a)
+    remark = "Spoke to them; strong on the migration."
+    dashboard = client.http.put(
+        f"{BASE}/jobs/{job_id}/candidates/{link_id}/team-review",
+        json={"verdict": "pass", "remarks": remark},
+    )
+    candidates = client.http.put(
+        f"/api/v1/candidates/links/{link_id}/team-reviews",
+        json={"rating": "pass", "remarks": remark},
+    )
+    assert (dashboard.status_code, candidates.status_code) == (expected, expected), (
+        dashboard.text, candidates.text,
+    )
+    if expected != 200:
+        rewrite = client.http.post(
+            f"/api/v1/candidates/links/{link_id}/team-reviews/rewrite",
+            json={"remarks": remark},
+        )
+        assert rewrite.status_code == expected
+
+
 def test_the_case_count_covers_the_whole_table() -> None:
     """Five roles x four controls x three scopes. Stated so a silently
     shrunken parametrisation is visible in the diff. It was five controls

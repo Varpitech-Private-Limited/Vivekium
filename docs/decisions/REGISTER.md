@@ -120,6 +120,14 @@ Source: the owner's answers to `task_qna.md` (2026-12-16), Q1 to Q17 and tasks T
 | W-51 | **T5.** The lawyer approved the consent wording, including the Join and Stay answers. The wording in [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) section 11 is final. Closes O-J3. | Draft wording | spec section 11 |
 | W-52 | **T1 to T6 done by the owner, 2026-12-16.** AWS CLI SSO works (account 646145579297, profile `vivekium`); the alert subscription for `manjunath@vivekium.com` is confirmed; SES production access is granted; the Google Cloud project `vivekium-mail` has no Workload Identity Federation pools, and `pick-ready-503913` is out of scope and must not be inspected or changed; about 10 sample assessments ran and the OpenAI and Voyage usage was checked (the totals were not sent, so O-J4 stays open). T7 (landing page against the report) is an audit for the owner's review. | | this table |
 
+## Owner statement of 2026-12-19 (staff hierarchy)
+
+Source: the owner's finish prompt, section W8: a strict company hierarchy (Company Owner, Company Admin, HR Head, then the rest) with staff invitation, role assignment and changes, deactivation and ownership transfer, and no granting above one's own level.
+
+| ID | Decision | Replaces | Where |
+|---|---|---|---|
+| W-53 | **The Company Admin and the HR Head manage staff and assign roles,** strictly beneath their own level and granting only what they hold. Read from the W8 hierarchy, which does not name the permission for each role. Every other role stays refused. Exactly one Company Owner, and only that person transfers ownership. Built 2026-12-20, not released. | NO\* for the HR Manager in RBAC specification section 24 (Manage staff, Assign roles) | [../ROLES.md](../ROLES.md), `tests/test_rbac_conformance.py`, `tests/test_staff_hierarchy.py` |
+
 ## Owner decisions of 2026-12-11 (Join and Stay)
 
 Source: the owner's "Join and Stay: landing page and product embedding" (2026-12-11) and the V-HINT spec v2 section 19 of the same date. All rows are **Current**: built and released to production on 2026-12-14 (PR #100, release run 49188812672; [release record](../history/verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). The owner's open items O-J1 to O-J5 in [OPEN.md](OPEN.md) stay open; each is built with the default named there and labelled so.

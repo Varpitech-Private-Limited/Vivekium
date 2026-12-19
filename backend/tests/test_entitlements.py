@@ -84,7 +84,7 @@ def test_the_shortfall_names_count_rate_balance_and_gap() -> None:
     assert "STEM role" in sentence
     assert "needs 1 report per V-HINT Analysis" in sentence
     assert "3 reports in all" in sentence
-    assert "Not enough reports." in sentence
+    assert "Not enough reports for another invitation" in sentence
     assert "2 reports, 1 short" in sentence
     assert "Nobody was invited" in sentence
 
