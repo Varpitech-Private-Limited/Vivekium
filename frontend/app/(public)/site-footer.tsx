@@ -12,7 +12,6 @@ const COLUMNS = [
       { href: "/why", label: "Why" },
       { href: "/report", label: "V-HINT Analysis" },
       { href: "/investment", label: "Investment" },
-      { href: "/docs", label: "Documentation" },
     ],
   },
   {

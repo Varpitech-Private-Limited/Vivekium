@@ -186,6 +186,7 @@ describe("the public source", () => {
     expect(await config.redirects?.()).toEqual([
       { source: "/about", destination: "/company", permanent: true },
       { source: "/pricing", destination: "/investment", permanent: true },
+      { source: "/docs", destination: "/why", permanent: false },
     ]);
   });
 });

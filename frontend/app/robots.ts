@@ -33,7 +33,6 @@ export default function robots(): MetadataRoute.Robots {
         allow: [
           "/",
           "/insights",
-          "/docs",
           "/privacy",
           "/terms",
           "/employers",

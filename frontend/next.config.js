@@ -149,6 +149,8 @@ const nextConfig = {
     return [
       { source: "/about", destination: "/company", permanent: true },
       { source: "/pricing", destination: "/investment", permanent: true },
+      // Retired 2026-12-19 (docs/DECISIONS.md F-11): stale and internal.
+      { source: "/docs", destination: "/why", permanent: false },
     ];
   },
 

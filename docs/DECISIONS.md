@@ -14,3 +14,7 @@ The owner was unavailable and asked for the most conservative, reversible choice
 | F-08 | 2026-12-19 | Saravan's LinkedIn is `https://www.linkedin.com/in/saravankumarmk`; Manju's is `https://www.linkedin.com/in/manjuchro`. | Prompt-supplied; no other URL exists in the repo. |
 | F-09 | 2026-12-19 | The Why-page wheel centre uses the existing inline four-chevron mark (`components/brand/logo.tsx`). | `Vivekium_Icon_Mark.png` is not in the repo; the inline SVG is the same mark at any resolution. |
 | F-10 | 2026-12-19 | Leader-facing "CXO" is a guest leader type; it is not a staff role. | Keeps the staff hierarchy strict; CXO input is per job. |
+| F-11 | 2026-12-19 | The public `/docs` page is retired; `/docs` redirects (temporary) to `/why`. | It published that plaintext secrets exist, described infrastructure that no longer exists, and listed retired features. |
+| F-12 | 2026-12-19 | The home page's rotating screens and walkthrough are deleted, replacing register U-05 and that part of U-11; the hero city drawing stays, the footer ASCII city (U-06) goes. | The finish prompt (W5 and Appendix A 1.8) is the later owner statement. |
+| F-13 | 2026-12-19 | The five-stage line for candidates is allowed despite U-10 (no stage track). | The finish prompt asks for five-stage tracking and is the later owner statement. |
+| F-14 | 2026-12-19 | `Prices are per report, excluding GST.` stays word for word, and each card says `for N reports` under its price. | The wording is locked, but the figures are plan totals. |

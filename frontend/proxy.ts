@@ -24,7 +24,6 @@ function hasSession(request: NextRequest): boolean {
 const SITE_PATHS = [
   "/login",
   "/company/login",
-  "/docs",
   "/insights",
   "/privacy",
   "/terms",
@@ -59,7 +58,6 @@ const PUBLIC_PREFIXES = [
   "/company/login", // the company sign-in page (email, password, security check)
   "/company/register", // company self-registration (details, security code, first purchase, password)
   "/register", // candidate self sign-up (register first, log in later)
-  "/docs", // public product and technical documentation
   "/why", // the public case for Vivekium
   "/report", // the public V-HINT Analysis page
   "/company", // the public company page; also covers /company/login and /company/register, which stay listed above

@@ -59,7 +59,6 @@ const PUBLIC_PREFIXES = [
   "/company/login",
   "/company/register",
   "/register",
-  "/docs",
   "/why",
   "/report",
   "/company",
