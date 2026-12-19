@@ -2196,6 +2196,22 @@ async def mark_updates_read(
     return UpdatesSummaryOut(unread_count=int(unread))
 
 
+def _can_edit_application(link: JobCandidateLink, job: Job) -> bool:
+    """Inside the job's edit window, and the company has not finished with it.
+
+    A rejected or joined application is closed: an edit would re-read a resume
+    nobody will look at and tell the candidate it is "with the hiring team".
+    """
+    return hiring_pipeline.normalize(
+        link.status
+    ) not in hiring_pipeline.TERMINAL and job_posting.can_edit_application(
+        applied_at=link.created_at,
+        posting_start=job.posting_start_date,
+        posting_end_date=job.posting_end_date,
+        grace_period_end_date=job.grace_period_end_date,
+    )
+
+
 @router.get("/applications", response_model=ApplicationsOut)
 async def my_applications(
     user: CurrentUser = Depends(get_current_candidate),
@@ -2254,12 +2270,7 @@ async def my_applications(
     out: list[ApplicationOut] = []
     for link, job, tenant, conversation, report_ready in rows:
         window = job_posting.describe(job) if job else None
-        can_edit = job is not None and job_posting.can_edit_application(
-            applied_at=link.created_at,
-            posting_start=job.posting_start_date,
-            posting_end_date=job.posting_end_date,
-            grace_period_end_date=job.grace_period_end_date,
-        )
+        can_edit = job is not None and _can_edit_application(link, job)
         status = hiring_pipeline.normalize(link.status)
 
         out.append(ApplicationOut(
@@ -2331,12 +2342,12 @@ async def edit_application(
     if job is None:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    if not job_posting.can_edit_application(
-        applied_at=link.created_at,
-        posting_start=job.posting_start_date,
-        posting_end_date=job.posting_end_date,
-        grace_period_end_date=job.grace_period_end_date,
-    ):
+    if hiring_pipeline.normalize(link.status) in hiring_pipeline.TERMINAL:
+        raise HTTPException(
+            status_code=409,
+            detail="The company has finished with this application, so it can no longer be edited.",
+        )
+    if not _can_edit_application(link, job):
         closes = job.grace_period_end_date
         raise HTTPException(
             status_code=409,

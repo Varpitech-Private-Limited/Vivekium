@@ -16,10 +16,11 @@
 // the prompt and nothing about the rule.
 
 import * as React from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { apiPost, ApiError } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
 
@@ -64,7 +65,7 @@ export default function KeepProfilePage() {
     <main className="mx-auto flex min-h-screen max-w-xl items-center px-4">
       <Card className="w-full">
         <CardHeader>
-          <CardTitle>Keep my profile on Vivekium</CardTitle>
+          <h1 className="text-subheading font-semibold">Keep my profile on Vivekium</h1>
         </CardHeader>
         <CardContent className="space-y-4">
           {done ? (
@@ -76,9 +77,16 @@ export default function KeepProfilePage() {
                 and visible to employer clients registered on the platform.
               </p>
               {error ? <p role="alert">{error}</p> : null}
-              <Button onClick={confirm} disabled={busy}>
-                {busy ? "Confirming" : "Keep my profile"}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={confirm} disabled={busy}>
+                  {busy ? "Confirming" : "Keep my profile"}
+                </Button>
+                {error ? (
+                  <Button asChild variant="outline">
+                    <Link href="/login?next=%2Fportal%2Fprofile">Sign in</Link>
+                  </Button>
+                ) : null}
+              </div>
             </>
           )}
         </CardContent>

@@ -139,7 +139,7 @@ function StageProgress({ status }: { status: string }) {
           />
           <span
             className={`mt-1.5 block text-2xs leading-tight ${
-              index === at ? "font-semibold" : "sr-only sm:not-sr-only"
+              index === at ? "font-semibold" : "max-sm:sr-only"
             }`}
           >
             {stage}
@@ -258,15 +258,20 @@ function ApplicationCard({
         <StageProgress status={application.status} />
 
         {postingSentence(application) ? (
-          <p className="flex flex-wrap items-center gap-1.5 text-xs">
-            <CalendarClock className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
-            {postingSentence(application)}
-            {application.can_edit && application.days_until_edit_closes > 0 ? (
-              <span className="font-semibold">
-                , edit window closes in {application.days_until_edit_closes}{" "}
-                {application.days_until_edit_closes === 1 ? "day" : "days"}
-              </span>
-            ) : null}
+          <p className="flex items-start gap-1.5 text-xs">
+            <CalendarClock
+              className="mt-px h-3.5 w-3.5 shrink-0 opacity-70"
+              aria-hidden="true"
+            />
+            <span>
+              {postingSentence(application)}
+              {application.can_edit && application.days_until_edit_closes > 0 ? (
+                <span className="font-semibold">
+                  , edit window closes in {application.days_until_edit_closes}{" "}
+                  {application.days_until_edit_closes === 1 ? "day" : "days"}
+                </span>
+              ) : null}
+            </span>
           </p>
         ) : null}
 
@@ -285,7 +290,7 @@ function ApplicationCard({
               }
             >
               <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-              {application.conversation_status === "active"
+              {application.status === "assessment_in_progress"
                 ? "Continue assessment"
                 : "Start assessment"}
             </Button>
@@ -302,7 +307,10 @@ function ApplicationCard({
           ) : null}
         </div>
 
-        {!application.assessment_invited ? (
+        {/* True only while an invitation can still come: not on an offer, an
+            interview or a finished application. */}
+        {!application.assessment_invited &&
+        candidateStage(application.status) === "Applied" ? (
           <p className="text-xs">
             The hiring team invites candidates to the assessment individually.
             You will be emailed if they invite you.
@@ -385,7 +393,7 @@ function ApplicationsView() {
         actions={
           applications.length ? (
             <ExportXlsxButton
-              fileName="readypick-my-applications"
+              fileName="vivekium-my-applications"
               rows={applications.map((application) => ({
                 role: application.job_title,
                 company: application.company_name ?? "",
@@ -464,6 +472,7 @@ function ApplicationsView() {
         linkId={editing?.link_id ?? null}
         jobTitle={editing?.job_title ?? ""}
         daysRemaining={editing?.days_until_edit_closes ?? 0}
+        stillOpen={editing?.posting_status === "active"}
         onSaved={load}
       />
 

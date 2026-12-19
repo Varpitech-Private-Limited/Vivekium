@@ -69,6 +69,7 @@ import {
 } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
+import { PageHeader } from "@/components/app-shell";
 import { InlineError, LoadingRows } from "@/components/page-primitives";
 
 const PARTY_LABEL: Record<string, string> = {
@@ -124,6 +125,7 @@ function MessagesView() {
     [selected],
   );
   const [busy, setBusy] = React.useState(false);
+  const [opening, setOpening] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const scrollerRef = React.useRef<HTMLDivElement | null>(null);
   const endRef = React.useRef<HTMLDivElement | null>(null);
@@ -211,7 +213,14 @@ function MessagesView() {
     if (!selected) return;
     setMessages([]);
     setHasEarlier(false);
-    void loadLatest(selected, true);
+    let current = true;
+    setOpening(true);
+    void loadLatest(selected, true).finally(() => {
+      if (current) setOpening(false);
+    });
+    return () => {
+      current = false;
+    };
   }, [selected, loadLatest]);
 
   // The open thread is re-read while the tab is visible, and at once when it
@@ -288,12 +297,10 @@ function MessagesView() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="type-page-title">Messages</h1>
-        <p className="text-sm">
-          Conversations with the companies you have applied to.
-        </p>
-      </div>
+      <PageHeader
+        title="Messages"
+        description="Conversations with the companies you have applied to."
+      />
 
       {error ? <InlineError>{error}</InlineError> : null}
 
@@ -336,6 +343,11 @@ function MessagesView() {
                         </span>
                       ) : null}
                     </span>
+                    {thread.subject ? (
+                      <span className="block truncate text-xs">
+                        {thread.subject}
+                      </span>
+                    ) : null}
                     <span className="block text-xs">
                       {thread.last_message_at
                         ? new Date(thread.last_message_at).toLocaleDateString()
@@ -389,7 +401,11 @@ function MessagesView() {
                   </div>
                 ) : null}
                 {messages.length === 0 ? (
-                  <p className="text-sm">No messages in this conversation yet.</p>
+                  <p className="text-sm" role="status">
+                    {opening
+                      ? "Loading this conversation"
+                      : "No messages in this conversation yet."}
+                  </p>
                 ) : null}
                 {messages.map((message) => (
                   <article key={message.id} className="space-y-1">
