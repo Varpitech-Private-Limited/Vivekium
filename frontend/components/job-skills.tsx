@@ -885,10 +885,11 @@ export function JobSkillsPanel({
               </p>
             ) : null}
 
-            {view.draft_status === "failed" && !view.locked ? (
+            {view.draft_status === "failed" && !view.locked && !view.saved ? (
               <div role="alert" className="space-y-2 border border-destructive/40 p-4">
-                <p className="font-medium">The skills draft did not finish</p>
-                {view.draft_error ? <p>{view.draft_error}</p> : null}
+                <p className="font-medium">
+                  {view.draft_error ?? "The skills draft did not finish."}
+                </p>
                 {/* A draft the server says cannot run yet (the JD is too
                     thin) is not offered again until the JD changes. */}
                 {canRedraft && !draftBlocked ? (

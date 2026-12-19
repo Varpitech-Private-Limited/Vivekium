@@ -748,7 +748,7 @@ export default function OrgJobDetailPage() {
         }
         actions={
           job ? (
-            <div className="flex flex-col items-end gap-2">
+            <div className="flex flex-col items-start gap-2 sm:items-end">
               {/* Directive Part 3 Rule 5: the classification is VISIBLE here
                   and editable nowhere. Disputes go to support. */}
               <RoleTypeBadge
@@ -1207,7 +1207,7 @@ export default function OrgJobDetailPage() {
 
       {/* The one monitoring setting. It stays editable after the freeze
           (CONTRACT v10), so it sits after the posting chain, not inside it. */}
-      {job ? (
+      {job && canDecide ? (
         <div className={cn("mb-6", tab !== "jd" && "hidden")}>
           <HeldAssessmentsCard jobId={job.id} />
         </div>

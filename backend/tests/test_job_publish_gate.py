@@ -126,6 +126,9 @@ async def test_create_saves_a_draft_assigns_the_creator_and_asks_only_for_a_draf
         api.acting_as("recruiter", Role.recruiter)
         response = await api.http.post(http.JOBS, json=CREATE_BODY)
     assert response.status_code == 201, response.text
+    # A draft has no posting window: the column's creation default is not one.
+    assert response.json()["posting_status"] is None
+    assert response.json()["posting_start_date"] is None
     job_id = uuid.UUID(response.json()["id"])
     job = await _job(job_id)
     assert job["lifecycle_state"] == "DRAFT"

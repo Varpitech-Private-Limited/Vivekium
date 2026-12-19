@@ -422,9 +422,8 @@ METRICS: dict[str, MetricDefinition] = {
             ),
             health=_pair_health(SSL_GREEN_HOURS, SSL_AMBER_HOURS),
             no_data_reason=(
-                "There is no interviewer scorecard object in the product yet; "
-                "the nearest surface, the hiring team review, is a verdict on "
-                "a candidate rather than a per-interview scorecard."
+                "Interviewers do not file a scorecard for each interview here, "
+                "so its delay cannot be measured."
             ),
         ),
         MetricDefinition(
@@ -458,9 +457,8 @@ METRICS: dict[str, MetricDefinition] = {
             ),
             health=_pair_health(TCAL_GREEN_HOURS, TCAL_AMBER_HOURS),
             no_data_reason=(
-                "The calibration batch workflow (a sample of three to five "
-                "profiles sent for baseline approval) does not exist in the "
-                "product yet."
+                "No sample batch of profiles is sent for approval here, so its "
+                "turnaround cannot be measured."
             ),
         ),
         MetricDefinition(
@@ -496,8 +494,8 @@ METRICS: dict[str, MetricDefinition] = {
             ),
             health=_sdr_health,
             no_data_reason=(
-                "Requirement changes after approval are not versioned per "
-                "mandatory skill yet, so drift cannot be counted."
+                "Changes to each mandatory skill after approval are not "
+                "recorded one by one, so drift cannot be counted."
             ),
         ),
         MetricDefinition(
@@ -569,9 +567,8 @@ METRICS: dict[str, MetricDefinition] = {
             compute=join_realization_rate,
             no_data_reason="No offers have been extended yet.",
             proxy_note=(
-                "The denominator is offers extended (there is no offer "
-                "accept/decline object) and joining is counted without an "
-                "on-schedule qualifier."
+                "Counted against offers extended, because accepted offers are "
+                "not recorded separately. A late joiner still counts."
             ),
         ),
         MetricDefinition(
@@ -584,7 +581,7 @@ METRICS: dict[str, MetricDefinition] = {
             unit="%",
             thresholds=(
                 "Green at or above 80.0 percent, Amber 65.0 to 79.9 percent, "
-                "Red under 65.0 percent (recalibrate agent prompts)"
+                "Red under 65.0 percent (review the sourcing criteria)"
             ),
             health=_pair_health(foundation.AISP_GREEN_PCT, foundation.AISP_AMBER_PCT),
             compute=foundation.sourcing_precision,
@@ -629,10 +626,8 @@ METRICS: dict[str, MetricDefinition] = {
             compute=time_to_fill,
             no_data_reason="No requisition has been filled by a joiner yet.",
             proxy_note=(
-                "Closed at the first joining rather than at offer acceptance, "
-                "which has no object of its own; the band is the "
-                "specification's tech band, requisitions are not yet "
-                "classified tech vs non-tech."
+                "Measured to the first joining rather than to the accepted "
+                "offer. The same bands are used for every role."
             ),
         ),
         MetricDefinition(
@@ -698,8 +693,8 @@ METRICS: dict[str, MetricDefinition] = {
                 "per recruiter"
             ),
             no_data_reason=(
-                "Jobs are not assigned to individual recruiters; there is no "
-                "assignment table, so per-recruiter load cannot be measured."
+                "Open jobs are not counted for each recruiter here, so load "
+                "cannot be measured."
             ),
         ),
         MetricDefinition(
@@ -716,10 +711,8 @@ METRICS: dict[str, MetricDefinition] = {
                 "cohorts exceeds 15 percent"
             ),
             no_data_reason=(
-                "The product deliberately collects no demographic attributes "
-                "and inferring protected attributes is prohibited; a DEI "
-                "funnel needs an explicit, consented demographic intake that "
-                "does not exist yet."
+                "Vivekium deliberately collects no demographic attributes and "
+                "never infers them, so this is not measured."
             ),
         ),
         MetricDefinition(

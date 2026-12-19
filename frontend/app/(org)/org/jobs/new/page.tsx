@@ -176,6 +176,9 @@ export default function CreateJobPage() {
 
   const [reportingOptions, setReportingOptions] = React.useState<string[]>([]);
   const [reportingChoice, setReportingChoice] = React.useState("");
+  const [titleError, setTitleError] = React.useState<string | null>(null);
+  const [periodError, setPeriodError] = React.useState<string | null>(null);
+  const [reportingError, setReportingError] = React.useState<string | null>(null);
   const [gradeError, setGradeError] = React.useState<string | null>(null);
   const [departmentError, setDepartmentError] = React.useState<string | null>(null);
   const [experienceError, setExperienceError] = React.useState<string | null>(null);
@@ -356,6 +359,12 @@ export default function CreateJobPage() {
    * the SWOT and the skills are saved; this call cannot publish.
    */
   const saveDraft = async () => {
+    if (!form.title.trim()) {
+      setTitleError("Give the job a title.");
+      focusInvalid("title");
+      return;
+    }
+    setTitleError(null);
     // Radix Select is not a native control, so `required` cannot gate it.
     if (!form.department_id) {
       setDepartmentError("Choose the department this role belongs to.");
@@ -369,10 +378,22 @@ export default function CreateJobPage() {
       return;
     }
     setGradeError(null);
+    if (!form.requirement_period.trim()) {
+      setPeriodError("Say how long this requirement stays open.");
+      focusInvalid("requirement_period");
+      return;
+    }
+    setPeriodError(null);
     if (!validateExperience()) {
       focusInvalid("experience_min_years");
       return;
     }
+    if (!form.reporting_to.trim()) {
+      setReportingError("Say who this person reports to.");
+      focusInvalid(reportingChoice === OTHERS ? "reporting_to" : "reporting_to_choice");
+      return;
+    }
+    setReportingError(null);
     setBusy(true);
     try {
       const res = await apiPost<unknown>("/jobs", {
@@ -486,7 +507,7 @@ export default function CreateJobPage() {
         <CardContent className="space-y-8 pt-6">
           <FormSection title="Position">
             <div className="grid gap-4 sm:grid-cols-2">
-              <FormField label="Job title" htmlFor="title" required>
+              <FormField label="Job title" htmlFor="title" required error={titleError}>
                 <Input id="title" value={form.title} onChange={set("title")} required />
               </FormField>
               <DepartmentPicker
@@ -533,6 +554,7 @@ export default function CreateJobPage() {
                 label="Requirement period"
                 htmlFor="requirement_period"
                 required
+                error={periodError}
                 hint="How long this requirement stays open, e.g. Q3 2026."
               >
                 <Input
@@ -594,6 +616,7 @@ export default function CreateJobPage() {
               label="Reporting to"
               htmlFor="reporting_to_choice"
               required
+              error={reportingError}
               hint="Pick the role this person reports to, or choose Others to type it."
             >
               <div className="grid gap-3 sm:grid-cols-2">
@@ -601,6 +624,7 @@ export default function CreateJobPage() {
                   value={reportingChoice}
                   onValueChange={(value) => {
                     setReportingChoice(value);
+                    setReportingError(null);
                     setForm((prev) => ({
                       ...prev,
                       reporting_to: value === OTHERS ? "" : value,
@@ -644,10 +668,9 @@ export default function CreateJobPage() {
             <FormField
               label="Skills"
               htmlFor="skills"
-              required
               hint="Comma-separated, e.g. Python, FastAPI, Postgres"
             >
-              <Input id="skills" value={form.skills} onChange={set("skills")} required />
+              <Input id="skills" value={form.skills} onChange={set("skills")} />
             </FormField>
             <FormField
               label="Brief"

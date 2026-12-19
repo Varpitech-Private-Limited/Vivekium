@@ -145,7 +145,15 @@ def _apply_posting_window(out: JobOut, job: Job) -> JobOut:
     depends on `now()` — a cached value is wrong the moment the window rolls
     over. See services/job_posting for the rule and migration 0018 for why it
     cannot be a generated column.
+
+    A job that was never published has no window: the column defaults to the
+    creation time, and reporting it told a recruiter their draft was live.
     """
+    if job.ratified_at is None:
+        out.posting_start_date = None
+        out.posting_end_date = None
+        out.grace_period_end_date = None
+        return out
     window = job_posting.describe(job)
     out.posting_start_date = window.posting_start_date
     out.posting_end_date = window.posting_end_date

@@ -202,6 +202,7 @@ export default function LeaderInputPage() {
       <div className="mb-8">
         <Logo variant="full" height={32} href="/" />
       </div>
+      {view ? null : <h1 className="sr-only">Questions about a role</h1>}
 
       {closed ? (
         <ErrorState title="This link cannot be used" description={closed} />

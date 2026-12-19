@@ -84,10 +84,6 @@ function MetricCard({ metric }: { metric: IntelligenceMetric }) {
       )}
       <dl className="mt-3 space-y-2 text-sm leading-snug">
         <div>
-          <dt className="font-semibold">Formula</dt>
-          <dd className="font-mono text-xs">{metric.formula}</dd>
-        </div>
-        <div>
           <dt className="font-semibold">Health bands</dt>
           <dd>{metric.thresholds}</dd>
         </div>

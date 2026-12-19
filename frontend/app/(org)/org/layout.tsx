@@ -74,7 +74,7 @@ function CreditStatusAlert() {
     <>
       <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-amber-600 bg-amber-50 p-4 text-amber-950 dark:bg-amber-950/50 dark:text-amber-50">
         <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-        <p className="min-w-0 flex-1 text-sm font-medium">
+        <p className="min-w-0 flex-1 basis-52 text-sm font-medium">
           {credits.alert_message}
         </p>
         <Button asChild size="sm" variant="outline">

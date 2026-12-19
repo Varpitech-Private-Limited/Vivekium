@@ -69,6 +69,15 @@ def test_every_metric_definition_is_complete_and_honest() -> None:
             ), metric_id
 
 
+def test_reasons_a_reader_sees_say_nothing_about_the_build() -> None:
+    for definition in im.METRICS.values():
+        shown = " ".join(
+            (definition.thresholds, definition.no_data_reason, definition.proxy_note or "")
+        ).lower()
+        for term in ("in the product", "does not exist yet", " object", " table", "prompt"):
+            assert term not in shown, (definition.metric_id, term)
+
+
 def test_copy_sweep_no_em_dash_and_no_candidate_score_keys() -> None:
     """No em dash anywhere in the suite's copy, and no per-candidate score
     vocabulary: candidate quality never appears on these dashboards as a

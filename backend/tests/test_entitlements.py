@@ -77,15 +77,15 @@ def test_the_shortfall_names_count_rate_balance_and_gap() -> None:
     sentence = entitlements.shortfall_detail(
         count=3,
         role_classification=ROLE_STEM,
-        required=Decimal("3.00"),
-        balance=Decimal("2.00"),
+        required=Decimal("3"),
+        balance=Decimal("2"),
     )
     assert "3 candidates" in sentence
     assert "STEM role" in sentence
-    assert "1.00 reports per V-HINT Analysis" in sentence
-    assert "3.00 reports in all" in sentence
+    assert "needs 1 report per V-HINT Analysis" in sentence
+    assert "3 reports in all" in sentence
     assert "Not enough reports for another invitation" in sentence
-    assert "2.00 reports, 1.00 short" in sentence
+    assert "2 reports, 1 short" in sentence
     assert "Nobody was invited" in sentence
 
 
@@ -136,7 +136,7 @@ async def test_each_action_against_a_funded_an_empty_and_a_short_pool() -> None:
                 role_classification=ROLE_NON_STEM, count=2,
             )
             assert short is not None
-            assert "2 candidates" in short and "1.00 short" in short
+            assert "2 candidates" in short and "1 short" in short
 
             # Spent into the negative: the charge is never refused, the NEXT
             # piece of work is.

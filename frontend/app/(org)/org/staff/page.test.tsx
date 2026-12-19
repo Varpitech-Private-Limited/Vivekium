@@ -7,6 +7,11 @@ const api = vi.hoisted(() => ({
   apiPost: vi.fn(),
   apiPut: vi.fn(),
   apiDelete: vi.fn(),
+  ApiError: class extends Error {
+    constructor(public status: number) {
+      super("refused");
+    }
+  },
 }));
 vi.mock("@/lib/api", () => api);
 
@@ -150,5 +155,15 @@ describe("the edit form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(api.apiPut).toHaveBeenCalled());
     expect(api.apiPut.mock.calls[0][1]).not.toHaveProperty("reports_to_id");
+  });
+
+  it("tells somebody without access so, and claims nothing about the team", async () => {
+    session.granted = new Set();
+    api.apiGet.mockReset();
+    api.apiGet.mockRejectedValue(new api.ApiError(403));
+    render(<StaffPage />);
+    expect(await screen.findByText("The team is not part of your access")).toBeTruthy();
+    expect(screen.queryByText("You have read-only access")).toBeNull();
+    expect(api.apiGet).toHaveBeenCalledTimes(1);
   });
 });

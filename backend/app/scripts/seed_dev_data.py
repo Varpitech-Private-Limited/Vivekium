@@ -285,6 +285,8 @@ async def _seed_jobs(
                 level="Senior" if "Senior" in title else "Mid",
                 jd_json=jd,
                 status=status,
+                # NULL is refused every state-gated edit, for every role.
+                lifecycle_state="PUBLISHED" if status == JobStatus.ratified else "DRAFT",
                 requirement_period="Q3 2026",
                 created_by=created_by,
                 ratified_at=(

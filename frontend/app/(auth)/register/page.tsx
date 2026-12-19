@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import { RegisterFlow } from "@/components/register-flow";
@@ -11,5 +12,9 @@ export const metadata: Metadata = {
 
 // Candidate self sign-up (register first, log in later). Public route.
 export default function RegisterPage() {
-  return <RegisterFlow />;
+  return (
+    <Suspense>
+      <RegisterFlow />
+    </Suspense>
+  );
 }
