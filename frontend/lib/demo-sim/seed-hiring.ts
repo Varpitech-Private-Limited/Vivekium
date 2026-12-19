@@ -263,8 +263,8 @@ export const CHECK_ITEMS = [
   { key: "title", label: "The job title stated is accurate.", required: true },
   { key: "pay", label: "The compensation details stated are accurate.", required: true },
   { key: "third_party", label: "A third-party background verification was conducted during employment.", required: true },
-  { key: "education", label: "Education certificates were verified at onboarding.", required: true },
-  { key: "address", label: "Address proof was verified at onboarding.", required: true },
+  { key: "education", label: "Education certificates were checked at onboarding.", required: true },
+  { key: "address", label: "Address proof was checked at onboarding.", required: true },
   { key: "rehire", label: "Eligible for rehire.", required: false },
 ];
 
