@@ -788,15 +788,13 @@ def test_interview_manager_can_do_the_two_things_13_grants() -> None:
 #: decision ("HR Manager, Recruiter and Hiring Manager are EQUAL"), and every
 #: one is refused at runtime by the ceiling. They are enumerated rather than
 #: silently tolerated so that narrowing them is a visible edit to this list
-#: and adding a SEVENTH is a test failure.
+#: and adding another is a test failure.
 #:
 #: The right long-term fix is to narrow `DEFAULT_PERMISSION_MATRIX` and the
-#: `role_permissions` rows migration 0031 seeded. That is a live-data change
-#: with a support consequence (an HR Manager losing the staff screen), so it
-#: is reported for a product decision rather than taken unilaterally. What is
-#: NOT deferred is the effect: `apply_invariant_ceiling` already removes each
-#: of these from the capability list `/auth/me` returns, so no control is
-#: rendered for authority the API will refuse.
+#: `role_permissions` rows migration 0031 seeded. That is a live-data change,
+#: so it is reported for a product decision rather than taken unilaterally.
+#: What is NOT deferred is the effect: `apply_invariant_ceiling` removes each
+#: of these from what `/auth/me` returns AND from what `has_capability` allows.
 KNOWN_GRANTS_ABOVE_THE_CEILING: frozenset[tuple[Role, str]] = frozenset(
     {
         (Role.hr_manager, caps.MANAGE_STAFF),
@@ -894,6 +892,47 @@ def test_a_grant_above_the_ceiling_is_refused_at_the_http_layer(
     method, path = ROUTE_FOR_CAPABILITY[capability]
     client = _client(_jobs(JobLifecycleState.FINALIZED.value))
     assert _call(client, method, path, role, JOB_ASSIGNED) == 403
+
+
+@pytest.mark.parametrize("source", ["default", "tenant_row", "overlay"])
+@pytest.mark.parametrize(
+    "role,capability",
+    sorted(KNOWN_GRANTS_ABOVE_THE_CEILING, key=lambda pair: (pair[0].value, pair[1])),
+)
+async def test_has_capability_refuses_a_grant_above_the_ceiling(
+    monkeypatch, role: Role, capability: str, source: str
+) -> None:
+    """The half `decide` does not cover: `require_capability` gates a route on
+    `has_capability` alone, so the ceiling has to hold there too, wherever the
+    grant comes from. The Super Admin, granted the same way, is the control."""
+    tenant = uuid.uuid4()
+
+    async def rows(session, tenant_id, asked):  # noqa: ANN001
+        if source == "overlay":
+            return []
+        return [(tenant if source == "tenant_row" else None, capability, True)]
+
+    async def overlay(session, user_id):  # noqa: ANN001
+        return {capability: True} if source == "overlay" else {}
+
+    monkeypatch.setattr(rbac, "_permission_rows", rows)
+    monkeypatch.setattr(rbac, "_user_overrides", overlay)
+    user = uuid.uuid4()
+    assert await rbac.has_capability(None, tenant, Role.client, capability, user) is True
+    assert await rbac.has_capability(None, tenant, role, capability, user) is False
+
+
+@pytest.mark.parametrize("role", caps.CLIENT_ROLES)
+async def test_what_is_enforced_is_what_is_advertised(role: Role) -> None:
+    """Both directions, for every capability: a SCOPED cell stays granted."""
+    advertised = await rbac.resolve_role_capabilities(None, None, role)
+    enforced = [
+        capability
+        for capability in caps.ALL_CAPABILITIES
+        if await rbac.has_capability(None, None, role, capability)
+    ]
+    assert enforced == advertised
+    assert enforced, "a role that may do nothing would pass the line above"
 
 
 def test_the_advertised_capability_set_matches_what_the_api_will_allow(

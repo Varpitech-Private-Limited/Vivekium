@@ -60,8 +60,8 @@ class StaffPermissionsOut(BaseModel):
     role: str
     full_name: str | None = None
     email: str | None = None
-    #: Every capability that exists, so the screen can render a complete list
-    #: without hardcoding one that then drifts from the backend.
+    #: Every capability this person's ROLE can hold, so the screen renders a
+    #: complete list without hardcoding one, and no switch that can never be on.
     all_capabilities: list[str]
     #: Granted by this person's ROLE, before any per-user pin.
     role_defaults: list[str]

@@ -36,7 +36,8 @@ READERS = {
     Role.client, Role.recruitment_manager, Role.hr_manager, Role.recruiter,
     Role.ceo, Role.md,
 }
-MANAGERS = {Role.client, Role.recruitment_manager, Role.hr_manager, Role.recruiter}
+#: The RBAC 24 ceiling: no other role holds `manage_staff`, by any route.
+MANAGERS = {Role.client}
 AUDITORS = {Role.client, Role.recruitment_manager, Role.hr_manager}
 
 
@@ -264,15 +265,51 @@ def test_nobody_promotes_themselves(world: World, role: Role) -> None:
 
 
 def test_nobody_grants_above_their_own_level(world: World) -> None:
-    world.act_as(Role.recruitment_manager)
-    pins = {"overrides": {caps.TRANSFER_OWNERSHIP: True}}
-    assert world.call("PATCH", f"/{world.target}/permissions", json=pins).status_code == 403
-    for role in (Role.hr_manager, Role.recruitment_manager, Role.ceo):
-        assert world.put(world.target, role).status_code == 403
-    # The seat cannot be assigned as a role, even by the owner.
     world.act_as(Role.client)
+    path = f"/{world.target}/permissions"
+
+    def pin(capability: str) -> int:
+        return world.call("PATCH", path, json={"overrides": {capability: True}}).status_code
+
+    assert pin(caps.EDIT_ROLE_PERMISSIONS) == 403, "the owner does not hold it"
+    assert pin(caps.MANAGE_STAFF) == 422, "an Interviewer can never hold it"
+    assert pin(caps.TRANSFER_OWNERSHIP) == 422
+    assert _person(world.target)["permissions_json"] is None
+    assert pin(caps.VIEW_DATABANK) == 200
+    # The seat cannot be assigned as a role, even by the owner.
     assert world.put(world.target, Role.client).status_code == 400
     assert _person(world.target)["role"] == "interview_manager"
+
+
+def test_the_permission_editor_offers_only_what_the_role_can_hold(world: World) -> None:
+    """A pin stored before the ceiling was enforced is inert, so not shown."""
+    recruiter = world.people[Role.recruiter]
+    _run(_sql(
+        "UPDATE users SET permissions_json = '{\"manage_staff\": true}'::jsonb "
+        "WHERE id = :id", id=recruiter,
+    ))
+    world.act_as(Role.client)
+    body = world.call("GET", f"/{recruiter}/permissions").json()
+    offered = set(body["all_capabilities"])
+    assert not offered & {
+        caps.MANAGE_STAFF, caps.TRANSFER_OWNERSHIP, caps.EDIT_ROLE_PERMISSIONS,
+    }
+    assert {caps.PUBLISH_JOB, caps.VIEW_STAFF_AUDIT} <= offered
+    assert body["overrides"] == {} and caps.MANAGE_STAFF not in body["effective"]
+
+
+@pytest.mark.parametrize("role", [r for r in COMPANY_ROLES if r != Role.client])
+def test_a_pin_cannot_open_staff_management(world: World, role: Role) -> None:
+    """A per-person grant of `manage_staff` stays under the ceiling, even over
+    somebody strictly beneath."""
+    _run(_sql(
+        "UPDATE users SET permissions_json = '{\"manage_staff\": true}'::jsonb "
+        "WHERE id = :id", id=world.people[role],
+    ))
+    world.act_as(role)
+    assert world.put(world.target, Role.interview_manager).status_code == 403
+    assert world.call("DELETE", f"/{world.target}").status_code == 403
+    assert _person(world.target)["status"] == "active"
 
 
 def test_another_company_is_not_found(world: World) -> None:
