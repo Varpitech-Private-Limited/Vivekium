@@ -82,7 +82,9 @@ export function CompanySection() {
         <BandHeading id="what-we-believe-title" title="What we believe" lead="Five beliefs that shape how Vivekium works." />
         <ul className="mt-10 divide-y divide-border border-y border-border">
           {BELIEFS.map((belief) => (
-            <li key={belief} className="py-5 type-prose-lg text-ink">{belief}</li>
+            <li key={belief} className="py-5">
+              <p className="type-prose-lg text-ink">{belief}</p>
+            </li>
           ))}
         </ul>
       </Band>

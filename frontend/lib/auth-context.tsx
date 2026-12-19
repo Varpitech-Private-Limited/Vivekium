@@ -86,6 +86,23 @@ function isPublicPath(pathname: string): boolean {
   );
 }
 
+/**
+ * Pages that never read the session. Asking /auth/me there only logs a 401 in
+ * every signed-out visitor's console; the first page that needs it asks.
+ */
+const SESSIONLESS_PAGES = [
+  "/",
+  "/why",
+  "/report",
+  "/company",
+  "/investment",
+  "/demo",
+  "/insights",
+  "/privacy",
+  "/terms",
+  "/employers",
+];
+
 interface AuthContextValue {
   user: User | null;
   /** Capabilities from the RBAC engine ("*" = owner/all). Empty until loaded. */
@@ -170,9 +187,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const userRef = React.useRef(user);
   userRef.current = user;
 
+  const pathname = usePathname();
+  const probedRef = React.useRef(false);
   React.useEffect(() => {
+    if (probedRef.current || SESSIONLESS_PAGES.includes(pathname ?? "")) return;
+    probedRef.current = true;
     void refreshRef.current();
-  }, []);
+  }, [pathname]);
 
   // Ask again with backoff while the first answer is missing.
   React.useEffect(() => {
@@ -202,7 +223,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshRef.current();
   }, []);
 
-  const pathname = usePathname();
   React.useEffect(() => {
     revalidateCapabilities(false);
   }, [pathname, revalidateCapabilities]);

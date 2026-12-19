@@ -31,7 +31,8 @@ vi.mock("@/lib/api", () => {
   };
 });
 vi.mock("@/lib/firebase", () => ({ firebaseAuth: { signOut: vi.fn(async () => {}) } }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/org/jobs" }));
+const nav = vi.hoisted(() => ({ path: "/org/jobs" }));
+vi.mock("next/navigation", () => ({ usePathname: () => nav.path }));
 
 import { ApiError } from "@/lib/api";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
@@ -51,6 +52,7 @@ function Probe() {
 const me = { user: { email: "r@example.com", role: "client" }, capabilities: [] };
 
 beforeEach(() => {
+  nav.path = "/org/jobs";
   api.apiGet.mockReset();
   api.apiPost.mockReset();
   replace.mockReset();
@@ -62,6 +64,23 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("first /auth/me", () => {
+  it("is not asked on a marketing page, and is asked once the visitor leaves it", async () => {
+    api.apiGet.mockResolvedValue(me);
+    const tree = () => (
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    nav.path = "/company";
+    const view = render(tree());
+    expect(api.apiGet).not.toHaveBeenCalled();
+
+    nav.path = "/login";
+    view.rerender(tree());
+    await screen.findByText("in:r@example.com");
+    expect(api.apiGet).toHaveBeenCalledTimes(1);
+  });
+
   it("says the server is unreachable on a 503 instead of sending the user to /login", async () => {
     api.apiGet.mockRejectedValueOnce(new ApiError(503, null)).mockResolvedValue(me);
     render(
