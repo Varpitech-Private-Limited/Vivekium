@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { buyNowHref, formatInr, usePublicPlans } from "@/lib/billing-plans";
+import { buyNowHref, formatInr, usePublicPlans, type BillingPlan } from "@/lib/billing-plans";
 
 import { Band, BandHeading } from "./band";
 
@@ -13,12 +13,24 @@ import { Band, BandHeading } from "./band";
  */
 
 const EVERY_PLAN = [
-  "Every feature and all seven agents on every plan.",
+  "Every feature on every plan.",
   "No seats. No limits on jobs, recruiters or candidates.",
   "One report covers a V-HINT Analysis and its BGV section.",
   "Join and Stay: how likely the person is to join, and to stay for the years you choose.",
-  "Unused reports roll over for three months.",
 ] as const;
+
+/**
+ * The owner's five plans, shown at once and kept when the billing API cannot
+ * be read. shortcut: checkout charges the API's price, so change this list
+ * with any price change.
+ */
+const PUBLISHED_PLANS: Array<Pick<BillingPlan, "id" | "name" | "reports" | "price_inr" | "one_time" | "popular">> = [
+  { id: "trial", name: "Trial", reports: 20, price_inr: 9999, one_time: true, popular: false },
+  { id: "starter", name: "Starter", reports: 48, price_inr: 24000, one_time: false, popular: false },
+  { id: "growth", name: "Growth", reports: 110, price_inr: 52800, one_time: false, popular: true },
+  { id: "scale", name: "Scale", reports: 260, price_inr: 119600, one_time: false, popular: false },
+  { id: "pro", name: "Pro", reports: 550, price_inr: 242000, one_time: false, popular: false },
+];
 
 /** Investment (/investment): plans and prices. */
 export function InvestmentSection() {
@@ -31,39 +43,25 @@ export function InvestmentSection() {
         title="Capacity for the reports you actually need."
         lead="Everything from the role to the decision, in one place. You buy a fixed number of reports."
       />
+      <p className="mt-8 text-ink">Prices are per report, excluding GST.</p>
       <PlanList />
+      <p className="mt-8 max-w-3xl type-prose text-ink">
+        Each plan includes a fixed number of reports. Reports you have not used roll over for three months after your purchase. When you have used your reports, you can renew the plan for another month, or move to a larger plan, at any time. The Trial is available once for each new customer.
+      </p>
       <ul className="mt-8 grid gap-2 text-ink min-[920px]:grid-cols-2">
         {EVERY_PLAN.map((line) => (
           <li key={line}>{line}</li>
         ))}
       </ul>
-      <p className="mt-4 text-sm text-muted-foreground">All prices exclude GST.</p>
     </Band>
   );
 }
 
 function PlanList() {
-  const { plans, error, reload } = usePublicPlans();
-  if (error) {
-    return (
-      <div role="alert" className="mt-10 rounded-xl border border-border bg-surface p-5 text-ink">
-        <p>The current prices could not be loaded.</p>
-        <button
-          type="button"
-          onClick={() => void reload()}
-          className="mt-3 min-h-11 rounded-lg border border-border px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Try again
-        </button>
-      </div>
-    );
-  }
-  if (!plans) {
-    return <p className="mt-10 text-sm text-muted-foreground">Loading plans...</p>;
-  }
+  const { plans } = usePublicPlans();
   return (
-    <ul className="mt-10 grid gap-4 min-[920px]:grid-cols-5">
-      {plans.plans.map((plan) => (
+    <ul aria-label="Plans" className="mt-6 grid gap-4 min-[920px]:grid-cols-5">
+      {(plans?.plans ?? PUBLISHED_PLANS).map((plan) => (
         <li key={plan.id} className="flex flex-col rounded-xl border border-border bg-surface p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-subheading text-ink">{plan.name}</h3>

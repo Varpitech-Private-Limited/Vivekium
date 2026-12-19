@@ -14,7 +14,7 @@ hierarchy comes from spacing, type and borders, not decorative effects.
 
 The system rejects:
 
-- purple, violet and indigo;
+- purple, violet and indigo, except the seven circles of the `/why` wheel (owner, 2026-12-19);
 - multicolour gradients and glowing colour fields;
 - decoration that competes with candidate evidence;
 - excessive rounding, floating card stacks and heavy shadows;

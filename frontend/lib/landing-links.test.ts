@@ -217,7 +217,7 @@ describe("the landing page's links", () => {
       expect(header, path).toContain(`"${path}"`);
     }
     const footer = read(join(publicDir, "site-footer.tsx"));
-    for (const path of [...PAGES, "/pricing", "/about", "/privacy", "/terms"]) {
+    for (const path of [...PAGES, "/insights", "/privacy", "/terms"]) {
       expect(footer, path).toContain(`"${path}"`);
     }
   });
@@ -238,40 +238,5 @@ describe("the landing page's links", () => {
       DEAD_PARAMETERS.some((parameter) => target.includes(parameter)),
     );
     expect(dead).toEqual([]);
-  });
-});
-
-/**
- * The public /pricing page (owner spec 2026-09-29, sections 4.2 and 4.3). Its
- * sign-in link is a literal; Buy Now is built by `buyNowHref` in
- * `lib/billing-plans.ts` (V-48), so its target is read from there. Until company self-registration existed,
- * "Register company" pointed at a page that was not there yet; it exists now,
- * and so does the rule that it must.
- */
-describe("the pricing page's links", () => {
-  const source = read(join(publicDir, "pricing", "pricing-catalogue.tsx"));
-  const targets = [
-    ...[...read(join(publicDir, "..", "..", "lib", "billing-plans.ts")).matchAll(/return `(\/[^?`]+)/g)].map((m) => m[1]),
-    ...[...source.matchAll(/href=\s*"([^"]+)"/g)].map((m) => m[1]),
-  ];
-
-  it("reads the calls to action", () => {
-    expect(targets).toContain("/company/register");
-    expect(targets).toContain("/company/login");
-  });
-
-  it("sends every internal link to a page a signed-out visitor may open", () => {
-    const routes = pageRoutes();
-    const prefixes = publicPrefixes();
-    const internal = targets.filter((target) => target.startsWith("/"));
-    expect(internal.filter((target) => !routeExists(pathOf(target), routes))).toEqual([]);
-    expect(
-      internal.filter((target) => !admittedSignedOut(pathOf(target), prefixes)),
-    ).toEqual([]);
-  });
-
-  it("does not link to an obsolete enterprise credit offer", () => {
-    const mail = targets.filter((target) => target.startsWith("mailto:"));
-    expect(mail).toEqual([]);
   });
 });

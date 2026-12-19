@@ -1,7 +1,5 @@
 import { HomeSummary } from "@/components/landing/home-summary";
 import { LandingHero } from "@/components/landing/landing-hero";
-import { ProductGallery } from "@/components/landing/product-gallery";
-import { ProductShowcase } from "@/components/landing/product-showcase";
 
 import { LandingView } from "./landing-view";
 import { SiteFooter } from "./site-footer";
@@ -9,8 +7,7 @@ import { SiteHeader } from "./site-header";
 
 /**
  * The home page (docs/product/LANDING_PAGE.md section 4): the cover with the
- * city drawing, the rotating screen band, the product walkthrough and a short
- * way into each page. The rest of the rule book lives on /why, /report,
+ * city drawing and a short way into each page. The rest of the rule book lives on /why, /report,
  * /company, /investment and /demo.
  */
 export function LandingPage() {
@@ -27,8 +24,6 @@ export function LandingPage() {
 
       <main id="main" className="flex-1">
         <LandingHero />
-        <ProductGallery />
-        <ProductShowcase />
         <HomeSummary />
       </main>
 

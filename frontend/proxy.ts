@@ -25,8 +25,6 @@ const SITE_PATHS = [
   "/login",
   "/company/login",
   "/docs",
-  "/pricing",
-  "/about",
   "/insights",
   "/privacy",
   "/terms",
@@ -62,7 +60,6 @@ const PUBLIC_PREFIXES = [
   "/company/register", // company self-registration (details, security code, first purchase, password)
   "/register", // candidate self sign-up (register first, log in later)
   "/docs", // public product and technical documentation
-  "/pricing", // the public credit price list (GET /billing/public/credit-packs)
   "/why", // the public case for Vivekium
   "/report", // the public V-HINT Analysis page
   "/company", // the public company page; also covers /company/login and /company/register, which stay listed above
@@ -74,7 +71,7 @@ const PUBLIC_PREFIXES = [
   // were missing from it, so a signed-out visitor asking for any of them got a
   // 307 to /login. Two consequences, and the second is the serious one:
   //
-  //  * The site footer links to /about and /insights on every public page, so
+  //  * The site footer links to /insights on every public page, so
   //    the marketing site dead-ended at a sign-in form.
   //  * /privacy and /terms are LEGAL pages. A privacy policy nobody can read
   //    without an account is not a published privacy policy.
@@ -86,7 +83,6 @@ const PUBLIC_PREFIXES = [
   //
   // Found by probing the deployed site. Every route below was checked to exist
   // under `app/(public)/`.
-  "/about",
   "/insights",
   "/privacy",
   "/terms",

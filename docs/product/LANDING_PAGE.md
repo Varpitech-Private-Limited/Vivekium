@@ -1,6 +1,6 @@
 # Landing page (vivekium.com)
 
-**Status:** built in the repository; not deployed from this change. The wording is the 7 December rule book; the shape (home page with the city drawing and the screen carousels, plus sub-pages) is U-11, 2026-12-11. Section 10 (Join and Stay, 2026-12-11) is built and released, 2026-12-14 ([../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md](../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)).
+**Status:** built in the repository; not deployed from this change. The page content is the owner's website update of 2026-12-19, which replaces the 7 December wording wherever the two differ.
 **Source:** the landing page guidelines dated 7 December 2026, with the landing prototype (export) and the V-HINT Analysis sample page. Where the rule book and the prototype differ, the rule book wins (the guidelines say so). The guidelines are the owner's document; this page keeps the rules a builder needs and the rulings that apply to them.
 **Precedence:** the later dated owner statement wins. Items that conflict with an earlier owner statement are listed in section 6 with the ruling that settles them.
 
@@ -39,14 +39,14 @@ Each page opens under the same header (Why, V-HINT Analysis, Company, Investment
 
 | Page | Sections, in order |
 |---|---|
-| `/` | Hero over the city drawing; the curved screen band; the product walkthrough (U-05); links into each page beside the fictional sample card |
-| `/why` | Why Vivekium; Four parameters; Performance outcomes; Applied agentic AI (the seven agents) |
-| `/report` | V-HINT Analysis with two sample candidates; BGV inside the report, and trust |
-| `/company` | Company |
+| `/` | Hero over the city drawing; links into each page beside the fictional sample card. No product screens (removed 2026-12-19) |
+| `/why` | Why Vivekium; Four parameters; the seven-purpose wheel |
+| `/report` | V-HINT Analysis with the four-parameter diagram; Inside the report, Join and Stay, Background verification; trust |
+| `/company` | About Varpitech; About Vivekium; What we believe; Leadership; Team; Where to find us |
 | `/investment` | Plans and prices |
 | `/demo` | Book Demo; Log in |
 
-`/pricing`, `/about`, `/insights`, `/docs`, `/employers`, `/privacy` and `/terms` are linked from the footer. All of these are served on vivekium.com.
+`/insights`, `/docs`, `/employers`, `/privacy` and `/terms` are linked from the footer. All of these are served on vivekium.com. `/about` and `/pricing` redirect permanently to `/company` and `/investment` (`frontend/next.config.js`).
 
 Layout: content width at most 1180 px; side gutter at least 16 px; section spacing 56 px on phones up to 112 px on large screens. Everything works at 400 px with no sideways scroll. Grids collapse to one column below 920 px.
 
@@ -55,16 +55,15 @@ Layout: content width at most 1180 px; side gutter at least 16 px; section spaci
 These are the owner's exact lines. Copy in the guidelines marked as final is reproduced in the prototype and must match it word for word.
 
 - **Hero:** eyebrow "Humalligence · For the leaders who own the hire"; headline "Acquire Human Intelligence. Autonomously."; line "Evidence-based. Business-matched. Applied agentic AI."; buttons "Book Demo" and "See a sample analysis"; quiet line "Nothing is assessed until your team has locked the role."
-- **Sample card:** "V-HINT Analysis · Sample · fictional candidate", Priya N., Senior Data Engineer. Always labelled as a fictional sample. It sits below the walkthrough on the home page, because the city drawing holds the cover (U-11).
+- **Sample card:** "V-HINT Analysis · Sample · fictional candidate", Priya N., Senior Data Engineer. Always labelled as a fictional sample. It sits below the cover on the home page, because the city drawing holds the cover (U-11).
 - **Why Vivekium:** "Most systems rank people. You still have to know them." Left card: the job description, a keyword match, a ranking with no reasons, a meeting that starts from zero. Right card: what leadership is building toward, what the function still lacks, what the role will be judged on after joining, what each candidate has actually done.
 - **Four parameters:** job-based requirements (from the hiring manager), functional alignment (from the functional head), business match (from the MD or CEO), performance outcomes (what the role is judged on). Overall analysis: "The first thing you read." One chart and one phrase in words, with a suggestion for the next round.
-- **Performance outcomes:** "No target is ever shown to a candidate. Their answer is their own history." Sample rows show Reached, Not clear and Not reached.
-- **V-HINT Analysis:** two sample candidates (Priya N. and Daniel R., both Senior Data Engineer) switch with tabs. The left card is the Overall analysis; the right card holds the four parameters, probing questions, facts, the decision and the BGV section, in that order. The note under the report: "Fictional candidates and sample wording. V-HINT gives an indication. People make the decision."
-- **Seven agents:** Drishti, Bodha, Sutra, Yukti, Vaada, Miti, Siddhi, each with its one-line role. Closing: "Vivekium's agentic AI matches people to your business. You make the call."
-- **BGV and trust:** "Confirmed by the people who were there." Requests on day 0, 3 and 6; window closes day 7; summary day 8; notice per reply; late replies added with their date; "Awaiting response". Note: "Employer-confirmed information. It does not replace statutory background checks where your policy requires them." Trust points: consent step by step; one job only; download with consent; gone when the job closes; only your candidates; people decide.
-- **Company:** "Built by a leader who has sat in the chair." Founder: Manjunath Sastry Madugula. Founding engineer: Saravan Kumar M K. Technical team line. Address and contact. Founder and engineer cards show initials in a circle until each person confirms their text and consents to photographs (V-41).
+- **V-HINT Analysis:** the Overall analysis card of one sample candidate (Priya N.), then three blocks: Inside the report, Join and Stay, Background verification. The note: "Fictional candidate and sample wording. V-HINT gives an indication. People make the decision."
+- **Seven purposes:** a wheel around the four-chevron mark, one violet circle and icon per purpose, with its description on hover, focus or tap. Internal agent names never appear. Closing: "Vivekium's agentic AI matches people to your business. You make the call."
+- **Trust on `/report`:** consent step by step; one job only; download with consent; gone when the job closes; only your candidates; people decide.
+- **Company:** the owner's copy of 2026-12-19, word for word, held in `components/landing/company-section.tsx` and `company-vivekium.tsx` and pinned by `website-spec.test.tsx`. Both leadership cards are equal, show initials until photographs exist, and link to LinkedIn in a new tab. "Humalligence" never carries a trademark symbol.
 - **Investment:** "Capacity for the reports you actually need." Plans in section 7.
-- **Book Demo:** "Thirty minutes. One role." Fields: name, work email, mobile number (+91), company, the role you would run first, preferred date, preferred time (IST). Button "Book my demo". Name and a valid work email are required; if either is missing: "Add your name and a work email so we can confirm the slot." The form sends the request to the Vivekium team, who reply by email with a time and a meeting link (the mail stack is T-03).
+- **Book Demo:** "Thirty minutes. One role." Fields: name, work email, mobile number (+91), company, the role you would run first, preferred date, preferred time (IST). Beside the mobile number: "By sharing your mobile number, you agree that Vivekium may contact you about this demo. We do not share it." Button "Book my demo". Name and a valid work email are required; if either is missing: "Add your name and a work email so we can confirm the slot." The form sends the request to the Vivekium team, who reply by email with a time and a meeting link (the mail stack is T-03).
 - **Log in:** "Continue to your workspace." Fields: work email, password, sign in.
 - **Footer:** Vivekium, Varpitech, address, contact@vivekium.com; links to every public page, Privacy and Terms among them (U-11); "© 2026 Vivekium. A Varpitech Private Limited product." Privacy and Terms pages must exist before launch (see [LEGAL_PAGES.md](LEGAL_PAGES.md)).
 
@@ -82,7 +81,7 @@ These are the owner's exact lines. Copy in the guidelines marked as final is rep
 
 ## 7. Plans and prices (C-11)
 
-Excluding GST. Each plan is a fixed number of reports. Rollover: unused reports roll over for three months. No seats; no limits on jobs, recruiters or candidates. Every feature and all seven agents on every plan.
+Prices exclude GST. The plans show as soon as the page opens: `/investment` holds a copy of this list and replaces it with the billing API's list when that arrives, so a failed read still shows the prices. Change both together. Under the plans, and in the Terms: "Each plan includes a fixed number of reports. Reports you have not used roll over for three months after your purchase. When you have used your reports, you can renew the plan for another month, or move to a larger plan, at any time. The Trial is available once for each new customer."
 
 | Plan | Price | Reports | Note |
 |---|---|---|---|
@@ -92,13 +91,12 @@ Excluding GST. Each plan is a fixed number of reports. Rollover: unused reports 
 | Scale | ₹1,19,600 | 260 | Reports roll over for three months |
 | Pro | ₹2,42,000 | 550 | Reports roll over for three months |
 
-Rulings: the pricing copy's "End-to-end talent acquisition tool" is replaced by a plain phrase, and the cost line is reworded (V-40). The price source is the billing API (V-48). One credit covers a V-HINT Analysis and its BGV section (V-39).
+Rulings: the pricing copy's "End-to-end talent acquisition tool" is replaced by a plain phrase, and the cost line is reworded (V-40). The price source is the billing API (V-48). One report covers a V-HINT Analysis and its BGV section (V-39).
 
 ## 8. Build notes
 
 - Real pages as in section 4, never one scroll with anchors (U-11). Light and dark themes through colour tokens, never fixed colours.
-- The walkthrough screens (`showcase-screens.tsx`) and the band images (`public/landing/`) show current facts: words for grades, no progress bar, fictional people.
-- Sample data in one data object (two candidates). The kite chart, meters, stamps, facts and BGV status are drawn from it.
+- Sample data in one data object (`sample-analysis.ts`, one candidate). The kite chart is drawn from it.
 - Overall phrase set: Highly Matching, Matching, Partly Matching, Not Matching (V-17). Parameter words: Very High, High, Medium, Low (V-18). Next-round set: Proceed, Proceed with focus areas, Hold, Do not proceed (V-29).
 - No grade is stored or shown as a number on this page.
 - The demo and log-in forms are preview-only until the back end is ready (Saravan, item 7 of the guidelines).
@@ -120,54 +118,4 @@ Rulings: the pricing copy's "End-to-end talent acquisition tool" is replaced by 
 
 ## 10. Join and Stay (V-53, V-54, V-58)
 
-**Status:** built and released to production on 2026-12-14 ([../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md](../verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)); `https://vivekium.com/report` serves the block. Owner questions O-J1 to O-J5 stay open. **Source:** the owner's "Join and Stay: landing page and product embedding", 2026-12-11. The locked wording of V-54 is used exactly; the product rules are in [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) section 18.
-
-| Place | Change |
-|---|---|
-| "What you get" list | Add one line: "Join and Stay: how likely the person is to join, and to stay for the years you choose." |
-| How it works | After the step where the client gets the analysis, add: "The analysis also shows Join and Stay." |
-| New block | Titled "Will they join? Will they stay?", with the paragraph and three points below, and a drawn report picture |
-| Sample report page (`/report`) | The Join and Stay section for the sample candidate, below |
-| Pricing | No change. Same report, same credit (one credit, V-39; confirmed 2026-12-16, W-49) |
-| FAQ | None: the page has no FAQ section. The three answers are kept below for later (V-58) |
-
-"What you get" and "How it works" are the names on the owner's page; this repository's page had no section by either name on 2026-12-14, so each line goes where the page does that job.
-
-**The new block.**
-
-> Will they join? Will they stay?
->
-> Every V-HINT Analysis shows how likely the person is to join, and how likely to stay for the years you choose. You set the years. We grade both in words, using what the candidate told us. It is a guide for your decision, not a promise.
->
-> - You choose how long you want the person to stay: 1, 2, 3, 5 years or your own number.
-> - We ask each candidate what keeps them in a job, and why they left past jobs.
-> - You see where the role fits what the candidate needs, and where it falls short.
-
-The report picture is drawn in the site's style (standing palette, V-35; no animation on load, V-37): the title "Join and Stay", the two lines with their word grades, and the footnote "Based on what the candidate told us. Not a promise." under both. No number anywhere.
-
-**Sample report page.** The Join and Stay section for Priya N. sits after the decision and before the BGV section, drawn from the same sample data object (section 8). The two paragraphs are the owner's, word for word:
-
-> Likely to join: High
->
-> Priya’s notice period is longer than the date you need, but she is open to a buy-out. She has no other offer in progress and calls this role her first choice. Her pay ask is within your range. Her current employer may counter-offer, and she has not ruled it out. Confirm her decision in the final round.
->
-> Likely to stay for 3 years: Medium
->
-> Priya wants growth into a team lead role and a strong manager. This role offers the team lead path in about two years, and the manager style she describes is offered. The pay path is only partly offered. She says she left her last two jobs after about two years, both times for growth. A clear growth plan in the first year will matter for her.
-
-The footnote sits under both lines. Under the stay paragraph, four items:
-
-| Item | What it shows | In the sample |
-|---|---|---|
-| Top three drivers | The candidate's own words, each marked Fits, Partly fits or Falls short against what the role offers | Growth: Fits. Manager style: Fits. Pay path: Partly fits |
-| Tenure pattern | From the candidate's account, tagged "From the candidate" until a BGV reply changes it to "Confirmed by employer" | The last two jobs, about two years each, "From the candidate" |
-| Reasons for leaving | As the candidate stated them. Not verified | Growth, both times |
-| Next-round questions | Two or three plain questions for the interviewers | Two or three, from the facts above |
-
-**Rules for this block and the sample.** Always "Likely to", always with the footnote. Never the words prediction, match or score in the new copy. No agent names, no cost or margin figure. Grades in words only. The page keeps the words "Launching soon" and shows no month.
-
-**FAQ answers, kept for later.** Not on the page (V-58).
-
-- Is it a promise? No. It is based on what the candidate told us.
-- Who sets the number of years? You do, when the role is locked.
-- Does the candidate see the years? No. The candidate is never told the years or the date you need them.
+The public site carries one block on `/report` (section 5) and one line on `/investment`. The sample section, the drawn picture and the footnote were removed on 2026-12-19. The product rules are in [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) section 18; owner questions O-J1 to O-J5 stay open.

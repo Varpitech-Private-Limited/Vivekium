@@ -144,6 +144,14 @@ const nextConfig = {
     ];
   },
 
+  // Pages merged into another (docs/product/LANDING_PAGE.md section 4).
+  async redirects() {
+    return [
+      { source: "/about", destination: "/company", permanent: true },
+      { source: "/pricing", destination: "/investment", permanent: true },
+    ];
+  },
+
   // NOTE: the same-origin API proxy is deliberately NOT a `rewrites()` entry.
   // Rewrites are resolved during `next build` and frozen into
   // routes-manifest.json, so a destination read from the environment would be
