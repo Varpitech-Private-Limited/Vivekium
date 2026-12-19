@@ -178,6 +178,7 @@ _ALWAYS_TECHNICAL = catalog.DEVICE_REASONS
 _TECHNICAL_WHEN_CLEAN = frozenset({"INTEGRITY_CHECK_FAILED"})
 
 _MS_PER_SECOND = 1000
+_MAX_DURATION_MS = 2**31 - 1
 
 Enqueue = Callable[[str], None]
 
@@ -915,6 +916,9 @@ async def heartbeat(
     previous = ps.last_heartbeat_at or ps.started_at or ps.consented_at
     gap_ms = int((now - previous).total_seconds() * _MS_PER_SECOND)
     if gap_ms > _ms(config.heartbeat_gap_seconds):
+        # `duration_ms` is a 32-bit column, about 24 days. A candidate back after
+        # longer than that met a 500 on every heartbeat.
+        gap_ms = min(gap_ms, _MAX_DURATION_MS)
         session.add(
             ProctoringEvent(
                 id=uuid.uuid4(),

@@ -273,7 +273,7 @@ export function CustomerEditModal({
             onSaved={(contact, message) => onContactSaved?.(contact, message)}
           />
 
-          <FormField label="Industry">
+          <FormField label="Industry" htmlFor="edit-customer-industry">
             <Select
               value={values.industry}
               disabled={saving}
@@ -281,7 +281,7 @@ export function CustomerEditModal({
                 setValues((current) => ({ ...current, industry }))
               }
             >
-              <SelectTrigger>
+              <SelectTrigger id="edit-customer-industry">
                 <SelectValue placeholder="Select an industry" />
               </SelectTrigger>
               <SelectContent>

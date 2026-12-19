@@ -14,7 +14,7 @@ import * as React from "react";
 import { useParams } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { apiGet, apiPost, ApiError } from "@/lib/api";
 
 interface FormItem {
@@ -89,7 +89,7 @@ export default function VerifyEmploymentPage() {
       <main className="mx-auto max-w-xl px-4 py-16">
         <Card>
           <CardHeader>
-            <CardTitle>Employment verification</CardTitle>
+            <h1 className="text-subheading font-semibold">Employment verification</h1>
           </CardHeader>
           <CardContent>
             <p className="text-sm">{blocked}</p>
@@ -104,7 +104,7 @@ export default function VerifyEmploymentPage() {
       <main className="mx-auto max-w-xl px-4 py-16">
         <Card>
           <CardHeader>
-            <CardTitle>Thank you</CardTitle>
+            <h1 className="text-subheading font-semibold">Thank you</h1>
           </CardHeader>
           <CardContent>
             <p className="text-sm">
@@ -135,9 +135,9 @@ export default function VerifyEmploymentPage() {
     <main className="mx-auto max-w-xl px-4 py-16">
       <Card>
         <CardHeader>
-          <CardTitle>
+          <h1 className="text-subheading font-semibold">
             Employment verification for {form.candidate_name ?? "a candidate"}
-          </CardTitle>
+          </h1>
         </CardHeader>
         <CardContent className="space-y-5">
           <p className="text-sm">
@@ -167,9 +167,10 @@ export default function VerifyEmploymentPage() {
                     <span className="ml-2 text-xs font-normal">Optional</span>
                   )}
                 </p>
-                <div className="flex gap-2">
+                <div className="flex gap-2" role="group" aria-label={item.label}>
                   <Button
                     size="sm"
+                    aria-pressed={answers[item.key] === true}
                     variant={answers[item.key] === true ? "default" : "outline"}
                     onClick={() =>
                       setAnswers((a) => ({ ...a, [item.key]: true }))
@@ -179,6 +180,7 @@ export default function VerifyEmploymentPage() {
                   </Button>
                   <Button
                     size="sm"
+                    aria-pressed={answers[item.key] === false}
                     variant={
                       answers[item.key] === false ? "default" : "outline"
                     }

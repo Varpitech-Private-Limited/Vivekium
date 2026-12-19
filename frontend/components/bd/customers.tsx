@@ -172,7 +172,9 @@ export function BDCustomersPage() {
                 email: customer.contact_email ?? "",
                 phone: customer.contact_phone ?? "",
                 website: customer.website ?? "",
-                source: customer.social_source ?? customer.channel,
+                source: customer.social_source
+                  ? SOCIAL_SOURCE_LABELS[customer.social_source]
+                  : "Approached directly",
                 agreement_date: customer.agreement_at ?? "",
               }))}
             />
@@ -307,7 +309,7 @@ export function BDCustomersPage() {
                   <Badge variant="brand">
                     {customer.social_source
                       ? SOCIAL_SOURCE_LABELS[customer.social_source]
-                      : "Personal"}
+                      : "Approached directly"}
                   </Badge>
                 </div>
                 <div className="mt-3 space-y-0.5 text-sm">

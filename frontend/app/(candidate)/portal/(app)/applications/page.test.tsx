@@ -178,3 +178,49 @@ describe("the five stages", () => {
     expect(action.getByText(/Applications closed /)).toBeTruthy();
   });
 });
+
+describe("what a card says at each point", () => {
+  const show = async (changes: Record<string, unknown>) => {
+    api.apiGet.mockResolvedValue({
+      applications: [{ ...row("l1", "Data Engineer"), ...changes }],
+    });
+    render(<PortalApplicationsPage />);
+    await screen.findByRole("button", { name: "Data Engineer" });
+  };
+
+  it("promises an assessment invitation only while one can still come", async () => {
+    await show({ status: "applied" });
+    expect(screen.getByText(/invites candidates to the assessment/i)).toBeTruthy();
+    for (const status of ["offer_extended", "rejected", "interview_scheduled"]) {
+      cleanup();
+      await show({ status });
+      expect(screen.queryByText(/invites candidates to the assessment/i)).toBeNull();
+    }
+  });
+
+  it("says Start until the assessment has been started", async () => {
+    // The conversation is "active" from the moment of the invitation.
+    await show({ status: "assessment_invited", assessment_invited: true, conversation_status: "active" });
+    expect(screen.getByRole("button", { name: "Start assessment" })).toBeTruthy();
+    cleanup();
+    await show({ status: "assessment_in_progress", assessment_invited: true, conversation_status: "active" });
+    expect(screen.getByRole("button", { name: "Continue assessment" })).toBeTruthy();
+  });
+
+  it("does not say the role has closed while it still takes applications", async () => {
+    await show({ can_edit: true, days_until_edit_closes: 20, posting_end_date: "2027-01-17T00:00:00Z" });
+    fireEvent.click(screen.getByRole("button", { name: "Update application" }));
+    expect(await screen.findByText(/You can update your application for 20 more days/)).toBeTruthy();
+    expect(screen.queryByText(/role have closed/)).toBeNull();
+  });
+
+  it("refuses a file that is not a resume before anything is sent", async () => {
+    await show({ can_edit: true, days_until_edit_closes: 20 });
+    fireEvent.click(screen.getByRole("button", { name: "Update application" }));
+    fireEvent.change(await screen.findByLabelText("Replace your resume"), {
+      target: { files: [new File(["x"], "notes.txt", { type: "text/plain" })] },
+    });
+    expect(await screen.findByText("Choose a PDF or DOCX resume.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

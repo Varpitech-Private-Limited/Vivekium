@@ -404,7 +404,8 @@ export function CandidateProfileForm({
 
   // Only flag a required answer once the server has said it's missing, so an
   // untouched form doesn't open covered in red.
-  const missing = new Set(dirty ? [] : payload.missing);
+  // A form nobody has saved yet is unanswered, not wrong: no error until a save.
+  const missing = new Set(dirty || !payload.updated_at ? [] : payload.missing);
   const consentItems = payload.consent_items ?? [];
 
   return (
