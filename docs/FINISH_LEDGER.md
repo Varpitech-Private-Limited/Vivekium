@@ -43,7 +43,7 @@ Migration chain: `0152_staff_hierarchy` (down `0151_tenant_archive`), `0153_lead
 | R-053 | W9 | Rollover three months from purchase, Trial once per customer: verify backend | Fix if wrong, tests | DONE | `backend/tests/test_plan_terms.py`; 247 billing tests passed; Trial race closed for free checkout |
 | R-060 | W1 | No demo simulation | Build demo app on demo host | DONE | Candidate and BD portals merged; 73 demo tests; 23 addresses at 1440 and 390 with no off-origin request |
 | R-070 | W4 | Old docs at top level; stale README | Move to `docs/history/`, rewrite README | DONE | 32 documents moved, links checked; `ARCHITECTURE.md`, `DEPLOYMENT.md`; README refreshed |
-| R-080 | W3 | Deploy finish branch via main and smoke-test live | release.yml | TODO | |
+| R-080 | W3 | Deploy finish branch via main and smoke-test live | Released twice through `release.yml` | DONE | `release-20261219-0b7fd80324b3`, `release-20261219-0891ce6235ef`; see FINISH_REPORT |
 | R-005 | Local dev | Dev database empty | Seeded with `app.scripts.seed_dev_data` | DONE | 21 users, 32 jobs; 19 pages probed: 200, or 307 to login for portals |
 | R-049 | W3 | Every marketing page logged `401 /auth/me` for signed-out visitors | Session probe waits until a page that needs it | DONE | `auth-context.test.tsx`; 10 pages at 1440 and 390: zero console errors, zero failed requests, zero overflow, 21 internal links OK |
 | R-054 | W6 | Public `/docs` published that plaintext secrets exist, and stale infrastructure | Page retired | DONE | commit in `finish/vivekium-final`; F-11 |
@@ -56,3 +56,5 @@ Migration chain: `0152_staff_hierarchy` (down `0151_tenant_archive`), `0153_lead
 | R-092 | Local dev | The local backend pointed at the live mail relay | The compose file now sends mail to a dead loopback port; the text stays in `email_log` | DONE | `email_log` was empty when found |
 | R-093 | Local dev | Nobody could sign in on the Docker stack (no session store), and uploads had no storage | DynamoDB Local and MinIO added to `infra/docker-compose.yml` | DONE | `/auth/me` and the portal answer 200 for six roles; a file written and read back |
 | R-094 | W9 | Candidate, BD and Provider click-through: 13 groups of defects | Fixed in `finish/w9-sweep-rest` | DONE | 958 and 204 backend tests; `vitest` 1053 passed on the merged tree; 73 screenshots |
+| R-095 | W3 | Links between `vivekium.com` and `app.vivekium.com` were fetched in the background and refused by the browser | Plain anchors | DONE | `cross-host-links.test.ts`; live "Buy Now" lands on registration with its plan |
+| R-096 | W1 | 11 demo defects from the independent test | Fixed, with the product faults behind them | DONE | `vitest` 1081 passed; released |

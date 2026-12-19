@@ -41,6 +41,8 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [DEPLOYMENT.md](DEPLOYMENT.md) | How a change reaches production, on one page |
 | [DECISIONS.md](DECISIONS.md) | Choices made during the 2026-12-19 finish run |
 | [FINISH_LEDGER.md](FINISH_LEDGER.md) | Every task of that run, with its proof |
+| [FINISH_REPORT.md](FINISH_REPORT.md) | What that run changed, what is live, and what was not tested |
+| [ROLES.md](ROLES.md) | Who may do what in the Company Workspace, and who manages whom |
 
 ### `product/` and `decisions/`: what the product is and what is decided
 
