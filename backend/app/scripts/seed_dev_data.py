@@ -5,7 +5,7 @@ Seeds:
   DEFAULT_PERMISSION_MATRIX  -  every capability x role, default False
 - the platform Owner (manjuchro@gmail.com)  -  the SOLE super_admin (rev 2)
 - demo tenant "Acme Corp" with client, 2 hiring managers, 1 HR, 1 recruiter
-  (all client-org members  -  staff emails live on the tenant's domain)
+  (all Company Workspace members  -  staff emails live on the tenant's domain)
 - company profile + approval_levels_config (recommended level inactive)
 - default email templates for the demo tenant
 - 3 demo candidates with profiles (2 consenting to the Databank) + embeddings
@@ -345,7 +345,7 @@ async def seed() -> None:
             hm2 = await _get_or_create_user(
                 session, "hm2@acme.example.com", Role.hiring_manager, tenant.id, "HM Two"
             )
-            # HR Manager / Recruiter are client-org staff (rev 2 role model)  - 
+            # HR Manager / Recruiter are Company Workspace staff (rev 2 role model)  - 
             # their emails live on the tenant's domain, never hanulisa.com.
             await _get_or_create_user(
                 session, "hr1@acme.example.com", Role.hr_manager, tenant.id,

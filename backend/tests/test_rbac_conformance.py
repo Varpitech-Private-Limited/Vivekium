@@ -572,7 +572,7 @@ def test_cross_tenant_is_indistinguishable_from_nonexistent(role: Role) -> None:
 @pytest.mark.parametrize("role", caps.CLIENT_ROLES, ids=[r.value for r in caps.CLIENT_ROLES])
 def test_super_admin_of_another_tenant_reaches_nothing(role: Role) -> None:
     """Including the Super Admin. 7.2 gives ultimate authority WITHIN the
-    client organization, and 4 draws the tenant boundary around it."""
+    company, and 4 draws the tenant boundary around it."""
     client = _client()
     # A session minted for tenant B, aimed at tenant A's job.
     response = client.request(
@@ -1089,7 +1089,7 @@ def test_only_the_recruiter_and_the_super_admin_may_publish() -> None:
 
 
 def test_two_tenants_may_each_hold_their_own_super_admin() -> None:
-    """RBAC 7.1 is PER CLIENT ORGANIZATION, and the index expression says so.
+    """RBAC 7.1 is PER COMPANY, and the index expression says so.
 
     A unique index on `(tenant_id)` admits one matching row per tenant VALUE.
     A global uniqueness rule would pass every test written against a single
