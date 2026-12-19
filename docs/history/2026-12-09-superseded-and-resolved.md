@@ -13,7 +13,7 @@
 | "PRISM Report", "Vivekium Profile", "Vivekium Report" | All current documents | One name for the report | V-16 |
 | U-03: no sample report on the landing page | `REGISTER.md`, `LANDING_PAGE.md` | Replaced by the 7 December guidelines | V-15 |
 | Q-37, Q-38, Q-39 defaults on the landing page (demo request, log-in heading, founder cards) | `REGISTER.md` L-02, `LANDING_PAGE.md` | Answered in the 7 December rule book and in V-44 and V-41 | L-02, V-41 |
-| "Varpitech LLP" as the company name | `CLAUDE.md`, `docs/intern.md`, `REGISTER.md` P-01 | The legal name is Varpitech Private Limited | V-22 |
+| "Varpitech LLP" as the company name | `CLAUDE.md`, `docs/history/intern-2026-12-15.md`, `REGISTER.md` P-01 | The legal name is Varpitech Private Limited | V-22 |
 | Legal conflict table (entity, office, grievance officer, contact address, portable BGV, liability cap, minimum age, refunds, government numbers, offer gate) | `docs/product/LEGAL_PAGES.md` section 2 | Each conflict is answered | V-22 to V-27, V-32 to V-34, V-44 |
 | The Amazon Bedrock vendor design (Bedrock replaces OpenAI and Voyage) | `CLOUD_WORKLOADS`, `AI_DESIGN`, `DEVOPS_DELIVERY`, `rebuild-prompt`, `intern.md`, `README` | Withdrawn 2026-12-08 | A-32 |
 | Rows A-26, A-27 and A-28 (Bedrock-only vendor rules) and the Bedrock wording of A-29 and I-43 | `REGISTER.md` | Withdrawn 2026-12-08 | A-32 |
@@ -35,4 +35,4 @@
 
 ## Name server move to Route 53
 
-Planned in I-44 (2026-12-02) and done once; obsolete 2026-12-09 after the delegated zone's account was suspended. Replaced by I-53. Record: [DNS_DELEGATION_2026-12-02.md](../verification/DNS_DELEGATION_2026-12-02.md).
+Planned in I-44 (2026-12-02) and done once; obsolete 2026-12-09 after the delegated zone's account was suspended. Replaced by I-53. Record: [DNS_DELEGATION_2026-12-02.md](verification/DNS_DELEGATION_2026-12-02.md).

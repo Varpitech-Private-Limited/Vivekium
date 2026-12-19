@@ -139,7 +139,7 @@ The short-lived store is the DynamoDB table `vivekium-state` (`core/kv.py`, rebu
 | The run-status record | The stage payload and a task's return value; the state itself is read from `background_jobs` |
 | The caches | A slower read |
 
-DynamoDB never evicts a live item; expiry is checked on every read because its TTL deletion lags. The release smoke test reads `/api/health`, which touches no dependency. The readiness route `/health` still probes the database and Redis (`api/health.py`); production has no Redis and CloudFront does not route to `/health` ([audit](../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) finding L3).
+DynamoDB never evicts a live item; expiry is checked on every read because its TTL deletion lags. The release smoke test reads `/api/health`, which touches no dependency. The readiness route `/health` still probes the database and Redis (`api/health.py`); production has no Redis and CloudFront does not route to `/health` ([audit](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) finding L3).
 
 ## 10. The job ledger and the outbox
 

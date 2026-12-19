@@ -1,6 +1,6 @@
 """V-HINT acceptance criteria 1, 2, 5, 8, 12, 15 and 18 against the database
 (docs/spec/V_HINT_ANALYSIS.md section 15; the record is
-docs/verification/VHINT_ACCEPTANCE_2026-12-12.md).
+docs/history/verification/VHINT_ACCEPTANCE_2026-12-12.md).
 
 The scripted model, the seeded application and the job settings come from
 `test_vhint_core.py`, so both files exercise the same world.

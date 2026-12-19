@@ -1,6 +1,6 @@
 # DevOps and delivery design
 
-**Status:** current (register I-39; access per I-42). Built and released: `infra/bootstrap/`, `infra/modules/`, `infra/production/` and the workflows `ci`, `plan`, `release`, `scheduled` and `rollback` (releases: [PHASE2_RELEASE_2026-12-03.md](../verification/PHASE2_RELEASE_2026-12-03.md), [WAVE1_RELEASES_2026-12-10.md](../verification/WAVE1_RELEASES_2026-12-10.md)). Not yet done: the restore rehearsal (section 10) and the temporary load-test copy (section 11). **Reviewed:** 2026-11-30 (design); 2026-12-14 (this status line against `.github/workflows/` and `infra/`). Runbook: [DEPLOY_AWS.md](../operations/DEPLOY_AWS.md). What runs where is [CLOUD_WORKLOADS.md](CLOUD_WORKLOADS.md). Direction: [register](../decisions/REGISTER.md) I-30 to I-38.
+**Status:** current (register I-39; access per I-42). Built and released: `infra/bootstrap/`, `infra/modules/`, `infra/production/` and the workflows `ci`, `plan`, `release`, `scheduled` and `rollback` (releases: [PHASE2_RELEASE_2026-12-03.md](../history/verification/PHASE2_RELEASE_2026-12-03.md), [WAVE1_RELEASES_2026-12-10.md](../history/verification/WAVE1_RELEASES_2026-12-10.md)). Not yet done: the restore rehearsal (section 10) and the temporary load-test copy (section 11). **Reviewed:** 2026-11-30 (design); 2026-12-14 (this status line against `.github/workflows/` and `infra/`). Runbook: [DEPLOY_AWS.md](../operations/DEPLOY_AWS.md). What runs where is [CLOUD_WORKLOADS.md](CLOUD_WORKLOADS.md). Direction: [register](../decisions/REGISTER.md) I-30 to I-38.
 
 ## 1. Fixed by the owner
 
@@ -121,7 +121,7 @@ Tests run in CI against real PostgreSQL. Before launch, and before large changes
 
 Tests that read the old Terraform or workflow (for example `test_deploy_secret_hygiene.py`, `test_schedule_parity.py`, `test_terraform_remote_state.py`, `test_deploy_workflow_guard.py`) are rewritten in phase 2, not deleted.
 
-The build starts from [the rebuild prompt](../engineering/rebuild-prompt.md).
+The build starts from [the rebuild prompt](../history/rebuild/rebuild-prompt.md).
 
 ## 13. Choices ruled by the owner
 

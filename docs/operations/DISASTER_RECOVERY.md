@@ -1,6 +1,6 @@
 # Getting the data back
 
-**Status:** current for what exists; **rehearsed once, 2026-12-15** (database restore only, see section 3). **Reviewed:** 2026-12-14 against `infra/modules/database`, `storage`, `tables` and `.github/workflows/release.yml`. The measured time is below; the data inside the restored copy was not read ([DEVOPS_SCOREBOARD_2026-12-15.md](../verification/DEVOPS_SCOREBOARD_2026-12-15.md)).
+**Status:** current for what exists; **rehearsed once, 2026-12-15** (database restore only, see section 3). **Reviewed:** 2026-12-14 against `infra/modules/database`, `storage`, `tables` and `.github/workflows/release.yml`. The measured time is below; the data inside the restored copy was not read ([DEVOPS_SCOREBOARD_2026-12-15.md](../history/verification/DEVOPS_SCOREBOARD_2026-12-15.md)).
 
 Rolling back code is [DEPLOY_AWS.md](DEPLOY_AWS.md) (move `live`). This page is for when the data is wrong or gone.
 

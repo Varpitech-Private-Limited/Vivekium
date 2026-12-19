@@ -294,7 +294,7 @@ class Settings(BaseSettings):
     firebase_service_account_json: str = ""
 
     # Auth-cookie attributes are fixed in app/api/deps.py, not configured
-    # (V-51, docs/engineering/rebuild/sign-in-across-hosts.md): host-only, no
+    # (V-51, docs/architecture/sign-in-across-hosts.md): host-only, no
     # Domain, SameSite=Lax for access and session, Strict for refresh. The
     # two cookie settings (same-site mode and domain) were removed on 2026-12-10 so
     # no deployment can widen a session cookie to a sibling host.

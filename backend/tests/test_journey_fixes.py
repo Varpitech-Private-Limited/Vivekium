@@ -1,4 +1,4 @@
-"""Regressions found by driving the product (docs/verification/JOURNEY_TEST_2026-12-11.md)."""
+"""Regressions found by driving the product (docs/history/verification/JOURNEY_TEST_2026-12-11.md)."""
 import asyncio
 import inspect
 import json

@@ -1,6 +1,6 @@
 # V-HINT acceptance check, 2026-12-12
 
-Phase 4 step 10: each criterion of [V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md)
+Phase 4 step 10: each criterion of [V_HINT_ANALYSIS.md](../../spec/V_HINT_ANALYSIS.md)
 section 15 against a test or a recorded check. Code read at `59e3fb7b`, with the
 two assertions added to `test_vhint_core.py` in this change. Updated 2026-12-14
 (branch `feat/vhint-gaps`): criteria 5 and 8 built, tests added for 1, 2, 11,

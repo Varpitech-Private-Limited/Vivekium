@@ -1,6 +1,6 @@
 # Account checks, 2026-12-02 (measurement)
 
-Read-only checks of AWS account `589885114704` at the start of the rebuild (step 0 of [the rebuild prompt](../engineering/rebuild-prompt.md)), plus the two quota requests filed in Phase 1. Run with the administrator profile, region `ap-south-1`, by the agent on the evening of 2026-12-02. No secret value was read or printed. Prices and quotas change; read them again before relying on them.
+Read-only checks of AWS account `589885114704` at the start of the rebuild (step 0 of [the rebuild prompt](../rebuild/rebuild-prompt.md)), plus the two quota requests filed in Phase 1. Run with the administrator profile, region `ap-south-1`, by the agent on the evening of 2026-12-02. No secret value was read or printed. Prices and quotas change; read them again before relying on them.
 
 ## Bedrock (`ap-south-1`)
 

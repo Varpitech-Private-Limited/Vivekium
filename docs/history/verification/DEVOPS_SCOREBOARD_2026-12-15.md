@@ -1,6 +1,6 @@
 # DevOps upgrade scoreboard
 
-**Status:** measurement, 2026-12-15. Only measured figures appear; an empty cell has not been measured. Brief, findings and targets: [DEVOPS_UPGRADE_2026-12-15.md](../history/DEVOPS_UPGRADE_2026-12-15.md). How it works now: [HOW_A_CHANGE_REACHES_PRODUCTION.md](../architecture/HOW_A_CHANGE_REACHES_PRODUCTION.md).
+**Status:** measurement, 2026-12-15. Only measured figures appear; an empty cell has not been measured. Brief, findings and targets: [DEVOPS_UPGRADE_2026-12-15.md](../DEVOPS_UPGRADE_2026-12-15.md). How it works now: [HOW_A_CHANGE_REACHES_PRODUCTION.md](../../architecture/HOW_A_CHANGE_REACHES_PRODUCTION.md).
 
 | Measure | Before (2026-12-14/15) | After | Run |
 |---|---|---|---|

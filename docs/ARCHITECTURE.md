@@ -1,0 +1,22 @@
+# Architecture
+
+**Status:** current. **Reviewed:** 2026-12-19. One page; the detail is in [architecture/ESD.md](architecture/ESD.md) and what runs where is in [operations/INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md).
+
+## Parts
+
+| Part | Where in the code | Where it runs |
+|---|---|---|
+| Public site (`vivekium.com`) | `frontend/app/(public)/`, `frontend/components/landing/` | `web` Lambda behind CloudFront |
+| Company Workspace (`/org`), Candidate portal (`/portal`), BD portal (`/bd`), Provider portal (`/admin`) on `app.vivekium.com` | `frontend/app/(org)`, `(candidate)`, `(bd)`, `(super-admin)` | the same `web` function |
+| API | `backend/app/api/`, rules in `backend/app/services/` | `api` Lambda, reached through `/api/*` |
+| Background work | `backend/app/workers/` | SQS to the `worker` and `worker-long` Lambdas; recordings on one on-demand Fargate task |
+| Data | `backend/app/models/`, `backend/alembic/` | Aurora PostgreSQL 17 with pgvector; DynamoDB for short-lived state; private S3 for files |
+| Infrastructure | `infra/production/`, `infra/modules/` | AWS `ap-south-1` |
+
+## Rules that shape the code
+
+1. Every tenant query goes through the session that carries row-level security. The database policy is the boundary.
+2. Permissions are data: `require_capability(...)` on every endpoint, denied by default. Roles and who manages whom: [spec/RBAC_SPECIFICATION.md](spec/RBAC_SPECIFICATION.md).
+3. Slow work is dispatched after the commit, never run inside a request.
+4. No score reaches a client. The server turns grades into words.
+5. A candidate is assessed against the contract frozen for the job, never against rows that can still change.

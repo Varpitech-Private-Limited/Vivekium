@@ -1,6 +1,6 @@
 # DevOps upgrade brief, 2026-12-15 (record)
 
-**What:** the owner's brief for upgrading the delivery pipeline: findings U1-U4, R1-R8, C1-C11, S1-S10, the target, four phases. **Obsolete since:** the work was carried out on 2026-12-15 to 2026-12-16 in the pipeline pull requests. **Replaced by:** [DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md), [HOW_A_CHANGE_REACHES_PRODUCTION.md](../architecture/HOW_A_CHANGE_REACHES_PRODUCTION.md), [DEPLOY_AWS.md](../operations/DEPLOY_AWS.md), register I-61, and the figures in [../verification/DEVOPS_SCOREBOARD_2026-12-15.md](../verification/DEVOPS_SCOREBOARD_2026-12-15.md). Not done from it, and why, is in the final report of that work and in the open items of that scoreboard.
+**What:** the owner's brief for upgrading the delivery pipeline: findings U1-U4, R1-R8, C1-C11, S1-S10, the target, four phases. **Obsolete since:** the work was carried out on 2026-12-15 to 2026-12-16 in the pipeline pull requests. **Replaced by:** [DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md), [HOW_A_CHANGE_REACHES_PRODUCTION.md](../architecture/HOW_A_CHANGE_REACHES_PRODUCTION.md), [DEPLOY_AWS.md](../operations/DEPLOY_AWS.md), register I-61, and the figures in [../verification/DEVOPS_SCOREBOARD_2026-12-15.md](verification/DEVOPS_SCOREBOARD_2026-12-15.md). Not done from it, and why, is in the final report of that work and in the open items of that scoreboard.
 
 The original text follows unchanged.
 

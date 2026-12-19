@@ -1,6 +1,6 @@
 # Phase 2 first release, 2026-12-03 (measurement)
 
-The new foundation ([phase-2.md](../engineering/rebuild/phase-2.md)) applied to the account by `release.yml`, approved by the agent under the owner's overnight authority (register I-47, I-48). Everything below was read from the run logs and the AWS CLI on 2026-12-03 (IST).
+The new foundation ([phase-2.md](../rebuild/phase-2.md)) applied to the account by `release.yml`, approved by the agent under the owner's overnight authority (register I-47, I-48). Everything below was read from the run logs and the AWS CLI on 2026-12-03 (IST).
 
 ## Runs
 

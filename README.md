@@ -8,18 +8,18 @@ Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvecto
 |---|---|
 | **All documentation** | [docs/README.md](docs/README.md), the index |
 | What the product does | [docs/product/PRD.md](docs/product/PRD.md) |
-| How it is built | [docs/architecture/ESD.md](docs/architecture/ESD.md) |
+| How it is built | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Rules a change must not break (humans and agents) | [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md), [docs/engineering/](docs/engineering/) |
 | Decisions, owed changes, open questions | [docs/decisions/](docs/decisions/) |
 | Run it, test it | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| Deploy it | [docs/operations/DEPLOY_AWS.md](docs/operations/DEPLOY_AWS.md) |
+| Deploy it | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | Design system | [DESIGN.md](DESIGN.md), [PRODUCT.md](PRODUCT.md) |
 
 ---
 
 ## What it does
 
-**Four portals, one platform.** The Provider Portal (`/admin`) is the Vivekium owner console. The Customer Portal (`/org`) is a client company workspace. The Candidate Portal (`/portal`) is where applicants live. The Business Development Portal (`/bd`) is where the Vivekium sales team works leads.
+**Four portals, one platform.** The Provider Portal (`/admin`) is the Vivekium owner console. The Company Workspace (`/org`) is where a customer runs its hiring. The Candidate Portal (`/portal`) is where applicants live. The Business Development Portal (`/bd`) is where the Vivekium sales team works leads.
 
 **The hiring flow.** A customer completes its Company Profile and saves a job as a draft with one Markdown JD. Sutra drafts the job's **Skills** (Must-have, Nice-to-have, Behavioural, at most five each) from the JD; the team edits and saves them; the Final Job Posting is previewed and the job is published. The first genuine application freezes the JD and Skills into the snapshot every candidate is assessed against. The job SWOT is internal hiring intelligence. Yukti reads each resume against the saved Skills and ranks every applicant; the recruiter selects who is invited to the assessment. (An HR approval step before publish is decided and not yet built: [docs/decisions/REGISTER.md](docs/decisions/REGISTER.md).)
 
@@ -37,7 +37,7 @@ Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvecto
 |---|---|
 | Frontend | Next.js 16, React 18, TypeScript, Tailwind, shadcn/ui |
 | Backend | FastAPI, Python 3.12, Pydantic v2, async SQLAlchemy |
-| Database | PostgreSQL with pgvector (Aurora Serverless v2 in production, 16 locally), row-level security per tenant |
+| Database | PostgreSQL with pgvector (Aurora Serverless v2 in production, version 17 everywhere), row-level security per tenant |
 | Shared state | DynamoDB (`core/kv.py`): rate limiting, auth sessions, the proctoring counter, background run status, caches |
 | AI | One vendor, three endpoints: `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), `voyage-4` (embeddings), routed through `services/llm_router` with per-task timeouts, budgets and a circuit breaker |
 | Auth | Firebase Authentication (Google or email and password) plus session cookies backed by a server-side session record |
@@ -65,14 +65,16 @@ Frontend on http://localhost:3000, API docs on http://localhost:8000/docs. Detai
 ## Tests
 
 ```bash
-./scripts/test.sh
+./scripts/test.sh                        # backend, needs Docker and `python` on PATH
+cd frontend && npx vitest run            # frontend unit tests
+cd frontend && npx tsc --noEmit && npm run lint
 ```
 
 The script brings up `docker-compose.test.yml` (Postgres, Redis and MinIO on non-default ports), recreates the database, flushes the cache, migrates, and runs pytest. The suite runs with no model credentials set, deliberately. Every skip is declared in [docs/operations/SKIPS.md](docs/operations/SKIPS.md) and enforced by a test.
 
 ## Deployment
 
-One environment, production, in AWS account `646145579297`, `ap-south-1`, composed by `infra/production/`. A merge to `main` runs `.github/workflows/release.yml`: build once, plan, owner approval, snapshot, migrate, smoke test, move `live`. No standing server, no load balancer. How to release and roll back: [docs/operations/DEPLOY_AWS.md](docs/operations/DEPLOY_AWS.md); what runs where: [docs/operations/INFRA_TOPOLOGY.md](docs/operations/INFRA_TOPOLOGY.md).
+One environment, production, in AWS account `646145579297`, `ap-south-1`, composed by `infra/production/`. A merge to `main` runs `.github/workflows/release.yml`: build once, plan, snapshot, migrate, smoke test, move `live`, and undo by itself if the site test fails. No standing server, no load balancer. How to release and roll back: [docs/operations/DEPLOY_AWS.md](docs/operations/DEPLOY_AWS.md); what runs where: [docs/operations/INFRA_TOPOLOGY.md](docs/operations/INFRA_TOPOLOGY.md).
 
 ## Security
 

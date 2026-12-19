@@ -1,6 +1,6 @@
 # Rebuild phase 1: rest of the account foundation (plan)
 
-Status: in progress. Already done and not redone: state bucket, Route 53 zone with the Google Workspace records (not delegated, I-53), certificate, budget ([DNS evidence](../../verification/DNS_DELEGATION_2026-12-02.md)); GitHub OIDC provider, plan and release roles, `Production` environment ([OIDC evidence](../../verification/GITHUB_AWS_OIDC_2026-12-02.md)). Measurements: [ACCOUNT_CHECKS_2026-12-02.md](../../verification/ACCOUNT_CHECKS_2026-12-02.md).
+Status: in progress. Already done and not redone: state bucket, Route 53 zone with the Google Workspace records (not delegated, I-53), certificate, budget ([DNS evidence](../verification/DNS_DELEGATION_2026-12-02.md)); GitHub OIDC provider, plan and release roles, `Production` environment ([OIDC evidence](../verification/GITHUB_AWS_OIDC_2026-12-02.md)). Measurements: [ACCOUNT_CHECKS_2026-12-02.md](../verification/ACCOUNT_CHECKS_2026-12-02.md).
 
 ## In simple words
 

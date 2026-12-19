@@ -4,9 +4,9 @@ Vivekium (formerly ReadyPick; Varpitech Private Limited) is a multi-tenant recru
 
 This file is short on purpose. It holds only what you cannot infer from the code. Everything else is one link away: [docs/README.md](docs/README.md) is the index. `AGENTS.md` carries the same essentials for Codex.
 
-## Rebuild decided 2026-11-30 (not built)
+## Serverless rebuild
 
-A from-scratch serverless AWS deployment, OpenAI models and Voyage embeddings behind a model layer (A-32, 2026-12-08) and new assessment rules are approved. Where this file or older documents conflict with [the register](docs/decisions/REGISTER.md) rows of 2026-11-29 to 2026-12-08, the register wins for new work. Start from [docs/engineering/rebuild-prompt.md](docs/engineering/rebuild-prompt.md).
+The serverless AWS deployment is released and live ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Where this file or older documents conflict with [the register](docs/decisions/REGISTER.md) rows of 2026-11-29 or later, the register wins. A row marked pending there is not built.
 
 ## Documentation discipline
 

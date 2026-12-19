@@ -1,6 +1,6 @@
 """V-HINT Analysis: words, limits, facts, grading, the lock and the routes.
 
-Phase 4 plan steps 1 to 3 (docs/engineering/rebuild/phase-4-v-hint.md).
+Phase 4 plan steps 1 to 3 (docs/history/rebuild/phase-4-v-hint.md).
 """
 from __future__ import annotations
 

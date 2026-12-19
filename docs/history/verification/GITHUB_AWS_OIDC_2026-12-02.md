@@ -41,7 +41,7 @@ The plan role was first proven from the pull request run [46859524141](https://g
 
 ## Not proven, and known limits
 
-- No deployment pipeline uses either role yet (Phase 2 of [DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md)). `deploy.yml` is unchanged and its AWS jobs stay off.
+- No deployment pipeline uses either role yet (Phase 2 of [DEVOPS_DELIVERY.md](../../architecture/DEVOPS_DELIVERY.md)). `deploy.yml` is unchanged and its AWS jobs stay off.
 - The review-bot role named in `docs/engineering/sdlc-automation.md` is not built.
 - IAM has no condition key for the principal in a trust policy, so a role named `vivekium-wl-*` could be given a trust that names another account. Every such role still carries the boundary. The control is reading the plan at the `production` approval.
 - The boundary allows the data verbs a workload needs (secrets, tables, queues, objects), so a role the release role creates can read what the release role itself cannot. The control is the same approval.

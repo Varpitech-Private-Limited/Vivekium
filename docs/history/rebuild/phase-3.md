@@ -1,6 +1,6 @@
 # Rebuild phase 3: the application on the new architecture (plan)
 
-Status: **planned 2026-12-03; tasks 3.1 and 3.5 built, not released** (see "Choices made" below). Design: [CLOUD_WORKLOADS.md](../../architecture/CLOUD_WORKLOADS.md) groups 1 to 4, [DEVOPS_DELIVERY.md](../../architecture/DEVOPS_DELIVERY.md) section 4. Foundation it runs on: [phase-2.md](phase-2.md), released ([evidence](../../verification/PHASE2_RELEASE_2026-12-03.md)).
+Status: **planned 2026-12-03; tasks 3.1 and 3.5 built, not released** (see "Choices made" below). Design: [CLOUD_WORKLOADS.md](../../architecture/CLOUD_WORKLOADS.md) groups 1 to 4, [DEVOPS_DELIVERY.md](../../architecture/DEVOPS_DELIVERY.md) section 4. Foundation it runs on: [phase-2.md](phase-2.md), released ([evidence](../verification/PHASE2_RELEASE_2026-12-03.md)).
 
 ## In simple words
 
@@ -92,5 +92,5 @@ Each task is one pull request with its tests, merged through the gates and relea
 ## Rulings this phase uses
 
 - **Demo mode (V-50).** Kept and switched off by default; enabling it needs the internal secret a developer sets. Reached in 3.2 (settings) and 3.1 (web image). The port keeps the gate and does not enable it on new paths.
-- **Sign-in across hosts (V-51).** Built: [sign-in-across-hosts.md](sign-in-across-hosts.md).
+- **Sign-in across hosts (V-51).** Built: [sign-in-across-hosts.md](../../architecture/sign-in-across-hosts.md).
 - **The analysis service.** It is not in the new stack. The two proctoring calls (`ai_text`, `diarize`) record a degradation instead of failing silently until phase 5 replaces them with browser-only proctoring.

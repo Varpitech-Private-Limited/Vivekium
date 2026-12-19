@@ -1,6 +1,6 @@
 # Rebuild phase 0: land the uncommitted work (plan)
 
-Status: in progress. Part of the rebuild in [../rebuild-prompt.md](../rebuild-prompt.md).
+Status: in progress. Part of the rebuild in [../rebuild-prompt.md](rebuild-prompt.md).
 
 **Goal.** About 100 files of finished work (the approved design documents and the interface work) sat uncommitted on a branch 11 commits behind `main`. Put them on `main` through a pull request without losing a line.
 

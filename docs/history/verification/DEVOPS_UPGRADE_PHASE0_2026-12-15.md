@@ -1,6 +1,6 @@
 # DevOps upgrade, phase 0: findings re-checked 2026-12-15
 
-**Status:** measurement. Read-only AWS calls with the administrator profile on 2026-12-15. Brief: [DEVOPS_UPGRADE_2026-12-15.md](../history/DEVOPS_UPGRADE_2026-12-15.md).
+**Status:** measurement. Read-only AWS calls with the administrator profile on 2026-12-15. Brief: [DEVOPS_UPGRADE_2026-12-15.md](../DEVOPS_UPGRADE_2026-12-15.md).
 
 | # | Re-check | Result |
 |---|---|---|

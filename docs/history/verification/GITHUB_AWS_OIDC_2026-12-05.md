@@ -1,6 +1,6 @@
 # GitHub to AWS over OIDC, account 646145579297
 
-**Status:** measurement. **Measured:** 2026-12-05, from the AWS CLI and GitHub Actions on `Varpitech-Private-Limited/Vivekium` (register I-45, I-52). How it works and how to recover: [AWS_BOOTSTRAP.md](../operations/AWS_BOOTSTRAP.md).
+**Status:** measurement. **Measured:** 2026-12-05, from the AWS CLI and GitHub Actions on `Varpitech-Private-Limited/Vivekium` (register I-45, I-52). How it works and how to recover: [AWS_BOOTSTRAP.md](../../operations/AWS_BOOTSTRAP.md).
 
 ## Apply
 
