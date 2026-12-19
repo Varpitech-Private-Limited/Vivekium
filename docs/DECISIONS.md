@@ -1,0 +1,16 @@
+# Decisions made during the 2026-12-19 finish run
+
+The owner was unavailable and asked for the most conservative, reversible choice consistent with the spec, logged in one line each. Dated owner statements in [decisions/REGISTER.md](decisions/REGISTER.md) still take precedence.
+
+| ID | Date | Decision | Why |
+|---|---|---|---|
+| F-01 | 2026-12-19 | Local pg17 dev volume was deleted; rebuilt fresh at `alembic upgrade head` instead of restoring the old pg16 volume. | The pg16 dump restores with a dangling `assessment_messages` FK row. Old volume and dump (`~/vivekium-pg-upgrade/`) are kept untouched. |
+| F-02 | 2026-12-19 | Vitest runs with `--no-experimental-webstorage`. | Node 25+ global Web Storage shadows jsdom `localStorage`; 24 tests failed only on newer Node. |
+| F-03 | 2026-12-19 | The demo is a standalone, client-only simulation inside the existing Next app, served only on `demo.vivekium.com`, with an in-browser store (localStorage) and seeded fictional data. | Reusing every real page would need a fake for hundreds of endpoints. Same web Lambda and CloudFront already serve the demo host, so no new infrastructure is applied. CSP and a test forbid any non-same-origin request. |
+| F-04 | 2026-12-19 | Leader input from MD, CEO, CXO, Functional Head and Hiring Manager uses guest links (hashed, expiring tokens, no password) per job, in addition to the existing logged-in leadership profiles. | Spec W7; reuses the staff-invite token pattern. |
+| F-05 | 2026-12-19 | A job cannot be published, shared by apply link, used for outreach or assessment invites until the company confirms the role brief. Jobs already published before this change are treated as confirmed (backfill), so live jobs keep working. | Hard server-side gate per spec without breaking live customers. |
+| F-06 | 2026-12-19 | The Provider portal is the platform owner (`super_admin`) at `/admin`; the demo shows it as "Provider (platform admin)". | No separate provider role exists in code. |
+| F-07 | 2026-12-19 | `/about` is merged into `/company` and permanently redirected. | Spec moves all About content to the Company page; `/about` carried stale claims. |
+| F-08 | 2026-12-19 | Saravan's LinkedIn is `https://www.linkedin.com/in/saravankumarmk`; Manju's is `https://www.linkedin.com/in/manjuchro`. | Prompt-supplied; no other URL exists in the repo. |
+| F-09 | 2026-12-19 | The Why-page wheel centre uses the existing inline four-chevron mark (`components/brand/logo.tsx`). | `Vivekium_Icon_Mark.png` is not in the repo; the inline SVG is the same mark at any resolution. |
+| F-10 | 2026-12-19 | Leader-facing "CXO" is a guest leader type; it is not a staff role. | Keeps the staff hierarchy strict; CXO input is per job. |
