@@ -111,7 +111,7 @@ wait_ready "${OLD_CT}"
 echo "2/5 dumping every database and role to ${DUMP_FILE}"
 docker exec "${OLD_CT}" pg_dumpall -U "${PG_USER}" > "${DUMP_FILE}"
 [[ -s "${DUMP_FILE}" ]] || die "the dump is empty"
-tail -n 1 "${DUMP_FILE}" | grep -q "PostgreSQL database cluster dump complete" \
+tail -n 5 "${DUMP_FILE}" | grep -q "PostgreSQL database cluster dump complete" \
   || die "the dump does not end with its completion marker; it is truncated"
 
 OLD_COUNTS="$(table_counts "${OLD_CT}")"

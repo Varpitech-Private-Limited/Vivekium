@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
+from tests.role_fixtures import confirm_role
 
 
 def factory() -> async_sessionmaker[AsyncSession]:
@@ -102,6 +103,7 @@ async def seed(
                 ),
                 {"id": str(world.job), "tid": str(world.tenant)},
             )
+            await confirm_role(session, world.job)
             if world.owns_candidate:
                 await session.execute(
                     sa.text(

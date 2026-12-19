@@ -18,7 +18,7 @@ import {
   type FirebaseExchangeResult,
 } from "@/lib/firebase-session";
 import { homePathForRole, useAuth } from "@/lib/auth-context";
-import { currentNextPath, withNext } from "@/lib/next-destination";
+import { currentNextPath, safeNextPath, withNext } from "@/lib/next-destination";
 import { productOrigin } from "@/lib/site";
 import type { AuthContextsResponse, AuthSession } from "@/lib/types";
 import { apiErrorMessage } from "@/lib/validation-errors";
@@ -218,10 +218,12 @@ export function LoginFlow({
       }
     });
 
+  // From the router, not the address bar: the server renders this link too.
+  const nextPath = safeNextPath(useSearchParams().get("next"));
   const footer = contexts ? null : surface === "candidate" ? (
     <p>
       Need an account?{" "}
-      <AuthLink href={withNext("/register", currentNextPath())}>
+      <AuthLink href={withNext("/register", nextPath)}>
         Create one
       </AuthLink>
     </p>

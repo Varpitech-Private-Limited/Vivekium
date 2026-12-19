@@ -112,7 +112,7 @@ export function DepartmentPicker({
         error={error ?? loadError ?? addError ?? undefined}
       >
         <Select
-          value={value || undefined}
+          value={value}
           onValueChange={(selected) => {
             const department = departments.find((row) => row.id === selected);
             if (department) onChange(department);

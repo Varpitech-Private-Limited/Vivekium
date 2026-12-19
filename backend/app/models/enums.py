@@ -5,7 +5,7 @@ import enum
 class Role(str, enum.Enum):
     super_admin = "super_admin"
     # The customer's own Super Admin. Named `client` since the product's first
-    # release; the customer portal calls it Super Admin (spec 29).
+    # release; the Company Workspace shows it as "Company Owner" (docs/ROLES.md).
     client = "client"
     # Between Super Admin and Recruiter (spec 29). `hr_manager` predates it and
     # ranks alongside it: a role a customer already assigned must not silently

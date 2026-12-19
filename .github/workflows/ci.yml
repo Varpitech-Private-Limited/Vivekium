@@ -712,6 +712,7 @@ jobs:
           filters: |
             area:
               - 'frontend/**'
+              - 'docs/DEMO_COVERAGE.md'
               - '.github/workflows/ci.yml'
 
       # A required check must report, so the job always runs; an untouched
@@ -747,6 +748,10 @@ jobs:
         if: env.RUN == 'true'
         working-directory: frontend
         run: npm run lint
+
+      - name: Demo covers every real page
+        if: env.RUN == 'true'
+        run: node "$GITHUB_WORKSPACE/frontend/scripts/check-demo-coverage.mjs"
 
       - name: Unit tests
         if: env.RUN == 'true'

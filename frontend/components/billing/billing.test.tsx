@@ -85,7 +85,7 @@ describe("credit statement", () => {
         `/billing/ledger?skip=${STATEMENT_PAGE_SIZE}&limit=${STATEMENT_PAGE_SIZE + 1}`
       )
     );
-    await waitFor(() => expect(screen.getAllByText("Credits added").length).toBe(2));
+    await waitFor(() => expect(screen.getAllByText("Reports added").length).toBe(2));
     expect(screen.getAllByText("+10.00").length).toBe(2);
     expect(screen.getByText("Page 2")).toBeTruthy();
   });
@@ -97,7 +97,7 @@ describe("credit statement", () => {
     ]);
     const { container } = render(<CreditStatement refreshToken="t1" />);
 
-    await waitFor(() => expect(screen.getAllByText("Credits expired").length).toBe(2));
+    await waitFor(() => expect(screen.getAllByText("Reports expired").length).toBe(2));
     expect(screen.getAllByText("Invitation never opened").length).toBe(2);
     expect(container.textContent).not.toContain(LINK_ID);
     expect(container.textContent).not.toContain("expiry");
@@ -117,7 +117,7 @@ describe("credit statement", () => {
     api.apiGet.mockRejectedValueOnce(new Error("Service unavailable"));
     render(<CreditStatement refreshToken="t1" />);
     await waitFor(() =>
-      expect(screen.getByText(/could not load the credit statement/i)).toBeTruthy()
+      expect(screen.getByText(/could not load the report statement/i)).toBeTruthy()
     );
     expect(screen.queryByText(/nothing yet/i)).toBeNull();
     expect(screen.getByRole("button", { name: /retry/i })).toBeTruthy();

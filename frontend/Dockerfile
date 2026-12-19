@@ -2,12 +2,12 @@
 # about the backend's address is baked in (see next.config.js rewrites and the
 # API_BASE comment in lib/api.ts), so the same digest can be promoted from
 # staging to production without a rebuild.
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS deps
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci --no-audit --no-fund
 
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS builder
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -60,23 +60,19 @@ ENV NEXT_PUBLIC_DEMO_MODE=$NEXT_PUBLIC_DEMO_MODE
 
 RUN npm run build
 
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS runner
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runner
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 
-# The ECS container health check is `curl -fsS http://localhost:3000/`
-# (modules/ecs via each environment root), and node:24-alpine does not ship
-# curl -- busybox wget only. Without this line the container starts, serves,
-# and is killed unhealthy three checks later; the 2026-09-06 pilot deploy
-# failed exactly that way, with "Ready in 0ms" in the logs of every task ECS
-# then stopped. The image and the health check are two halves of one
-# contract, so the dependency is installed where the contract is consumed.
+# Debian slim, not Alpine: Alpine had no arm64 fix for busybox CVE-2026-124747,
+# and slim ships no busybox. All three stages share the base, because native
+# modules built against one C library do not load on the other.
 #
 # The upgrade takes security fixes the base image has not picked up yet, and
 # the package managers the base image ships (npm, corepack, yarn) are removed:
 # the server never runs them, and their bundled dependencies carry most of the
 # findings the release's image scan refuses.
-RUN apk upgrade --no-cache && apk add --no-cache curl \
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
        /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
@@ -87,7 +83,7 @@ ENV PORT=8080 HOSTNAME=0.0.0.0
 
 # Run unprivileged. There is no compose file in the cloud to select a user, so
 # the image has to pick one itself or it runs as root.
-RUN addgroup -g 10001 -S nodejs && adduser -u 10001 -S nextjs -G nodejs
+RUN groupadd -g 10001 -r nodejs && useradd -u 10001 -r -g nodejs nextjs
 
 # The standalone bundle carries its own minimal node_modules; static/ and
 # public/ are not included in it and must be copied alongside.

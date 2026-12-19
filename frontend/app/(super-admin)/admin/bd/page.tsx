@@ -47,7 +47,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { LoadingRows } from "@/components/page-primitives";
+import { EmptyState, LoadingRows, RowCard } from "@/components/page-primitives";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -248,11 +248,53 @@ export default function BusinessDevelopmentPage() {
     }
   };
 
+  const rowActions = (user: BDUser) => (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        className="gap-1"
+        onClick={() => openEdit(user)}
+      >
+        <Pencil className="h-3.5 w-3.5" /> Edit
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        className="gap-1"
+        disabled={togglingId === user.id}
+        onClick={() => void toggleDisabled(user)}
+      >
+        {user.status === "disabled" ? (
+          <>
+            <Power className="h-3.5 w-3.5" /> Enable
+          </>
+        ) : (
+          <>
+            <PowerOff className="h-3.5 w-3.5" /> Disable
+          </>
+        )}
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        className="gap-1 text-destructive"
+        data-testid={`delete-bd-${user.id}`}
+        onClick={() => {
+          setDeleteConfirm("");
+          setDeleting(user);
+        }}
+      >
+        <Trash2 className="h-3.5 w-3.5" /> Delete
+      </Button>
+    </>
+  );
+
   return (
     <div>
       <PageHeader
         title="Business Development"
-        description="Vivekium's own sales team. Adding someone here reserves the account; Firebase handles their sign-in credential."
+        description="Vivekium's own sales team. Adding someone here reserves their account; they sign in with that address."
         actions={
           <Button className="gap-2" onClick={openCreate}>
             <Plus className="h-4 w-4" /> Add BD member
@@ -275,9 +317,15 @@ export default function BusinessDevelopmentPage() {
         // a table row is not a valid place for a block of skeletons, and the
         // shared primitive is what every other screen loads with.
         <LoadingRows rows={5} label="Loading the Business Development team" />
+      ) : users.length === 0 ? (
+        <EmptyState
+          title="No Business Development accounts yet"
+          description="Add a team member to give them the Business Development portal."
+        />
       ) : (
-        <div className="overflow-x-auto rounded-md border">
-          <Table>
+        <>
+        <div className="hidden md:block">
+          <Table className="[&_td]:px-2.5 [&_th]:px-2.5">
             <TableHeader>
               <TableRow>
                 <TableHead className="min-w-[200px]">Name</TableHead>
@@ -286,18 +334,13 @@ export default function BusinessDevelopmentPage() {
                 <TableHead>Status</TableHead>
                 <TableHead>Signed in</TableHead>
                 <TableHead>Added</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="sticky right-0 border-l border-border bg-secondary text-right">
+                  Actions
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {users.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="py-10 text-center">
-                    No Business Development accounts yet.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                users.map((user) => (
+              {users.map((user) => (
                   <TableRow key={user.id}>
                     <TableCell>
                       <span className="flex items-center gap-2">
@@ -326,53 +369,42 @@ export default function BusinessDevelopmentPage() {
                         ? new Date(user.created_at).toLocaleDateString()
                         : "Unknown"}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="sticky right-0 z-[1] border-l border-border bg-surface text-right">
                       <div className="flex justify-end gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="gap-1"
-                          onClick={() => openEdit(user)}
-                        >
-                          <Pencil className="h-3.5 w-3.5" /> Edit
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="gap-1"
-                          disabled={togglingId === user.id}
-                          onClick={() => void toggleDisabled(user)}
-                        >
-                          {user.status === "disabled" ? (
-                            <>
-                              <Power className="h-3.5 w-3.5" /> Enable
-                            </>
-                          ) : (
-                            <>
-                              <PowerOff className="h-3.5 w-3.5" /> Disable
-                            </>
-                          )}
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="gap-1 text-destructive"
-                          data-testid={`delete-bd-${user.id}`}
-                          onClick={() => {
-                            setDeleteConfirm("");
-                            setDeleting(user);
-                          }}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" /> Delete
-                        </Button>
+                        {rowActions(user)}
                       </div>
                     </TableCell>
                   </TableRow>
-                ))
-              )}
+              ))}
             </TableBody>
           </Table>
         </div>
+
+        {/* Below md the same rows, stacked. */}
+        <ul className="space-y-3 md:hidden">
+          {users.map((user) => (
+            <li key={user.id}>
+              <RowCard
+                title={user.full_name || "Name not set"}
+                meta={
+                  <Badge
+                    variant={user.status === "disabled" ? "outline" : "default"}
+                  >
+                    {STATUS_LABEL[user.status] ?? user.status}
+                  </Badge>
+                }
+              >
+                <p className="break-words text-sm">{user.email}</p>
+                <p className="text-xs">
+                  {user.phone || "No phone"}
+                  {user.signed_in ? "" : ", not signed in yet"}
+                </p>
+                <div className="flex flex-wrap gap-2">{rowActions(user)}</div>
+              </RowCard>
+            </li>
+          ))}
+        </ul>
+        </>
       )}
 
       <Dialog
@@ -391,7 +423,7 @@ export default function BusinessDevelopmentPage() {
             </DialogTitle>
             <DialogDescription>
               {editing
-                ? "Changing the email moves sign-in to the new address: the account returns to invited, the old address loses access, and a Firebase identity must exist for the new address before its first login."
+                ? "Changing the email moves sign-in to the new address: the account returns to invited and the old address loses access until the new one signs in."
                 : "No password is set here. They sign in on the normal login page with this address, using Google or email and password."}
             </DialogDescription>
           </DialogHeader>

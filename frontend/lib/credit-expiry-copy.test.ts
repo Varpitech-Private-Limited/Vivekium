@@ -1,5 +1,5 @@
 /**
- * "Credits never expire" is true of SOME credits, and the copy must say which.
+ * "Reports never expire" (once worded "credits") is true of SOME reports, and the copy must say which.
  *
  * Change request 25 gave every NEW grant an expiry (the lot carries
  * `expires_at`); credits granted before that shipped keep the never-expire
@@ -42,7 +42,7 @@ describe("credit expiry copy", () => {
     for (const dir of SOURCE_DIRS) {
       for (const file of sourceFiles(join(frontendRoot, dir))) {
         const text = readFileSync(file, "utf-8").replace(/\s+/g, " ");
-        for (const match of text.matchAll(/credits never expire/gi)) {
+        for (const match of text.matchAll(/(?:credits|reports) never expire/gi)) {
           const start = match.index ?? 0;
           const window = text.slice(Math.max(0, start - 160), start + 40);
           if (!window.includes(QUALIFIER)) {
@@ -54,18 +54,12 @@ describe("credit expiry copy", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("states the term new grants carry on both surfaces that sell credits", () => {
+  it("states the term new grants carry on the billing page", () => {
     const billing = readFileSync(
       join(frontendRoot, "app", "(org)", "org", "billing", "page.tsx"),
       "utf-8",
     );
-    const pricing = readFileSync(
-      join(frontendRoot, "app", "(public)", "pricing", "pricing-catalogue.tsx"),
-      "utf-8",
-    );
-    // Both state the term the SERVER publishes, never a literal.
-    for (const source of [billing, pricing]) {
-      expect(source).toContain("validity_months} months, then expire");
-    }
+    // The term the SERVER publishes, never a literal.
+    expect(billing).toContain("validity_months} months, then expire");
   });
 });

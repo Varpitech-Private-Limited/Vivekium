@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lightweight workspace hygiene check (docs/development-storage-policy.md).
+# Lightweight workspace hygiene check (docs/engineering/development-storage-policy.md).
 #
 #   scripts/hygiene-check.sh                 report only, changes nothing
 #   scripts/hygiene-check.sh --clean-temp    also remove Docker resources that

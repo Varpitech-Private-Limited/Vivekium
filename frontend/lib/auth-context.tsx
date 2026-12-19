@@ -59,14 +59,11 @@ const PUBLIC_PREFIXES = [
   "/company/login",
   "/company/register",
   "/register",
-  "/docs",
-  "/pricing",
   "/why",
   "/report",
   "/company",
   "/investment",
   "/demo",
-  "/about",
   "/insights",
   "/privacy",
   "/terms",
@@ -75,6 +72,7 @@ const PUBLIC_PREFIXES = [
   "/apply",
   "/verify-employment",
   "/keep-profile",
+  "/leader",
   // Assessment invitation landing. It MUST render signed-out: its whole
   // job is to resolve the token and then send the candidate through
   // /login carrying itself as `next`. Gating it here would bounce them
@@ -88,6 +86,23 @@ function isPublicPath(pathname: string): boolean {
     (prefix) => pathname === prefix || pathname.startsWith(prefix + "/")
   );
 }
+
+/**
+ * Pages that never read the session. Asking /auth/me there only logs a 401 in
+ * every signed-out visitor's console; the first page that needs it asks.
+ */
+const SESSIONLESS_PAGES = [
+  "/",
+  "/why",
+  "/report",
+  "/company",
+  "/investment",
+  "/demo",
+  "/insights",
+  "/privacy",
+  "/terms",
+  "/employers",
+];
 
 interface AuthContextValue {
   user: User | null;
@@ -173,9 +188,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const userRef = React.useRef(user);
   userRef.current = user;
 
+  const pathname = usePathname();
+  const probedRef = React.useRef(false);
   React.useEffect(() => {
+    if (probedRef.current || SESSIONLESS_PAGES.includes(pathname ?? "")) return;
+    probedRef.current = true;
     void refreshRef.current();
-  }, []);
+  }, [pathname]);
 
   // Ask again with backoff while the first answer is missing.
   React.useEffect(() => {
@@ -205,7 +224,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshRef.current();
   }, []);
 
-  const pathname = usePathname();
   React.useEffect(() => {
     revalidateCapabilities(false);
   }, [pathname, revalidateCapabilities]);
@@ -349,7 +367,7 @@ export function useAuth() {
 /**
  * Four portals, one login (contract rev 2, BD added 2026-07-28):
  * Owner → /admin, Business Development → /bd, Candidate → /portal,
- * every client-org role → /org.
+ * every company role → /org.
  *
  * A bd session carries the OWNER token audience because the BD console is a
  * platform console, so the ROLE is the only thing that separates it from the

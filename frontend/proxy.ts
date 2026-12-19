@@ -24,9 +24,6 @@ function hasSession(request: NextRequest): boolean {
 const SITE_PATHS = [
   "/login",
   "/company/login",
-  "/docs",
-  "/pricing",
-  "/about",
   "/insights",
   "/privacy",
   "/terms",
@@ -56,13 +53,39 @@ function otherHost(request: NextRequest): string | null {
   return null;
 }
 
+/** The simulation's own host (docs/DEMO_COVERAGE.md). It serves nothing else. */
+const DEMO_HOST = "demo.vivekium.com";
+const DEMO_ROOT = "/demo-sim";
+
+/**
+ * The demo host shows only the simulation, and no other host shows it. On a
+ * laptop, where CloudFront has not named a host, it opens under /demo-sim.
+ * Returns null when the request has nothing to do with the demo.
+ */
+function demoResponse(request: NextRequest): NextResponse | null {
+  const { pathname } = request.nextUrl;
+  const viewer = request.headers.get("x-viewer-host");
+  const inDemo = under(pathname, [DEMO_ROOT]);
+  const missing = () => new NextResponse("Not found", { status: 404 });
+
+  if ((viewer ?? request.nextUrl.hostname) === DEMO_HOST) {
+    // This host has no API and no sign-in helper, even by hand-typed address.
+    if (under(pathname, ["/api", "/__"])) return missing();
+    if (inDemo || pathname.startsWith("/demo/")) return NextResponse.next();
+    const url = request.nextUrl.clone();
+    url.pathname = DEMO_ROOT + (pathname === "/" ? "" : pathname);
+    return NextResponse.rewrite(url);
+  }
+  if (!inDemo) return null;
+  const laptop = viewer === null && ["localhost", "127.0.0.1"].includes(request.nextUrl.hostname);
+  return laptop ? NextResponse.next() : missing();
+}
+
 const PUBLIC_PREFIXES = [
   "/login",
   "/company/login", // the company sign-in page (email, password, security check)
   "/company/register", // company self-registration (details, security code, first purchase, password)
   "/register", // candidate self sign-up (register first, log in later)
-  "/docs", // public product and technical documentation
-  "/pricing", // the public credit price list (GET /billing/public/credit-packs)
   "/why", // the public case for Vivekium
   "/report", // the public V-HINT Analysis page
   "/company", // the public company page; also covers /company/login and /company/register, which stay listed above
@@ -74,7 +97,7 @@ const PUBLIC_PREFIXES = [
   // were missing from it, so a signed-out visitor asking for any of them got a
   // 307 to /login. Two consequences, and the second is the serious one:
   //
-  //  * The site footer links to /about and /insights on every public page, so
+  //  * The site footer links to /insights on every public page, so
   //    the marketing site dead-ended at a sign-in form.
   //  * /privacy and /terms are LEGAL pages. A privacy policy nobody can read
   //    without an account is not a published privacy policy.
@@ -86,7 +109,6 @@ const PUBLIC_PREFIXES = [
   //
   // Found by probing the deployed site. Every route below was checked to exist
   // under `app/(public)/`.
-  "/about",
   "/insights",
   "/privacy",
   "/terms",
@@ -102,6 +124,7 @@ const PUBLIC_PREFIXES = [
   // for six months, and bouncing them to /login is exactly the friction that
   // makes their profile get deleted instead of kept.
   "/keep-profile",
+  "/leader", // one invited leader's questions about a role: the token is the sign-in
   // Assessment invitation landing. It MUST render signed-out: its whole
   // job is to resolve the token and then send the candidate through
   // /login carrying itself as `next`. Gating it here would bounce them
@@ -127,6 +150,8 @@ const PORTAL_BY_ROLE: Record<string, string> = {
   md: "/org",
   functional_head: "/org",
 };
+
+const PORTALS = ["/admin", "/bd", "/org", "/portal"];
 
 const PORTAL_BY_AUDIENCE: Record<string, string> = {
   "pickready:owner": "/admin",
@@ -158,6 +183,9 @@ function portalFromAccessToken(token: string | undefined): string | undefined {
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  const demo = demoResponse(request);
+  if (demo) return demo;
 
   // ONE login page for every role (contract rev 2), the old candidate
   // login URL permanently redirects to /login.
@@ -199,11 +227,25 @@ export function proxy(request: NextRequest) {
     // because a company account cannot sign in on the candidate one.
     url.pathname =
       pathname === "/org" || pathname.startsWith("/org/") ? "/company/login" : "/login";
+    url.search = "";
     // Carry the QUERY too, not just the path. A destination like
     // /portal/assessments/<id>?from=email loses its meaning without it, and
     // the whole point of `next` is that the person lands where they were
     // going rather than on a generic dashboard.
     url.searchParams.set("next", pathname + request.nextUrl.search);
+    return NextResponse.redirect(url);
+  }
+
+  // Somebody else's portal would render its menu around a page of refusals.
+  // The platform owner may also open /bd, whose endpoints accept them.
+  const home = portalFromAccessToken(
+    (request.cookies.get("__Host-pr_access") ?? request.cookies.get("pr_access"))?.value
+  );
+  const portal = PORTALS.find((root) => under(pathname, [root]));
+  if (home && portal && portal !== home && !(home === "/admin" && portal === "/bd")) {
+    const url = request.nextUrl.clone();
+    url.pathname = home;
+    url.search = "";
     return NextResponse.redirect(url);
   }
 
@@ -254,5 +296,11 @@ export const config = {
     // `sitemap.xml` and `opengraph-image` all shipped broken this precise way
     // while every local test passed.
     "/((?!api|__/auth|__/firebase|_next/static|_next/image|favicon.ico|icon|apple-icon|robots.txt|sitemap.xml|llms.txt|opengraph-image|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // Paths the rule above leaves alone, seen only on the demo host so that the
+    // demo can refuse them. Other hosts never enter the proxy for these.
+    {
+      source: "/(api|__)/:path*",
+      has: [{ type: "header", key: "x-viewer-host", value: "demo.vivekium.com" }],
+    },
   ],
 };

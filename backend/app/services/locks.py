@@ -76,6 +76,9 @@ logger = logging.getLogger(__name__)
 #: are hashed into the key, so a typo does not fail loudly, it silently takes a
 #: DIFFERENT lock and excludes nobody.
 SCORING = "functional_assessment.scoring"
+#: One change to a company's reporting lines or owner seat at a time, per
+#: TENANT: two concurrent edits could otherwise each pass the cycle check.
+STAFF_HIERARCHY = "staff.hierarchy"
 #: One matching run per JOB. Same reasoning as SCORING one level up: five UI
 #: and pipeline call sites dispatch `pickready.run_matching`, each message gets
 #: its own worker instance, and two staff members clicking "Run AI matching"
@@ -103,6 +106,10 @@ YUKTI_LINK = "yukti.link"
 #: writes its row. WAITS, held until the caller's commit, so the second of two
 #: racing requests counts the first one's row. The subject is the tenant id.
 CREDIT_GATE = "credits.gate"
+#: One purchase of a one-time plan (Trial) per COMPANY at a time. WAITS, so the
+#: second of two racing checkouts reads the first one's settled row and is
+#: refused. The subject is the tenant id.
+ONE_TIME_PLAN = "billing.one_time_plan"
 
 #: Postgres advisory lock keys are signed 64-bit. BLAKE2b rather than Python's
 #: `hash()`, which is salted per process by default: two containers would

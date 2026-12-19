@@ -1,12 +1,12 @@
 "use client";
 
-// Customer Portal billing: C-11 plans, and a legacy monthly subscription if held.
+// Company Workspace billing: C-11 plans, and a legacy monthly subscription if held.
 //
 // Four things this page has to get right, because each of them is a question a
 // customer will otherwise ask by email:
 //
-//   * how many credits do I have, in CREDITS, not in the sub-units the ledger
-//     stores (60 sub-units is one credit, and nobody should have to know that);
+//   * how many reports do I have, in REPORTS, not in the sub-units the ledger
+//     stores (60 sub-units is one report, and nobody should have to know that);
 //   * where did this month's usage go, broken down by what caused it;
 //   * why have my assessment invitations stopped, and what do I do about it;
 //   * how do I buy more, and where are my GST invoices.
@@ -102,7 +102,7 @@ function formatDate(value: string | null): string {
  * them without re-parsing decimals.
  */
 function toCredits(subunits: number, perCredit: number): string {
-  return (subunits / perCredit).toFixed(2);
+  return String(Number((subunits / perCredit).toFixed(2)));
 }
 
 export default function BillingPage() {
@@ -120,9 +120,11 @@ export default function BillingPage() {
   const [purchases, setPurchases] = React.useState<CreditPurchaseRow[] | null>(
     null
   );
+  const [purchasesError, setPurchasesError] = React.useState<string | null>(null);
   const [payBusy, setPayBusy] = React.useState(false);
   const [currentPlan, setCurrentPlan] = React.useState<CurrentPlan | null>(null);
   const [monthlyCharges, setMonthlyCharges] = React.useState<MonthlyCharge[] | null>(null);
+  const [monthlyError, setMonthlyError] = React.useState<string | null>(null);
   const [planBusy, setPlanBusy] = React.useState(false);
 
   const canManage = can(CAP.manageBilling);
@@ -158,31 +160,38 @@ export default function BillingPage() {
   }, []);
 
   const loadPurchases = React.useCallback(async () => {
+    setPurchasesError(null);
     try {
       setPurchases(await apiGet<CreditPurchaseRow[]>("/billing/purchases"));
-    } catch {
-      // No history section rather than a second error banner: the overview and
-      // packs errors already say everything actionable.
+    } catch (error) {
       setPurchases(null);
+      setPurchasesError(
+        error instanceof Error ? error.message : "Could not load purchases."
+      );
     }
   }, []);
 
   const loadPlans = React.useCallback(async () => {
-    const [current, charges] = await Promise.all([
-      apiGet<CurrentPlan>("/billing/monthly/current"),
-      apiGet<MonthlyCharge[]>("/billing/monthly/charges"),
-    ]);
-    setCurrentPlan(current);
-    setMonthlyCharges(charges);
+    setMonthlyError(null);
+    try {
+      const [current, charges] = await Promise.all([
+        apiGet<CurrentPlan>("/billing/monthly/current"),
+        apiGet<MonthlyCharge[]>("/billing/monthly/charges"),
+      ]);
+      setCurrentPlan(current);
+      setMonthlyCharges(charges);
+    } catch (error) {
+      setMonthlyError(
+        error instanceof Error ? error.message : "Could not load monthly billing."
+      );
+    }
   }, []);
 
   React.useEffect(() => {
     void load();
     void loadPacks();
     void loadPurchases();
-    void loadPlans().catch((error) => {
-      setLoadError(error instanceof Error ? error.message : "Could not load monthly billing.");
-    });
+    void loadPlans();
   }, [load, loadPacks, loadPurchases, loadPlans]);
 
   const cancelPlan = React.useCallback(async () => {
@@ -190,14 +199,14 @@ export default function BillingPage() {
     try {
       await apiPost("/billing/monthly/cancel", {});
       await loadPlans();
-      toast({ title: "Cancellation scheduled", description: "Your plan ends after the paid billing period. Existing credits retain their expiry dates." });
+      toast({ title: "Cancellation scheduled", description: "Your plan ends after the paid billing period. Existing reports keep their expiry dates." });
     } catch (error) {
       toast({ variant: "destructive", title: "Could not cancel", description: error instanceof Error ? error.message : "Try again." });
     } finally { setPlanBusy(false); }
   }, [loadPlans, toast]);
 
   /**
-   * The credit pack purchase flow (directive Part 5 section 3.3): create the
+   * The plan purchase flow (directive Part 5 section 3.3): create the
    * order server-side, collect payment through Razorpay Checkout, then let the
    * SERVER verify the signature. Success is only ever claimed after verify
    * returns OK; the handler firing proves nothing by itself.
@@ -213,8 +222,8 @@ export default function BillingPage() {
           );
           setData(overview);
           toast({
-            title: "Credits added",
-            description: `Payment confirmed. Your new balance is ${overview.credits.balance_credits} credits. Your GST invoice is under Purchases and invoices below.`,
+            title: "Reports added",
+            description: `Payment confirmed. Your new balance is ${overview.credits.balance_credits} reports. Your GST invoice is under Purchases and invoices below.`,
           });
           setPayBusy(false);
           await Promise.all([load(), loadPacks(), loadPurchases()]);
@@ -227,8 +236,8 @@ export default function BillingPage() {
         if (order.settled) {
           // Payments are off: the server granted the plan, nothing to collect.
           toast({
-            title: "Credits added",
-            description: `${order.credits} credits were added to your balance. Your invoice is under Purchases and invoices below.`,
+            title: "Reports added",
+            description: `${order.credits} reports were added to your balance. Your invoice is under Purchases and invoices below.`,
           });
           setPayBusy(false);
           await Promise.all([load(), loadPacks(), loadPurchases()]);
@@ -252,8 +261,8 @@ export default function BillingPage() {
               );
               setData(overview);
               toast({
-                title: "Credits added",
-                description: `Payment confirmed. Your new balance is ${overview.credits.balance_credits} credits. Your GST invoice is under Purchases and invoices below.`,
+                title: "Reports added",
+                description: `Payment confirmed. Your new balance is ${overview.credits.balance_credits} reports. Your GST invoice is under Purchases and invoices below.`,
               });
             } catch (error) {
               toast({
@@ -300,7 +309,7 @@ export default function BillingPage() {
       <>
         <PageHeader
           title="Billing"
-          description="Your credit pool, what used it, and your purchases."
+          description="Your report balance, what used it, and your purchases."
         />
         <ErrorState
           title="Billing is not part of your access"
@@ -314,7 +323,7 @@ export default function BillingPage() {
     <>
       <PageHeader
         title="Billing"
-        description="Your credit pool, what used it, and your purchases."
+        description="Your report balance, what used it, and your purchases."
       />
 
       {loading ? (
@@ -378,8 +387,8 @@ export default function BillingPage() {
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">
                   {(data.credits.warning_level ?? 0) >= 2
-                    ? "Critical credit balance"
-                    : "Credits running low"}
+                    ? "Critical report balance"
+                    : "Reports running low"}
                 </p>
                 <p className="mt-1 text-pretty leading-7">
                   {data.credits.alert_message}
@@ -402,15 +411,15 @@ export default function BillingPage() {
 
           {/* ── Balance ────────────────────────────────────────────────── */}
           <Section
-            title="Credit balance"
+            title="Report balance"
             description="Every plan you buy goes into one pool shared across all open jobs."
           >
             <dl className="grid gap-6 sm:grid-cols-2">
-              <DetailItem label="Credit balance">
+              <DetailItem label="Reports available">
                 <span className="text-2xl font-semibold tabular-nums">
                   {data.credits.balance_credits}
                 </span>{" "}
-                credits
+                reports
               </DetailItem>
               {Number(data.credits.balance_credits) > 0 ? (
                 <DetailItem label="Completed assessments remaining">
@@ -423,7 +432,7 @@ export default function BillingPage() {
           {/* ── Usage this month ───────────────────────────────────────── */}
           <Section
             title="This month"
-            description="Only completed assessments draw credits. Incomplete attempts and no-shows do not."
+            description="Only completed assessments use reports. Incomplete attempts and no-shows do not."
           >
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-border bg-surface p-4">
@@ -431,34 +440,43 @@ export default function BillingPage() {
                 <p className="mt-2 text-2xl font-semibold tabular-nums">
                   {toCredits(data.credits.usage_this_month_subunits.completed_assessment ?? 0, data.credits.subunits_per_credit)}
                 </p>
-                <p className="mt-1 text-xs">credits used</p>
+                <p className="mt-1 text-xs">reports used</p>
               </div>
             </div>
             <div className="mt-6 grid gap-6 sm:grid-cols-3">
               <DetailItem label="Carried over from last month">
-                {data.credits.rollover_credits} credits
+                {data.credits.rollover_credits} reports
               </DetailItem>
               <DetailItem label="Granted to date">
                 {toCredits(
                   data.credits.granted_subunits,
                   data.credits.subunits_per_credit
                 )}{" "}
-                credits
+                reports
               </DetailItem>
               <DetailItem label="Used to date">
                 {toCredits(
                   data.credits.consumed_subunits,
                   data.credits.subunits_per_credit
                 )}{" "}
-                credits
+                reports
               </DetailItem>
             </div>
           </Section>
 
+          {monthlyError ? (
+            <div role="alert" className="flex flex-wrap items-center gap-3">
+              <p className="text-sm">Could not load monthly billing. {monthlyError}</p>
+              <Button variant="outline" onClick={() => void loadPlans()}>
+                Retry
+              </Button>
+            </div>
+          ) : null}
+
           {currentPlan?.status ? (
             <Section
               title="Monthly subscription"
-              description="Monthly plans are no longer sold. Your paid period and its credits are unchanged."
+              description="Monthly plans are no longer sold. Your paid period and its reports are unchanged."
             >
               <p className="text-sm">
                 Current plan: {currentPlan.plan_slug}. Status: {currentPlan.status}.{" "}
@@ -476,7 +494,7 @@ export default function BillingPage() {
               title="Buy reports"
               description={
                 canManage
-                  ? "One report covers a V-HINT Analysis and its BGV section, and uses one credit."
+                  ? "One report covers a V-HINT Analysis and its BGV section. Renew or upgrade at any time."
                   : "Ask your Company Admin to buy a plan."
               }
             >
@@ -521,8 +539,8 @@ export default function BillingPage() {
               token that sends the statement back to page one when a purchase
               or a verified checkout moves the ledger. */}
           <Section
-            title="Credit statement"
-            description="Every credit movement on your account, newest first."
+            title="Report statement"
+            description="Every report movement on your account, newest first."
           >
             <CreditStatement
               refreshToken={data.recent_ledger[0]?.id ?? "empty"}
@@ -548,8 +566,16 @@ export default function BillingPage() {
           ) : null}
 
           {/* ── Purchase history (directive Part 5 sections 7.3, 7.4) ──── */}
-          {/* Hidden while the endpoint is unavailable; empty text otherwise,
-              so a paid invoice is never silently absent from a loaded list. */}
+          {purchasesError ? (
+            <div role="alert" className="flex flex-wrap items-center gap-3">
+              <p className="text-sm">
+                Could not load purchases and invoices. {purchasesError}
+              </p>
+              <Button variant="outline" onClick={() => void loadPurchases()}>
+                Retry
+              </Button>
+            </div>
+          ) : null}
           {purchases !== null ? (
             <Section
               title="Purchases and invoices"
@@ -567,7 +593,7 @@ export default function BillingPage() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>Date</TableHead>
-                          <TableHead>Credits</TableHead>
+                          <TableHead>Reports</TableHead>
                           <TableHead>Status</TableHead>
                           <TableHead>Invoice</TableHead>
                           <TableHead className="text-right">Total</TableHead>
@@ -620,7 +646,7 @@ export default function BillingPage() {
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="text-sm font-medium">
-                              {row.credits_purchased} credits
+                              {row.credits_purchased} reports
                               {row.bonus_credits > 0
                                 ? ` + ${row.bonus_credits} bonus`
                                 : ""}

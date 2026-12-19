@@ -5,7 +5,7 @@ Seeds:
   DEFAULT_PERMISSION_MATRIX  -  every capability x role, default False
 - the platform Owner (manjuchro@gmail.com)  -  the SOLE super_admin (rev 2)
 - demo tenant "Acme Corp" with client, 2 hiring managers, 1 HR, 1 recruiter
-  (all client-org members  -  staff emails live on the tenant's domain)
+  (all Company Workspace members  -  staff emails live on the tenant's domain)
 - company profile + approval_levels_config (recommended level inactive)
 - default email templates for the demo tenant
 - 3 demo candidates with profiles (2 consenting to the Databank) + embeddings
@@ -278,21 +278,32 @@ async def _seed_jobs(
             )
         ).scalar_one_or_none()
         if exists is None:
-            session.add(
-                Job(
-                    tenant_id=tenant_id,
-                    title=title,
-                    department="Engineering",
-                    level="Senior" if "Senior" in title else "Mid",
-                    jd_json=jd,
-                    status=status,
-                    requirement_period="Q3 2026",
-                    created_by=created_by,
-                    ratified_at=(
-                        datetime.now(timezone.utc) if status == JobStatus.ratified else None
-                    ),
-                )
+            job = Job(
+                tenant_id=tenant_id,
+                title=title,
+                department="Engineering",
+                level="Senior" if "Senior" in title else "Mid",
+                jd_json=jd,
+                status=status,
+                # NULL is refused every state-gated edit, for every role.
+                lifecycle_state="PUBLISHED" if status == JobStatus.ratified else "DRAFT",
+                requirement_period="Q3 2026",
+                created_by=created_by,
+                ratified_at=(
+                    datetime.now(timezone.utc) if status == JobStatus.ratified else None
+                ),
             )
+            session.add(job)
+            if status == JobStatus.ratified:
+                await session.flush()
+                await session.execute(
+                    text(
+                        "INSERT INTO job_role_briefs (id, tenant_id, job_id, version, "
+                        "confirmed_at, note) VALUES (gen_random_uuid(), :t, :j, 1, now(), "
+                        "'seeded as already confirmed')"
+                    ),
+                    {"t": tenant_id, "j": job.id},
+                )
             print(f"  + job '{title}' ({status.value})")
 
 
@@ -345,7 +356,7 @@ async def seed() -> None:
             hm2 = await _get_or_create_user(
                 session, "hm2@acme.example.com", Role.hiring_manager, tenant.id, "HM Two"
             )
-            # HR Manager / Recruiter are client-org staff (rev 2 role model)  - 
+            # HR Manager / Recruiter are Company Workspace staff (rev 2 role model)  - 
             # their emails live on the tenant's domain, never hanulisa.com.
             await _get_or_create_user(
                 session, "hr1@acme.example.com", Role.hr_manager, tenant.id,

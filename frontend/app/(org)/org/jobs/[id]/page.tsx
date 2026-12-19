@@ -3,8 +3,11 @@
 // The job detail page (2026-07-27 spec §2/§3/§7). This IS the review screen,
 // there is no separate one any more.
 //
-// Two tabs. The JOB DESCRIPTION tab is the job's setup, in the order the work
-// happens (CONTRACT v10, owner ruling 2026-09-28, superseding D1's order):
+// Three tabs. The LEADERS tab (2026-12-19) is who was asked what the role is
+// for and the brief the company confirms: nothing reaches a candidate before
+// that, and the publish checklist says so. The JOB DESCRIPTION tab is the
+// job's setup, in the order the work happens (CONTRACT v10, owner ruling
+// 2026-09-28, superseding D1's order):
 //
 //   [ Frozen banner, once the first genuine application froze the job     ]
 //   [ JD: the one markdown document + the job's details (grade, band, ...) ]
@@ -76,6 +79,7 @@ import { ErrorState, LoadingRows } from "@/components/page-primitives";
 import { JdDocument } from "@/components/jd-document";
 import { CandidateRankingTable } from "@/components/candidate-ranking-table";
 import { DatabankUpload } from "@/components/databank-upload";
+import { JobLeadersPanel } from "@/components/job-leaders";
 import { PipelineFunnel } from "@/components/pipeline-status";
 import { PostingWindowBanner } from "@/components/posting-window";
 import { AssessmentRetentionPanel } from "@/components/assessment-retention-panel";
@@ -267,7 +271,18 @@ export default function OrgJobDetailPage() {
   // Which of the two top-level screens is showing. The JD opens first: a
   // recruiter arriving at a job usually wants to check the posting before the
   // applicants.
-  const [tab, setTab] = React.useState<"jd" | "candidates">("jd");
+  const [tab, setTab] = React.useState<"jd" | "leaders" | "candidates">("jd");
+  const canSeeLeaders = hasCapability(CAP.viewJobLeaderInputs);
+  // Read when first opened and kept mounted after, so switching tabs never
+  // loses a half-written brief.
+  const [leadersOpened, setLeadersOpened] = React.useState(false);
+  React.useEffect(() => {
+    if (tab === "leaders") setLeadersOpened(true);
+  }, [tab]);
+  React.useEffect(() => {
+    // The emails to staff link straight here.
+    if (new URLSearchParams(window.location.search).get("tab") === "leaders") setTab("leaders");
+  }, []);
 
   const [job, setJob] = React.useState<Job | null>(null);
   const [company, setCompany] = React.useState<CompanyProfile | null>(null);
@@ -722,7 +737,7 @@ export default function OrgJobDetailPage() {
           reports each stage as the pipeline reaches it, and the recruiter keeps
           the page while it works. */}
       <PageHeader
-        eyebrow="Customer Portal"
+        eyebrow="Company Workspace"
         title={job?.title ?? "Job"}
         description={
           job
@@ -733,7 +748,7 @@ export default function OrgJobDetailPage() {
         }
         actions={
           job ? (
-            <div className="flex flex-col items-end gap-2">
+            <div className="flex flex-col items-start gap-2 sm:items-end">
               {/* Directive Part 3 Rule 5: the classification is VISIBLE here
                   and editable nowhere. Disputes go to support. */}
               <RoleTypeBadge
@@ -818,7 +833,10 @@ export default function OrgJobDetailPage() {
         aria-label="Job sections"
         className="mb-6 inline-flex rounded-xl border border-border bg-secondary p-1"
       >
-        {(["jd", "candidates"] as const).map((key) => (
+        {(canSeeLeaders
+          ? (["jd", "leaders", "candidates"] as const)
+          : (["jd", "candidates"] as const)
+        ).map((key) => (
           <button
             key={key}
             type="button"
@@ -832,7 +850,7 @@ export default function OrgJobDetailPage() {
                 : "font-medium hover:bg-brand-100/70 hover:text-accent-foreground"
             )}
           >
-            {key === "jd" ? "Job description" : "Candidates"}
+            {{ jd: "Job description", leaders: "Leaders", candidates: "Candidates" }[key]}
           </button>
         ))}
       </div>
@@ -1189,7 +1207,7 @@ export default function OrgJobDetailPage() {
 
       {/* The one monitoring setting. It stays editable after the freeze
           (CONTRACT v10), so it sits after the posting chain, not inside it. */}
-      {job ? (
+      {job && canDecide ? (
         <div className={cn("mb-6", tab !== "jd" && "hidden")}>
           <HeldAssessmentsCard jobId={job.id} />
         </div>
@@ -1224,6 +1242,14 @@ export default function OrgJobDetailPage() {
             onRequestSkillsRedraft={() => setRedraftSignal((n) => n + 1)}
           />
         </section>
+      ) : null}
+
+      {job && canSeeLeaders && leadersOpened ? (
+        <JobLeadersPanel
+          jobId={job.id}
+          onConfirmed={refreshChecklist}
+          className={cn(tab !== "leaders" && "hidden")}
+        />
       ) : null}
 
       {/* Everything below is the Candidates screen. Hidden rather than
@@ -1339,6 +1365,7 @@ export default function OrgJobDetailPage() {
         onEmail={canEmail ? setEmailRows : undefined}
         onSelectionChange={setSelectedRows}
         canDecide={canDecide}
+        canReview={hasCapability(CAP.addTeamReviewRemark)}
       />
 
       </div>

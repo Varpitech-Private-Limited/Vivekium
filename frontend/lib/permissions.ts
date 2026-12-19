@@ -77,6 +77,9 @@ export const CAP = {
   scheduleInterviews: "schedule_interviews",
   updatePipelineStatus: "update_pipeline_status",
   manageStaff: "manage_staff",
+  /** Hand the one Company Owner seat to a colleague (docs/ROLES.md). */
+  transferOwnership: "transfer_ownership",
+  viewStaffAudit: "view_staff_audit",
   assignRoles: "assign_roles",
   manageComplianceDocuments: "manage_compliance_documents",
   manageBilling: "manage_billing",
@@ -129,6 +132,13 @@ export const CAP = {
    * that reads the Analysis may say whether it was accurate.
    */
   giveAiFeedback: "give_ai_feedback",
+  /**
+   * Hear the leaders, set the results (migration 0153). Confirming the role is
+   * what lets a job reach candidates, so it is its own capability.
+   */
+  inviteJobLeaders: "invite_job_leaders",
+  viewJobLeaderInputs: "view_job_leader_inputs",
+  confirmRoleBrief: "confirm_role_brief",
 } as const;
 
 export type CapabilityName = (typeof CAP)[keyof typeof CAP];

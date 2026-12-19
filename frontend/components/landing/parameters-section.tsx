@@ -1,6 +1,6 @@
 import { GradeMeter } from "./grade-visuals";
 import { Band, BandHeading } from "./band";
-import { GRADE_WORDS, PARAMETERS, SAMPLE_OUTCOMES, type OutcomeStatus } from "./sample-analysis";
+import { GRADE_WORDS, PARAMETERS } from "./sample-analysis";
 
 const READS: Record<(typeof PARAMETERS)[number]["key"], string> = {
   job: "Qualification, experience, responsibilities and the skills the job needs.",
@@ -42,44 +42,6 @@ export function ParametersSection() {
           ))}
         </ul>
       </div>
-    </Band>
-  );
-}
-
-const STATUS_STYLE: Record<OutcomeStatus, string> = {
-  Reached: "bg-rating-1-bg text-rating-1",
-  "Not clear": "bg-rating-3-bg text-rating-3",
-  "Not reached": "bg-rating-4-bg text-rating-4",
-};
-
-export function OutcomeStatusChip({ status }: { status: OutcomeStatus }) {
-  return (
-    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_STYLE[status]}`}>
-      {status}
-    </span>
-  );
-}
-
-/** Performance outcomes: what the role is judged on, read against the candidate's own history. */
-export function OutcomesSection() {
-  return (
-    <Band tone="canvas" labelledBy="outcomes-title">
-      <BandHeading
-        id="outcomes-title"
-        eyebrow="Performance outcomes"
-        title="What the role will be judged on, asked before anyone joins."
-        lead="No target is ever shown to a candidate. Their answer is their own history."
-      />
-      <ul className="mt-10 divide-y divide-border rounded-xl border border-border bg-surface">
-        {SAMPLE_OUTCOMES.map((row) => (
-          <li key={row.outcome} className="grid gap-2 p-5 sm:p-6 min-[920px]:grid-cols-[1fr_2fr_auto] min-[920px]:items-center min-[920px]:gap-6">
-            <p className="font-semibold text-ink">{row.outcome}</p>
-            <p className="text-ink">{row.answer}</p>
-            <OutcomeStatusChip status={row.status} />
-          </li>
-        ))}
-      </ul>
-      <p className="mt-4 text-sm text-muted-foreground">Sample rows for a fictional candidate.</p>
     </Band>
   );
 }

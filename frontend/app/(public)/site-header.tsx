@@ -58,7 +58,7 @@ export function SiteHeader() {
           : "border-transparent bg-canvas/60 backdrop-blur-sm"
       )}
     >
-      <div className="flex h-16 w-full items-center justify-between gap-4 pl-5 pr-3">
+      <div className="flex h-16 w-full items-center justify-between gap-4 px-5">
         <Logo variant="full" height={34} href="/" priority />
 
         <MotionNavigationMenu

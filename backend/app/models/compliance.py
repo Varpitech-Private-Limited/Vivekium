@@ -7,7 +7,7 @@ a customer that has not yet signed in can still have its signed agreement on
 file (see migration 0020's docstring for why).
 
 Read/write asymmetry is the whole point of the table:
-  * the customer's own HR Head UPLOADS and REPLACES (Customer Portal, RLS
+  * the customer's own HR Head UPLOADS and REPLACES (Company Workspace, RLS
     confines them to their own tenant);
   * the Vivekium owner only READS, across every tenant, through the audited
     super-admin bypass scope.

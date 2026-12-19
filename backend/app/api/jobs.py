@@ -95,6 +95,7 @@ from app.services import rbac
 from app.services import skills
 from app.services import status_hygiene
 from app.services import telemetry_events
+from app.services.leadership import role_gate
 from app.services.audit import audit, record_action
 from app.workers.dispatch import dispatch_after_commit
 
@@ -144,7 +145,15 @@ def _apply_posting_window(out: JobOut, job: Job) -> JobOut:
     depends on `now()` — a cached value is wrong the moment the window rolls
     over. See services/job_posting for the rule and migration 0018 for why it
     cannot be a generated column.
+
+    A job that was never published has no window: the column defaults to the
+    creation time, and reporting it told a recruiter their draft was live.
     """
+    if job.ratified_at is None:
+        out.posting_start_date = None
+        out.posting_end_date = None
+        out.grace_period_end_date = None
+        return out
     window = job_posting.describe(job)
     out.posting_start_date = window.posting_start_date
     out.posting_end_date = window.posting_end_date
@@ -739,6 +748,9 @@ async def publish_job(
 #: editable at any time and never a prerequisite of publication.
 PUBLISH_STEP_JD = "write and save the job description"
 PUBLISH_STEP_SKILLS = "save the skills"
+#: The hard gate (`services/leadership/role_gate`): no candidate sees a role the
+#: company has not confirmed.
+PUBLISH_STEP_ROLE_CONFIRMED = "confirm the role on the Leaders tab"
 
 
 async def publication_missing_steps(session: AsyncSession, job: Job) -> list[str]:
@@ -747,13 +759,15 @@ async def publication_missing_steps(session: AsyncSession, job: Job) -> list[str
     Asked of the TABLES, never of the lifecycle: the JD from the document
     itself, and the skills from the saved stamp AND the hidden context
     (`assessment_contract.skills_saved`), so "publishable" and "freezable"
-    can never disagree.
+    can never disagree, and the role from its confirmed brief.
     """
     missing: list[str] = []
     if not has_publishable_jd(job):
         missing.append(PUBLISH_STEP_JD)
     if not await assessment_contract.skills_saved(session, job.id):
         missing.append(PUBLISH_STEP_SKILLS)
+    if not await role_gate.is_confirmed(session, job.id):
+        missing.append(PUBLISH_STEP_ROLE_CONFIRMED)
     return missing
 
 
@@ -798,6 +812,7 @@ async def renew_job(
         raise HTTPException(
             status_code=409, detail="Publish this job before renewing it."
         )
+    await role_gate.require_confirmed(session, job.id)
     window = job_posting.describe(job)
     if window.posting_status not in (job_posting.STATUS_GRACE, job_posting.STATUS_EXPIRED):
         raise HTTPException(
@@ -930,6 +945,7 @@ async def close_job(
         },
     )
     await _notify_applicants_of_closure(session, job)
+    dispatch_after_commit(session, "pickready.send_closure_emails", args=[str(job.id)])
     logger.info("jobs.closed job_id=%s by=%s", job.id, user.user_id)
     return _with_public_url(job)
 
@@ -972,8 +988,9 @@ async def _notify_applicants_of_closure(session: AsyncSession, job: Job) -> None
             SELECT gen_random_uuid(), l.candidate_id, l.tenant_id, l.job_id,
                    l.id, :kind, :title, :body,
                    '/portal/applications?application=' || l.id::text,
-                   FALSE
+                   COALESCE(c.email, '') <> ''
               FROM job_candidate_links l
+              JOIN candidates c ON c.id = l.candidate_id
              WHERE l.job_id = :job_id
                AND l.archived_at IS NULL
                AND l.status NOT IN ('sourced', 'rejected', 'joined')
@@ -1923,6 +1940,7 @@ async def invite_databank_candidates(
     tells the recruiter twenty invitations went out when eleven did.
     """
     job = await _get_visible_job(session, user, job_id)
+    await role_gate.require_confirmed(session, job.id)
     window = job_posting.describe(job)
     if not window.is_active:
         # The link in the mail would 404. Sending it anyway is worse than
@@ -2132,7 +2150,12 @@ async def get_public_job(
         return PublicJobOut.model_validate(cached)
 
     job = await session.get(Job, job_id)
-    if job is None or job.ratified_at is None or job.archived_at is not None:
+    if (
+        job is None
+        or job.ratified_at is None
+        or job.archived_at is not None
+        or not await role_gate.is_confirmed(session, job.id)
+    ):
         raise HTTPException(status_code=404, detail="Job not found")
     # Spec Rule 2: an externally shared link (Naukri, LinkedIn, a forwarded
     # email) works for the 30-day active window and 404s afterwards — including

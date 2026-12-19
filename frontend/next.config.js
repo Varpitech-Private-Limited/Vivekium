@@ -82,14 +82,13 @@ const nextConfig = {
 
   // Barrel-file cost. `import { Users } from "lucide-react"` pulls the package's
   // index, which re-exports well over a thousand modules; the same is true of
-  // date-fns and recharts. In development every one of those modules is compiled
+  // recharts. In development every one of those modules is compiled
   // and served individually, which is a large part of why a first visit to a
   // page takes seconds. This rewrites each barrel import to the single file it
   // actually needs. Behaviour is identical, only the module graph shrinks.
   experimental: {
     optimizePackageImports: [
       "lucide-react",
-      "date-fns",
       "recharts",
       "framer-motion",
       "cmdk",
@@ -141,6 +140,16 @@ const nextConfig = {
         source: "/__/firebase/:path*",
         destination: `https://${projectId}.firebaseapp.com/__/firebase/:path*`,
       },
+    ];
+  },
+
+  // Pages merged into another (docs/product/LANDING_PAGE.md section 4).
+  async redirects() {
+    return [
+      { source: "/about", destination: "/company", permanent: true },
+      { source: "/pricing", destination: "/investment", permanent: true },
+      // Retired 2026-12-19 (docs/DECISIONS.md F-11): stale and internal.
+      { source: "/docs", destination: "/why", permanent: false },
     ];
   },
 
@@ -243,6 +252,25 @@ const nextConfig = {
         ],
       },
     ];
+
+    // The demo simulation: never indexed, and the browser itself refuses any
+    // request that leaves this origin. The last matching policy wins.
+    const demoHeaders = [
+      { key: "X-Robots-Tag", value: "noindex, nofollow" },
+      {
+        key: "Content-Security-Policy",
+        value: contentSecurityPolicy().replace(/ https:[^ ;]*/g, ""),
+      },
+    ];
+    baseline.push(
+      {
+        source: "/:path*",
+        has: [{ type: "header", key: "x-viewer-host", value: "demo.vivekium.com" }],
+        headers: demoHeaders,
+      },
+      { source: "/demo-sim/:path*", headers: demoHeaders },
+      { source: "/demo/:path+", headers: demoHeaders },
+    );
 
     const security =
       process.env.NODE_ENV === "development"

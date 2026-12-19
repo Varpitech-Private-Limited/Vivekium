@@ -1,7 +1,7 @@
 # Infrastructure and deployment rules
 
 **Status:** current. **Reviewed:** 2026-12-14 against `infra/production/`, `infra/modules/` and `.github/workflows/`. Loaded on demand by `.claude/rules/infrastructure.md`.
-What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md). Runbooks: [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md), [../operations/DISASTER_RECOVERY.md](../operations/DISASTER_RECOVERY.md), [../operations/AWS_BOOTSTRAP.md](../operations/AWS_BOOTSTRAP.md). Design: [../architecture/DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md), [../architecture/CLOUD_WORKLOADS.md](../architecture/CLOUD_WORKLOADS.md). Workspace hygiene: [../development-storage-policy.md](../development-storage-policy.md).
+What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md). Runbooks: [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md), [../operations/DISASTER_RECOVERY.md](../operations/DISASTER_RECOVERY.md), [../operations/AWS_BOOTSTRAP.md](../operations/AWS_BOOTSTRAP.md). Design: [../architecture/DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md), [../architecture/CLOUD_WORKLOADS.md](../architecture/CLOUD_WORKLOADS.md). Workspace hygiene: [../development-storage-policy.md](development-storage-policy.md).
 
 ## Environments and branches
 
@@ -23,7 +23,7 @@ What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.
 - Images are built once, natively for ARM, in GitHub Actions and promoted by digest. Verify by digest, not exit code: the release checks each new function version's resolved image and the digest `/api/health` serves, directly and through CloudFront.
 - Migrations run before `live` moves and are additive (expand, then contract: a destructive step carries a `# contract-after:` marker naming the release that stopped using the column, [database.md](database.md)).
 - Rollback moves `live` back; it never rolls back the schema.
-- Switches that are off on production (transcription, inbound email) are described as off until observed working ([../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md](../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md)).
+- Switches that are off on production (transcription, inbound email) are described as off until observed working ([../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md)).
 
 ## Workspace hygiene (permanent)
 

@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   Check,
   Copy,
+  Crown,
   Pencil,
   Plus,
   RefreshCw,
@@ -13,13 +14,14 @@ import {
   UserX,
 } from "lucide-react";
 
-import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
-import type { StaffMember, StaffRole } from "@/lib/types";
+import { ApiError, apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
+import type { OrgChartNode, StaffMember, StaffRole } from "@/lib/types";
 import { useAuth } from "@/lib/auth-context";
 import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
 import {
-  STAFF_ROLE_LABELS as ROLE_LABELS,
+  COMPANY_ROLE_LABELS as ROLE_LABELS,
+  canReportTo,
   isPlausiblePhone,
   manageableRoles as manageableRolesFor,
   requiresDepartment,
@@ -40,6 +42,9 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { OrgChart } from "./org-chart";
+import { StaffAuditLog } from "./staff-audit-log";
 import {
   Dialog,
   DialogContent,
@@ -65,15 +70,24 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
+/** Radix refuses an empty item value, so "no manager" needs a word. */
+const NO_MANAGER = "none";
+
+function everyone(nodes: OrgChartNode[]): OrgChartNode[] {
+  return nodes.flatMap((node) => [node, ...everyone(node.reports)]);
+}
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function StaffPage() {
   const { toast } = useToast();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const { can } = usePermissions();
   // The team list is a READ (view_staff); every control on it is a WRITE
   // (manage_staff), and each row also carries the server's own `can_manage`.
   const canManageStaff = can(CAP.manageStaff);
+  const canTransferOwnership = can(CAP.transferOwnership);
+  const canViewAudit = can(CAP.viewStaffAudit);
   const manageableRoles = React.useMemo(
     () => (canManageStaff ? manageableRolesFor(user?.role) : ([] as StaffRole[])),
     [user, canManageStaff]
@@ -82,6 +96,9 @@ export default function StaffPage() {
   const [staff, setStaff] = React.useState<StaffMember[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [forbidden, setForbidden] = React.useState(false);
+  const [chart, setChart] = React.useState<OrgChartNode[] | null>(null);
+  const [chartError, setChartError] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
   const [editing, setEditing] = React.useState<StaffMember | null>(null);
@@ -103,6 +120,7 @@ export default function StaffPage() {
     phone: "",
     role: "recruiter" as StaffRole,
     department_id: "",
+    reports_to_id: "",
   });
 
   const load = React.useCallback(async () => {
@@ -114,6 +132,10 @@ export default function StaffPage() {
       );
       setStaff(Array.isArray(result) ? result : result.staff ?? []);
     } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        setForbidden(true);
+        return;
+      }
       setLoadError(
         error instanceof Error ? error.message : "Could not load the team."
       );
@@ -125,6 +147,31 @@ export default function StaffPage() {
   React.useEffect(() => {
     void load();
   }, [load]);
+
+  const loadChart = React.useCallback(async () => {
+    setChartError(null);
+    try {
+      setChart(await apiGet<OrgChartNode[]>("/companies/me/staff/org-chart"));
+    } catch (error) {
+      setChartError(
+        error instanceof Error ? error.message : "Could not load the org chart."
+      );
+    }
+  }, []);
+
+  // Any change to the team changes the chart.
+  React.useEffect(() => {
+    if (!loading && !forbidden) void loadChart();
+  }, [loading, forbidden, staff, loadChart]);
+
+  const managerOptions = React.useMemo(
+    () =>
+      everyone(chart ?? []).filter(
+        (person) =>
+          person.id !== editing?.id && canReportTo(editForm.role, person.role)
+      ),
+    [chart, editing, editForm.role]
+  );
 
   const formComplete =
     Boolean(form.full_name.trim()) &&
@@ -254,12 +301,49 @@ export default function StaffPage() {
     }
   };
 
+  const transferOwnership = async (member: StaffMember) => {
+    setWorkingId(member.id);
+    try {
+      await apiPost<StaffMember>(
+        `/companies/me/staff/${member.id}/transfer-ownership`
+      );
+      // The server ended this session with the old role; sign in again as a
+      // Company Admin.
+      await logout();
+    } catch (error) {
+      toast({
+        title: "Could not transfer ownership",
+        description: error instanceof Error ? error.message : undefined,
+        variant: "destructive",
+      });
+    } finally {
+      setWorkingId(null);
+    }
+  };
+
+  const transferButton = (member: StaffMember) =>
+    canTransferOwnership && member.status.toLowerCase() === "active" ? (
+      <ConfirmButton
+        variant="outline"
+        size="sm"
+        className="gap-1"
+        disabled={workingId === member.id}
+        title={`Make ${member.full_name || member.email} the Company Owner?`}
+        description="They take over the company's one owner account and you become a Company Admin. You are both signed out. Only the new owner can give it back."
+        confirmLabel="Transfer ownership"
+        onConfirm={() => void transferOwnership(member)}
+      >
+        <Crown className="h-3.5 w-3.5" aria-hidden="true" /> Transfer ownership
+      </ConfirmButton>
+    ) : null;
+
   const openEdit = (member: StaffMember) => {
     setEditForm({
       full_name: member.full_name || "",
       phone: member.phone || "",
       role: member.role,
       department_id: member.department_id || "",
+      reports_to_id: member.reports_to_id || "",
     });
     setEditing(member);
   };
@@ -282,6 +366,10 @@ export default function StaffPage() {
           department_id: requiresDepartment(editForm.role)
             ? editForm.department_id
             : null,
+          // Sent only when changed: an omitted line is left as it is.
+          ...(editForm.reports_to_id !== (editing.reports_to_id || "")
+            ? { reports_to_id: editForm.reports_to_id || null }
+            : {}),
         }
       );
       setStaff((current) =>
@@ -304,10 +392,22 @@ export default function StaffPage() {
     (member) => member.status.toLowerCase() !== "disabled"
   ).length;
 
+  if (forbidden) {
+    return (
+      <div>
+        <PageHeader eyebrow="Company Workspace" title="Team" />
+        <ErrorState
+          title="The team is not part of your access"
+          description="Ask your Company Admin to grant you access to this page."
+        />
+      </div>
+    );
+  }
+
   return (
     <div>
       <PageHeader
-        eyebrow="Customer Portal"
+        eyebrow="Company Workspace"
         title="Team"
         description={`${active} active team member${
           active === 1 ? "" : "s"
@@ -511,6 +611,27 @@ export default function StaffPage() {
         className="mb-6"
       />
 
+      <Tabs defaultValue="team">
+        <TabsList className="mb-4">
+          <TabsTrigger value="team">Team</TabsTrigger>
+          <TabsTrigger value="org-chart">Org chart</TabsTrigger>
+          {canViewAudit ? (
+            <TabsTrigger value="audit">Audit log</TabsTrigger>
+          ) : null}
+        </TabsList>
+        <TabsContent value="org-chart">
+          <OrgChart
+            chart={chart}
+            error={chartError}
+            onRetry={() => void loadChart()}
+          />
+        </TabsContent>
+        {canViewAudit ? (
+          <TabsContent value="audit">
+            <StaffAuditLog />
+          </TabsContent>
+        ) : null}
+        <TabsContent value="team">
       {loadError ? (
         <ErrorState
           title="Could not load your team"
@@ -578,7 +699,7 @@ export default function StaffPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         {member.can_manage ? (
-                        <div className="flex justify-end gap-2">
+                        <div className="flex flex-wrap justify-end gap-2">
                           <Button
                             variant="ghost"
                             size="sm"
@@ -633,6 +754,7 @@ export default function StaffPage() {
                               Deactivate
                             </ConfirmButton>
                           )}
+                          {transferButton(member)}
                         </div>
                         ) : null}
                       </TableCell>
@@ -722,6 +844,7 @@ export default function StaffPage() {
                         Deactivate
                       </ConfirmButton>
                     )}
+                    {transferButton(member)}
                   </div>
                   ) : null}
                 </RowCard>
@@ -731,6 +854,8 @@ export default function StaffPage() {
         </ul>
         </>
       )}
+        </TabsContent>
+      </Tabs>
 
       <Dialog open={editing !== null} onOpenChange={(next) => {
         if (!next && !savingEdit) setEditing(null);
@@ -772,6 +897,15 @@ export default function StaffPage() {
                     department_id: requiresDepartment(role as StaffRole)
                       ? editForm.department_id
                       : "",
+                    // A line the new role makes invalid is cleared here, as
+                    // the server clears it.
+                    reports_to_id: everyone(chart ?? []).some(
+                      (person) =>
+                        person.id === editForm.reports_to_id &&
+                        !canReportTo(role as StaffRole, person.role)
+                    )
+                      ? ""
+                      : editForm.reports_to_id,
                   })
                 }
               >
@@ -796,6 +930,44 @@ export default function StaffPage() {
                 }
               />
             ) : null}
+            <FormField
+              label="Reports to"
+              htmlFor="edit-team-manager"
+              hint={
+                chartError
+                  ? "The list of managers could not be loaded. This stays as it is."
+                  : undefined
+              }
+            >
+              <Select
+                value={editForm.reports_to_id || NO_MANAGER}
+                disabled={chart === null || chartError !== null}
+                onValueChange={(manager) =>
+                  setEditForm((current) => ({
+                    ...current,
+                    reports_to_id: manager === NO_MANAGER ? "" : manager,
+                  }))
+                }
+              >
+                <SelectTrigger id="edit-team-manager"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_MANAGER}>No manager set</SelectItem>
+                  {editForm.reports_to_id &&
+                  !managerOptions.some(
+                    (person) => person.id === editForm.reports_to_id
+                  ) ? (
+                    <SelectItem value={editForm.reports_to_id}>
+                      Current manager (not active)
+                    </SelectItem>
+                  ) : null}
+                  {managerOptions.map((person) => (
+                    <SelectItem key={person.id} value={person.id}>
+                      {person.name}, {person.role_label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
           </div>
           <DialogFooter>
             <Button

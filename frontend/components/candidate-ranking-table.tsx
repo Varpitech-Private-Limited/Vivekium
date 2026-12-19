@@ -61,10 +61,9 @@ import type {
   RankedCandidatesResponse,
   ReviewProfileResponse,
 } from "@/lib/types";
-import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyState } from "@/components/page-primitives";
+import { EmptyState, ErrorState } from "@/components/page-primitives";
 import { BandLegend, RatingLabel } from "@/components/rating-label";
 import { AiMatchDialog } from "@/components/ai-match-dialog";
 import { EvidenceTags } from "@/components/evidence-tags";
@@ -246,6 +245,7 @@ export function CandidateRankingTable({
   onEmail,
   onSelectionChange,
   canDecide = false,
+  canReview = false,
   reloadKey = 0,
 }: {
   jobId: string;
@@ -261,13 +261,15 @@ export function CandidateRankingTable({
   onEmail?: (rows: RankedCandidate[]) => void;
   /** Show the status-action column (caller has decide_profile). */
   canDecide?: boolean;
+  /** Show the Team review column (caller has add_team_review_remark): an
+   *  opinion on the panel, which is not the same authority as deciding. */
+  canReview?: boolean;
   /** Notified whenever the tick-box selection changes, so the job page can
    *  offer "Send Assessment Invitations" for the selected rows. */
   onSelectionChange?: (rows: RankedCandidate[]) => void;
   /** Bump to force a refetch, e.g. after a matching run finishes. */
   reloadKey?: number;
 }) {
-  const { toast } = useToast();
   const [page, setPage] = React.useState(1);
   // Old Profiles vs New Profiles (spec §4.2). Only meaningful once a job has
   // been renewed; the tabs render regardless so the distinction is discoverable
@@ -283,6 +285,7 @@ export function CandidateRankingTable({
   );
   const [data, setData] = React.useState<RankedCandidatesResponse | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   // The row whose AI Match details are open. Null closes the dialog.
   const [aiMatchRow, setAiMatchRow] = React.useState<RankedCandidate | null>(null);
@@ -291,6 +294,7 @@ export function CandidateRankingTable({
 
   const load = React.useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const query = new URLSearchParams({ page: String(page) });
       if (profileAge !== "all") query.set("profile_age", profileAge);
@@ -300,16 +304,14 @@ export function CandidateRankingTable({
       );
       setData(res);
     } catch (e) {
-      toast({
-        title: "Couldn't load candidates",
-        description: e instanceof Error ? e.message : undefined,
-        variant: "destructive",
-      });
+      setLoadError(
+        e instanceof Error ? e.message : "The request did not complete."
+      );
       setData(null);
     } finally {
       setLoading(false);
     }
-  }, [jobId, page, profileAge, arrival, toast]);
+  }, [jobId, page, profileAge, arrival]);
 
   React.useEffect(() => {
     void load();
@@ -340,18 +342,16 @@ export function CandidateRankingTable({
   const selectable = Boolean(onEmail || onSelectionChange);
   // Name, AI Match, CTC Match, Notice Period, Education, BGV Status, Type of
   // Procurement, Status, Resume, V-HINT Analysis, Q&A, Validation.
-  const columnCount = 12 + (selectable ? 1 : 0) + (canDecide ? 2 : 0);
+  const columnCount = 12 + (selectable ? 1 : 0) + (canReview ? 1 : 0) + (canDecide ? 1 : 0);
   const selectedRows = rows.filter((r) => selected.has(r.link_id));
 
   /**
    * Open a candidate's detail view, recording the review if it is an Old
    * Profile (spec §3.2).
    *
-   * The charge is fire-and-forget on purpose. It is a twentieth of a credit,
-   * it is idempotent per (profile, reviewer) server-side, and a recruiter must
-   * never be blocked from reading a candidate because a billing write was slow
-   * or failed. If it does fail, the profile simply was not billed, which is the
-   * right way round for that error to land.
+   * The record is fire-and-forget on purpose: it costs nothing, it is
+   * idempotent per (profile, reviewer) server-side, and a recruiter must never
+   * be blocked from reading a candidate because that write was slow or failed.
    */
   const openCandidateDetail = React.useCallback(
     (row: RankedCandidate) => {
@@ -362,7 +362,7 @@ export function CandidateRankingTable({
       )
         .then(() => load())
         .catch(() => {
-          /* Reading is never gated on the charge. See above. */
+          /* Reading is never gated on the record. See above. */
         });
     },
     [jobId, load]
@@ -388,6 +388,8 @@ export function CandidateRankingTable({
             </>
           ) : loading ? (
             "Loading candidates"
+          ) : loadError ? (
+            "Candidates could not be loaded."
           ) : (
             "No candidates have applied to this job yet."
           )}
@@ -477,8 +479,7 @@ export function CandidateRankingTable({
       {profileAge === "old" ? (
         <p className="mb-3 text-sm">
           These people applied before this job was renewed. Their profiles stay
-          yours to read, and opening one for the first time draws a twentieth of
-          a credit from your pool.
+          yours to read, and opening one uses no reports.
         </p>
       ) : null}
 
@@ -533,7 +534,7 @@ export function CandidateRankingTable({
                   two answer different questions about a candidate. Nothing here
                   is rated or interpreted. */}
               <TableHead className="w-[110px]">Validation</TableHead>
-              {canDecide ? <TableHead className="w-[130px]">Team review</TableHead> : null}
+              {canReview ? <TableHead className="w-[130px]">Team review</TableHead> : null}
               {canDecide ? <TableHead className="w-[130px]">Decision</TableHead> : null}
             </TableRow>
           </TableHeader>
@@ -557,12 +558,25 @@ export function CandidateRankingTable({
                     headers name what will arrive, which is the useful half of
                     an empty ranking table. */}
                 <TableCell colSpan={columnCount} className="p-0">
-                  <EmptyState
-                    icon={Users}
-                    title="No candidates yet"
-                    description="Applications appear here as they arrive."
-                    className="border-0"
-                  />
+                  {loadError ? (
+                    <ErrorState
+                      title="Could not load candidates"
+                      description={loadError}
+                      className="rounded-none border-0"
+                      action={
+                        <Button variant="outline" onClick={() => void load()}>
+                          Retry
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <EmptyState
+                      icon={Users}
+                      title="No candidates yet"
+                      description="Applications appear here as they arrive."
+                      className="border-0"
+                    />
+                  )}
                 </TableCell>
               </TableRow>
             ) : (
@@ -696,7 +710,7 @@ export function CandidateRankingTable({
                       View
                     </Button>
                   </TableCell>
-                  {canDecide ? (
+                  {canReview ? (
                     <TableCell className="pt-4">
                       <Button
                         variant="outline"

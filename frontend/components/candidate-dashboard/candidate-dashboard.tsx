@@ -273,9 +273,15 @@ export function CandidateDashboard({ jobId }: CandidateDashboardProps) {
         ) : null}
 
         {error ? (
-          <p className="rounded-xl border border-dashed p-5 text-sm" role="alert">
-            {error}
-          </p>
+          <div
+            className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed p-5 text-sm"
+            role="alert"
+          >
+            <p>{error}</p>
+            <Button type="button" variant="outline" size="sm" onClick={load}>
+              Retry
+            </Button>
+          </div>
         ) : null}
 
         {/* The horizontal scroll lives HERE, on the table's own container, so a

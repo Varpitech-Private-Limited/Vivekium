@@ -33,18 +33,19 @@ import type { DashboardRow } from "./types";
 /* ── Column 1: Candidate ─────────────────────────────────────────────────── */
 
 export function CandidateCell({ row }: { row: DashboardRow }) {
-  const [copied, setCopied] = React.useState(false);
+  const [copyMessage, setCopyMessage] = React.useState("");
 
   const copy = React.useCallback(() => {
     // `navigator.clipboard` is absent in an insecure context and in jsdom. The
-    // affordance simply does not confirm rather than throwing into a click
-    // handler, and the code stays selectable with the keyboard either way.
-    void navigator.clipboard?.writeText(row.system_id).then(
-      () => {
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 1500);
-      },
-      () => setCopied(false)
+    // failure is said, and the code stays selectable either way.
+    const say = (message: string) => {
+      setCopyMessage(message);
+      window.setTimeout(() => setCopyMessage(""), 1500);
+    };
+    if (!navigator.clipboard) return say("Could not copy");
+    void navigator.clipboard.writeText(row.system_id).then(
+      () => say("Copied"),
+      () => say("Could not copy")
     );
   }, [row.system_id]);
 
@@ -59,14 +60,14 @@ export function CandidateCell({ row }: { row: DashboardRow }) {
           type="button"
           onClick={copy}
           // Visible on hover AND on keyboard focus. A control that appears only
-          // on hover is a control a keyboard user does not have.
-          className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+          // on hover is a control a keyboard or touch user does not have.
+          className="opacity-0 [@media(hover:none)]:opacity-100 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
           aria-label={`Copy candidate code ${row.system_id}`}
         >
           <Copy className="h-3 w-3" aria-hidden="true" />
         </button>
-        <span className="sr-only" role="status">
-          {copied ? "Candidate code copied" : ""}
+        <span className="text-xs" role="status">
+          {copyMessage}
         </span>
       </span>
       <p className="truncate text-meta leading-4">

@@ -1,0 +1,399 @@
+{
+ "tiers": [
+  {
+   "tier": "A",
+   "title": "Hiring Manager Accountability and Behavioral"
+  },
+  {
+   "tier": "B",
+   "title": "Strategic Leadership and Business Impact"
+  },
+  {
+   "tier": "C",
+   "title": "Talent Acquisition Operational and Behavioral"
+  },
+  {
+   "tier": "D",
+   "title": "Standard and Foundational ATS"
+  }
+ ],
+ "dashboards": [
+  {
+   "key": "hm-sla-command-center",
+   "title": "HM Responsiveness and SLA Command Center",
+   "tier": "A",
+   "audience": "Hiring Managers, BU Heads, TA Ops",
+   "description": "Tracks hiring manager profile review latency, scorecard submission speed and SLA compliance against organizational thresholds.",
+   "widgets": [
+    "PRL",
+    "SLA_PR",
+    "SSL"
+   ]
+  },
+  {
+   "key": "jd-realism-scope-drift",
+   "title": "JD Realism, Calibration and Scope Drift Monitor",
+   "tier": "A",
+   "audience": "Hiring Managers, TA Leads",
+   "description": "Measures calibration velocity, mandatory versus nice-to-have skill density, and flags mid-search requirement changes.",
+   "widgets": [
+    "T_CAL",
+    "RRI",
+    "SDR"
+   ]
+  },
+  {
+   "key": "decision-precision",
+   "title": "Interview Decision Precision and Selectivity Ratio",
+   "tier": "A",
+   "audience": "BU Heads, TA Directors",
+   "description": "Tracks the ratio of interviews conducted to offers extended, exposing interviewer indecision, vague rubrics or over-interviewing.",
+   "widgets": [
+    "SR_INT",
+    "SLA_PR"
+   ]
+  },
+  {
+   "key": "stagnation-tracker",
+   "title": "Candidate Stagnation and Aging Bottleneck Tracker",
+   "tier": "A",
+   "audience": "TA Ops, Hiring Managers",
+   "description": "Monitors candidate aging across pipeline stages, pinpointing exactly where talent sits stagnant.",
+   "widgets": [
+    "CSR_AGING",
+    "PRL"
+   ]
+  },
+  {
+   "key": "post-offer-realization",
+   "title": "Post-Offer Engagement and Join Realization Heatmap",
+   "tier": "A",
+   "audience": "TA Specialists, Hiring Managers, CHRO",
+   "description": "Evaluates post-offer engagement, notice-period risk and joining realization.",
+   "widgets": [
+    "JRR"
+   ]
+  },
+  {
+   "key": "cost-of-vacancy",
+   "title": "Cost of Vacancy and Commercial Exposure Tracker",
+   "tier": "B",
+   "audience": "CXO, CFO, Head of TA",
+   "description": "Quantifies daily revenue loss, billing lag and project risk caused by unfilled strategic seats.",
+   "widgets": [
+    "COV",
+    "TTF"
+   ]
+  },
+  {
+   "key": "market-supply-feasibility",
+   "title": "Talent Market Supply vs Hiring Feasibility Index",
+   "tier": "B",
+   "audience": "TA Leadership, BU Heads",
+   "description": "Assesses live talent pool density against JD criteria before requisition release, predicting time-to-fill feasibility.",
+   "widgets": [
+    "RRI",
+    "T_CAL"
+   ]
+  },
+  {
+   "key": "quality-of-hire",
+   "title": "Quality of Hire and Retention Correlation Matrix",
+   "tier": "B",
+   "audience": "CXO, CHRO, TA Leadership",
+   "description": "Correlates evaluation outcomes with early performance, probation clearance and early attrition.",
+   "widgets": [
+    "QOH",
+    "JRR"
+   ]
+  },
+  {
+   "key": "competitor-talent-flow",
+   "title": "Competitor Talent Flow and Migration Intelligence",
+   "tier": "B",
+   "audience": "CXO, TA Leadership",
+   "description": "Tracks talent migration trends, source companies and destination competitors for outbound and inbound talent.",
+   "widgets": [
+    "TALENT_FLOW"
+   ]
+  },
+  {
+   "key": "ai-recruiter-performance",
+   "title": "Agentic AI Recruiter Performance and Report Utilization",
+   "tier": "B",
+   "audience": "TA Specialists, TA Leadership",
+   "description": "Monitors autonomous sourcing yield, profile match precision and report usage efficiency.",
+   "widgets": [
+    "AISP"
+   ]
+  },
+  {
+   "key": "recruiter-capacity",
+   "title": "Recruiter Capacity, Throughput and Load Balancer",
+   "tier": "C",
+   "audience": "TA Operations Manager",
+   "description": "Monitors active requisition load per recruiter, throughput velocity and burnout risk indicators.",
+   "widgets": [
+    "RECRUITER_LOAD",
+    "CSR_AGING"
+   ]
+  },
+  {
+   "key": "sourcing-channel-roi",
+   "title": "Sourcing Channel ROI and Candidate Quality Index",
+   "tier": "C",
+   "audience": "HR / TA Operations",
+   "description": "Evaluates yield per channel against downstream joining outcomes and cost.",
+   "widgets": [
+    "SCEI",
+    "AISP"
+   ]
+  },
+  {
+   "key": "dei-funnel",
+   "title": "Diversity, Equity and Inclusion Funnel Analyzer",
+   "tier": "C",
+   "audience": "CHRO, Head of Diversity",
+   "description": "Analyzes pass-through rates at every funnel stage to identify institutional bottlenecks and ensure equitable hiring.",
+   "widgets": [
+    "DEI_PARITY"
+   ]
+  },
+  {
+   "key": "candidate-nps",
+   "title": "Candidate Experience and Net Promoter Score",
+   "tier": "C",
+   "audience": "HR / TA Operations, Employer Brand",
+   "description": "Captures candidate sentiment, communication timeliness and brand Net Promoter Score.",
+   "widgets": [
+    "CNPS"
+   ]
+  },
+  {
+   "key": "interviewer-calibration",
+   "title": "Interviewer Calibration and Evaluation Bias Detector",
+   "tier": "C",
+   "audience": "TA Leadership, CHRO",
+   "description": "Detects variance in interviewer evaluation distributions, outlier pass and fail rates, and rubric drift.",
+   "widgets": [
+    "EBDI",
+    "SSL"
+   ]
+  },
+  {
+   "key": "funnel-pipeline",
+   "title": "End-to-End Funnel and Requisition Pipeline Tracker",
+   "tier": "D",
+   "audience": "All hiring stakeholders",
+   "description": "Real-time visibility into open requisitions, stage-by-stage candidate volumes and pipeline health.",
+   "widgets": [
+    "CSR_AGING",
+    "SR_INT",
+    "JRR"
+   ]
+  },
+  {
+   "key": "ttf-waterfall",
+   "title": "Time-to-Fill and Time-to-Hire Waterfall",
+   "tier": "D",
+   "audience": "TA Leadership, BU Heads",
+   "description": "Deconstructs total hiring duration across sourcing, evaluation and offer stages.",
+   "widgets": [
+    "TTF"
+   ]
+  },
+  {
+   "key": "cost-per-hire",
+   "title": "Cost-per-Hire and Budget Variance Dashboard",
+   "tier": "D",
+   "audience": "CFO, Head of TA",
+   "description": "Calculates internal and external hiring expenses, agency spend variance and cost per hire by level.",
+   "widgets": [
+    "CPH",
+    "COV"
+   ]
+  }
+ ],
+ "metrics": {
+  "PRL": {
+   "title": "Hiring Manager Profile Review Latency",
+   "formula": "PRL = (1 / N) * SUM(t_hm_decision - t_profile_presented) for i = 1 to N",
+   "thresholds": "Green under 24.0 hours, Amber 24.0 to 48.0 hours, Red over 48.0 hours",
+   "note": "Measured from application creation to the first pipeline decision; there is no separate present-to-HM step.",
+   "value": "19 hours",
+   "status": "green",
+   "reason": null
+  },
+  "SLA_PR": {
+   "title": "Profile Review SLA Compliance Rate",
+   "formula": "SLA_PR = (Count of Profiles Reviewed within SLA Target / Total Profiles Submitted to HM) * 100",
+   "thresholds": "Green at or above 90.0 percent, Amber 75.0 to 89.9 percent, Red under 75.0 percent; the SLA window is 24 hours",
+   "note": "Measured from application creation to the first pipeline decision; undecided profiles count against compliance.",
+   "value": "88%",
+   "status": "amber",
+   "reason": null
+  },
+  "SSL": {
+   "title": "Scorecard Submission Latency",
+   "formula": "SSL = (1 / M) * SUM(t_scorecard_submitted - t_interview_ended) for j = 1 to M",
+   "thresholds": "Green under 12.0 hours, Amber 12.0 to 24.0 hours, Red over 24.0 hours",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "There is no interviewer scorecard object in the product yet; the nearest surface, the hiring team review, is a verdict on a candidate rather than a per-interview scorecard."
+  },
+  "SR_INT": {
+   "title": "Interview-to-Offer Selectivity Ratio",
+   "formula": "SR_int = Total Unique Candidates Interviewed in Final Round / Total Offers Extended",
+   "thresholds": "Green 2.5 to 4.0 to one, Amber 4.1 to 6.0 to one, Red over 6.0 to one (indecision) or under 1.5 to one (premature hiring)",
+   "note": "Every application reaching the completed-interview stage counts as interviewed; final rounds are not distinguished.",
+   "value": null,
+   "status": "green",
+   "reason": null
+  },
+  "T_CAL": {
+   "title": "JD Calibration Velocity",
+   "formula": "T_cal = t_calibration_approved - t_calibration_batch_sent",
+   "thresholds": "Green under 24.0 hours, Amber 24.0 to 48.0 hours, Red over 48.0 hours (halts the sourcing workflow)",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "The calibration batch workflow (a sample of three to five profiles sent for baseline approval) does not exist in the product yet."
+  },
+  "RRI": {
+   "title": "Requirement Realism Index",
+   "formula": "RRI = (Total Qualified Profiles in Live Market Density / Target Candidate Pool Size) * (1 - Mandatory Skill Penalty Factor)",
+   "thresholds": "Green at or above 0.75, Amber 0.50 to 0.74, Red under 0.50 (unrealistic JD)",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "No live market talent density source is connected, so JD feasibility against the market cannot be scored."
+  },
+  "SDR": {
+   "title": "Mid-Search Scope Drift Rate",
+   "formula": "SDR = (Count of Mandatory Skill Modifications Post-Approval / Total Initial Requirements) * 100",
+   "thresholds": "Green 0.0 percent (stable JD), Amber up to 15.0 percent, Red over 15.0 percent (scope instability)",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "Requirement changes after approval are not versioned per mandatory skill yet, so drift cannot be counted."
+  },
+  "COV": {
+   "title": "Cost of Vacancy and Revenue Exposure",
+   "formula": "CoV = Days_Vacant * ((Annual_Revenue_Per_Employee / 260) * Revenue_Impact_Multiplier + Daily_Overtime_Contractor_Expense)",
+   "thresholds": "Green under 25,000 per role, Amber 25,000 to 60,000, Red over 60,000 per open requisition",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "Annual revenue per employee, revenue impact multipliers and contractor expense are not captured, so vacancy cost cannot be computed."
+  },
+  "QOH": {
+   "title": "Quality of Hire Composite Index",
+   "formula": "QoH = (w1 * P_90) + (w2 * C_ramp) + (w3 * R_probation) + (w4 * S_manager), with w1=0.35, w2=0.25, w3=0.20, w4=0.20",
+   "thresholds": "Green at or above 85.0 of 100, Amber 70.0 to 84.9, Red under 70.0",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "Ninety-day performance reviews, ramp time and probation outcomes are not captured after a candidate joins."
+  },
+  "CSR_AGING": {
+   "title": "Candidate Stagnation Rate",
+   "formula": "CSR_aging = (Count of Active Candidates Inactive in Current Stage > Thresh_Days / Total Active Pipeline) * 100",
+   "thresholds": "Green under 10.0 percent, Amber 10.0 to 20.0 percent, Red over 20.0 percent pipeline stagnation",
+   "note": null,
+   "value": "12%",
+   "status": "amber",
+   "reason": null
+  },
+  "JRR": {
+   "title": "Join Realization Rate",
+   "formula": "JRR = (Total Candidates Joining on Scheduled Date / Total Candidate Offers Accepted) * 100",
+   "thresholds": "Green at or above 90.0 percent, Amber 75.0 to 89.9 percent, Red under 75.0 percent (severe renege risk)",
+   "note": "The denominator is offers extended (there is no offer accept/decline object) and joining is counted without an on-schedule qualifier.",
+   "value": "92%",
+   "status": "green",
+   "reason": null
+  },
+  "AISP": {
+   "title": "Agentic AI Sourcing Precision",
+   "formula": "AISP = (Count of AI-Matched Profiles Accepted by HM / Total AI-Matched Profiles Presented) * 100",
+   "thresholds": "Green at or above 80.0 percent, Amber 65.0 to 79.9 percent, Red under 65.0 percent (recalibrate agent prompts)",
+   "note": "AI-matched means databank-sourced applications; accepted means moved forward past review, rejected means the rejected status.",
+   "value": "82%",
+   "status": "green",
+   "reason": null
+  },
+  "SCEI": {
+   "title": "Sourcing Channel Efficiency Index",
+   "formula": "SCEI = (Total Hires from Channel / Total Sourcing Cost of Channel) * Average_Quality_of_Hire_Score",
+   "thresholds": "Green top quartile ROI, Amber median ROI, Red bottom quartile (high cost, low quality)",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "Per-channel sourcing cost is not captured, so channel efficiency cannot be ranked into quartiles."
+  },
+  "TTF": {
+   "title": "Time-to-Fill",
+   "formula": "TTF = t_offer_accepted - t_req_opened, deconstructed into sourcing, evaluation, and decision and offer latency",
+   "thresholds": "Green under 35 days, Amber 35 to 50 days, Red over 50 days",
+   "note": "Closed at the first joining rather than at offer acceptance, which has no object of its own; the band is the specification's tech band, requisitions are not yet classified tech vs non-tech.",
+   "value": "52 days",
+   "status": "red",
+   "reason": null
+  },
+  "CNPS": {
+   "title": "Candidate Net Promoter Score",
+   "formula": "c-NPS = % Promoters (9 to 10) - % Detractors (0 to 6)",
+   "thresholds": "Green at or above plus 60.0, Amber plus 30.0 to plus 59.9, Red under plus 30.0",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "No candidate experience survey is collected, so sentiment cannot be measured."
+  },
+  "EBDI": {
+   "title": "Interviewer Evaluation Bias and Dispersion Index",
+   "formula": "EBDI = Standard Deviation of Interview Scores per Reviewer / Mean Score of Peer Reviewers for Same Job Family",
+   "thresholds": "Green 0.85 to 1.15 (calibrated), Amber 0.70 to 0.84 or 1.16 to 1.30, Red under 0.70 (harsh) or over 1.30 (lax)",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "Interviewer evaluations in this product are verdict words, not numeric scores (the no-numbers rule), so a score dispersion cannot exist to measure. A rubric-anchored numeric scorecard would have to be introduced first."
+  },
+  "TALENT_FLOW": {
+   "title": "Talent Migration Flow",
+   "formula": "Inbound and outbound talent movement by source and destination company (no formula is defined by the metric dictionary)",
+   "thresholds": "No health bands are defined for this metric",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "No talent migration data source is connected; competitor flow needs an external market intelligence feed."
+  },
+  "RECRUITER_LOAD": {
+   "title": "Active Requisition Load per Recruiter",
+   "formula": "Open requisitions assigned per recruiter (no formula is defined by the metric dictionary; the nudge threshold is 18 requisitions per recruiter)",
+   "thresholds": "Rebalancing is suggested when active requisitions exceed 18 per recruiter",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "Jobs are not assigned to individual recruiters; there is no assignment table, so per-recruiter load cannot be measured."
+  },
+  "DEI_PARITY": {
+   "title": "Funnel Pass-Through Parity",
+   "formula": "Stage-wise pass-through rate per demographic cohort, with a disparity alert when the delta between cohorts exceeds 15 percent",
+   "thresholds": "A disparity alert fires when the pass-through delta between cohorts exceeds 15 percent",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "The product deliberately collects no demographic attributes and inferring protected attributes is prohibited; a DEI funnel needs an explicit, consented demographic intake that does not exist yet."
+  },
+  "CPH": {
+   "title": "Cost per Hire",
+   "formula": "CPH = (Internal Hiring Expenses + External Hiring Expenses) / Total Hires (no health bands are defined by the metric dictionary)",
+   "thresholds": "No health bands are defined for this metric",
+   "note": null,
+   "value": null,
+   "status": "no_data",
+   "reason": "Internal and external hiring expenses, agency spend and job board allocations are not captured."
+  }
+ }
+}

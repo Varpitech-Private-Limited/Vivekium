@@ -7,7 +7,7 @@ use `require_capability(...)` (claude.md rule 3).
 from app.models.enums import Role
 
 # Capability constants — use these everywhere, never string literals inline.
-# Client-org staff management (HR Manager / Recruiter / Hiring Manager
+# Company Workspace staff management (HR Manager / Recruiter / Hiring Manager
 # accounts). Owned by the Client role; grantable to HR Managers per tenant via
 # the dynamic permission engine. NOT an Owner/Super Admin function — the
 # corrected role model (Pickready.docx §2) puts the whole staff hierarchy
@@ -38,7 +38,7 @@ EDIT_COMPANY_PROFILE = "edit_company_profile"
 # directly on create), but the spec's permission matrix lists it separately so
 # an HR Head can grant JD authorship without publishing rights.
 PUBLISH_JOB = "publish_job"
-# Customer Portal -> Compliance: uploading the customer's own tax and
+# Company Workspace -> Compliance: uploading the customer's own tax and
 # commercial records (Provider Portal spec §3.3). Granted to the Company Admin
 # (HR Head) alone by default — the three staff roles are otherwise identical,
 # so this is the one place the flat model deliberately does NOT flatten:
@@ -47,7 +47,7 @@ PUBLISH_JOB = "publish_job"
 # HR Head can delegate it to a specific person via the per-user overlay.
 MANAGE_COMPLIANCE_DOCUMENTS = "manage_compliance_documents"
 
-# Customer Portal -> Billing: choosing a plan, opening Razorpay Checkout, and
+# Company Workspace -> Billing: choosing a plan, opening Razorpay Checkout, and
 # changing or cancelling the subscription. Granted to the Company Admin (HR
 # Head) alone by default, for the same reason as the compliance documents above:
 # committing the company to a recurring charge is a financial act, not
@@ -148,6 +148,10 @@ VIEW_CANDIDATE_RATINGS = "view_candidate_ratings"
 #: deciding what authority that seat carries are separable, and 24 lists them
 #: as separate rows.
 ASSIGN_ROLES = "assign_roles"
+
+#: 7.1 and 7.3: handing the one Company Owner seat to a colleague. The owner's
+#: alone (migration 0152, docs/ROLES.md).
+TRANSFER_OWNERSHIP = "transfer_ownership"
 
 #: spec-doc6 C7: an integrity finding is disposed of by the HR Manager by
 #: right and by the Super Admin as an audited override, and by nobody else.
@@ -490,13 +494,22 @@ _N = Invariant.NEVER
 #: Recruiter, Hiring Manager, Interview Manager, matching CLIENT_ROLES.
 RBAC_INVARIANTS: dict[str, dict[Role, Invariant]] = {
     # | Manage staff | YES | NO* | NO | NO | NO |
+    # | Assign roles | YES | NO* | NO | NO | NO |
+    # Both HR Manager cells AMENDED to YES by the owner's statement of
+    # 2026-12-19 (register W-53): the tier beneath the owner runs the team.
+    # `role_hierarchy` keeps it strictly beneath their own rank.
     MANAGE_STAFF: {
-        Role.client: _A, Role.hr_manager: _DC, Role.recruiter: _D,
+        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _D,
         Role.hiring_manager: _D, Role.interview_manager: _D,
     },
-    # | Assign roles | YES | NO* | NO | NO | NO |
     ASSIGN_ROLES: {
-        Role.client: _A, Role.hr_manager: _DC, Role.recruiter: _D,
+        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _D,
+        Role.hiring_manager: _D, Role.interview_manager: _D,
+    },
+    # Not a 24 row. 7.1 and 7.3 give the seat's transfer to the Super Admin, so
+    # no row or overlay can hand it to anybody else.
+    TRANSFER_OWNERSHIP: {
+        Role.client: _A, Role.hr_manager: _D, Role.recruiter: _D,
         Role.hiring_manager: _D, Role.interview_manager: _D,
     },
     # | View all company jobs | YES | YES | Scoped | Scoped | Scoped |
@@ -1058,3 +1071,44 @@ ALL_CAPABILITIES.append(GIVE_AI_FEEDBACK)
 for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
     if _role is not Role.bd:
         _grants[GIVE_AI_FEEDBACK] = bool(_grants.get(VIEW_REVIEW_SCREEN, False))
+
+
+# ── The staff hierarchy (migration 0152, docs/ROLES.md) ──────────────────────
+#
+# TRANSFER_OWNERSHIP is the owner's alone (see its constant). VIEW_STAFF_AUDIT
+# reads the staff change log: the owner and the tier beneath, whose two roles
+# hold identical grants by rule.
+VIEW_STAFF_AUDIT = "view_staff_audit"
+
+# Appended, never interleaved (see the notes above).
+ALL_CAPABILITIES.extend([TRANSFER_OWNERSHIP, VIEW_STAFF_AUDIT])
+
+for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
+    if _role is not Role.bd:
+        _grants[TRANSFER_OWNERSHIP] = _role is Role.client
+        _grants[VIEW_STAFF_AUDIT] = _role in (
+            Role.client, Role.recruitment_manager, Role.hr_manager
+        )
+
+
+# ── Hear the leaders, set the results (migration 0153) ───────────────────────
+#
+# Inviting a job's leaders and confirming its role belong to the people who run
+# hiring for the company; the Hiring Manager and the Functional Head read what
+# was said. Confirming is what lets a job reach candidates, so it is its own
+# capability. Not RBAC 24 rows, so the grant engine decides them alone.
+INVITE_JOB_LEADERS = "invite_job_leaders"
+VIEW_JOB_LEADER_INPUTS = "view_job_leader_inputs"
+CONFIRM_ROLE_BRIEF = "confirm_role_brief"
+
+# Appended, never interleaved (see the notes above).
+ALL_CAPABILITIES.extend((INVITE_JOB_LEADERS, VIEW_JOB_LEADER_INPUTS, CONFIRM_ROLE_BRIEF))
+
+_LEADER_INPUT_MANAGERS = (Role.client, Role.recruitment_manager, Role.hr_manager)
+for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
+    if _role is not Role.bd:
+        _grants[INVITE_JOB_LEADERS] = _role in _LEADER_INPUT_MANAGERS
+        _grants[CONFIRM_ROLE_BRIEF] = _role in _LEADER_INPUT_MANAGERS
+        _grants[VIEW_JOB_LEADER_INPUTS] = _role in (
+            *_LEADER_INPUT_MANAGERS, Role.hiring_manager, Role.functional_head
+        )

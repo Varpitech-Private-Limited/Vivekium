@@ -3,7 +3,7 @@
  * Banned-word lint for the landing page (V-14, LANDING_PAGE.md section 2).
  *
  * Renders the home page and each of its sub-pages and reads what a visitor reads: the page text, the
- * text alternatives of its charts, both sample tabs, and the title and
+ * text alternatives of its charts, and the title and
  * description the page serves. Any banned word fails the build. The owner's
  * exact decided lines that contain a guarded word are allowed by phrase,
  * never by word. The em dash is checked in the raw source as well, comments
@@ -27,16 +27,7 @@ import { LandingPage } from "@/app/(public)/landing-page";
 import ReportPage from "@/app/(public)/report/page";
 import WhyPage from "@/app/(public)/why/page";
 import { MISSING_DETAILS } from "@/components/landing/demo-form";
-import {
-  BGV_STATUSES,
-  GRADE_WORDS,
-  NEXT_ROUND,
-  OUTCOME_STATUSES,
-  OVERALL_PHRASES,
-  SAMPLE_CANDIDATES,
-  SAMPLE_OUTCOMES,
-} from "@/components/landing/sample-analysis";
-import { SCREENS, SIDES } from "@/components/landing/showcase-screens";
+import { SAMPLE_CANDIDATE } from "@/components/landing/sample-analysis";
 import { LANDING_TITLE, SITE_DESCRIPTION } from "@/lib/site";
 
 const frontend = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -66,11 +57,9 @@ const ALLOWED_PHRASES = [
   "The role you would run first",
   "One job only",
   "Only your candidates",
-  // The owner's Join and Stay sample and item label (LANDING_PAGE.md section 10).
-  "calls this role her first choice",
-  "A clear growth plan in the first year will matter for her",
-  "The pay path is only partly offered",
-  "As the candidate stated them. Not verified",
+  // The owner's Company page copy (2026-12-19).
+  "a first-of-its-kind AI-driven integrated platform as a service (iPaaS) for hiring",
+  "Only what is relevant.",
 ];
 
 function hits(text: string): string[] {
@@ -81,10 +70,7 @@ function hits(text: string): string[] {
 /** The visible text plus every text alternative on the page. */
 function pageText(): string {
   const labels = [...document.querySelectorAll("[aria-label]")].map((el) => el.getAttribute("aria-label"));
-  // The screen band's keyframes are CSS, not words on the page.
-  const body = document.body.cloneNode(true) as HTMLElement;
-  body.querySelectorAll("style").forEach((el) => el.remove());
-  return [body.textContent ?? "", ...labels].join("\n");
+  return [document.body.textContent ?? "", ...labels].join("\n");
 }
 
 beforeEach(() => {
@@ -97,7 +83,7 @@ afterEach(() => {
 });
 
 describe("the landing page's banned-word lint", () => {
-  it("finds no banned word on any page, including the second sample tab", () => {
+  it("finds no banned word on any page", () => {
     const read = (page: React.ReactElement) => {
       const view = render(page);
       const text = pageText();
@@ -105,30 +91,14 @@ describe("the landing page's banned-word lint", () => {
       return text;
     };
     const texts = [<LandingPage key="home" />, <WhyPage key="why" />, <CompanyPage key="company" />,
-      <InvestmentPage key="investment" />, <DemoPage key="demo" />].map(read);
+      <InvestmentPage key="investment" />, <DemoPage key="demo" />, <ReportPage key="report" />].map(read);
     // A lint that read nothing would pass for ever.
     expect(texts[0]).toContain("Acquire Human Intelligence.");
-    expect(texts[1]).toContain("Seven agents. One job each.");
+    expect(texts[1]).toContain("Seven purposes. One report.");
 
-    render(<ReportPage />);
-    texts.push(pageText());
-    expect(pageText()).toContain("Priya N.");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Daniel R." }));
-    expect(pageText()).toContain(SAMPLE_CANDIDATES[1].summary);
-    texts.push(pageText());
-
+    expect(texts[5]).toContain("Priya N.");
     for (const text of texts) expect(hits(text)).toEqual([]);
     expect(hits(`${LANDING_TITLE}\n${SITE_DESCRIPTION}`)).toEqual([]);
-  });
-
-  it("finds no banned word or progress bar on any walkthrough screen (U-10)", () => {
-    expect(SCREENS.some((s) => s.tab === "V-HINT Analysis")).toBe(true);
-    for (const item of SCREENS) {
-      const view = render(<>{item.render()}</>);
-      expect(hits(`${SIDES[item.side].title}\n${item.summary}\n${pageText()}`), item.id).toEqual([]);
-      expect(document.querySelector("progress, [role=progressbar]"), item.id).toBeNull();
-      view.unmount();
-    }
   });
 
   it("has no em dash anywhere in the landing source, comments included", () => {
@@ -165,59 +135,18 @@ describe("the landing page's banned-word lint", () => {
   });
 });
 
-describe("the sample analyses", () => {
-  it("use the decided word sets", () => {
-    for (const c of SAMPLE_CANDIDATES) {
-      expect(OVERALL_PHRASES).toContain(c.overall);
-      expect(NEXT_ROUND).toContain(c.nextRound);
-      for (const { grade } of Object.values(c.grades)) expect(GRADE_WORDS).toContain(grade);
-      for (const reply of c.bgv.replies) expect(BGV_STATUSES).toContain(reply.status);
-      // BGV progress is words such as "Day 4 of 7", never a bar (V-36).
-      expect(c.bgv.day).toMatch(/^Day \d of 7$/);
-    }
-    for (const row of SAMPLE_OUTCOMES) expect(OUTCOME_STATUSES).toContain(row.status);
+describe("the sample analysis", () => {
+  it("carries no number about the candidate", () => {
+    expect(JSON.stringify(SAMPLE_CANDIDATE)).not.toMatch(/\d/);
   });
 
-  it("carry no number about a candidate", () => {
-    const words = JSON.stringify([
-      SAMPLE_CANDIDATES.map(({ bgv, joinStay, ...rest }) => ({
-        ...rest,
-        replies: bgv.replies,
-        // The horizon is the client's chosen years, not a number about the candidate.
-        joinStay: joinStay && { ...joinStay, horizon: undefined },
-      })),
-      SAMPLE_OUTCOMES,
-    ]);
-    expect(words).not.toMatch(/\d/);
-  });
-
-  it("label every sample as fictional", () => {
+  it("is labelled as fictional, with no progress bar", () => {
     const home = render(<LandingPage />);
     expect(pageText()).toContain("V-HINT Analysis · Sample · fictional candidate");
     home.unmount();
     render(<ReportPage />);
-    const text = pageText();
-    expect(text).toContain("Fictional candidates and sample wording. V-HINT gives an indication. People make the decision.");
+    expect(pageText()).toContain("Fictional candidate and sample wording. V-HINT gives an indication. People make the decision.");
     expect(document.querySelector("progress, [role=progressbar]")).toBeNull();
-  });
-});
-
-describe("Join and Stay (LANDING_PAGE.md section 10)", () => {
-  it("shows the block and the sample section before BGV, in the locked words", () => {
-    render(<ReportPage />);
-    const text = pageText();
-    for (const line of [
-      "Will they join? Will they stay?",
-      "Likely to join",
-      "Likely to stay for 3 years",
-      "Based on what the candidate told us. Not a promise.",
-    ]) {
-      expect(text).toContain(line);
-    }
-    expect(text.indexOf("Likely to join")).toBeLessThan(text.indexOf("Background verification"));
-    const block = document.getElementById("join-and-stay")!.textContent ?? "";
-    expect(block).not.toMatch(/predict|match|score/i);
-    expect(text).not.toMatch(/predict|score/i);
   });
 });
 

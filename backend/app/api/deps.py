@@ -70,7 +70,7 @@ def is_user_activity(request) -> bool:
 
 
 # ── Cookie hardening (single source of truth) ────────────────────────────────
-# V-51 (docs/engineering/rebuild/sign-in-across-hosts.md). Every auth cookie is
+# V-51 (docs/architecture/sign-in-across-hosts.md). Every auth cookie is
 # HttpOnly, host-only (never a Domain, so no sibling host such as the business
 # site or the demo ever receives it) and Secure whenever the site is https. The
 # access cookie and the hint are SameSite=Lax, so a link in an email that opens

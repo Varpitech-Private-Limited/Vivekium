@@ -89,8 +89,8 @@ def test_every_role_in_the_hierarchy_has_a_human_label() -> None:
     screen lists the Super Admin alongside everyone else."""
     assert STAFF_ROLES < set(ROLE_LABELS)
     assert ROLE_LABELS[Role.hiring_manager] == "Hiring Manager"
-    assert ROLE_LABELS[Role.client] == "Super Admin"
-    assert ROLE_LABELS[Role.recruitment_manager] == "Recruitment Manager"
+    assert ROLE_LABELS[Role.client] == "Company Owner"
+    assert ROLE_LABELS[Role.recruitment_manager] == "Company Admin"
 
 
 # ── The four-level hierarchy (spec §29) ──────────────────────────────────────

@@ -66,6 +66,7 @@ export function SupportProviderQueue() {
   const [detail, setDetail] =
     React.useState<ProviderSupportThreadDetail | null>(null);
   const [reply, setReply] = React.useState("");
+  const current = React.useRef<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
   const loadQueue = React.useCallback(async () => {
@@ -91,14 +92,23 @@ export function SupportProviderQueue() {
 
   const openDetail = React.useCallback(
     async (threadId: string) => {
+      // Another thread: the old one and its draft must not stay on screen,
+      // or a reply typed for one customer is posted to the next.
+      if (current.current !== threadId) {
+        setDetail(null);
+        setReply("");
+      }
+      current.current = threadId;
       setSelectedId(threadId);
       try {
-        setDetail(
-          await apiGet<ProviderSupportThreadDetail>(
-            `/provider/support/threads/${threadId}`,
-          ),
+        const loaded = await apiGet<ProviderSupportThreadDetail>(
+          `/provider/support/threads/${threadId}`,
         );
+        if (current.current === threadId) setDetail(loaded);
       } catch (error) {
+        if (current.current !== threadId) return;
+        current.current = null;
+        setSelectedId(null);
         toast({ title: apiErrorMessage(error), variant: "destructive" });
       }
     },
@@ -166,10 +176,13 @@ export function SupportProviderQueue() {
             key={option.value}
             size="sm"
             variant={filter === option.value ? "default" : "outline"}
+            aria-pressed={filter === option.value}
             onClick={() => {
               setFilter(option.value);
+              current.current = null;
               setSelectedId(null);
               setDetail(null);
+              setReply("");
             }}
           >
             {option.label}
@@ -258,6 +271,7 @@ export function SupportProviderQueue() {
                     onChange={(event) => setReply(event.target.value)}
                     maxLength={MAX_BODY}
                     rows={6}
+                    aria-label="Reply to the customer"
                     placeholder="Reply to the customer"
                   />
                   <div className="flex flex-wrap gap-2">
@@ -290,8 +304,10 @@ export function SupportProviderQueue() {
           ) : (
             <CardContent className="flex min-h-[18rem] flex-col items-center justify-center gap-3 text-center">
               <Inbox className="h-8 w-8 text-navy-600" aria-hidden="true" />
-              <p className="text-sm text-ink">
-                Choose a conversation to read and answer it.
+              <p className="text-sm text-ink" role="status">
+                {selectedId
+                  ? "Loading this conversation"
+                  : "Choose a conversation to read and answer it."}
               </p>
             </CardContent>
           )}

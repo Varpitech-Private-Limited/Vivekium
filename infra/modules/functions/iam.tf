@@ -137,7 +137,7 @@ data "aws_iam_policy_document" "worker" {
 
   # While the SES account is in the sandbox, SES also authorises the send
   # against each RECIPIENT's identity ARN, verified or not (refused live
-  # 2026-12-11 on identity/<recipient>; docs/verification/EMAIL_DELIVERY_2026-12-14.md).
+  # 2026-12-11 on identity/<recipient>; docs/history/verification/EMAIL_DELIVERY_2026-12-14.md).
   # So any identity of this account and region, but only when the From is one
   # of the platform senders: the sender stays pinned, only the recipient varies.
   statement {

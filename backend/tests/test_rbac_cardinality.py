@@ -167,7 +167,7 @@ async def test_a_second_active_super_admin_in_one_tenant_is_refused() -> None:
 
 
 async def test_each_tenant_holds_its_own_super_admin() -> None:
-    """The invariant is PER CLIENT ORGANIZATION (7.1), not global.
+    """The invariant is PER COMPANY (7.1), not global.
 
     This is the case a global uniqueness rule would break, and it would break
     it invisibly: every test written against one seeded tenant would pass, and

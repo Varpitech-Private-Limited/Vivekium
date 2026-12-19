@@ -63,8 +63,8 @@ ACTIONS: frozenset[str] = frozenset(
 
 #: The refusal at job creation and JD generation (spec §11).
 CREATE_JOB_DETAIL = (
-    "Your credit pool is exhausted, so new jobs cannot be created. "
-    "Purchase a credit bundle to continue creating jobs and "
+    "Your reports are used up, so new jobs cannot be created. "
+    "Buy a plan to continue creating jobs and "
     "assessing candidates."
 )
 
@@ -78,8 +78,8 @@ START_ASSESSMENT_DETAIL = (
 
 #: The refusal for any other charged AI run.
 BILLABLE_AI_WORK_DETAIL = (
-    "Your credit pool is exhausted, so new AI work that uses credits cannot "
-    "start. Purchase credits to continue. Work already in progress is kept "
+    "Your reports are used up, so new AI work that uses reports cannot "
+    "start. Buy a plan to continue. Work already in progress is kept "
     "and resumes after a top-up."
 )
 
@@ -95,15 +95,16 @@ def shortfall_detail(
     per_report = credits.credits_from_subunits(
         consumption_subunits(EVENT_COMPLETED, role_classification)
     )
-    short = (required - balance).quantize(Decimal("0.01"))
+    short = credits.display_amount(required - balance)
+    unit = "report" if per_report == 1 else "reports"
     people = "1 candidate" if count == 1 else f"{count} candidates"
     return (
-        f"Insufficient credits. Inviting {people} to this {role_word} role "
-        f"needs {per_report} credits per assessment, and open invitations and "
-        "assessments already under way hold credits too: "
-        f"{required} credits in all. Current balance: {balance} credits, "
-        f"{short} short. Not enough credits for another invitation. Nobody "
-        "was invited. Top up, or invite fewer candidates."
+        f"Not enough reports. Inviting {people} to this {role_word} role "
+        f"needs {per_report} {unit} per V-HINT Analysis, and open invitations and "
+        "assessments already under way hold reports too: "
+        f"{required} reports in all. Current balance: {balance} reports, "
+        f"{short} short. Not enough reports for another invitation. Nobody was "
+        "invited. Top up, or invite fewer candidates."
     )
 
 

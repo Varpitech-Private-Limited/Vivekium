@@ -79,17 +79,23 @@ __all__ = [
 
 
 def credits_from_subunits(subunits: int) -> Decimal:
-    """Sub-units to display credits, rounded to 2 decimals (spec §3.4).
+    """Sub-units to display credits, rounded to 2 decimals (spec §3.4) and
+    whole when they are whole, since every sentence says "20 reports".
 
     Decimal, not float: 20 sub-units is exactly 0.33 credits here, and a
     statement that adds up is the whole point of the ledger.
     """
-    return (Decimal(subunits) / Decimal(SUBUNITS_PER_CREDIT)).quantize(Decimal("0.01"))
+    return display_amount(Decimal(subunits) / Decimal(SUBUNITS_PER_CREDIT))
+
+
+def display_amount(amount: Decimal) -> Decimal:
+    value = amount.quantize(Decimal("0.01"))
+    return value.quantize(Decimal(1)) if value == value.to_integral_value() else value
 
 
 @dataclass(frozen=True)
 class BalanceSummary:
-    """What the Customer Portal billing page renders."""
+    """What the Company Workspace billing page renders."""
 
     balance_subunits: int
     granted_subunits: int

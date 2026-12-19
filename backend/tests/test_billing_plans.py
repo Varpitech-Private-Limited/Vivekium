@@ -187,9 +187,28 @@ def test_nothing_names_the_retired_top_up_or_new_subscriptions() -> None:
     assert not sweep(RETIRED, exempt=(THIS_FILE,))
 
 
+#: The Investment page shows its plans at once (owner, 2026-12-19), so it holds
+#: the one copy of the list, and the next test pins it to C-11.
+INVESTMENT = REPO / "frontend" / "components" / "landing" / "investment-section.tsx"
+#: The demo simulation makes no request, so its sample prices are its own.
+PRICE_EXEMPT = ("investment-section.tsx", "demo-sim", ".test.")
+
+
+def test_the_investment_page_list_is_c11() -> None:
+    rows = re.findall(
+        r'\{ id: "(\w+)", name: "(\w+)", reports: (\d+), price_inr: (\d+), '
+        r"one_time: (true|false), popular: (true|false) \}",
+        INVESTMENT.read_text(encoding="utf-8"),
+    )
+    assert [
+        (pid, name, int(reports), int(price), once == "true", popular == "true")
+        for pid, name, reports, price, once, popular in rows
+    ] == C11
+
+
 def test_the_frontend_carries_no_c11_figure() -> None:
-    """V-48: every price shown is read from the billing API."""
+    """V-48: every other price shown is read from the billing API."""
     figures = re.compile(r"9,999|24,000|52,800|1,19,600|2,42,000|119600|242000|52800")
     roots = [REPO / "frontend" / name for name in ("app", "components", "lib")]
-    hits = [hit for hit in sweep(figures, roots=roots) if ".test." not in hit]
+    hits = [hit for hit in sweep(figures, roots=roots) if not any(name in hit for name in PRICE_EXEMPT)]
     assert not hits, hits

@@ -32,7 +32,7 @@ describe("application validation form", () => {
     );
     expect(screen.queryByText(/a few required details/i)).toBeNull();
     expect(
-      screen.getByText(/only one time and automatically applicable to all other jobs/i)
+      screen.getByText(/only one time: we reuse it for every other job you apply to/i)
     ).toBeTruthy();
   });
 

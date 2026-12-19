@@ -20,6 +20,9 @@ const WHEN = [
   { name: "time", label: "Preferred time (IST)", type: "time" },
 ] as const;
 
+export const MOBILE_CONSENT =
+  "By sharing your mobile number, you agree that Vivekium may contact you about this demo.";
+
 export const MISSING_DETAILS = "Add your name and a work email so we can confirm the slot.";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -64,8 +67,15 @@ export function DemoForm() {
               autoComplete={f.autoComplete}
               required={f.name === "name" || f.name === "email"}
               aria-invalid={invalid && (f.name === "name" || f.name === "email") ? true : undefined}
-              aria-describedby={f.name === "name" || f.name === "email" ? "demo-status" : undefined}
+              aria-describedby={
+                f.name === "mobile" ? "demo-mobile-consent" : f.name === "name" || f.name === "email" ? "demo-status" : undefined
+              }
             />
+            {f.name === "mobile" ? (
+              <p id="demo-mobile-consent" className="text-sm text-muted-foreground">
+                {MOBILE_CONSENT}
+              </p>
+            ) : null}
           </div>
         ))}
         {WHEN.map((f) => (

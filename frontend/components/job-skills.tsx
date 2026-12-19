@@ -202,7 +202,7 @@ const DRAFT_POLL_LIMIT = 300;
 const FROZEN_STATE = "Frozen. These skills can no longer change.";
 
 const DRAFTING_SENTENCE =
-  "Sutra is drafting the skills from the JD and the Company Profile, and from the saved SWOT when there is one.";
+  "Drafting the skills from the JD and the Company Profile, and from the saved SWOT when there is one.";
 
 const NUMBER_WORDS = [
   "None",
@@ -729,7 +729,7 @@ export function JobSkillsPanel({
           // dialog, which named them. With none, there is nothing to consent to.
           confirm_overwrite: view.human_authored_names.length > 0,
         }),
-      "Sutra is drafting the skills"
+      "Drafting the skills"
     );
   };
 
@@ -885,10 +885,11 @@ export function JobSkillsPanel({
               </p>
             ) : null}
 
-            {view.draft_status === "failed" && !view.locked ? (
+            {view.draft_status === "failed" && !view.locked && !view.saved ? (
               <div role="alert" className="space-y-2 border border-destructive/40 p-4">
-                <p className="font-medium">The skills draft did not finish</p>
-                {view.draft_error ? <p>{view.draft_error}</p> : null}
+                <p className="font-medium">
+                  {view.draft_error ?? "The skills draft did not finish."}
+                </p>
                 {/* A draft the server says cannot run yet (the JD is too
                     thin) is not offered again until the JD changes. */}
                 {canRedraft && !draftBlocked ? (
@@ -1028,7 +1029,7 @@ export function JobSkillsPanel({
           <DialogHeader>
             <DialogTitle>Re-draft the skills?</DialogTitle>
             <DialogDescription>
-              Sutra replaces the current skills with a fresh draft from the JD
+              This replaces the current skills with a fresh draft from the JD
               and the Company Profile, and from the saved SWOT when there is
               one. The new draft has to be saved again before candidates can
               be invited.

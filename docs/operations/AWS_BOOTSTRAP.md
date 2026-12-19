@@ -1,6 +1,6 @@
 # AWS bootstrap and GitHub access
 
-**Status:** current as of 2026-12-05 (register I-45, I-52). Evidence: [GITHUB_AWS_OIDC_2026-12-05.md](../verification/GITHUB_AWS_OIDC_2026-12-05.md).
+**Status:** current as of 2026-12-05 (register I-45, I-52). Evidence: [GITHUB_AWS_OIDC_2026-12-05.md](../history/verification/GITHUB_AWS_OIDC_2026-12-05.md).
 
 ## Account
 

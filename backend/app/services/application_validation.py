@@ -46,9 +46,9 @@ __all__ = [
 #: them when something has changed. `reusable_defaults` is what makes the
 #: sentence true, so the two live in the same module and cannot drift.
 SECTION_INTRO = (
-    "The following information is mandatory. You need to fill this information "
-    "only one time and automatically applicable to all other jobs which you "
-    "apply, otherwise you edit."
+    "The following information is mandatory. You fill it in only one time: we "
+    "reuse it for every other job you apply to, and you can change it on any "
+    "application."
 )
 
 #: Named because "All documents ready" listing nothing told the candidate to

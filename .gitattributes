@@ -16,3 +16,5 @@ docker-entrypoint.sh text eol=lf
 # line of the host's bootstrap and the first command would already fail.
 *.tftpl text eol=lf
 graphify-out/graph.json merge=graphify
+# A PDF holds byte offsets, so a line-ending change breaks it.
+*.pdf binary

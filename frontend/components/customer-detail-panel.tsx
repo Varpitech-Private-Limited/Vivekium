@@ -23,22 +23,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
 import { Separator } from "@/components/ui/separator";
 import { ComplianceDocumentsSection } from "@/components/compliance-documents-section";
 import { CustomerActivitySection } from "@/components/customer-activity-section";
 
-const ROLE_LABELS: Record<string, string> = {
-  recruitment_manager: "Recruitment Manager",
-  hr_manager: "HR Manager",
-  recruiter: "Recruiter",
-  hiring_manager: "Hiring Manager",
-  // RBAC_SPECIFICATION.md 5 and 13, added 2026-08-29. A job may have several.
-  interview_manager: "Interview Manager",
-  ceo: "CEO",
-  md: "MD",
-  functional_head: "Functional Head",
-  client: "Company Admin",
-};
+const ROLE_LABELS: Record<string, string> = COMPANY_ROLE_LABELS;
 
 function Field({ label, value }: { label: string; value?: string | null }) {
   return (
@@ -91,7 +81,7 @@ export function CustomerDetailPanel({
         </DialogHeader>
 
         {loading || !customer ? (
-          <p className="py-10 text-center text-sm">
+          <p role="status" className="py-10 text-center text-sm">
             Loading customer
           </p>
         ) : (
@@ -137,7 +127,7 @@ export function CustomerDetailPanel({
 
             <section>
               <h3 className="mb-2 text-subheading font-semibold">
-                Primary Contact (HR Head)
+                Primary Contact (Super Admin)
               </h3>
               <dl className="grid gap-3 sm:grid-cols-2">
                 <div className="flex items-center gap-2">

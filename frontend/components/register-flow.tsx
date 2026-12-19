@@ -7,7 +7,7 @@ import {
   signInWithPopup,
   updateProfile,
 } from "firebase/auth";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { ApiError, apiPost } from "@/lib/api";
 import { demoModeEnabled } from "@/lib/demo-mode";
@@ -21,7 +21,7 @@ import {
   type FirebaseExchangeResult,
 } from "@/lib/firebase-session";
 import { homePathForRole, useAuth } from "@/lib/auth-context";
-import { currentNextPath, withNext } from "@/lib/next-destination";
+import { currentNextPath, safeNextPath, withNext } from "@/lib/next-destination";
 import type { AuthContextsResponse, AuthSession } from "@/lib/types";
 import { AuthDivider, AuthLink, AuthShell } from "@/components/auth-shell";
 import { InlineError } from "@/components/page-primitives";
@@ -39,6 +39,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function RegisterFlow() {
   const router = useRouter();
+  // From the router, not the address bar: the server renders this link too.
+  const nextPath = safeNextPath(useSearchParams().get("next"));
   const { setSession } = useAuth();
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
@@ -175,7 +177,7 @@ export function RegisterFlow() {
         contexts ? null : (
           <>
             Already registered?{" "}
-            <AuthLink href={withNext("/login", currentNextPath())}>
+            <AuthLink href={withNext("/login", nextPath)}>
               Sign in
             </AuthLink>
           </>

@@ -68,14 +68,14 @@ export default function ProviderBillingPage() {
     <>
       <PageHeader
         title="Billing"
-        description="Credit balances across your customers."
+        description="Report balances across your customers."
         actions={
           rows.length ? (
             <ExportXlsxButton
-              fileName="readypick-provider-billing"
+              fileName="vivekium-provider-billing"
               rows={rows.map((row) => ({
                 customer: row.customer_name,
-                credits: row.balance_credits,
+                reports: row.balance_credits,
                 deficit: row.in_deficit,
               }))}
             />
@@ -98,7 +98,7 @@ export default function ProviderBillingPage() {
       ) : rows.length === 0 ? (
         <EmptyState
           title="No customers yet"
-          description="Credit balances appear here once a customer is onboarded."
+          description="Report balances appear here once a customer is onboarded."
         />
       ) : (
         <div className="space-y-6">
@@ -114,13 +114,13 @@ export default function ProviderBillingPage() {
               <div>
                 <p className="font-semibold">
                   {inDeficit.length === 1
-                    ? "One customer is over their credit limit"
-                    : `${inDeficit.length} customers are over their credit limit`}
+                    ? "One customer is over their report balance"
+                    : `${inDeficit.length} customers are over their report balance`}
                 </p>
                 <p className="mt-1 leading-7">
                   New assessment invitations are paused for{" "}
                   {inDeficit.map((row) => row.customer_name).join(", ")} until
-                  they buy more credits.
+                  they buy more reports.
                 </p>
               </div>
             </div>
@@ -128,14 +128,14 @@ export default function ProviderBillingPage() {
 
           <Section
             title="Customers"
-            description="Completed assessments available across each customer's open jobs."
+            description="Reports available across each customer's open jobs."
           >
             <div className="hidden md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Customer</TableHead>
-                    <TableHead className="text-right">Assessments available</TableHead>
+                    <TableHead className="text-right">Reports available</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -145,7 +145,7 @@ export default function ProviderBillingPage() {
                         {row.customer_name}
                       </TableCell>
                       <TableCell className="text-right font-medium">
-                        <span className="block">{row.balance_credits} credits</span>
+                        <span className="block">{Number(row.balance_credits)}</span>
                         {row.in_deficit ? (
                           <span className="ml-2 align-middle">
                             <Badge variant="rating5">In deficit</Badge>
@@ -172,9 +172,9 @@ export default function ProviderBillingPage() {
                     }
                   >
                     <div className="flex items-baseline justify-between gap-3 text-sm">
-                      <span>Credits</span>
+                      <span>Reports available</span>
                       <span className="font-medium">
-                        {row.balance_credits} assessments
+                        {Number(row.balance_credits)}
                       </span>
                     </div>
                   </RowCard>

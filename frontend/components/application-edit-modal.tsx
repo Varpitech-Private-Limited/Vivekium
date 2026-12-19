@@ -13,7 +13,10 @@ import { api } from "@/lib/api";
 import { uploadDirect } from "@/lib/direct-upload";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
-import { ResumeFileInput } from "@/components/resume-file-input";
+import {
+  ResumeFileInput,
+  validateResumeFile,
+} from "@/components/resume-file-input";
 import {
   Dialog,
   DialogContent,
@@ -29,6 +32,7 @@ export function ApplicationEditModal({
   linkId,
   jobTitle,
   daysRemaining,
+  stillOpen,
   onSaved,
 }: {
   open: boolean;
@@ -36,6 +40,8 @@ export function ApplicationEditModal({
   linkId: string | null;
   jobTitle: string;
   daysRemaining: number;
+  /** The job still takes applications, so nothing has closed yet. */
+  stillOpen: boolean;
   onSaved?: () => void;
 }) {
   const { toast } = useToast();
@@ -49,6 +55,8 @@ export function ApplicationEditModal({
       setRefreshForm(false);
     }
   }, [open, linkId]);
+
+  const resumeError = resume ? validateResumeFile(resume) : null;
 
   const save = async () => {
     if (!linkId || (!resume && !refreshForm)) return;
@@ -86,23 +94,30 @@ export function ApplicationEditModal({
         <DialogHeader>
           <DialogTitle>Update your application, {jobTitle}</DialogTitle>
           <DialogDescription>
-            Applications for this role have closed, but you can still update
-            yours for {daysRemaining} more {daysRemaining === 1 ? "day" : "days"}.
-            You cannot change which role you applied to.
+            {stillOpen
+              ? "You can update your application for "
+              : "Applications for this role have closed, but you can still update yours for "}
+            {daysRemaining} more {daysRemaining === 1 ? "day" : "days"}. You cannot change which role you applied to.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5">
           <div>
-            <p className="mb-2 text-sm font-medium">Replace your resume</p>
+            <label
+              htmlFor="grace-resume"
+              className="mb-2 block text-sm font-medium"
+            >
+              Replace your resume
+            </label>
             <ResumeFileInput
               id="grace-resume"
               file={resume}
+              error={resumeError}
               onFileChange={setResume}
             />
             <p className="mt-1.5 text-xs">
-              Optional. The new file replaces the one on this application only, 
-              your other applications keep the resume they were sent with.
+              Optional. The new file replaces the one on this application only. Your
+              other applications keep the resume they were sent with.
             </p>
           </div>
 
@@ -130,7 +145,7 @@ export function ApplicationEditModal({
           </Button>
           <Button
             className="gap-1.5"
-            disabled={saving || (!resume && !refreshForm)}
+            disabled={saving || Boolean(resumeError) || (!resume && !refreshForm)}
             onClick={() => void save()}
           >
             {saving ? (

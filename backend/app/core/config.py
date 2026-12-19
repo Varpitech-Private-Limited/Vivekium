@@ -173,6 +173,9 @@ class Settings(BaseSettings):
     #: the old name described the technical question bank deleted on
     #: 2026-08-06.
     skills_setup_reminder_hours: int = 48
+    #: Days a leader invited to a job may leave its questions unanswered before
+    #: a reminder, and between reminders (`pickready.remind_job_leaders`).
+    leader_reminder_days: int = 3
     #: Minutes a Job SWOT generation may stay `generating` before a reader
     #: treats it as failed. Derived at read time, never written: a worker that
     #: never reported back must not leave a spinner on the SWOT tab for ever.
@@ -294,7 +297,7 @@ class Settings(BaseSettings):
     firebase_service_account_json: str = ""
 
     # Auth-cookie attributes are fixed in app/api/deps.py, not configured
-    # (V-51, docs/engineering/rebuild/sign-in-across-hosts.md): host-only, no
+    # (V-51, docs/architecture/sign-in-across-hosts.md): host-only, no
     # Domain, SameSite=Lax for access and session, Strict for refresh. The
     # two cookie settings (same-site mode and domain) were removed on 2026-12-10 so
     # no deployment can widen a session cookie to a sibling host.
@@ -980,7 +983,7 @@ class Settings(BaseSettings):
     #: verify before delete).
     video_duration_tolerance_seconds: float = 3.0
     video_ffmpeg_timeout_seconds: int = 1800
-    #: Presigned delivery-URL lifetimes for the client portal (video spec
+    #: Presigned delivery-URL lifetimes for the Company Workspace (video spec
     #: sections 16 and 18). A presigned URL is a bearer token once it leaves
     #: the page, so both are short by default. Preview must outlive a full
     #: watch-through of the longest permitted interview because the player's

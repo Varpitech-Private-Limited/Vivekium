@@ -12,7 +12,7 @@ Vivekium (Varpitech Private Limited, V-22; formerly ReadyPick) is a multi-tenant
 | Workspace | Users | Purpose |
 |---|---|---|
 | Provider | Vivekium owner and operators | Provision customers and BD accounts, inspect customer health, view portfolio billing; read-only over customer data |
-| Company (Customer Portal) | Company staff, leadership, department heads | Jobs, candidate review, assessments, compliance, staff, billing, hiring decisions |
+| Company Workspace | Company staff, leadership, department heads | Jobs, candidate review, assessments, compliance, staff, billing, hiring decisions |
 | Candidate | Applicants and sourced candidates | Reusable profile and resume, apply, take an invited assessment, track applications, message the company |
 | Business development | Vivekium BD users | Leads, AI-assisted reach, conversion of signed prospects into customers |
 
@@ -77,7 +77,9 @@ Detail and the state tables: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.
 
 **Final Job Posting.** The JD plus skill names by bucket, alphabetical, is previewed before publish and is what candidates see. No priorities, evidence lines or role summary.
 
-**Publish (decided, pending, J-10 to J-15).** Recruiter creates the job, prepares the JD and assigns a Hiring Manager; the Hiring Manager reviews the JD, prepares Skills and the SWOT, and submits; an HR or Recruitment Manager approves or returns it (to the Recruiter for JD problems, to the Hiring Manager for Skills problems, with a reason); the Recruiter publishes only an approved job. A material change after approval cancels it. Approval must come from someone who did not materially prepare that revision; the Super Admin may approve when no independent approver exists (audited). Publication uses the exact approved revision. Today's behaviour, until built: publish needs the JD and saved Skills only.
+**Publish (decided, pending, J-10 to J-15).** Recruiter creates the job, prepares the JD and assigns a Hiring Manager; the Hiring Manager reviews the JD, prepares Skills and the SWOT, and submits; an HR or Recruitment Manager approves or returns it (to the Recruiter for JD problems, to the Hiring Manager for Skills problems, with a reason); the Recruiter publishes only an approved job. A material change after approval cancels it. Approval must come from someone who did not materially prepare that revision; the Super Admin may approve when no independent approver exists (audited). Publication uses the exact approved revision. Today's behaviour, until built: publish needs the JD, saved Skills and a confirmed role.
+
+**Hear the leaders, set the results.** On the job's Leaders tab a Super Admin, Recruitment Manager or HR Manager invites the MD, CEO, CXO, Functional Head or Hiring Manager by email. Each answers without a password: business direction, the function's mandate, leadership expectations, what the role will be judged on and the results expected. The answers are put side by side with who said what; a disagreement must be settled by the company. Nothing about the job reaches a candidate until the company confirms the role, and confirming is final. Hiring Managers and Functional Heads can read it.
 
 **Freeze.** The first genuine application freezes the JD, title, experience band, grade and Skills (409 with one dated sentence afterwards). The company narrative, proctoring policy, department, requirement period and the SWOT stay editable until their own freeze.
 

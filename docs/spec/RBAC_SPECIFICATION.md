@@ -16,6 +16,12 @@
 > HR Manager's Publish cell (section 24 matrix, now NO), the section 9.6 publishing rule
 > and the section 17 lifecycle gain an HR approval step. The amendments are recorded in
 > `docs/decisions/REGISTER.md` (J-10 to J-16); read them with sections 9.6, 17 and 24.
+>
+> **Amended by the owner on 2026-12-19 (register W-53):** the HR Manager's Manage staff
+> and Assign roles cells in section 24 are now YES, for the HR Manager and the Recruitment
+> Manager (shown as HR Head and Company Admin), strictly beneath their own level and
+> granting only what they hold. Section 6 is read with the strict hierarchy in
+> `docs/ROLES.md`. Section 7.1 (exactly one Super Admin) is unchanged.
 
 ## 1. Purpose
 
@@ -35,7 +41,7 @@ This specification covers users belonging to a client/company organization.
 
 It covers:
 
-Client organizations/tenants
+Companies (tenants)
 
 Internal client users
 
@@ -83,7 +89,7 @@ Every protected operation MUST be authorized using the user's:
 
 Authenticated identity
 
-Client organization/tenant
+Company (tenant)
 
 Role
 
@@ -211,7 +217,7 @@ identity wherever possible rather than blindly trusting a client-supplied tenant
 
 ## 5. Internal Client Roles
 
-Ready Pick Now has four internal role categories for client organizations:
+Ready Pick Now has four internal role categories for companies (the Company Workspace):
 
 Client Super Admin
 
@@ -225,7 +231,7 @@ Interview Manager
 
 The fifth role, Candidate, is outside this internal client RBAC specification.
 
-A client organization MUST have exactly one active Super Admin.
+A company MUST have exactly one active Super Admin.
 
 A job MUST have exactly one Recruiter.
 
@@ -256,13 +262,13 @@ inheritance.
 
 The important rule is:
 
-Super Admin has ultimate authority over the client organization.
+Super Admin has ultimate authority over the company.
 
 ## 7. Client Super Admin
 
 ### 7.1 Cardinality
 
-Each client organization MUST have exactly one active Super Admin.
+Each company MUST have exactly one active Super Admin.
 
 There MUST NOT be two simultaneously active Super Admins for the same client
 organization.
@@ -272,7 +278,7 @@ role when necessary.
 
 ### 7.2 Authority
 
-The Super Admin is the ultimate authority within the client organization.
+The Super Admin is the ultimate authority within the company.
 
 The Super Admin can perform any action available to any other client-side role.
 
@@ -1011,8 +1017,8 @@ The following matrix defines the baseline permissions.
 
 | Capability | Super Admin | HR Manager | Recruiter | Hiring Manager | Interview Manager |
 |---|---|---|---|---|---|
-| Manage staff | YES | NO* | NO | NO | NO |
-| Assign roles | YES | NO* | NO | NO | NO |
+| Manage staff | YES | YES (amended 2026-12-19) | NO | NO | NO |
+| Assign roles | YES | YES (amended 2026-12-19) | NO | NO | NO |
 | View all company jobs | YES | YES | Scoped | Scoped | Scoped |
 | Create initial JD | YES | YES | YES | YES** | NO |
 | Generate initial JD | YES | YES | YES | YES** | NO |

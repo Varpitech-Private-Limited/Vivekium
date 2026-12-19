@@ -1,6 +1,6 @@
 "use client";
 
-// Customer portal shell. Navigation and every backend action are capability
+// Company Workspace shell. Navigation and every backend action are capability
 // driven; the four-level hierarchy controls those capabilities per person.
 
 import * as React from "react";
@@ -74,11 +74,11 @@ function CreditStatusAlert() {
     <>
       <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-amber-600 bg-amber-50 p-4 text-amber-950 dark:bg-amber-950/50 dark:text-amber-50">
         <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-        <p className="min-w-0 flex-1 text-sm font-medium">
+        <p className="min-w-0 flex-1 basis-52 text-sm font-medium">
           {credits.alert_message}
         </p>
         <Button asChild size="sm" variant="outline">
-          <Link href="/org/billing">{canPurchase ? "Purchase credits" : "View credit status"}</Link>
+          <Link href="/org/billing">{canPurchase ? "Buy reports" : "View report balance"}</Link>
         </Button>
       </div>
       <Dialog open={!acknowledged} onOpenChange={(open) => !open && acknowledge()}>
@@ -87,17 +87,17 @@ function CreditStatusAlert() {
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-amber-600" aria-hidden="true" />
               {credits.exhausted
-                ? "Credit pool exhausted"
+                ? "Reports used up"
                 : (credits.warning_level ?? 0) >= 2
-                  ? "Critical: credit balance at or below 10 credits"
-                  : "Credits running low"}
+                  ? "Critical: 10 reports or fewer remaining"
+                  : "Reports running low"}
             </DialogTitle>
             <DialogDescription>{credits.alert_message}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={acknowledge}>Acknowledge</Button>
             <Button asChild>
-              <Link href="/org/billing">{canPurchase ? "Purchase credits" : "View billing"}</Link>
+              <Link href="/org/billing">{canPurchase ? "Buy reports" : "View billing"}</Link>
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -163,13 +163,13 @@ export default function OrgLayout({
     hasCapability(CAP.viewIntelligenceDashboards)
       ? { href: "/org/intelligence", label: "Intelligence", icon: Gauge }
       : null,
-    // The AI Dashboard was REMOVED from the customer portal (spec 30, client
+    // The AI Dashboard was REMOVED from the Company Workspace (spec 30, client
     // instruction). Deleted rather than hidden: a nav entry behind a flag is a
     // page that comes back, and the route, the component and its API handler
     // all went with it.
     // Billing. Gated on `view_billing`, which the three staff roles hold as
     // read-only: a recruiter whose assessment invitations have stopped sending
-    // has to be able to SEE that the credit pool is in deficit. Only the
+    // has to be able to SEE that the report balance is in deficit. Only the
     // Company Admin also holds `manage_billing` and can change the plan.
     hasCapability(CAP.viewBilling)
       ? { href: "/org/billing", label: "Billing", icon: CreditCard }
@@ -192,7 +192,7 @@ export default function OrgLayout({
   ].filter((item) => item !== null) as NavItem[];
 
   return (
-    <AppShell title="Client-Org Portal" nav={nav}>
+    <AppShell title="Company Workspace" nav={nav}>
       <CreditStatusAlert />
       {children}
     </AppShell>

@@ -8,7 +8,7 @@
 //   now, and only a 404 reads as closed.
 // * Every Updates entry links to `?application=<id>` and the page ignored it.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ search: "" }));
@@ -138,5 +138,89 @@ describe("?application=", () => {
     api.apiGet.mockResolvedValue(APPLICATIONS);
     render(<PortalApplicationsPage />);
     expect(await screen.findByText(/not in this list/i)).toBeTruthy();
+  });
+});
+
+describe("the five stages", () => {
+  it("groups each application by stage and marks its step", async () => {
+    api.apiGet.mockResolvedValue({
+      applications: [
+        { ...row("l1", "Data Engineer"), posting_end_date: "2099-01-20T00:00:00+00:00" },
+        {
+          ...row("l2", "Platform Engineer"),
+          status: "assessment_invited",
+          posting_status: "closed",
+          posting_end_date: "2026-01-20T00:00:00+00:00",
+        },
+      ],
+    });
+    render(<PortalApplicationsPage />);
+    const applied = within(await screen.findByRole("region", { name: "Applied" }));
+    const action = within(screen.getByRole("region", { name: "Action needed" }));
+    expect(applied.getByRole("button", { name: "Data Engineer" })).toBeTruthy();
+    expect(action.getByRole("button", { name: "Platform Engineer" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Decision" })).toBeNull();
+
+    const steps = within(action.getByRole("list", { name: "Application progress" }))
+      .getAllByRole("listitem");
+    expect(steps.map((step) => step.textContent)).toEqual([
+      "Applied",
+      "In process",
+      "Action needed",
+      "Decision",
+      "Closed",
+    ]);
+    expect(steps.map((step) => step.getAttribute("aria-current"))).toEqual([
+      null, null, "step", null, null,
+    ]);
+    // An open posting has not closed, and the card must not say it has.
+    expect(applied.getByText(/Applications close /)).toBeTruthy();
+    expect(action.getByText(/Applications closed /)).toBeTruthy();
+  });
+});
+
+describe("what a card says at each point", () => {
+  const show = async (changes: Record<string, unknown>) => {
+    api.apiGet.mockResolvedValue({
+      applications: [{ ...row("l1", "Data Engineer"), ...changes }],
+    });
+    render(<PortalApplicationsPage />);
+    await screen.findByRole("button", { name: "Data Engineer" });
+  };
+
+  it("promises an assessment invitation only while one can still come", async () => {
+    await show({ status: "applied" });
+    expect(screen.getByText(/invites candidates to the assessment/i)).toBeTruthy();
+    for (const status of ["offer_extended", "rejected", "interview_scheduled"]) {
+      cleanup();
+      await show({ status });
+      expect(screen.queryByText(/invites candidates to the assessment/i)).toBeNull();
+    }
+  });
+
+  it("says Start until the assessment has been started", async () => {
+    // The conversation is "active" from the moment of the invitation.
+    await show({ status: "assessment_invited", assessment_invited: true, conversation_status: "active" });
+    expect(screen.getByRole("button", { name: "Start assessment" })).toBeTruthy();
+    cleanup();
+    await show({ status: "assessment_in_progress", assessment_invited: true, conversation_status: "active" });
+    expect(screen.getByRole("button", { name: "Continue assessment" })).toBeTruthy();
+  });
+
+  it("does not say the role has closed while it still takes applications", async () => {
+    await show({ can_edit: true, days_until_edit_closes: 20, posting_end_date: "2027-01-17T00:00:00Z" });
+    fireEvent.click(screen.getByRole("button", { name: "Update application" }));
+    expect(await screen.findByText(/You can update your application for 20 more days/)).toBeTruthy();
+    expect(screen.queryByText(/role have closed/)).toBeNull();
+  });
+
+  it("refuses a file that is not a resume before anything is sent", async () => {
+    await show({ can_edit: true, days_until_edit_closes: 20 });
+    fireEvent.click(screen.getByRole("button", { name: "Update application" }));
+    fireEvent.change(await screen.findByLabelText("Replace your resume"), {
+      target: { files: [new File(["x"], "notes.txt", { type: "text/plain" })] },
+    });
+    expect(await screen.findByText("Choose a PDF or DOCX resume.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

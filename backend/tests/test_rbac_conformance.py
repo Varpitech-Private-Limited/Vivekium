@@ -414,14 +414,31 @@ def test_five_roles_not_four() -> None:
     assert len(caps.CLIENT_ROLES) == 9
 
 
+def test_the_tier_beneath_the_owner_runs_the_team_and_nobody_else_does() -> None:
+    """The owner's statement of 2026-12-19 (register W-53) amends 24's NO* for
+    the HR Manager, and so for the Recruitment Manager, on these two rows."""
+    for capability in (caps.MANAGE_STAFF, caps.ASSIGN_ROLES):
+        permitted = {
+            role
+            for role in caps.CLIENT_ROLES
+            if caps.permits(caps.invariant_for(role, capability))
+        }
+        assert permitted == {Role.client, Role.recruitment_manager, Role.hr_manager}
+    owners = {
+        role
+        for role in caps.CLIENT_ROLES
+        if caps.permits(caps.invariant_for(role, caps.TRANSFER_OWNERSHIP))
+    }
+    assert owners == {Role.client}
+
+
 def test_conservative_cells_are_distinguishable_from_plain_ones() -> None:
     """RBAC 24's `*` marks a decision that may be revisited.
 
     Flattening it to NO would lose the only record of which refusals were a
-    choice. These are the exact cells the matrix asterisks.
+    choice. These are the exact cells the matrix asterisks, less the two the
+    owner has since decided (below).
     """
-    assert caps.invariant_for(Role.hr_manager, caps.MANAGE_STAFF) is Invariant.DENY_CONSERVATIVE
-    assert caps.invariant_for(Role.hr_manager, caps.ASSIGN_ROLES) is Invariant.DENY_CONSERVATIVE
     assert (
         caps.invariant_for(Role.hiring_manager, caps.DECIDE_PROFILE)
         is Invariant.DENY_CONSERVATIVE
@@ -572,7 +589,7 @@ def test_cross_tenant_is_indistinguishable_from_nonexistent(role: Role) -> None:
 @pytest.mark.parametrize("role", caps.CLIENT_ROLES, ids=[r.value for r in caps.CLIENT_ROLES])
 def test_super_admin_of_another_tenant_reaches_nothing(role: Role) -> None:
     """Including the Super Admin. 7.2 gives ultimate authority WITHIN the
-    client organization, and 4 draws the tenant boundary around it."""
+    company, and 4 draws the tenant boundary around it."""
     client = _client()
     # A session minted for tenant B, aimed at tenant A's job.
     response = client.request(
@@ -788,30 +805,21 @@ def test_interview_manager_can_do_the_two_things_13_grants() -> None:
 #: decision ("HR Manager, Recruiter and Hiring Manager are EQUAL"), and every
 #: one is refused at runtime by the ceiling. They are enumerated rather than
 #: silently tolerated so that narrowing them is a visible edit to this list
-#: and adding a SEVENTH is a test failure.
+#: and adding another is a test failure.
 #:
 #: The right long-term fix is to narrow `DEFAULT_PERMISSION_MATRIX` and the
-#: `role_permissions` rows migration 0031 seeded. That is a live-data change
-#: with a support consequence (an HR Manager losing the staff screen), so it
-#: is reported for a product decision rather than taken unilaterally. What is
-#: NOT deferred is the effect: `apply_invariant_ceiling` already removes each
-#: of these from the capability list `/auth/me` returns, so no control is
-#: rendered for authority the API will refuse.
+#: `role_permissions` rows migration 0031 seeded. That is a live-data change,
+#: so it is reported for a product decision rather than taken unilaterally.
+#: What is NOT deferred is the effect: `apply_invariant_ceiling` removes each
+#: of these from what `/auth/me` returns AND from what `has_capability` allows.
 KNOWN_GRANTS_ABOVE_THE_CEILING: frozenset[tuple[Role, str]] = frozenset(
     {
-        (Role.hr_manager, caps.MANAGE_STAFF),
-        (Role.hr_manager, caps.ASSIGN_ROLES),
         # Withheld on 2026-08-29 against 9.6; see the note in
         # test_conservative_cells_are_distinguishable_from_plain_ones.
         (Role.hr_manager, caps.PUBLISH_JOB),
         (Role.recruiter, caps.MANAGE_STAFF),
         # The Recruitment Manager carries the HR Manager's cells since the
-        # leadership release (2026-09-29), and so the HR Manager's three
-        # divergences too. They were refused before as well, by the DENY an
-        # absent row produced; what changed is that the refusal now names the
-        # conservative cell it comes from.
-        (Role.recruitment_manager, caps.MANAGE_STAFF),
-        (Role.recruitment_manager, caps.ASSIGN_ROLES),
+        # leadership release (2026-09-29), and so the HR Manager's divergence.
         (Role.recruitment_manager, caps.PUBLISH_JOB),
         (Role.hiring_manager, caps.PUBLISH_JOB),
         (Role.hiring_manager, caps.DECIDE_PROFILE),
@@ -894,6 +902,47 @@ def test_a_grant_above_the_ceiling_is_refused_at_the_http_layer(
     method, path = ROUTE_FOR_CAPABILITY[capability]
     client = _client(_jobs(JobLifecycleState.FINALIZED.value))
     assert _call(client, method, path, role, JOB_ASSIGNED) == 403
+
+
+@pytest.mark.parametrize("source", ["default", "tenant_row", "overlay"])
+@pytest.mark.parametrize(
+    "role,capability",
+    sorted(KNOWN_GRANTS_ABOVE_THE_CEILING, key=lambda pair: (pair[0].value, pair[1])),
+)
+async def test_has_capability_refuses_a_grant_above_the_ceiling(
+    monkeypatch, role: Role, capability: str, source: str
+) -> None:
+    """The half `decide` does not cover: `require_capability` gates a route on
+    `has_capability` alone, so the ceiling has to hold there too, wherever the
+    grant comes from. The Super Admin, granted the same way, is the control."""
+    tenant = uuid.uuid4()
+
+    async def rows(session, tenant_id, asked):  # noqa: ANN001
+        if source == "overlay":
+            return []
+        return [(tenant if source == "tenant_row" else None, capability, True)]
+
+    async def overlay(session, user_id):  # noqa: ANN001
+        return {capability: True} if source == "overlay" else {}
+
+    monkeypatch.setattr(rbac, "_permission_rows", rows)
+    monkeypatch.setattr(rbac, "_user_overrides", overlay)
+    user = uuid.uuid4()
+    assert await rbac.has_capability(None, tenant, Role.client, capability, user) is True
+    assert await rbac.has_capability(None, tenant, role, capability, user) is False
+
+
+@pytest.mark.parametrize("role", caps.CLIENT_ROLES)
+async def test_what_is_enforced_is_what_is_advertised(role: Role) -> None:
+    """Both directions, for every capability: a SCOPED cell stays granted."""
+    advertised = await rbac.resolve_role_capabilities(None, None, role)
+    enforced = [
+        capability
+        for capability in caps.ALL_CAPABILITIES
+        if await rbac.has_capability(None, None, role, capability)
+    ]
+    assert enforced == advertised
+    assert enforced, "a role that may do nothing would pass the line above"
 
 
 def test_the_advertised_capability_set_matches_what_the_api_will_allow(
@@ -1089,7 +1138,7 @@ def test_only_the_recruiter_and_the_super_admin_may_publish() -> None:
 
 
 def test_two_tenants_may_each_hold_their_own_super_admin() -> None:
-    """RBAC 7.1 is PER CLIENT ORGANIZATION, and the index expression says so.
+    """RBAC 7.1 is PER COMPANY, and the index expression says so.
 
     A unique index on `(tenant_id)` admits one matching row per tenant VALUE.
     A global uniqueness rule would pass every test written against a single

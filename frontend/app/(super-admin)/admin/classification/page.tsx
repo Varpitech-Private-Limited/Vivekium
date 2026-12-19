@@ -144,7 +144,7 @@ export default function ClassificationAdminPage() {
     } catch (error) {
       // The one refusal that matters: assessments have completed and the
       // classification is locked (Rule 5). The backend's message says to
-      // compensate with a credit adjustment instead; show it verbatim.
+      // compensate with a report adjustment instead; show it verbatim.
       toast({
         title: "Could not reclassify",
         description:
@@ -187,12 +187,12 @@ export default function ClassificationAdminPage() {
         <div className="space-y-6">
           <Section
             title="Review queue"
-            description="Tentative classifications (stem-score 0.30 to 0.79) and engine-error fallbacks, newest first. Verify each against the actual role."
+            description="Jobs the classifier was not sure about or could not classify, newest first. Check each one against the actual role."
           >
             {queue.length === 0 ? (
               <EmptyState
                 title="Nothing to review"
-                description="Every recent classification landed outside the tentative band."
+                description="The classifier was sure about every recent job."
               />
             ) : (
               <div className="overflow-x-auto">
@@ -258,10 +258,10 @@ export default function ClassificationAdminPage() {
 
           <Section
             title="STEM vs Non-STEM split by customer"
-            description="Job counts by type, and credits actually consumed at each rate, read from the ledger's audit trail."
+            description="Job counts by type, and reports actually used at each rate, read from the ledger's audit trail."
           >
             {split.length === 0 ? (
-              <EmptyState title="No customers yet" description="" />
+              <EmptyState title="No customers yet" description="The split appears here once a customer is onboarded." />
             ) : (
               <div className="overflow-x-auto">
                 <Table>
@@ -270,8 +270,8 @@ export default function ClassificationAdminPage() {
                       <TableHead>Customer</TableHead>
                       <TableHead className="text-right">STEM jobs</TableHead>
                       <TableHead className="text-right">Non-STEM jobs</TableHead>
-                      <TableHead className="text-right">STEM credits used</TableHead>
-                      <TableHead className="text-right">Non-STEM credits used</TableHead>
+                      <TableHead className="text-right">STEM reports used</TableHead>
+                      <TableHead className="text-right">Non-STEM reports used</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -283,10 +283,10 @@ export default function ClassificationAdminPage() {
                         <TableCell className="text-right">{row.stem_jobs}</TableCell>
                         <TableCell className="text-right">{row.non_stem_jobs}</TableCell>
                         <TableCell className="text-right">
-                          {row.stem_credits_consumed.toFixed(2)}
+                          {Number(row.stem_credits_consumed)}
                         </TableCell>
                         <TableCell className="text-right">
-                          {row.non_stem_credits_consumed.toFixed(2)}
+                          {Number(row.non_stem_credits_consumed)}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -320,7 +320,8 @@ export default function ClassificationAdminPage() {
           <Textarea
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="Why is the engine's classification wrong for this role?"
+            aria-label="Reason for reclassifying"
+            placeholder="Why is the current classification wrong for this role?"
             rows={3}
           />
           <DialogFooter>

@@ -1,6 +1,6 @@
 # Releasing Vivekium to production
 
-**Status:** current. **Reviewed:** 2026-12-14 against `.github/workflows/release.yml`, `rollback.yml`, `plan.yml`, `scheduled.yml`, `infra/production/` and [WAVE1_RELEASES_2026-12-10.md](../verification/WAVE1_RELEASES_2026-12-10.md). Design: [DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md) section 6. What runs: [INFRA_TOPOLOGY.md](INFRA_TOPOLOGY.md). Account, roles and repository variables: [AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md).
+**Status:** current. **Reviewed:** 2026-12-14 against `.github/workflows/release.yml`, `rollback.yml`, `plan.yml`, `scheduled.yml`, `infra/production/` and [WAVE1_RELEASES_2026-12-10.md](../history/verification/WAVE1_RELEASES_2026-12-10.md). Design: [DEVOPS_DELIVERY.md](../architecture/DEVOPS_DELIVERY.md) section 6. What runs: [INFRA_TOPOLOGY.md](INFRA_TOPOLOGY.md). Account, roles and repository variables: [AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md).
 
 Do not run `terraform apply`, a migration or a release from an agent task unless the owner asks.
 
@@ -47,7 +47,7 @@ No other workflow reaches production. The pilot pipeline and its Terraform (`inf
 
 ## Secrets
 
-Application secrets are SecureString parameters under `/vivekium/production/` (webhooks: `/vivekium/production/webhooks/`), typed by the owner and read at cold start. Terraform never writes a value. Which are still missing on production is in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md).
+Application secrets are SecureString parameters under `/vivekium/production/` (webhooks: `/vivekium/production/webhooks/`), typed by the owner and read at cold start. Terraform never writes a value. Which are still missing on production is in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md).
 
 ## Mail events subscription
 
@@ -85,5 +85,5 @@ aws lambda invoke --function-name vivekium-migrate --payload fileb://grant.json 
 
 ## Not yet proven
 
-- A signed-in journey on production (sign-in, post a job, apply, sit an assessment): owed ([WAVE1_RELEASES_2026-12-10.md](../verification/WAVE1_RELEASES_2026-12-10.md)).
+- A signed-in journey on production (sign-in, post a job, apply, sit an assessment): owed ([WAVE1_RELEASES_2026-12-10.md](../history/verification/WAVE1_RELEASES_2026-12-10.md)).
 - A database restore: never rehearsed ([VERIFICATION_PENDING.md](../verification/VERIFICATION_PENDING.md) row 12).

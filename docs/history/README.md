@@ -31,12 +31,47 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [DEVOPS_UPGRADE_2026-12-15.md](DEVOPS_UPGRADE_2026-12-15.md) | The owner's DevOps upgrade brief (findings, target, four phases) and what replaced it |
 | `diagnostics/`, `baseline/` | Raw evidence only: screenshots, one PDF, a raw SQL audit, the two original specdoc4 `.docx` baselines, and two pilot measurements kept whole (the 2026-09-09 AI upgrade baseline, the 2026-11-01 production defects matrix) |
 
+## Dated verification records
+
+Moved from `docs/verification/` on 2026-12-19. Each is what was measured on its date.
+
+| File | Holds |
+|---|---|
+| [VHINT_ACCEPTANCE_2026-12-12.md](verification/VHINT_ACCEPTANCE_2026-12-12.md) | V-HINT phase 4 step 10: the 18 acceptance criteria against tests, with the gaps |
+| [PRODUCTION_WIRING_AUDIT_2026-12-11.md](verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) | Code against live AWS configuration: findings, severity, what is still owed |
+| [JOURNEY_TEST_2026-12-11.md](verification/JOURNEY_TEST_2026-12-11.md) | Every journey driven locally: what passed, what was fixed, what is open or not run |
+| [DNS_DELEGATION_2026-12-02.md](verification/DNS_DELEGATION_2026-12-02.md) | Route 53 zone, Google Workspace records, certificate and the Squarespace nameserver change, as read from public DNS and the AWS CLI (measurement) |
+| [DNS_MAIL_LOSS_2026-12-09.md](verification/DNS_MAIL_LOSS_2026-12-09.md) | Why moving the name servers cost mail, the DNS state since, and the pending certificate (measurement) |
+| [ACCOUNT_CHECKS_2026-12-02.md](verification/ACCOUNT_CHECKS_2026-12-02.md) | Bedrock model access as measured (record only), quotas, SES state and tool versions at the start of the rebuild, plus the quota requests filed (measurement) |
+| [EMAIL_SMTP_RELAY_2026-12-15.md](verification/EMAIL_SMTP_RELAY_2026-12-15.md) | STARTTLS connection to the Google SMTP relay from a laptop; no mail sent (measurement) |
+| [GITHUB_AWS_OIDC_2026-12-05.md](verification/GITHUB_AWS_OIDC_2026-12-05.md) | Bootstrap of account `646145579297` and the runs that prove GitHub can sign in (measurement) |
+| [GITHUB_AWS_OIDC_2026-12-02.md](verification/GITHUB_AWS_OIDC_2026-12-02.md) | Historical: the same proof for the suspended account `589885114704` |
+| [PHASE2_RELEASE_2026-12-03.md](verification/PHASE2_RELEASE_2026-12-03.md) | First release of the new foundation: the two failed runs and their fixes, the digest served, the database asleep, DNS unchanged (measurement) |
+| [BUG_PUBLIC_ECR_PULL_LIMIT_2026-12-09.md](verification/BUG_PUBLIC_ECR_PULL_LIMIT_2026-12-09.md) | A release build hit the public ECR anonymous pull limit; a rerun passed (measurement) |
+| [BUG_WORKER_DB_AND_SES_2026-12-11.md](verification/BUG_WORKER_DB_AND_SES_2026-12-11.md) | Workers could not reach the database or send mail; cause and fix (measurement) |
+| [DEVOPS_SCOREBOARD_2026-12-15.md](verification/DEVOPS_SCOREBOARD_2026-12-15.md) | The DevOps upgrade, measured figures only (measurement) |
+| [DEVOPS_UPGRADE_PHASE0_2026-12-15.md](verification/DEVOPS_UPGRADE_PHASE0_2026-12-15.md) | The upgrade findings re-checked read-only against AWS (measurement) |
+| [DNS_DELEGATION_2026-12-10.md](verification/DNS_DELEGATION_2026-12-10.md) | Name servers moved to Route 53 without stopping mail, as read from public DNS and the AWS CLI (measurement) |
+| [EMAIL_DELIVERY_2026-12-14.md](verification/EMAIL_DELIVERY_2026-12-14.md) | Why no security code email arrived in production (measurement) |
+| [JOIN_AND_STAY_RELEASE_2026-12-14.md](verification/JOIN_AND_STAY_RELEASE_2026-12-14.md) | The Join and Stay release: run, approval and what was served (measurement) |
+| [LANDING_VS_REPORT_AUDIT_2026-12-16.md](verification/LANDING_VS_REPORT_AUDIT_2026-12-16.md) | T7: every landing page claim checked against the report the code produces; awaiting owner review (measurement) |
+| [OVERNIGHT_PROGRESS.md](verification/OVERNIGHT_PROGRESS.md) | Live log of the unattended run under register I-57 |
+| [OVERNIGHT_REPORT.md](verification/OVERNIGHT_REPORT.md) | Report of the overnight run under register I-54: what was done, what was not |
+| [WAVE1_RELEASES_2026-12-10.md](verification/WAVE1_RELEASES_2026-12-10.md) | Two releases of 2026-12-10 through release.yml, with the migration and the digests (measurement) |
+| [WAVE3_RELEASE_2026-12-15.md](verification/WAVE3_RELEASE_2026-12-15.md) | Releases of 2026-12-14 and 2026-12-15 (PRs 107 to 112) (measurement) |
+
 ## Moved or removed paths
 
 Code comments and older documents cite these paths. Use this table to find where the content went.
 
 | Old path | Now |
 |---|---|
+| `docs/verification/<dated record>.md` | [verification/](verification/), moved 2026-12-19 |
+| `docs/engineering/rebuild-prompt.md`, `docs/engineering/rebuild/phase-*.md` | [rebuild/](rebuild/), moved 2026-12-19: the rebuild is released |
+| `docs/engineering/rebuild/sign-in-across-hosts.md` | [../architecture/sign-in-across-hosts.md](../architecture/sign-in-across-hosts.md) |
+| `docs/engineering/handoff/` | [handoff/](handoff/), moved 2026-12-19 |
+| `docs/intern.md` | [intern-2026-12-15.md](intern-2026-12-15.md); current overview in [../ARCHITECTURE.md](../ARCHITECTURE.md) |
+| `docs/development-storage-policy.md` | [../engineering/development-storage-policy.md](../engineering/development-storage-policy.md) |
 | `CLAUDE.md` sections by date, `claude.md` | [RULINGS.md](RULINGS.md) crosswalk; current rules in [../../CLAUDE.md](../../CLAUDE.md) and [../engineering/](../engineering/) |
 | `DEPLOYMENT_LOG.md` (root) | [RELEASES.md](RELEASES.md) |
 | `docs/spec/CODE_EXECUTION.md`, `docs/operations/JUDGE0_RUNBOOK.md` | [SUPERSEDED.md](SUPERSEDED.md) section A; [../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md) |

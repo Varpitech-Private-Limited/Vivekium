@@ -140,13 +140,20 @@ async def has_capability(
     capability: str,
     user_id: uuid.UUID | str | None = None,
 ) -> bool:
-    """Resolve one capability through the user -> tenant -> global chain.
+    """Resolve one capability through the user -> tenant -> global chain, under
+    the RBAC 24 ceiling.
+
+    A cell the ceiling refuses for this role is refused whatever the rows or the
+    overlay say, so a gate enforces exactly what `/auth/me` advertises. A SCOPED
+    cell is granted here; the per-job half is `authorize`.
 
     `user_id` is optional so every existing caller keeps working unchanged; when
     it is supplied (as `require_capability` now does), that person's own
     permission overlay is consulted first.
     """
     role = Role(role)
+    if not apply_invariant_ceiling(role, [capability]):
+        return False
     tid = uuid.UUID(str(tenant_id)) if tenant_id else None
     overrides = await _user_overrides(session, user_id)
 
@@ -204,18 +211,13 @@ async def resolve_role_capabilities(
 def apply_invariant_ceiling(role: Role | str, resolved: list[str]) -> list[str]:
     """Drop capabilities the RBAC 24 ceiling would refuse for this role.
 
-    WHY THE ADVERTISED SET AND THE ENFORCED SET MUST BE THE SAME SET
-    ----------------------------------------------------------------
-    This list is what `/auth/me` returns and what the frontend renders
-    controls from. A capability the grant rows allow and the ceiling refuses
-    is a button that appears, is clicked, and 403s -- which is worse than a
-    missing button, because it teaches a user that the product is broken
-    rather than that they lack the authority.
-
-    It also matters for the reverse reading. RBAC 3 says frontend visibility
-    is not a security boundary, and it is not: the enforcement is
-    `decide`. Trimming here is honesty about what the enforcement will do, not
-    a second gate, and removing this function would weaken nothing.
+    ONE FUNCTION FOR THE ADVERTISED SET AND THE ENFORCED SET
+    --------------------------------------------------------
+    `resolve_role_capabilities` trims what `/auth/me` returns with it, and
+    `has_capability` (so every `require_capability` gate) refuses with it. The
+    two sets are therefore the same set: no control is rendered that the server
+    refuses, and no hand-built request reaches what the screen withholds.
+    Removing this function would reopen every grant above the ceiling.
 
     A SCOPED cell is KEPT. It is genuinely held; what it is not is unbounded,
     and the scope is a property of a job rather than of the person, so a
@@ -1206,13 +1208,37 @@ async def transfer_super_admin(
     # promoting first is refused while the outgoing holder is still active.
     if previous_holder is not None:
         await session.execute(
-            text("UPDATE users SET role = :role WHERE id = :uid"),
+            text(
+                "UPDATE users SET role = :role, permissions_json = NULL "
+                "WHERE id = :uid"
+            ),
             {"role": demoted_role.value, "uid": previous_holder},
         )
+    # What belonged to the OLD seat goes with it: a Functional Head's department
+    # (a database CHECK), a Hiring Manager's approval row, and the per-person
+    # pins, because a pinned refusal would lock the new holder out of their own
+    # workspace with nobody above them to undo it.
     await session.execute(
-        text("UPDATE users SET role = :role WHERE id = :uid"),
+        text(
+            "UPDATE users SET role = :role, department_id = NULL, "
+            "permissions_json = NULL, reports_to_id = NULL WHERE id = :uid"
+        ),
         {"role": Role.client.value, "uid": str(to_user_id)},
     )
+    await session.execute(
+        text("DELETE FROM hiring_managers WHERE user_id = :uid AND tenant_id = :tid"),
+        {"uid": str(to_user_id), "tid": str(tenant_id)},
+    )
+    # Everyone who reported to the outgoing holder, and that holder, now report
+    # to the new one. The new holder reports to nobody, so no cycle can form.
+    if previous_holder is not None:
+        await session.execute(
+            text(
+                "UPDATE users SET reports_to_id = :new WHERE tenant_id = :tid "
+                "AND id <> :new AND (id = :old OR reports_to_id = :old)"
+            ),
+            {"new": str(to_user_id), "old": previous_holder, "tid": str(tenant_id)},
+        )
     # The demoted holder's token still names the Super Admin role; end it so
     # the demotion applies now, not at token expiry (SEC-A02).
     if previous_holder is not None:

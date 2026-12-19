@@ -1,7 +1,7 @@
 """Provider Portal — the Vivekium owner's console over its CUSTOMERS.
 
     Provider Portal   this module: the platform owner's dashboard
-    Customer Portal   a client company's own dashboard (api/companies.py)
+    Company Workspace   a client company's own dashboard (api/companies.py)
     Candidate Portal  the public candidate surface (api/portal.py)
 
 A customer is one onboarded client company — a `tenants` row (see migration
@@ -729,7 +729,7 @@ async def download_compliance_document(
 # ---------------------------------------
 # RBAC 31 asks for a SUPER ADMIN activity dashboard, and in that document
 # "Super Admin" means the CLIENT Super Admin, which is `Role.client` in this
-# codebase and works in the Customer Portal (`api/companies.py`). That is where
+# codebase and works in the Company Workspace (`api/companies.py`). That is where
 # the client-facing version of this view belongs, and it does not exist yet;
 # `docs/reference/RBAC.md` records it under "Not yet wired".
 #
@@ -917,7 +917,7 @@ async def reclassify_job(
             detail=(
                 "Classification is locked: candidates have already completed "
                 "assessments against this job. Log the dispute and compensate "
-                "with a credit adjustment; never reclassify retroactively."
+                "with a report adjustment; never reclassify retroactively."
             ),
         )
 

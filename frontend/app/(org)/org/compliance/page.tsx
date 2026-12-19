@@ -1,6 +1,6 @@
 "use client";
 
-// Customer Portal → Compliance. The WRITE half of the Provider Portal's
+// Company Workspace → Compliance. The WRITE half of the Provider Portal's
 // compliance section: the HR Head files their company's own tax and commercial
 // records here, and ReadyPick reads them read-only.
 //
@@ -105,7 +105,7 @@ export default function CompliancePage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Customer Portal"
+        eyebrow="Company Workspace"
         title="Compliance and legal documents"
         description="Your company's tax and commercial records. Vivekium can view these; only your company can upload or replace them."
       />

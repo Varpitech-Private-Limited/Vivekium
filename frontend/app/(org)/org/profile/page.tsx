@@ -21,7 +21,7 @@ import { PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { FormField } from "@/components/ui/form";
-import { LoadingRows, Section } from "@/components/page-primitives";
+import { ErrorState, LoadingRows, Section } from "@/components/page-primitives";
 
 type Draft = { about_company: string; work_life: string; benefits: string };
 
@@ -61,6 +61,7 @@ export default function CompanyProfilePage() {
   const [profile, setProfile] = React.useState<CompanyProfile | null>(null);
   const [draft, setDraft] = React.useState<Draft>(EMPTY);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [researching, setResearching] = React.useState(false);
   const [research, setResearch] = React.useState<CompanyProfileResearch | null>(null);
@@ -68,6 +69,7 @@ export default function CompanyProfilePage() {
 
   const load = React.useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await apiGet<CompanyProfile>("/companies/me/profile");
       setProfile(res);
@@ -77,15 +79,13 @@ export default function CompanyProfilePage() {
         benefits: res.benefits ?? "",
       });
     } catch (e) {
-      toast({
-        title: "Couldn't load the company profile",
-        description: e instanceof Error ? e.message : undefined,
-        variant: "destructive",
-      });
+      setLoadError(
+        e instanceof Error ? e.message : "The request did not complete."
+      );
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, []);
 
   React.useEffect(() => {
     void load();
@@ -171,7 +171,7 @@ export default function CompanyProfilePage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Customer Portal"
+        eyebrow="Company Workspace"
         title="Company Profile"
         description={
           profile
@@ -190,7 +190,7 @@ export default function CompanyProfilePage() {
              produced a draft, so a user who held edit_company_profile and did
              not want the research had no way into the form at all and was
              shown the read-only sentence instead. */
-          canEdit && !editing && !loading ? (
+          canEdit && !editing && !loading && !loadError ? (
             <Button
               variant="outline"
               size="sm"
@@ -204,6 +204,16 @@ export default function CompanyProfilePage() {
       >
           {loading ? (
             <LoadingRows rows={3} label="Loading company profile" />
+          ) : loadError ? (
+            <ErrorState
+              title="Could not load the company profile"
+              description={loadError}
+              action={
+                <Button variant="outline" onClick={() => void load()}>
+                  Retry
+                </Button>
+              }
+            />
           ) : (
             <>
               {canEdit ? (

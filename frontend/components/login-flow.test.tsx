@@ -33,6 +33,7 @@ vi.mock("@/lib/auth-context", () => ({
 }));
 
 import { LoginFlow, LoginPageFlow } from "./login-flow";
+import { RegisterFlow } from "./register-flow";
 
 const order: string[] = [];
 
@@ -107,6 +108,24 @@ describe("the candidate sign-in page", () => {
     fireEvent.click(screen.getByRole("button", { name: /continue with google/i }));
     await waitFor(() => expect(firebaseSdk.signInWithPopup).toHaveBeenCalled());
     expect(screen.queryByLabelText("Security check")).toBeNull();
+  });
+
+  // The address bar is empty here, as it is for the server's own render.
+  it("keeps the destination on the links between Sign in and Create account", () => {
+    navigation.params = new URLSearchParams({ next: "/assessments/a1?x=1" });
+    render(<LoginPageFlow />);
+    expect(screen.getByRole("link", { name: "Create one" }).getAttribute("href")).toBe(
+      "/register?next=%2Fassessments%2Fa1%3Fx%3D1"
+    );
+    cleanup();
+    render(<RegisterFlow />);
+    expect(screen.getByRole("link", { name: /sign in/i }).getAttribute("href")).toBe(
+      "/login?next=%2Fassessments%2Fa1%3Fx%3D1"
+    );
+    cleanup();
+    navigation.params = new URLSearchParams({ next: "//evil.example" });
+    render(<LoginPageFlow />);
+    expect(screen.getByRole("link", { name: "Create one" }).getAttribute("href")).toBe("/register");
   });
 
   it("uses the Provider purpose behind ?portal=owner", async () => {

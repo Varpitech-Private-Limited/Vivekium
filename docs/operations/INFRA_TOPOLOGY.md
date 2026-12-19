@@ -1,6 +1,6 @@
 # Infrastructure topology
 
-**Status:** current. **Reviewed:** 2026-12-14 against `infra/production/` and `infra/modules/` (read, not re-measured in AWS). Live state was last recorded in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) and [WAVE1_RELEASES_2026-12-10.md](../verification/WAVE1_RELEASES_2026-12-10.md). Why each piece sits where it does: [CLOUD_WORKLOADS.md](../architecture/CLOUD_WORKLOADS.md). Releasing: [DEPLOY_AWS.md](DEPLOY_AWS.md). Recovery: [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
+**Status:** current. **Reviewed:** 2026-12-14 against `infra/production/` and `infra/modules/` (read, not re-measured in AWS). Live state was last recorded in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) and [WAVE1_RELEASES_2026-12-10.md](../history/verification/WAVE1_RELEASES_2026-12-10.md). Why each piece sits where it does: [CLOUD_WORKLOADS.md](../architecture/CLOUD_WORKLOADS.md). Releasing: [DEPLOY_AWS.md](DEPLOY_AWS.md). Recovery: [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
 
 One environment, production: AWS account `646145579297`, region `ap-south-1`, composed by `infra/production/main.tf` from the modules in `infra/modules/`. Name prefix `vivekium`. There is no staging site and no standing server; idle cost is meant to be close to zero (register I-31, I-38).
 
@@ -9,7 +9,7 @@ One environment, production: AWS account `646145579297`, region `ap-south-1`, co
 | Piece | Detail |
 |---|---|
 | Hosts | `vivekium.com`, `www`, `app`, `demo`, one CloudFront distribution (`PriceClass_200`), one ACM certificate in `us-east-1` |
-| DNS | Route 53 zone for `vivekium.com` with alias records; the name servers moved from Squarespace to this zone on 2026-12-10 ([DNS_DELEGATION_2026-12-10.md](../verification/DNS_DELEGATION_2026-12-10.md)); mail stays on Google Workspace |
+| DNS | Route 53 zone for `vivekium.com` with alias records; the name servers moved from Squarespace to this zone on 2026-12-10 ([DNS_DELEGATION_2026-12-10.md](../history/verification/DNS_DELEGATION_2026-12-10.md)); mail stays on Google Workspace |
 | Origins | `/api/*` to the api function URL, everything else to the web function URL, `/_next/static/*` from the web assets bucket; the Razorpay and inbound-mail webhook paths to the webhooks function |
 | Origin access | Function URLs use `AWS_IAM`; CloudFront signs requests, and a Lambda@Edge function (`vivekium-edge-body-hash`) adds the body hash a signed POST needs |
 | Origin timeout | 120 s, equal to the api function timeout, one connection attempt (no edge retry re-runs work) |
@@ -61,7 +61,7 @@ SES identity `vivekium.com` with DKIM and MAIL FROM, configuration set named on 
 
 **Verify a test recipient (owner action, AWS console or CLI as administrator):** `aws sesv2 create-email-identity --email-identity <address> --region ap-south-1`, then open the link AWS mails to that address. `aws sesv2 get-email-identity --email-identity <address> --region ap-south-1` shows `VerifiedForSendingStatus: true` once done. Remove it later with `delete-email-identity`.
 
-**See a refused send:** the worker logs one line per refusal, `security_email.undeliverable template=... error_name=... cause=... hint=...` (`cause` is a fixed word such as `recipient_not_verified` or `iam_denied`; SES text, which names the recipient, is never logged and addresses are redacted from the error) in `/aws/lambda/vivekium-worker`; the person's next registration or password-change request answers with a plain sentence (422) instead of "sent". A password reset never shows it (enumeration safe). Evidence: [EMAIL_DELIVERY_2026-12-14.md](../verification/EMAIL_DELIVERY_2026-12-14.md).
+**See a refused send:** the worker logs one line per refusal, `security_email.undeliverable template=... error_name=... cause=... hint=...` (`cause` is a fixed word such as `recipient_not_verified` or `iam_denied`; SES text, which names the recipient, is never logged and addresses are redacted from the error) in `/aws/lambda/vivekium-worker`; the person's next registration or password-change request answers with a plain sentence (422) instead of "sent". A password reset never shows it (enumeration safe). Evidence: [EMAIL_DELIVERY_2026-12-14.md](../history/verification/EMAIL_DELIVERY_2026-12-14.md).
 
 ## 8. Watching and cost (`observability`, `budget.tf`)
 

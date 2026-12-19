@@ -2,14 +2,12 @@
 
 // Applied Jobs (spec §8.1 / §2.3).
 //
-// Grouped by where the POSTING is in its 30-day lifecycle, because that is what
-// decides what the candidate can still do:
+// Grouped by the candidate's own five stages (`lib/candidate-stage`): Applied,
+// In process, Action needed, Decision, Closed. Where the POSTING is in its
+// 30-day window, and so whether the application can still be edited, is said
+// on the card.
 //
-//   Open        the posting is live, the application is in progress
-//   Closing     applications have closed, but this one can still be edited
-//   Closed      the window has fully passed; read-only
-//
-// Each card carries the pipeline status, the full status timeline, and, only
+// Each card carries a five-step progress line, the pipeline status, the full status timeline, and, only
 // when the backend says so, the assessment link and the edit action. The
 // assessment link is gated on `assessment_invited`, NEVER on the application
 // existing: not every applicant is assessed, and offering a link that 403s
@@ -39,6 +37,11 @@ import {
 
 import { ApiError, apiGet } from "@/lib/api";
 import { CandidateReportAccess } from "@/components/candidate-report-access";
+import {
+  CANDIDATE_STAGES,
+  candidateStage,
+  type CandidateStage,
+} from "@/lib/candidate-stage";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import {
   PIPELINE_LABELS,
@@ -98,33 +101,54 @@ interface ApplicationRow {
   report_ready?: boolean;
 }
 
-const GROUPS: {
-  key: string;
-  title: string;
-  blurb: string;
-  match: (a: ApplicationRow) => boolean;
-}[] = [
-  {
-    key: "open",
-    title: "Open",
-    blurb: "These roles are still accepting applications.",
-    match: (a) => a.posting_status === "active",
-  },
-  {
-    key: "closing",
-    title: "Closing soon",
-    blurb:
-      "Applications have closed for these roles, but you can still update yours for a few more days.",
-    match: (a) => a.posting_status === "grace_period",
-  },
-  {
-    key: "closed",
-    title: "Closed",
-    blurb: "These postings have ended. Your application is read-only.",
-    match: (a) =>
-      a.posting_status !== "active" && a.posting_status !== "grace_period",
-  },
-];
+const STAGE_BLURBS: Record<CandidateStage, string> = {
+  Applied: "The company has your application.",
+  "In process": "The hiring team is reviewing. You do not need to do anything.",
+  "Action needed": "These applications are waiting for you.",
+  Decision: "The company has made you an offer.",
+  Closed: "These applications have finished.",
+};
+
+/** Where this posting is in its window, in one sentence. */
+function postingSentence(application: ApplicationRow): string | null {
+  if (!application.posting_end_date) return null;
+  const date = formatDate(application.posting_end_date);
+  return application.posting_status === "active"
+    ? `Applications close ${date}`
+    : `Applications closed ${date}`;
+}
+
+/** The five-step progress line. The current step is announced and worded, so
+ *  the colour carries nothing on its own. */
+function StageProgress({ status }: { status: string }) {
+  const current = candidateStage(status);
+  const at = CANDIDATE_STAGES.indexOf(current);
+  return (
+    <ol aria-label="Application progress" className="grid grid-cols-5 gap-1">
+      {CANDIDATE_STAGES.map((stage, index) => (
+        <li
+          key={stage}
+          aria-current={index === at ? "step" : undefined}
+          className="min-w-0"
+        >
+          <span
+            aria-hidden="true"
+            className={`block h-1.5 rounded-full ${
+              index <= at ? "bg-brand-600" : "bg-border"
+            }`}
+          />
+          <span
+            className={`mt-1.5 block text-2xs leading-tight ${
+              index === at ? "font-semibold" : "max-sm:sr-only"
+            }`}
+          >
+            {stage}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 function formatDate(value?: string | null): string {
   if (!value) return "-";
@@ -231,16 +255,23 @@ function ApplicationCard({
           <StageBadge status={application.status} />
         </div>
 
-        {application.posting_end_date ? (
-          <p className="flex flex-wrap items-center gap-1.5 text-xs">
-            <CalendarClock className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
-            Applications closed {formatDate(application.posting_end_date)}
-            {application.can_edit && application.days_until_edit_closes > 0 ? (
-              <span className="font-semibold">
-                , edit window closes in {application.days_until_edit_closes}{" "}
-                {application.days_until_edit_closes === 1 ? "day" : "days"}
-              </span>
-            ) : null}
+        <StageProgress status={application.status} />
+
+        {postingSentence(application) ? (
+          <p className="flex items-start gap-1.5 text-xs">
+            <CalendarClock
+              className="mt-px h-3.5 w-3.5 shrink-0 opacity-70"
+              aria-hidden="true"
+            />
+            <span>
+              {postingSentence(application)}
+              {application.can_edit && application.days_until_edit_closes > 0 ? (
+                <span className="font-semibold">
+                  , edit window closes in {application.days_until_edit_closes}{" "}
+                  {application.days_until_edit_closes === 1 ? "day" : "days"}
+                </span>
+              ) : null}
+            </span>
           </p>
         ) : null}
 
@@ -259,7 +290,7 @@ function ApplicationCard({
               }
             >
               <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-              {application.conversation_status === "active"
+              {application.status === "assessment_in_progress"
                 ? "Continue assessment"
                 : "Start assessment"}
             </Button>
@@ -276,7 +307,10 @@ function ApplicationCard({
           ) : null}
         </div>
 
-        {!application.assessment_invited ? (
+        {/* True only while an invitation can still come: not on an offer, an
+            interview or a finished application. */}
+        {!application.assessment_invited &&
+        candidateStage(application.status) === "Applied" ? (
           <p className="text-xs">
             The hiring team invites candidates to the assessment individually.
             You will be emailed if they invite you.
@@ -359,11 +393,12 @@ function ApplicationsView() {
         actions={
           applications.length ? (
             <ExportXlsxButton
-              fileName="readypick-my-applications"
+              fileName="vivekium-my-applications"
               rows={applications.map((application) => ({
                 role: application.job_title,
                 company: application.company_name ?? "",
                 applied_on: formatDate(application.applied_at),
+                stage: candidateStage(application.status),
                 status: application.stage_label,
                 posting_status: application.posting_status ?? "closed",
                 assessment_invited: application.assessment_invited,
@@ -405,15 +440,15 @@ function ApplicationsView() {
               been withdrawn, or the link may belong to a different account.
             </InlineError>
           ) : null}
-          {GROUPS.map((group) => {
-            const rows = applications.filter(group.match);
+          {CANDIDATE_STAGES.map((stage) => {
+            const rows = applications.filter(
+              (application) => candidateStage(application.status) === stage
+            );
             if (rows.length === 0) return null;
             return (
-              <section key={group.key} aria-label={group.title}>
-                <h2 className="type-eyebrow text-brand-600">
-                  {group.title}
-                </h2>
-                <p className="mb-4 mt-1.5 text-sm">{group.blurb}</p>
+              <section key={stage} aria-label={stage}>
+                <h2 className="type-eyebrow text-brand-600">{stage}</h2>
+                <p className="mb-4 mt-1.5 text-sm">{STAGE_BLURBS[stage]}</p>
                 <div className="grid gap-4 lg:grid-cols-2">
                   {rows.map((application) => (
                     <ApplicationCard
@@ -437,6 +472,7 @@ function ApplicationsView() {
         linkId={editing?.link_id ?? null}
         jobTitle={editing?.job_title ?? ""}
         daysRemaining={editing?.days_until_edit_closes ?? 0}
+        stillOpen={editing?.posting_status === "active"}
         onSaved={load}
       />
 

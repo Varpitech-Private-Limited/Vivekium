@@ -608,3 +608,29 @@ async def test_a_claimed_duration_never_reaches_back_past_the_last_heartbeat() -
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_candidate_back_after_a_month_is_not_locked_out_by_the_heartbeat() -> None:
+    """The gap is stored in a 32-bit column of milliseconds, about 24 days. A
+    longer absence answered 500 on every heartbeat, for good."""
+    engine, factory = await _factory_or_skip()
+    fx = _Fx()
+    try:
+        await _seed(factory, fx)
+        from app.core.db import superadmin_scope
+
+        late = T0 + timedelta(days=40)
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    ps = await _load(s, fx)
+                    out = await ingestion.heartbeat(
+                        s, ps, monitoring={}, now=late, enqueue=fx.enqueue,
+                    )
+        assert out.termination is None
+        committed = await _committed_session(factory, fx)
+        assert committed.last_heartbeat_at == late
+    finally:
+        await _cleanup(factory, fx)
+        await engine.dispose()

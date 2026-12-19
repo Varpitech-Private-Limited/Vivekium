@@ -153,7 +153,10 @@ _LEADERSHIP_DRAFT_RULE = (
     "source as the skill's \"source\"; never give a leadership source whose lines "
     "you were not given. Never turn a line into a skill this role cannot use, "
     "never add a requirement about who a person is, and if a line conflicts with "
-    "the job description, the job description wins."
+    "the job description, the job description wins. A line whose source is "
+    "role_brief is what the company confirmed this role is for and will be "
+    "judged on: let it guide which skills matter most, and give such a skill the "
+    "source jd or company, never role_brief."
 )
 _LEADERSHIP_CONTEXT_RULE = (
     "\n\nYou may also be given \"leadership_context\": statements this company's "

@@ -51,3 +51,44 @@ async def test_a_sourced_link_is_not_listed_as_an_application() -> None:
         await drop_employer(factory, employer)
         await close_candidate_session(factory, candidate)
         await engine.dispose()
+
+
+async def test_a_finished_application_can_no_longer_be_edited() -> None:
+    """Rejected or joined: the list offers no edit and the route refuses one,
+    while an open application on the same footing keeps its edit right."""
+    engine, factory = engine_and_factory()
+    employer = await seed_employer(factory)
+    candidate = await create_candidate_session(factory)
+    open_link, rejected_link = uuid.uuid4(), uuid.uuid4()
+    try:
+        for link_id, job_id, status in (
+            (open_link, employer.job_ids[0], "applied"),
+            (rejected_link, employer.job_ids[1], "rejected"),
+        ):
+            await scalar(
+                factory,
+                "INSERT INTO job_candidate_links (id, tenant_id, job_id, "
+                "candidate_id, source, source_type, status, application_source) "
+                "VALUES (:l, :t, :j, :c, 'fresh', 'applied', :s, 'direct') "
+                "RETURNING id",
+                l=str(link_id),
+                t=str(employer.tenant_id),
+                j=str(job_id),
+                c=str(candidate.candidate_id),
+                s=status,
+            )
+        with TestClient(app, cookies=candidate.cookies()) as http:
+            listed = http.get("/api/v1/portal/applications", headers=candidate.headers())
+            refused = http.patch(
+                f"/api/v1/portal/applications/{rejected_link}",
+                data={"refresh_profile_form": "true"},
+                headers=candidate.headers(),
+            )
+        can_edit = {a["link_id"]: a["can_edit"] for a in listed.json()["applications"]}
+        assert can_edit == {str(open_link): True, str(rejected_link): False}
+        assert refused.status_code == 409, refused.text
+        assert "finished with this application" in refused.json()["detail"]
+    finally:
+        await drop_employer(factory, employer)
+        await close_candidate_session(factory, candidate)
+        await engine.dispose()

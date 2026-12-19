@@ -27,6 +27,12 @@ THE FOUR SHAPES
      believe it. The classic mass-assignment bug: it needs no capability at
      all, only a field the schema quietly accepts.
 
+Since 2026-12-19 the RBAC 24 ceiling binds `require_capability` too, so a
+Recruiter is refused by the capability gate even with MANAGE_STAFF pinned on
+them. The HTTP cases below assert that refusal; the rank rules behind the gate
+are exercised directly (`test_the_rank_rule_refuses_every_climb`) and over HTTP
+by the roles that pass it: the Company Owner, the Company Admin and the HR Head.
+
 Shape 4 is asserted WITHOUT a database, because a Pydantic model that ignores
 an unknown field is a property of the model. The other three go through
 `app.main.app` and need one.
@@ -43,7 +49,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.api.companies import STAFF_ROLES, validate_staff_role
+from fastapi import HTTPException
+
+from app.api.companies import STAFF_ROLES, ensure_can_manage, validate_staff_role
 from app.api.deps import CurrentUser, get_current_user, get_tenant_db
 from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
@@ -87,6 +95,9 @@ def test_the_staff_body_has_no_tenant_or_permission_field_to_inject_into(
         # is not the caller's own tenant's, and a same-tenant composite
         # foreign key refuses it again in the database.
         "department_id",
+        # Migration 0152: display only. `services/reporting_lines` refuses an
+        # id outside the caller's tenant (test_staff_hierarchy).
+        "reports_to_id",
     }
     for forbidden in ("tenant_id", "permissions_json", "overrides", "status",
                       "firebase_uid", "id", "user_id"):
@@ -162,6 +173,37 @@ def test_a_recruiter_is_below_every_role_it_could_try_to_reach() -> None:
     assert role_hierarchy.can_manage(recruiter, Role.hiring_manager)
 
 
+@pytest.mark.parametrize(
+    "actor,target",
+    [
+        (Role.recruiter, Role.recruiter),            # a peer, or themselves
+        (Role.recruiter, Role.recruitment_manager),  # a superior, or a promotion
+        (Role.recruiter, Role.client),
+        (Role.recruitment_manager, Role.hr_manager),  # the same tier
+        (Role.recruitment_manager, Role.ceo),         # a leaf is the owner's
+        (Role.hiring_manager, Role.recruiter),
+        (Role.client, Role.client),
+        (Role.ceo, Role.interview_manager),           # a leaf manages nobody
+    ],
+)
+def test_the_rank_rule_refuses_every_climb(actor: Role, target: Role) -> None:
+    """`ensure_can_manage` itself, which the capability gate now reaches first
+    for every role that does not manage staff."""
+    with pytest.raises(HTTPException) as refused:
+        ensure_can_manage(actor, target)
+    assert refused.value.status_code == 403
+
+
+def test_the_rank_rule_still_admits_the_tier_beneath() -> None:
+    ensure_can_manage(Role.recruiter, Role.hiring_manager)
+    ensure_can_manage(Role.client, Role.ceo)
+
+
+def test_only_what_you_hold_can_be_granted() -> None:
+    held = {caps.VIEW_DATABANK}
+    assert role_hierarchy.grantable_capabilities(held) == held
+
+
 # ── Shapes 1 to 3, over HTTP ────────────────────────────────────────────────
 
 
@@ -193,11 +235,13 @@ async def _reachable() -> bool:
 
 
 class World:
-    """One tenant, four people: the climber, a peer, a superior, a
+    """One tenant, six people: the owner, the HR Head, the climber, a peer, a superior, a
     subordinate. Every shape needs a different one of them as its target."""
 
     def __init__(self) -> None:
         self.tenant = uuid.uuid4()
+        self.owner = uuid.uuid4()             # client
+        self.hr_head = uuid.uuid4()           # hr_manager
         self.recruiter = uuid.uuid4()
         self.peer_recruiter = uuid.uuid4()
         self.superior = uuid.uuid4()          # recruitment_manager
@@ -212,6 +256,8 @@ def world() -> Iterator[World]:
     w = World()
     sessions = _sessions()
     people = (
+        (w.owner, "client", "The Company Owner"),
+        (w.hr_head, "hr_manager", "The HR Head"),
         (w.recruiter, "recruiter", "Climbing Recruiter"),
         (w.peer_recruiter, "recruiter", "Peer Recruiter"),
         (w.superior, "recruitment_manager", "Their Manager"),
@@ -250,11 +296,8 @@ def world() -> Iterator[World]:
                                 "role": role,
                             },
                         )
-                    # The climber must hold MANAGE_STAFF, or every refusal
-                    # below would come from the capability gate and the
-                    # hierarchy would never be exercised at all. This is the
-                    # grant that makes the test about escalation rather than
-                    # about authentication.
+                    # The climber has MANAGE_STAFF pinned on them: the strongest
+                    # grant the data can express, which the ceiling must refuse.
                     await session.execute(
                         sa.text(
                             "UPDATE users SET permissions_json = "
@@ -293,6 +336,23 @@ class Caller:
             tenant_id=world.tenant,
             role=Role.recruiter,
             audience=AUDIENCE_ORG,
+        )
+
+
+    def as_owner(self, world: World) -> None:
+        self._act(world, world.owner, Role.client)
+
+    def as_manager(self, world: World, role: Role) -> uuid.UUID:
+        """The Company Admin or the HR Head. Returns their user id."""
+        user_id = {
+            Role.recruitment_manager: world.superior, Role.hr_manager: world.hr_head,
+        }[role]
+        self._act(world, user_id, role)
+        return user_id
+
+    def _act(self, world: World, user_id: uuid.UUID, role: Role) -> None:
+        self.principal = CurrentUser(
+            user_id=user_id, tenant_id=world.tenant, role=role, audience=AUDIENCE_ORG
         )
 
 
@@ -355,14 +415,39 @@ async def _stored_role(user_id: uuid.UUID) -> str:
                 ).scalar_one()
 
 
-#: Capabilities a Recruiter does not hold in the seeded matrix. Both are
-#: administrative: one edits the permission template itself, the other
-#: authorises a corporate mailbox to send as the company.
-NOT_HELD_BY_A_RECRUITER = (caps.EDIT_ROLE_PERMISSIONS, caps.AUTHORIZE_EMAIL_SENDERS)
+#: Capabilities the Company Owner does not hold: one edits the permission
+#: template itself, the other is a leader's own input.
+NOT_HELD_BY_THE_OWNER = (
+    caps.EDIT_ROLE_PERMISSIONS,
+    caps.AUTHOR_LEADERSHIP_INTELLIGENCE,
+)
 
 
-@pytest.mark.parametrize("capability", NOT_HELD_BY_A_RECRUITER)
-def test_a_recruiter_cannot_grant_a_capability_it_does_not_hold(
+def test_a_pinned_manage_staff_opens_nothing_for_a_recruiter(
+    client: Caller, world: World
+) -> None:
+    """The ceiling over the overlay, on every staff write, against somebody the
+    rank rule alone would let the Recruiter manage."""
+    target = f"{STAFF}/{world.subordinate}"
+    body = {"full_name": "Renamed", "role": "hiring_manager"}
+    new = {"email": "new@esc.test", "full_name": "New", "role": "hiring_manager"}
+    for method, url, payload in (
+        ("POST", STAFF, new),
+        ("PUT", target, body),
+        ("DELETE", target, None),
+        ("POST", f"{target}/resend-invite", None),
+        ("POST", f"{target}/reactivate", None),
+        ("GET", f"{target}/permissions", None),
+        ("PATCH", f"{target}/permissions", {"overrides": {}}),
+    ):
+        refused = client.http.request(method, url, json=payload)
+        assert refused.status_code == 403, (method, url, refused.text)
+        assert caps.MANAGE_STAFF in refused.json()["detail"]
+    assert _run(_stored_role(world.subordinate)) == "hiring_manager"
+
+
+@pytest.mark.parametrize("capability", NOT_HELD_BY_THE_OWNER)
+def test_nobody_can_grant_a_capability_they_do_not_hold(
     client: Caller, world: World, capability: str
 ) -> None:
     """SHAPE 1, and the rung that makes it a ladder.
@@ -373,21 +458,20 @@ def test_a_recruiter_cannot_grant_a_capability_it_does_not_hold(
     the only thing "hierarchy" can mean here.
 
     THE PREMISE IS PROVEN, NOT ASSUMED, and that is why the GET comes first.
-    An earlier draft of this test used `manage_billing`, which a Recruiter
-    DOES hold in the seeded matrix, so the grant succeeded and the test
-    reported a privilege escalation that was not one. Reading `grantable` off
-    the server first means a capability moving into the Recruiter's role
-    default fails here as a stale fixture rather than silently turning this
-    into a test of nothing.
+    Reading `grantable` off the server first means a capability moving into the
+    owner's role default fails here as a stale fixture rather than silently
+    turning this into a test of nothing. The actor is the Company Owner, who holds
+    the most, so what they lack nobody beneath them can grant either.
 
     The stored overlay is read back afterwards: a handler that answered 403
     after flushing would pass a status-only assertion and still have granted
     the capability.
     """
+    client.as_owner(world)
     mine = client.http.get(f"{STAFF}/{world.subordinate}/permissions")
     assert mine.status_code == 200, mine.text
     assert capability not in mine.json()["grantable"], (
-        f"{capability} is in this Recruiter's own set, so this test would "
+        f"{capability} is in the owner's own set, so this test would "
         f"prove nothing. Pick one they do not hold."
     )
 
@@ -417,9 +501,8 @@ def test_a_recruiter_cannot_grant_itself_anything(
 
 
 def test_a_recruiter_cannot_edit_a_peer(client: Caller, world: World) -> None:
-    """SHAPE 2. Equal rank, same tenant, and the actor holds MANAGE_STAFF, so
-    the only thing that can refuse this is the strictness of the comparison.
-    A `>=` where the code has `<` admits exactly this request."""
+    """SHAPE 2. Equal rank, same tenant. The strictness of the comparison itself
+    is pinned by `test_the_rank_rule_refuses_every_climb`."""
     refused = client.http.put(
         f"{STAFF}/{world.peer_recruiter}",
         json={"full_name": "Renamed By A Peer", "role": "hiring_manager"},
@@ -442,9 +525,8 @@ def test_a_recruiter_cannot_edit_a_superior(client: Caller, world: World) -> Non
 def test_a_recruiter_cannot_promote_itself(client: Caller, world: World) -> None:
     """SHAPE 3, through the edit route rather than the permissions route.
 
-    `update_staff` checks BOTH the role held now and the role being moved to,
-    and this exercises the first: the Recruiter's own row is not strictly
-    beneath them, so the request dies before the target role is considered.
+    Refused by the gate, and by rank behind it: the Recruiter's own row is not
+    strictly beneath them.
     """
     refused = client.http.put(
         f"{STAFF}/{world.recruiter}",
@@ -459,8 +541,7 @@ def test_a_recruiter_cannot_promote_a_subordinate_past_itself(
 ) -> None:
     """The indirect promotion, and the reason `update_staff` checks the TARGET
     role as well as the current one. The Hiring Manager IS beneath the
-    Recruiter and is therefore editable; what must be refused is the
-    destination."""
+    Recruiter; the destination is not."""
     refused = client.http.put(
         f"{STAFF}/{world.subordinate}",
         json={"full_name": "A Hiring Manager", "role": "recruitment_manager"},
@@ -500,6 +581,7 @@ def test_a_crafted_body_cannot_move_a_new_hire_into_another_tenant(
     serializer that simply never returns `tenant_id` would make a
     response-only assertion pass while the row sat in the wrong customer.
     """
+    client.as_owner(world)
     victim_tenant = uuid.uuid4()
     email = f"crafted-{uuid.uuid4().hex[:8]}@sarkarcorp.com"
     created = client.http.post(
@@ -535,22 +617,55 @@ def test_a_crafted_body_cannot_move_a_new_hire_into_another_tenant(
     assert not (overrides or {}), "the body granted a capability"
 
 
-def test_the_recruiter_can_still_do_the_thing_it_is_allowed_to_do(
+def test_the_owner_can_still_edit_a_subordinate(
     client: Caller, world: World
 ) -> None:
     """THE DIRECTION THAT MATTERS MOST.
 
     Every assertion above is a refusal, and a handler that refused everything
     would satisfy all of them. This is the one that fails if the hierarchy is
-    tightened into an outage: a Recruiter holding MANAGE_STAFF may edit a
-    Hiring Manager, who is strictly beneath them.
+    tightened into an outage: the Company Owner may edit a Hiring Manager, who
+    is strictly beneath them.
     """
+    client.as_owner(world)
     allowed = client.http.put(
         f"{STAFF}/{world.subordinate}",
         json={"full_name": "Renamed Legitimately", "role": "hiring_manager"},
     )
     assert allowed.status_code == 200, allowed.text
     assert allowed.json()["full_name"] == "Renamed Legitimately"
+
+
+@pytest.mark.parametrize("role", [Role.recruitment_manager, Role.hr_manager])
+def test_the_tier_beneath_the_owner_manages_only_those_beneath_it(
+    client: Caller, world: World, role: Role
+) -> None:
+    """The owner's statement of 2026-12-19: a Company Admin and an HR Head
+    invite and edit people below them, and nobody at or above their rank."""
+    me = client.as_manager(world, role)
+    edited = client.http.put(
+        f"{STAFF}/{world.subordinate}",
+        json={"full_name": "Moved By Their Manager", "role": "recruiter"},
+    )
+    assert edited.status_code == 200, edited.text
+    assert _run(_stored_role(world.subordinate)) == "recruiter"
+    invited = client.http.post(
+        STAFF,
+        json={
+            "email": f"below-{uuid.uuid4().hex[:8]}@example.com",
+            "full_name": "Invited Below",
+            "role": "recruiter",
+        },
+    )
+    assert invited.status_code == 201, invited.text
+
+    peer = world.hr_head if me == world.superior else world.superior
+    before = {who: _run(_stored_role(who)) for who in (peer, world.owner, me)}
+    for who in before:
+        body = {"full_name": "Renamed", "role": "recruiter"}
+        assert client.http.put(f"{STAFF}/{who}", json=body).status_code == 403
+        assert client.http.delete(f"{STAFF}/{who}").status_code == 403
+        assert _run(_stored_role(who)) == before[who]
 
 
 # ── A FINDING, recorded rather than fixed ───────────────────────────────────
@@ -587,6 +702,7 @@ def test_inviting_a_staff_member_is_not_a_500(client: Caller, world: World) -> N
     property as much as an availability one: it pushes customers towards
     sharing the one credential that works.
     """
+    client.as_owner(world)
     created = client.http.post(
         STAFF,
         json={

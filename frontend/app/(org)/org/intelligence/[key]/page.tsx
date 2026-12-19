@@ -20,6 +20,7 @@ import type {
   IntelligenceMetric,
 } from "@/lib/types";
 import { PageHeader } from "@/components/app-shell";
+import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingCards } from "@/components/page-primitives";
 
 const HEALTH_CHIP: Record<IntelligenceHealth, { label: string; tone: string }> = {
@@ -83,10 +84,6 @@ function MetricCard({ metric }: { metric: IntelligenceMetric }) {
       )}
       <dl className="mt-3 space-y-2 text-sm leading-snug">
         <div>
-          <dt className="font-semibold">Formula</dt>
-          <dd className="font-mono text-xs">{metric.formula}</dd>
-        </div>
-        <div>
           <dt className="font-semibold">Health bands</dt>
           <dd>{metric.thresholds}</dd>
         </div>
@@ -107,10 +104,12 @@ export default function IntelligenceDashboardPage() {
     null
   );
   const [error, setError] = React.useState<string | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     if (!params?.key) return;
     let active = true;
+    setError(null);
     apiGet<IntelligenceDashboardDetail>(
       `/intelligence/dashboards/${encodeURIComponent(params.key)}`
     )
@@ -123,7 +122,7 @@ export default function IntelligenceDashboardPage() {
     return () => {
       active = false;
     };
-  }, [params?.key]);
+  }, [params?.key, attempt]);
 
   return (
     <div>
@@ -135,7 +134,14 @@ export default function IntelligenceDashboardPage() {
         All dashboards
       </Link>
       {error ? (
-        <ErrorState description={error} />
+        <ErrorState
+          description={error}
+          action={
+            <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+              Retry
+            </Button>
+          }
+        />
       ) : detail === null ? (
         <LoadingCards count={3} />
       ) : (

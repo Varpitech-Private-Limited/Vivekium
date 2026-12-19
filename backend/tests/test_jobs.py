@@ -28,6 +28,7 @@ from app.schemas.jobs import (
     PublicJobOut,
 )
 from pydantic import ValidationError
+from tests.role_fixtures import assume_confirmed
 
 
 def _user(role: Role = Role.recruiter) -> CurrentUser:
@@ -457,6 +458,7 @@ class _PublicSession:
 
 @pytest.mark.asyncio
 async def test_public_read_returns_only_published(monkeypatch) -> None:
+    assume_confirmed(monkeypatch)
     published = Job(id=uuid.uuid4(), tenant_id=uuid.uuid4(), title="Data Eng",
                     department="Eng",
                     jd_json={"role": "pipelines"}, status=JobStatus.ratified,
@@ -690,6 +692,7 @@ class _PublishSession(_FakeSession):
 
 def _stub_publish_deps(monkeypatch) -> dict:
     calls: dict = {"tasks": []}
+    assume_confirmed(monkeypatch)
 
     async def _fake_audit(session, **kwargs):
         calls["audit"] = kwargs
@@ -1056,5 +1059,5 @@ async def test_job_creation_is_blocked_when_the_credit_pool_is_exhausted(
             session=_FakeSession(),
         )
     assert caught.value.status_code == 402
-    assert "credit" in caught.value.detail.lower()
-    assert "purchase" in caught.value.detail.lower()
+    assert "reports are used up" in caught.value.detail
+    assert "buy a plan" in caught.value.detail.lower()

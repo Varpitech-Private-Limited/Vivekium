@@ -144,6 +144,8 @@ export default function CustomersPage() {
   const [createErrors, setCreateErrors] = React.useState<
     Partial<Record<keyof OnboardForm, string>>
   >({});
+  // Errors appear on the first attempt to save, then clear as they are fixed.
+  const [createTried, setCreateTried] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
 
   const [detailId, setDetailId] = React.useState<string | null>(null);
@@ -218,6 +220,7 @@ export default function CustomersPage() {
   const onboard = async () => {
     const errors = validateOnboard(createForm);
     setCreateErrors(errors);
+    setCreateTried(true);
     if (Object.keys(errors).length) return;
     setCreating(true);
     try {
@@ -231,10 +234,11 @@ export default function CustomersPage() {
       setCreateOpen(false);
       setCreateForm(EMPTY_FORM);
       setCreateErrors({});
+      setCreateTried(false);
       toast({
         title: "Customer onboarded",
         description:
-          "The HR Head can create their account with the invited email using email/password or Google.",
+          "We emailed the Super Admin a join link to set their password and sign in.",
       });
       // Refetch rather than splice the new row in: the list is a server-side
       // filtered, sorted page, and a locally inserted row would sit in the
@@ -325,7 +329,7 @@ export default function CustomersPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <ExportXlsxButton
-              fileName="readypick-provider-customers"
+              fileName="vivekium-provider-customers"
               rows={customers.map((customer) => ({
                 customer: customer.name,
                 industry: customer.industry ?? "",
@@ -346,9 +350,8 @@ export default function CustomersPage() {
               <DialogHeader>
                 <DialogTitle>Onboard a new customer</DialogTitle>
                 <DialogDescription>
-                  Create the company profile and reserve its HR Head account.
-                  Credentials are handled by Firebase through email/password or
-                  Google sign-in.
+                  Create the company profile and its Super Admin account. We email
+                  that person a join link, and they choose their own password.
                 </DialogDescription>
               </DialogHeader>
               <OnboardFields
@@ -357,7 +360,7 @@ export default function CustomersPage() {
                 disabled={creating}
                 onChange={(next) => {
                   setCreateForm(next);
-                  setCreateErrors(validateOnboard(next));
+                  if (createTried) setCreateErrors(validateOnboard(next));
                 }}
               />
               <DialogFooter>
@@ -425,9 +428,17 @@ export default function CustomersPage() {
       ) : customers.length === 0 ? (
         <EmptyState
           icon={Building2}
-          title={showArchived ? "No archived customers" : "No customers found"}
+          title={
+            search
+              ? "No customers match this search"
+              : showArchived
+                ? "No archived customers"
+                : "No customers yet"
+          }
           description={
-            showArchived
+            search
+              ? "Try another company name, industry or owner, or clear the search."
+              : showArchived
               ? "Archived customers appear here. Nothing is deleted when a customer is archived."
               : "Onboard a company to see it here with its jobs and compliance records."
           }
@@ -439,19 +450,19 @@ export default function CustomersPage() {
             page body itself never scrolls sideways, and below md the rows are
             rendered as stacked cards instead. */}
         <div className="hidden md:block">
-          <Table>
+          <Table className="[&_td]:px-2.5 [&_th]:px-2.5">
             <TableHeader>
               <TableRow>
-                <TableHead className="min-w-[180px]">Company Name</TableHead>
+                <TableHead className="min-w-[160px]">Company Name</TableHead>
                 <TableHead>Industry</TableHead>
-                <TableHead className="min-w-[200px]">Primary Contact</TableHead>
-                <TableHead>Team</TableHead>
+                <TableHead className="min-w-[150px]">Primary Contact</TableHead>
+                <TableHead className="text-right">Team</TableHead>
                 <TableHead>Created</TableHead>
                 <TableHead className="text-right">Jobs Posted</TableHead>
                 <TableHead className="text-right">Jobs Closed</TableHead>
                 <TableHead className="text-right">Jobs Ongoing</TableHead>
                 <TableHead className="text-right">Candidates</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="sticky right-0 border-l border-border bg-secondary text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -483,15 +494,14 @@ export default function CustomersPage() {
                     </TableCell>
                     <TableCell>
                       <p className="text-sm">
-                        {customer.primary_contact.name ?? "HR Head"}
+                        {customer.primary_contact.name ?? "No contact name"}
                       </p>
                       <p className="text-xs">
                         {customer.primary_contact.email ?? "No email"}
                       </p>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {customer.team_size}{" "}
-                      {customer.team_size === 1 ? "member" : "members"}
+                    <TableCell className="text-right tabular-nums">
+                      {customer.team_size}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {new Date(customer.created_at).toLocaleDateString()}
@@ -508,38 +518,34 @@ export default function CustomersPage() {
                     <TableCell className="text-right tabular-nums">
                       {customer.analytics.total_candidates_interacted}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="sticky right-0 z-[1] border-l border-border bg-surface text-right">
                       <div className="flex justify-end gap-2">
                         <Button
                           variant="outline"
                           size="sm"
+                          className="px-2.5"
+                          aria-label={`Edit ${customer.name}`}
+                          title="Edit"
                           onClick={() => setEditing(customer)}
                         >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />{" "}
-                          Edit
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                         </Button>
                         <Button
                           variant="outline"
                           size="sm"
+                          className="px-2.5"
+                          aria-label={`${customer.status === "archived" ? "Unarchive" : "Archive"} ${customer.name}`}
+                          title={customer.status === "archived" ? "Unarchive" : "Archive"}
                           disabled={archivingId === customer.id}
                           onClick={() => void toggleArchive(customer)}
                         >
                           {customer.status === "archived" ? (
-                            <>
-                              <ArchiveRestore
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                              />{" "}
-                              Unarchive
-                            </>
+                            <ArchiveRestore
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
                           ) : (
-                            <>
-                              <Archive
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                              />{" "}
-                              Archive
-                            </>
+                            <Archive className="h-3.5 w-3.5" aria-hidden="true" />
                           )}
                         </Button>
                       </div>
@@ -582,7 +588,7 @@ export default function CustomersPage() {
                 }
               >
                 <p className="text-xs">
-                  {customer.primary_contact.name ?? "HR Head"},{" "}
+                  {customer.primary_contact.name ?? "No contact name"},{" "}
                   {customer.primary_contact.email ?? "no email"}
                 </p>
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
@@ -737,10 +743,10 @@ function OnboardFields({
         <FieldError message={errors.name} />
       </FormField>
       <FormField
-        label="HR Head email"
+        label="Super Admin email"
         htmlFor="customer-owner-email"
         required
-        hint="They can create their account with email/password or Google using this address."
+        hint="The company's first account. The join link goes to this address."
       >
         <Input
           id="customer-owner-email"
@@ -754,13 +760,16 @@ function OnboardFields({
         />
         <FieldError message={errors.client_email} />
       </FormField>
-      <FormField label="Industry" required>
+      <FormField label="Industry" htmlFor="customer-industry" required>
         <Select
           value={form.industry}
           disabled={disabled}
           onValueChange={(industry) => onChange({ ...form, industry })}
         >
-          <SelectTrigger aria-invalid={Boolean(errors.industry)}>
+          <SelectTrigger
+            id="customer-industry"
+            aria-invalid={Boolean(errors.industry)}
+          >
             <SelectValue placeholder="Select an industry" />
           </SelectTrigger>
           <SelectContent>

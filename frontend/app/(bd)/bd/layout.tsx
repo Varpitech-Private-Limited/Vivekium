@@ -3,7 +3,7 @@
 // Business Development Portal shell, the FOURTH portal (CLAUDE.md 2026-07-28).
 //
 //   Provider Portal   /admin   the ReadyPick owner's console
-//   Customer Portal   /org     a client company's dashboard
+//   Company Workspace   /org     a client company's dashboard
 //   Candidate Portal  /portal  the candidate surface
 //   BD Portal         /bd      this one: ReadyPick's own sales team
 //

@@ -3,7 +3,7 @@
 Vocabulary, kept strict the way the other three portals are:
 
     Provider Portal   the Vivekium owner's console over its customers
-    Customer Portal   a client company's own dashboard
+    Company Workspace   a client company's own dashboard
     Candidate Portal  the public candidate surface
     BD Portal         the sales pipeline that turns a LEAD into a customer
 

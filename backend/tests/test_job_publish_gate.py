@@ -12,8 +12,8 @@ from a SECOND connection after the request committed or rolled back:
   assignment on it, which is what every SCOPED cell of RBAC 24 reads, and so
   can publish it. A Recruiter who did not create it cannot, and neither can an
   HR Manager (RBAC 24 NO*).
-* Publication names EVERY missing step, in order: the JD and the saved
-  skills. The SWOT is NOT a step (CONTRACT v10): a job with no SWOT, or an
+* Publication names EVERY missing step, in order: the JD, the saved skills
+  and the confirmed role. The SWOT is NOT a step (CONTRACT v10): a job with no SWOT, or an
   unsaved one, publishes.
 * Create asks Sutra for a skills draft from its JD, after the commit
   (CONTRACT v10), and dispatches nothing else.
@@ -36,6 +36,7 @@ from app.models.enums import Role
 from app.schemas.jobs import PUBLISH_IS_SEPARATE_DETAIL
 from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
+from tests.role_fixtures import confirm_role_committed
 
 MUST, NICE, BEHAV = "must_have", "nice_to_have", "behavioural"
 SAVED_SKILLS = [
@@ -95,6 +96,7 @@ async def _make_publishable(world: fx.World, job_id) -> None:
         "WHERE id = :j",
         ctx='{"role_summary": "", "generated_by": "sutra"}', j=job_id,
     )
+    await confirm_role_committed(fx.sessions(), job_id)
 
 
 # ── Create saves a draft ─────────────────────────────────────────────────────
@@ -124,6 +126,9 @@ async def test_create_saves_a_draft_assigns_the_creator_and_asks_only_for_a_draf
         api.acting_as("recruiter", Role.recruiter)
         response = await api.http.post(http.JOBS, json=CREATE_BODY)
     assert response.status_code == 201, response.text
+    # A draft has no posting window: the column's creation default is not one.
+    assert response.json()["posting_status"] is None
+    assert response.json()["posting_start_date"] is None
     job_id = uuid.UUID(response.json()["id"])
     job = await _job(job_id)
     assert job["lifecycle_state"] == "DRAFT"
@@ -166,14 +171,14 @@ async def test_a_super_admin_creator_is_not_assigned(world) -> None:
 
 
 async def test_publish_names_every_missing_step_in_order(world) -> None:
-    w = await world(swot_saved=False)
+    w = await world(swot_saved=False, role_confirmed=False)
     await http.sql(w, "UPDATE jobs SET jd_markdown = '## Description' WHERE id = :j", j=w.job)
     async with http.api(w) as api:
         response = await api.http.post(f"{http.JOBS}/{w.job}/publish")
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == (
-        "Before this job can be published, write and save the job description "
-        "and save the skills."
+        "Before this job can be published, write and save the job description, "
+        "save the skills and confirm the role on the Leaders tab."
     )
     assert (await _job(w.job))["ratified_at"] is None
 
