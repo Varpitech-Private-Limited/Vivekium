@@ -23,22 +23,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
 import { Separator } from "@/components/ui/separator";
 import { ComplianceDocumentsSection } from "@/components/compliance-documents-section";
 import { CustomerActivitySection } from "@/components/customer-activity-section";
 
-const ROLE_LABELS: Record<string, string> = {
-  recruitment_manager: "Recruitment Manager",
-  hr_manager: "HR Manager",
-  recruiter: "Recruiter",
-  hiring_manager: "Hiring Manager",
-  // RBAC_SPECIFICATION.md 5 and 13, added 2026-08-29. A job may have several.
-  interview_manager: "Interview Manager",
-  ceo: "CEO",
-  md: "MD",
-  functional_head: "Functional Head",
-  client: "Company Admin",
-};
+const ROLE_LABELS: Record<string, string> = COMPANY_ROLE_LABELS;
 
 function Field({ label, value }: { label: string; value?: string | null }) {
   return (

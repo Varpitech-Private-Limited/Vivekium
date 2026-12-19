@@ -16,6 +16,7 @@
 // THERE IS NO GOOGLE HERE. Every company role signs in with an email and
 // password, and the server refuses Google for one whatever this page shows.
 
+import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
 import * as React from "react";
 import { Check, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
 import { signInWithEmailAndPassword } from "firebase/auth";
@@ -55,16 +56,7 @@ type InviteInfo = {
   status: "pending";
 };
 
-const ROLE_LABELS: Partial<Record<string, string>> = {
-  recruitment_manager: "Recruitment Manager",
-  hr_manager: "HR Manager",
-  recruiter: "Recruiter",
-  hiring_manager: "Hiring Manager",
-  interview_manager: "Interview Manager",
-  ceo: "CEO",
-  md: "MD",
-  functional_head: "Functional Head",
-};
+const ROLE_LABELS: Partial<Record<string, string>> = COMPANY_ROLE_LABELS;
 
 function roleLabel(role: string): string {
   return ROLE_LABELS[role] ?? "team member";

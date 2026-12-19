@@ -11,19 +11,22 @@
  *
  * Two shapes, as on the server:
  *   - the operational CHAIN, where a role manages every role strictly below
- *     it (Super Admin, then Recruitment Manager beside HR Manager, then
- *     Recruiter, Hiring Manager, Interview Manager);
+ *     it (Company Owner, then Company Admin beside HR Head, then Recruiter,
+ *     Hiring Manager, Interviewer);
  *   - the leadership LEAVES (CEO, MD, Functional Head), directly beneath the
- *     Super Admin, managed by the Super Admin and nobody else, managing nobody.
+ *     Company Owner, managed by the owner and nobody else, managing nobody.
  */
 import type { Role, StaffRole } from "@/lib/types";
 
-export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
-  recruitment_manager: "Recruitment Manager",
-  hr_manager: "HR Manager",
+/** The one place a company role gets its name (docs/ROLES.md; the server's copy
+ * is `role_hierarchy.ROLE_LABELS`). */
+export const COMPANY_ROLE_LABELS: Record<StaffRole | "client", string> = {
+  client: "Company Owner",
+  recruitment_manager: "Company Admin",
+  hr_manager: "HR Head",
   recruiter: "Recruiter",
   hiring_manager: "Hiring Manager",
-  interview_manager: "Interview Manager",
+  interview_manager: "Interviewer",
   ceo: "CEO",
   md: "MD",
   functional_head: "Functional Head",
@@ -65,6 +68,16 @@ export function manageableRoles(actor: Role | null | undefined): StaffRole[] {
   if (actorRank === undefined) return [];
   const chain = CHAIN_ORDER.filter((role) => (CHAIN_RANK[role] ?? -1) > actorRank);
   return actor === "client" ? [...chain, ...LEADERSHIP_ROLES] : chain;
+}
+
+/** Whether `report` may report to `manager`: the same level or higher, and a
+ * leader to the Company Owner only. The server refuses the rest. */
+export function canReportTo(report: StaffRole, manager: Role): boolean {
+  if ((LEADERSHIP_ROLES as readonly string[]).includes(report)) {
+    return manager === "client";
+  }
+  const managerRank = CHAIN_RANK[manager];
+  return managerRank !== undefined && managerRank <= (CHAIN_RANK[report] ?? -1);
 }
 
 /** A plausible mobile number: digits, an optional leading plus, spaces and
