@@ -11,7 +11,7 @@
 | `release-20261219-0b7fd80324b3` | Everything in PR 171; migrations `0152` and `0153`, after a database snapshot | Success |
 | `release-20261219-0891ce6235ef` | PR 174: the demo defects and cross-host links | Success |
 
-Checked on the live addresses after the second release:
+Checked on the live addresses. The pages, health and logs were read after the second release, the links and open roles after the first:
 
 - 40 pages of `vivekium.com`, `app.vivekium.com` and `demo.vivekium.com` at 1440 and again at 390: no overflow, no page error, and no demo request to another origin or to `/api`. The only console error is the sign-in `401` described below.
 - 62 links: 60 answer 200, the 2 LinkedIn addresses answer 999 to scripts.
