@@ -111,6 +111,11 @@ def test_the_flat_model_diverges_only_where_24_says_so() -> None:
         # sender list's write, and a role's VIEW grant equals its MANAGE
         # grant, so the new read diverges exactly where the write already did.
         "view_email_senders",
+        # Hear the leaders, set the results (migration 0153): the HR Manager
+        # runs a job's leaders and confirms its role; a Recruiter does not.
+        "invite_job_leaders",
+        "view_job_leader_inputs",
+        "confirm_role_brief",
         # (Drishti's authoring capability diverged here until 2026-09-29;
         # the capability left with Drishti's code, migration 0135.)
     }

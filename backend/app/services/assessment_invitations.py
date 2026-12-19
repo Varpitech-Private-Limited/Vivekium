@@ -149,10 +149,10 @@ async def invite_batch(
         raise InvitationRefused(404, "Job not found")
     if job["closed_at"] is not None:
         raise InvitationRefused(409, CLOSED_DETAIL)
-    if not await role_gate.is_confirmed(session, job_id):
-        raise InvitationRefused(409, role_gate.NOT_CONFIRMED_DETAIL)
     if job["assessment_status"] != READY_FOR_CANDIDATES:
         raise InvitationRefused(409, NOT_READY_DETAIL)
+    if not await role_gate.is_confirmed(session, job_id):
+        raise InvitationRefused(409, role_gate.NOT_CONFIRMED_DETAIL)
 
     # The same application ticked twice is one application, invited once.
     requested = list(dict.fromkeys(link_ids))

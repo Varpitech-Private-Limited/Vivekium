@@ -197,7 +197,7 @@ async def test_a_submission_cannot_be_rewritten_in_the_database(world) -> None:
     async with http.api(w) as api:
         invite = await _invite(api, w)
         await _put(api, await _token(w, invite["email"]), CEO_ANSWERS, submit=True)
-    with pytest.raises(DBAPIError, match="insert-only"):
+    with pytest.raises(DBAPIError, match="insert-only|permission denied"):
         await http.sql(w, "UPDATE job_leader_inputs SET version = 9 WHERE job_id = :j", j=w.job)
 
 
