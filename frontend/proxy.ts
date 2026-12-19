@@ -151,6 +151,8 @@ const PORTAL_BY_ROLE: Record<string, string> = {
   functional_head: "/org",
 };
 
+const PORTALS = ["/admin", "/bd", "/org", "/portal"];
+
 const PORTAL_BY_AUDIENCE: Record<string, string> = {
   "pickready:owner": "/admin",
   "pickready:org": "/org",
@@ -225,11 +227,25 @@ export function proxy(request: NextRequest) {
     // because a company account cannot sign in on the candidate one.
     url.pathname =
       pathname === "/org" || pathname.startsWith("/org/") ? "/company/login" : "/login";
+    url.search = "";
     // Carry the QUERY too, not just the path. A destination like
     // /portal/assessments/<id>?from=email loses its meaning without it, and
     // the whole point of `next` is that the person lands where they were
     // going rather than on a generic dashboard.
     url.searchParams.set("next", pathname + request.nextUrl.search);
+    return NextResponse.redirect(url);
+  }
+
+  // Somebody else's portal would render its menu around a page of refusals.
+  // The platform owner may also open /bd, whose endpoints accept them.
+  const home = portalFromAccessToken(
+    (request.cookies.get("__Host-pr_access") ?? request.cookies.get("pr_access"))?.value
+  );
+  const portal = PORTALS.find((root) => under(pathname, [root]));
+  if (home && portal && portal !== home && !(home === "/admin" && portal === "/bd")) {
+    const url = request.nextUrl.clone();
+    url.pathname = home;
+    url.search = "";
     return NextResponse.redirect(url);
   }
 
