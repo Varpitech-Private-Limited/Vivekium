@@ -9,10 +9,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FormField } from "@/components/ui/form";
 import { Textarea } from "@/components/ui/textarea";
 import { day } from "@/lib/demo-sim/format";
-import { KIND_LABEL, finishedAssessments, isLocked, kindOf, reclassify, type Kind } from "@/lib/demo-sim/provider";
+import { KIND_LABEL, isLocked, reclassify } from "@/lib/demo-sim/provider";
 import { useDemo } from "@/lib/demo-sim/store";
 import type { Job } from "@/lib/demo-sim/types";
-import { companyName } from "@/lib/demo-sim/workspace";
+import { companyName, kindOf, reportsUsed, type Kind } from "@/lib/demo-sim/workspace";
 import { DataTable } from "../../_components/data-table";
 import { DemoPage } from "../../_components/demo-shell";
 import { useRun } from "../../_components/workspace";
@@ -63,7 +63,7 @@ export default function ClassificationPage() {
   const target = queue.find(({ job }) => job.id === openId);
   const split = state.companies.map((company) => {
     const ofKind = (kind: Kind) => state.jobs.filter((job) => job.companyId === company.id && kindOf(state, job) === kind);
-    const used = (kind: Kind) => ofKind(kind).reduce((sum, job) => sum + finishedAssessments(state, job.id), 0);
+    const used = (kind: Kind) => reportsUsed(state.workspaces.find((item) => item.companyId === company.id), kind);
     return { key: company.id, cells: [company.name, ofKind("STEM").length, ofKind("NON_STEM").length, used("STEM"), used("NON_STEM")] };
   });
 

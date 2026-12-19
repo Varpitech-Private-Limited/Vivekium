@@ -25,9 +25,9 @@ function reason(job: JobVolumes): string | null {
 }
 
 export default function CompanyDashboardPage() {
-  const { state, company } = useWorkspace();
+  const { state } = useWorkspace();
   const [sort, setSort] = React.useState<{ key: keyof JobVolumes; desc: boolean }>({ key: "applied", desc: true });
-  const jobs = company ? jobVolumes(state, company.id) : [];
+  const jobs = jobVolumes(state);
   const sorted = [...jobs].sort((a, b) => {
     const [left, right] = [a[sort.key], b[sort.key]];
     const order = typeof left === "string" ? left.localeCompare(String(right)) : left - Number(right);

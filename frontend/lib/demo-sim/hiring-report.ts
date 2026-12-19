@@ -4,6 +4,7 @@
 // answers, not from a reading of them; the demo has no model.
 import type { VHintParameter, VHintReport } from "@/components/vhint/types";
 import { findCandidate, findJob } from "./actions";
+import { mustHaveEvidence, mustHaveGrade } from "./assessment";
 import { day } from "./format";
 import { NEXT_STEP, setupOf, workspace } from "./hiring";
 import { CHECK_ITEMS, type EmploymentCheck } from "./seed-hiring";
@@ -56,19 +57,14 @@ export function buildReport(state: DemoState, application: Application): VHintRe
   const checks = state.hiring.checks.filter((check) => check.candidateId === application.candidateId);
   const decision = state.hiring.decisions[application.id];
 
-  const spoken = turns.map((turn) => turn.answer ?? "").join(" ").toLowerCase();
-  const written = JSON.stringify([profile.skills, profile.experience]).toLowerCase();
-  const evidence = setup.skills.must.map((name) => ({
-    name,
-    status: spoken.includes(name.toLowerCase()) ? "Demonstrated" : written.includes(name.toLowerCase()) ? "Partly shown" : "Not shown",
-  }));
+  const evidence = mustHaveEvidence(setup.skills.must, profile, turns);
   const focus = PARAMETERS.filter((name) => report.parameters[name].grade !== "Very High");
 
   const parameter = (name: Parameter): VHintParameter => {
     const { grade, note } = report.parameters[name];
     const base: VHintParameter = { label: name, grade, emphasis: "Moderate", summary: note, probes: PROBES[name] };
     if (name === "Job-based requirements" && evidence.length) {
-      base.sub = [{ key: "must_have_skills", label: "Must-have skills", grade, text: "What the answers and the resume show for each skill this role needs.", evidence }];
+      base.sub = [{ key: "must_have_skills", label: "Must-have skills", grade: mustHaveGrade(evidence), text: "What the answers and the resume show for each skill this role needs.", evidence }];
     }
     if (name === "Performance outcomes") {
       base.outcomes = analysis.outcomes.filter(Boolean).map((text, index) => {
@@ -107,7 +103,7 @@ export function buildReport(state: DemoState, application: Application): VHintRe
       summary: report.summary,
       focus,
       first_questions: (focus.length ? focus : PARAMETERS).slice(0, 3).map((name) => PROBES[name][0]),
-      must_have_cap_applied: false,
+      must_have_cap_applied: evidence.some((item) => item.status === "Not shown"),
     },
     parameters: Object.fromEntries(KEYS.map((key, index) => [key, parameter(PARAMETERS[index])])) as VHintReport["parameters"],
     qa: Object.fromEntries(

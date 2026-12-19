@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { finishAssessment } from "./actions";
+import { advance, agreeToAssessment, finishAssessment, moveStage } from "./actions";
 import { ALERTS, DASHBOARDS } from "./intelligence";
 import { createSeed } from "./seed";
 import { PLANS, addMonths } from "./seed-workspace";
@@ -293,14 +293,17 @@ describe("reports and plans", () => {
     expect(balance(nw())).toBe(51);
   });
 
-  it("takes reports already owed out of the next purchase", () => {
-    nw().lots.forEach((lot) => (lot.left = 0));
-    nw().ledger = [];
-    finishAssessment(s, "app-john-backend");
-    expect(balance(nw())).toBe(-1);
-    buyPlan(s, OWNER, "starter");
-    expect(balance(nw())).toBe(47);
-    expect(lotsLeft()).toBe(47);
+  it("never goes below zero: without a report nobody is invited, starts or finishes, on either side", () => {
+    adjustReports(s, NW, -balance(nw()), "Test", "Priya Sample");
+    const none = /Northwind Example Pvt Ltd has no reports left/;
+    expect(() => finishAssessment(s, "app-john-backend")).toThrow(none);
+    expect(() => agreeToAssessment(s, "app-john-backend", ["Yes"], false)).toThrow(none);
+    expect(() => advance(s, "app-john-frontend")).toThrow(none);
+    expect(() => moveStage(s, "app-sam-backend", "Action needed")).toThrow(none);
+    expect([balance(nw()), lotsLeft()]).toEqual([0, 0]);
+    adjustReports(s, NW, 1, "Test", "Priya Sample");
+    advance(s, "app-john-frontend");
+    expect(s.applications.find((item) => item.id === "app-john-frontend")?.stage).toBe("Action needed");
   });
 
   it("adjusts with a reason, never below zero", () => {
@@ -347,6 +350,6 @@ describe("the other pages", () => {
     expect(DASHBOARDS).toHaveLength(18);
     for (const metric of DASHBOARDS.flatMap((item) => item.metrics)) expect(metric.status === "no_data", metric.id).toBe(Boolean(metric.reason));
     expect(ALERTS[0].status).toBe("red");
-    expect(JSON.stringify(DASHBOARDS)).not.toMatch(/\u2014|credit|Bodha|Sutra|Yukti|Vaada|Miti|Siddhi|Drishti/);
+    expect(JSON.stringify(DASHBOARDS)).not.toMatch(/\u2014|credit|no-numbers|in the product|table,|agent prompts|metric dictionary|Bodha|Sutra|Yukti|Vaada|Miti|Siddhi|Drishti/);
   });
 });

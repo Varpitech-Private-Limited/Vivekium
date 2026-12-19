@@ -179,6 +179,27 @@ describe("the five stages", () => {
   });
 });
 
+describe("the progress line", () => {
+  it("marks only the stages an application reached before it closed", async () => {
+    api.apiGet.mockResolvedValue({
+      applications: [
+        {
+          ...row("l1", "Data Engineer"),
+          status: "rejected",
+          timeline: [
+            { status: "applied", label: "Applied", at: "2026-09-20T10:00:00+00:00" },
+            { status: "shortlisted", label: "Shortlisted", at: "2026-09-21T10:00:00+00:00" },
+            { status: "rejected", label: "Closed", at: "2026-09-22T10:00:00+00:00" },
+          ],
+        },
+      ],
+    });
+    render(<PortalApplicationsPage />);
+    const steps = within(await screen.findByRole("list", { name: "Application progress" })).getAllByRole("listitem");
+    expect(steps.map((step) => step.getAttribute("data-mark"))).toEqual(["done", "done", "skipped", "skipped", "now"]);
+  });
+});
+
 describe("what a card says at each point", () => {
   const show = async (changes: Record<string, unknown>) => {
     api.apiGet.mockResolvedValue({

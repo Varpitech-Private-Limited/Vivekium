@@ -359,10 +359,8 @@ async def candidate_stagnation(
 # ── The registry ────────────────────────────────────────────────────────────
 
 _NO_NUMERIC_INTERVIEW_SCORES = (
-    "Interviewer evaluations in this product are verdict words, not numeric "
-    "scores (the no-numbers rule), so a score dispersion cannot exist to "
-    "measure. A rubric-anchored numeric scorecard would have to be introduced "
-    "first."
+    "Interviewers give their view in words, not scores, so how far they differ "
+    "from each other cannot be measured."
 )
 
 METRICS: dict[str, MetricDefinition] = {
@@ -385,7 +383,7 @@ METRICS: dict[str, MetricDefinition] = {
             no_data_reason="No submitted profile has received a decision yet.",
             proxy_note=(
                 "Measured from application creation to the first pipeline "
-                "decision; there is no separate present-to-HM step."
+                "decision."
             ),
         ),
         MetricDefinition(
@@ -669,8 +667,7 @@ METRICS: dict[str, MetricDefinition] = {
             title="Talent Migration Flow",
             formula=(
                 "Inbound and outbound talent movement by source and "
-                "destination company (no formula is defined by the metric "
-                "dictionary)"
+                "destination company"
             ),
             unit="companies",
             thresholds="No health bands are defined for this metric",
@@ -683,9 +680,7 @@ METRICS: dict[str, MetricDefinition] = {
             metric_id="RECRUITER_LOAD",
             title="Active Requisition Load per Recruiter",
             formula=(
-                "Open requisitions assigned per recruiter (no formula is "
-                "defined by the metric dictionary; the nudge threshold is 18 "
-                "requisitions per recruiter)"
+                "Open requisitions assigned per recruiter"
             ),
             unit="requisitions",
             thresholds=(
@@ -720,8 +715,7 @@ METRICS: dict[str, MetricDefinition] = {
             title="Cost per Hire",
             formula=(
                 "CPH = (Internal Hiring Expenses + External Hiring Expenses) "
-                "/ Total Hires (no health bands are defined by the metric "
-                "dictionary)"
+                "/ Total Hires"
             ),
             unit="currency",
             thresholds="No health bands are defined for this metric",

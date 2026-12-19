@@ -25,6 +25,7 @@ const CONSENTS = [
   "My assessment recordings will be stored and may be accessed by this employer for its hiring decision.",
   "All information I have provided is accurate and complete.",
 ];
+const sentence = (refused: unknown) => (refused instanceof Error ? refused.message : "That did not work. Please try again.");
 const JOIN_STAY = ["How soon could you join?", "What would make you stay in a role for several years?", "Is there anything that could stop you from joining?"];
 
 const edit = (id: string, change: (assessment: Assessment) => void) => (draft: DemoState) => {
@@ -75,11 +76,17 @@ const Back = () => (
 function ConsentStep({ application, company }: { application: Application; company: string }) {
   const [ticked, setTicked] = React.useState<string[]>([]);
   const [copy, setCopy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
   const begin = async () => {
     setBusy(true);
-    await act((draft) => agreeToAssessment(draft, application.id, CONSENTS, copy));
+    try {
+      await act((draft) => agreeToAssessment(draft, application.id, CONSENTS, copy));
+    } catch (refused) {
+      setError(sentence(refused));
+      setBusy(false);
+    }
   };
 
   return (
@@ -114,6 +121,7 @@ function ConsentStep({ application, company }: { application: Application; compa
           <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={copy} onChange={(event) => setCopy(event.target.checked)} />
           <span>I would like a copy of my analysis once the decision is made. This is optional.</span>
         </label>
+        {error ? <p role="alert" className="font-medium text-destructive">{error}</p> : null}
         <div className="flex flex-wrap gap-3">
           <Button size="lg" disabled={busy || ticked.length < CONSENTS.length} onClick={() => void begin()}>
             {busy ? "Recording" : "I agree to each of these"}
@@ -175,16 +183,21 @@ function Conversation({ application, job }: { application: Application; job: Job
       return;
     }
     setBusy(true);
-    await act((draft) => {
-      edit(application.id, (assessment) => {
-        assessment.status = "in progress";
-        assessment.turns.push({ ...current, answer: text });
-      })(draft);
-      const row = draft.applications.find((item) => item.id === application.id);
-      if (row && nextTurn(job, row.assessment.turns) === null) finishAssessment(draft, application.id);
-    });
-    setAnswer("");
-    setBusy(false);
+    try {
+      await act((draft) => {
+        edit(application.id, (assessment) => {
+          assessment.status = "in progress";
+          assessment.turns.push({ ...current, answer: text });
+        })(draft);
+        const row = draft.applications.find((item) => item.id === application.id);
+        if (row && nextTurn(job, row.assessment.turns) === null) finishAssessment(draft, application.id);
+      });
+      setAnswer("");
+    } catch (refused) {
+      setError(sentence(refused));
+    } finally {
+      setBusy(false);
+    }
     box.current?.focus();
   };
 

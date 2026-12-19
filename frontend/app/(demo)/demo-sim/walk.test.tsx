@@ -5,7 +5,9 @@ import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } f
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@/components/ui/toast";
+import { moveStage } from "@/lib/demo-sim/actions";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
+import { adjustReports } from "@/lib/demo-sim/workspace";
 import { JOHN } from "@/lib/demo-sim/seed";
 
 const nav = vi.hoisted(() => ({ path: "/demo-sim", params: {} as Record<string, string>, push: vi.fn() }));
@@ -140,6 +142,23 @@ describe("the journey", () => {
     await waitFor(() => expect(getState().applications.find((a) => a.id === "app-john-data")?.stage).toBe("In process"));
   });
 
+  it("ticks only the stages reached when an application is withdrawn", async () => {
+    update((draft) => moveStage(draft, "app-john-data", "Closed", "Withdrawn"));
+    await open("./candidate/applications/page.tsx");
+    const card = screen.getByRole("link", { name: "Data Analyst" }).closest("li") as HTMLElement;
+    const steps = within(within(card).getByRole("list", { name: "Application stages" })).getAllByRole("listitem");
+    expect(steps.map((step) => step.textContent)).toEqual(["Applied done", "In process not reached", "Action needed not reached", "Decision not reached", "Withdrawn now"]);
+  });
+
+  it("gives the candidate side the same refusal when the company has no reports", async () => {
+    update((draft) => adjustReports(draft, "co-northwind", -52, "Test", "Priya Sample"));
+    await open("./candidate/applications/page.tsx");
+    const card = screen.getByRole("link", { name: "Frontend Engineer" }).closest("li") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "Advance status" }));
+    expect((await screen.findAllByText(/Northwind Example Pvt Ltd has no reports left/)).length).toBeGreaterThan(0);
+    expect(getState().applications.find((a) => a.id === "app-john-frontend")?.stage).toBe("In process");
+  });
+
   it("signs out, and says so to a candidate who comes back", async () => {
     await open("./candidate/page.tsx");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Sign out" })));
@@ -219,6 +238,13 @@ describe("the company and provider pages", () => {
     cleanup();
     await open("./provider/billing/page.tsx");
     expect(screen.getAllByRole("button", { name: "View invoice DEMO-0005" }).length).toBeGreaterThan(0);
+  });
+
+  it("writes reports that lapsed since the last visit to the statement", async () => {
+    update((draft) => void (draft.workspaces[0].lots[0].expiresAt = "2020-01-01T00:00:00.000Z"));
+    await open("./company/billing/page.tsx");
+    expect(getState().workspaces[0].ledger.filter((row) => row.event === "expired")).toMatchObject([{ delta: -4 }]);
+    expect(getState().workspaces[0].lots[0].left).toBe(0);
   });
 
   it("opens a customer and adjusts their reports", async () => {

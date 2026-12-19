@@ -91,7 +91,7 @@ describe("seed", () => {
 describe("an application", () => {
   it("walks all five stages, telling the candidate each time", () => {
     const s = createSeed();
-    const id = apply(s, JOHN, "job-sales");
+    const id = apply(s, JOHN, "job-finance");
     for (let i = 0; i < 4; i += 1) advance(s, id);
     const application = s.applications.find((a) => a.id === id);
     expect(application?.history.map((event) => event.stage)).toEqual([...STAGES]);

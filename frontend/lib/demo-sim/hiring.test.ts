@@ -5,10 +5,9 @@ import { apply, deleteCandidate, sendEmail } from "./actions";
 import { renderEmail } from "./emails";
 import { JOHN, createSeed } from "./seed";
 import {
-  acceptInvitation, advanceForCompany, aiMatch, answerCheck, closeJob, confirmRole, createJob, draftJd, duplicateJob, editBrief, employersToAsk, familyFor, inviteLeader, jobStatus,
-  leaderLink, openedByLeader, passDueDate, publishBlockers, publishJob, recordDecision, registerCompany, remindLeader, resendLeader, revokeLeader, saveAnalysis, saveJd, saveSkills, inviteToAssessment,
-  sendCheck, setArchived, setDueDate, staffInvitation, submitLeader, workspace,
+  acceptInvitation, advanceForCompany, aiMatch, answerCheck, closeJob, confirmRole, createJob, draftJd, duplicateJob, editBrief, employersToAsk, familyFor, inviteLeader, jobStatus, leaderLink, openedByLeader, passDueDate, publishBlockers, publishJob, recordDecision, registerCompany, remindLeader, resendLeader, revokeLeader, saveAnalysis, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, setDueDate, staffInvitation, submitLeader, workspace, currentJobs,
 } from "./hiring";
+import { jobVolumes } from "./dashboard";
 import { buildReport, evidenceOf, reportText } from "./hiring-report";
 import { consolidate, emptyBrief, leaderStatus, missingForConfirm, NO_ANSWERS, notUsed, type Answers, type LeaderInvite, type LeaderType } from "./leader-brief";
 import { PARAMETERS, type DemoState } from "./types";
@@ -256,6 +255,47 @@ describe("the analysis", () => {
     saveAnalysis(s, JOB, { ...setup(s, "job-backend").analysis, locked: false }, true);
     expect(setup(s).analysis.locked).toBe(true);
     expect(() => saveAnalysis(s, JOB, setup(s).analysis, false)).toThrow("locked");
+  });
+});
+
+describe("which jobs a person sees", () => {
+  it("is a Functional Head's own department, on every summary, and everything for the rest", () => {
+    const s = seeded();
+    const titles = () => workspace(s).jobs.map((item) => item.title);
+    expect(titles()).toContain("Data Analyst");
+    s.session.company = "p-functional";
+    expect(titles().sort()).toEqual(["Fleet Platform Lead", "Frontend Engineer", "Senior Backend Engineer"]);
+    expect(jobVolumes(s).map((item) => item.title)).not.toContain("Data Analyst");
+  });
+
+  it("leaves archived jobs out of the summaries and keeps them on the Jobs page", () => {
+    const s = seeded();
+    setArchived(s, "job-data", true);
+    expect(currentJobs(s).map((item) => item.id)).not.toContain("job-data");
+    expect(jobVolumes(s).map((item) => item.id)).not.toContain("job-data");
+    expect(workspace(s).jobs.map((item) => item.id)).toContain("job-data");
+  });
+});
+
+describe("must-have skills", () => {
+  it("never carry a better word than the evidence beneath them", () => {
+    const s = seeded();
+    advanceForCompany(s, "app-john-backend");
+    advanceForCompany(s, "app-riya-data");
+    const read = s.applications.filter((item) => item.assessment.report);
+    expect(read.length).toBeGreaterThan(4);
+    for (const item of read) {
+      const report = buildReport(s, item)!;
+      const [skills] = report.parameters.A.sub ?? [];
+      const order = ["Very High", "High", "Medium", "Low"];
+      expect(order.indexOf(report.parameters.A.grade)).toBeGreaterThanOrEqual(order.indexOf(skills.grade));
+      if (skills.evidence?.some((skill) => skill.status === "Not shown")) {
+        expect(["Medium", "Low"]).toContain(skills.grade);
+        expect(["Medium", "Low"]).toContain(report.overall.phrase);
+      }
+    }
+    const jane = buildReport(s, read.find((item) => item.id === "app-jane-backend")!)!;
+    expect(jane.parameters.A.sub?.[0].evidence?.map((skill) => skill.status)).toEqual(["Demonstrated", "Demonstrated", "Demonstrated"]);
   });
 });
 

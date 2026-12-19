@@ -13,7 +13,7 @@ A copy of the product that runs entirely in the browser with invented data. It i
 
 ## Data
 
-One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-demo-v1`.
+One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-demo-v2`.
 
 | Call | Use |
 |---|---|
@@ -65,7 +65,8 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `bd.ts`), so
 - `seed-hiring.ts`: types and sample data. It imports no actions, or the store would load before its seed.
 - A job reaches candidates only while its `status` is `Open`; `hiring.ts` keeps that in step with publishing, closing and archiving.
 - A `staff_invite` email links to `company/join` by its own id. Add the person with `inviteStaff`, or a new company's owner with `addOwner`; the email, the join page and the Staff page then show the same person.
-- `inviteToAssessment` refuses while the company has no reports. Finishing the assessment uses one.
+- `moveStage` refuses to invite, and an assessment refuses to start or finish, while the company has no reports. Finishing one uses a report, and the statement keeps its role type: Billing, classification and cost all count `reportsUsed`.
+- Read jobs through `workspace(state).jobs`, or `currentJobs(state)` without the archived ones. Both leave out what a Functional Head may not see.
 
 Leader guests are personas with `portal: "leader"`; the hub opens the latest form they still have to answer.
 

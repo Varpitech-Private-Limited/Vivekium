@@ -5,6 +5,7 @@ import * as React from "react";
 import { EmptyState, Section } from "@/components/page-primitives";
 import { Badge } from "@/components/ui/badge";
 import { findCandidate } from "@/lib/demo-sim/actions";
+import { currentJobs, workspace } from "@/lib/demo-sim/hiring";
 import { useDemo } from "@/lib/demo-sim/store";
 import { STAGES } from "@/lib/demo-sim/types";
 import { DemoPage } from "../_components/demo-shell";
@@ -13,8 +14,8 @@ import { DemoPage } from "../_components/demo-shell";
 export default function CompanyOverview() {
   const state = useDemo();
   const me = state.personas.find((persona) => persona.id === state.session.company);
-  const company = state.companies.find((item) => item.name === me?.organisation);
-  const jobs = state.jobs.filter((job) => job.companyId === company?.id);
+  const { company } = workspace(state);
+  const jobs = currentJobs(state);
 
   return (
     <DemoPage title={company?.name ?? "Company"} description={me ? `You are viewing as ${me.name}, ${me.role}. ${me.about}` : undefined}>
