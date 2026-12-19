@@ -1057,4 +1057,4 @@ async def test_job_creation_is_blocked_when_the_credit_pool_is_exhausted(
         )
     assert caught.value.status_code == 402
     assert "reports are used up" in caught.value.detail
-    assert "purchase" in caught.value.detail.lower()
+    assert "buy a plan" in caught.value.detail.lower()

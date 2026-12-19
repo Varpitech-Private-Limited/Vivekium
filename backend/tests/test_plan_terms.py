@@ -57,8 +57,8 @@ async def _age_lots(session, tenant: Tenant, by: timedelta) -> None:
     """Move every lot into the past, as though it had been bought earlier."""
     await session.execute(
         text(
-            "UPDATE credit_lots SET issued_at = issued_at - :by, "
-            "expires_at = expires_at - :by WHERE tenant_id = :t"
+            "UPDATE credit_lots SET issued_at = issued_at - CAST(:by AS interval), "
+            "expires_at = expires_at - CAST(:by AS interval) WHERE tenant_id = :t"
         ),
         {"by": by, "t": str(tenant.id)},
     )
@@ -192,9 +192,5 @@ async def test_two_trials_at_once_settle_only_one() -> None:
         async with factory() as session:
             await _bypass(session)
             assert await _reports(session, await session.get(Tenant, tenant_id)) == 20
-            await session.execute(
-                text("DELETE FROM tenants WHERE id = :t"), {"t": str(tenant_id)}
-            )
-            await session.commit()
     finally:
         await engine.dispose()
