@@ -16,9 +16,10 @@ import { FormField } from "@/components/ui/form";
 import { Textarea } from "@/components/ui/textarea";
 import { findCandidate, findJob, moveStage } from "@/lib/demo-sim/actions";
 import { day, moment } from "@/lib/demo-sim/format";
-import { advanceForCompany, aiMatch, can, canInvite, selectForAssessment, setupOf, workspace, writeToCandidate } from "@/lib/demo-sim/hiring";
+import { advanceForCompany, aiMatch, canInvite, inviteToAssessment, setupOf, workspace, writeToCandidate } from "@/lib/demo-sim/hiring";
 import { update, useDemo } from "@/lib/demo-sim/store";
 import { STAGES, type Application, type DemoState, type Stage } from "@/lib/demo-sim/types";
+import { holds } from "@/lib/demo-sim/workspace";
 import { StageTrack } from "../../../_components/stage-track";
 import { SELECT, useAction } from "./use-action";
 
@@ -48,7 +49,7 @@ export function Pipeline({ applications, showJob = false, empty }: { application
   const { me } = workspace(useDemo());
   const { busy, error, run } = useAction();
   const [picked, setPicked] = React.useState<string[]>([]);
-  const mayMove = can(me, "pipeline");
+  const mayMove = holds(me, "update_pipeline_status");
   const ready = applications.filter((item) => picked.includes(item.id) && canInvite(item)).map((item) => item.id);
 
   if (applications.length === 0) return <EmptyState icon={UserRound} {...empty} />;
@@ -59,7 +60,7 @@ export function Pipeline({ applications, showJob = false, empty }: { application
         <div className="flex flex-wrap items-center gap-3">
           <Button
             disabled={busy !== null || ready.length === 0}
-            onClick={() => void run("invite", "Assessment invitations sent", (draft) => selectForAssessment(draft, ready)).then((sent) => sent && setPicked([]))}
+            onClick={() => void run("invite", "Assessment invitations sent", (draft) => inviteToAssessment(draft, ready)).then((sent) => sent && setPicked([]))}
           >
             <Send aria-hidden="true" /> {busy ? "Sending" : "Send assessment invitations"}
           </Button>
@@ -148,13 +149,13 @@ function Row({ application, showJob, mayMove, picked, onPick }: { application: A
                 value={stage}
                 onChange={(event) => {
                   const next = event.target.value as Stage;
-                  void run("move", `${name} moved to ${next}`, (draft) => moveStage(draft, id, next));
+                  void run("move", `${name} moved to ${next}`, (draft) => (next === "Action needed" ? inviteToAssessment(draft, [id]) : moveStage(draft, id, next)));
                 }}
               >
                 {OPEN_STAGES.map((item) => <option key={item}>{item}</option>)}
               </select>
               {invitable ? (
-                <Button size="sm" variant="outline" disabled={busy !== null} aria-label={`Invite ${name} to the assessment`} onClick={() => void run("assess", `${name} is invited to the assessment`, (draft) => selectForAssessment(draft, [id]))}>
+                <Button size="sm" variant="outline" disabled={busy !== null} aria-label={`Invite ${name} to the assessment`} onClick={() => void run("assess", `${name} is invited to the assessment`, (draft) => inviteToAssessment(draft, [id]))}>
                   Invite to assessment
                 </Button>
               ) : null}

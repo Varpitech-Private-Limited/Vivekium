@@ -5,8 +5,9 @@
 import type { VHintParameter, VHintReport } from "@/components/vhint/types";
 import { findCandidate, findJob } from "./actions";
 import { day } from "./format";
-import { can, NEXT_STEP, setupOf, workspace } from "./hiring";
+import { NEXT_STEP, setupOf, workspace } from "./hiring";
 import { CHECK_ITEMS, type EmploymentCheck } from "./seed-hiring";
+import { holds } from "./workspace";
 import { PARAMETERS, type Application, type CandidateProfile, type DemoState, type Grade, type Parameter } from "./types";
 
 const KEYS = ["A", "B", "C", "D"] as const;
@@ -134,7 +135,7 @@ export function buildReport(state: DemoState, application: Application): VHintRe
       requirements: { pay_range: pay, joining_window: limit ? `Up to ${limit} days` : NOT_SET, work_mode_location: wantedMode },
     },
     decision: decision ? { choice: decision.choice, reason: decision.reason || null, at: decision.at } : null,
-    can_decide: can(workspace(state).me, "decide"),
+    can_decide: holds(workspace(state).me, "decide_profile"),
     join_stay: {
       title: "Join and Stay",
       footnote: "Based on what the candidate told us. Not a promise.",

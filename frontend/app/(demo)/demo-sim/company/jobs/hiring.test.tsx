@@ -51,8 +51,10 @@ afterEach(() => {
 });
 
 it("a leader answers, HR settles the disagreement and confirms, and only then can the job be published", async () => {
+  update((draft) => void (draft.session.company = "p-owner"));
   await open(<JobPage />, FLEET);
   expect(button("Publish job").disabled).toBe(true);
+  update((draft) => void (draft.session.company = "p-hr"));
   expect(screen.getAllByText("settle the disagreement on: What the role will be judged on").length).toBeGreaterThan(0);
 
   await open(<LeaderPage />, { token: "job-fleet-rahul" });
@@ -85,6 +87,9 @@ it("a leader answers, HR settles the disagreement and confirms, and only then ca
   fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Confirm the role" }));
   await screen.findByText(/Meera Sample confirmed this role/);
 
+  // The HR Head confirms the role; a Recruiter or the Company Owner publishes.
+  expect(screen.queryByRole("button", { name: "Publish job" })).toBeNull();
+  update((draft) => void (draft.session.company = "p-recruiter"));
   await open(<JobPage />, FLEET);
   fireEvent.click(button("Publish job"));
   fireEvent.click(await screen.findByRole("button", { name: "Create application link" }));

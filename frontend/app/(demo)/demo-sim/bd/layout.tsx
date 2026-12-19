@@ -4,6 +4,7 @@ import { Building2, Send, Settings, Sparkles, UserRoundSearch } from "lucide-rea
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DemoShell } from "../_components/demo-shell";
+import { BDGate } from "../_components/workspace";
 
 const ROOT = "/demo-sim/bd";
 
@@ -21,7 +22,7 @@ export default function BDLayout({ children }: { children: React.ReactNode }) {
           { href: `${ROOT}/settings`, label: "Settings", icon: Settings },
         ]}
       >
-        {children}
+        <BDGate>{children}</BDGate>
       </DemoShell>
     </TooltipProvider>
   );

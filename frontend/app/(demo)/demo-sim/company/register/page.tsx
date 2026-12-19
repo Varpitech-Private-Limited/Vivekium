@@ -9,16 +9,19 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { registerCompany } from "@/lib/demo-sim/hiring";
+import { PLANS } from "@/lib/demo-sim/seed-workspace";
 import { latency, useLoaded } from "@/lib/demo-sim/store";
+import { inr } from "@/lib/demo-sim/workspace";
 import { EntryCard } from "../../_components/entry-card";
 import { SELECT, useAction } from "../jobs/_parts/use-action";
 
 const CODE = "123456";
+const [TRIAL] = PLANS;
 const INDUSTRIES = ["Technology", "Healthcare", "Manufacturing", "Financial services", "Retail", "Education", "Other"];
 const TITLES = {
   details: ["Register your company", "Create a company workspace. You will own it and can invite your team."],
   code: ["Check your email", `The product would email you a security code. In this demo it is ${CODE}.`],
-  plan: ["Choose your plan", "A paid plan activates a company and gives it a fixed number of reports. Nothing is charged here."],
+  plan: ["Choose your plan", "A plan gives a company its reports. Every new company can start with one Trial. Nothing is charged here."],
   done: ["Your company is ready", "Your registration is finished. No password is needed in this demo."],
 } as const;
 
@@ -88,12 +91,12 @@ export default function RegisterPage() {
       {step === "plan" ? (
         <div className="space-y-4">
           <section aria-labelledby="pilot" className="space-y-2 rounded-xl border border-border p-5 text-sm">
-            <h2 id="pilot" className="text-subheading font-semibold">Sample pilot</h2>
-            <p>For trying the workspace with one or two jobs. Each V-HINT Analysis uses reports from the plan.</p>
+            <h2 id="pilot" className="text-subheading font-semibold">{TRIAL.name}</h2>
+            <p>{TRIAL.reports} reports for {inr(TRIAL.price)} plus GST. Each V-HINT Analysis uses one. Other plans are on the Billing page.</p>
           </section>
           <InlineError>{error}</InlineError>
           <div className="flex flex-wrap gap-2">
-            <Button size="lg" disabled={busy !== null} onClick={() => void start()}>{busy ? "Setting up" : "Start the sample pilot"}</Button>
+            <Button size="lg" disabled={busy !== null} onClick={() => void start()}>{busy ? "Setting up" : "Simulate buying the Trial"}</Button>
             {error ? <Button size="lg" variant="outline" onClick={() => setStep("details")}>Change the details</Button> : null}
           </div>
         </div>

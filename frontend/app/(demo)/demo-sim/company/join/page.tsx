@@ -10,6 +10,7 @@ import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { acceptInvitation, staffInvitation } from "@/lib/demo-sim/hiring";
 import { useDemo, useLoaded } from "@/lib/demo-sim/store";
+import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
 import { EntryCard } from "../../_components/entry-card";
 import { useAction } from "../jobs/_parts/use-action";
 
@@ -39,26 +40,27 @@ function Join() {
       </EntryCard>
     );
   }
-  const { email } = found;
+  const { email, member } = found;
+  const joined = member.status === "active";
   const name = edited ?? email.toName;
 
   const accept = async (event: React.FormEvent) => {
     event.preventDefault();
     setChecked(true);
     if (!name.trim()) return;
-    if (await run("join", `You joined ${email.data.company}`, (draft) => acceptInvitation(draft, invite, name.trim()))) router.push("/demo-sim/company");
+    if (await run("join", joined ? "Welcome back" : `You joined ${email.data.company}`, (draft) => acceptInvitation(draft, invite, name.trim()))) router.push("/demo-sim/company");
   };
   return (
-    <EntryCard title={`Join ${email.data.company}`} description={`${email.data.inviter} invited you as ${email.data.staffRole}. No password is needed in this demo.`}>
+    <EntryCard title={`Join ${email.data.company}`} description={joined ? `${member.name} has already joined.` : `${email.data.inviter} invited you as ${COMPANY_ROLE_LABELS[member.role]}. No password is needed in this demo.`}>
       <form onSubmit={accept} noValidate className="space-y-5">
         <FormField label="Full name" htmlFor="join-name" required error={checked && !name.trim() ? "Enter your name." : null}>
-          <Input id="join-name" maxLength={120} value={name} onChange={(event) => setEdited(event.target.value)} />
+          <Input id="join-name" maxLength={120} readOnly={joined} value={joined ? member.name : name} onChange={(event) => setEdited(event.target.value)} />
         </FormField>
         <FormField label="Email address" htmlFor="join-email" hint="The invitation belongs to this address.">
           <Input id="join-email" type="email" readOnly value={email.to} />
         </FormField>
         <InlineError>{error}</InlineError>
-        <Button type="submit" size="lg" className="w-full" disabled={busy !== null}>{busy ? "Joining" : "Accept and join"}</Button>
+        <Button type="submit" size="lg" className="w-full" disabled={busy !== null}>{busy ? "Joining" : joined ? "Open the workspace" : "Accept and join"}</Button>
       </form>
     </EntryCard>
   );

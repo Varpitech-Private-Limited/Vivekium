@@ -15,15 +15,17 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { joinStayBody, JoinStayFields, joinStayForm } from "@/components/vhint/join-stay-fields";
 import { findCandidate } from "@/lib/demo-sim/actions";
-import { can, draftOutcomes, missingForLock, saveAnalysis } from "@/lib/demo-sim/hiring";
+import { draftOutcomes, missingForLock, saveAnalysis } from "@/lib/demo-sim/hiring";
 import type { AnalysisSettings, JobSetup } from "@/lib/demo-sim/seed-hiring";
 import { latency } from "@/lib/demo-sim/store";
 import { PARAMETERS, type Job } from "@/lib/demo-sim/types";
+import { holds } from "@/lib/demo-sim/workspace";
 import { DemoPage } from "../../../../_components/demo-shell";
 import { SELECT, useAction } from "../../_parts/use-action";
 import { JobNotFound, useJob } from "../../_parts/use-job";
 
-const GRADES = ["Junior", "Mid", "Senior", "Leadership", "CXO"];
+/** The levels the analysis settings use. Not the words an analysis is graded in. */
+const JOB_LEVELS = ["Junior", "Mid", "Senior", "Leadership", "CXO"];
 const WORK_MODES = ["Work from office", "Work from home", "Hybrid"];
 const NUMBERS = ["one", "two", "three", "four", "five"];
 
@@ -56,7 +58,7 @@ export default function VHintJobPage() {
           )}
         </Section>
         {/* Saving or locking starts the fields again from what was kept. */}
-        <SettingsCard key={JSON.stringify(setup.analysis)} job={job} setup={setup} mayEdit={can(me, "decide")} />
+        <SettingsCard key={JSON.stringify(setup.analysis)} job={job} setup={setup} mayEdit={holds(me, "edit_job_philosophy")} />
       </div>
     </DemoPage>
   );
@@ -98,7 +100,7 @@ function SettingsCard({ job, setup, mayEdit }: { job: Job; setup: JobSetup; mayE
       <ReadOnlyNotice canEdit={mayEdit} resource="the settings of this analysis" />
       {locked ? <p className="text-sm" role="status">These settings are locked. The lock cannot be removed.</p> : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        {choose("grade", "Job grade", GRADES)}
+        {choose("grade", "Job grade", JOB_LEVELS)}
         {text("joiningDays", "Joining window (days)", "number")}
         {choose("workMode", "Work mode", WORK_MODES)}
         {text("location", "Work location")}

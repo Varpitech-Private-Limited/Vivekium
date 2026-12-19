@@ -5,13 +5,14 @@ import { apply, deleteCandidate, sendEmail } from "./actions";
 import { renderEmail } from "./emails";
 import { JOHN, createSeed } from "./seed";
 import {
-  acceptInvitation, advanceForCompany, aiMatch, answerCheck, can, closeJob, confirmRole, createJob, draftJd, duplicateJob, editBrief, employersToAsk, familyFor, inviteLeader, jobStatus,
-  leaderLink, openedByLeader, passDueDate, publishBlockers, publishJob, recordDecision, registerCompany, remindLeader, resendLeader, revokeLeader, saveAnalysis, saveJd, saveSkills, selectForAssessment,
+  acceptInvitation, advanceForCompany, aiMatch, answerCheck, closeJob, confirmRole, createJob, draftJd, duplicateJob, editBrief, employersToAsk, familyFor, inviteLeader, jobStatus,
+  leaderLink, openedByLeader, passDueDate, publishBlockers, publishJob, recordDecision, registerCompany, remindLeader, resendLeader, revokeLeader, saveAnalysis, saveJd, saveSkills, inviteToAssessment,
   sendCheck, setArchived, setDueDate, staffInvitation, submitLeader, workspace,
 } from "./hiring";
 import { buildReport, evidenceOf, reportText } from "./hiring-report";
 import { consolidate, emptyBrief, leaderStatus, missingForConfirm, NO_ANSWERS, notUsed, type Answers, type LeaderInvite, type LeaderType } from "./leader-brief";
 import { PARAMETERS, type DemoState } from "./types";
+import { adjustReports, balance, holds, inviteStaff, setActive, workspaceFor } from "./workspace";
 
 const JOB = "job-fleet";
 const seeded = () => {
@@ -165,7 +166,7 @@ describe("applying by link", () => {
     expect(() => saveJd(s, JOB, job(s).jd)).toThrow("were fixed on");
     expect(() => saveSkills(s, JOB, setup(s).skills)).toThrow("were fixed on");
 
-    selectForAssessment(s, [id]);
+    inviteToAssessment(s, [id]);
     expect(s.emails[0].template).toBe("candidate_action_needed");
     advanceForCompany(s, id);
     const application = s.applications.find((item) => item.id === id)!;
@@ -260,33 +261,56 @@ describe("the analysis", () => {
 
 describe("people in the workspace", () => {
   it("gives each role only its own work", () => {
-    const person = (id: string) => createSeed().personas.find((persona) => persona.id === id);
-    expect(can(person("p-hr"), "leaders")).toBe(true);
-    expect(can(person("p-recruiter"), "leaders")).toBe(false);
-    expect(can(person("p-manager"), "decide")).toBe(true);
-    expect(can(person("p-interviewer"), "edit")).toBe(false);
-    expect(can(undefined, "edit")).toBe(false);
+    const s = seeded();
+    const may = (id: string, capability: string) => {
+      s.session.company = id;
+      return holds(workspace(s).me, capability);
+    };
+    expect(may("p-hr", "invite_job_leaders")).toBe(true);
+    expect(may("p-hr", "publish_job")).toBe(false);
+    expect(may("p-recruiter", "publish_job")).toBe(true);
+    expect(may("p-recruiter", "invite_job_leaders")).toBe(false);
+    expect(may("p-interviewer", "edit_job_description")).toBe(false);
+    expect(may("nobody", "edit_job_description")).toBe(false);
+    s.session.company = "p-manager";
+    expect(() => recordDecision(s, "app-jane-backend", "Hold", "Because")).toThrow("does not record the decision");
   });
 
   it("registers a company once, with an empty workspace", () => {
     const s = seeded();
     const given = { name: "Jamie Sample", email: "jamie@example.com", company: "Maple Example Co", industry: "Retail" };
     registerCompany(s, given);
-    expect(workspace(s)).toMatchObject({ me: { role: "Company Owner" }, company: { name: "Maple Example Co" }, jobs: [] });
+    expect(workspace(s)).toMatchObject({ me: { role: "client", status: "active" }, company: { name: "Maple Example Co" }, jobs: [] });
+    expect(s.personas.at(-1)).toMatchObject({ role: "Company Owner", organisation: "Maple Example Co" });
+    expect(balance(workspaceFor(s, workspace(s).company!.id))).toBe(20);
     expect(() => registerCompany(s, given)).toThrow("already registered");
   });
 
-  it("accepts any staff invitation email by its id", () => {
+  it("invites nobody to an assessment without reports, and uses one for each analysis", () => {
     const s = seeded();
-    const company = "Northwind Example Pvt Ltd";
-    sendEmail(s, { to: "new.person@northwind.example", toName: "New Person", from: company, template: "staff_invite", data: { company, inviter: "Asha Sample", staffRole: "Recruiter" } });
+    const northwind = workspaceFor(s, "co-northwind");
+    const before = balance(northwind);
+    advanceForCompany(s, "app-sam-backend");
+    expect(balance(northwind)).toBe(before);
+    advanceForCompany(s, "app-sam-backend");
+    expect(s.applications.find((item) => item.id === "app-sam-backend")?.assessment.report).toBeTruthy();
+    expect(balance(northwind)).toBe(before - 1);
+    adjustReports(s, "co-northwind", 1 - before, "Test", "Priya Sample");
+    for (const invite of [() => inviteToAssessment(s, ["app-john-frontend"]), () => advanceForCompany(s, "app-john-frontend")]) expect(invite).toThrow("no reports left");
+  });
+
+  it("lets a person invited on the Staff page join from the email, once", () => {
+    const s = seeded();
+    const invited = inviteStaff(s, "p-hr", { name: "N Person", email: "new.person@northwind.example", phone: "", role: "recruiter", department: null });
     const { id } = s.emails[0];
     expect(renderEmail(s.emails[0]).action?.href).toBe(`/demo-sim/company/join?invite=${id}`);
     const before = s.personas.length;
     acceptInvitation(s, id, "New Person");
-    acceptInvitation(s, id, "New Person");
+    acceptInvitation(s, id, "Somebody Else");
     expect(s.personas).toHaveLength(before + 1);
-    expect(workspace(s).me).toMatchObject({ name: "New Person", role: "Recruiter" });
+    expect(workspace(s).me).toMatchObject({ id: invited, name: "New Person", role: "recruiter", status: "active" });
+    setActive(s, "p-hr", invited, false);
+    expect(staffInvitation(s, id)).toBeNull();
     expect(staffInvitation(s, "e-1")).toBeNull();
   });
 });

@@ -12,10 +12,11 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { can, draftSkills, draftSwot, saveDetails, saveJd, saveSkills, saveSwot, type JobDetails } from "@/lib/demo-sim/hiring";
+import { draftSkills, draftSwot, saveDetails, saveJd, saveSkills, saveSwot, type JobDetails } from "@/lib/demo-sim/hiring";
 import { BUCKETS, SWOT, type Bucket, type JobSetup, type SwotKey } from "@/lib/demo-sim/seed-hiring";
 import { latency } from "@/lib/demo-sim/store";
-import type { Company, Job, Persona } from "@/lib/demo-sim/types";
+import type { Company, Job } from "@/lib/demo-sim/types";
+import { holds, type StaffMember } from "@/lib/demo-sim/workspace";
 import { detailsProblem, JdFields, JobDetailsFields } from "./job-fields";
 import { PublishCard } from "./publish-card";
 import { useAction } from "./use-action";
@@ -24,7 +25,7 @@ export interface JobProps {
   job: Job;
   setup: JobSetup;
   company: Company;
-  me: Persona | undefined;
+  me: StaffMember | undefined;
   /** Why the JD and skills can no longer change, or null while they can. */
   frozen: string | null;
 }
@@ -89,7 +90,7 @@ function JdCard({ job, me, frozen }: JobProps) {
   return (
     <Section
       title="Job description"
-      actions={can(me, "edit") && !frozen && !draft ? <Button size="sm" variant="outline" onClick={() => setDraft(job.jd)}><Pencil aria-hidden="true" /> Edit description</Button> : null}
+      actions={holds(me, "edit_job_description") && !frozen && !draft ? <Button size="sm" variant="outline" onClick={() => setDraft(job.jd)}><Pencil aria-hidden="true" /> Edit description</Button> : null}
       contentClassName="space-y-4 text-sm"
     >
       {draft ? (
@@ -100,7 +101,7 @@ function JdCard({ job, me, frozen }: JobProps) {
         </form>
       ) : (
         <>
-          {frozen ? null : <ReadOnlyNotice canEdit={can(me, "edit")} resource="this job description" />}
+          {frozen ? null : <ReadOnlyNotice canEdit={holds(me, "edit_job_description")} resource="this job description" />}
           <JobDescriptionSummary jd={{ ...job.jd, skills: [] }} />
         </>
       )}
@@ -127,7 +128,7 @@ function DetailsCard({ job, setup, me, frozen }: JobProps) {
       title="Job details"
       description="The grade decides which assessment candidates receive."
       actions={
-        can(me, "edit") && !frozen && !draft ? (
+        holds(me, "edit_job_description") && !frozen && !draft ? (
           <Button size="sm" variant="outline" onClick={() => setDraft({ title, department, location, mode, grade, period, reportingTo })}><Pencil aria-hidden="true" /> Edit details</Button>
         ) : null
       }
@@ -164,7 +165,7 @@ function SkillsCard({ job, setup, me, frozen }: JobProps) {
   const [draft, setDraft] = React.useState<JobSetup["skills"] | null>(null);
   const [drafting, setDrafting] = React.useState(false);
   const skills = draft ?? setup.skills;
-  const editable = can(me, "skills") && !frozen;
+  const editable = holds(me, "edit_must_have_skills") && !frozen;
   const empty = Object.values(skills).every((list) => list.length === 0);
 
   const suggest = async () => {
@@ -197,7 +198,7 @@ function SkillsCard({ job, setup, me, frozen }: JobProps) {
               ? "Saved. Every candidate on this job is assessed against these skills."
               : "Not saved yet. The job cannot be published until the skills are saved."}
       </p>
-      {frozen ? null : <ReadOnlyNotice canEdit={can(me, "skills")} resource="the skills for this job" />}
+      {frozen ? null : <ReadOnlyNotice canEdit={holds(me, "edit_must_have_skills")} resource="the skills for this job" />}
       <div className="grid gap-6 lg:grid-cols-3">
         {(Object.keys(BUCKETS) as Bucket[]).map((bucket) => (
           <SkillList key={bucket} bucket={bucket} skills={skills[bucket]} editable={editable} onChange={(list) => setDraft({ ...skills, [bucket]: list })} />
@@ -279,7 +280,7 @@ function SwotCard({ job, setup, me }: JobProps) {
   const [draft, setDraft] = React.useState<JobSetup["swot"] | null>(null);
   const [drafting, setDrafting] = React.useState(false);
   const swot = draft ?? setup.swot;
-  const editable = can(me, "edit");
+  const editable = holds(me, "edit_swot");
 
   const generate = async (keys: SwotKey[]) => {
     setDrafting(true);

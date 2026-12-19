@@ -11,9 +11,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { day } from "@/lib/demo-sim/format";
-import { applyPath, can, closeJob, createApplyLink, jobStatus, publishBlockers, publishJob } from "@/lib/demo-sim/hiring";
+import { applyPath, closeJob, createApplyLink, jobStatus, publishBlockers, publishJob } from "@/lib/demo-sim/hiring";
 import { JOHN } from "@/lib/demo-sim/seed";
 import { update, useDemo } from "@/lib/demo-sim/store";
+import { holds } from "@/lib/demo-sim/workspace";
 import type { JobProps } from "./jd-tab";
 import { useAction } from "./use-action";
 
@@ -22,7 +23,7 @@ export function PublishCard({ job, setup, me, onLeaders }: JobProps & { onLeader
   const { busy, error, run } = useAction();
   const status = jobStatus(setup);
   const missing = publishBlockers(job, setup);
-  const mayPublish = can(me, "publish");
+  const mayPublish = holds(me, "publish_job");
   const steps = [
     { label: "Job description", done: Boolean(job.jd.description.trim()) },
     { label: "Skills saved", done: setup.skillsSaved },

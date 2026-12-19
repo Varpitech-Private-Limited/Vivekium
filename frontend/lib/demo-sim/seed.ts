@@ -3,6 +3,7 @@
 // are the 90000 block, and nothing here is copied from a customer.
 import { PROGRESS_FLAGS, type BDLead, type BDSocialSource } from "@/lib/bd-types";
 import resume from "./resume.json";
+import { WORKSPACE_PERSONAS, createWorkspaceSeed } from "./seed-workspace";
 import { hiringEmails, hiringJobs, hiringSeed, withAnswers } from "./seed-hiring";
 import {
   PARAMETERS,
@@ -293,16 +294,18 @@ export function createSeed(now: Date = new Date()): DemoState {
 
   return {
     version: 1,
+    ...createWorkspaceSeed(daysAgo),
     session: { candidate: JOHN, company: "p-owner", leader: "p-md", bd: "p-bd", provider: "p-provider" },
     personas: [
       { id: JOHN, portal: "candidate", name: "John Doe", role: "Candidate", email: john, organisation: "Looking for a role", about: "Applies to jobs, takes the assessment and follows every update." },
       { id: "p-owner", portal: "company", name: "Asha Sample", role: "Company Owner", email: "asha.sample@northwind.example", organisation: northwind, about: "Owns the workspace, the plan and every permission in it." },
-      { id: "p-admin", portal: "company", name: "Vikram Sample", role: "Company Admin", email: "vikram.sample@northwind.example", organisation: northwind, about: "Runs the workspace day to day and manages the team." },
-      { id: "p-hr", portal: "company", name: "Meera Sample", role: "HR Head", email: "meera.sample@northwind.example", organisation: northwind, about: "Owns hiring across departments and confirms each role." },
+      { id: "p-admin", portal: "company", name: "Vikram Sample", role: "Company Admin", email: "vikram.sample@northwind.example", organisation: northwind, about: "Runs the workspace day to day and manages the team below." },
+      { id: "p-hr", portal: "company", name: "Meera Sample", role: "HR Head", email: "meera.sample@northwind.example", organisation: northwind, about: "Owns hiring across departments, confirms each role and manages the team below." },
       { id: "p-functional", portal: "company", name: "Rahul Sample", role: "Functional Head", email: "rahul.sample@northwind.example", organisation: northwind, about: "Says what the function needs from each role." },
-      { id: "p-manager", portal: "company", name: "Divya Sample", role: "Hiring Manager", email: "divya.sample@northwind.example", organisation: northwind, about: "Writes the JD, reads each analysis and records the decision." },
-      { id: "p-recruiter", portal: "company", name: "Arjun Sample", role: "Recruiter", email: "arjun.sample@northwind.example", organisation: northwind, about: "Finds candidates, keeps them informed and moves them forward." },
+      { id: "p-manager", portal: "company", name: "Divya Sample", role: "Hiring Manager", email: "divya.sample@northwind.example", organisation: northwind, about: "Writes the JD and reads each analysis." },
+      { id: "p-recruiter", portal: "company", name: "Arjun Sample", role: "Recruiter", email: "arjun.sample@northwind.example", organisation: northwind, about: "Publishes jobs, keeps candidates informed and records decisions." },
       { id: "p-interviewer", portal: "company", name: "Leela Sample", role: "Interviewer", email: "leela.sample@northwind.example", organisation: northwind, about: "Reads the analysis and probing questions before an interview." },
+      ...WORKSPACE_PERSONAS,
       { id: "p-md", portal: "leader", name: "Kavya Example", role: "Managing Director (guest)", email: "kavya.example@northwind.example", organisation: northwind, about: "Adds business expectations to a role from a guest link." },
       { id: "p-ceo", portal: "leader", name: "Nikhil Example", role: "Chief Executive (guest)", email: "nikhil.example@northwind.example", organisation: northwind, about: "Says what success in the role means for the company." },
       { id: "p-cxo", portal: "leader", name: "Tara Example", role: "CXO (guest)", email: "tara.example@northwind.example", organisation: northwind, about: "Adds the view of the wider leadership team." },
@@ -367,6 +370,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       email("e-8", "leader_submitted", "Meera Sample", "meera.sample@northwind.example", northwind, 6, { ...leaders, leader: "Nikhil Example", leaderRole: "Chief Executive" }),
       email("e-7", "leader_reminder", "Tara Example", "tara.example@northwind.example", northwind, 7, { ...leaders, leaderRole: "CXO", due: "tomorrow", link: "/demo-sim/leader/job-backend-tara" }),
       email("e-6", "leader_invite", "Kavya Example", "kavya.example@northwind.example", northwind, 9, { ...leaders, leaderRole: "Managing Director", due: "in three days", link: "/demo-sim/leader/job-backend-kavya" }),
+      email("e-12", "staff_invite", "Nila Sample", "nila.sample@northwind.example", northwind, 3, { company: northwind, inviter: "Asha Sample", staffRole: "Recruiter" }, false),
       email("e-11", "staff_invite", "Leela Sample", "leela.sample@northwind.example", northwind, 15, { company: northwind, inviter: "Asha Sample", staffRole: "Interviewer" }),
       ...hiringEmails(daysAgo),
     ].sort((a, b) => b.at.localeCompare(a.at)),

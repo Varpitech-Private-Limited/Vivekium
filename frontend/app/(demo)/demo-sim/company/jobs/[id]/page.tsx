@@ -8,7 +8,8 @@ import { useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { LoadingRows } from "@/components/page-primitives";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { can, frozenReason, jobStatus } from "@/lib/demo-sim/hiring";
+import { frozenReason, jobStatus } from "@/lib/demo-sim/hiring";
+import { holds } from "@/lib/demo-sim/workspace";
 import { DemoPage } from "../../../_components/demo-shell";
 import { JdTab } from "../_parts/jd-tab";
 import { LeadersTab } from "../_parts/leaders-tab";
@@ -45,7 +46,7 @@ function JobDetail() {
           <JdTab job={job} setup={setup} company={company} me={me} frozen={frozenReason(state, job.id)} onLeaders={() => setTab("leaders")} />
         </TabsContent>
         <TabsContent value="leaders" forceMount className="data-[state=inactive]:hidden">
-          <LeadersTab jobId={job.id} invites={setup.invites} brief={setup.brief} mayManage={can(me, "leaders")} />
+          <LeadersTab jobId={job.id} invites={setup.invites} brief={setup.brief} mayManage={holds(me, "invite_job_leaders")} />
         </TabsContent>
         <TabsContent value="candidates" forceMount className="space-y-6 data-[state=inactive]:hidden">
           <Funnel applications={applications} />

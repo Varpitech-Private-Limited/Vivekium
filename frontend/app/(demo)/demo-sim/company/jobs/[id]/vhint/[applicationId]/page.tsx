@@ -13,11 +13,12 @@ import { Button } from "@/components/ui/button";
 import { VHintReportView } from "@/components/vhint/report";
 import { findCandidate } from "@/lib/demo-sim/actions";
 import { day } from "@/lib/demo-sim/format";
-import { advanceForCompany, can, employersToAsk, NEXT_STEP, recordDecision, sendCheck } from "@/lib/demo-sim/hiring";
+import { advanceForCompany, employersToAsk, NEXT_STEP, recordDecision, sendCheck } from "@/lib/demo-sim/hiring";
 import { buildReport, evidenceOf, reportText } from "@/lib/demo-sim/hiring-report";
 import { CHECK_ITEMS } from "@/lib/demo-sim/seed-hiring";
 import { act, useDemo, useLoaded } from "@/lib/demo-sim/store";
 import type { Application, Candidate } from "@/lib/demo-sim/types";
+import { holds } from "@/lib/demo-sim/workspace";
 import { DemoPage } from "../../../../../_components/demo-shell";
 import { downloadText } from "../../../../../_components/use-candidate";
 import { useAction } from "../../../_parts/use-action";
@@ -42,7 +43,7 @@ export default function VHintReportPage() {
   const grade = application?.assessment.report?.overall;
 
   if (!application || !candidate || !report || !grade) {
-    const waiting = application?.stage === "Action needed" && can(me, "pipeline");
+    const waiting = application?.stage === "Action needed" && holds(me, "update_pipeline_status");
     return (
       <DemoPage title="V-HINT Analysis">
         <EmptyState
@@ -89,7 +90,7 @@ export default function VHintReportPage() {
           ))}
         </div>
       </Section>
-      <ChecksCard application={application} candidate={candidate} mayAsk={can(me, "pipeline")} />
+      <ChecksCard application={application} candidate={candidate} mayAsk={holds(me, "manage_bgv")} />
     </div>
   );
 }

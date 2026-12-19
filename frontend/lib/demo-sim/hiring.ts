@@ -12,29 +12,16 @@ import {
 import { JOHN } from "./seed";
 import { CHECK_ITEMS, newSetup, type AnalysisSettings, type JobSetup, type SwotKey } from "./seed-hiring";
 import { newId } from "./store";
-import type { Application, Candidate, Company, DemoState, Grade, Job, JobFamily, Persona } from "./types";
+import type { Application, Candidate, Company, DemoEmail, DemoState, Grade, Job, JobFamily } from "./types";
+import { acceptInvite, addOwner, balance, buyPlan, findStaff, holds, workspaceFor, type StaffMember } from "./workspace";
 
 const now = () => new Date().toISOString();
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 
-// Who may do what ------------------------------------------------------------
-
-const MANAGERS = ["Company Owner", "Company Admin", "HR Head"];
-const ALLOWED = {
-  edit: [...MANAGERS, "Hiring Manager", "Recruiter"],
-  skills: [...MANAGERS, "Hiring Manager"],
-  leaders: MANAGERS,
-  publish: [...MANAGERS, "Recruiter"],
-  pipeline: [...MANAGERS, "Recruiter"],
-  decide: [...MANAGERS, "Hiring Manager"],
-};
-export type HiringAction = keyof typeof ALLOWED;
-export const can = (me: Persona | undefined, action: HiringAction) => Boolean(me && ALLOWED[action].includes(me.role));
-
 /** The person viewing the workspace, their company and its jobs. */
-export function workspace(state: DemoState): { me: Persona | undefined; company: Company | undefined; jobs: Job[] } {
-  const me = state.personas.find((persona) => persona.id === state.session.company);
-  const company = state.companies.find((item) => item.name === me?.organisation);
+export function workspace(state: DemoState): { me: StaffMember | undefined; company: Company | undefined; jobs: Job[] } {
+  const me = findStaff(state, state.session.company);
+  const company = findCompany(state, me?.companyId);
   return { me, company, jobs: state.jobs.filter((job) => job.companyId === company?.id) };
 }
 
@@ -408,10 +395,15 @@ export function aiMatch(setup: JobSetup, candidate: Candidate | undefined): { gr
 
 export const canInvite = (application: Application) => application.stage === "Applied" || application.stage === "In process";
 
-export function selectForAssessment(draft: DemoState, applicationIds: string[]): void {
-  draft.applications
-    .filter((application) => applicationIds.includes(application.id) && canInvite(application))
-    .forEach((application) => moveStage(draft, application.id, "Action needed"));
+/** The company's way to invite. Each finished assessment uses a report, so none go out without one. */
+export function inviteToAssessment(draft: DemoState, applicationIds: string[]): void {
+  const chosen = draft.applications.filter((application) => applicationIds.includes(application.id));
+  for (const id of new Set(chosen.map((application) => findJob(draft, application.jobId)?.companyId))) {
+    if (id && balance(workspaceFor(draft, id)) <= 0) {
+      throw new Error("Your company has no reports left, so new assessment invitations are paused. Buy a plan on the Billing page.");
+    }
+  }
+  chosen.forEach((application) => moveStage(draft, application.id, "Action needed"));
 }
 
 /** One for each topic of the conversation, whatever the job. */
@@ -428,10 +420,8 @@ export function advanceForCompany(draft: DemoState, applicationId: string): void
   const application = draft.applications.find((item) => item.id === applicationId);
   const job = application && findJob(draft, application.jobId);
   if (!application || !job) return;
-  if (application.stage !== "Action needed") {
-    advance(draft, applicationId);
-    return;
-  }
+  if (application.stage === "In process") return inviteToAssessment(draft, [applicationId]);
+  if (application.stage !== "Action needed") return advance(draft, applicationId);
   const { assessment } = application;
   assessment.consentedAt ??= now();
   assessment.joinStay ??= {};
@@ -487,12 +477,14 @@ export const NEXT_STEP: Record<Grade, { words: string; choice: string; why: stri
 };
 
 export function recordDecision(draft: DemoState, applicationId: string, choice: string, reason: string): void {
+  const { me } = workspace(draft);
+  if (!holds(me, "decide_profile")) throw new Error("Your role reads the analysis but does not record the decision.");
   const report = draft.applications.find((item) => item.id === applicationId)?.assessment.report;
   if (!report) throw new Error("There is no analysis to decide on yet.");
   if (choice !== NEXT_STEP[report.overall].choice && !reason.trim()) {
     throw new Error("Give a short reason, because this differs from the recommendation.");
   }
-  draft.hiring.decisions[applicationId] = { choice, reason: reason.trim(), by: workspace(draft).me?.name ?? "", at: now() };
+  draft.hiring.decisions[applicationId] = { choice, reason: reason.trim(), by: me?.name ?? "", at: now() };
 }
 
 // Background verification -----------------------------------------------------
@@ -539,26 +531,25 @@ export function registerCompany(draft: DemoState, given: { name: string; email: 
   if (draft.companies.some((item) => item.name.toLowerCase() === given.company.toLowerCase())) {
     throw new Error(`${given.company} is already registered. Choose another name.`);
   }
-  const persona = newId("p");
-  draft.companies.push({ id: newId("co"), name: given.company, industry: given.industry, location: "", about: "", culture: "", benefits: "" });
-  draft.personas.push({ id: persona, portal: "company", name: given.name, role: "Company Owner", email: given.email, organisation: given.company, about: "Registered this company in the demo." });
-  draft.session.company = persona;
+  const companyId = newId("co");
+  draft.companies.push({ id: companyId, name: given.company, industry: given.industry, location: "", about: "", culture: "", benefits: "" });
+  const owner = addOwner(draft, companyId, given.name, given.email);
+  acceptInvite(draft, owner.id);
+  buyPlan(draft, owner.id, "trial");
+  draft.session.company = owner.id;
 }
 
-/** The invitation behind a staff email, and the person if they are in the workspace already. */
-export function staffInvitation(state: DemoState, emailId: string | null) {
+/** The invitation behind a staff email, while the person it names still has an account. */
+export function staffInvitation(state: DemoState, emailId: string | null): { email: DemoEmail; member: StaffMember } | null {
   const email = state.emails.find((item) => item.id === emailId && item.template === "staff_invite");
-  if (!email) return null;
-  const member = state.personas.find((persona) => persona.portal === "company" && persona.email === email.to && persona.organisation === email.data.company);
-  return { email, member };
+  const member = state.staff.find((item) => item.email === email?.to && item.status !== "disabled");
+  return email && member ? { email, member } : null;
 }
 
+/** Join, or come back to a workspace already joined, as the person the email was sent to. */
 export function acceptInvitation(draft: DemoState, emailId: string, name: string): void {
   const found = staffInvitation(draft, emailId);
   if (!found) throw new Error("This invitation is no longer valid. Ask for a new one.");
-  const { email, member } = found;
-  const id = member?.id ?? newId("p");
-  if (member) member.name = name;
-  else draft.personas.push({ id, portal: "company", name, role: email.data.staffRole, email: email.to, organisation: email.data.company, about: `Joined by invitation from ${email.data.inviter}.` });
-  draft.session.company = id;
+  if (found.member.status === "invited") acceptInvite(draft, found.member.id, name);
+  draft.session.company = found.member.id;
 }

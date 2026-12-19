@@ -10,10 +10,11 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { can, createJob, draftJd, workspace, type JobDetails } from "@/lib/demo-sim/hiring";
+import { createJob, draftJd, workspace, type JobDetails } from "@/lib/demo-sim/hiring";
 import { JOB_GRADES } from "@/lib/demo-sim/seed-hiring";
 import { latency, useDemo } from "@/lib/demo-sim/store";
 import type { Job } from "@/lib/demo-sim/types";
+import { holds } from "@/lib/demo-sim/workspace";
 import { DemoPage } from "../../../_components/demo-shell";
 import { detailsProblem, JdFields, JobDetailsFields } from "../_parts/job-fields";
 import { useAction } from "../_parts/use-action";
@@ -63,7 +64,7 @@ export default function NewJobPage() {
 
   return (
     <DemoPage title="Create a job" description="Draft the description, edit it and save the draft. The SWOT, the skills, the leaders and publishing follow on the job page.">
-      {can(me, "edit") ? (
+      {holds(me, "create_job") ? (
         <form onSubmit={save} noValidate className="max-w-4xl space-y-6">
           <Section title="Position"><JobDetailsFields details={details} onChange={setDetails} checked={checked} /></Section>
           <Section title="Draft with AI" description="Give the skills and a short brief. The draft is written for you, then you edit it. In this demo it is put together from your own words." contentClassName="space-y-4">

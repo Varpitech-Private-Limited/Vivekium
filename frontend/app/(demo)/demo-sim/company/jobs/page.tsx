@@ -11,9 +11,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { day } from "@/lib/demo-sim/format";
-import { can, duplicateJob, jobStatus, setArchived, setupOf, workspace, type JobStatus } from "@/lib/demo-sim/hiring";
+import { duplicateJob, jobStatus, setArchived, setupOf, workspace, type JobStatus } from "@/lib/demo-sim/hiring";
 import { useDemo } from "@/lib/demo-sim/store";
 import type { Job } from "@/lib/demo-sim/types";
+import { holds } from "@/lib/demo-sim/workspace";
 import { DemoPage } from "../../_components/demo-shell";
 import { SELECT, useAction } from "./_parts/use-action";
 
@@ -27,7 +28,7 @@ export default function JobsPage() {
   const { me, jobs } = workspace(state);
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState<(typeof FILTERS)[number]>("All current");
-  const mayEdit = can(me, "edit");
+  const mayEdit = holds(me, "create_job");
 
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = jobs.filter((job) => {

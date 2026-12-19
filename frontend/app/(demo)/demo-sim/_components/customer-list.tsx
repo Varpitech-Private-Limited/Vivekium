@@ -19,7 +19,16 @@ export interface CustomerRow {
 }
 
 /** Searchable customers: a table on wide screens, stacked records on narrow ones. */
-export function CustomerList({ rows }: { rows: CustomerRow[] }) {
+export function CustomerList({
+  rows,
+  action,
+  empty = { title: "No customers yet", description: "A lead becomes a customer when its agreement is marked as signed." },
+}: {
+  rows: CustomerRow[];
+  /** Buttons for one row. */
+  action?: (row: CustomerRow) => React.ReactNode;
+  empty?: { title: string; description: string };
+}) {
   const [query, setQuery] = React.useState("");
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = rows.filter((row) => words.every((word) => `${row.name} ${row.industry} ${row.location} ${row.contact}`.toLowerCase().includes(word)));
@@ -34,13 +43,13 @@ export function CustomerList({ rows }: { rows: CustomerRow[] }) {
         <p className="text-sm tabular-nums" role="status">{shown.length} customer{shown.length === 1 ? "" : "s"}</p>
       </div>
       {shown.length === 0 ? (
-        <EmptyState title={rows.length ? "No customers match this search" : "No customers yet"} description="A lead becomes a customer when its agreement is marked as signed." />
+        <EmptyState title={rows.length ? "No customers match this search" : empty.title} description={rows.length ? "Try fewer words." : empty.description} />
       ) : (
         <>
           <div className="hidden overflow-x-auto rounded-md border border-border md:block">
             <Table>
               <TableHeader>
-                <TableRow>{["Company", "Industry", "Location", "Primary contact", "Agreement signed"].map((name) => <TableHead key={name}>{name}</TableHead>)}</TableRow>
+                <TableRow>{["Company", "Industry", "Location", "Primary contact", "Agreement signed", ...(action ? ["Actions"] : [])].map((name) => <TableHead key={name}>{name}</TableHead>)}</TableRow>
               </TableHeader>
               <TableBody>
                 {shown.map((row) => (
@@ -50,6 +59,7 @@ export function CustomerList({ rows }: { rows: CustomerRow[] }) {
                     <TableCell>{row.location}</TableCell>
                     <TableCell>{row.contact}<span className="block text-xs">{row.email}</span></TableCell>
                     <TableCell>{signed(row)}</TableCell>
+                    {action ? <TableCell>{action(row)}</TableCell> : null}
                   </TableRow>
                 ))}
               </TableBody>
@@ -62,6 +72,7 @@ export function CustomerList({ rows }: { rows: CustomerRow[] }) {
                 <p>{row.industry}, {row.location}</p>
                 <p>{row.contact}<span className="block break-all text-xs">{row.email}</span></p>
                 <p>Agreement signed: {signed(row)}</p>
+                {action ? <div className="pt-2">{action(row)}</div> : null}
               </li>
             ))}
           </ul>
