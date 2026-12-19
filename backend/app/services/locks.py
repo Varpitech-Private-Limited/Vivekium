@@ -103,6 +103,10 @@ YUKTI_LINK = "yukti.link"
 #: writes its row. WAITS, held until the caller's commit, so the second of two
 #: racing requests counts the first one's row. The subject is the tenant id.
 CREDIT_GATE = "credits.gate"
+#: One purchase of a one-time plan (Trial) per COMPANY at a time. WAITS, so the
+#: second of two racing checkouts reads the first one's settled row and is
+#: refused. The subject is the tenant id.
+ONE_TIME_PLAN = "billing.one_time_plan"
 
 #: Postgres advisory lock keys are signed 64-bit. BLAKE2b rather than Python's
 #: `hash()`, which is salted per process by default: two containers would

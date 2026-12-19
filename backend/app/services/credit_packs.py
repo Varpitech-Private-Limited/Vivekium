@@ -31,7 +31,7 @@ from app.models.billing import (
     CreditPurchase,
 )
 from app.models.tenant import Tenant
-from app.services import credits, razorpay
+from app.services import credits, locks, razorpay
 
 TRIAL_ALREADY_BOUGHT = "The Trial plan can be bought once per company."
 UNKNOWN_PLAN = "Unknown plan."
@@ -115,10 +115,15 @@ async def _purchasable(
     plan = await session.get(BillingPlan, plan_id)
     if plan is None or not plan.active:
         raise ValueError(UNKNOWN_PLAN)
-    # shortcut: two Trial orders opened before either is paid can both settle;
-    # add a partial unique index on paid one-time purchases if that is seen.
-    if plan.one_time and await _bought(session, tenant.id, plan.id):
-        raise ValueError(TRIAL_ALREADY_BOUGHT)
+    if plan.one_time:
+        # Held to commit: the second of two racing free checkouts waits, then
+        # sees the first one's settled Trial.
+        await locks.advisory_xact_lock(session, locks.ONE_TIME_PLAN, tenant.id)
+        # shortcut: two gateway Trial orders opened before either is paid can
+        # both settle (money taken always wins); refuse or refund at settlement
+        # if that is seen.
+        if await _bought(session, tenant.id, plan.id):
+            raise ValueError(TRIAL_ALREADY_BOUGHT)
     return plan
 
 
@@ -313,7 +318,7 @@ async def settle_purchase(
             amount_inr=purchase.total_inr,
             status="success",
             transaction_type="credit_pack",
-            notes=f"Credit pack {purchase.pack_slug}: "
+            notes=f"Plan {purchase.pack_slug}: "
             f"{purchase.credits_purchased} + {purchase.bonus_credits} bonus",
         )
     )
@@ -465,10 +470,12 @@ def render_invoice_pdf(
     # it was issued; printing today's three-month term over a purchase sold as
     # never-expiring would be a tax document contradicting itself.
     validity = purchase.credit_validity_months
+    # A never-expiring purchase predates plans: its invoice keeps the word it
+    # was issued with, "Credits".
     validity_sentence = (
         "Credits never expire."
         if validity is None
-        else f"Credits are valid for {validity} months from the date of this invoice."
+        else f"Unused reports are valid for {validity} months from the date of this invoice."
     )
     page.drawString(
         40,

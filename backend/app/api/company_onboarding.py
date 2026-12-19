@@ -143,11 +143,11 @@ ALREADY_ACTIVE_DETAIL = (
     "and password."
 )
 ALREADY_PAID_DETAIL = (
-    "Your first credit purchase is already complete. Set your password to "
+    "Your first plan purchase is already complete. Set your password to "
     "finish."
 )
 PAYMENT_REQUIRED_DETAIL = (
-    "Complete your first credit purchase before you set your password."
+    "Complete your first plan purchase before you set your password."
 )
 PAYMENT_UNVERIFIED_DETAIL = "Payment could not be verified"
 IDENTITY_EXISTS_DETAIL = (

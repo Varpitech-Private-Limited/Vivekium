@@ -149,7 +149,7 @@ async def test_a_batch_the_balance_cannot_cover_is_refused_whole_and_writes_noth
     assert refused.status_code == 402, refused.text
     detail = refused.json()["detail"]
     assert "3 candidates" in detail
-    assert "STEM role needs 1.00 credits per assessment" in detail
+    assert "STEM role needs 1.00 reports per V-HINT Analysis" in detail
     assert "3.00 credits in all" in detail
     assert "Current balance: 2.00 credits, 1.00 short" in detail
     assert "Nobody was invited" in detail
