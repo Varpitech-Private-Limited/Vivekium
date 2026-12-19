@@ -15,6 +15,7 @@
 | The V-HINT Analysis | `services/vhint/`, `api/vhint.py`, `frontend/components/vhint/` | Words are constants in `vhint/spec.py` and `services/rating.py`, mirrored in the 0140 CHECKs; `docs/spec/V_HINT_ANALYSIS.md` first |
 | A scoring rule | `services/hiring/runbook_data/*.yaml` | Cite the Runbook section; `test_runbook_parity.py` enforces it |
 | What a candidate is assessed against | `services/assessment_contract.py` | Read the snapshot for a started conversation; the digest is logged |
+| Leaders' input on a job, the role brief, the gate before candidates | `services/leadership/` (`job_inputs`, `brief`, `role_gate`, `leader_emails`), `api/job_leaders.py`, `components/job-leaders.tsx`, `app/leader/` | A new path that reaches a candidate about a job calls `role_gate.require_confirmed` |
 | Job setup, Skills, SWOT, publish | `services/skills.py`, `api/job_setup.py`, `docs/spec/JOB_SETUP_FLOW.md` | The approval flow is decided, not built (J-10 to J-16); do not describe it as working |
 | A pipeline stage | `services/hiring_pipeline.py` | The CHECK constraint, `PipelineStatus`, the dashboard mapping, the frontend union |
 | A workflow gate | `docs/spec/HIRING_WORKFLOW.md` first | A gate is a real check with tests, not a paragraph |

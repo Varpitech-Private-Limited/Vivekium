@@ -31,3 +31,14 @@ async def confirm_role_committed(factory, *job_ids: uuid.UUID | str) -> None:
             async with superadmin_scope(session):
                 for job_id in job_ids:
                     await confirm_role(session, job_id)
+
+
+def assume_confirmed(monkeypatch) -> None:
+    """For a suite with no database: the role is confirmed. The gate's own
+    answers are tested on real rows in `test_job_leaders_api`."""
+    from app.services.leadership import role_gate
+
+    async def _yes(_session, _job_id) -> bool:
+        return True
+
+    monkeypatch.setattr(role_gate, "is_confirmed", _yes)

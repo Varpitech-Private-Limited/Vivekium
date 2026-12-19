@@ -268,6 +268,10 @@ async def _close(monkeypatch, job, reason=None):
     monkeypatch.setattr(jobs_api, "audit", _fake_audit)
     monkeypatch.setattr(jobs_api, "_get_visible_job", _fake_visible)
     monkeypatch.setattr(jobs_api, "invalidate_public_job", _fake_invalidate)
+    monkeypatch.setattr(
+        jobs_api, "dispatch_after_commit",
+        lambda session, name, args: calls.setdefault("tasks", []).append((name, args)),
+    )
     # The closure itself lives in `job_assessment_retention.close_posting` (W-43).
     monkeypatch.setattr(schedule_module, "schedule_once_after_commit", lambda *a, **k: None)
     monkeypatch.setattr(
