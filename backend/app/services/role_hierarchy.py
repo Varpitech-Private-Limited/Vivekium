@@ -1,6 +1,8 @@
-"""The customer portal's four-level hierarchy (spec §29).
+"""The Company Workspace role hierarchy (spec §29; docs/ROLES.md).
 
-    Super Admin -> Recruitment Manager -> Recruiter -> Hiring Manager
+    Company Owner -> Company Admin / HR Head -> Recruiter -> Hiring Manager
+        -> Interviewer, with CEO, MD and Functional Head as leaves directly
+        beneath the Company Owner.
 
 Each higher role decides the permissions of the role beneath it.
 
@@ -50,6 +52,7 @@ __all__ = [
     "ROLE_LABELS",
     "ROLE_RANK",
     "can_manage",
+    "can_report_to",
     "grantable_capabilities",
     "rank",
     "subordinate_roles",
@@ -109,13 +112,15 @@ LEAF_ROLES: tuple[Role, ...] = (Role.ceo, Role.md, Role.functional_head)
 #: which asks the user's stored department rather than this set.
 DEPARTMENT_SCOPED_ROLES: frozenset[Role] = frozenset({Role.functional_head})
 
+#: The names people read. `frontend/lib/staff-roles.ts` holds the same words;
+#: the enum values never change (they are stored and carried in tokens).
 ROLE_LABELS: dict[Role, str] = {
-    Role.client: "Super Admin",
-    Role.recruitment_manager: "Recruitment Manager",
-    Role.hr_manager: "HR Manager",
+    Role.client: "Company Owner",
+    Role.recruitment_manager: "Company Admin",
+    Role.hr_manager: "HR Head",
     Role.recruiter: "Recruiter",
     Role.hiring_manager: "Hiring Manager",
-    Role.interview_manager: "Interview Manager",
+    Role.interview_manager: "Interviewer",
     Role.ceo: "CEO",
     Role.md: "MD",
     Role.functional_head: "Functional Head",
@@ -177,6 +182,23 @@ def _as_role(role: Role | str | None) -> Role | None:
         return role if isinstance(role, Role) else Role(str(role))
     except ValueError:
         return None
+
+
+def can_report_to(report_role: Role | str | None, manager_role: Role | str | None) -> bool:
+    """Whether a reporting line from `report_role` up to `manager_role` is valid.
+
+    The manager ranks AT OR ABOVE the report, so peers may line up under a team
+    lead. A leaf reports to the Company Owner only and manages nobody, and the
+    Company Owner reports to nobody. The line is for display: it grants nothing.
+    """
+    report, manager = _as_role(report_role), _as_role(manager_role)
+    if report == Role.client:
+        return False
+    if report in LEAF_ROLES:
+        return manager == Role.client
+    if report not in ROLE_RANK or manager not in ROLE_RANK:
+        return False
+    return ROLE_RANK[manager] <= ROLE_RANK[report]
 
 
 def subordinate_roles(actor_role: Role | str | None) -> list[Role]:

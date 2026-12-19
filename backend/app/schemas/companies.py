@@ -109,6 +109,9 @@ class StaffUpdateIn(BaseModel):
     approval_level: str | None = None
     #: As on create: required for a Functional Head, refused otherwise.
     department_id: uuid.UUID | None = None
+    #: Who this person reports to. OMITTED leaves the line as it is; an explicit
+    #: null clears it. Checked by `services/reporting_lines`.
+    reports_to_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _valid_level(self) -> "StaffUpdateIn":
@@ -117,6 +120,32 @@ class StaffUpdateIn(BaseModel):
             if self.approval_level not in valid:
                 raise ValueError(f"approval_level must be one of {sorted(valid)}")
         return self
+
+
+class OrgChartNode(BaseModel):
+    """One person on GET /companies/me/staff/org-chart, with their reports."""
+    id: uuid.UUID
+    name: str
+    role: str
+    role_label: str
+    #: The title in words: the role, and the department where there is one.
+    title: str
+    reports: list["OrgChartNode"] = []
+
+
+class StaffAuditEntry(BaseModel):
+    """One staff change, as a server-written sentence."""
+    id: uuid.UUID
+    at: datetime
+    action: str
+    summary: str
+    actor_name: str
+    target_name: str | None = None
+
+
+class StaffAuditPage(BaseModel):
+    entries: list[StaffAuditEntry]
+    has_more: bool
 
 
 class StaffOut(BaseModel):
@@ -138,6 +167,7 @@ class StaffOut(BaseModel):
     #: A Functional Head's department, by id and by its display name.
     department_id: uuid.UUID | None = None
     department_name: str | None = None
+    reports_to_id: uuid.UUID | None = None
     #: Whether THE CALLER may edit, re-invite, deactivate or re-permission
     #: this person: they hold `manage_staff` and this person sits beneath
     #: them (`role_hierarchy.can_manage`). A view-only reader (a CEO or MD

@@ -1206,13 +1206,37 @@ async def transfer_super_admin(
     # promoting first is refused while the outgoing holder is still active.
     if previous_holder is not None:
         await session.execute(
-            text("UPDATE users SET role = :role WHERE id = :uid"),
+            text(
+                "UPDATE users SET role = :role, permissions_json = NULL "
+                "WHERE id = :uid"
+            ),
             {"role": demoted_role.value, "uid": previous_holder},
         )
+    # What belonged to the OLD seat goes with it: a Functional Head's department
+    # (a database CHECK), a Hiring Manager's approval row, and the per-person
+    # pins, because a pinned refusal would lock the new holder out of their own
+    # workspace with nobody above them to undo it.
     await session.execute(
-        text("UPDATE users SET role = :role WHERE id = :uid"),
+        text(
+            "UPDATE users SET role = :role, department_id = NULL, "
+            "permissions_json = NULL, reports_to_id = NULL WHERE id = :uid"
+        ),
         {"role": Role.client.value, "uid": str(to_user_id)},
     )
+    await session.execute(
+        text("DELETE FROM hiring_managers WHERE user_id = :uid AND tenant_id = :tid"),
+        {"uid": str(to_user_id), "tid": str(tenant_id)},
+    )
+    # Everyone who reported to the outgoing holder, and that holder, now report
+    # to the new one. The new holder reports to nobody, so no cycle can form.
+    if previous_holder is not None:
+        await session.execute(
+            text(
+                "UPDATE users SET reports_to_id = :new WHERE tenant_id = :tid "
+                "AND id <> :new AND (id = :old OR reports_to_id = :old)"
+            ),
+            {"new": str(to_user_id), "old": previous_holder, "tid": str(tenant_id)},
+        )
     # The demoted holder's token still names the Super Admin role; end it so
     # the demotion applies now, not at token expiry (SEC-A02).
     if previous_holder is not None:

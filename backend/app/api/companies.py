@@ -1,13 +1,12 @@
 """Client company endpoints (FR-2.x / contract rev 2): company profile, staff
-management (HR Manager / Recruiter / Hiring Manager accounts), invitations,
+management (every Company Workspace role beneath the Company Owner), invitations,
 approval-level configuration, and per-tenant email templates. The whole staff
-hierarchy belongs to the client organization — staff creation moved here from
+hierarchy belongs to the Company Workspace — staff creation moved here from
 the Owner console (Readypick.docx §2).
 
-FLAT STAFF MODEL (PRD v1.0 §4): the three staff roles are equal. Nothing here
-branches on which of the three a member holds; the capability grant set is
-identical for all three (services/capabilities.py) and gating stays
-`require_capability` (claude.md rule 3).
+STAFF HIERARCHY (docs/ROLES.md): who may manage whom is decided by rank in
+`services/role_hierarchy`, reporting lines live in `services/reporting_lines`,
+and gating stays `require_capability`.
 
 INVITE LIFECYCLE — there is no password anywhere (claude.md rule 2):
   create staff row (status=invited)
@@ -23,7 +22,7 @@ INVITE LIFECYCLE — there is no password anywhere (claude.md rule 2):
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Form, HTTPException, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, status
 from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,6 +64,8 @@ from app.schemas.companies import (
     CompanyProfileOut,
     InviteAcceptOut,
     PublicInviteOut,
+    OrgChartNode,
+    StaffAuditPage,
     StaffCreateIn,
     StaffPermissionsIn,
     StaffPermissionsOut,
@@ -87,7 +88,10 @@ from app.services import company_research
 from app.services import department_access
 from app.services import departments
 from app.services import direct_uploads, document_storage
+from app.services import locks
 from app.services import rbac
+from app.services import reporting_lines
+from app.services import staff_audit
 from app.services import role_hierarchy
 from app.services import tenant_cache
 from app.services.audit import audit
@@ -119,6 +123,16 @@ MAX_HIRING_MANAGERS = 5  # FR-2.2
 # could mint another one would let a Recruitment Manager promote themselves past
 # every rule in `services/role_hierarchy`.
 STAFF_ROLES: frozenset[Role] = role_hierarchy.MANAGEABLE_ROLES
+
+#: Everyone in a Company Workspace: the staff roles and the Company Owner.
+COMPANY_ROLES: frozenset[Role] = STAFF_ROLES | {Role.client}
+
+#: A company has exactly one active Company Owner (RBAC 7.1, and the partial
+#: unique index behind it), so the owner's own seat is always the last one.
+LAST_OWNER_DETAIL = (
+    "A company must always have an active Company Owner. Transfer ownership to "
+    "someone else first."
+)
 
 
 # ── Pure staff rules (DB-free, unit-testable) ────────────────────────────────
@@ -157,6 +171,14 @@ def ensure_can_manage(actor_role: Role | str | None, target_role: Role) -> None:
                 "is not below your own role."
             ),
         )
+
+
+def ensure_can_edit(user: CurrentUser, member: User) -> None:
+    """`ensure_can_manage`, and the plain reason when the owner would remove the
+    last Company Owner: themselves."""
+    if member.role == Role.client and member.id == user.user_id:
+        raise HTTPException(status_code=409, detail=LAST_OWNER_DETAIL)
+    ensure_can_manage(user.role, member.role)
 
 
 def hiring_manager_cap_reached(
@@ -330,6 +352,7 @@ def _staff_out(
         id=u.id, email=u.email or "", full_name=u.full_name, phone=u.phone,
         role=u.role.value, status=u.status.value, approval_level=approval_level,
         department_id=u.department_id, department_name=department_name,
+        reports_to_id=u.reports_to_id,
         can_manage=can_manage,
         created_at=u.created_at,
         invite_status=(
@@ -518,14 +541,17 @@ async def _department_name(session: AsyncSession, staff_user: User) -> str | Non
 
 
 async def _load_staff(
-    session: AsyncSession, user: CurrentUser, user_id: uuid.UUID
+    session: AsyncSession,
+    user: CurrentUser,
+    user_id: uuid.UUID,
+    roles: frozenset[Role] = STAFF_ROLES,
 ) -> User:
     staff_user = (
         await session.execute(
             select(User).where(
                 User.id == user_id,
                 User.tenant_id == user.tenant_id,  # defense in depth; RLS is the boundary
-                User.role.in_(STAFF_ROLES),
+                User.role.in_(roles),
             )
         )
     ).scalars().first()
@@ -654,10 +680,10 @@ async def create_staff(
         tenant_id=user.tenant_id, role=role, email=str(body.email),
         phone=body.phone, full_name=body.full_name, status=UserStatus.invited,
         department_id=department.id if department is not None else None,
-        # The reporting line: whoever created this seat. Recorded for display
-        # and for a future org chart; who may MANAGE whom is decided by rank in
-        # `services/role_hierarchy`, so a missing manager never grants access.
         manager_user_id=user.user_id,
+        # The creator ranks strictly above the new seat, so this first line is
+        # always valid. "Reports to" on the edit form changes it.
+        reports_to_id=user.user_id,
     )
     session.add(staff_user)
     await session.flush()
@@ -709,15 +735,16 @@ async def update_staff(
     session: AsyncSession = Depends(get_tenant_db),
 ) -> StaffOut:
     """Edit a staff member without replacing their identity or invite history."""
-    staff_user = await _load_staff(session, user, user_id)
+    await locks.advisory_xact_lock(session, locks.STAFF_HIERARCHY, user.tenant_id)
+    staff_user = await _load_staff(session, user, user_id, COMPANY_ROLES)
+    ensure_can_edit(user, staff_user)
     try:
         role = validate_staff_role(body.role)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # BOTH ends are checked, and both are necessary. The role they hold NOW
-    # decides whether this person may be edited at all; the role they are being
-    # moved to decides whether the edit is a promotion past the actor.
-    ensure_can_manage(user.role, staff_user.role)
+    # (above) decides whether this person may be edited at all; the role they
+    # are being moved to decides whether the edit is a promotion past the actor.
     ensure_can_manage(user.role, role)
     department = await _department_for_role(
         session, user.tenant_id, role, body.department_id
@@ -776,6 +803,33 @@ async def update_staff(
     if role != previous_role:
         # The role rides in the access token, so the old one must stop now.
         await auth_sessions.revoke_all(staff_user.id)
+        await audit(
+            session,
+            tenant_id=user.tenant_id,
+            actor_user_id=user.user_id,
+            action=staff_audit.ROLE_CHANGED,
+            target_type="user",
+            target_id=staff_user.id,
+            metadata={"old": previous_role.value, "new": role.value},
+        )
+    lines: reporting_lines.Changes = {}
+    if "reports_to_id" in body.model_fields_set:
+        lines |= await reporting_lines.set_line(session, staff_user, body.reports_to_id)
+    if role != previous_role:
+        lines |= await reporting_lines.clear_invalid(session, staff_user)
+    for member_id, (old, new) in lines.items():
+        await audit(
+            session,
+            tenant_id=user.tenant_id,
+            actor_user_id=user.user_id,
+            action=staff_audit.REPORTS_TO_CHANGED,
+            target_type="user",
+            target_id=member_id,
+            metadata={
+                "old": str(old) if old else None,
+                "new": str(new) if new else None,
+            },
+        )
     await audit(
         session,
         tenant_id=user.tenant_id,
@@ -882,11 +936,11 @@ async def deactivate_staff(
     user: CurrentUser = Depends(require_capability(caps.MANAGE_STAFF)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> StaffOut:
-    """Deactivate (status=disabled) — never a hard delete. Only the 3 staff
-    roles are targetable; the client account cannot deactivate itself here.
+    """Deactivate (status=disabled), never a hard delete. The Company Owner is
+    refused with 409: a company always keeps one (`ensure_can_edit`).
     Any live invitation is revoked so a mailed link cannot be used later."""
-    staff_user = await _load_staff(session, user, user_id)
-    ensure_can_manage(user.role, staff_user.role)
+    staff_user = await _load_staff(session, user, user_id, COMPANY_ROLES)
+    ensure_can_edit(user, staff_user)
 
     staff_user.status = UserStatus.disabled
     now = datetime.now(timezone.utc)
@@ -915,6 +969,93 @@ async def deactivate_staff(
         department_name=await _department_name(session, staff_user),
         can_manage=True,
     )
+
+
+@router.post("/me/staff/{user_id}/transfer-ownership", response_model=StaffOut)
+async def transfer_ownership(
+    user_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.TRANSFER_OWNERSHIP)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> StaffOut:
+    """Hand the one Company Owner seat to an active colleague (RBAC 7.1).
+
+    One transaction: the actor becomes a Company Admin, then the colleague
+    becomes the Company Owner, so the one-owner index holds at every step. Both
+    are signed out, because the role rides in the access token.
+    """
+    await locks.advisory_xact_lock(session, locks.STAFF_HIERARCHY, user.tenant_id)
+    owner_id = (
+        await session.execute(
+            select(User.id).where(
+                User.tenant_id == user.tenant_id,
+                User.role == Role.client,
+                User.status != UserStatus.disabled,
+            )
+        )
+    ).scalar_one_or_none()
+    # The seat is a fact about a person, so a pinned capability is not enough.
+    if owner_id != user.user_id:
+        raise HTTPException(
+            status_code=403, detail="Only the Company Owner can transfer ownership."
+        )
+    target = await _load_staff(session, user, user_id, COMPANY_ROLES)
+    if target.id == user.user_id:
+        raise HTTPException(status_code=409, detail="You are already the Company Owner.")
+    if target.status != UserStatus.active:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Ownership can only go to an active team member who has already "
+                "signed in."
+            ),
+        )
+    previous_role = target.role
+    try:
+        await rbac.transfer_super_admin(
+            session,
+            tenant_id=user.tenant_id,
+            to_user_id=target.id,
+            demoted_role=Role.recruitment_manager,
+        )
+    except rbac.SuperAdminTransferError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await auth_sessions.revoke_all(target.id)
+    await audit(
+        session,
+        tenant_id=user.tenant_id,
+        actor_user_id=user.user_id,
+        action=staff_audit.OWNERSHIP_TRANSFERRED,
+        target_type="user",
+        target_id=target.id,
+        metadata={
+            "previous_owner_id": str(user.user_id),
+            "previous_owner_new_role": Role.recruitment_manager.value,
+            "new_owner_old_role": previous_role.value,
+        },
+    )
+    await session.refresh(target)
+    return _staff_out(target)
+
+
+@router.get("/me/staff/org-chart", response_model=list[OrgChartNode])
+async def get_org_chart(
+    user: CurrentUser = Depends(require_organisation_wide(caps.VIEW_STAFF)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> list[OrgChartNode]:
+    """The whole company as a tree: the Company Owner first, then anybody who
+    has no active manager set. Names and titles only."""
+    return await reporting_lines.org_chart(session, user.tenant_id)
+
+
+@router.get("/me/staff/audit", response_model=StaffAuditPage)
+async def get_staff_audit(
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: CurrentUser = Depends(require_organisation_wide(caps.VIEW_STAFF_AUDIT)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> StaffAuditPage:
+    """Every change to the team, newest first."""
+    return await staff_audit.page(session, user.tenant_id, limit=limit, offset=offset)
 
 
 # ── Departments (the leadership release, 2026-09-29, spec 13) ────────────────
