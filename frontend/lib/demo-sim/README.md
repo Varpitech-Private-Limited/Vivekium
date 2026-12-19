@@ -44,7 +44,18 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `bd.ts`), so
 6. Set the page's row in `docs/DEMO_COVERAGE.md` to `built` and run `node scripts/check-demo-coverage.mjs` from the repository root.
 7. `app/(demo)/demo-sim/walk.test.tsx` finds new pages by itself. Add an id to `IDS` there for a page with a `[param]`, and the portal's layout to `LAYOUTS`.
 
-The Company Workspace (`company/`) and Provider (`provider/`) portals have a layout, a first page and, for the company, an inbox. Leader guests are personas with `portal: "leader"`; their emails link to `/demo-sim/company` until they have a page of their own.
+## Company management and the Provider
+
+`workspace.ts` holds the team, permissions, plans and reports, leadership input, documents and support; `provider.ts` holds customers, the Business Development team, classification and cost. Their seed is `seed-workspace.ts`.
+
+- A change the server would refuse throws. `act` then saves nothing, and `useRun()` in `_components/workspace.tsx` shows the reason.
+- `holds(member, "view_staff")` answers a permission. `useWorkspace()` gives the current person, their company and `can(...)`. `<CompanyPage needs={[...]}>` explains a page to a role that may not open it.
+- `GRANTS` copies the table in [docs/ROLES.md](../../../docs/ROLES.md); a test compares the two.
+- `staff` is the source for a person's name and role. Call `syncPersona` after changing one, so the persona switcher agrees. `acceptInvite(draft, staffId)` turns an invitation into a persona.
+- `balance(workspace)` is the sum of the statement. Finishing an assessment calls `spendReport`.
+- `intelligence.json` was exported from the product's dashboard registry; its readings are invented.
+
+Leader guests are personas with `portal: "leader"`; their emails link to `/demo-sim/company` until they have a page of their own.
 
 ## John Doe's resume
 
