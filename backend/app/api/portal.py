@@ -87,6 +87,7 @@ from app.services import telemetry_events
 from app.services.audit import audit
 from app.workers.dispatch import dispatch_after_commit
 from app.services import direct_uploads
+from app.services.leadership import role_gate
 from app.services.resume_storage import (
     apply_resume_asset,
     asset_from_upload,
@@ -215,7 +216,11 @@ async def _published_job_or_404(session: AsyncSession, job_id: uuid.UUID) -> Job
     `ratified_at is not None` is the published gate — matching the rest of the
     codebase (candidates.upload_resume, etc.)."""
     job = await session.get(Job, job_id)
-    if job is None or job.ratified_at is None:
+    if (
+        job is None
+        or job.ratified_at is None
+        or not await role_gate.is_confirmed(session, job.id)
+    ):
         raise HTTPException(status_code=404, detail="Job not found")
     return job
 
@@ -384,6 +389,7 @@ async def portal_jobs(
                 select(Job)
                 .where(
                     Job.ratified_at.isnot(None),
+                    role_gate.confirmed_clause(Job.id),
                     Job.closed_at.is_(None),
                     Job.grace_period_end_date >= now,
                     Job.posting_end_date >= candidate.created_at,

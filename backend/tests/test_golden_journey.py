@@ -245,6 +245,21 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
         named = await _rows("SELECT assessment_context_json FROM jobs WHERE id = :j", j=job)
         assert named[0].assessment_context_json["leadership_context_id"] == str(context.id)
         state.responses["leadership_context"] = context.id
+    elif name == "role_confirmed":
+        # Confirming after Save Skills re-froze the context, with the brief in it.
+        contexts = await _rows(
+            "SELECT id, compiled_context_json FROM job_leadership_contexts "
+            "WHERE job_id = :j ORDER BY version",
+            j=job,
+        )
+        assert [c.id for c in contexts][0] == state.responses["leadership_context"]
+        lines = contexts[1].compiled_context_json["lines"]
+        texts = {line["text"] for line in lines if line["source"] == "role_brief"}
+        assert texts == set(journey.ROLE_BRIEF.values())
+        assert {"leadership_ceo", "leadership_functional_head"} <= {li["source"] for li in lines}
+        named = await _rows("SELECT assessment_context_json FROM jobs WHERE id = :j", j=job)
+        assert named[0].assessment_context_json["leadership_context_id"] == str(contexts[1].id)
+        state.responses["leadership_context"] = contexts[1].id
     elif name == "posting_previewed":
         preview = state.responses["posting_preview"]
         buckets = {bucket["bucket"]: bucket["names"] for bucket in preview["skill_buckets"]}

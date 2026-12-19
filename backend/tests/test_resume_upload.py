@@ -18,6 +18,7 @@ from app.api import candidates as cand_mod
 from app.services import object_storage, resume_storage
 from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION
 from tests.direct_upload_fixtures import FakeUploads
+from tests.role_fixtures import confirm_role
 
 PDF = b"%PDF-1.4 minimal resume bytes"
 
@@ -166,6 +167,8 @@ async def test_apply_creates_a_fresh_profile_each_time(monkeypatch) -> None:
                         s.add(Job(id=jid, tenant_id=tenant_id, title="Role", jd_json={},
                                   status=JobStatus.ratified, ratified_at=now))
                     await s.flush()
+                    for jid in jobs:
+                        await confirm_role(s, jid)
                     cand = (await s.execute(
                         select(Candidate).where(Candidate.email == email)
                     )).scalar_one()

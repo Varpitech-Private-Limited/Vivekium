@@ -570,6 +570,18 @@ async def fill_jobs(session: AsyncSession, dry_run: bool) -> dict[str, int]:
                     ),
                     {"at": NOW - timedelta(days=14), "jid": row["id"]},
                 )
+                # Published means confirmed (`services/leadership/role_gate`).
+                await session.execute(
+                    text(
+                        "INSERT INTO job_role_briefs (id, tenant_id, job_id, version, "
+                        "confirmed_at, note) SELECT gen_random_uuid(), j.tenant_id, j.id, "
+                        "1 + COALESCE((SELECT max(version) FROM job_role_briefs b "
+                        "WHERE b.job_id = j.id), 0), :at, 'seeded as already confirmed' "
+                        "FROM jobs j WHERE j.id = :jid AND NOT EXISTS (SELECT 1 FROM "
+                        "job_role_briefs b WHERE b.job_id = j.id AND b.confirmed_at IS NOT NULL)"
+                    ),
+                    {"at": NOW - timedelta(days=14), "jid": row["id"]},
+                )
     return stats
 
 

@@ -29,19 +29,26 @@ re-judged against today's bar (`compiler.kept_lines`), each source is capped so
 one leader cannot crowd out the others, and the whole is capped in lines and
 characters so client-authored text can never dominate the instruction above it
 (the argument Drishti's prompt caps made, kept).
+
+THE CONFIRMED ROLE BRIEF COMES FIRST (2026-12-19). What the job's own leaders
+said and the company confirmed (`leadership/brief`) is about THIS role, so its
+lines lead the context, each naming its topic. An unconfirmed brief is nobody's
+decision and is never read. Confirming after Save Skills re-freezes the context
+(`refresh_after_confirm`), so the order of the two steps does not matter.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Mapping, Sequence
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.department import CompanyDepartment
+from app.models.leader_inputs import JobRoleBrief
 from app.models.leadership import (
     AUTHOR_CEO,
     AUTHOR_FUNCTIONAL_HEAD,
@@ -50,7 +57,9 @@ from app.models.leadership import (
     LeadershipDepartmentExpectation,
     LeadershipProfile,
 )
-from app.services.leadership import compiler
+from app.services import locks
+from app.services.leadership import brief as role_brief
+from app.services.leadership import compiler, role_gate
 
 __all__ = [
     "CONTEXT_SCHEMA_VERSION",
@@ -64,11 +73,14 @@ __all__ = [
     "ROLE_FOR_SOURCE",
     "SCOPE_COMPANY",
     "SCOPE_DEPARTMENT",
+    "SCOPE_JOB",
     "SOURCE_CEO",
     "SOURCE_FUNCTIONAL_HEAD",
     "SOURCE_LABELS",
     "SOURCE_MD",
+    "SOURCE_ROLE_BRIEF",
     "SOURCES",
+    "confirmed_results",
     "context_digest",
     "frozen_from_row",
     "latest_profile",
@@ -76,6 +88,7 @@ __all__ = [
     "load_frozen_many",
     "profile_ids",
     "record_for_job",
+    "refresh_after_confirm",
     "resolve_for_job",
 ]
 
@@ -86,6 +99,9 @@ SOURCE_CEO = "leadership_ceo"
 SOURCE_MD = "leadership_md"
 SOURCE_FUNCTIONAL_HEAD = "leadership_functional_head"
 SOURCES: tuple[str, ...] = (SOURCE_CEO, SOURCE_MD, SOURCE_FUNCTIONAL_HEAD)
+#: The job's confirmed role brief. Not one of SOURCES: those name a leader's
+#: standing profile, and a drafted skill is never attributed to the brief.
+SOURCE_ROLE_BRIEF = "role_brief"
 ROLE_FOR_SOURCE: dict[str, str] = {
     SOURCE_CEO: AUTHOR_CEO,
     SOURCE_MD: AUTHOR_MD,
@@ -97,10 +113,12 @@ SOURCE_LABELS: dict[str, str] = {
     SOURCE_CEO: "CEO",
     SOURCE_MD: "MD",
     SOURCE_FUNCTIONAL_HEAD: "Functional Head",
+    SOURCE_ROLE_BRIEF: "Role brief",
 }
 
 SCOPE_COMPANY = "company"
 SCOPE_DEPARTMENT = "department"
+SCOPE_JOB = "job"
 
 #: Per SOURCE, so no leader crowds out another: the CEO's twenty lines cannot
 #: leave the Functional Head none. The totals follow from the per-source caps.
@@ -113,9 +131,9 @@ MAX_CONTEXT_CHARS = MAX_CHARS_PER_SOURCE * 3
 @dataclass(frozen=True)
 class LeadershipLine:
     ref: str            # "l1".. stable within one context
-    source: str         # one of SOURCES
-    scope: str          # SCOPE_COMPANY | SCOPE_DEPARTMENT
-    list_name: str      # one of compiler.LISTS
+    source: str         # one of SOURCES, or SOURCE_ROLE_BRIEF
+    scope: str          # SCOPE_COMPANY | SCOPE_DEPARTMENT | SCOPE_JOB
+    list_name: str      # one of compiler.LISTS, or of brief.TOPICS
     text: str
     profile_id: str
     version: int
@@ -279,11 +297,12 @@ async def _expectation(
 
 def _bounded(
     candidates: Sequence[tuple[str, str, str, str, LeadershipProfile]],
+    lead: Sequence[LeadershipLine] = (),
 ) -> tuple[LeadershipLine, ...]:
-    """Cap each source in lines and characters. Order is kept."""
+    """Cap each source in lines and characters. Order is kept, after `lead`."""
     per_source: dict[str, int] = {}
     chars: dict[str, int] = {}
-    lines: list[LeadershipLine] = []
+    lines: list[LeadershipLine] = list(lead)
     for source, scope, list_name, text, profile in candidates:
         if per_source.get(source, 0) >= MAX_LINES_PER_SOURCE:
             continue
@@ -303,6 +322,50 @@ def _bounded(
             )
         )
     return tuple(lines)
+
+
+async def _brief_lines(session: AsyncSession, job_id: uuid.UUID) -> list[LeadershipLine]:
+    """The confirmed role brief as context lines, or none."""
+    row = (
+        await session.execute(
+            select(JobRoleBrief).where(
+                JobRoleBrief.job_id == job_id, JobRoleBrief.confirmed_at.is_not(None)
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        return []
+    kept, _left_out = role_brief.context_lines(row.consolidated_json or {})
+    return [
+        LeadershipLine(
+            ref=f"l{index}",
+            source=SOURCE_ROLE_BRIEF,
+            scope=SCOPE_JOB,
+            list_name=topic,
+            text=text,
+            profile_id=str(row.id),
+            version=row.version,
+        )
+        for index, (topic, text) in enumerate(kept, 1)
+    ]
+
+
+async def confirmed_results(session: AsyncSession, job_id: uuid.UUID) -> str:
+    """The confirmed brief's results alone, one per line, or an empty string."""
+    return "\n".join(
+        line.text
+        for line in await _brief_lines(session, job_id)
+        if line.list_name in (role_brief.JUDGED_ON, role_brief.EXPECTED_RESULTS)
+    )
+
+
+def _sources(lines: Iterable[LeadershipLine]) -> dict[str, dict[str, Any]]:
+    sources: dict[str, dict[str, Any]] = {}
+    for line in lines:
+        sources.setdefault(
+            line.source, {"profile_id": line.profile_id, "version": line.version}
+        )
+    return sources
 
 
 async def resolve_for_job(session: AsyncSession, job: Any) -> LeadershipContext | None:
@@ -331,14 +394,9 @@ async def resolve_for_job(session: AsyncSession, job: Any) -> LeadershipContext 
                 candidates.append(
                     (SOURCE_FUNCTIONAL_HEAD, SCOPE_DEPARTMENT, list_name, text, head)
                 )
-    lines = _bounded(candidates)
+    lines = _bounded(candidates, await _brief_lines(session, job.id))
     if not lines:
         return None
-    sources: dict[str, dict[str, Any]] = {}
-    for line in lines:
-        sources.setdefault(
-            line.source, {"profile_id": line.profile_id, "version": line.version}
-        )
     department_name = None
     if department_id is not None:
         department = await session.get(CompanyDepartment, department_id)
@@ -347,7 +405,7 @@ async def resolve_for_job(session: AsyncSession, job: Any) -> LeadershipContext 
         department_id=str(department_id) if department_id else None,
         department_name=department_name,
         lines=lines,
-        sources=sources,
+        sources=_sources(lines),
     )
 
 
@@ -398,6 +456,61 @@ async def record_for_job(
     session.add(row)
     await session.flush()
     return row
+
+
+async def refresh_after_confirm(session: AsyncSession, job: Any) -> None:
+    """Put a confirmed brief into the context of skills that are already saved.
+
+    Called by the confirmation and, for a save that raced it, by Save Skills.
+    Idempotent. The leaders' standing lines stay exactly the ones the skills
+    were saved with. A job whose contract is locked is left alone: what a
+    candidate applied to never moves.
+    """
+    from app.services import assessment_contract  # noqa: PLC0415 (it imports this module)
+
+    await locks.advisory_xact_lock(session, locks.SKILLS, job.id)
+    await session.refresh(job)
+    saved = job.assessment_context_json
+    if (
+        saved is None
+        or job.framework_approved_at is None
+        or await assessment_contract.is_locked(session, job.id)
+        or not await role_gate.is_confirmed(session, job.id)
+    ):
+        return
+    frozen = await load_frozen(session, saved.get("leadership_context_id"))
+    if frozen is not None and SOURCE_ROLE_BRIEF in frozen.context.supplied_sources:
+        return
+    lead = await _brief_lines(session, job.id)
+    if not lead:
+        return
+    before = frozen.context if frozen is not None else None
+    lines = tuple(lead) + tuple(
+        replace(line, ref=f"l{index}")
+        for index, line in enumerate(before.lines if before else (), len(lead) + 1)
+    )
+    department_id = getattr(job, "department_id", None)
+    row = await record_for_job(
+        session,
+        job,
+        LeadershipContext(
+            department_id=(
+                before.department_id if before else str(department_id) if department_id else None
+            ),
+            department_name=before.department_name if before else job.department,
+            lines=lines,
+            sources=_sources(lines),
+        ),
+        frozen.skill_sources if frozen is not None else {},
+    )
+    job.assessment_context_json = {**saved, "leadership_context_id": str(row.id)}
+    await session.flush()
+    contract = await assessment_contract.load_contract(session, job.id)
+    job.assessment_context_json = {
+        **job.assessment_context_json,
+        "skills_digest": contract.digest,
+    }
+    await session.flush()
 
 
 async def load_frozen(

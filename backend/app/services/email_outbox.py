@@ -70,9 +70,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.email_log import (
     EMAIL_TYPE_ASSESSMENT_INVITATION,
     LOGGED_EMAIL_TYPES,
+    NOT_CANDIDATE_EMAIL_TYPES,
     STATUS_QUEUED,
     EmailLog,
 )
+from app.services.leadership import role_gate
 from app.services.mailbox import service as mailbox_service
 from app.workers.dispatch import dispatch_after_commit
 
@@ -153,6 +155,10 @@ async def queue_candidate_email(
         # A programming error: the CHECK would refuse it at flush anyway, with
         # a message naming no caller.
         raise ValueError(f"{email_type!r} is not a logged email type")
+    # The last check behind every route's own: a candidate email about a job
+    # waits for the company to confirm the role.
+    if job_id is not None and email_type not in NOT_CANDIDATE_EMAIL_TYPES:
+        await role_gate.require_confirmed(session, job_id)
     if thread is None:
         thread = sent_by is not None and conversation_id is None
     if thread and candidate_id is None:

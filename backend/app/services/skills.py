@@ -896,6 +896,8 @@ async def save(
         # keeps the column's starting version.
         job.criteria_version = (job.criteria_version or 1) + 1
     await db.flush()
+    # A role confirmed while the model was writing is in no context yet.
+    await leadership_context.refresh_after_confirm(db, job)
     contract = await assessment_contract.load_contract(db, job.id)
     job.assessment_context_json = {
         **job.assessment_context_json,

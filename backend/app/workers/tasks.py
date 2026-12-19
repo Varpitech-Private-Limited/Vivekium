@@ -1341,9 +1341,11 @@ def generate_vhint_analysis(link_id: str):
 )
 def suggest_vhint_outcomes(job_id: str):
     """Fill an UNLOCKED job's five outcomes with suggestions (V-06), condensed
-    from the attached KPI or KRA file when there is one (spec section 6)."""
+    from what the company confirmed the role is judged on and the attached KPI
+    or KRA file, when there is either (spec section 6)."""
     from app.models.job import Job
     from app.services import object_storage, resume_parsing
+    from app.services.leadership import context as leadership_context
     from app.services.vhint import generation, job_settings
 
     async def _task():
@@ -1365,8 +1367,10 @@ def suggest_vhint_outcomes(job_id: str):
                 if not kpi_text:
                     # Recorded: the outcomes then carry "ai", not "kpi".
                     logger.warning("vhint.kpi_unreadable job_id=%s", job_id)
+            results = await leadership_context.confirmed_results(session, job.id)
             texts = await generation.suggest_outcomes(
-                session, job=job, job_grade=row.job_grade, kpi_text=kpi_text
+                session, job=job, job_grade=row.job_grade,
+                kpi_text="\n".join(part for part in (results, kpi_text) if part),
             )
             # Locked while the model was writing: the confirmed five stand.
             await session.refresh(row, with_for_update=True)
@@ -3437,6 +3441,8 @@ from app.workers import tasks_security_email  # noqa: E402,F401
 # The Leadership Intelligence draft (2026-09-29, spec 17), registered the
 # same way.
 from app.workers import tasks_leadership  # noqa: E402,F401
+# Leader reminders and the closed-role emails (2026-12-19), the same way.
+from app.workers import tasks_leader_inputs  # noqa: E402,F401
 # The job-ledger sweep (2026-11-01), registered by the same import rule.
 from app.workers import tasks_jobs  # noqa: E402,F401
 # The webhook receiver's two tasks (rebuild task 3.10), registered the same way.

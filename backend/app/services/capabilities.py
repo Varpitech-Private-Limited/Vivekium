@@ -1058,3 +1058,26 @@ ALL_CAPABILITIES.append(GIVE_AI_FEEDBACK)
 for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
     if _role is not Role.bd:
         _grants[GIVE_AI_FEEDBACK] = bool(_grants.get(VIEW_REVIEW_SCREEN, False))
+
+
+# ── Hear the leaders, set the results (migration 0153) ───────────────────────
+#
+# Inviting a job's leaders and confirming its role belong to the people who run
+# hiring for the company; the Hiring Manager and the Functional Head read what
+# was said. Confirming is what lets a job reach candidates, so it is its own
+# capability. Not RBAC 24 rows, so the grant engine decides them alone.
+INVITE_JOB_LEADERS = "invite_job_leaders"
+VIEW_JOB_LEADER_INPUTS = "view_job_leader_inputs"
+CONFIRM_ROLE_BRIEF = "confirm_role_brief"
+
+# Appended, never interleaved (see the notes above).
+ALL_CAPABILITIES.extend((INVITE_JOB_LEADERS, VIEW_JOB_LEADER_INPUTS, CONFIRM_ROLE_BRIEF))
+
+_LEADER_INPUT_MANAGERS = (Role.client, Role.recruitment_manager, Role.hr_manager)
+for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
+    if _role is not Role.bd:
+        _grants[INVITE_JOB_LEADERS] = _role in _LEADER_INPUT_MANAGERS
+        _grants[CONFIRM_ROLE_BRIEF] = _role in _LEADER_INPUT_MANAGERS
+        _grants[VIEW_JOB_LEADER_INPUTS] = _role in (
+            *_LEADER_INPUT_MANAGERS, Role.hiring_manager, Role.functional_head
+        )

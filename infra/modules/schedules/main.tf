@@ -22,6 +22,7 @@ locals {
     "pickready.reconcile_queued_emails",
     "pickready.reconcile_mailboxes",
     "pickready.remind_unsaved_skills",
+    "pickready.remind_job_leaders",
     "pickready.reconcile_proctoring_sessions",
     "pickready.reconcile_assessment_recordings",
     "pickready.release_held_assessments",

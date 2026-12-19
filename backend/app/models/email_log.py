@@ -79,16 +79,68 @@ EMAIL_TYPE_MESSAGE_NOTIFICATION = "message_notification"
 EMAIL_TYPE_BGV_NOTICE = "bgv_notice"
 EMAIL_TYPE_REPORT_ACCESS_REQUEST = "report_access_request"
 
+# ── Hear the leaders, and the closed role (migration 0153) ───────────────────
+# Fixed copy from `services/leadership/leader_emails` and
+# `services/closure_emails`, never drafted by a model.
+EMAIL_TYPE_LEADER_INVITE = "leader_invite"
+EMAIL_TYPE_LEADER_REMINDER = "leader_reminder"
+EMAIL_TYPE_LEADER_SUBMITTED = "leader_submitted"
+EMAIL_TYPE_LEADER_CONFLICT = "leader_conflict"
+EMAIL_TYPE_ROLE_CONFIRMED = "role_confirmed"
+EMAIL_TYPE_APPLICATION_CLOSED = "application_closed"
+
+#: Mail to leaders and staff about setting the role up. It is what happens
+#: BEFORE the role is confirmed, and the invitation carries the leader's link.
+LEADER_EMAIL_TYPES: tuple[str, ...] = (
+    EMAIL_TYPE_LEADER_INVITE,
+    EMAIL_TYPE_LEADER_REMINDER,
+    EMAIL_TYPE_LEADER_SUBMITTED,
+    EMAIL_TYPE_LEADER_CONFLICT,
+    EMAIL_TYPE_ROLE_CONFIRMED,
+)
+
 NON_LIFECYCLE_EMAIL_TYPES: tuple[str, ...] = (
     EMAIL_TYPE_BGV_VERIFICATION,
     EMAIL_TYPE_MESSAGE_NOTIFICATION,
     EMAIL_TYPE_BGV_NOTICE,
     EMAIL_TYPE_REPORT_ACCESS_REQUEST,
+    *LEADER_EMAIL_TYPES,
+    EMAIL_TYPE_APPLICATION_CLOSED,
 )
 
 #: Everything the `ck_email_log_type` CHECK admits. Mirrored by migrations
-#: 0114, 0121 and 0141 -- keep them in step.
+#: 0114, 0121, 0141 and 0153 -- keep them in step.
 LOGGED_EMAIL_TYPES: tuple[str, ...] = EMAIL_TYPES + NON_LIFECYCLE_EMAIL_TYPES
+
+#: Mail about a job that does not reach a candidate, so it does not wait for the
+#: role to be confirmed (`services/leadership/role_gate`). Every other type does.
+NOT_CANDIDATE_EMAIL_TYPES: frozenset[str] = frozenset(
+    {
+        EMAIL_TYPE_QUESTION_BANK_REMINDER,
+        EMAIL_TYPE_BGV_VERIFICATION,
+        EMAIL_TYPE_BGV_NOTICE,
+        *LEADER_EMAIL_TYPES,
+    }
+)
+
+#: The five moments a candidate hears about, and the emails that carry each.
+CANDIDATE_STAGE_EMAILS: dict[str, tuple[str, ...]] = {
+    "Applied": (EMAIL_TYPE_APPLICATION_CONFIRMATION,),
+    "In process": (
+        EMAIL_TYPE_ASSESSMENT_COMPLETE,
+        EMAIL_TYPE_SHORTLIST,
+        EMAIL_TYPE_HOLD,
+        EMAIL_TYPE_INTERVIEW_COMPLETED,
+    ),
+    "Action needed": (
+        EMAIL_TYPE_ASSESSMENT_INVITATION,
+        EMAIL_TYPE_ASSESSMENT_REMINDER,
+        EMAIL_TYPE_INTERVIEW_SCHEDULED,
+        EMAIL_TYPE_REPORT_ACCESS_REQUEST,
+    ),
+    "Decision": (EMAIL_TYPE_REJECTED, EMAIL_TYPE_OFFER_EXTENDED, EMAIL_TYPE_JOINED),
+    "Closed": (EMAIL_TYPE_APPLICATION_CLOSED,),
+}
 
 #: Which prompt template drafts each type (app/prompts/*.txt).
 EMAIL_TYPE_PROMPTS: dict[str, str] = {

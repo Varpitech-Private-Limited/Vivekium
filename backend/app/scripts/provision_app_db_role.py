@@ -126,6 +126,7 @@ INSERT_ONLY_REVOKES: tuple[tuple[str, str], ...] = (
     ("leadership_profiles", "UPDATE"),
     ("leadership_department_expectations", "UPDATE"),
     ("job_leadership_contexts", "UPDATE"),
+    ("job_leader_inputs", "UPDATE"),
     ("job_vhint_settings_changes", "UPDATE"),
     ("vhint_analyses", "UPDATE"),
     ("vhint_decisions", "UPDATE"),

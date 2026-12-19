@@ -278,21 +278,30 @@ async def _seed_jobs(
             )
         ).scalar_one_or_none()
         if exists is None:
-            session.add(
-                Job(
-                    tenant_id=tenant_id,
-                    title=title,
-                    department="Engineering",
-                    level="Senior" if "Senior" in title else "Mid",
-                    jd_json=jd,
-                    status=status,
-                    requirement_period="Q3 2026",
-                    created_by=created_by,
-                    ratified_at=(
-                        datetime.now(timezone.utc) if status == JobStatus.ratified else None
-                    ),
-                )
+            job = Job(
+                tenant_id=tenant_id,
+                title=title,
+                department="Engineering",
+                level="Senior" if "Senior" in title else "Mid",
+                jd_json=jd,
+                status=status,
+                requirement_period="Q3 2026",
+                created_by=created_by,
+                ratified_at=(
+                    datetime.now(timezone.utc) if status == JobStatus.ratified else None
+                ),
             )
+            session.add(job)
+            if status == JobStatus.ratified:
+                await session.flush()
+                await session.execute(
+                    text(
+                        "INSERT INTO job_role_briefs (id, tenant_id, job_id, version, "
+                        "confirmed_at, note) VALUES (gen_random_uuid(), :t, :j, 1, now(), "
+                        "'seeded as already confirmed')"
+                    ),
+                    {"t": tenant_id, "j": job.id},
+                )
             print(f"  + job '{title}' ({status.value})")
 
 

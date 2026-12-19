@@ -83,6 +83,8 @@ from app.services.assessment_formats import config as format_config
 from app.services.assessment_formats import types as question_types
 from app.services.assessment_questions import budget
 from app.services.generation_sufficiency import meta_commentary_defects
+from app.services.leadership import brief as role_brief
+from app.services.leadership.context import SOURCE_ROLE_BRIEF
 from app.services.stem_classification import STEM
 
 logger = logging.getLogger(__name__)
@@ -278,6 +280,23 @@ def _slot_payload(
     return entry
 
 
+def _role_brief(contract: AssessmentContract) -> list[dict[str, str]]:
+    """What the company confirmed the role is judged on, from the CONTRACT's
+    frozen context: the parameter each line informs, its topic and its text."""
+    leadership = getattr(contract, "leadership", None)
+    if leadership is None:
+        return []
+    lines = [
+        {
+            "parameter": role_brief.TOPIC_PARAMETERS[line.list_name],
+            "topic": role_brief.TOPIC_LABELS[line.list_name],
+            "text": compensation_guard.redact_text(line.text).strip(),
+        }
+        for line in leadership.context.lines_for(SOURCE_ROLE_BRIEF)
+    ]
+    return [line for line in lines if line["text"]]
+
+
 async def _write_prose(
     session: AsyncSession,
     *,
@@ -309,6 +328,9 @@ async def _write_prose(
         "candidate_resume": compensation_guard.redact_text(resume_text)[:6000],
         "project_evidence": project_evidence,
     }
+    brief = _role_brief(contract)
+    if brief:
+        payload["role_brief"] = brief
     best: dict[int, str] = {}
 
     async def execute(reflection: str) -> _ProseAttempt:
