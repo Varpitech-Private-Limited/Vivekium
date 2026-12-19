@@ -432,6 +432,25 @@ async def archive_lead(
     return _lead_out(lead)
 
 
+@router.post("/leads/{lead_id}/restore", response_model=LeadOut)
+async def restore_lead(
+    lead_id: uuid.UUID,
+    user: CurrentUser = Depends(require_bd_capability(MANAGE_BD_LEADS)),
+    session: AsyncSession = Depends(get_bd_db),
+) -> LeadOut:
+    """Undo `archive_lead`. Restoring a lead that is not archived changes nothing."""
+    lead = await _load_lead(session, lead_id, await _own_scope(session, user))
+    if lead.archived_at is not None:
+        lead.archived_at = None
+        await session.flush()
+        await audit(
+            session, tenant_id=None, actor_user_id=user.user_id,
+            action="bd_lead_restored", target_type="bd_lead",
+            target_id=str(lead.id), metadata={"company": lead.company_name},
+        )
+    return _lead_out(lead)
+
+
 @router.patch("/leads/{lead_id}/progress", response_model=LeadOut)
 async def update_progress(
     lead_id: uuid.UUID,

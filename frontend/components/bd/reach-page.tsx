@@ -32,7 +32,7 @@
 //    confirmation before the request is sent.
 
 import * as React from "react";
-import { Archive, Pencil, Plus, Search } from "lucide-react";
+import { Archive, ArchiveRestore, Pencil, Plus, Search } from "lucide-react";
 
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
@@ -413,9 +413,26 @@ export function ReachPage({
     }
   };
 
-  const emptyMessage = showArchived
-    ? "No archived leads."
-    : search || agreementFilter !== "all" || sourceFilter !== "all"
+  const restoreLead = async (lead: BDLead) => {
+    setBusyId(lead.id);
+    try {
+      replaceLead(await apiPost<BDLead>(`/bd/leads/${lead.id}/restore`));
+      toast({
+        title: "Lead restored",
+        description: `${lead.company_name} is back on the list.`,
+      });
+    } catch (error) {
+      toast({
+        title: "Could not restore the lead",
+        description: apiErrorMessage(error),
+        variant: "destructive",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const emptyMessage = search || agreementFilter !== "all" || sourceFilter !== "all"
       ? "No leads match this search."
       : "No leads yet. Add the first company the team is working.";
 
@@ -549,12 +566,12 @@ export function ReachPage({
                 viewport on purpose, and the scroll is confined to this wrapper
                 so the page body itself never scrolls sideways. */}
             <div className="hidden overflow-x-auto rounded-md border md:block">
-              <Table>
+              <Table className="[&_td]:px-2.5 [&_th]:px-2.5">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="min-w-[190px]">Company</TableHead>
+                    <TableHead className="min-w-[150px]">Company</TableHead>
                     <TableHead>Source</TableHead>
-                    <TableHead className="min-w-[210px]">
+                    <TableHead className="min-w-[170px]">
                       Primary contact
                     </TableHead>
                     {PROGRESS_FLAGS.map((flag) => (
@@ -563,7 +580,7 @@ export function ReachPage({
                       </TableHead>
                     ))}
                     <TableHead className="min-w-[180px]">Agreement</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead className="sticky right-0 border-l border-border bg-secondary text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -616,25 +633,25 @@ export function ReachPage({
                           onChoose={(choice) => chooseAgreement(lead, choice)}
                         />
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="sticky right-0 z-[1] border-l border-border bg-surface text-right">
                         <div className="flex justify-end gap-2">
                           <Button
                             variant="outline"
                             size="sm"
-                            className="gap-1"
+                            className="px-2.5"
+                            aria-label={`Edit ${lead.company_name}`}
+                            title="Edit"
                             onClick={() => setEditing(lead)}
                           >
-                            <Pencil className="h-3.5 w-3.5" /> Edit
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                           </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="gap-1"
-                            disabled={busyId === lead.id || Boolean(lead.archived_at)}
-                            onClick={() => setPendingArchive(lead)}
-                          >
-                            <Archive className="h-3.5 w-3.5" /> Archive
-                          </Button>
+                          <ArchiveButton
+                            compact
+                            lead={lead}
+                            disabled={busyId === lead.id}
+                            onArchive={setPendingArchive}
+                            onRestore={(row) => void restoreLead(row)}
+                          />
                         </div>
                       </TableCell>
                     </TableRow>
@@ -700,15 +717,12 @@ export function ReachPage({
                     >
                       <Pencil className="h-3.5 w-3.5" /> Edit
                     </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1"
-                      disabled={busyId === lead.id || Boolean(lead.archived_at)}
-                      onClick={() => setPendingArchive(lead)}
-                    >
-                      <Archive className="h-3.5 w-3.5" /> Archive
-                    </Button>
+                    <ArchiveButton
+                      lead={lead}
+                      disabled={busyId === lead.id}
+                      onArchive={setPendingArchive}
+                      onRestore={(row) => void restoreLead(row)}
+                    />
                   </div>
                 </div>
               ))}
@@ -778,8 +792,8 @@ export function ReachPage({
               </AlertDialogTitle>
               <AlertDialogDescription>
                 The lead is hidden from this list, not deleted. Everything
-                recorded about the relationship is kept, and &ldquo;Show
-                archived&rdquo; brings it back.
+                recorded about the relationship is kept. Tick &ldquo;Show
+                archived&rdquo; to find it and restore it.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -838,6 +852,40 @@ function AgreementConfirmDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+/** Archive, or Restore for a lead that is already archived. */
+function ArchiveButton({
+  lead,
+  compact = false,
+  disabled,
+  onArchive,
+  onRestore,
+}: {
+  lead: BDLead;
+  /** Icon only, so the whole row fits a laptop screen. */
+  compact?: boolean;
+  disabled: boolean;
+  onArchive: (lead: BDLead) => void;
+  onRestore: (lead: BDLead) => void;
+}) {
+  const archived = Boolean(lead.archived_at);
+  const Icon = archived ? ArchiveRestore : Archive;
+  const word = archived ? "Restore" : "Archive";
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className={compact ? "px-2.5" : "gap-1"}
+      aria-label={compact ? `${word} ${lead.company_name}` : undefined}
+      title={compact ? word : undefined}
+      disabled={disabled}
+      onClick={() => (archived ? onRestore : onArchive)(lead)}
+    >
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      {compact ? null : word}
+    </Button>
   );
 }
 

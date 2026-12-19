@@ -180,6 +180,7 @@ export function LeadFormModal({
 
           <FormField
             label="Source"
+            htmlFor="lead-source"
             required
             error={errors.social_source}
             hint={
@@ -189,13 +190,16 @@ export function LeadFormModal({
             }
           >
             <Select
-              value={values.social_source || undefined}
+              value={values.social_source}
               disabled={saving || editing}
               onValueChange={(source) =>
                 set("social_source", source as BDSocialSource)
               }
             >
-              <SelectTrigger aria-invalid={Boolean(errors.social_source)}>
+              <SelectTrigger
+                id="lead-source"
+                aria-invalid={Boolean(errors.social_source)}
+              >
                 <SelectValue placeholder="Where the lead came from" />
               </SelectTrigger>
               <SelectContent>

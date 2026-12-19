@@ -552,6 +552,16 @@ async def test_demo_bd_user_sees_only_own_leads_and_cannot_use_ai_reach(world, m
         assert signed.status_code == 403, signed.text
         moved = await world.http.patch("/api/v1/bd/me", json={"email": _email(world, "moved")})
         assert moved.status_code == 403, moved.text
+        # Archive hides the lead and restore brings it back to the list.
+        archived = await world.http.delete(f"/api/v1/bd/leads/{mine}")
+        assert archived.json()["archived_at"], archived.text
+        assert (await world.http.get("/api/v1/bd/leads")).json()["total"] == 0
+        restored = await world.http.post(f"/api/v1/bd/leads/{mine}/restore")
+        assert restored.status_code == 200 and restored.json()["archived_at"] is None
+        assert (await world.http.get("/api/v1/bd/leads")).json()["total"] == 1
+        assert (await world.http.post(
+            f"/api/v1/bd/leads/{real_id}/restore"
+        )).status_code == 404
         second = _email(world, "bdb")
         assert (await world.session(email=second, portal="bd")).status_code == 200
         other = await world.http.get("/api/v1/bd/leads")
