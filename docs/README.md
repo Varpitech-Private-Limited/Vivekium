@@ -16,7 +16,7 @@ Six files stay at the repository root because a tool or a convention resolves th
 | Run it locally and test it | [../CONTRIBUTING.md](../CONTRIBUTING.md) |
 | Release it, or get the data back | [DEPLOYMENT.md](DEPLOYMENT.md), [operations/DEPLOY_AWS.md](operations/DEPLOY_AWS.md), [operations/DISASTER_RECOVERY.md](operations/DISASTER_RECOVERY.md) |
 | Know what runs where on AWS | [operations/INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md) |
-| Know who may do what | [spec/RBAC_SPECIFICATION.md](spec/RBAC_SPECIFICATION.md), [reference/RBAC.md](reference/RBAC.md) |
+| Know who may do what | [ROLES.md](ROLES.md), [spec/RBAC_SPECIFICATION.md](spec/RBAC_SPECIFICATION.md), [reference/RBAC.md](reference/RBAC.md) |
 | Know how candidates are evaluated | [product/Readypick Hiring Philosophy.md](product/Readypick%20Hiring%20Philosophy.md) |
 | Set up a job: JD, Skills, approval, publish, the freeze | [spec/JOB_SETUP_FLOW.md](spec/JOB_SETUP_FLOW.md) |
 | Follow an assessment from invitation to V-HINT Analysis | [spec/ASSESSMENT_FLOW.md](spec/ASSESSMENT_FLOW.md) |

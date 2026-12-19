@@ -7,7 +7,7 @@ use `require_capability(...)` (claude.md rule 3).
 from app.models.enums import Role
 
 # Capability constants — use these everywhere, never string literals inline.
-# Client-org staff management (HR Manager / Recruiter / Hiring Manager
+# Company Workspace staff management (HR Manager / Recruiter / Hiring Manager
 # accounts). Owned by the Client role; grantable to HR Managers per tenant via
 # the dynamic permission engine. NOT an Owner/Super Admin function — the
 # corrected role model (Pickready.docx §2) puts the whole staff hierarchy
@@ -1058,3 +1058,22 @@ ALL_CAPABILITIES.append(GIVE_AI_FEEDBACK)
 for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
     if _role is not Role.bd:
         _grants[GIVE_AI_FEEDBACK] = bool(_grants.get(VIEW_REVIEW_SCREEN, False))
+
+
+# ── The staff hierarchy (migration 0152, docs/ROLES.md) ──────────────────────
+#
+# TRANSFER_OWNERSHIP hands the one Company Owner seat to a colleague (RBAC 7.1):
+# the owner's alone. VIEW_STAFF_AUDIT reads the staff change log: the owner and
+# the tier beneath, whose two roles hold identical grants by rule.
+TRANSFER_OWNERSHIP = "transfer_ownership"
+VIEW_STAFF_AUDIT = "view_staff_audit"
+
+# Appended, never interleaved (see the notes above).
+ALL_CAPABILITIES.extend([TRANSFER_OWNERSHIP, VIEW_STAFF_AUDIT])
+
+for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
+    if _role is not Role.bd:
+        _grants[TRANSFER_OWNERSHIP] = _role is Role.client
+        _grants[VIEW_STAFF_AUDIT] = _role in (
+            Role.client, Role.recruitment_manager, Role.hr_manager
+        )

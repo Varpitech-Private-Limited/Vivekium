@@ -294,9 +294,11 @@ per statement, so promoting first is refused while the outgoing holder is
 still active). The outgoing holder is DEMOTED, never deleted or disabled, and
 defaults to HR Manager, the nearest organisation-wide role in 6's hierarchy.
 
-`POST /admin/tenants/{tenant_id}/super-admin` exposes it on the Provider
-console, which is where the seat is minted at onboarding and the only place it
-can live for the case that needs it: a tenant whose Super Admin has left has
+`POST /companies/me/staff/{user_id}/transfer-ownership` lets the current holder
+hand the seat over themselves and become a Company Admin (2026-12-19,
+[../ROLES.md](../ROLES.md)). `POST /admin/tenants/{tenant_id}/super-admin`
+exposes it on the Provider console, which is where the seat is minted at
+onboarding and the only place it can live for the case that needs it: a tenant whose Super Admin has left has
 nobody inside it with the authority to appoint a replacement. Recorded with
 `exceptional=True`, because an administrative act on somebody else's
 organization should read as exceptional in the trail.

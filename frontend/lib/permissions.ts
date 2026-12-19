@@ -77,6 +77,9 @@ export const CAP = {
   scheduleInterviews: "schedule_interviews",
   updatePipelineStatus: "update_pipeline_status",
   manageStaff: "manage_staff",
+  /** Hand the one Company Owner seat to a colleague (docs/ROLES.md). */
+  transferOwnership: "transfer_ownership",
+  viewStaffAudit: "view_staff_audit",
   assignRoles: "assign_roles",
   manageComplianceDocuments: "manage_compliance_documents",
   manageBilling: "manage_billing",

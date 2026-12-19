@@ -87,6 +87,9 @@ def test_the_staff_body_has_no_tenant_or_permission_field_to_inject_into(
         # is not the caller's own tenant's, and a same-tenant composite
         # foreign key refuses it again in the database.
         "department_id",
+        # Migration 0152: display only. `services/reporting_lines` refuses an
+        # id outside the caller's tenant (test_staff_hierarchy).
+        "reports_to_id",
     }
     for forbidden in ("tenant_id", "permissions_json", "overrides", "status",
                       "firebase_uid", "id", "user_id"):

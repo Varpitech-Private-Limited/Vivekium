@@ -22,6 +22,7 @@
 // summarises; every field shown is stored on the row, and the trail is
 // complete whether or not anybody opens this section.
 
+import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
 import * as React from "react";
 import { ChevronDown, ChevronRight, History } from "lucide-react";
 import { EmptyState } from "@/components/page-primitives";
@@ -55,15 +56,7 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 const ROLE_LABELS: Record<string, string> = {
-  client: "Super Admin",
-  recruitment_manager: "Recruitment Manager",
-  hr_manager: "HR Manager",
-  recruiter: "Recruiter",
-  hiring_manager: "Hiring Manager",
-  interview_manager: "Interview Manager",
-  ceo: "CEO",
-  md: "MD",
-  functional_head: "Functional Head",
+  ...COMPANY_ROLE_LABELS,
   candidate: "Candidate",
   unknown: "Role not recorded",
 };
