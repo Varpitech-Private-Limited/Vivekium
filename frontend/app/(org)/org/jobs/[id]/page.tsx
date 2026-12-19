@@ -737,7 +737,7 @@ export default function OrgJobDetailPage() {
           reports each stage as the pipeline reaches it, and the recruiter keeps
           the page while it works. */}
       <PageHeader
-        eyebrow="Customer Portal"
+        eyebrow="Company Workspace"
         title={job?.title ?? "Job"}
         description={
           job
@@ -748,7 +748,7 @@ export default function OrgJobDetailPage() {
         }
         actions={
           job ? (
-            <div className="flex flex-col items-end gap-2">
+            <div className="flex flex-col items-start gap-2 sm:items-end">
               {/* Directive Part 3 Rule 5: the classification is VISIBLE here
                   and editable nowhere. Disputes go to support. */}
               <RoleTypeBadge

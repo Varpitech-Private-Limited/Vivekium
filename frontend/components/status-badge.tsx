@@ -14,7 +14,11 @@ import { cn } from "@/lib/utils";
  * A status the map does not know falls back to the neutral chip rather than
  * rendering unstyled, because a new backend stage must never look broken.
  */
-const NEUTRAL = "border-border bg-secondary";
+const NEUTRAL = "border-border bg-secondary text-foreground";
+const DASHED = "border-dashed border-border bg-transparent text-foreground";
+
+/** Stored words nobody outside the code says. */
+const LABELS: Record<string, string> = { ratified: "Published" };
 
 const STATUS_STYLES: Record<string, string> = {
   // --- hiring pipeline ---
@@ -23,15 +27,15 @@ const STATUS_STYLES: Record<string, string> = {
   joined: "border-transparent bg-brand-600 text-white",
   hold: "border-transparent bg-rating-3-bg text-rating-3",
   rejected: "border-transparent bg-rating-5-bg text-rating-5",
-  pending: "border-dashed border-border bg-transparent",
+  pending: DASHED,
   // --- job lifecycle ---
-  draft: "border-dashed border-border bg-transparent",
+  draft: DASHED,
   requested: NEUTRAL,
   recommended: "border-transparent bg-brand-100 text-accent-foreground",
   approved: "border-transparent bg-rating-2-bg text-rating-2",
   ratified: "border-transparent bg-brand-600 text-white",
   published: "border-transparent bg-brand-600 text-white",
-  archived: "border-dashed border-border bg-transparent",
+  archived: DASHED,
   // --- employer verification ---
   sent: "border-transparent bg-brand-100 text-accent-foreground",
   completed: "border-transparent bg-rating-1-bg text-rating-1",
@@ -48,10 +52,12 @@ export function StatusBadge({
 }) {
   const s = (status ?? "pending").toLowerCase();
   const style = STATUS_STYLES[s] ?? NEUTRAL;
-  const label = s
-    .split(/[_-]/)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+  const label =
+    LABELS[s] ??
+    s
+      .split(/[_-]/)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ");
   return (
     <Badge className={cn("font-semibold", style, className)}>{label}</Badge>
   );

@@ -114,6 +114,43 @@ function endOfDay(date: string): string {
   return new Date(`${date}T23:59:59`).toISOString();
 }
 
+/** The calendar day a stored deadline falls on where this person is. */
+function localDate(value: string): string {
+  const at = new Date(value);
+  return [at.getFullYear(), at.getMonth() + 1, at.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+}
+
+/** Saves on leaving the field: a date is typed in three parts, and each part
+ *  already reads as a whole date. */
+function DueDateInput({
+  invite,
+  disabled,
+  onChange,
+}: {
+  invite: LeaderInvite;
+  disabled: boolean;
+  onChange: (date: string) => void;
+}) {
+  const saved = localDate(invite.due_at);
+  const [value, setValue] = React.useState(saved);
+  return (
+    <Input
+      type="date"
+      aria-label={`Due date for ${invite.name}`}
+      className="h-9 w-40"
+      value={value}
+      disabled={disabled}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={() => {
+        if (!value) setValue(saved);
+        else if (value !== saved) onChange(value);
+      }}
+    />
+  );
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : "That did not work. Please try again.";
 }
@@ -288,21 +325,17 @@ function LeadersCard({
                   {open && canInvite && invite.status !== "revoked" ? (
                     <>
                       {invite.status !== "submitted" ? (
-                        <Input
-                          type="date"
-                          aria-label={`Due date for ${invite.name}`}
-                          className="h-9 w-40"
-                          value={invite.due_at.slice(0, 10)}
+                        <DueDateInput
+                          key={invite.due_at}
+                          invite={invite}
                           disabled={busy !== null}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            if (!value) return;
+                          onChange={(value) =>
                             void act(invite.id, "Due date changed", () =>
                               apiPatch<JobLeaders>(`/jobs/${jobId}/leaders/${invite.id}`, {
                                 due_at: endOfDay(value),
                               })
-                            );
-                          }}
+                            )
+                          }
                         />
                       ) : null}
                       <Button

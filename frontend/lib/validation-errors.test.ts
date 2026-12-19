@@ -18,3 +18,13 @@ describe("apiErrorMessage", () => {
     );
   });
 });
+
+it("drops the validator's prefix and names no field for a whole-form rule", () => {
+  const detail = [
+    { loc: ["body"], msg: "Value error, The minimum is above the maximum." },
+    { loc: ["body", "title"], msg: "Value error, Too short." },
+  ];
+  expect(apiErrorMessage({ status: 422, detail: { detail } })).toBe(
+    "The minimum is above the maximum. · title: Too short."
+  );
+});

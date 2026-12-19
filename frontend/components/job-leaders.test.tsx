@@ -114,6 +114,22 @@ describe("the Leaders tab", () => {
     expect(screen.queryByRole("button", { name: "Resend the link to Eve" })).toBeNull();
   });
 
+  it("saves a typed due date once, on leaving the field", async () => {
+    const open = leaders({}, [invite({ status: "opened", submitted_at: null })]);
+    api.apiGet.mockResolvedValue(open);
+    api.apiPatch.mockResolvedValue(open);
+    render(<JobLeadersPanel jobId="job-1" />);
+    const field = await screen.findByLabelText(/^Due date for/);
+    fireEvent.change(field, { target: { value: "0002-01-05" } });
+    fireEvent.change(field, { target: { value: "2027-01-05" } });
+    expect(api.apiPatch).not.toHaveBeenCalled();
+    fireEvent.blur(field);
+    await waitFor(() => expect(api.apiPatch).toHaveBeenCalledTimes(1));
+    expect(api.apiPatch.mock.calls[0][1]).toEqual({
+      due_at: new Date("2027-01-05T23:59:59").toISOString(),
+    });
+  });
+
   it("resends at once, and withdraws only after a confirmation", async () => {
     api.apiPost.mockResolvedValue(leaders());
     render(<JobLeadersPanel jobId="job-1" />);

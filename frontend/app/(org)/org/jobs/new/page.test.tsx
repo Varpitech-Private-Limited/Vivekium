@@ -99,6 +99,11 @@ async function fillPosition() {
   });
   fireEvent.change(screen.getByLabelText("Min"), { target: { value: "3" } });
   fireEvent.change(screen.getByLabelText("Max"), { target: { value: "6" } });
+  fireEvent.change(screen.getByLabelText(/^Requirement period/), {
+    target: { value: "Q1 2027" },
+  });
+  await screen.findByRole("option", { name: "CTO" });
+  fireEvent.change(screen.getAllByLabelText("choice")[2], { target: { value: "CTO" } });
 }
 
 async function generate(generatedByAi: boolean) {
@@ -141,6 +146,29 @@ describe("Create Job", () => {
       expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Draft ready" }))
     );
     expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+
+  it("refuses to save while a field marked required is empty", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<CreateJobPage />);
+    await fillPosition();
+    await generate(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    apiPost.mockClear();
+
+    for (const [field, label, sentence] of [
+      [/^Requirement period/, "Q1 2027", "Say how long this requirement stays open."],
+      [/^Job title/, "Backend Engineer", "Give the job a title."],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText(field), { target: { value: " " } });
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+      expect(await screen.findByText(sentence)).toBeTruthy();
+      fireEvent.change(screen.getByLabelText(field), { target: { value: label } });
+    }
+    fireEvent.change(screen.getAllByLabelText("choice")[2], { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByText("Say who this person reports to.")).toBeTruthy();
+    expect(apiPost).not.toHaveBeenCalled();
   });
 
   it("saves a draft, never asks to publish, and opens the job page", async () => {

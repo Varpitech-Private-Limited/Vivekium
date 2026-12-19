@@ -102,7 +102,7 @@ function formatDate(value: string | null): string {
  * them without re-parsing decimals.
  */
 function toCredits(subunits: number, perCredit: number): string {
-  return (subunits / perCredit).toFixed(2);
+  return String(Number((subunits / perCredit).toFixed(2)));
 }
 
 export default function BillingPage() {
