@@ -28,15 +28,15 @@ Migration chain: `0152_staff_hierarchy` (down `0151_tenant_archive`), `0153_lead
 | R-010 | W2 rename | "Client-Org Portal" in `org/layout.tsx:195`, `showcase-screens.tsx:96`, comments, `docs/spec/RBAC_SPECIFICATION.md` | Spec, seed and tests done by the orchestrator; `org/layout.tsx` in L-W9, showcase deleted in L-W6, backend comments in L-W8. Applied migration `0002` keeps its comment | IN_PROGRESS | |
 | R-020 | W8 | No last-owner protection, ownership transfer, reporting lines, org chart, role-change audit action, `docs/ROLES.md` | Build in L-W8 | IN_PROGRESS | |
 | R-030 | W7 | No leader guest invites, statuses, conflict surface, role brief, confirm step, server gate, leader emails | Build in L-W7 | IN_PROGRESS | |
-| R-040 | W5 | Landing `ProductShowcase` + `showcase-screens.tsx` + `ProductGallery` leak product UI | Delete components and assets | IN_PROGRESS | |
-| R-041 | W6 | Company page lacks six sections | Rebuild per Appendix A | IN_PROGRESS | |
-| R-042 | W6 | Report page has elements to remove | Per Appendix A §3 | IN_PROGRESS | |
-| R-043 | W6 | Why page shows agent names, three outcome rows | Seven-spoke wheel | IN_PROGRESS | |
-| R-044 | W6 | Terms say "credits", Starter one-time top-up | Rewrite per Appendix A §5 | IN_PROGRESS | |
-| R-045 | W6 | `/about` stale (Recruitrix customer counts, credits) | Merge into `/company`, 301 | IN_PROGRESS | |
-| R-046 | W6 | Demo form has no consent line at mobile number | Add consent line | IN_PROGRESS | |
-| R-047 | W6 | HITEC CITY ASCII art in footer | Delete | IN_PROGRESS | |
-| R-048 | W6 | `llms.txt` and `/docs` say credits | Reports | IN_PROGRESS | |
+| R-040 | W5 | Landing `ProductShowcase` + `showcase-screens.tsx` + `ProductGallery` leak product UI | Delete components and assets | DONE | Components and 7 SVGs deleted; `website-spec.test.tsx`; `docs/verification/finish-2026-12-19/www-home-*.jpeg`. Live check in R-080 |
+| R-041 | W6 | Company page lacks six sections | Rebuild per Appendix A | DONE | `website-spec.test.tsx`; `www-company-*.jpeg`. Live check in R-080 |
+| R-042 | W6 | Report page has elements to remove | Per Appendix A §3 | DONE | `website-spec.test.tsx`; `www-report-*.jpeg`. Live check in R-080 |
+| R-043 | W6 | Why page shows agent names, three outcome rows | Seven-spoke wheel | DONE | `website-spec.test.tsx`; seven taps at 390px each show their description; `www-why-*.jpeg`. Live check in R-080 |
+| R-044 | W6 | Terms say "credits", Starter one-time top-up | Rewrite per Appendix A §5 | DONE | `website-spec.test.tsx`, `investment-section.test.tsx`; `www-terms-*.jpeg`, `www-investment-*.jpeg`. Live check in R-080 |
+| R-045 | W6 | `/about` stale (Recruitrix customer counts, credits) | Merge into `/company`, 301 | DONE | `GET /about` 308 to `/company`. Live check in R-080 |
+| R-046 | W6 | Demo form has no consent line at mobile number | Add consent line | DONE | `website-spec.test.tsx`; `www-demo-*.jpeg`. Live check in R-080 |
+| R-047 | W6 | HITEC CITY ASCII art in footer | Delete | DONE | `ascii-skyline.tsx` deleted. Live check in R-080 |
+| R-048 | W6 | `llms.txt` and `/docs` say credits | Reports | DONE | `llms.txt` fixed; `/docs` retired (F-11), 307 to `/why`. Live check in R-080 |
 | R-050 | W9 | "credits" across org billing, layout, jobs, badges, admin | "reports" | IN_PROGRESS | |
 | R-051 | W9 | Agent name "Sutra" in `job-skills.tsx`, `job-swot-analysis.tsx` | Plain wording | IN_PROGRESS | |
 | R-052 | W9 | Candidate status not in five stages | Applied, In process, Action needed, Decision, Closed | IN_PROGRESS | |
@@ -45,3 +45,6 @@ Migration chain: `0152_staff_hierarchy` (down `0151_tenant_archive`), `0153_lead
 | R-070 | W4 | Old docs at top level; stale README | Move to `docs/history/`, rewrite README | TODO | |
 | R-080 | W3 | Deploy finish branch via main and smoke-test live | release.yml | TODO | |
 | R-005 | Local dev | Dev database empty | Seeded with `app.scripts.seed_dev_data` | DONE | 21 users, 32 jobs; 19 pages probed: 200, or 307 to login for portals |
+| R-049 | W3 | Every marketing page logged `401 /auth/me` for signed-out visitors | Session probe waits until a page that needs it | DONE | `auth-context.test.tsx`; 10 pages at 1440 and 390: zero console errors, zero failed requests, zero overflow, 21 internal links OK |
+| R-054 | W6 | Public `/docs` published that plaintext secrets exist, and stale infrastructure | Page retired | DONE | commit in `finish/vivekium-final`; F-11 |
+| R-061 | W1 | Company Workspace and Provider demo portals | Second demo lane after the foundation merges | TODO | |
