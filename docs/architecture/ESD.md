@@ -93,7 +93,7 @@ Notable `backend/app/services/` packages: `hiring/` (Sutra, gates, runbook_data)
 Migrations: linear chain, head `0137_public_demo`; additive and guarded; run as a one-off job before traffic moves, never from every replica.
 
 - **Identity and tenancy:** users and Firebase mapping, tenants (`tenants.status`: onboarding, active, prospect, archived), company profiles and departments, roles, capabilities and per-user overrides, staff invitations, sessions on the short-lived store (`core/kv.py`), append-only `audit_log`.
-- **Job setup and contract:** `jobs`, `job_competencies` (the Skills store: bucket, priority, hidden evidence line, `authored_by`), `job_swot_analyses`, `job_skill_snapshots` (insert-only contract), `job_leadership_contexts`, `job_assignments`.
+- **Job setup and contract:** `jobs`, `job_competencies` (the Skills store: bucket, priority, hidden evidence line, `authored_by`), `job_swot_analyses`, `job_skill_snapshots` (insert-only contract), `job_leadership_contexts`, `job_assignments`, `job_leader_invites` (one leader's seat, hashed link), `job_leader_inputs` (insert-only submissions), `job_role_briefs` (versioned; `confirmed_at` is the gate).
 - **Candidates and applications:** candidates, reusable profile form, resumes, `job_candidate_links` (source, validation fields, pipeline status mirror, Yukti columns), `pipeline_status` history, interview rounds, team reviews, `candidate_updates`, conversations and messages, `candidate_projects` (derived evidence only).
 - **Assessment:** `assessment_conversations` (the invitation), `candidate_questions`, `assessment_answers`, `assessment_pauses`, `voice_answers`, `video_recordings`, proctoring sessions and events, the evidence ledger (`evidence_items`, claims and links), `evaluations`, `functional_skills_reports` and `report_dimensions` (insert-only), review dispositions, `context_chunks` (retrieval index with provenance).
 - **Verification:** `candidate_employments` (immutable once finalized), `bgv_inquiries`, `bgv_verifications`, `bgv_contact_corrections`, consent catalogue and events.
@@ -120,6 +120,14 @@ Posting state is derived from publish, end and grace dates (generated columns), 
 ## 10. Candidate intake, files and parsing
 
 An application creates or links the candidate record and snapshots the reusable profile and resume onto the job-candidate link; it writes no assessment. Resumes (PDF and DOCX) are one object per upload in S3, copied to the durable key only if the object is still the one that was checked, served only through authenticated routes, previewed as sanitized HTML. Bulk databank ingestion accepts up to 25 files with per-file results and enters candidates at `sourced`. Resume parsing is dispatched after commit and survives an embedding outage (text committed, vector backfilled). Project Evidence Intelligence turns optional submissions into derived evidence and deletes the originals ([../spec/PROJECT_EVIDENCE_INTELLIGENCE.md](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md)); uploads are hostile input and never executed.
+
+### Hear the leaders, set the results (the role gate)
+
+A job's leaders answer a few questions through an emailed link with no password (`api/job_leaders.py`, `services/leadership/job_inputs.py`). The link token is derived from the signing secret, so only its hash is stored on the seat; a resend rotates it and the earlier link answers 410. Each submission is a new insert-only version and rebuilds the brief deterministically, with no model call (`services/leadership/brief.py`): every topic keeps who said what, and where leaders disagree the topic is left empty and listed until the company writes it. Confirming is final.
+
+**The gate** (`services/leadership/role_gate.py`): until `job_role_briefs.confirmed_at` is set, publish, renew, the public job page, the portal board, apply, outreach, recruiting email, the databank invitation, interviews and the assessment invitation are refused, and `email_outbox` refuses any candidate email that names the job. Migration 0153 gave every already published job a confirmed, empty brief. The confirmed brief leads the job's frozen leadership context (`leadership/context.py`), so it reaches question writing, Yukti's needs, the suggested performance outcomes and the Leadership Alignment section; confirming after Save Skills re-freezes the context, and a locked contract never moves.
+
+Reminders: `pickready.remind_job_leaders`, nightly, after `LEADER_REMINDER_DAYS`, at most three.
 
 ## 11. Resume reading and ranking
 

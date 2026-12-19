@@ -1,0 +1,82 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Lang (en) >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 3215 >>
+stream
+0.106 0.169 0.294 rg 0 722 595 120 re f
+BT 1 1 1 rg /F2 30 Tf 40 784 Td (John Doe) Tj ET
+BT 1 1 1 rg /F1 13 Tf 40 760 Td (Senior Backend Engineer) Tj ET
+BT 1 1 1 rg /F1 8.5 Tf 40 738 Td (Sample resume. This person is fictional.) Tj ET
+0.965 0.949 0.922 rg 0 0 190 722 re f
+BT 0.059 0.420 0.361 rg /F2 9 Tf 40 690 Td (CONTACT) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 672 Td (john.doe@example.com) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 657 Td (+91 90000 00000) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 642 Td (Bengaluru, India) Tj ET
+BT 0.059 0.420 0.361 rg /F2 9 Tf 40 611 Td (SKILLS) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 593 Td (Python) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 578 Td (PostgreSQL) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 563 Td (System design) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 548 Td (API design) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 533 Td (Event queues) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 518 Td (AWS) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 503 Td (Code review) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 488 Td (Mentoring) Tj ET
+BT 0.059 0.420 0.361 rg /F2 9 Tf 40 457 Td (EDUCATION) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 439 Td (B.Tech, Computer Science) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 424 Td (Sample Institute of) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 409 Td (Technology) Tj ET
+BT 0.106 0.169 0.294 rg /F1 9.5 Tf 40 394 Td (2015 to 2019) Tj ET
+BT 0.106 0.169 0.294 rg /F2 14 Tf 220 690 Td (Profile) Tj ET
+0.059 0.420 0.361 rg 220 683 335 1.2 re f
+BT 0.106 0.169 0.294 rg /F1 10 Tf 220 664 Td (Backend engineer who builds payment and order systems that stay) Tj ET
+BT 0.106 0.169 0.294 rg /F1 10 Tf 220 649 Td (correct under load. Comfortable owning a service from design to) Tj ET
+BT 0.106 0.169 0.294 rg /F1 10 Tf 220 634 Td (on-call, and careful about writing things down for the next person.) Tj ET
+BT 0.106 0.169 0.294 rg /F2 14 Tf 220 603 Td (Experience) Tj ET
+0.059 0.420 0.361 rg 220 596 335 1.2 re f
+BT 0.106 0.169 0.294 rg /F2 11.5 Tf 220 577 Td (Senior Backend Engineer) Tj ET
+BT 0.059 0.420 0.361 rg /F1 9.5 Tf 220 562 Td (Harbour Example Systems, Bengaluru. Apr 2022 to Present) Tj ET
+BT 0.106 0.169 0.294 rg /F1 10 Tf 220 545 Td (Own the payments ledger service. Moved settlement from a nightly) Tj ET
+BT 0.106 0.169 0.294 rg /F1 10 Tf 220 530 Td (batch to an event queue and wrote the runbook the on-call team uses.) Tj ET
+BT 0.106 0.169 0.294 rg /F2 11.5 Tf 220 503 Td (Backend Engineer) Tj ET
+BT 0.059 0.420 0.361 rg /F1 9.5 Tf 220 488 Td (Cedar Sample Labs, Hyderabad. Jun 2019 to Mar 2022) Tj ET
+BT 0.106 0.169 0.294 rg /F1 10 Tf 220 471 Td (Built the order tracking API and its PostgreSQL schema. Introduced) Tj ET
+BT 0.106 0.169 0.294 rg /F1 10 Tf 220 456 Td (contract tests between the web and API teams.) Tj ET
+BT 0.106 0.169 0.294 rg /F2 14 Tf 220 425 Td (Projects) Tj ET
+0.059 0.420 0.361 rg 220 418 335 1.2 re f
+BT 0.106 0.169 0.294 rg /F2 11.5 Tf 220 399 Td (Ledger replay tool) Tj ET
+BT 0.106 0.169 0.294 rg /F1 10 Tf 220 383 Td (Rebuilds account balances from stored events, used to find and) Tj ET
+BT 0.106 0.169 0.294 rg /F1 10 Tf 220 368 Td (explain reconciliation gaps.) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+7 0 obj
+<< /Title (John Doe, sample resume) /Author (Vivekium demo) >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000069 00000 n 
+0000000126 00000 n 
+0000000262 00000 n 
+0000003529 00000 n 
+0000003626 00000 n 
+0000003728 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R /Info 7 0 R >>
+startxref
+3806
+%%EOF

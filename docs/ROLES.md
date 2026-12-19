@@ -104,3 +104,6 @@ A "yes" that depends on a job (viewing its candidates, publishing it) still need
 | `give_ai_feedback` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `transfer_ownership` | yes | no | no | no | no | no | no | no | no |
 | `view_staff_audit` | yes | yes | yes | no | no | no | no | no | no |
+| `invite_job_leaders` | yes | yes | yes | no | no | no | no | no | no |
+| `view_job_leader_inputs` | yes | yes | yes | no | yes | no | no | no | yes |
+| `confirm_role_brief` | yes | yes | yes | no | no | no | no | no | no |

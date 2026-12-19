@@ -96,6 +96,9 @@ vi.mock("@/components/job-publish-card", () => ({
     return <section aria-label="Publish stub" />;
   },
 }));
+vi.mock("@/components/job-leaders", () => ({
+  JobLeadersPanel: () => <section aria-label="Leaders stub" />,
+}));
 vi.mock("@/components/job-skills", () => ({
   JobSkillsPanel: (props: { onLoaded?: (view: SkillsOut) => void; reloadKey?: number }) => {
     fixtures.skillsProps.push(props);
@@ -237,6 +240,27 @@ async function renderPage() {
   await screen.findByRole("heading", { level: 1, name: "Backend Engineer" });
   await screen.findByRole("region", { name: "Publish stub" });
 }
+
+describe("the Leaders tab", () => {
+  it("is read when it is opened, and stays mounted behind the others", async () => {
+    await renderPage();
+    expect(screen.queryByRole("region", { name: "Leaders stub" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Leaders" }));
+    expect(await screen.findByRole("region", { name: "Leaders stub" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Job description" }));
+    expect(screen.getByRole("region", { name: "Leaders stub" })).toBeTruthy();
+  });
+
+  it("opens first from the link in an email", async () => {
+    window.history.replaceState(null, "", "?tab=leaders");
+    try {
+      await renderPage();
+      expect(screen.getByRole("tab", { name: "Leaders" }).getAttribute("aria-selected")).toBe("true");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+});
 
 describe("the setup chain (unfrozen)", () => {
   it("runs JD, Skills, Final Job Posting, Publish, with the SWOT outside it", async () => {

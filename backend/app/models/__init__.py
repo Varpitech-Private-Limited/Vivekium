@@ -81,6 +81,7 @@ from app.models.leadership import (
     LeadershipDepartmentExpectation,
     LeadershipProfile,
 )
+from app.models.leader_inputs import JobLeaderInput, JobLeaderInvite, JobRoleBrief
 from app.models.department import CompanyDepartment
 from app.models.candidate import (
     Candidate,
@@ -164,6 +165,9 @@ from app.models.company_registration import CompanyRegistration
 from app.models.user import User
 
 __all__ = [
+    "JobLeaderInput",
+    "JobLeaderInvite",
+    "JobRoleBrief",
     "JobLeadershipContext",
     "LeadershipDepartmentExpectation",
     "LeadershipProfile",

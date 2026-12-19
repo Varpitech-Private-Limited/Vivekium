@@ -76,7 +76,8 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 # the package managers the base image ships (npm, corepack, yarn) are removed:
 # the server never runs them, and their bundled dependencies carry most of the
 # findings the release's image scan refuses.
-RUN apk upgrade --no-cache && apk add --no-cache curl \
+# The busybox floor (CVE-2026-124747) also keeps a cached layer from skipping it.
+RUN apk upgrade --no-cache && apk add --no-cache curl 'busybox>=1.38.0-r12' \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
        /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 

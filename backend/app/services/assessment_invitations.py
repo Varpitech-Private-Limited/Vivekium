@@ -63,6 +63,7 @@ from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
 from app.services import entitlements
 from app.services import hiring_pipeline as pipeline
 from app.services.audit import audit
+from app.services.leadership import role_gate
 from app.workers.dispatch import dispatch_after_commit
 
 logger = logging.getLogger(__name__)
@@ -150,6 +151,8 @@ async def invite_batch(
         raise InvitationRefused(409, CLOSED_DETAIL)
     if job["assessment_status"] != READY_FOR_CANDIDATES:
         raise InvitationRefused(409, NOT_READY_DETAIL)
+    if not await role_gate.is_confirmed(session, job_id):
+        raise InvitationRefused(409, role_gate.NOT_CONFIRMED_DETAIL)
 
     # The same application ticked twice is one application, invited once.
     requested = list(dict.fromkeys(link_ids))

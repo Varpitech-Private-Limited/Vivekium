@@ -41,6 +41,7 @@ from app.services import capabilities as caps
 from app.services import engagement
 from app.services import outreach_content
 from app.services.audit import audit
+from app.services.leadership import role_gate
 from app.services.yukti import projection
 from app.workers import status as task_status
 from app.workers.dispatch import dispatch_after_commit
@@ -287,6 +288,7 @@ async def preview_outreach(
     Nothing is sent and nothing is written — this is the modal's preview.
     """
     job = await _load_job(session, user, payload.job_id)
+    await role_gate.require_confirmed(session, job.id)
     recipients, skipped, company = await _resolve(session, user, payload, job)
     return OutreachPreviewOut(
         job_title=job.title,
@@ -306,6 +308,7 @@ async def send_outreach(
 ) -> OutreachSendOut:
     """Enqueue one `pickready.send_email` task per recipient (never inline)."""
     job = await _load_job(session, user, payload.job_id)
+    await role_gate.require_confirmed(session, job.id)
     recipients, skipped, _company = await _resolve(session, user, payload, job)
 
     edits = {o.link_id: o for o in payload.overrides}
