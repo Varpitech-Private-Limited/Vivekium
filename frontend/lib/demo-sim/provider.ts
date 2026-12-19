@@ -12,9 +12,11 @@ import {
   ownerOf,
   record,
   refuse,
+  reportsUsed,
   teamOf,
   workspaceFor,
   type BDMember,
+  type Kind,
   type StaffMember,
   type Workspace,
 } from "./workspace";
@@ -49,7 +51,7 @@ export function customerRecords(s: DemoState): CustomerRecord[] {
     return { id, workspace, jobs, team: teamOf(s, id), reports: balance(workspace), candidates: new Set(people).size };
   };
   return [
-    ...customers(s).map((lead) => ({
+    ...customers(s).filter((lead) => !s.companies.some((company) => company.id === lead.id)).map((lead) => ({
       ...shared(lead.id),
       name: lead.company_name,
       industry: lead.industry ?? "Not set",
@@ -67,7 +69,7 @@ export function customerRecords(s: DemoState): CustomerRecord[] {
         location: company.location || "Not set",
         contact: owner?.name ?? "No owner yet",
         email: owner?.email ?? "No email",
-        signedAt: null,
+        signedAt: s.leads.find((lead) => lead.id === company.id)?.agreement_at ?? null,
       };
     }),
   ];
@@ -98,7 +100,7 @@ export function onboardCustomer(draft: DemoState, values: NewCustomer): void {
   if (problem) refuse(problem);
   const name = values.name.trim();
   const email = values.email.trim().toLowerCase();
-  if (customerRecords(draft).some((item) => item.name.toLowerCase() === name.toLowerCase())) refuse("A customer with this name already exists.");
+  if (customerRecords(draft).some((item) => item.name.toLowerCase() === name.toLowerCase())) refuse("A customer with this name already exists. Open it in the list to invite its Company Owner.");
   const companyId = newId("co");
   const by = providerName(draft);
   draft.companies.push({ id: companyId, name, industry: values.industry, location: "", about: values.about.trim(), culture: values.culture.trim(), benefits: "" });
@@ -106,6 +108,26 @@ export function onboardCustomer(draft: DemoState, values: NewCustomer): void {
   const owner = addOwner(draft, companyId, email.split("@")[0], email);
   emailInvite(draft, owner, by);
   record(draft, { companyId, team: false, actor: by, target: "Customer", summary: "Onboarded, and the Company Owner invited." });
+}
+
+/** Invite the first owner of a customer that has none, or send a waiting invitation again. */
+export function inviteOwner(draft: DemoState, id: string, given: { name: string; email: string }): void {
+  const customer = customerRecords(draft).find((item) => item.id === id) ?? refuse("This customer no longer exists.");
+  const by = providerName(draft);
+  let owner = ownerOf(draft, id);
+  if (owner && owner.status !== "invited") refuse("This company already has a Company Owner.");
+  if (!owner) {
+    if (!given.name.trim() || !EMAIL.test(given.email.trim())) refuse("Enter the owner's name and a valid email address.");
+    // A signed lead becomes a company of its own once somebody can enter it.
+    if (!draft.companies.some((company) => company.id === id)) {
+      const lead = draft.leads.find((item) => item.id === id);
+      draft.companies.push({ id, name: customer.name, industry: lead?.industry ?? "", location: lead?.location ?? "", about: "", culture: "", benefits: "" });
+    }
+    workspaceFor(draft, id);
+    owner = addOwner(draft, id, given.name, given.email);
+  }
+  emailInvite(draft, owner, by);
+  record(draft, { companyId: id, team: true, actor: by, target: owner.name, summary: "Invited as Company Owner." });
 }
 
 export function editCustomer(draft: DemoState, id: string, values: { industry: string; website: string; notes: string }): void {
@@ -181,16 +203,9 @@ export function deleteBDMember(draft: DemoState, id: string): void {
 /* Classification */
 
 export const KIND_LABEL = { STEM: "STEM", NON_STEM: "Non-STEM" } as const;
-export type Kind = keyof typeof KIND_LABEL;
-
-export const kindOf = (s: DemoState, job: Job): Kind =>
-  s.classifications.find((item) => item.jobId === job.id)?.kind ?? (["engineering", "data"].includes(job.family) ? "STEM" : "NON_STEM");
-
-export const finishedAssessments = (s: DemoState, jobId: string) =>
-  s.applications.filter((item) => item.jobId === jobId && item.assessment.status === "complete").length;
 
 /** Once someone has finished the assessment, a job keeps its classification. */
-export const isLocked = (s: DemoState, jobId: string) => finishedAssessments(s, jobId) > 0;
+export const isLocked = (s: DemoState, jobId: string) => s.applications.some((item) => item.jobId === jobId && item.assessment.status === "complete");
 
 export function reclassify(draft: DemoState, jobId: string, reason: string): void {
   const item = draft.classifications.find((row) => row.jobId === jobId);
@@ -208,7 +223,7 @@ export function reclassify(draft: DemoState, jobId: string, reason: string): voi
 /** Invented unit costs in rupees. No real price is in the demo. */
 const UNIT: Record<Kind, number> = { STEM: 46, NON_STEM: 38 };
 /** The average above which the page shows a flag. */
-export const COST_FLAG = 45;
+export const COST_FLAG = 40;
 
 export interface CostRow {
   name: string;
@@ -216,17 +231,20 @@ export interface CostRow {
   total: number;
 }
 
-/** Sample cost of the finished assessments in this demo, by customer and by role type. */
+/** Sample cost of every report used, from the same statements Billing shows. */
 export function costSummary(s: DemoState): { total: CostRow; byCustomer: CostRow[]; byKind: CostRow[] } {
-  const jobs = s.jobs.map((job) => ({ companyId: job.companyId, kind: kindOf(s, job), count: finishedAssessments(s, job.id) }));
-  const row = (name: string, part: typeof jobs): CostRow => ({
-    name,
-    assessments: part.reduce((sum, item) => sum + item.count, 0),
-    total: part.reduce((sum, item) => sum + item.count * UNIT[item.kind], 0),
-  });
+  const kinds = ["STEM", "NON_STEM"] as const;
+  const row = (name: string, workspaces: Workspace[], of: readonly Kind[] = kinds): CostRow => {
+    const used = of.map((kind) => ({ kind, count: workspaces.reduce((sum, workspace) => sum + reportsUsed(workspace, kind), 0) }));
+    return {
+      name,
+      assessments: used.reduce((sum, item) => sum + item.count, 0),
+      total: used.reduce((sum, item) => sum + item.count * UNIT[item.kind], 0),
+    };
+  };
   return {
-    total: row("All", jobs),
-    byCustomer: s.companies.map((company) => row(company.name, jobs.filter((job) => job.companyId === company.id))),
-    byKind: (["STEM", "NON_STEM"] as const).map((kind) => row(`${KIND_LABEL[kind]} roles`, jobs.filter((job) => job.kind === kind))),
+    total: row("All", s.workspaces),
+    byCustomer: s.companies.map((company) => row(company.name, s.workspaces.filter((item) => item.companyId === company.id))),
+    byKind: kinds.map((kind) => row(`${KIND_LABEL[kind]} roles`, s.workspaces, [kind])),
   };
 }

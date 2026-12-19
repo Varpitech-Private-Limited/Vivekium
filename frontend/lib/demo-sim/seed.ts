@@ -2,6 +2,7 @@
 // address is invented: addresses are on example.com or .example, phone numbers
 // are the 90000 block, and nothing here is copied from a customer.
 import { PROGRESS_FLAGS, type BDLead, type BDSocialSource } from "@/lib/bd-types";
+import { mustHaveEvidence, withMustHaves } from "./assessment";
 import resume from "./resume.json";
 import { WORKSPACE_PERSONAS, createWorkspaceSeed } from "./seed-workspace";
 import { hiringEmails, hiringJobs, hiringSeed, withAnswers } from "./seed-hiring";
@@ -292,6 +293,23 @@ export function createSeed(now: Date = new Date()): DemoState {
     jd: { description, responsibilities: [...responsibilities], education, experience_years, skills: [...skills] },
   }));
 
+  const hiring = hiringSeed(jobs, daysAgo);
+  const candidates = [
+    { id: JOHN, profile: parsedResume(daysAgo(16)) },
+    person("cand-jane", "Jane Roe", "Backend Engineer", "Pune", ["Python", "Databases", "Testing"], daysAgo(14)),
+    person("cand-sam", "Sam Sample", "Software Engineer", "Chennai", ["Java", "API design"], daysAgo(16)),
+    person("cand-riya", "Riya Example", "Data Analyst", "Chennai", ["SQL", "Dashboards"], daysAgo(11)),
+    person("cand-omar", "Omar Example", "Frontend Engineer", "Kochi", ["React", "TypeScript"], daysAgo(13)),
+  ];
+  /** A seeded analysis obeys the same must-have rule as one the demo writes. */
+  const graded = (applications: Application[]) =>
+    applications.map((item) => {
+      const { report: given, turns } = item.assessment;
+      if (!given) return item;
+      const evidence = mustHaveEvidence(hiring.setups[item.jobId].skills.must, candidates.find((one) => one.id === item.candidateId)?.profile, turns);
+      return { ...item, assessment: { ...item.assessment, report: withMustHaves(given, evidence) } };
+    });
+
   return {
     version: 1,
     ...createWorkspaceSeed(daysAgo),
@@ -318,15 +336,9 @@ export function createSeed(now: Date = new Date()): DemoState {
       { id: "co-saffron", name: saffron, industry: "Food manufacturing", location: "Hyderabad", about: "A fictional food manufacturer with three plants.", culture: "Plant first. Managers spend time on the floor every week.", benefits: "Transport, meals and family health cover." },
     ],
     jobs: [...jobs, ...hiringJobs(daysAgo)],
-    hiring: hiringSeed(jobs, daysAgo),
-    candidates: [
-      { id: JOHN, profile: parsedResume(daysAgo(16)) },
-      person("cand-jane", "Jane Roe", "Backend Engineer", "Pune", ["Python", "Databases", "Testing"], daysAgo(14)),
-      person("cand-sam", "Sam Sample", "Software Engineer", "Chennai", ["Java", "API design"], daysAgo(16)),
-      person("cand-riya", "Riya Example", "Data Analyst", "Chennai", ["SQL", "Dashboards"], daysAgo(11)),
-      person("cand-omar", "Omar Example", "Frontend Engineer", "Kochi", ["React", "TypeScript"], daysAgo(13)),
-    ],
-    applications: withAnswers([
+    hiring,
+    candidates,
+    applications: graded(withAnswers([
       application("app-john-backend", "job-backend", JOHN, "Action needed", 4),
       application("app-john-platform", "job-platform", JOHN, "Decision", 12, null, good()),
       application("app-john-frontend", "job-frontend", JOHN, "In process", 5),
@@ -336,7 +348,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       application("app-sam-backend", "job-backend", "cand-sam", "In process", 3),
       application("app-omar-frontend", "job-frontend", "cand-omar", "Closed", 9, "Selected", fair()),
       application("app-riya-data", "job-data", "cand-riya", "Action needed", 10),
-    ]),
+    ])),
     threads: [
       {
         id: "thread-backend", candidateId: JOHN, companyId: "co-northwind", subject: role, unreadByCandidate: true, unreadByCompany: false,

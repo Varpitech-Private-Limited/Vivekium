@@ -1,6 +1,6 @@
 // What the simulated product does when somebody acts. Every function edits the
 // draft handed to it, so call them inside `act` or `update` from `store.ts`.
-import { sampleReport } from "./assessment";
+import { mustHaveEvidence, sampleReport, withMustHaves } from "./assessment";
 import { JOHN, STAGE_NOTES, blankProfile, newAssessment, parsedResume } from "./seed";
 import { newId } from "./store";
 import {
@@ -14,7 +14,7 @@ import {
   type Outcome,
   type Stage,
 } from "./types";
-import { spendReport } from "./workspace";
+import { needReports, spendReport } from "./workspace";
 
 const now = () => new Date().toISOString();
 
@@ -86,6 +86,7 @@ function announce(draft: DemoState, application: Application): void {
 export function moveStage(draft: DemoState, applicationId: string, stage: Stage, outcome: Outcome | null = null): void {
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application || application.stage === stage) return;
+  if (stage === "Action needed") needReports(draft, findJob(draft, application.jobId)?.companyId);
   application.stage = stage;
   application.outcome = stage === "Closed" ? (outcome ?? "Not proceeding") : null;
   if (stage === "Action needed" && application.assessment.status === "not invited") {
@@ -131,6 +132,7 @@ const ASSESSMENT_CONSENT = "assessment:";
 export function agreeToAssessment(draft: DemoState, applicationId: string, texts: string[], reportDownload: boolean): void {
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application) return;
+  needReports(draft, findJob(draft, application.jobId)?.companyId);
   const at = now();
   application.assessment.consentedAt = at;
   application.assessment.reportDownload = reportDownload;
@@ -150,8 +152,11 @@ export function finishAssessment(draft: DemoState, applicationId: string): void 
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application) return;
   application.assessment.status = "complete";
-  application.assessment.report = sampleReport(application.assessment.turns);
-  spendReport(draft, findJob(draft, application.jobId)?.companyId);
+  const job = findJob(draft, application.jobId);
+  const { turns } = application.assessment;
+  const skills = job ? (draft.hiring.setups[job.id]?.skills.must ?? job.jd.skills) : [];
+  application.assessment.report = withMustHaves(sampleReport(turns), mustHaveEvidence(skills, findCandidate(draft, application.candidateId)?.profile, turns));
+  spendReport(draft, job);
   moveStage(draft, applicationId, "Decision");
 }
 

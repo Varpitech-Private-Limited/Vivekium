@@ -132,7 +132,7 @@ function ComplianceRow({
         <div className="min-w-0">
           <p className="text-sm font-semibold">{slot.label}</p>
           {document ? (
-            <p className="truncate text-xs">
+            <p className="break-words text-xs">
               {document.file_name}
               {size ? ` · ${size}` : ""} · Uploaded
               {document.uploaded_by_name ? ` by ${document.uploaded_by_name}` : ""}{" "}

@@ -1,7 +1,7 @@
 // The scripted interviewer. Questions come from a pool for the job's family,
 // follow-ups depend on what was just said, and every path is six to eight
 // answers long. There is no model behind it.
-import { GRADES, PARAMETERS, type Grade, type Job, type JobFamily, type Report, type Turn } from "./types";
+import { GRADES, PARAMETERS, type CandidateProfile, type Grade, type Job, type JobFamily, type Report, type Turn } from "./types";
 
 interface Topic {
   ask: string;
@@ -134,5 +134,44 @@ export function sampleReport(turns: Turn[]): Report {
         return [name, { grade, note: NOTES[grade] }];
       }),
     ) as Report["parameters"],
+  };
+}
+
+export interface SkillEvidence {
+  name: string;
+  status: "Demonstrated" | "Partly shown" | "Not shown";
+}
+
+/** What the answers, then the resume, show for each must-have skill. */
+export function mustHaveEvidence(skills: string[], profile: CandidateProfile | undefined, turns: Turn[]): SkillEvidence[] {
+  const spoken = turns.map((turn) => turn.answer ?? "").join(" ").toLowerCase();
+  const written = JSON.stringify([profile?.skills, profile?.experience]).toLowerCase();
+  return skills.map((name) => ({
+    name,
+    status: spoken.includes(name.toLowerCase()) ? "Demonstrated" : written.includes(name.toLowerCase()) ? "Partly shown" : "Not shown",
+  }));
+}
+
+/** The grade that evidence supports, so the word and the list beneath it cannot disagree. */
+export function mustHaveGrade(evidence: SkillEvidence[]): Grade {
+  const missing = evidence.filter((item) => item.status === "Not shown").length;
+  if (missing) return missing === evidence.length ? "Low" : "Medium";
+  return evidence.every((item) => item.status === "Demonstrated") ? "Very High" : "High";
+}
+
+const lower = (a: Grade, b: Grade) => GRADES[Math.max(GRADES.indexOf(a), GRADES.indexOf(b))];
+
+/** As in the product, a must-have skill that was not shown limits the overall word to Medium. */
+export function withMustHaves(report: Report, evidence: SkillEvidence[]): Report {
+  const first = report.parameters["Job-based requirements"];
+  const grade = lower(first.grade, mustHaveGrade(evidence));
+  const missing = evidence.some((item) => item.status === "Not shown");
+  return {
+    overall: missing ? lower(report.overall, "Medium") : report.overall,
+    summary: missing ? `${report.summary} Not every must-have skill was shown.` : report.summary,
+    parameters: {
+      ...report.parameters,
+      "Job-based requirements": grade === first.grade ? first : { grade, note: missing ? "Not every must-have skill was shown." : "Some must-have skills are on the resume but did not come up in the answers." },
+    },
   };
 }

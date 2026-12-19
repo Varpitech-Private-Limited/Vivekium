@@ -107,9 +107,14 @@ function ApplicationCard({ application, focused, onWithdraw }: { application: Ap
 
   const move = async (result?: Outcome) => {
     setBusy(true);
-    await act((draft) => advance(draft, application.id, result));
-    setBusy(false);
-    toast({ title: "Status moved forward", description: "See Updates and Emails for what the candidate receives." });
+    try {
+      await act((draft) => advance(draft, application.id, result));
+      toast({ title: "Status moved forward", description: "See Updates and Emails for what the candidate receives." });
+    } catch (refused) {
+      toast({ title: "The status did not change", description: refused instanceof Error ? refused.message : undefined, variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const assessmentHref = `/demo-sim/candidate/assessment/${application.id}`;
@@ -134,7 +139,7 @@ function ApplicationCard({ application, focused, onWithdraw }: { application: Ap
           <Badge variant={stage === "Action needed" ? "default" : "brand"}>{outcome ?? stage}</Badge>
         </div>
 
-        <StageTrack stage={stage} />
+        <StageTrack application={application} />
 
         <details className="text-sm">
           <summary className="cursor-pointer rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">History</summary>

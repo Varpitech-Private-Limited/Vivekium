@@ -72,9 +72,11 @@ def test_every_metric_definition_is_complete_and_honest() -> None:
 def test_reasons_a_reader_sees_say_nothing_about_the_build() -> None:
     for definition in im.METRICS.values():
         shown = " ".join(
-            (definition.thresholds, definition.no_data_reason, definition.proxy_note or "")
+            (definition.formula, definition.thresholds, definition.no_data_reason,
+             definition.proxy_note or "")
         ).lower()
-        for term in ("in the product", "does not exist yet", " object", " table", "prompt"):
+        for term in ("in the product", "in this product", "does not exist yet", " object",
+                     " table", "prompt", "no-numbers", "dictionary", "-to-hm step"):
             assert term not in shown, (definition.metric_id, term)
 
 
