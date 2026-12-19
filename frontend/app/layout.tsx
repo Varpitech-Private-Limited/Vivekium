@@ -3,7 +3,7 @@ import { Fraunces, Geist_Mono, Outfit } from "next/font/google";
 
 import "./globals.css";
 import { ChunkRecovery } from "@/components/chunk-recovery";
-import { AuthProvider } from "@/lib/auth-context";
+import { SessionProvider } from "@/components/session-provider";
 import { ThemeProvider } from "@/lib/theme-provider";
 import { ToastProvider } from "@/components/ui/toast";
 import {
@@ -123,9 +123,9 @@ export default function RootLayout({
         {/* Recovers a tab whose chunks were invalidated by a server restart. */}
         <ChunkRecovery />
         <ThemeProvider>
-          <AuthProvider>
+          <SessionProvider>
             <ToastProvider>{children}</ToastProvider>
-          </AuthProvider>
+          </SessionProvider>
         </ThemeProvider>
       </body>
     </html>

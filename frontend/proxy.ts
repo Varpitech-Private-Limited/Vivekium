@@ -53,6 +53,34 @@ function otherHost(request: NextRequest): string | null {
   return null;
 }
 
+/** The simulation's own host (docs/DEMO_COVERAGE.md). It serves nothing else. */
+const DEMO_HOST = "demo.vivekium.com";
+const DEMO_ROOT = "/demo-sim";
+
+/**
+ * The demo host shows only the simulation, and no other host shows it. On a
+ * laptop, where CloudFront has not named a host, it opens under /demo-sim.
+ * Returns null when the request has nothing to do with the demo.
+ */
+function demoResponse(request: NextRequest): NextResponse | null {
+  const { pathname } = request.nextUrl;
+  const viewer = request.headers.get("x-viewer-host");
+  const inDemo = under(pathname, [DEMO_ROOT]);
+  const missing = () => new NextResponse("Not found", { status: 404 });
+
+  if ((viewer ?? request.nextUrl.hostname) === DEMO_HOST) {
+    // This host has no API and no sign-in helper, even by hand-typed address.
+    if (under(pathname, ["/api", "/__"])) return missing();
+    if (inDemo || pathname.startsWith("/demo/")) return NextResponse.next();
+    const url = request.nextUrl.clone();
+    url.pathname = DEMO_ROOT + (pathname === "/" ? "" : pathname);
+    return NextResponse.rewrite(url);
+  }
+  if (!inDemo) return null;
+  const laptop = viewer === null && ["localhost", "127.0.0.1"].includes(request.nextUrl.hostname);
+  return laptop ? NextResponse.next() : missing();
+}
+
 const PUBLIC_PREFIXES = [
   "/login",
   "/company/login", // the company sign-in page (email, password, security check)
@@ -154,6 +182,9 @@ function portalFromAccessToken(token: string | undefined): string | undefined {
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  const demo = demoResponse(request);
+  if (demo) return demo;
+
   // ONE login page for every role (contract rev 2), the old candidate
   // login URL permanently redirects to /login.
   if (pathname === "/portal/login" || pathname.startsWith("/portal/login/")) {
@@ -249,5 +280,11 @@ export const config = {
     // `sitemap.xml` and `opengraph-image` all shipped broken this precise way
     // while every local test passed.
     "/((?!api|__/auth|__/firebase|_next/static|_next/image|favicon.ico|icon|apple-icon|robots.txt|sitemap.xml|llms.txt|opengraph-image|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // Paths the rule above leaves alone, seen only on the demo host so that the
+    // demo can refuse them. Other hosts never enter the proxy for these.
+    {
+      source: "/(api|__)/:path*",
+      has: [{ type: "header", key: "x-viewer-host", value: "demo.vivekium.com" }],
+    },
   ],
 };

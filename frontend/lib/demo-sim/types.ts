@@ -1,0 +1,205 @@
+// The shapes the demo keeps in the browser. Nothing here mirrors a live API
+// payload except `BDLead`, which is shared so the real lead form can be reused.
+import type { BDLead } from "@/lib/bd-types";
+
+export const STAGES = ["Applied", "In process", "Action needed", "Decision", "Closed"] as const;
+export type Stage = (typeof STAGES)[number];
+
+/** The product's grade words. A grade is always one of these, never a number. */
+export const GRADES = ["Very High", "High", "Medium", "Low"] as const;
+export type Grade = (typeof GRADES)[number];
+
+export const PARAMETERS = [
+  "Job-based requirements",
+  "Functional alignment",
+  "Business match",
+  "Performance outcomes",
+] as const;
+export type Parameter = (typeof PARAMETERS)[number];
+
+export type Portal = "candidate" | "company" | "leader" | "bd" | "provider";
+
+export interface Persona {
+  id: string;
+  portal: Portal;
+  name: string;
+  /** Role word shown beside the name: "HR Head", "Managing Director (guest)". */
+  role: string;
+  email: string;
+  organisation: string;
+  /** One line saying what this person does in the product. */
+  about: string;
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  industry: string;
+  location: string;
+  about: string;
+  culture: string;
+  benefits: string;
+}
+
+export type JobFamily = "engineering" | "data" | "sales" | "support" | "finance" | "people";
+
+export interface Job {
+  id: string;
+  companyId: string;
+  title: string;
+  department: string;
+  location: string;
+  mode: "Office" | "Hybrid" | "Remote";
+  family: JobFamily;
+  status: "Open" | "Closed";
+  postedAt: string;
+  jd: {
+    description: string;
+    responsibilities: string[];
+    education: string;
+    experience_years: string;
+    skills: string[];
+  };
+}
+
+export type Experience = Record<"company" | "title" | "location" | "from" | "to" | "work", string>;
+export type Education = Record<"degree" | "school" | "from" | "to", string>;
+export type Project = Record<"name" | "role" | "link" | "about", string>;
+export type Preferences = Record<
+  "currentSalary" | "expectedSalary" | "noticePeriod" | "workMode" | "shift" | "searchStatus" | "verification",
+  string
+>;
+
+export interface CandidateProfile {
+  name: string;
+  headline: string;
+  email: string;
+  phone: string;
+  city: string;
+  summary: string;
+  experience: Experience[];
+  education: Education[];
+  skills: string[];
+  projects: Project[];
+  preferences: Preferences;
+  resume: { fileName: string; updatedAt: string } | null;
+}
+
+export interface Candidate {
+  id: string;
+  profile: CandidateProfile;
+}
+
+export interface Turn {
+  topic: number;
+  kind: "main" | "followup";
+  question: string;
+  answer: string | null;
+}
+
+export interface Report {
+  overall: Grade;
+  summary: string;
+  parameters: Record<Parameter, { grade: Grade; note: string }>;
+}
+
+export interface Assessment {
+  status: "not invited" | "invited" | "in progress" | "complete";
+  consentedAt: string | null;
+  reportDownload: boolean;
+  /** Optional Join and Stay answers by question, or null until that step is done or skipped. */
+  joinStay: Record<string, string> | null;
+  turns: Turn[];
+  /** Words only, filled when the assessment is complete. */
+  report: Report | null;
+}
+
+export type Outcome = "Selected" | "Not proceeding" | "Withdrawn";
+
+export interface Application {
+  id: string;
+  jobId: string;
+  candidateId: string;
+  stage: Stage;
+  /** Set when the stage is Closed. */
+  outcome: Outcome | null;
+  appliedAt: string;
+  history: { stage: Stage; at: string; note: string }[];
+  assessment: Assessment;
+}
+
+export interface Thread {
+  id: string;
+  candidateId: string;
+  companyId: string;
+  subject: string;
+  messages: { from: "company" | "candidate"; name: string; body: string; at: string }[];
+  unreadByCandidate: boolean;
+  unreadByCompany: boolean;
+}
+
+export interface Notice {
+  id: string;
+  /** Candidate id or persona id this notice belongs to. */
+  to: string;
+  title: string;
+  body: string;
+  /** A path inside the demo, always starting with /demo-sim. */
+  href: string | null;
+  at: string;
+  read: boolean;
+}
+
+export type EmailTemplate =
+  | "leader_invite"
+  | "leader_reminder"
+  | "leader_submitted"
+  | "leader_conflict"
+  | "role_confirmed"
+  | "candidate_applied"
+  | "candidate_in_process"
+  | "candidate_action_needed"
+  | "candidate_decision"
+  | "candidate_closed"
+  | "staff_invite"
+  | "account_deleted"
+  | "outreach";
+
+export interface DemoEmail {
+  id: string;
+  to: string;
+  toName: string;
+  from: string;
+  template: EmailTemplate;
+  /** Values the template reads; see `emails.ts`. */
+  data: Record<string, string>;
+  at: string;
+  read: boolean;
+}
+
+export interface Consent {
+  key: string;
+  text: string;
+  /** Withdrawing a required item stops new applications, not past ones. */
+  required: boolean;
+  given: boolean;
+  history: { given: boolean; at: string }[];
+}
+
+export interface DemoState {
+  version: 1;
+  /** Who the viewer is in each portal. `candidate` is null when signed out. */
+  session: { candidate: string | null; company: string; leader: string; bd: string; provider: string };
+  personas: Persona[];
+  companies: Company[];
+  jobs: Job[];
+  candidates: Candidate[];
+  applications: Application[];
+  threads: Thread[];
+  notices: Notice[];
+  emails: DemoEmail[];
+  consents: Consent[];
+  candidateSettings: { emailUpdates: boolean; keepProfile: boolean; confirmedAt: string; nominee: string };
+  grievances: { id: string; topic: string; body: string; at: string }[];
+  leads: BDLead[];
+}
