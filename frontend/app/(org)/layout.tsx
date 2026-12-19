@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 /**
- * NOINDEX for the whole Customer Portal.
+ * NOINDEX for the whole Company Workspace.
  *
  * The shell one level down (`app/(org)/org/layout.tsx`) is a Client Component,
  * so it cannot export `metadata` at all. This layout exists only to carry that

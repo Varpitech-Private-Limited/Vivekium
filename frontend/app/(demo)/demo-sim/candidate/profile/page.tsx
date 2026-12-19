@@ -49,7 +49,7 @@ const PREFERENCES: RecordField<keyof Preferences>[] = [
   { key: "workMode", label: "Way of working", options: ["Office", "Hybrid", "Remote", "Any"] },
   { key: "shift", label: "Shift", options: ["Day shift", "Night shift", "Rotating", "Any"] },
   { key: "searchStatus", label: "Are you looking?", options: ["Actively looking", "Open to the right role", "Not looking"] },
-  { key: "verification", label: "Willing to have past employment verified", options: ["Yes", "No"] },
+  { key: "verification", label: "Willing to have past employment confirmed", options: ["Yes", "No"] },
 ];
 
 export default function ProfilePage() {
@@ -86,7 +86,7 @@ export default function ProfilePage() {
         <RecordEditor title="Preferences" description="What you are looking for next." fields={PREFERENCES} rows={[profile.preferences]} onSave={([preferences]) => save({ preferences })} />
         <Section title="Background verification" description="Started by a company after it has chosen you, and only with your consent.">
           {profile.experience.length === 0 ? (
-            <p className="text-sm">Add your past jobs above. Your last two employers can then be verified.</p>
+            <p className="text-sm">Add your past jobs above. Your last two employers can then confirm them.</p>
           ) : (
             <ul className="divide-y divide-border text-sm">
               {profile.experience.slice(0, 2).map((job) => (

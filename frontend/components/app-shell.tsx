@@ -184,7 +184,7 @@ function AccountBlock({ compact = false }: { compact?: boolean }) {
 }
 
 /**
- * The signed-in application shell: Customer Portal, Candidate Portal and the
+ * The signed-in application shell: Company Workspace, Candidate Portal and the
  * Provider Portal all render inside this.
  *
  * Layout is a fixed 264px rail on `md` and up, and a slide-over sheet below it,

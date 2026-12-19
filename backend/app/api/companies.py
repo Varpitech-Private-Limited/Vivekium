@@ -1536,7 +1536,7 @@ async def update_staff_permissions(
     return await get_staff_permissions(staff_user.id, user=user, session=session)
 
 
-# â”€â”€ Compliance & legal documents (Customer Portal side) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# â”€â”€ Compliance & legal documents (Company Workspace side) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 #
 # The WRITE half of the Provider Portal's compliance section (spec Â§3.3): the
 # customer's HR Head files their own tax and commercial records here, and the

@@ -737,7 +737,7 @@ export default function OrgJobDetailPage() {
           reports each stage as the pipeline reaches it, and the recruiter keeps
           the page while it works. */}
       <PageHeader
-        eyebrow="Customer Portal"
+        eyebrow="Company Workspace"
         title={job?.title ?? "Job"}
         description={
           job

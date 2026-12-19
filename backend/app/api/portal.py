@@ -790,7 +790,7 @@ async def save_profile_form(
 # Two consents the candidate controls from My Profile, stored on their own
 # candidate record beside the databank consent they extend. True means retain
 # for future jobs, False means this job only, and a consent that was never
-# given reads as "this job only": the client portal's Download control is
+# given reads as "this job only": the Company Workspace's Download control is
 # enabled only on an explicit Yes (services/retention_consent.py is the one
 # reader of that rule).
 

@@ -1,7 +1,7 @@
 """Business Development Portal, the fourth portal (`/bd` UI, `/bd` API).
 
     Provider Portal   the Vivekium owner's console over its customers
-    Customer Portal   a client company's own dashboard
+    Company Workspace   a client company's own dashboard
     Candidate Portal  the public candidate surface
     BD Portal         this module: the team that FINDS the customers
 

@@ -1,6 +1,6 @@
 "use client";
 
-// Customer portal shell. Navigation and every backend action are capability
+// Company Workspace shell. Navigation and every backend action are capability
 // driven; the four-level hierarchy controls those capabilities per person.
 
 import * as React from "react";
@@ -163,7 +163,7 @@ export default function OrgLayout({
     hasCapability(CAP.viewIntelligenceDashboards)
       ? { href: "/org/intelligence", label: "Intelligence", icon: Gauge }
       : null,
-    // The AI Dashboard was REMOVED from the customer portal (spec 30, client
+    // The AI Dashboard was REMOVED from the Company Workspace (spec 30, client
     // instruction). Deleted rather than hidden: a nav entry behind a flag is a
     // page that comes back, and the route, the component and its API handler
     // all went with it.

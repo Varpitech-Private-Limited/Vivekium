@@ -367,7 +367,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       email("e-11", "staff_invite", "Leela Sample", "leela.sample@northwind.example", northwind, 15, { company: northwind, inviter: "Asha Sample", staffRole: "Interviewer" }),
     ],
     consents: [
-      { key: "profile_retention", required: true, text: "My profile and verified information will be retained and may be considered by employer clients registered on the platform who post openings." },
+      { key: "profile_retention", required: true, text: "My profile and confirmed information will be retained and may be considered by employer clients registered on the platform who post openings." },
       { key: "media_and_records_access", required: true, text: "My photos, assessment recordings and background verification records will be stored and may be accessed by employer clients registered on the platform for current and future hiring decisions." },
       { key: "hr_contact_dpdp", required: false, text: "I consent to the platform contacting my previous employers' HR teams for employment verification under India's Digital Personal Data Protection Act, 2023." },
       { key: "bgv_portability", required: false, text: "My background verification records are retained independently of any job. Only my last two employers are kept." },

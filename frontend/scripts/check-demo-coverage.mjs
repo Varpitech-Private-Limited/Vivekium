@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Every real page must have a row in docs/DEMO_COVERAGE.md, and a row marked
 // `built` must point at a demo page that exists.
-//   node scripts/check-demo-coverage.mjs
+//   node frontend/scripts/check-demo-coverage.mjs
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const app = join(repo, "frontend", "app");
 const STATUSES = ["built", "pending", "public"];
 

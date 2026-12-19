@@ -1,6 +1,6 @@
 """In-product customer support: both sides of one conversation.
 
-    Customer Portal   /support/...            a client company's own threads
+    Company Workspace   /support/...            a client company's own threads
     Provider Portal   /provider/support/...   Vivekium's queue across customers
 
 TWO ROUTERS IN ONE MODULE, AND WHY THAT IS NOT A DUAL CODE PATH
@@ -220,7 +220,7 @@ def _paginate(query: Select, page: int, page_size: int) -> Select:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# Customer Portal
+# Company Workspace
 # ═══════════════════════════════════════════════════════════════════════════
 
 @router.post("/threads", response_model=ThreadDetailOut, status_code=201)

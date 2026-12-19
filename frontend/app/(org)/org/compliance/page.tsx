@@ -1,6 +1,6 @@
 "use client";
 
-// Customer Portal → Compliance. The WRITE half of the Provider Portal's
+// Company Workspace → Compliance. The WRITE half of the Provider Portal's
 // compliance section: the HR Head files their company's own tax and commercial
 // records here, and ReadyPick reads them read-only.
 //

@@ -41,7 +41,7 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `bd.ts`), so
 3. Wrap each page in `<DemoPage title description actions>`, which shows the loading state first.
 4. Reuse `EmailInbox`, `RecordEditor` (any edit form over records), `CustomerList`, `StageTrack` and `ThemeCard` from `_components/`. Toasts come from `useToast()`.
 5. For a new email, add its name to `EmailTemplate`, its label to `TEMPLATE_LABELS` and its words to `TEMPLATES` in `emails.ts`, and one example to the seed.
-6. Set the page's row in `docs/DEMO_COVERAGE.md` to `built` and run `node scripts/check-demo-coverage.mjs` from the repository root.
+6. Set the page's row in `docs/DEMO_COVERAGE.md` to `built` and run `node frontend/scripts/check-demo-coverage.mjs` from the repository root.
 7. `app/(demo)/demo-sim/walk.test.tsx` finds new pages by itself. Add an id to `IDS` there for a page with a `[param]`, and the portal's layout to `LAYOUTS`.
 
 The Company Workspace (`company/`) and Provider (`provider/`) portals have a layout, a first page and, for the company, an inbox. Leader guests are personas with `portal: "leader"`; their emails link to `/demo-sim/company` until they have a page of their own.

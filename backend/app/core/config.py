@@ -983,7 +983,7 @@ class Settings(BaseSettings):
     #: verify before delete).
     video_duration_tolerance_seconds: float = 3.0
     video_ffmpeg_timeout_seconds: int = 1800
-    #: Presigned delivery-URL lifetimes for the client portal (video spec
+    #: Presigned delivery-URL lifetimes for the Company Workspace (video spec
     #: sections 16 and 18). A presigned URL is a bearer token once it leaves
     #: the page, so both are short by default. Preview must outlive a full
     #: watch-through of the longest permitted interview because the player's

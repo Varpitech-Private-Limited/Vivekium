@@ -38,7 +38,7 @@ EDIT_COMPANY_PROFILE = "edit_company_profile"
 # directly on create), but the spec's permission matrix lists it separately so
 # an HR Head can grant JD authorship without publishing rights.
 PUBLISH_JOB = "publish_job"
-# Customer Portal -> Compliance: uploading the customer's own tax and
+# Company Workspace -> Compliance: uploading the customer's own tax and
 # commercial records (Provider Portal spec §3.3). Granted to the Company Admin
 # (HR Head) alone by default — the three staff roles are otherwise identical,
 # so this is the one place the flat model deliberately does NOT flatten:
@@ -47,7 +47,7 @@ PUBLISH_JOB = "publish_job"
 # HR Head can delegate it to a specific person via the per-user overlay.
 MANAGE_COMPLIANCE_DOCUMENTS = "manage_compliance_documents"
 
-# Customer Portal -> Billing: choosing a plan, opening Razorpay Checkout, and
+# Company Workspace -> Billing: choosing a plan, opening Razorpay Checkout, and
 # changing or cancelling the subscription. Granted to the Company Admin (HR
 # Head) alone by default, for the same reason as the compliance documents above:
 # committing the company to a recurring charge is a financial act, not

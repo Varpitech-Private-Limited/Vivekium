@@ -105,7 +105,7 @@ async def dashboard_summary(
     )
 
 
-# ── The AI Dashboard: REMOVED from the customer portal ───────────────────────
+# ── The AI Dashboard: REMOVED from the Company Workspace ───────────────────────
 #
 # `GET /dashboard/ai-insights` lived here and is DELETED, not deprecated
 # (spec 30, client instruction: "Remove the AI Dashboard feature completely from

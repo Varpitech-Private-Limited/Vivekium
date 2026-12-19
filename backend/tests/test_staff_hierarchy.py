@@ -23,10 +23,9 @@ from app.core.db import superadmin_scope, tenant_scope
 from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
-from app.scripts.print_role_matrix import render
 from app.services import auth_sessions
 from app.services import capabilities as caps
-from app.services.role_hierarchy import LEAF_ROLES, can_manage, can_report_to
+from app.services.role_hierarchy import LEAF_ROLES, ROLE_LABELS, can_manage, can_report_to
 
 STAFF = "/api/v1/companies/me/staff"
 COMPANY_ROLES = caps.CLIENT_ROLES
@@ -63,12 +62,31 @@ def test_ownership_belongs_to_the_owner_alone() -> None:
         assert grants.get(caps.VIEW_STAFF_AUDIT, False) is (role in AUDITORS)
 
 
+def role_matrix() -> str:
+    """The docs/ROLES.md table. "yes" is what `rbac.has_capability` enforces."""
+    lines = [
+        "| Permission | " + " | ".join(ROLE_LABELS.values()) + " |",
+        "|---|" + "---|" * len(ROLE_LABELS),
+    ]
+    for capability in caps.ALL_CAPABILITIES:
+        cells = [
+            "yes"
+            if caps.DEFAULT_PERMISSION_MATRIX[role].get(capability, False)
+            and caps.permits(caps.invariant_for(role, capability))
+            else "no"
+            for role in ROLE_LABELS
+        ]
+        # A platform-only capability belongs to no company role.
+        if set(cells) != {"no"}:
+            lines.append(f"| `{capability}` | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
 def test_roles_document_carries_the_generated_matrix() -> None:
     root = pathlib.Path(__file__).resolve().parents[2]
     document = (root / "docs" / "ROLES.md").read_text(encoding="utf-8")
-    assert render() in document, (
-        "docs/ROLES.md is stale: paste `python -m app.scripts.print_role_matrix`"
-    )
+    table = role_matrix()
+    assert table in document, f"docs/ROLES.md is stale; its table is now:\n{table}"
 
 
 # ── The world: one person per company role, plus a second company ────────────
@@ -224,7 +242,7 @@ def test_every_role_against_every_endpoint_class(world: World, role: Role) -> No
     world.act_as(role)
     target = f"/{world.target}"
     create = {
-        "email": f"{uuid.uuid4().hex[:10]}@roles.test", "full_name": "John Doe",
+        "email": f"{uuid.uuid4().hex[:10]}@example.com", "full_name": "John Doe",
         "role": "interview_manager",
     }
 
