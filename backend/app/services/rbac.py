@@ -140,13 +140,20 @@ async def has_capability(
     capability: str,
     user_id: uuid.UUID | str | None = None,
 ) -> bool:
-    """Resolve one capability through the user -> tenant -> global chain.
+    """Resolve one capability through the user -> tenant -> global chain, under
+    the RBAC 24 ceiling.
+
+    A cell the ceiling refuses for this role is refused whatever the rows or the
+    overlay say, so a gate enforces exactly what `/auth/me` advertises. A SCOPED
+    cell is granted here; the per-job half is `authorize`.
 
     `user_id` is optional so every existing caller keeps working unchanged; when
     it is supplied (as `require_capability` now does), that person's own
     permission overlay is consulted first.
     """
     role = Role(role)
+    if not apply_invariant_ceiling(role, [capability]):
+        return False
     tid = uuid.UUID(str(tenant_id)) if tenant_id else None
     overrides = await _user_overrides(session, user_id)
 
@@ -204,18 +211,13 @@ async def resolve_role_capabilities(
 def apply_invariant_ceiling(role: Role | str, resolved: list[str]) -> list[str]:
     """Drop capabilities the RBAC 24 ceiling would refuse for this role.
 
-    WHY THE ADVERTISED SET AND THE ENFORCED SET MUST BE THE SAME SET
-    ----------------------------------------------------------------
-    This list is what `/auth/me` returns and what the frontend renders
-    controls from. A capability the grant rows allow and the ceiling refuses
-    is a button that appears, is clicked, and 403s -- which is worse than a
-    missing button, because it teaches a user that the product is broken
-    rather than that they lack the authority.
-
-    It also matters for the reverse reading. RBAC 3 says frontend visibility
-    is not a security boundary, and it is not: the enforcement is
-    `decide`. Trimming here is honesty about what the enforcement will do, not
-    a second gate, and removing this function would weaken nothing.
+    ONE FUNCTION FOR THE ADVERTISED SET AND THE ENFORCED SET
+    --------------------------------------------------------
+    `resolve_role_capabilities` trims what `/auth/me` returns with it, and
+    `has_capability` (so every `require_capability` gate) refuses with it. The
+    two sets are therefore the same set: no control is rendered that the server
+    refuses, and no hand-built request reaches what the screen withholds.
+    Removing this function would reopen every grant above the ceiling.
 
     A SCOPED cell is KEPT. It is genuinely held; what it is not is unbounded,
     and the scope is a property of a job rather than of the person, so a

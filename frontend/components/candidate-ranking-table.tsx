@@ -245,6 +245,7 @@ export function CandidateRankingTable({
   onEmail,
   onSelectionChange,
   canDecide = false,
+  canReview = false,
   reloadKey = 0,
 }: {
   jobId: string;
@@ -260,6 +261,9 @@ export function CandidateRankingTable({
   onEmail?: (rows: RankedCandidate[]) => void;
   /** Show the status-action column (caller has decide_profile). */
   canDecide?: boolean;
+  /** Show the Team review column (caller has add_team_review_remark): an
+   *  opinion on the panel, which is not the same authority as deciding. */
+  canReview?: boolean;
   /** Notified whenever the tick-box selection changes, so the job page can
    *  offer "Send Assessment Invitations" for the selected rows. */
   onSelectionChange?: (rows: RankedCandidate[]) => void;
@@ -338,7 +342,7 @@ export function CandidateRankingTable({
   const selectable = Boolean(onEmail || onSelectionChange);
   // Name, AI Match, CTC Match, Notice Period, Education, BGV Status, Type of
   // Procurement, Status, Resume, V-HINT Analysis, Q&A, Validation.
-  const columnCount = 12 + (selectable ? 1 : 0) + (canDecide ? 2 : 0);
+  const columnCount = 12 + (selectable ? 1 : 0) + (canReview ? 1 : 0) + (canDecide ? 1 : 0);
   const selectedRows = rows.filter((r) => selected.has(r.link_id));
 
   /**
@@ -530,7 +534,7 @@ export function CandidateRankingTable({
                   two answer different questions about a candidate. Nothing here
                   is rated or interpreted. */}
               <TableHead className="w-[110px]">Validation</TableHead>
-              {canDecide ? <TableHead className="w-[130px]">Team review</TableHead> : null}
+              {canReview ? <TableHead className="w-[130px]">Team review</TableHead> : null}
               {canDecide ? <TableHead className="w-[130px]">Decision</TableHead> : null}
             </TableRow>
           </TableHeader>
@@ -706,7 +710,7 @@ export function CandidateRankingTable({
                       View
                     </Button>
                   </TableCell>
-                  {canDecide ? (
+                  {canReview ? (
                     <TableCell className="pt-4">
                       <Button
                         variant="outline"

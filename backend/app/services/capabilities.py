@@ -149,6 +149,10 @@ VIEW_CANDIDATE_RATINGS = "view_candidate_ratings"
 #: as separate rows.
 ASSIGN_ROLES = "assign_roles"
 
+#: 7.1 and 7.3: handing the one Company Owner seat to a colleague. The owner's
+#: alone (migration 0152, docs/ROLES.md).
+TRANSFER_OWNERSHIP = "transfer_ownership"
+
 #: spec-doc6 C7: an integrity finding is disposed of by the HR Manager by
 #: right and by the Super Admin as an audited override, and by nobody else.
 #: No flag ever auto-rejects; this capability records that a HUMAN looked.
@@ -490,13 +494,22 @@ _N = Invariant.NEVER
 #: Recruiter, Hiring Manager, Interview Manager, matching CLIENT_ROLES.
 RBAC_INVARIANTS: dict[str, dict[Role, Invariant]] = {
     # | Manage staff | YES | NO* | NO | NO | NO |
+    # | Assign roles | YES | NO* | NO | NO | NO |
+    # Both HR Manager cells AMENDED to YES by the owner's statement of
+    # 2026-12-19 (register W-53): the tier beneath the owner runs the team.
+    # `role_hierarchy` keeps it strictly beneath their own rank.
     MANAGE_STAFF: {
-        Role.client: _A, Role.hr_manager: _DC, Role.recruiter: _D,
+        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _D,
         Role.hiring_manager: _D, Role.interview_manager: _D,
     },
-    # | Assign roles | YES | NO* | NO | NO | NO |
     ASSIGN_ROLES: {
-        Role.client: _A, Role.hr_manager: _DC, Role.recruiter: _D,
+        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _D,
+        Role.hiring_manager: _D, Role.interview_manager: _D,
+    },
+    # Not a 24 row. 7.1 and 7.3 give the seat's transfer to the Super Admin, so
+    # no row or overlay can hand it to anybody else.
+    TRANSFER_OWNERSHIP: {
+        Role.client: _A, Role.hr_manager: _D, Role.recruiter: _D,
         Role.hiring_manager: _D, Role.interview_manager: _D,
     },
     # | View all company jobs | YES | YES | Scoped | Scoped | Scoped |
@@ -1062,10 +1075,9 @@ for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
 
 # ── The staff hierarchy (migration 0152, docs/ROLES.md) ──────────────────────
 #
-# TRANSFER_OWNERSHIP hands the one Company Owner seat to a colleague (RBAC 7.1):
-# the owner's alone. VIEW_STAFF_AUDIT reads the staff change log: the owner and
-# the tier beneath, whose two roles hold identical grants by rule.
-TRANSFER_OWNERSHIP = "transfer_ownership"
+# TRANSFER_OWNERSHIP is the owner's alone (see its constant). VIEW_STAFF_AUDIT
+# reads the staff change log: the owner and the tier beneath, whose two roles
+# hold identical grants by rule.
 VIEW_STAFF_AUDIT = "view_staff_audit"
 
 # Appended, never interleaved (see the notes above).
