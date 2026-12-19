@@ -1,0 +1,52 @@
+{
+  "name": "John Doe",
+  "headline": "Senior Backend Engineer",
+  "email": "john.doe@example.com",
+  "phone": "+91 90000 00000",
+  "city": "Bengaluru",
+  "summary": "Backend engineer who builds payment and order systems that stay correct under load. Comfortable owning a service from design to on-call, and careful about writing things down for the next person.",
+  "experience": [
+    {
+      "company": "Harbour Example Systems",
+      "title": "Senior Backend Engineer",
+      "location": "Bengaluru",
+      "from": "Apr 2022",
+      "to": "Present",
+      "work": "Own the payments ledger service. Moved settlement from a nightly batch to an event queue and wrote the runbook the on-call team uses."
+    },
+    {
+      "company": "Cedar Sample Labs",
+      "title": "Backend Engineer",
+      "location": "Hyderabad",
+      "from": "Jun 2019",
+      "to": "Mar 2022",
+      "work": "Built the order tracking API and its PostgreSQL schema. Introduced contract tests between the web and API teams."
+    }
+  ],
+  "education": [
+    {
+      "degree": "B.Tech, Computer Science",
+      "school": "Sample Institute of Technology",
+      "from": "2015",
+      "to": "2019"
+    }
+  ],
+  "skills": [
+    "Python",
+    "PostgreSQL",
+    "System design",
+    "API design",
+    "Event queues",
+    "AWS",
+    "Code review",
+    "Mentoring"
+  ],
+  "projects": [
+    {
+      "name": "Ledger replay tool",
+      "role": "Author",
+      "link": "Shown on request",
+      "about": "Rebuilds account balances from stored events, used to find and explain reconciliation gaps."
+    }
+  ]
+}
