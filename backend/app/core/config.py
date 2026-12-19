@@ -202,8 +202,8 @@ class Settings(BaseSettings):
     # and whose sweep LOGS that it is deleting nothing so an operator can see
     # the policy in force rather than inferring it from silence. Off here means
     # the lifecycle runs, the letters go out, and the erasure step reports what
-    # it WOULD have erased. Turning it on is an owner decision, and it should
-    # not be taken until `last_engagement_at` has been recording for longer
+    # it WOULD have erased. It stays off (docs/DECISIONS.md F-15), and it must
+    # not be turned on until `last_engagement_at` has been recording for longer
     # than `consent_inactivity_months`: before that, every dormancy answer is
     # computed from registration, which is the safe direction for the
     # measurement and the wrong direction for the deletion.
@@ -630,7 +630,7 @@ class Settings(BaseSettings):
     #: candidate-data policy", which is deletion by cascade when the candidate
     #: or application is deleted; the platform has no time-based purge and
     #: this setting does not invent one. A positive value enables the hourly
-    #: purge of events older than that many days. Owner decision.
+    #: purge of events older than that many days (docs/DECISIONS.md F-15).
     proctoring_event_retention_days: int = 0
 
     # ── Code execution (Phase 4, `services/code_execution`) ─────────────────

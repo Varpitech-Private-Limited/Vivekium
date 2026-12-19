@@ -24,8 +24,8 @@ same rule as the expired job link.
 
 # ASSUMPTION (spec, "Subscription-gated per Feature 14"): the spec gates the
 # employer page on a Feature 14 that the document does not define. `is_public`
-# already covers hiding a page; wiring the flag to a subscription state is a
-# future owner decision, and no billing check is invented here.
+# already covers hiding a page, and the page does not depend on a subscription
+# (docs/DECISIONS.md F-15).
 """
 from __future__ import annotations
 
