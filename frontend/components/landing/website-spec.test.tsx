@@ -158,7 +158,7 @@ describe("the Terms and the demo form", () => {
     const field = screen.getByLabelText(/Mobile number/);
     const consent = document.getElementById(field.getAttribute("aria-describedby")!)!;
     expect(consent.textContent).toBe(
-      "By sharing your mobile number, you agree that Vivekium may contact you about this demo. We do not share it.",
+      "By sharing your mobile number, you agree that Vivekium may contact you about this demo.",
     );
     expect(consent.parentElement).toBe(field.parentElement);
   });

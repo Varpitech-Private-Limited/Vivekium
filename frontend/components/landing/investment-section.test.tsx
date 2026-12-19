@@ -46,15 +46,15 @@ describe("the landing price list", () => {
     const plans = () =>
       within(screen.getByRole("list", { name: "Plans" })).getAllByRole("listitem").map((li) => [
         li.querySelector("h3")?.textContent,
-        within(li).getByText(/^\d+ reports$/).textContent,
+        within(li).getByText(/^for \d+ reports$/).textContent,
         within(li).getByText(/^₹/).textContent,
       ]);
     const expected = [
-      ["Trial", "20 reports", "₹9,999"],
-      ["Starter", "48 reports", "₹24,000"],
-      ["Growth", "110 reports", "₹52,800"],
-      ["Scale", "260 reports", "₹1,19,600"],
-      ["Pro", "550 reports", "₹2,42,000"],
+      ["Trial", "for 20 reports", "₹9,999"],
+      ["Starter", "for 48 reports", "₹24,000"],
+      ["Growth", "for 110 reports", "₹52,800"],
+      ["Scale", "for 260 reports", "₹1,19,600"],
+      ["Pro", "for 550 reports", "₹2,42,000"],
     ];
     expect(plans()).toEqual(expected);
     await act(async () => {});

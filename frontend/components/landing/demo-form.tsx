@@ -21,7 +21,7 @@ const WHEN = [
 ] as const;
 
 export const MOBILE_CONSENT =
-  "By sharing your mobile number, you agree that Vivekium may contact you about this demo. We do not share it.";
+  "By sharing your mobile number, you agree that Vivekium may contact you about this demo.";
 
 export const MISSING_DETAILS = "Add your name and a work email so we can confirm the slot.";
 

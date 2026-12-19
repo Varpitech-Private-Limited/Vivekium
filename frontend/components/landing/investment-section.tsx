@@ -72,7 +72,7 @@ function PlanList() {
             ) : null}
           </div>
           <p className="mt-4 font-display text-title text-ink">{formatInr(plan.price_inr)}</p>
-          <p className="mt-1 font-semibold text-ink">{plan.reports.toLocaleString("en-IN")} reports</p>
+          <p className="mt-1 font-semibold text-ink">for {plan.reports.toLocaleString("en-IN")} reports</p>
           <p className="mt-2 text-sm text-muted-foreground">
             {plan.one_time ? "One-time purchase" : "Reports roll over for three months"}
           </p>
