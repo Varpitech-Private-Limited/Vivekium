@@ -16,12 +16,14 @@ function titleFromKey(key: string): string {
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
-function safeFileName(value: string): string {
+/** The date is the reader's own, not UTC: early morning in India is still the day before there. */
+export function safeFileName(value: string, now: Date = new Date()): string {
   const base = value
     .trim()
     .replace(/[^a-zA-Z0-9_-]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return `${base || "vivekium-export"}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+  return `${base || "vivekium-export"}-${date}.xlsx`;
 }
 
 export function ExportXlsxButton({

@@ -1,5 +1,4 @@
 import * as React from "react";
-import Link from "next/link";
 
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/brand";
@@ -97,7 +96,11 @@ export function AuthDivider({ label = "or" }: { label?: string }) {
   );
 }
 
-/** A text link inside auth copy, styled once so all three screens match. */
+/**
+ * A text link inside auth copy, styled once so all three screens match. A plain
+ * anchor: sign-in and registration are on different hosts (V-51), and a
+ * client-side fetch across them is refused by the browser.
+ */
 export function AuthLink({
   href,
   children,
@@ -106,11 +109,11 @@ export function AuthLink({
   children: React.ReactNode;
 }) {
   return (
-    <Link
+    <a
       href={href}
       className="font-semibold text-brand-600 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     >
       {children}
-    </Link>
+    </a>
   );
 }

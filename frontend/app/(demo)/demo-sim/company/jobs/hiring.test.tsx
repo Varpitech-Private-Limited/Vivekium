@@ -21,6 +21,8 @@ import CandidateLayout from "../../candidate/layout";
 import ApplyPage from "../../candidate/jobs/[id]/page";
 import LeaderPage from "../../leader/[token]/page";
 import JobPage from "./[id]/page";
+import CandidatesPage from "../candidates/page";
+import SettingsPage from "./[id]/vhint/page";
 import ReportPage from "./[id]/vhint/[applicationId]/page";
 import NewJobPage from "./new/page";
 
@@ -99,7 +101,8 @@ it("a leader answers, HR settles the disagreement and confirms, and only then ca
 it("a candidate cannot apply before the job is published, and is in the pipeline after applying by the link", async () => {
   const page = <CandidateLayout><ApplyPage /></CandidateLayout>;
   await open(page, FLEET);
-  expect(screen.getByText("Applications are closed")).toBeTruthy();
+  expect(screen.getByText("This job is not open")).toBeTruthy();
+  expect(screen.queryByText(/keeps delivery fleets visible/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Submit application" })).toBeNull();
 
   update((draft) => {
@@ -133,6 +136,25 @@ it("shows people without the permission why they cannot act", async () => {
   expect(screen.queryByRole("button", { name: "Confirm the role" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Publish job" })).toBeNull();
   expect(screen.getAllByTestId("read-only-notice").length).toBeGreaterThan(2);
+});
+
+it("keeps a Functional Head out of another department's job, candidates and analysis, by address too", async () => {
+  update((draft) => void (draft.session.company = "p-functional"));
+  const data = { id: "job-data", applicationId: "app-riya-data" };
+  for (const page of [<JobPage key="job" />, <SettingsPage key="settings" />, <ReportPage key="report" />]) {
+    await open(page, data);
+    expect(screen.getByText("This job is not in this workspace")).toBeTruthy();
+  }
+  await open(<CandidatesPage />, {});
+  expect(screen.getByText("Jane Roe")).toBeTruthy();
+  expect(screen.queryByText("Riya Example")).toBeNull();
+});
+
+it("lets a Hiring Manager write to a candidate without moving them", async () => {
+  update((draft) => void (draft.session.company = "p-manager"));
+  await open(<JobPage />, { id: "job-backend" }, "tab=candidates");
+  expect(button("Message Jane Roe")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Select Jane Roe for the job" })).toBeNull();
 });
 
 it("drafts a JD from a brief, lets it be edited, and saves the job as a draft", async () => {

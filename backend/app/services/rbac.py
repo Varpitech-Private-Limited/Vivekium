@@ -1114,7 +1114,7 @@ def authorize_agent_action(
 # ----------------------
 # 7.1 is two sentences and both are load-bearing:
 #
-#     "Each client organization MUST have exactly one active Super Admin."
+#     "Each company MUST have exactly one active Super Admin."
 #     "The system MUST provide a controlled mechanism for changing/transferring
 #      the Super Admin role when necessary."
 #

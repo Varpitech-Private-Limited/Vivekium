@@ -14,12 +14,10 @@ ALERTS ARE COMPUTED ON READ, NOT DELIVERED
 ------------------------------------------
 Section 5.2 describes Slack, Teams, email and SMS nudge agents.
 
-ASSUMPTION (2026-09-05 spec section 5.2): Slack/Teams/SMS delivery is an
-external integration awaiting credentials and an owner decision on channels,
-and is deliberately not wired here; `compute_alerts` is the reusable core
+Alerts are shown on the dashboards index only; the product offers no
+Slack, Teams or SMS delivery (docs/DECISIONS.md F-15). `compute_alerts` is the reusable core
 (the threshold evaluation), rendered as the Alerts panel on the dashboards
-index. When a delivery channel lands, it calls this same function; a second
-threshold evaluation inside a notifier would drift from this one. No
+index. No
 scheduled sweep is added either: the alert set is derived state, recomputed
 on every read, so there is nothing for a sweep to persist.
 

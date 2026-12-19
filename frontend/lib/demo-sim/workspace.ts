@@ -7,7 +7,7 @@ import type { ComplianceDocumentType, ComplianceSlot, OrgChartNode, StaffRole, S
 import { sendEmail } from "./actions";
 import { PLANS, ROLLOVER_MONTHS, addMonths, blankWorkspace, gstOn } from "./seed-workspace";
 import { newId } from "./store";
-import type { DemoState } from "./types";
+import type { DemoState, Job } from "./types";
 
 export type CompanyRole = StaffRole | "client";
 
@@ -65,6 +65,8 @@ export interface Ledger {
   event: "added" | "used" | "adjusted" | "expired";
   delta: number;
   note: string;
+  /** On a report used: the role type of the job it was used for. */
+  kind?: Kind;
 }
 
 export interface Workspace {
@@ -119,9 +121,10 @@ export interface BDMember {
   at: string;
 }
 
+export type Kind = "STEM" | "NON_STEM";
 export interface Classification {
   jobId: string;
-  kind: "STEM" | "NON_STEM";
+  kind: Kind;
   confidence: string;
   signals: string[];
   overridden: boolean;
@@ -508,13 +511,24 @@ export function workspaceFor(draft: DemoState, companyId: string): Workspace {
   return workspace;
 }
 
-const move = (workspace: Workspace, event: Ledger["event"], delta: number, note: string, at = now()) =>
-  workspace.ledger.unshift({ id: newId("led"), at, event, delta, note });
+const move = (workspace: Workspace, event: Ledger["event"], delta: number, note: string, at = now(), kind?: Kind) =>
+  workspace.ledger.unshift({ id: newId("led"), at, event, delta, note, kind });
 
-/** Reports available. Below zero when assessments finished after the last report was used. */
+/** Reports available, never below zero: `spendReport` refuses when there are none. */
 export const balance = (workspace: Workspace | undefined, at = now()) =>
   (workspace?.ledger ?? []).reduce((sum, row) => sum + row.delta, 0) -
   (workspace?.lots ?? []).filter((lot) => lot.expiresAt <= at).reduce((sum, lot) => sum + lot.left, 0);
+
+/** Refuse, in the same words for the company and the candidate, when an assessment could not be paid for. */
+export function needReports(s: DemoState, companyId: string | undefined): void {
+  if (companyId && balance(s.workspaces.find((item) => item.companyId === companyId)) <= 0) {
+    refuse(`${companyName(s, companyId)} has no reports left, so assessments are paused until it buys a plan on its Billing page or the Provider adds reports.`);
+  }
+}
+
+/** Reports used by finished assessments, of one role type or of both. Billing, classification and cost all read this. */
+export const reportsUsed = (workspace: Workspace | undefined, kind?: Kind) =>
+  (workspace?.ledger ?? []).filter((row) => row.event === "used" && (!kind || row.kind === kind)).length;
 
 /** Take what is past its three months off the balance, with a line in the statement for each. */
 export function expireReports(workspace: Workspace, at = now()): void {
@@ -535,10 +549,8 @@ function draw(workspace: Workspace, count: number): void {
   }
 }
 
-/** Reports already owed come out of the new ones first. */
 function addLot(workspace: Workspace, name: string, reports: number, at: string): void {
-  const owed = Math.max(0, -balance(workspace, at));
-  workspace.lots.push({ id: newId("lot"), name, left: Math.max(0, reports - owed), at, expiresAt: addMonths(at, ROLLOVER_MONTHS) });
+  workspace.lots.push({ id: newId("lot"), name, left: reports, at, expiresAt: addMonths(at, ROLLOVER_MONTHS) });
 }
 
 export const alreadyBought = (workspace: Workspace | undefined, planId: string) =>
@@ -569,13 +581,18 @@ export function buyPlan(draft: DemoState, actorId: string, planId: string): void
   record(draft, { companyId: actor.companyId, team: false, actor: actor.name, target: `${plan.name} plan`, summary: `Bought, ${plan.reports} reports added. Simulated, nothing charged.` });
 }
 
+/** The role type a job was classified as; the statement keeps it with each report used. */
+export const kindOf = (s: DemoState, job: Job): Kind =>
+  s.classifications.find((item) => item.jobId === job.id)?.kind ?? (["engineering", "data"].includes(job.family) ? "STEM" : "NON_STEM");
+
 /** A finished assessment uses one report. */
-export function spendReport(draft: DemoState, companyId: string | undefined): void {
-  if (!companyId) return;
-  const workspace = workspaceFor(draft, companyId);
+export function spendReport(draft: DemoState, job: Job | undefined): void {
+  if (!job) return;
+  needReports(draft, job.companyId);
+  const workspace = workspaceFor(draft, job.companyId);
   expireReports(workspace);
   draw(workspace, 1);
-  move(workspace, "used", -1, "");
+  move(workspace, "used", -1, "", now(), kindOf(draft, job));
 }
 
 /** The Provider adds or takes away reports, with a reason the customer can read. */

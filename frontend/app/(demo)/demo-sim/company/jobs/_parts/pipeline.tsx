@@ -96,6 +96,7 @@ function Row({ application, showJob, mayMove, picked, onPick }: { application: A
   const { grade, shown } = aiMatch(setupOf(state, job.id), candidate);
   const { id, stage, outcome, assessment } = application;
   const invitable = mayMove && canInvite(application);
+  const mayWrite = holds(workspace(state).me, "use_conversations");
 
   return (
     <li className="space-y-5 rounded-xl border border-border bg-surface p-4 text-sm sm:p-5">
@@ -114,7 +115,7 @@ function Row({ application, showJob, mayMove, picked, onPick }: { application: A
         <Badge variant={stage === "Action needed" ? "default" : "brand"}>{outcome ?? stage}</Badge>
       </div>
 
-      <StageTrack stage={stage} />
+      <StageTrack application={application} />
 
       <dl className="grid gap-3 sm:grid-cols-3">
         <div>
@@ -138,9 +139,9 @@ function Row({ application, showJob, mayMove, picked, onPick }: { application: A
       </dl>
 
       <InlineError>{error}</InlineError>
-      {mayMove ? (
+      {mayMove || mayWrite ? (
         <div className="flex flex-wrap items-center gap-2">
-          {stage === "Closed" ? null : (
+          {!mayMove || stage === "Closed" ? null : (
             <>
               <select
                 aria-label={`Move ${name} to a stage`}
@@ -186,9 +187,11 @@ function Row({ application, showJob, mayMove, picked, onPick }: { application: A
               </ConfirmButton>
             </>
           )}
-          <Button size="sm" variant="outline" aria-label={`Message ${name}`} onClick={() => setWriting(true)}>
-            <MessageSquare aria-hidden="true" /> {threadOf(state, application)?.unreadByCompany ? "Message (new reply)" : "Message"}
-          </Button>
+          {mayWrite ? (
+            <Button size="sm" variant="outline" aria-label={`Message ${name}`} onClick={() => setWriting(true)}>
+              <MessageSquare aria-hidden="true" /> {threadOf(state, application)?.unreadByCompany ? "Message (new reply)" : "Message"}
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

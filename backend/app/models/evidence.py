@@ -208,7 +208,7 @@ class PortableEvidenceItem(Base, UUIDPKMixin, CreatedAtMixin):
     the service module that was its only reader and writer is deleted,
     and so is the consent item that authorised the reuse. The TABLE stays,
     mapped, with whatever rows it holds (S4: no irreversible drop of a table
-    that may hold customer rows); a drop is a later owner decision. The rest
+    that may hold customer rows; docs/DECISIONS.md F-15). The rest
     of this docstring describes the shape as it was built.
 
     THE OWNER RULING OF 2026-09-22 reversed the 2026-07-30 "reuse is retired"

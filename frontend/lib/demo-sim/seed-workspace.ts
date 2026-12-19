@@ -2,7 +2,7 @@
 // portals. Spread into `createSeed()`, so nothing here may import `store.ts`.
 import type { SupportMessage } from "@/lib/types";
 import type { Persona } from "./types";
-import type { AuditEntry, Ledger, Lot, Purchase, StaffMember, Workspace, WorkspaceState } from "./workspace";
+import type { AuditEntry, Kind, Ledger, Lot, Purchase, StaffMember, Workspace, WorkspaceState } from "./workspace";
 
 export const GST_PERCENT = 18;
 /** Unused reports roll over for this long after they are bought. */
@@ -95,8 +95,8 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
       row: { id: `led-${invoice}`, at, event: "added", delta: plan.reports, note: `${plan.name} plan` },
     };
   };
-  const used = (company: string, days: number[]): Ledger[] =>
-    days.map((age) => ({ id: `led-${company}-${age}`, at: daysAgo(age), event: "used", delta: -1, note: "" }));
+  const used = (company: string, kind: Kind, days: number[]): Ledger[] =>
+    days.map((age) => ({ id: `led-${company}-${age}`, at: daysAgo(age), event: "used", delta: -1, note: "", kind }));
   const newestFirst = (rows: Ledger[]) => rows.sort((a, b) => b.at.localeCompare(a.at));
 
   const trial = bought("trial", "DEMO-0001", 75, 16);
@@ -156,7 +156,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         colour: "Teal",
         lots: [trial.lot, starter.lot],
         purchases: [starter.purchase, trial.purchase],
-        ledger: newestFirst([trial.row, starter.row, ...used("nw", [70, 66, 61, 58, 54, 50, 47, 43, 39, 35, 30, 24, 18, 11, 6, 3])]),
+        ledger: newestFirst([trial.row, starter.row, ...used("nw", "STEM", [70, 66, 61, 58, 54, 50, 47, 43, 39, 35, 30, 24, 18, 11, 6, 3])]),
         documents: [
           { type: "gstin_certificate", fileName: "sample-gstin.pdf", size: 1_000, at: daysAgo(80), by: "Asha Sample" },
           { type: "signed_agreement", fileName: "sample-agreement.pdf", size: 1_000, at: daysAgo(79), by: "Vikram Sample" },
@@ -169,7 +169,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         purchases: [oldTrial.purchase],
         ledger: newestFirst([
           oldTrial.row,
-          ...used("bf", beforeItLapsed),
+          ...used("bf", "NON_STEM", beforeItLapsed),
           { id: "led-bf-expired", at: addMonths(daysAgo(100), ROLLOVER_MONTHS), event: "expired", delta: -7, note: "Trial plan, unused after three months" },
         ]),
       },
@@ -178,7 +178,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         website: "saffron.example",
         lots: [growth.lot],
         purchases: [growth.purchase],
-        ledger: newestFirst([growth.row, ...used("sf", [14, 10, 7, 2])]),
+        ledger: newestFirst([growth.row, ...used("sf", "NON_STEM", [14, 10, 2]), ...used("sf", "STEM", [7])]),
         documents: [{ type: "pan_card", fileName: "sample-pan.pdf", size: 1_000, at: daysAgo(58), by: "Farah Sample" }],
       },
     ],

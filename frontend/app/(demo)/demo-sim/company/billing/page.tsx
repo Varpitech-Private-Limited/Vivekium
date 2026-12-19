@@ -10,7 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { day } from "@/lib/demo-sim/format";
 import { PLANS, gstOn } from "@/lib/demo-sim/seed-workspace";
-import { alreadyBought, balance, buyPlan, inr, passMonth, type Ledger, type Purchase } from "@/lib/demo-sim/workspace";
+import { update } from "@/lib/demo-sim/store";
+import { alreadyBought, balance, buyPlan, expireReports, inr, passMonth, workspaceFor, type Ledger, type Purchase } from "@/lib/demo-sim/workspace";
 import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
 import { DataTable } from "../../_components/data-table";
 import { InvoiceDialog } from "../../_components/invoice-dialog";
@@ -33,6 +34,13 @@ export default function CompanyBillingPage() {
   const { busy, run } = useRun();
   const [shown, setShown] = React.useState(PAGE);
   const [invoice, setInvoice] = React.useState<Purchase | null>(null);
+
+  // Time passes between visits, so what lapsed since is written to the statement before it is read.
+  const companyId = me?.companyId;
+  const lapsed = workspace?.lots.some((lot) => lot.left > 0 && lot.expiresAt <= new Date().toISOString());
+  React.useEffect(() => {
+    if (companyId && lapsed) update((draft) => expireReports(workspaceFor(draft, companyId)));
+  }, [companyId, lapsed]);
   if (!me || !company) return null;
 
   const canBuy = can("manage_billing");
@@ -55,7 +63,7 @@ export default function CompanyBillingPage() {
             <p>
               <span className="block font-semibold">{left <= 0 ? "You have no reports left" : "Reports running low"}</span>
               {left <= 0
-                ? "New assessment invitations are paused until you buy a plan. Assessments already in progress are not affected."
+                ? "New invitations and assessments are paused until you buy a plan below."
                 : `Reports left: ${left}. Buy a plan below to keep inviting candidates.`}
             </p>
           </div>

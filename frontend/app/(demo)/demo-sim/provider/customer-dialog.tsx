@@ -11,9 +11,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { day, moment } from "@/lib/demo-sim/format";
-import { editCustomer, providerName, setArchived, type CustomerRecord } from "@/lib/demo-sim/provider";
+import { editCustomer, inviteOwner, providerName, setArchived, type CustomerRecord } from "@/lib/demo-sim/provider";
 import { act, useDemo } from "@/lib/demo-sim/store";
-import { SAMPLE_DOCUMENT, adjustReports, documentSlots, transferOwnershipAsProvider } from "@/lib/demo-sim/workspace";
+import { EMAIL, SAMPLE_DOCUMENT, adjustReports, documentSlots, transferOwnershipAsProvider } from "@/lib/demo-sim/workspace";
 import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
 import { ChoiceField, RecordEditor } from "../_components/record-editor";
 import { useRun } from "../_components/workspace";
@@ -60,6 +60,37 @@ function AdjustReports({ customer }: { customer: CustomerRecord }) {
   );
 }
 
+/** A customer signed by Business Development has nobody in it until this is done. */
+function InviteOwner({ customer }: { customer: CustomerRecord }) {
+  const { busy, run } = useRun();
+  const waiting = customer.team.find((member) => member.role === "client");
+  const [name, setName] = React.useState(waiting?.name ?? customer.contact);
+  const [email, setEmail] = React.useState(waiting?.email ?? customer.email);
+  const [checked, setChecked] = React.useState(false);
+  const errors = { name: name.trim() ? null : "Enter a name.", email: EMAIL.test(email.trim()) ? null : "Enter a valid email address." };
+  const send = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setChecked(true);
+    if (errors.name || errors.email) return;
+    await run((draft) => inviteOwner(draft, customer.id, { name, email }), { title: "Invitation sent", description: "Open it under Every email, from the demo's front page, to join as the owner." });
+  };
+  return (
+    <form onSubmit={send} noValidate className="mt-5 grid items-start gap-4 border-t border-border pt-5 sm:grid-cols-2">
+      {waiting ? <p className="text-sm sm:col-span-2">{waiting.name} has been invited as the Company Owner and has not joined yet.</p> : (
+        <>
+          <FormField label="Owner's name" htmlFor="owner-name" required error={checked ? errors.name : null}>
+            <Input id="owner-name" value={name} onChange={(event) => setName(event.target.value)} />
+          </FormField>
+          <FormField label="Owner's email" htmlFor="owner-email" required error={checked ? errors.email : null}>
+            <Input id="owner-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+          </FormField>
+        </>
+      )}
+      <div className="sm:col-span-2"><Button type="submit" variant="outline" disabled={busy}>{busy ? "Sending" : waiting ? "Send the invitation again" : "Invite the Company Owner"}</Button></div>
+    </form>
+  );
+}
+
 function Team({ customer }: { customer: CustomerRecord }) {
   const { busy, run } = useRun();
   const [chosen, setChosen] = React.useState("");
@@ -89,7 +120,8 @@ function Team({ customer }: { customer: CustomerRecord }) {
           </li>
         ))}
       </ul>
-      {eligible.length === 0 ? (
+      {customer.team.some((member) => member.role === "client" && member.status !== "invited") ? null : <InviteOwner customer={customer} />}
+      {customer.team.length === 0 ? null : eligible.length === 0 ? (
         <p className="mt-4 text-sm">Ownership can be transferred once another person in this company has an active account.</p>
       ) : (
         <div className="mt-5 flex flex-wrap items-end gap-3 border-t border-border pt-5">

@@ -13,16 +13,27 @@ import { JOHN } from "./seed";
 import { CHECK_ITEMS, newSetup, type AnalysisSettings, type JobSetup, type SwotKey } from "./seed-hiring";
 import { newId } from "./store";
 import type { Application, Candidate, Company, DemoEmail, DemoState, Grade, Job, JobFamily } from "./types";
-import { acceptInvite, addOwner, balance, buyPlan, findStaff, holds, workspaceFor, type StaffMember } from "./workspace";
+import { acceptInvite, addOwner, buyPlan, findStaff, holds, type StaffMember } from "./workspace";
 
 const now = () => new Date().toISOString();
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 
-/** The person viewing the workspace, their company and its jobs. */
+/**
+ * The jobs this person may see: their company's, and for a Functional Head
+ * their own department's only (docs/ROLES.md). Every page reads jobs, and so
+ * candidates and analyses, through this.
+ */
+export const visibleJobs = (state: DemoState, me: StaffMember | undefined): Job[] =>
+  state.jobs.filter((job) => job.companyId === me?.companyId && (me.role !== "functional_head" || job.department === me.department));
+
+/** The same, without the archived ones: for summaries. */
+export const currentJobs = (state: DemoState): Job[] => workspace(state).jobs.filter((job) => !setupOf(state, job.id).archivedAt);
+
+/** The person viewing the workspace, their company and the jobs they may see. */
 export function workspace(state: DemoState): { me: StaffMember | undefined; company: Company | undefined; jobs: Job[] } {
   const me = findStaff(state, state.session.company);
   const company = findCompany(state, me?.companyId);
-  return { me, company, jobs: state.jobs.filter((job) => job.companyId === company?.id) };
+  return { me, company, jobs: visibleJobs(state, me) };
 }
 
 // The job --------------------------------------------------------------------
@@ -395,14 +406,9 @@ export function aiMatch(setup: JobSetup, candidate: Candidate | undefined): { gr
 
 export const canInvite = (application: Application) => application.stage === "Applied" || application.stage === "In process";
 
-/** The company's way to invite. Each finished assessment uses a report, so none go out without one. */
+/** Invite everyone chosen. `moveStage` refuses while the company has no reports. */
 export function inviteToAssessment(draft: DemoState, applicationIds: string[]): void {
   const chosen = draft.applications.filter((application) => applicationIds.includes(application.id));
-  for (const id of new Set(chosen.map((application) => findJob(draft, application.jobId)?.companyId))) {
-    if (id && balance(workspaceFor(draft, id)) <= 0) {
-      throw new Error("Your company has no reports left, so new assessment invitations are paused. Buy a plan on the Billing page.");
-    }
-  }
   chosen.forEach((application) => moveStage(draft, application.id, "Action needed"));
 }
 
@@ -420,7 +426,6 @@ export function advanceForCompany(draft: DemoState, applicationId: string): void
   const application = draft.applications.find((item) => item.id === applicationId);
   const job = application && findJob(draft, application.jobId);
   if (!application || !job) return;
-  if (application.stage === "In process") return inviteToAssessment(draft, [applicationId]);
   if (application.stage !== "Action needed") return advance(draft, applicationId);
   const { assessment } = application;
   assessment.consentedAt ??= now();

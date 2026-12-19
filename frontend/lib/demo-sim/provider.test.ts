@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { finishAssessment } from "./actions";
 import { setAgreement } from "./bd";
-import { costSummary, customerRecords, deleteBDMember, editCustomer, onboardCustomer, reclassify, saveBDMember, setArchived, setBDActive, signInBDMember } from "./provider";
+import { acceptInvitation, workspace } from "./hiring";
+import { costSummary, customerRecords, deleteBDMember, editCustomer, inviteOwner, onboardCustomer, reclassify, saveBDMember, setArchived, setBDActive, signInBDMember } from "./provider";
 import { createSeed } from "./seed";
 import type { DemoState } from "./types";
 import { adjustReports, ownerOf } from "./workspace";
@@ -39,6 +41,19 @@ describe("customers", () => {
       adjustReports(s, id, 5, "Goodwill", "Priya Sample");
       expect(record(id)).toMatchObject({ industry: "Retail", reports: before + 5, workspace: { website: "new.example", notes: "Called." } });
     }
+  });
+
+  it("gives a signed lead a Company Owner, who can join and enter the workspace", () => {
+    expect(() => onboardCustomer(s, { ...fresh, name: "Lotus Example Finance" })).toThrow(/invite its Company Owner/);
+    expect(() => inviteOwner(s, "lead-3", { name: "", email: "x" })).toThrow(/valid email/);
+    inviteOwner(s, "lead-3", { name: "Suresh Sample", email: "suresh.sample@lotus-finance.example" });
+    expect(customerRecords(s).filter((item) => item.name === "Lotus Example Finance")).toHaveLength(1);
+    expect(record("lead-3")).toMatchObject({ contact: "Suresh Sample", signedAt: expect.any(String) });
+    inviteOwner(s, "lead-3", { name: "", email: "" });
+    expect(s.emails.filter((item) => item.to === "suresh.sample@lotus-finance.example")).toHaveLength(2);
+    acceptInvitation(s, s.emails[0].id, "Suresh Sample");
+    expect(workspace(s)).toMatchObject({ me: { role: "client", status: "active" }, company: { name: "Lotus Example Finance", location: "Mumbai" }, jobs: [] });
+    expect(() => inviteOwner(s, "lead-3", { name: "B", email: "b@lotus-finance.example" })).toThrow(/already has/);
   });
 
   it("onboards a customer with one invited owner, and refuses a bad form", () => {
@@ -83,10 +98,17 @@ describe("classification and cost", () => {
     expect(() => reclassify(s, "job-platform", "Wrong")).toThrow(/locked/);
   });
 
-  it("adds up the same total by customer and by role type", () => {
+  it("counts the reports Billing shows, by customer and by role type", () => {
     const { total, byCustomer, byKind } = costSummary(s);
     const sum = (rows: { total: number }[]) => rows.reduce((all, row) => all + row.total, 0);
-    expect(total.assessments).toBe(3);
+    for (const company of s.companies) {
+      const used = s.workspaces.find((item) => item.companyId === company.id)?.ledger.filter((row) => row.event === "used").length;
+      expect(byCustomer.find((row) => row.name === company.name)?.assessments, company.name).toBe(used);
+    }
+    expect(byCustomer.map((row) => row.assessments)).toEqual([16, 13, 4]);
+    expect(total.assessments).toBe(33);
+    finishAssessment(s, "app-john-backend");
+    expect(costSummary(s).byCustomer[0].assessments).toBe(17);
     expect(sum(byCustomer)).toBe(total.total);
     expect(sum(byKind)).toBe(total.total);
   });

@@ -6,7 +6,7 @@ Design authority: [../../DESIGN.md](../../DESIGN.md) and [../../PRODUCT.md](../.
 ## Stack and layout
 
 - Next.js 16 App Router, TypeScript strict, Server Components by default; `"use client"` only for interactivity. shadcn/ui primitives in `components/ui/` are not hand-edited; wrap or compose.
-- Routes are grouped by audience: `(public)`, `(auth)`, `(org)` Customer Portal, `(candidate)` Candidate Portal, `(super-admin)` Provider Portal, `(bd)` Business Development Portal. Never interchange the portal names.
+- Routes are grouped by audience: `(public)`, `(auth)`, `(org)` Company Workspace, `(candidate)` Candidate Portal, `(super-admin)` Provider Portal, `(bd)` Business Development Portal. Never interchange the portal names.
 - The browser decides nothing about assessment, ranking or time: no client sort, arithmetic, number or timer logic. It renders server words and the server's own sentences verbatim.
 - `proxy.ts` must name every generated route that has no file extension (`/icon`, `/apple-icon`, robots, sitemap, opengraph image) or a signed-out request gets a 307.
 - Every poll of the API stops while the tab is hidden and resumes on `visibilitychange`, through `lib/visible-poll.ts` (`useVisibleInterval` for "every N ms while true", `whenVisible` inside a loop or timer chain). There is no socket: chat screens poll the message list (`MESSAGE_POLL_MS` in `lib/conversations.ts`). A poll that fails backs off (doubling, jittered, one minute at most), one that gets a 401, 403 or 404 stops (`pollFailure`), and a chat poll pauses after 15 idle minutes (`MESSAGE_IDLE_MS`) and reads again on the next touch.

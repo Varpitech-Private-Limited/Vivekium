@@ -41,6 +41,7 @@ import {
   CANDIDATE_STAGES,
   candidateStage,
   type CandidateStage,
+  stageMarks,
 } from "@/lib/candidate-stage";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import {
@@ -120,26 +121,27 @@ function postingSentence(application: ApplicationRow): string | null {
 
 /** The five-step progress line. The current step is announced and worded, so
  *  the colour carries nothing on its own. */
-function StageProgress({ status }: { status: string }) {
+function StageProgress({ status, timeline }: { status: string; timeline: StatusEvent[] }) {
   const current = candidateStage(status);
-  const at = CANDIDATE_STAGES.indexOf(current);
+  const marks = stageMarks(current, timeline.map((event) => candidateStage(event.status)));
   return (
     <ol aria-label="Application progress" className="grid grid-cols-5 gap-1">
       {CANDIDATE_STAGES.map((stage, index) => (
         <li
           key={stage}
-          aria-current={index === at ? "step" : undefined}
+          aria-current={marks[index] === "now" ? "step" : undefined}
+          data-mark={marks[index]}
           className="min-w-0"
         >
           <span
             aria-hidden="true"
             className={`block h-1.5 rounded-full ${
-              index <= at ? "bg-brand-600" : "bg-border"
+              marks[index] === "now" || marks[index] === "done" ? "bg-brand-600" : "bg-border"
             }`}
           />
           <span
             className={`mt-1.5 block text-2xs leading-tight ${
-              index === at ? "font-semibold" : "max-sm:sr-only"
+              marks[index] === "now" ? "font-semibold" : "max-sm:sr-only"
             }`}
           >
             {stage}
@@ -255,7 +257,7 @@ function ApplicationCard({
           <StageBadge status={application.status} />
         </div>
 
-        <StageProgress status={application.status} />
+        <StageProgress status={application.status} timeline={application.timeline} />
 
         {postingSentence(application) ? (
           <p className="flex items-start gap-1.5 text-xs">

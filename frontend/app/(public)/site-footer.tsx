@@ -81,9 +81,14 @@ export function SiteFooter() {
                 <ul className="mt-4 space-y-3">
                   {column.links.map((item) => (
                     <li key={item.href}>
-                      <Link href={item.href} className={LINK}>
-                        {item.label}
-                      </Link>
+                      {item.href === "/company/register" ? (
+                        // On the product host (V-51), so a full page load.
+                        <a href={item.href} className={LINK}>{item.label}</a>
+                      ) : (
+                        <Link href={item.href} className={LINK}>
+                          {item.label}
+                        </Link>
+                      )}
                     </li>
                   ))}
                 </ul>

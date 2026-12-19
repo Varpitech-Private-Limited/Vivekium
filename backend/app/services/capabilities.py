@@ -11,7 +11,7 @@ from app.models.enums import Role
 # accounts). Owned by the Client role; grantable to HR Managers per tenant via
 # the dynamic permission engine. NOT an Owner/Super Admin function — the
 # corrected role model (Pickready.docx §2) puts the whole staff hierarchy
-# inside the client organization.
+# inside the company.
 MANAGE_STAFF = "manage_staff"
 # Three capabilities are DELETED (Vivekium release, PLAN-p7 WP-B6) with the
 # routes that were their only readers: the two the multi-level job approval
@@ -586,8 +586,8 @@ RBAC_INVARIANTS: dict[str, dict[Role, Invariant]] = {
     # asterisked entries "are intentionally conservative and may require an
     # explicit future product decision". A cell whose footnote says the
     # decision has not been made is not an affirmative grant, so 9.6's prose
-    # governs and this is withheld pending an owner decision rather than
-    # granted on a disclaimer.
+    # governs and this is withheld rather than granted on a disclaimer
+    # (docs/DECISIONS.md F-15).
     #
     # spec-doc6 C13 reads this as "HR Manager and Super Admin publish only as
     # an audited exception". That restatement is wider than 9.6, which is the

@@ -43,6 +43,18 @@ export default function ApplyPage() {
     );
   }
 
+  if (job.status === "Draft") {
+    return (
+      <DemoPage title="Job not open">
+        <EmptyState
+          title="This job is not open"
+          description="It has not been published, so there is nothing to read or apply to yet."
+          action={<Button asChild><Link href="/demo-sim/candidate">See open jobs</Link></Button>}
+        />
+      </DemoPage>
+    );
+  }
+
   const phone = edits.phone ?? profile.phone;
   const notice = edits.notice ?? profile.preferences.noticePeriod;
   const application = state.applications.find((a) => a.jobId === job.id && a.candidateId === candidate.id);

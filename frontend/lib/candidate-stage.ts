@@ -33,3 +33,14 @@ export const STAGE_BY_STATUS: Record<string, CandidateStage> = {
 export function candidateStage(status: string): CandidateStage {
   return STAGE_BY_STATUS[status] ?? "Applied";
 }
+
+export type StageMark = "done" | "skipped" | "now" | "ahead";
+
+/** How each stage stands. One that was passed over, as when an application
+ *  closes early, is "skipped": it is never shown as done. */
+export function stageMarks(current: CandidateStage, reached: readonly CandidateStage[]): StageMark[] {
+  const at = CANDIDATE_STAGES.indexOf(current);
+  return CANDIDATE_STAGES.map((stage, index) =>
+    index === at ? "now" : index > at ? "ahead" : index === 0 || reached.includes(stage) ? "done" : "skipped",
+  );
+}

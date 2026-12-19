@@ -24,7 +24,7 @@ export function DataTable({ label, columns, rows }: { label: string; columns: Re
       <ul className="space-y-3 md:hidden" aria-label={label}>
         {rows.map((row) => (
           <li key={row.key}>
-            <RowCard title={row.cells[0]}>
+            <RowCard title={<span className="block whitespace-normal break-words">{row.cells[0]}</span>}>
               <dl className="space-y-2 text-sm">
                 {row.cells.slice(1).map((cell, index) => (
                   <div key={index} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
