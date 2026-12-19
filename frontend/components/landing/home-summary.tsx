@@ -2,13 +2,13 @@ import Link from "next/link";
 
 import { Band } from "./band";
 import { OverallCard } from "./landing-hero";
-import { SAMPLE_CANDIDATES } from "./sample-analysis";
+import { SAMPLE_CANDIDATE } from "./sample-analysis";
 
 /** Each page with the line that opens it. */
 const PAGES = [
   { href: "/why", label: "Why Vivekium", line: "Most systems rank people. You still have to know them." },
   { href: "/report", label: "V-HINT Analysis", line: "One analysis per candidate, in words your leaders can use." },
-  { href: "/company", label: "Company", line: "Built by a leader who has sat in the chair." },
+  { href: "/company", label: "Company", line: "Build Human Intelligence." },
   { href: "/investment", label: "Investment", line: "Capacity for the reports you actually need." },
   { href: "/demo", label: "Book Demo", line: "Thirty minutes. One role." },
 ];
@@ -34,7 +34,7 @@ export function HomeSummary() {
             </li>
           ))}
         </ul>
-        <OverallCard candidate={SAMPLE_CANDIDATES[0]} label="V-HINT Analysis · Sample · fictional candidate" />
+        <OverallCard candidate={SAMPLE_CANDIDATE} label="V-HINT Analysis · Sample · fictional candidate" />
       </div>
     </Band>
   );

@@ -43,11 +43,11 @@ const DIRECTIONS = [
  * The Overall analysis kite: four axes, one per parameter, each labelled with
  * its grade word. Drawn in its final state; nothing moves on load (V-37).
  */
-export function KiteChart({ grades }: { grades: Record<ParameterKey, { grade: GradeWord }> }) {
+export function KiteChart({ grades }: { grades: Record<ParameterKey, GradeWord> }) {
   const point = (i: number, fraction: number) =>
     `${CENTRE + DIRECTIONS[i][0] * REACH * fraction},${CENTRE + DIRECTIONS[i][1] * REACH * fraction}`;
-  const shape = PARAMETERS.map((p, i) => point(i, steps(grades[p.key].grade) / GRADE_WORDS.length)).join(" ");
-  const description = PARAMETERS.map((p) => `${p.name}: ${grades[p.key].grade}`).join(", ");
+  const shape = PARAMETERS.map((p, i) => point(i, steps(grades[p.key]) / GRADE_WORDS.length)).join(" ");
+  const description = PARAMETERS.map((p) => `${p.name}: ${grades[p.key]}`).join(", ");
 
   return (
     <svg
@@ -85,7 +85,7 @@ export function KiteChart({ grades }: { grades: Record<ParameterKey, { grade: Gr
         return (
           <text key={p.key} x={lx} y={dy === 0 ? y - 6 : y} textAnchor={anchor} fontSize="14" className="fill-ink">
             <tspan x={lx} className="fill-muted-foreground">{p.short}</tspan>
-            <tspan x={lx} dy="16" fontWeight="600">{grades[p.key].grade}</tspan>
+            <tspan x={lx} dy="16" fontWeight="600">{grades[p.key]}</tspan>
           </text>
         );
       })}

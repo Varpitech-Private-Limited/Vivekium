@@ -668,20 +668,6 @@ button.shadow-brand:enabled:hover {
   }
 }
 
-/* The footer's ASCII city fades into the ink field toward the words on the
-   left and toward the sky above, so text is read over it without a seam. */
-.footer-city {
-  color: hsl(var(--ink) / 0.78);
-  -webkit-mask-image: linear-gradient(to right, transparent 4%, rgb(0 0 0 / 0.16) 30%, rgb(0 0 0 / 0.6) 52%, #000 74%);
-  mask-image: linear-gradient(to right, transparent 4%, rgb(0 0 0 / 0.16) 30%, rgb(0 0 0 / 0.6) 52%, #000 74%);
-}
-@media (max-width: 767px) {
-  .footer-city {
-    opacity: 0.22;
-  }
-}
-
-
 /* The sign-in drawing turns monochrome on the black dark theme. */
 .dark .auth-art {
   filter: grayscale(1) invert(1);

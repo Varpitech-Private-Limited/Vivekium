@@ -33,12 +33,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${SITE_URL}/investment`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/demo`, lastModified, changeFrequency: "monthly", priority: 0.7 },
     {
-      url: `${SITE_URL}/pricing`,
-      lastModified,
-      changeFrequency: "monthly",
-      priority: 0.8,
-    },
-    {
       url: `${SITE_URL}/privacy`,
       lastModified,
       changeFrequency: "yearly",

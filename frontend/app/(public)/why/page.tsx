@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
-import { AgentsSection } from "@/components/landing/agent-chain";
 import { ContrastSection } from "@/components/landing/contrast-section";
-import { OutcomesSection, ParametersSection } from "@/components/landing/parameters-section";
+import { ParametersSection } from "@/components/landing/parameters-section";
+import { WhyWheel } from "@/components/landing/why-wheel";
 import { publicPageMetadata } from "@/lib/site";
 
 export const metadata: Metadata = publicPageMetadata({
@@ -16,8 +16,7 @@ export default function WhyPage() {
     <main id="main">
       <ContrastSection />
       <ParametersSection />
-      <OutcomesSection />
-      <AgentsSection />
+      <WhyWheel />
     </main>
   );
 }

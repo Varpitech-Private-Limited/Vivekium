@@ -5,9 +5,9 @@ import * as React from "react";
 import { apiGet } from "@/lib/api";
 
 /**
- * The C-11 plans as the billing API publishes them (V-48). This is the one
- * price source for the landing page, the pricing page, registration checkout
- * and the portal billing page: no price is written in the frontend.
+ * The C-11 plans as the billing API publishes them (V-48). This is the price
+ * source for /investment, registration checkout and the portal billing page.
+ * The one copy in the frontend is the fallback list on /investment.
  */
 export interface BillingPlan {
   id: string;

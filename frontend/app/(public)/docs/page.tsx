@@ -144,7 +144,7 @@ const FLOW = [
     icon: ClipboardCheck,
     step: "05",
     title: "Invite selectively",
-    body: "Recruiters choose candidates. Applying alone never grants assessment access or spends a full credit.",
+    body: "Recruiters choose candidates. Applying alone never grants assessment access or uses a report.",
   },
   {
     icon: BadgeCheck,
@@ -413,7 +413,7 @@ export default function DocsPage() {
                   <p className="mt-3 leading-7">
                     The platform combines hybrid retrieval, grade-aware
                     assessment, behavioural evidence, qualitative reporting,
-                    transparent fractional credits, reusable profile snapshots
+                    a fixed number of reports per plan, reusable profile snapshots
                     and auditable workflow history. AI accelerates the work;
                     deterministic rules preserve the operation.
                   </p>
@@ -848,7 +848,7 @@ export default function DocsPage() {
           <section id="production" className="scroll-mt-24 pt-24">
             <SectionIntro
               eyebrow="Infrastructure and scale"
-              title="Move from credit-funded deployment to a reproducible cloud platform"
+              title="Move from manual deployment to a reproducible cloud platform"
               body="The repository is container-ready, but the exact current topology was manual and external: there was no checked-in infrastructure as code or CI/CD pipeline."
             />
 

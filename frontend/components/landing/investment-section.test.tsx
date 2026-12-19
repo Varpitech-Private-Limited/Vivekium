@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ apiGet: vi.fn() }));
@@ -25,12 +25,13 @@ const published = {
 
 describe("the landing price list", () => {
   it("shows the billing API's plans and Buy Now carries the plan id", async () => {
-    api.apiGet.mockResolvedValueOnce(published);
+    const [trial, ...rest] = published.plans;
+    api.apiGet.mockResolvedValueOnce({ ...published, plans: [{ ...trial, price_inr: 8888 }, ...rest] });
     render(<InvestmentSection />);
-    await waitFor(() => expect(screen.getByText("₹1,19,600")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("₹8,888")).toBeTruthy());
     expect(api.apiGet).toHaveBeenCalledWith("/billing/public/plans");
     const text = document.body.textContent ?? "";
-    for (const figure of ["₹9,999", "₹24,000", "₹52,800", "₹2,42,000", "550 reports"]) {
+    for (const figure of ["₹1,19,600", "₹24,000", "₹52,800", "₹2,42,000", "550 reports"]) {
       expect(text).toContain(figure);
     }
     expect(screen.getAllByText("Popular")).toHaveLength(1);
@@ -39,10 +40,28 @@ describe("the landing price list", () => {
     expect(buy).toEqual(["starter", "growth", "scale", "pro"].map((id) => `/company/register?plan=${id}`));
   });
 
-  it("shows no price when the list cannot be read", async () => {
+  it("shows the five plans at once, and keeps them when the API cannot be read", async () => {
     api.apiGet.mockRejectedValueOnce(new Error("offline"));
     render(<InvestmentSection />);
-    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
-    expect(document.body.textContent).not.toMatch(/₹/);
+    const plans = () =>
+      within(screen.getByRole("list", { name: "Plans" })).getAllByRole("listitem").map((li) => [
+        li.querySelector("h3")?.textContent,
+        within(li).getByText(/^for \d+ reports$/).textContent,
+        within(li).getByText(/^₹/).textContent,
+      ]);
+    const expected = [
+      ["Trial", "for 20 reports", "₹9,999"],
+      ["Starter", "for 48 reports", "₹24,000"],
+      ["Growth", "for 110 reports", "₹52,800"],
+      ["Scale", "for 260 reports", "₹1,19,600"],
+      ["Pro", "for 550 reports", "₹2,42,000"],
+    ];
+    expect(plans()).toEqual(expected);
+    await act(async () => {});
+    expect(plans()).toEqual(expected);
+    expect(screen.queryByRole("alert")).toBeNull();
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("Prices are per report, excluding GST.");
+    expect(text).toContain("Each plan includes a fixed number of reports. Reports you have not used roll over for three months after your purchase. When you have used your reports, you can renew the plan for another month, or move to a larger plan, at any time. The Trial is available once for each new customer.");
   });
 });
