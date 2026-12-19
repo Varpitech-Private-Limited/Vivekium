@@ -15,7 +15,6 @@
 // a password, like every company role.
 
 import * as React from "react";
-import Link from "next/link";
 import { Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
 import { signInWithEmailAndPassword } from "firebase/auth";
 import { useRouter } from "next/navigation";
@@ -358,7 +357,7 @@ export function CompanyRegisterFlow() {
         description="Your registration is finished. Sign in with your email and password."
       >
         <Button asChild size="lg" className="w-full">
-          <Link href="/company/login">Go to company login</Link>
+          <a href="/company/login">Go to company login</a>
         </Button>
       </AuthShell>
     );

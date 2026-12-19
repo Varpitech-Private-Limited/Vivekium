@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-
 import { buyNowHref, formatInr, usePublicPlans, type BillingPlan } from "@/lib/billing-plans";
 
 import { Band, BandHeading } from "./band";
@@ -76,12 +74,13 @@ function PlanList() {
           <p className="mt-2 text-sm text-muted-foreground">
             {plan.one_time ? "One-time purchase" : "Reports roll over for three months"}
           </p>
-          <Link
+          {/* A plain anchor: registration is on the product host (V-51). */}
+          <a
             href={buyNowHref(plan)}
             className="band-cta mt-6 inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
           >
             {plan.one_time ? `Start ${plan.name}` : "Buy Now"}
-          </Link>
+          </a>
         </li>
       ))}
     </ul>
