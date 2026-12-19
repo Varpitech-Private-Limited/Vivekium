@@ -1,6 +1,7 @@
 // The shapes the demo keeps in the browser. Nothing here mirrors a live API
 // payload except `BDLead`, which is shared so the real lead form can be reused.
 import type { BDLead } from "@/lib/bd-types";
+import type { HiringState } from "./seed-hiring";
 
 export const STAGES = ["Applied", "In process", "Action needed", "Decision", "Closed"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -51,7 +52,7 @@ export interface Job {
   location: string;
   mode: "Office" | "Hybrid" | "Remote";
   family: JobFamily;
-  status: "Open" | "Closed";
+  status: "Draft" | "Open" | "Closed";
   postedAt: string;
   jd: {
     description: string;
@@ -162,6 +163,7 @@ export type EmailTemplate =
   | "candidate_decision"
   | "candidate_closed"
   | "staff_invite"
+  | "employment_check"
   | "account_deleted"
   | "outreach";
 
@@ -202,4 +204,6 @@ export interface DemoState {
   candidateSettings: { emailUpdates: boolean; keepProfile: boolean; confirmedAt: string; nominee: string };
   grievances: { id: string; topic: string; body: string; at: string }[];
   leads: BDLead[];
+  /** The Company Workspace's hiring pages. */
+  hiring: HiringState;
 }

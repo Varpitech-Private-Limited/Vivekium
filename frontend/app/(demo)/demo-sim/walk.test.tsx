@@ -68,11 +68,19 @@ afterEach(() => {
 });
 
 const IDS: Record<string, string> = { "./candidate/jobs/[id]/page.tsx": "job-sales", "./candidate/assessment/[id]/page.tsx": "app-john-backend" };
+const HIRING = { id: "job-backend", applicationId: "app-jane-backend" };
+const HIRING_PARAMS: Record<string, Record<string, string>> = {
+  "./company/jobs/[id]/page.tsx": HIRING,
+  "./company/jobs/[id]/vhint/page.tsx": HIRING,
+  "./company/jobs/[id]/vhint/[applicationId]/page.tsx": HIRING,
+  "./leader/[token]/page.tsx": { token: "job-fleet-rahul" },
+  "./verify-employment/[token]/page.tsx": { token: "check-jane-2" },
+};
 const files = Object.keys(pages).filter((file) => !file.includes("[...missing]"));
 
 describe("every demo page", () => {
   it.each(files)("%s has one title, the sample banner, labelled controls and no network call", async (file) => {
-    await open(file, IDS[file] ? { id: IDS[file] } : {});
+    await open(file, HIRING_PARAMS[file] ? HIRING_PARAMS[file] : IDS[file] ? { id: IDS[file] } : {});
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByText("Sample data, nothing here is real")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reset demo data" })).toBeTruthy();

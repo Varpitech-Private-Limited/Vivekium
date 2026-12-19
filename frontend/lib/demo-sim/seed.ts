@@ -3,6 +3,7 @@
 // are the 90000 block, and nothing here is copied from a customer.
 import { PROGRESS_FLAGS, type BDLead, type BDSocialSource } from "@/lib/bd-types";
 import resume from "./resume.json";
+import { hiringEmails, hiringJobs, hiringSeed, withAnswers } from "./seed-hiring";
 import {
   PARAMETERS,
   STAGES,
@@ -282,7 +283,13 @@ export function createSeed(now: Date = new Date()): DemoState {
   const saffron = "Saffron Example Foods Ltd";
   const role = "Senior Backend Engineer";
   const john = "john.doe@example.com";
-  const leaders = { company: northwind, role, inviter: "Meera Sample" };
+  const leaders = { company: northwind, role, inviter: "Meera Sample", link: "/demo-sim/company/jobs/job-backend?tab=leaders" };
+  const jobs: Job[] = JOBS.map(({ age, description, responsibilities, education, experience_years, skills, ...job }) => ({
+    ...job,
+    status: "Open",
+    postedAt: daysAgo(age),
+    jd: { description, responsibilities: [...responsibilities], education, experience_years, skills: [...skills] },
+  }));
 
   return {
     version: 1,
@@ -307,12 +314,8 @@ export function createSeed(now: Date = new Date()): DemoState {
       { id: "co-bluefinch", name: bluefinch, industry: "Healthcare technology", location: "Pune", about: "A fictional company that supplies record systems to hospitals.", culture: "Careful, patient and direct with each other.", benefits: "Health cover, parental leave and a wellness day each quarter." },
       { id: "co-saffron", name: saffron, industry: "Food manufacturing", location: "Hyderabad", about: "A fictional food manufacturer with three plants.", culture: "Plant first. Managers spend time on the floor every week.", benefits: "Transport, meals and family health cover." },
     ],
-    jobs: JOBS.map(({ age, description, responsibilities, education, experience_years, skills, ...job }) => ({
-      ...job,
-      status: "Open",
-      postedAt: daysAgo(age),
-      jd: { description, responsibilities: [...responsibilities], education, experience_years, skills: [...skills] },
-    })),
+    jobs: [...jobs, ...hiringJobs(daysAgo)],
+    hiring: hiringSeed(jobs, daysAgo),
     candidates: [
       { id: JOHN, profile: parsedResume(daysAgo(16)) },
       person("cand-jane", "Jane Roe", "Backend Engineer", "Pune", ["Python", "Databases", "Testing"], daysAgo(14)),
@@ -320,7 +323,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       person("cand-riya", "Riya Example", "Data Analyst", "Chennai", ["SQL", "Dashboards"], daysAgo(11)),
       person("cand-omar", "Omar Example", "Frontend Engineer", "Kochi", ["React", "TypeScript"], daysAgo(13)),
     ],
-    applications: [
+    applications: withAnswers([
       application("app-john-backend", "job-backend", JOHN, "Action needed", 4),
       application("app-john-platform", "job-platform", JOHN, "Decision", 12, null, good()),
       application("app-john-frontend", "job-frontend", JOHN, "In process", 5),
@@ -330,7 +333,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       application("app-sam-backend", "job-backend", "cand-sam", "In process", 3),
       application("app-omar-frontend", "job-frontend", "cand-omar", "Closed", 9, "Selected", fair()),
       application("app-riya-data", "job-data", "cand-riya", "Action needed", 10),
-    ],
+    ]),
     threads: [
       {
         id: "thread-backend", candidateId: JOHN, companyId: "co-northwind", subject: role, unreadByCandidate: true, unreadByCompany: false,
@@ -362,10 +365,11 @@ export function createSeed(now: Date = new Date()): DemoState {
       email("e-9", "leader_conflict", "Meera Sample", "meera.sample@northwind.example", northwind, 5, { ...leaders, first: "The Managing Director wants someone who can start within a month.", second: "The Functional Head prefers to wait for deeper payments experience." }),
       email("e-5", "candidate_closed", "John Doe", john, bluefinch, 6, { company: bluefinch, role: "Customer Support Lead", application: "app-john-support", outcome: "Not proceeding" }),
       email("e-8", "leader_submitted", "Meera Sample", "meera.sample@northwind.example", northwind, 6, { ...leaders, leader: "Nikhil Example", leaderRole: "Chief Executive" }),
-      email("e-7", "leader_reminder", "Tara Example", "tara.example@northwind.example", northwind, 7, { ...leaders, leaderRole: "CXO", due: "tomorrow" }),
-      email("e-6", "leader_invite", "Kavya Example", "kavya.example@northwind.example", northwind, 9, { ...leaders, leaderRole: "Managing Director", due: "in three days" }),
+      email("e-7", "leader_reminder", "Tara Example", "tara.example@northwind.example", northwind, 7, { ...leaders, leaderRole: "CXO", due: "tomorrow", link: "/demo-sim/leader/job-backend-tara" }),
+      email("e-6", "leader_invite", "Kavya Example", "kavya.example@northwind.example", northwind, 9, { ...leaders, leaderRole: "Managing Director", due: "in three days", link: "/demo-sim/leader/job-backend-kavya" }),
       email("e-11", "staff_invite", "Leela Sample", "leela.sample@northwind.example", northwind, 15, { company: northwind, inviter: "Asha Sample", staffRole: "Interviewer" }),
-    ],
+      ...hiringEmails(daysAgo),
+    ].sort((a, b) => b.at.localeCompare(a.at)),
     consents: [
       { key: "profile_retention", required: true, text: "My profile and verified information will be retained and may be considered by employer clients registered on the platform who post openings." },
       { key: "media_and_records_access", required: true, text: "My photos, assessment recordings and background verification records will be stored and may be accessed by employer clients registered on the platform for current and future hiring decisions." },
