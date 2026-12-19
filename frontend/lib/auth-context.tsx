@@ -75,6 +75,7 @@ const PUBLIC_PREFIXES = [
   "/apply",
   "/verify-employment",
   "/keep-profile",
+  "/leader",
   // Assessment invitation landing. It MUST render signed-out: its whole
   // job is to resolve the token and then send the candidate through
   // /login carrying itself as `next`. Gating it here would bounce them

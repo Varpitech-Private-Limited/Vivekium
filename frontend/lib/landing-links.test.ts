@@ -53,7 +53,7 @@ const LANDING_FILES = [
 const SIGNED_IN_TARGETS: Record<string, string> = {};
 
 /** Routes addressed by a single-use token: a bare link to one is a dead end. */
-const TOKEN_ROUTES = ["/join", "/assessments/invite", "/keep-profile", "/verify-employment"];
+const TOKEN_ROUTES = ["/join", "/assessments/invite", "/keep-profile", "/verify-employment", "/leader"];
 
 const DEAD_PARAMETERS = ["initial_context", "role=candidate"];
 
