@@ -47,7 +47,7 @@ Migration chain: `0152_staff_hierarchy` (down `0151_tenant_archive`), `0153_lead
 | R-005 | Local dev | Dev database empty | Seeded with `app.scripts.seed_dev_data` | DONE | 21 users, 32 jobs; 19 pages probed: 200, or 307 to login for portals |
 | R-049 | W3 | Every marketing page logged `401 /auth/me` for signed-out visitors | Session probe waits until a page that needs it | DONE | `auth-context.test.tsx`; 10 pages at 1440 and 390: zero console errors, zero failed requests, zero overflow, 21 internal links OK |
 | R-054 | W6 | Public `/docs` published that plaintext secrets exist, and stale infrastructure | Page retired | DONE | commit in `finish/vivekium-final`; F-11 |
-| R-061 | W1 | Company Workspace and Provider demo portals | Hiring half merged (33 pages walked at 1440 and 390, 0 problems; 96 demo tests). Management half and Provider in `finish/w1-demo-admin` | IN_PROGRESS | |
+| R-061 | W1 | Company Workspace and Provider demo portals | Both halves merged; CI fails on any page without a demo twin | DONE | 56 real pages, 47 simulated, 9 reading-only, 0 pending; 18 browser journeys at 1440 and 390; `vitest` 1046 passed. Live check in R-080 |
 | R-071 | W4 | Unused code and packages in the frontend | 7 files, 7 packages and 5 motion helpers removed (knip) | DONE | `tsc`, `eslint`, `vitest` 946 passed; backend `check-dead-code.py`: "No dead code" |
 | R-081 | W3 | Web image failed its scan: busybox CVE-2026-124747 has no arm64 fix in Alpine | Image moved to Debian slim | DONE | Trivy exit 0 on the built image; it serves every public page and the demo host |
 | R-082 | W3 | Web image could not build: a demo test imported a script outside `frontend/` | Script moved to `frontend/scripts/` | DONE | Local production build exit 0 |

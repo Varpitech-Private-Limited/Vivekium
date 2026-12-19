@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Every real page must have a row in docs/DEMO_COVERAGE.md, and a row marked
-// `built` must point at a demo page that exists.
+// `built` must point at a demo page that exists. A `pending` row fails too.
 //   node frontend/scripts/check-demo-coverage.mjs
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -62,5 +62,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error(`  FAIL: only ${routes.length} real pages were found, so the scan is broken`);
     process.exit(1);
   }
-  process.exit(problems.length ? 1 : 0);
+  // The demo covers every page since 2026-12-20; a new page ships with its twin.
+  process.exit(problems.length || pending.length ? 1 : 0);
 }

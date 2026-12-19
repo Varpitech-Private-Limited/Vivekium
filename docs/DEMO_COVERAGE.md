@@ -4,12 +4,12 @@
 
 The demo is a simulation inside the Next.js app. It is served on `demo.vivekium.com` and, for development, at `http://localhost:3000/demo-sim`. All of its data lives in the browser; how it works and how to add a portal is in [frontend/lib/demo-sim/README.md](../frontend/lib/demo-sim/README.md).
 
-This table lists every real page and the demo page that stands in for it. `node frontend/scripts/check-demo-coverage.mjs` runs in CI and fails when a real page has no row, or when a `built` row points to a demo page that does not exist.
+This table lists every real page and the demo page that stands in for it. `node frontend/scripts/check-demo-coverage.mjs` runs in CI and fails when a real page has no row, when a row is `pending`, or when a `built` row points to a demo page that does not exist.
 
 | Status | Meaning |
 |---|---|
 | `built` | The demo page exists and works. |
-| `pending` | The demo address is agreed and the page is not built. Change the status when it is. |
+| `pending` | The demo page is not built yet. CI fails while any row says this. |
 | `public` | A public page that is already open to everyone and holds no operation to simulate. The reason is in the last column. |
 
 ## Candidate
