@@ -8,7 +8,7 @@
 //   now, and only a 404 reads as closed.
 // * Every Updates entry links to `?application=<id>` and the page ignored it.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ search: "" }));
@@ -138,5 +138,43 @@ describe("?application=", () => {
     api.apiGet.mockResolvedValue(APPLICATIONS);
     render(<PortalApplicationsPage />);
     expect(await screen.findByText(/not in this list/i)).toBeTruthy();
+  });
+});
+
+describe("the five stages", () => {
+  it("groups each application by stage and marks its step", async () => {
+    api.apiGet.mockResolvedValue({
+      applications: [
+        { ...row("l1", "Data Engineer"), posting_end_date: "2099-01-20T00:00:00+00:00" },
+        {
+          ...row("l2", "Platform Engineer"),
+          status: "assessment_invited",
+          posting_status: "closed",
+          posting_end_date: "2026-01-20T00:00:00+00:00",
+        },
+      ],
+    });
+    render(<PortalApplicationsPage />);
+    const applied = within(await screen.findByRole("region", { name: "Applied" }));
+    const action = within(screen.getByRole("region", { name: "Action needed" }));
+    expect(applied.getByRole("button", { name: "Data Engineer" })).toBeTruthy();
+    expect(action.getByRole("button", { name: "Platform Engineer" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Decision" })).toBeNull();
+
+    const steps = within(action.getByRole("list", { name: "Application progress" }))
+      .getAllByRole("listitem");
+    expect(steps.map((step) => step.textContent)).toEqual([
+      "Applied",
+      "In process",
+      "Action needed",
+      "Decision",
+      "Closed",
+    ]);
+    expect(steps.map((step) => step.getAttribute("aria-current"))).toEqual([
+      null, null, "step", null, null,
+    ]);
+    // An open posting has not closed, and the card must not say it has.
+    expect(applied.getByText(/Applications close /)).toBeTruthy();
+    expect(action.getByText(/Applications closed /)).toBeTruthy();
   });
 });
