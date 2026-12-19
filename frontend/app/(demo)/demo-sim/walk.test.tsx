@@ -67,12 +67,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const IDS: Record<string, string> = { "./candidate/jobs/[id]/page.tsx": "job-sales", "./candidate/assessment/[id]/page.tsx": "app-john-backend" };
+const IDS: Record<string, string> = { "./candidate/jobs/[id]/page.tsx": "job-sales", "./candidate/assessment/[id]/page.tsx": "app-john-backend", "./company/intelligence/[key]/page.tsx": "stagnation-tracker" };
 const files = Object.keys(pages).filter((file) => !file.includes("[...missing]"));
 
 describe("every demo page", () => {
   it.each(files)("%s has one title, the sample banner, labelled controls and no network call", async (file) => {
-    await open(file, IDS[file] ? { id: IDS[file] } : {});
+    await open(file, IDS[file] ? { id: IDS[file], key: IDS[file] } : {});
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByText("Sample data, nothing here is real")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reset demo data" })).toBeTruthy();
@@ -145,5 +145,68 @@ describe("the journey", () => {
     cleanup();
     await open("./bd/outbox/page.tsx");
     expect(screen.getByRole("button", { name: /Hiring at Marigold/ })).toBeTruthy();
+  });
+});
+
+describe("the company and provider pages", () => {
+  const as = (id: string) => update((draft) => void (draft.session.company = id));
+
+  it("shows the team controls to the owner, and the reason to everyone else", async () => {
+    await open("./company/staff/page.tsx");
+    expect(screen.getByRole("button", { name: "Deactivate Arjun Sample" })).toBeTruthy();
+    cleanup();
+    as("p-hr");
+    await open("./company/staff/page.tsx");
+    expect(screen.getByText(/Only the Company Owner can invite people/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Edit|Deactivate|Permissions|Transfer/ })).toBeNull();
+    cleanup();
+    as("p-interviewer");
+    await open("./company/staff/page.tsx");
+    expect(screen.getByText("Team is not part of your access")).toBeTruthy();
+  });
+
+  it("invites a person from the form", async () => {
+    await open("./company/staff/page.tsx");
+    fireEvent.click(screen.getByRole("button", { name: "Add team member" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send invitation" }));
+    expect(screen.getByText("Enter a name.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Zoya Sample" } });
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "zoya.sample@northwind.example" } });
+    fireEvent.change(screen.getByLabelText(/^Phone/), { target: { value: "+91 90000 00000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    await waitFor(() => expect(getState().staff.at(-1)).toMatchObject({ name: "Zoya Sample", status: "invited" }));
+  });
+
+  it("turns a deactivated person away at the door", async () => {
+    update((draft) => void (draft.staff[3].status = "disabled"));
+    as("p-recruiter");
+    await open("./company/billing/page.tsx");
+    expect(screen.getByText("Arjun Sample can no longer sign in")).toBeTruthy();
+  });
+
+  it("simulates a purchase, and shows it to the Provider", async () => {
+    await open("./company/billing/page.tsx");
+    expect((screen.getByRole("button", { name: "Already bought" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Buy Growth" }));
+    expect(screen.getByText(/Nothing is charged and no payment details/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Simulate purchase" }));
+    await waitFor(() => expect(getState().workspaces[0].purchases[0].name).toBe("Growth"));
+    cleanup();
+    await open("./provider/billing/page.tsx");
+    expect(screen.getAllByRole("button", { name: "View invoice DEMO-0005" }).length).toBeGreaterThan(0);
+  });
+
+  it("opens a customer and adjusts their reports", async () => {
+    await open("./provider/page.tsx");
+    fireEvent.click(screen.getAllByRole("button", { name: "Open Bluefinch Sample Health Ltd" })[0]);
+    fireEvent.change(await screen.findByLabelText(/^Change/), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: "Goodwill" } });
+    fireEvent.click(screen.getByRole("button", { name: "Adjust reports" }));
+    await screen.findByText(/Available: 5\./);
+  });
+
+  it("says so when a dashboard does not exist", async () => {
+    await open("./company/intelligence/[key]/page.tsx", { key: "nothing-here" });
+    expect(screen.getByText("There is no dashboard at this address")).toBeTruthy();
   });
 });

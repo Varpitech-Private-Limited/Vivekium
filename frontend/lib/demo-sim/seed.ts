@@ -3,6 +3,7 @@
 // are the 90000 block, and nothing here is copied from a customer.
 import { PROGRESS_FLAGS, type BDLead, type BDSocialSource } from "@/lib/bd-types";
 import resume from "./resume.json";
+import { WORKSPACE_PERSONAS, createWorkspaceSeed } from "./seed-workspace";
 import {
   PARAMETERS,
   STAGES,
@@ -286,16 +287,18 @@ export function createSeed(now: Date = new Date()): DemoState {
 
   return {
     version: 1,
+    ...createWorkspaceSeed(daysAgo),
     session: { candidate: JOHN, company: "p-owner", leader: "p-md", bd: "p-bd", provider: "p-provider" },
     personas: [
       { id: JOHN, portal: "candidate", name: "John Doe", role: "Candidate", email: john, organisation: "Looking for a role", about: "Applies to jobs, takes the assessment and follows every update." },
       { id: "p-owner", portal: "company", name: "Asha Sample", role: "Company Owner", email: "asha.sample@northwind.example", organisation: northwind, about: "Owns the workspace, the plan and every permission in it." },
-      { id: "p-admin", portal: "company", name: "Vikram Sample", role: "Company Admin", email: "vikram.sample@northwind.example", organisation: northwind, about: "Runs the workspace day to day and manages the team." },
+      { id: "p-admin", portal: "company", name: "Vikram Sample", role: "Company Admin", email: "vikram.sample@northwind.example", organisation: northwind, about: "Runs the workspace day to day." },
       { id: "p-hr", portal: "company", name: "Meera Sample", role: "HR Head", email: "meera.sample@northwind.example", organisation: northwind, about: "Owns hiring across departments and confirms each role." },
       { id: "p-functional", portal: "company", name: "Rahul Sample", role: "Functional Head", email: "rahul.sample@northwind.example", organisation: northwind, about: "Says what the function needs from each role." },
-      { id: "p-manager", portal: "company", name: "Divya Sample", role: "Hiring Manager", email: "divya.sample@northwind.example", organisation: northwind, about: "Writes the JD, reads each analysis and records the decision." },
+      { id: "p-manager", portal: "company", name: "Divya Sample", role: "Hiring Manager", email: "divya.sample@northwind.example", organisation: northwind, about: "Writes the JD and reads each analysis." },
       { id: "p-recruiter", portal: "company", name: "Arjun Sample", role: "Recruiter", email: "arjun.sample@northwind.example", organisation: northwind, about: "Finds candidates, keeps them informed and moves them forward." },
       { id: "p-interviewer", portal: "company", name: "Leela Sample", role: "Interviewer", email: "leela.sample@northwind.example", organisation: northwind, about: "Reads the analysis and probing questions before an interview." },
+      ...WORKSPACE_PERSONAS,
       { id: "p-md", portal: "leader", name: "Kavya Example", role: "Managing Director (guest)", email: "kavya.example@northwind.example", organisation: northwind, about: "Adds business expectations to a role from a guest link." },
       { id: "p-ceo", portal: "leader", name: "Nikhil Example", role: "Chief Executive (guest)", email: "nikhil.example@northwind.example", organisation: northwind, about: "Says what success in the role means for the company." },
       { id: "p-cxo", portal: "leader", name: "Tara Example", role: "CXO (guest)", email: "tara.example@northwind.example", organisation: northwind, about: "Adds the view of the wider leadership team." },

@@ -14,6 +14,7 @@ import {
   type Outcome,
   type Stage,
 } from "./types";
+import { spendReport } from "./workspace";
 
 const now = () => new Date().toISOString();
 
@@ -150,6 +151,7 @@ export function finishAssessment(draft: DemoState, applicationId: string): void 
   if (!application) return;
   application.assessment.status = "complete";
   application.assessment.report = sampleReport(application.assessment.turns);
+  spendReport(draft, findJob(draft, application.jobId)?.companyId);
   moveStage(draft, applicationId, "Decision");
 }
 

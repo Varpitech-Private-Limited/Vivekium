@@ -1,0 +1,331 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { finishAssessment } from "./actions";
+import { ALERTS, DASHBOARDS } from "./intelligence";
+import { createSeed } from "./seed";
+import { PLANS, addMonths } from "./seed-workspace";
+import { act, getState, resetDemo } from "./store";
+import type { DemoState } from "./types";
+import {
+  CAPABILITIES,
+  acceptInvite,
+  adjustReports,
+  balance,
+  buyPlan,
+  byRole,
+  canEverHold,
+  documentSlots,
+  editStaff,
+  expireReports,
+  fileDocument,
+  findStaff,
+  holds,
+  inviteStaff,
+  managersFor,
+  openSupport,
+  orgChart,
+  passMonth,
+  replySupport,
+  saveLeadership,
+  setActive,
+  setPins,
+  teamOf,
+  transferOwnership,
+  transferOwnershipAsProvider,
+  workspaceFor,
+  type CompanyRole,
+  type StaffMember,
+} from "./workspace";
+
+const NW = "co-northwind";
+const OWNER = "p-owner";
+let s: DemoState;
+beforeEach(() => {
+  s = createSeed();
+});
+
+const person = (id: string) => findStaff(s, id) as StaffMember;
+const owners = () => teamOf(s, NW).filter((member) => member.role === "client").map((member) => member.id);
+const values = (id: string, change = {}) => {
+  const { name, phone, role, department, reportsTo } = person(id);
+  return { name, phone, role: role as Exclude<CompanyRole, "client">, department, reportsTo, ...change };
+};
+const invite = (change = {}) => ({ name: "Zoya Sample", email: "zoya.sample@northwind.example", phone: "+91 90000 00000", role: "recruiter" as const, department: null, ...change });
+
+describe("permissions", () => {
+  it("match the table in docs/ROLES.md, cell by cell", () => {
+    const doc = readFileSync(resolve(__dirname, "../../../docs/ROLES.md"), "utf8");
+    const roles: CompanyRole[] = ["client", "recruitment_manager", "hr_manager", "recruiter", "hiring_manager", "interview_manager", "ceo", "md", "functional_head"];
+    const rows = [...doc.matchAll(/^\| `(\w+)` \|(.+)\|\s*$/gm)].map(([, name, cells]) => ({ name, cells: cells.split("|").map((cell) => cell.trim()) })).filter((row) => row.cells.length === roles.length);
+    expect(rows.length).toBeGreaterThan(40);
+    // "yes*" is a grant the ceiling refuses, so the person does not have it.
+    for (const { name, cells } of rows) {
+      expect(CAPABILITIES).toContain(name);
+      cells.forEach((cell, i) => expect(byRole(roles[i], name), `${name} for ${roles[i]}`).toBe(cell === "yes"));
+    }
+  });
+
+  it("a personal setting beats the role, and never the ceiling", () => {
+    setPins(s, OWNER, "p-interviewer", { view_staff: true, view_dashboard: false });
+    expect(holds(person("p-interviewer"), "view_staff")).toBe(true);
+    expect(holds(person("p-interviewer"), "view_dashboard")).toBe(false);
+    expect(() => setPins(s, OWNER, "p-admin", { manage_staff: true })).toThrow(/can never hold/);
+    person("p-admin").pins = { manage_staff: true };
+    expect(holds(person("p-admin"), "manage_staff")).toBe(false);
+    expect(canEverHold("recruiter", "view_email_senders")).toBe(true);
+  });
+
+  it("refuses to grant a permission the owner does not hold", () => {
+    expect(() => setPins(s, OWNER, "p-hr", { author_leadership_intelligence: true })).toThrow(/you hold yourself/);
+  });
+});
+
+describe("the team", () => {
+  it("is managed by the Company Owner and nobody else", () => {
+    for (const actor of teamOf(s, NW).filter((member) => member.id !== OWNER && member.id !== "p-interviewer")) {
+      const before = JSON.stringify(s);
+      expect(() => inviteStaff(s, actor.id, invite()), actor.role).toThrow(/Only the Company Owner/);
+      expect(() => editStaff(s, actor.id, "p-interviewer", values("p-interviewer")), actor.role).toThrow(/Only the Company Owner/);
+      expect(() => setActive(s, actor.id, "p-interviewer", false), actor.role).toThrow(/Only the Company Owner/);
+      expect(() => setPins(s, actor.id, "p-interviewer", {}), actor.role).toThrow(/Only the Company Owner/);
+      expect(() => transferOwnership(s, actor.id, "p-interviewer"), actor.role).toThrow(/Only the Company Owner/);
+      expect(JSON.stringify(s)).toBe(before);
+    }
+  });
+
+  it("refuses another company, and changing yourself", () => {
+    expect(() => setActive(s, OWNER, "staff-tanvi", false)).toThrow(/not in your company/);
+    expect(() => transferOwnership(s, OWNER, "staff-tanvi")).toThrow(/not in your company/);
+    expect(() => setActive(s, OWNER, OWNER, false)).toThrow(/Transfer ownership first/);
+    expect(() => editStaff(s, OWNER, OWNER, values(OWNER, { role: "recruiter" }))).toThrow(/Transfer ownership first/);
+    expect(owners()).toEqual([OWNER]);
+  });
+
+  it("invites, accepts and lets the new person be chosen", () => {
+    const id = inviteStaff(s, OWNER, invite());
+    expect(person(id).status).toBe("invited");
+    expect(holds(person(id), "view_dashboard")).toBe(false);
+    expect(s.emails[0]).toMatchObject({ template: "staff_invite", to: "zoya.sample@northwind.example" });
+    expect(() => inviteStaff(s, OWNER, invite())).toThrow(/already uses/);
+    expect(() => inviteStaff(s, OWNER, invite({ email: "b@northwind.example", role: "functional_head" }))).toThrow(/department/);
+    expect(() => inviteStaff(s, OWNER, invite({ email: "b@northwind.example", role: "client" }))).toThrow(/below your own/);
+    acceptInvite(s, id);
+    expect(s.personas.find((item) => item.id === id)).toMatchObject({ portal: "company", role: "Recruiter" });
+    expect(() => acceptInvite(s, id)).toThrow(/no longer open/);
+  });
+
+  it("changes a role, clears the lines it breaks, and follows the persona", () => {
+    editStaff(s, OWNER, "p-manager", values("p-manager", { role: "interview_manager" }));
+    expect(person("p-interviewer").reportsTo).toBe("p-manager");
+    editStaff(s, OWNER, "p-manager", values("p-manager", { role: "md" }));
+    expect(person("p-interviewer").reportsTo).toBeNull();
+    expect(person("p-manager").reportsTo).toBeNull();
+    expect(s.personas.find((item) => item.id === "p-manager")?.role).toBe("MD");
+  });
+
+  it("keeps reporting lines upward and free of loops", () => {
+    expect(managersFor(s, person("p-hr")).map((member) => member.id)).toEqual([OWNER, "p-admin"]);
+    expect(managersFor(s, person("p-functional")).map((member) => member.id)).toEqual([OWNER]);
+    editStaff(s, OWNER, "p-admin", values("p-admin", { reportsTo: "p-hr" }));
+    expect(() => editStaff(s, OWNER, "p-hr", values("p-hr", { reportsTo: "p-admin" }))).toThrow(/cannot be their manager/);
+    expect(() => editStaff(s, OWNER, "p-recruiter", values("p-recruiter", { reportsTo: "p-interviewer" }))).toThrow(/cannot be their manager/);
+  });
+
+  it("deactivates and reactivates, and an unaccepted invitation stays one", () => {
+    setActive(s, OWNER, "p-recruiter", false);
+    expect(holds(person("p-recruiter"), "view_dashboard")).toBe(false);
+    setActive(s, OWNER, "p-recruiter", true);
+    expect(person("p-recruiter").status).toBe("active");
+    setActive(s, OWNER, "staff-nila", false);
+    setActive(s, OWNER, "staff-nila", true);
+    expect(person("staff-nila").status).toBe("invited");
+  });
+
+  it("has exactly one owner through every transfer", () => {
+    person("p-hr").pins = { view_staff: false };
+    transferOwnership(s, OWNER, "p-hr");
+    expect(owners()).toEqual(["p-hr"]);
+    expect(person(OWNER)).toMatchObject({ role: "recruitment_manager", reportsTo: "p-hr" });
+    expect(person("p-hr")).toMatchObject({ reportsTo: null, pins: {} });
+    expect(person("p-admin").reportsTo).toBe("p-hr");
+    expect(() => transferOwnership(s, OWNER, "p-admin")).toThrow(/Only the Company Owner/);
+    expect(() => transferOwnership(s, "p-hr", "staff-nila")).toThrow(/active/);
+    expect(() => transferOwnershipAsProvider(s, "staff-omkar", "Priya Sample")).toThrow(/active/);
+    transferOwnershipAsProvider(s, OWNER, "Priya Sample");
+    expect(owners()).toEqual([OWNER]);
+    expect(s.audit[0]).toMatchObject({ actor: "Priya Sample", target: "Asha Sample" });
+  });
+
+  it("writes every change to the audit log, and nothing for a save that changed nothing", () => {
+    const seen = s.audit.length;
+    const changes: (() => void)[] = [
+      () => inviteStaff(s, OWNER, invite()),
+      () => editStaff(s, OWNER, "p-recruiter", values("p-recruiter", { role: "hiring_manager" })),
+      () => editStaff(s, OWNER, "p-recruiter", values("p-recruiter", { reportsTo: "p-admin" })),
+      () => editStaff(s, OWNER, "p-recruiter", values("p-recruiter", { phone: "+91 90000 00001" })),
+      () => setPins(s, OWNER, "p-recruiter", { view_bgv: false }),
+      () => setActive(s, OWNER, "p-recruiter", false),
+      () => setActive(s, OWNER, "p-recruiter", true),
+      () => transferOwnership(s, OWNER, "p-recruiter"),
+    ];
+    changes.forEach((change, i) => {
+      change();
+      expect(s.audit.length).toBe(seen + i + 1);
+      expect(s.audit[0]).toMatchObject({ companyId: NW, team: true, actor: "Asha Sample" });
+    });
+    editStaff(s, "p-recruiter", "p-hr", values("p-hr"));
+    expect(s.audit.length).toBe(seen + changes.length);
+  });
+
+  it("draws everyone with an account once, the owner first", () => {
+    const flat = (nodes: ReturnType<typeof orgChart>): string[] => nodes.flatMap((node) => [node.id, ...flat(node.reports)]);
+    const ids = flat(orgChart(s, NW));
+    expect(ids[0]).toBe(OWNER);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toHaveLength(teamOf(s, NW).length - 1);
+  });
+
+  it("saves nothing when a change is refused", async () => {
+    window.localStorage.clear();
+    resetDemo();
+    const before = getState();
+    await expect(act((draft) => setActive(draft, "p-recruiter", "p-interviewer", false))).rejects.toThrow(/Only the Company Owner/);
+    expect(getState()).toBe(before);
+  });
+});
+
+describe("reports and plans", () => {
+  const nw = () => workspaceFor(s, NW);
+  const lotsLeft = () => nw().lots.reduce((sum, lot) => sum + lot.left, 0);
+
+  it("sells the five plans at the agreed prices", () => {
+    expect(PLANS.map(({ name, reports, price }) => [name, reports, price])).toEqual([
+      ["Trial", 20, 9_999],
+      ["Starter", 48, 24_000],
+      ["Growth", 110, 52_800],
+      ["Scale", 260, 119_600],
+      ["Pro", 550, 242_000],
+    ]);
+  });
+
+  it("starts every sample company with a statement that adds up", () => {
+    for (const workspace of s.workspaces) expect(balance(workspace)).toBe(workspace.lots.reduce((sum, lot) => sum + lot.left, 0));
+    expect(balance(nw())).toBe(52);
+    expect(balance(workspaceFor(s, "co-bluefinch"))).toBe(0);
+  });
+
+  it("sells the Trial once, and other plans again", () => {
+    expect(() => buyPlan(s, OWNER, "trial")).toThrow(/once/);
+    buyPlan(s, OWNER, "starter");
+    buyPlan(s, OWNER, "starter");
+    expect(balance(nw())).toBe(52 + 96);
+    s.workspaces = s.workspaces.filter((item) => item.companyId !== NW);
+    buyPlan(s, OWNER, "trial");
+    expect(() => buyPlan(s, OWNER, "trial")).toThrow(/once/);
+    expect(balance(nw())).toBe(20);
+  });
+
+  it("gives each purchase its own invoice, and refuses a role that only reads billing", () => {
+    buyPlan(s, OWNER, "growth");
+    buyPlan(s, OWNER, "scale");
+    const invoices = s.workspaces.flatMap((item) => item.purchases.map((row) => row.invoice));
+    expect(new Set(invoices).size).toBe(invoices.length);
+    expect(() => buyPlan(s, "p-staff-ceo", "pro")).toThrow(/not buy/);
+  });
+
+  it("expires what is left three months after purchase, and not a moment before", () => {
+    const workspace = nw();
+    const trial = workspace.lots[0];
+    expect(trial.expiresAt).toBe(addMonths(trial.at, 3));
+    const before = new Date(Date.parse(trial.expiresAt) - 1).toISOString();
+    expireReports(workspace, before);
+    expect(balance(workspace, before)).toBe(52);
+    // Counted as gone the moment it lapses, even before the statement has its line.
+    expect(balance(workspace, trial.expiresAt)).toBe(48);
+    expireReports(workspace, trial.expiresAt);
+    expect(workspace.ledger.filter((row) => row.event === "expired")).toMatchObject([{ delta: -4 }]);
+    expect(balance(workspace, trial.expiresAt)).toBe(48);
+    expireReports(workspace, trial.expiresAt);
+    expect(workspace.ledger.filter((row) => row.event === "expired")).toHaveLength(1);
+  });
+
+  it("rolls a new purchase over for three demo months, then expires it", () => {
+    buyPlan(s, OWNER, "growth");
+    passMonth(s, NW);
+    passMonth(s, NW);
+    expect(balance(nw())).toBeGreaterThanOrEqual(110);
+    passMonth(s, NW);
+    expect(balance(nw())).toBe(0);
+  });
+
+  it("ends a month on its last day", () => {
+    expect(addMonths("2026-11-30T10:00:00.000Z", 3)).toBe("2027-02-28T10:00:00.000Z");
+    expect(addMonths("2026-03-31T10:00:00.000Z", -1)).toBe("2026-02-28T10:00:00.000Z");
+  });
+
+  it("uses the oldest reports first when an assessment finishes", () => {
+    finishAssessment(s, "app-john-backend");
+    expect(nw().lots.map((lot) => lot.left)).toEqual([3, 48]);
+    expect(balance(nw())).toBe(51);
+  });
+
+  it("takes reports already owed out of the next purchase", () => {
+    nw().lots.forEach((lot) => (lot.left = 0));
+    nw().ledger = [];
+    finishAssessment(s, "app-john-backend");
+    expect(balance(nw())).toBe(-1);
+    buyPlan(s, OWNER, "starter");
+    expect(balance(nw())).toBe(47);
+    expect(lotsLeft()).toBe(47);
+  });
+
+  it("adjusts with a reason, never below zero", () => {
+    adjustReports(s, NW, 5, "Goodwill", "Priya Sample");
+    adjustReports(s, NW, -57, "Correction", "Priya Sample");
+    expect([balance(nw()), lotsLeft()]).toEqual([0, 0]);
+    expect(() => adjustReports(s, NW, -1, "More", "Priya Sample")).toThrow(/more reports than/);
+    expect(() => adjustReports(s, NW, 1.5, "Half", "Priya Sample")).toThrow(/whole number/);
+    expect(() => adjustReports(s, NW, 5, " ", "Priya Sample")).toThrow(/reason/);
+  });
+});
+
+describe("the other pages", () => {
+  it("keeps unusable leadership lines out and counts versions by author", () => {
+    const save = (id: string, requirements: string) => saveLeadership(s, id, { requirements, ideal: "", departments: {}, usedDraft: false });
+    save("p-functional", "Passionate people only.\nReview a design before building it.\nNo married applicants.");
+    const mine = s.leadership.find((item) => item.role === "functional_head");
+    expect(mine).toMatchObject({ version: 2, department: "Engineering" });
+    expect(mine?.notUsed.map((line) => line.reason)).toEqual(["not_observable", "protected_attribute"]);
+    save("p-staff-md", "Finish what you start.");
+    expect(s.leadership).toHaveLength(3);
+    expect(() => save(OWNER, "Anything")).toThrow(/Only the CEO/);
+  });
+
+  it("files and replaces one document in its slot", () => {
+    fileDocument(s, NW, "pan_card", "Asha Sample");
+    fileDocument(s, NW, "pan_card", "Meera Sample");
+    const filed = documentSlots(workspaceFor(s, NW)).filter((slot) => slot.document);
+    expect(filed).toHaveLength(3);
+    expect(filed.find((slot) => slot.document_type === "pan_card")?.document?.uploaded_by_name).toBe("Meera Sample");
+  });
+
+  it("passes a support conversation between the two sides", () => {
+    const id = openSupport(s, OWNER, "A question", "Hello");
+    const thread = () => s.supportThreads.find((item) => item.id === id);
+    replySupport(s, id, "staff", "Priya Sample", "Hello Asha");
+    expect(thread()).toMatchObject({ status: "awaiting_customer", assignedTo: "Priya Sample" });
+    replySupport(s, id, "customer", "Asha Sample", "Thank you");
+    expect(thread()?.status).toBe("open");
+    expect(() => openSupport(s, "p-staff-ceo", "A", "B")).toThrow(/cannot write/);
+  });
+
+  it("has eighteen dashboards whose metrics carry a reading or a reason", () => {
+    expect(DASHBOARDS).toHaveLength(18);
+    for (const metric of DASHBOARDS.flatMap((item) => item.metrics)) expect(metric.status === "no_data", metric.id).toBe(Boolean(metric.reason));
+    expect(ALERTS[0].status).toBe("red");
+    expect(JSON.stringify(DASHBOARDS)).not.toMatch(/\u2014|credit|Bodha|Sutra|Yukti|Vaada|Miti|Siddhi|Drishti/);
+  });
+});

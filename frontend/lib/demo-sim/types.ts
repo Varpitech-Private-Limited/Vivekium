@@ -1,6 +1,7 @@
 // The shapes the demo keeps in the browser. Nothing here mirrors a live API
 // payload except `BDLead`, which is shared so the real lead form can be reused.
 import type { BDLead } from "@/lib/bd-types";
+import type { WorkspaceState } from "./workspace";
 
 export const STAGES = ["Applied", "In process", "Action needed", "Decision", "Closed"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -186,7 +187,7 @@ export interface Consent {
   history: { given: boolean; at: string }[];
 }
 
-export interface DemoState {
+export interface DemoState extends WorkspaceState {
   version: 1;
   /** Who the viewer is in each portal. `candidate` is null when signed out. */
   session: { candidate: string | null; company: string; leader: string; bd: string; provider: string };
