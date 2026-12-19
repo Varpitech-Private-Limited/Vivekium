@@ -44,7 +44,18 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `bd.ts`), so
 6. Set the page's row in `docs/DEMO_COVERAGE.md` to `built` and run `node frontend/scripts/check-demo-coverage.mjs` from the repository root.
 7. `app/(demo)/demo-sim/walk.test.tsx` finds new pages by itself. Add an id to `IDS` there for a page with a `[param]`, and the portal's layout to `LAYOUTS`.
 
-The Company Workspace (`company/`) and Provider (`provider/`) portals have a layout, a first page and, for the company, an inbox. Leader guests are personas with `portal: "leader"`; their emails link to `/demo-sim/company` until they have a page of their own.
+## Hiring
+
+`state.hiring` holds what candidates never see: each job's setup by job id (grade, skills, SWOT, leader invitations, role brief, analysis settings), the hiring manager's decisions, and employer checks.
+
+- `leader-brief.ts`: the leader questions, how answers are put together, what counts as a disagreement. The same rules as `services/leadership/brief.py`; change both.
+- `hiring.ts`: every action, and `can(persona, action)` for who may do it. A refused action throws the sentence to show. `publishJob` refuses until the role is confirmed.
+- `hiring-report.ts`: the analysis in the shape `components/vhint/report.tsx` draws.
+- `seed-hiring.ts`: types and sample data. It imports no actions, or the store would load before its seed.
+- A job reaches candidates only while its `status` is `Open`; `hiring.ts` keeps that in step with publishing, closing and archiving.
+- A `staff_invite` email links to `company/join` by its own id, so any page that sends one works with no extra step.
+
+Leader guests are personas with `portal: "leader"`; the hub opens the latest form they still have to answer.
 
 ## John Doe's resume
 

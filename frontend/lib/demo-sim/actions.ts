@@ -208,7 +208,10 @@ export function deleteCandidate(draft: DemoState, candidateId: string): void {
   draft.applications = draft.applications.filter((a) => a.candidateId !== candidateId);
   draft.threads = draft.threads.filter((t) => t.candidateId !== candidateId);
   draft.notices = draft.notices.filter((n) => n.to !== candidateId);
-  draft.emails = draft.emails.filter((e) => e.to !== email);
+  draft.emails = draft.emails.filter((e) => e.to !== email && e.data.candidateId !== candidateId);
+  draft.hiring.checks = draft.hiring.checks.filter((check) => check.candidateId !== candidateId);
+  const left = new Set(draft.applications.map((a) => a.id));
+  draft.hiring.decisions = Object.fromEntries(Object.entries(draft.hiring.decisions).filter(([id]) => left.has(id)));
   draft.grievances = [];
   draft.consents = draft.consents.filter((consent) => !consent.key.startsWith(ASSESSMENT_CONSENT));
   sendEmail(draft, { to: email, toName: name, from: "Vivekium", template: "account_deleted", data: {} });
