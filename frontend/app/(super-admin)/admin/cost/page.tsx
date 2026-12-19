@@ -257,7 +257,7 @@ export default function ProviderCostPage() {
             </p>
           </Section>
 
-          <Section title="By credit rate">
+          <Section title="By report rate">
             {summary.by_pricing_tier.length === 0 ? (
               <EmptyState
                 title="No assessments this month"
@@ -267,7 +267,7 @@ export default function ProviderCostPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Credit rate</TableHead>
+                    <TableHead>Report rate</TableHead>
                     <TableHead className="text-right">Assessments</TableHead>
                     <TableHead className="text-right">Average</TableHead>
                     <TableHead className="text-right">Total</TableHead>

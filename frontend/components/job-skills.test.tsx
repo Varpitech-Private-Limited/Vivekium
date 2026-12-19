@@ -419,7 +419,7 @@ describe("drafting without a SWOT (CONTRACT v10)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(
       await screen.findByText(
-        "Sutra is drafting the skills from the JD and the Company Profile, and from the saved SWOT when there is one."
+        "Drafting the skills from the JD and the Company Profile, and from the saved SWOT when there is one."
       )
     ).toBeTruthy();
   });
@@ -606,7 +606,7 @@ describe("a draft in progress", () => {
 
     expect(
       await screen.findByText(
-        "Sutra is drafting the skills from the JD and the Company Profile, and from the saved SWOT when there is one."
+        "Drafting the skills from the JD and the Company Profile, and from the saved SWOT when there is one."
       )
     ).toBeTruthy();
     expect(screen.queryByLabelText(/Add a/)).toBeNull();

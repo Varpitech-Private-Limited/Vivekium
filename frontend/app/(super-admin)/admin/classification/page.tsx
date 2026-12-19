@@ -144,7 +144,7 @@ export default function ClassificationAdminPage() {
     } catch (error) {
       // The one refusal that matters: assessments have completed and the
       // classification is locked (Rule 5). The backend's message says to
-      // compensate with a credit adjustment instead; show it verbatim.
+      // compensate with a report adjustment instead; show it verbatim.
       toast({
         title: "Could not reclassify",
         description:
@@ -258,10 +258,10 @@ export default function ClassificationAdminPage() {
 
           <Section
             title="STEM vs Non-STEM split by customer"
-            description="Job counts by type, and credits actually consumed at each rate, read from the ledger's audit trail."
+            description="Job counts by type, and reports actually used at each rate, read from the ledger's audit trail."
           >
             {split.length === 0 ? (
-              <EmptyState title="No customers yet" description="" />
+              <EmptyState title="No customers yet" description="The split appears here once a customer is onboarded." />
             ) : (
               <div className="overflow-x-auto">
                 <Table>
@@ -270,8 +270,8 @@ export default function ClassificationAdminPage() {
                       <TableHead>Customer</TableHead>
                       <TableHead className="text-right">STEM jobs</TableHead>
                       <TableHead className="text-right">Non-STEM jobs</TableHead>
-                      <TableHead className="text-right">STEM credits used</TableHead>
-                      <TableHead className="text-right">Non-STEM credits used</TableHead>
+                      <TableHead className="text-right">STEM reports used</TableHead>
+                      <TableHead className="text-right">Non-STEM reports used</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>

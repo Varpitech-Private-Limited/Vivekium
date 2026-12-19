@@ -22,6 +22,7 @@ import {
   RowCard,
 } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
+import { reportCostLabel } from "@/components/role-type-badge";
 import { StatusBadge } from "@/components/status-badge";
 import { PostingWindowChip } from "@/components/posting-window";
 import {
@@ -112,7 +113,7 @@ export default function OrgJobsPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Customer Portal"
+        eyebrow="Company Workspace"
         title="Jobs"
         description="Open a job to work on its details, matching and candidates."
         actions={createButton}
@@ -148,7 +149,7 @@ export default function OrgJobsPage() {
                   <TableHead>Department</TableHead>
                   <TableHead>Grade</TableHead>
                   <TableHead>Requirement period</TableHead>
-                  {/* Directive Part 3 §7.2: role type + credits per report on
+                  {/* Directive Part 3 §7.2: role type + reports used per analysis on
                       every job row. Typography, not a coloured pill (Part 1
                       §24). */}
                   <TableHead>Role type</TableHead>
@@ -171,10 +172,10 @@ export default function OrgJobsPage() {
                     <TableCell>{job.department}</TableCell>
                     <TableCell>{jobGradeLabel(job.grade)}</TableCell>
                     <TableCell>{job.requirement_period}</TableCell>
-                    <TableCell className="whitespace-nowrap">
+                    <TableCell>
                       {job.role_classification === "STEM" ? "STEM" : "Non-STEM"}
                       {" · "}
-                      {(job.credit_cost_per_report ?? 1).toFixed(1)} credits/report
+                      {reportCostLabel(job.credit_cost_per_report)}
                     </TableCell>
                     <TableCell>
                       <PostingWindowChip job={job} />
@@ -229,7 +230,7 @@ export default function OrgJobsPage() {
                   <p className="text-xs">
                     {job.role_classification === "STEM" ? "STEM" : "Non-STEM"} role
                     {" · "}
-                    {(job.credit_cost_per_report ?? 1).toFixed(1)} credits per report
+                    {reportCostLabel(job.credit_cost_per_report)}
                   </p>
                 </RowCard>
               </li>

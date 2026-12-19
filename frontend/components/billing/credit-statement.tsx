@@ -37,13 +37,13 @@ import {
 /** Human labels for ledger event types. A raw enum never reaches the page.
  *  The one list: the billing page's usage cards read it too. */
 export const CREDIT_EVENT_LABELS: Record<CreditEventType, string> = {
-  grant: "Credits added",
+  grant: "Reports added",
   completed_assessment: "Assessment completed",
   incomplete_assessment: "Assessment started, not finished",
   no_show: "Invitation never opened",
   old_profile_review: "Earlier applicant reviewed",
   adjustment: "Adjustment",
-  expiry: "Credits expired",
+  expiry: "Reports expired",
 };
 
 /** Rows per page. The route caps a page at 100; 25 matches every other list. */
@@ -62,7 +62,7 @@ function signed(entry: CreditLedgerEntry): string {
 }
 
 function label(entry: CreditLedgerEntry): string {
-  return CREDIT_EVENT_LABELS[entry.event_type] ?? "Other credit movement";
+  return CREDIT_EVENT_LABELS[entry.event_type] ?? "Other report movement";
 }
 
 type Page = { rows: CreditLedgerEntry[]; hasOlder: boolean };
@@ -120,12 +120,12 @@ export function CreditStatement({ refreshToken }: { refreshToken: string }) {
     setCursor({ token: refreshToken, index: Math.max(0, index) });
 
   if (loading && page === null) {
-    return <LoadingRows rows={4} label="Loading the credit statement" />;
+    return <LoadingRows rows={4} label="Loading the report statement" />;
   }
   if (error) {
     return (
       <ErrorState
-        title="Could not load the credit statement"
+        title="Could not load the report statement"
         description={error}
         action={
           <Button variant="outline" onClick={() => void load(pageIndex)}>
@@ -138,8 +138,8 @@ export function CreditStatement({ refreshToken }: { refreshToken: string }) {
   if (!page || (page.rows.length === 0 && pageIndex === 0)) {
     return (
       <p className="leading-7">
-        Nothing yet. Credit movements appear here as soon as credits are added
-        or your first assessment invitation goes out.
+        Nothing yet. Report movements appear here as soon as you buy a plan or
+        your first V-HINT Analysis is completed.
       </p>
     );
   }
@@ -152,7 +152,7 @@ export function CreditStatement({ refreshToken }: { refreshToken: string }) {
             <TableRow>
               <TableHead>When</TableHead>
               <TableHead>What happened</TableHead>
-              <TableHead className="text-right">Credits</TableHead>
+              <TableHead className="text-right">Reports</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -186,7 +186,7 @@ export function CreditStatement({ refreshToken }: { refreshToken: string }) {
       </ul>
       {pageIndex > 0 || page.hasOlder ? (
         <nav
-          aria-label="Credit statement pages"
+          aria-label="Report statement pages"
           className="mt-4 flex items-center justify-between gap-3"
         >
           <Button

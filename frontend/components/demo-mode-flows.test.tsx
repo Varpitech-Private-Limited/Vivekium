@@ -532,7 +532,7 @@ describe("demo billing purchase", () => {
     expect(http.apiPost).toHaveBeenCalledWith("/billing/demo/purchase", { plan_id: "starter" });
     expect(paths()).not.toContain("/billing/purchase");
     await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Credits added" })),
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Reports added" })),
     );
     expect(checkout.openOrderCheckout).not.toHaveBeenCalled();
     expect(trace).not.toContain("razorpay-order");
