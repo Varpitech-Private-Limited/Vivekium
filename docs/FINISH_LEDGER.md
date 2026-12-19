@@ -42,7 +42,7 @@ Migration chain: `0152_staff_hierarchy` (down `0151_tenant_archive`), `0153_lead
 | R-052 | W9 | Candidate status not in five stages | Applied, In process, Action needed, Decision, Closed | DONE | `frontend/lib/candidate-stage.ts`, test reads the backend enum (13 statuses) |
 | R-053 | W9 | Rollover three months from purchase, Trial once per customer: verify backend | Fix if wrong, tests | DONE | `backend/tests/test_plan_terms.py`; 247 billing tests passed; Trial race closed for free checkout |
 | R-060 | W1 | No demo simulation | Build demo app on demo host | DONE | Candidate and BD portals merged; 73 demo tests; 23 addresses at 1440 and 390 with no off-origin request |
-| R-070 | W4 | Old docs at top level; stale README | Move to `docs/history/`, rewrite README | IN_PROGRESS | 32 documents moved, links checked; `ARCHITECTURE.md`, `DEPLOYMENT.md`; README refreshed |
+| R-070 | W4 | Old docs at top level; stale README | Move to `docs/history/`, rewrite README | DONE | 32 documents moved, links checked; `ARCHITECTURE.md`, `DEPLOYMENT.md`; README refreshed |
 | R-080 | W3 | Deploy finish branch via main and smoke-test live | release.yml | TODO | |
 | R-005 | Local dev | Dev database empty | Seeded with `app.scripts.seed_dev_data` | DONE | 21 users, 32 jobs; 19 pages probed: 200, or 307 to login for portals |
 | R-049 | W3 | Every marketing page logged `401 /auth/me` for signed-out visitors | Session probe waits until a page that needs it | DONE | `auth-context.test.tsx`; 10 pages at 1440 and 390: zero console errors, zero failed requests, zero overflow, 21 internal links OK |
@@ -52,7 +52,7 @@ Migration chain: `0152_staff_hierarchy` (down `0151_tenant_archive`), `0153_lead
 | R-081 | W3 | Web image failed its scan: busybox CVE-2026-124747 has no arm64 fix in Alpine | Image moved to Debian slim | DONE | Trivy exit 0 on the built image; it serves every public page and the demo host |
 | R-082 | W3 | Web image could not build: a demo test imported a script outside `frontend/` | Script moved to `frontend/scripts/` | DONE | Local production build exit 0 |
 | R-090 | W8 | Permissions above the RBAC ceiling were advertised as refused but accepted by the API | `rbac.has_capability` enforces the ceiling; Company Admin and HR Head may manage staff below them (W-53) | DONE | Same 153 tests; every ceiling row refused from all three sources |
-| R-091 | W9 | Click-through of every real portal at 1440 and 390 | Lanes `finish/w9-sweep-org`, `finish/w9-sweep-rest` | IN_PROGRESS | |
+| R-091 | W9 | Click-through of every real portal at 1440 and 390 | `finish/w9-sweep-org` (12 groups of defects fixed) and `finish/w9-sweep-rest` (R-094) | DONE | `vitest` 1066 passed on the merged tree; 303 selected backend tests; 135 and 73 screenshots. Not exercised: live models, real mail, recorded assessments, real identity-provider sign-in |
 | R-092 | Local dev | The local backend pointed at the live mail relay | The compose file now sends mail to a dead loopback port; the text stays in `email_log` | DONE | `email_log` was empty when found |
 | R-093 | Local dev | Nobody could sign in on the Docker stack (no session store), and uploads had no storage | DynamoDB Local and MinIO added to `infra/docker-compose.yml` | DONE | `/auth/me` and the portal answer 200 for six roles; a file written and read back |
 | R-094 | W9 | Candidate, BD and Provider click-through: 13 groups of defects | Fixed in `finish/w9-sweep-rest` | DONE | 958 and 204 backend tests; `vitest` 1053 passed on the merged tree; 73 screenshots |
