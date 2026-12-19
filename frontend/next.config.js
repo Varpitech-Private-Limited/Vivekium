@@ -244,6 +244,25 @@ const nextConfig = {
       },
     ];
 
+    // The demo simulation: never indexed, and the browser itself refuses any
+    // request that leaves this origin. The last matching policy wins.
+    const demoHeaders = [
+      { key: "X-Robots-Tag", value: "noindex, nofollow" },
+      {
+        key: "Content-Security-Policy",
+        value: contentSecurityPolicy().replace(/ https:[^ ;]*/g, ""),
+      },
+    ];
+    baseline.push(
+      {
+        source: "/:path*",
+        has: [{ type: "header", key: "x-viewer-host", value: "demo.vivekium.com" }],
+        headers: demoHeaders,
+      },
+      { source: "/demo-sim/:path*", headers: demoHeaders },
+      { source: "/demo/:path+", headers: demoHeaders },
+    );
+
     const security =
       process.env.NODE_ENV === "development"
         ? baseline
