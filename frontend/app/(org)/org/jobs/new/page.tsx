@@ -403,7 +403,7 @@ export default function CreateJobPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
-        eyebrow="Customer Portal"
+        eyebrow="Company Workspace"
         title="Create a job"
         description="Draft the description, edit it and save the draft. The SWOT, the skills and publishing follow on the job page."
       />
@@ -430,7 +430,7 @@ export default function CreateJobPage() {
       {/* Operational Hygiene reminder. Prominent, dismissible, and advisory
           by locked decision: it never disables the form or the publish
           action. Amber is the attention tone the design system already uses
-          for warnings (credit banner, hold badge); text stays full-ink. */}
+          for warnings (low balance banner, hold badge); text stays full-ink. */}
       {hygiene && hygiene.length > 0 && !hygieneDismissed ? (
         <div
           role="status"

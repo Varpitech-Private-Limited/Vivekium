@@ -141,7 +141,7 @@ def render_charge_invoice_pdf(charge: BillingTransaction, tenant: Tenant) -> byt
         page.drawRightString(width - 40, y, f"Rs. {amount:,}")
         y -= 22
     y -= 15
-    page.drawString(40, y, "Unused credits expire three months after grant.")
+    page.drawString(40, y, "Unused reports expire three months after purchase.")
     page.showPage()
     page.save()
     return buffer.getvalue()

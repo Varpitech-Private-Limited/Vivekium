@@ -1,5 +1,11 @@
 import { cn } from "@/lib/utils";
 
+/** What one finished report costs the pool, e.g. "1.5 reports per V-HINT Analysis". */
+export function reportCostLabel(cost?: number | null): string {
+  const reports = Number((cost ?? 1).toFixed(2));
+  return `${reports} ${reports === 1 ? "report" : "reports"} per V-HINT Analysis`;
+}
+
 /**
  * The STEM / Non-STEM role type badge (Master Directive Part 3 §7.1).
  *
@@ -21,15 +27,14 @@ export function RoleTypeBadge({
   className?: string;
 }) {
   const stem = classification === "STEM";
-  const cost = creditCost ?? 1.0;
-  const costLine = `${cost.toFixed(1)} credit${cost === 1 ? "" : "s"} per Vivekium Intelligence Report`;
+  const costLine = reportCostLabel(creditCost);
   return (
     <div className={cn("flex flex-col items-end gap-1", className)}>
       <span
         title={
           stem
-            ? "This role requires technical AI assessment. Credit consumption is 1.0 per completed report."
-            : "Standard assessment. Credit consumption is 1.0 per completed report."
+            ? `This role requires technical AI assessment. It uses ${costLine}.`
+            : `Standard assessment. It uses ${costLine}.`
         }
         // Pinned hexes, not theme tokens: the ramps invert in dark mode and a
         // light-teal chip with white text would fail AA there. The navy is the

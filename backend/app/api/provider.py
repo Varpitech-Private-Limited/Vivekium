@@ -917,7 +917,7 @@ async def reclassify_job(
             detail=(
                 "Classification is locked: candidates have already completed "
                 "assessments against this job. Log the dispute and compensate "
-                "with a credit adjustment; never reclassify retroactively."
+                "with a report adjustment; never reclassify retroactively."
             ),
         )
 

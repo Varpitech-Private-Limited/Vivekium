@@ -21,6 +21,7 @@ import type {
   IntelligenceDashboardSummary,
 } from "@/lib/types";
 import { PageHeader } from "@/components/app-shell";
+import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingCards } from "@/components/page-primitives";
 
 function AlertRow({ alert }: { alert: IntelligenceAlert }) {
@@ -49,9 +50,11 @@ function AlertRow({ alert }: { alert: IntelligenceAlert }) {
 function AlertsPanel() {
   const [alerts, setAlerts] = React.useState<IntelligenceAlert[] | null>(null);
   const [failed, setFailed] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     let active = true;
+    setFailed(false);
     apiGet<IntelligenceAlerts>("/intelligence/alerts")
       .then((result) => {
         if (active) setAlerts(result.alerts);
@@ -62,7 +65,7 @@ function AlertsPanel() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <section aria-label="Alerts" className="mb-8">
@@ -70,10 +73,15 @@ function AlertsPanel() {
         Alerts
       </h2>
       {failed ? (
-        <p className="text-sm">
-          Alerts could not be loaded. A failed check never reads as a healthy
-          pipeline; reload to retry.
-        </p>
+        <div role="alert" className="flex flex-wrap items-center gap-3">
+          <p className="text-sm">
+            Alerts could not be loaded, so this is not a sign of a healthy
+            pipeline.
+          </p>
+          <Button variant="outline" size="sm" onClick={() => setAttempt((n) => n + 1)}>
+            Retry
+          </Button>
+        </div>
       ) : alerts === null ? (
         <p className="text-sm">Checking thresholds...</p>
       ) : alerts.length === 0 ? (
@@ -127,9 +135,11 @@ export default function IntelligenceIndexPage() {
     null
   );
   const [error, setError] = React.useState<string | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     let active = true;
+    setError(null);
     apiGet<IntelligenceDashboardIndex>("/intelligence/dashboards")
       .then((result) => {
         if (active) setIndex(result);
@@ -140,7 +150,7 @@ export default function IntelligenceIndexPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <div>
@@ -150,7 +160,14 @@ export default function IntelligenceIndexPage() {
       />
       <AlertsPanel />
       {error ? (
-        <ErrorState description={error} />
+        <ErrorState
+          description={error}
+          action={
+            <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+              Retry
+            </Button>
+          }
+        />
       ) : index === null ? (
         <LoadingCards count={6} />
       ) : (

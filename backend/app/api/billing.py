@@ -170,18 +170,18 @@ async def cancel_monthly(
 # ── Customer: overview ───────────────────────────────────────────────────────
 
 _DEFICIT_MESSAGE = (
-    "You are over your credit limit. New assessment invitations are paused "
-    "until you buy more credits."
+    "You are over your report balance. New assessment invitations are paused "
+    "until you buy more reports."
 )
 
 #: Shown when the pool reads zero. Names BOTH blocked actions, because a
 #: recruiter who reads "assessments are paused" and then cannot create a job
 #: has been told half the truth and will report it as a second bug.
 _EXHAUSTED_MESSAGE = (
-    "Your credit pool is exhausted. New jobs cannot be created and no further "
-    "candidates can be moved into assessment. Purchase a credit bundle to "
+    "Your reports are used up. New jobs cannot be created and no further "
+    "candidates can be moved into assessment. Buy a plan to "
     "continue. A conversation already in progress will finish, and its report "
-    "is written as soon as credits are available."
+    "is written as soon as reports are available."
 )
 
 def _warning_message(
@@ -195,12 +195,12 @@ def _warning_message(
     stem_note = ""
     if level >= 2:
         return (
-            f"Critical: Only {balance} credits remaining. Some assessments may "
+            f"Critical: Only {balance} reports remaining. Some assessments may "
             f"not complete. At current usage, this covers approximately "
             f"{estimate} more assessments.{stem_note} Top up immediately."
         )
     return (
-        f"Credits running low. You have {balance} credits remaining. At current "
+        f"Reports running low. You have {balance} reports remaining. At current "
         f"usage, this covers approximately {estimate} more assessments."
         f"{stem_note} Top up now to keep your pipeline moving."
     )

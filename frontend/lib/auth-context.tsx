@@ -366,7 +366,7 @@ export function useAuth() {
 /**
  * Four portals, one login (contract rev 2, BD added 2026-07-28):
  * Owner → /admin, Business Development → /bd, Candidate → /portal,
- * every client-org role → /org.
+ * every company role → /org.
  *
  * A bd session carries the OWNER token audience because the BD console is a
  * platform console, so the ROLE is the only thing that separates it from the

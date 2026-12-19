@@ -175,12 +175,12 @@ DASHBOARDS: tuple[Dashboard, ...] = (
     ),
     Dashboard(
         key="ai-recruiter-performance",
-        title="Agentic AI Recruiter Performance and Credit Utilization",
+        title="Agentic AI Recruiter Performance and Report Utilization",
         tier="B",
         audience="TA Specialists, TA Leadership",
         description=(
             "Monitors autonomous sourcing yield, profile match precision and "
-            "credit burn efficiency."
+            "report usage efficiency."
         ),
         widgets=("AISP",),
     ),
@@ -390,9 +390,9 @@ async def compute_alerts(
                 {
                     "id": "credits-exhausted",
                     "severity": "red",
-                    "title": "Credit pool exhausted",
+                    "title": "Reports used up",
                     "detail": (
-                        "The credit balance is at or below zero. New "
+                        "The report balance is at or below zero. New "
                         "assessment invitations are paused until a top up; "
                         "interviews, reviews and offers already in motion "
                         "continue."
@@ -405,9 +405,9 @@ async def compute_alerts(
                 {
                     "id": "credits-critical",
                     "severity": "red",
-                    "title": "Credit balance critical",
+                    "title": "Report balance critical",
                     "detail": (
-                        "The credit balance is at or below 10 credits. "
+                        "The report balance is at or below 10 reports. "
                         "Automated sourcing work will pause when it reaches "
                         "zero."
                     ),
@@ -419,8 +419,8 @@ async def compute_alerts(
                 {
                     "id": "credits-low",
                     "severity": "amber",
-                    "title": "Credit balance running low",
-                    "detail": "The credit balance is at or below 20 credits.",
+                    "title": "Reports running low",
+                    "detail": "The report balance is at or below 20 reports.",
                     "link_path": "/org/billing",
                 }
             )

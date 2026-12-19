@@ -55,18 +55,18 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # figures are computed at send time by the worker; the copy states balance,
     # estimated assessments remaining, and the top-up link, per §4.1's table.
     "credit_warning_low": (
-        "Credits running low, {{company_name}}",
+        "Reports running low, {{company_name}}",
         "Hello,\n\n"
-        "Credits running low. You have {{balance_credits}} credits remaining. "
+        "Reports running low. You have {{balance_credits}} reports remaining. "
         "At current usage, this covers approximately "
         "{{estimated_assessments}} more assessments.{{stem_note}}\n\n"
         "Top up now to keep your pipeline moving:\n\n{{billing_url}}\n\n"
         "Regards,\nVivekium",
     ),
     "credit_warning_critical": (
-        "Critical: only {{balance_credits}} credits remaining",
+        "Critical: only {{balance_credits}} reports remaining",
         "Hello,\n\n"
-        "Critical: only {{balance_credits}} credits remaining for "
+        "Critical: only {{balance_credits}} reports remaining for "
         "{{company_name}}. Some assessments may not complete. At current "
         "usage, this covers approximately {{estimated_assessments}} more "
         "assessments.{{stem_note}}\n\n"
@@ -78,10 +78,10 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # rendered by the worker; the body only confirms the top-up and points at
     # the billing page, where the invoice stays downloadable.
     "credit_invoice": (
-        "Your Vivekium credit purchase and invoice {{invoice_number}}",
+        "Your Vivekium plan purchase and invoice {{invoice_number}}",
         "Hello,\n\n"
-        "Your credit purchase for {{company_name}} is confirmed. "
-        "{{credits_total}} credits have been added to your account."
+        "Your plan purchase for {{company_name}} is confirmed. "
+        "{{credits_total}} reports have been added to your account."
         "\n\n{{validity_sentence}}\n\n"
         "Invoice {{invoice_number}} (total Rs. {{total_inr}} incl. GST) is "
         "attached, and remains available from your billing page:\n\n"

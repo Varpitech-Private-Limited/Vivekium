@@ -202,7 +202,7 @@ const DRAFT_POLL_LIMIT = 300;
 const FROZEN_STATE = "Frozen. These skills can no longer change.";
 
 const DRAFTING_SENTENCE =
-  "Sutra is drafting the skills from the JD and the Company Profile, and from the saved SWOT when there is one.";
+  "Drafting the skills from the JD and the Company Profile, and from the saved SWOT when there is one.";
 
 const NUMBER_WORDS = [
   "None",
@@ -729,7 +729,7 @@ export function JobSkillsPanel({
           // dialog, which named them. With none, there is nothing to consent to.
           confirm_overwrite: view.human_authored_names.length > 0,
         }),
-      "Sutra is drafting the skills"
+      "Drafting the skills"
     );
   };
 
@@ -1028,7 +1028,7 @@ export function JobSkillsPanel({
           <DialogHeader>
             <DialogTitle>Re-draft the skills?</DialogTitle>
             <DialogDescription>
-              Sutra replaces the current skills with a fresh draft from the JD
+              This replaces the current skills with a fresh draft from the JD
               and the Company Profile, and from the saved SWOT when there is
               one. The new draft has to be saved again before candidates can
               be invited.

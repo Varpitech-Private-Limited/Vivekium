@@ -2988,10 +2988,10 @@ def send_credit_invoice_email(purchase_id: str):
                         # NULL and keeps saying what it said when it was
                         # issued.
                         "validity_sentence": (
-                            "These credits never expire."
+                            "These reports never expire."
                             if purchase.credit_validity_months is None
                             else (
-                                "These credits are valid for "
+                                "These reports are valid for "
                                 f"{purchase.credit_validity_months} months "
                                 "from the date of this invoice."
                             )

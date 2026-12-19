@@ -625,7 +625,7 @@ export function JobSwotAnalysisPanel({
                 className="flex flex-wrap items-center justify-between gap-3 border p-4"
               >
                 <p>
-                  The SWOT changed after the skills were drafted. Sutra can
+                  The SWOT changed after the skills were drafted. You can
                   re-draft them from this version; nothing changes until you
                   confirm.
                 </p>
