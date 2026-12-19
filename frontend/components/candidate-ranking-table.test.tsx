@@ -309,3 +309,13 @@ describe("CandidateRankingTable", () => {
     );
   });
 });
+
+describe("the team review column", () => {
+  it("is offered to a panel member who may not decide", async () => {
+    render(
+      <CandidateRankingTable jobId="job" onOpenReport={vi.fn()} onOpenTranscript={vi.fn()} canReview />
+    );
+    expect(await screen.findByRole("columnheader", { name: "Team review" })).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: "Decision" })).toBeNull();
+  });
+});

@@ -80,8 +80,9 @@ HIERARCHY: tuple[tuple[Role, ...], ...] = (
     # it is "an authority hierarchy, not necessarily an inheritance
     # implementation". This module's chain is retained because it is what the
     # existing staff screens enforce; what governs authorization is
-    # `capabilities.RBAC_INVARIANTS`, where 24 already denies staff management
-    # to everybody except the Super Admin. `rbac.has_capability` enforces
+    # `capabilities.RBAC_INVARIANTS`, where 24 (as amended
+    # 2026-12-19) gives staff management to the Company Owner, the Company
+    # Admin and the HR Head and denies it to everybody else. `rbac.has_capability` enforces
     # that ceiling, so the chain can only ever be narrower than 24.
     (Role.interview_manager,),
 )

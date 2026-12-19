@@ -414,14 +414,31 @@ def test_five_roles_not_four() -> None:
     assert len(caps.CLIENT_ROLES) == 9
 
 
+def test_the_tier_beneath_the_owner_runs_the_team_and_nobody_else_does() -> None:
+    """The owner's statement of 2026-12-19 (register W-53) amends 24's NO* for
+    the HR Manager, and so for the Recruitment Manager, on these two rows."""
+    for capability in (caps.MANAGE_STAFF, caps.ASSIGN_ROLES):
+        permitted = {
+            role
+            for role in caps.CLIENT_ROLES
+            if caps.permits(caps.invariant_for(role, capability))
+        }
+        assert permitted == {Role.client, Role.recruitment_manager, Role.hr_manager}
+    owners = {
+        role
+        for role in caps.CLIENT_ROLES
+        if caps.permits(caps.invariant_for(role, caps.TRANSFER_OWNERSHIP))
+    }
+    assert owners == {Role.client}
+
+
 def test_conservative_cells_are_distinguishable_from_plain_ones() -> None:
     """RBAC 24's `*` marks a decision that may be revisited.
 
     Flattening it to NO would lose the only record of which refusals were a
-    choice. These are the exact cells the matrix asterisks.
+    choice. These are the exact cells the matrix asterisks, less the two the
+    owner has since decided (below).
     """
-    assert caps.invariant_for(Role.hr_manager, caps.MANAGE_STAFF) is Invariant.DENY_CONSERVATIVE
-    assert caps.invariant_for(Role.hr_manager, caps.ASSIGN_ROLES) is Invariant.DENY_CONSERVATIVE
     assert (
         caps.invariant_for(Role.hiring_manager, caps.DECIDE_PROFILE)
         is Invariant.DENY_CONSERVATIVE
@@ -797,19 +814,12 @@ def test_interview_manager_can_do_the_two_things_13_grants() -> None:
 #: of these from what `/auth/me` returns AND from what `has_capability` allows.
 KNOWN_GRANTS_ABOVE_THE_CEILING: frozenset[tuple[Role, str]] = frozenset(
     {
-        (Role.hr_manager, caps.MANAGE_STAFF),
-        (Role.hr_manager, caps.ASSIGN_ROLES),
         # Withheld on 2026-08-29 against 9.6; see the note in
         # test_conservative_cells_are_distinguishable_from_plain_ones.
         (Role.hr_manager, caps.PUBLISH_JOB),
         (Role.recruiter, caps.MANAGE_STAFF),
         # The Recruitment Manager carries the HR Manager's cells since the
-        # leadership release (2026-09-29), and so the HR Manager's three
-        # divergences too. They were refused before as well, by the DENY an
-        # absent row produced; what changed is that the refusal now names the
-        # conservative cell it comes from.
-        (Role.recruitment_manager, caps.MANAGE_STAFF),
-        (Role.recruitment_manager, caps.ASSIGN_ROLES),
+        # leadership release (2026-09-29), and so the HR Manager's divergence.
         (Role.recruitment_manager, caps.PUBLISH_JOB),
         (Role.hiring_manager, caps.PUBLISH_JOB),
         (Role.hiring_manager, caps.DECIDE_PROFILE),

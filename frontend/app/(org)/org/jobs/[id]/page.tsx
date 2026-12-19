@@ -1365,6 +1365,7 @@ export default function OrgJobDetailPage() {
         onEmail={canEmail ? setEmailRows : undefined}
         onSelectionChange={setSelectedRows}
         canDecide={canDecide}
+        canReview={hasCapability(CAP.addTeamReviewRemark)}
       />
 
       </div>

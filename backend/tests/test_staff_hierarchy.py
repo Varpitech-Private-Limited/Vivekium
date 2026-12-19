@@ -37,8 +37,8 @@ READERS = {
     Role.ceo, Role.md,
 }
 #: The RBAC 24 ceiling: no other role holds `manage_staff`, by any route.
-MANAGERS = {Role.client}
-AUDITORS = {Role.client, Role.recruitment_manager, Role.hr_manager}
+MANAGERS = {Role.client, Role.recruitment_manager, Role.hr_manager}
+AUDITORS = MANAGERS
 
 
 # ── Pure rules ───────────────────────────────────────────────────────────────
@@ -281,6 +281,19 @@ def test_nobody_grants_above_their_own_level(world: World) -> None:
     assert _person(world.target)["role"] == "interview_manager"
 
 
+@pytest.mark.parametrize("role", [Role.recruitment_manager, Role.hr_manager])
+def test_a_company_admin_grants_only_what_they_hold(world: World, role: Role) -> None:
+    world.act_as(role)
+    path = f"/{world.target}/permissions"
+    held = {"overrides": {caps.VIEW_DATABANK: True}}
+    above = {"overrides": {caps.RETRIEVE_DISPUTED_ASSESSMENT: True}}
+    assert world.call("PATCH", path, json=held).status_code == 200
+    assert world.call("PATCH", path, json=above).status_code == 403
+    for promoted in (Role.recruitment_manager, Role.hr_manager, Role.ceo):
+        assert world.put(world.target, promoted).status_code == 403
+    assert _person(world.target)["role"] == "interview_manager"
+
+
 def test_the_permission_editor_offers_only_what_the_role_can_hold(world: World) -> None:
     """A pin stored before the ceiling was enforced is inert, so not shown."""
     recruiter = world.people[Role.recruiter]
@@ -298,7 +311,7 @@ def test_the_permission_editor_offers_only_what_the_role_can_hold(world: World) 
     assert body["overrides"] == {} and caps.MANAGE_STAFF not in body["effective"]
 
 
-@pytest.mark.parametrize("role", [r for r in COMPANY_ROLES if r != Role.client])
+@pytest.mark.parametrize("role", [r for r in COMPANY_ROLES if r not in MANAGERS])
 def test_a_pin_cannot_open_staff_management(world: World, role: Role) -> None:
     """A per-person grant of `manage_staff` stays under the ceiling, even over
     somebody strictly beneath."""

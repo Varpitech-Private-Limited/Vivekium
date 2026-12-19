@@ -137,8 +137,8 @@ Column order matches RBAC 24. `SA` = Client Super Admin (`Role.client`).
 
 | RBAC 24 capability | Repo capability | SA | HR | Rec | HM | IM |
 |---|---|---|---|---|---|---|
-| Manage staff | `manage_staff` | ALLOW | DENY\* | DENY | DENY | DENY |
-| Assign roles | `assign_roles` | ALLOW | DENY\* | DENY | DENY | DENY |
+| Manage staff | `manage_staff` | ALLOW | ALLOW (amended) | DENY | DENY | DENY |
+| Assign roles | `assign_roles` | ALLOW | ALLOW (amended) | DENY | DENY | DENY |
 | View all company jobs | `view_company_jobs` | ALLOW | ALLOW | SCOPED | SCOPED | SCOPED |
 | Create initial JD | `create_job` | ALLOW | ALLOW | ALLOW | ALLOW\*\* | DENY |
 | Generate initial JD | `create_job` | ALLOW | ALLOW | ALLOW | ALLOW\*\* | DENY |
@@ -164,6 +164,20 @@ Column order matches RBAC 24. `SA` = Client Super Admin (`Role.client`).
 Where two RBAC rows map onto one repo capability ("Create"/"Generate initial
 JD", "Shortlist"/"Reject candidates"), the two rows carry identical values in
 RBAC 24, so nothing is lost by collapsing them.
+
+### Two cells the owner amended: HR Manager, staff and roles
+
+RBAC 24 marked Manage staff and Assign roles NO\* for the HR Manager. The owner's
+statement of 2026-12-19 (register W-53) makes them YES for the HR Manager and the
+Recruitment Manager, strictly beneath their own rank
+(`role_hierarchy.can_manage`). [../ROLES.md](../ROLES.md) states the rules.
+
+### Team Review is an opinion, not a decision
+
+Both write routes (`PUT /candidates/links/{link_id}/team-reviews` and the
+dashboard's `PUT .../team-review`) follow `team_review.require_reviewer`:
+`add_team_review_remark`, plus `view_candidate_ratings` on that job, so a per-job
+role must be assigned to it.
 
 ### The one cell that departs from RBAC 24: HR Manager publish
 
@@ -194,7 +208,7 @@ which is what its rank in `role_hierarchy.HIERARCHY` already meant.
 
 ### Grants that exceed the ceiling
 
-Ten grants predate the specification and sit above its ceiling. All come from
+Six grants predate the specification and sit above its ceiling. All come from
 the flat staff model. All are inert: `rbac.has_capability` and `rbac.decide`
 refuse them from the default template, a tenant row or a per-user overlay alike,
 and they are not advertised. They are enumerated in
@@ -203,8 +217,6 @@ per-row tests proving the refusal.
 
 | Role | Capability | RBAC 24 says |
 |---|---|---|
-| HR Manager, Recruitment Manager | `manage_staff` | NO\* |
-| HR Manager, Recruitment Manager | `assign_roles` | NO\* |
 | HR Manager, Recruitment Manager | `publish_job` | YES\*, withheld against 9.6 |
 | Recruiter | `manage_staff` | NO |
 | Hiring Manager | `publish_job` | NO |

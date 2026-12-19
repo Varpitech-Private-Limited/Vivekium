@@ -324,7 +324,7 @@ export default function StaffPage() {
         className="gap-1"
         disabled={workingId === member.id}
         title={`Make ${member.full_name || member.email} the Company Owner?`}
-        description="They take over the company's one owner account and you become a Company Admin, who cannot manage the team. You are both signed out. Only the new owner can give it back."
+        description="They take over the company's one owner account and you become a Company Admin. You are both signed out. Only the new owner can give it back."
         confirmLabel="Transfer ownership"
         onConfirm={() => void transferOwnership(member)}
       >

@@ -623,15 +623,9 @@ async def upsert_team_review(
             status_code=422,
             detail=f"Unknown verdict; expected one of {list(team_review.VERDICTS)}",
         )
-    # A remark on a candidate this caller may not see is incoherent. §24 marks
-    # candidate visibility scoped for the three per-job roles even where it
-    # leaves the remark capability unscoped, so both are required. See the
-    # module header.
-    resource = await rbac.load_job_resource(session, job_id)
-    if resource is None or not await _may(
-        session, user, caps.VIEW_CANDIDATE_RATINGS, resource
-    ):
-        raise HTTPException(status_code=404, detail="Not found")
+    # A remark on a candidate this caller may not see is incoherent: see
+    # `team_review.require_reviewer`, shared with `api/candidates`.
+    await team_review.require_reviewer(session, user, job_id)
 
     link = await _link_or_404(session, job_id, link_id, user.tenant_id)
     review_id = (

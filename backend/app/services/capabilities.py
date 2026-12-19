@@ -494,13 +494,16 @@ _N = Invariant.NEVER
 #: Recruiter, Hiring Manager, Interview Manager, matching CLIENT_ROLES.
 RBAC_INVARIANTS: dict[str, dict[Role, Invariant]] = {
     # | Manage staff | YES | NO* | NO | NO | NO |
+    # | Assign roles | YES | NO* | NO | NO | NO |
+    # Both HR Manager cells AMENDED to YES by the owner's statement of
+    # 2026-12-19 (register W-53): the tier beneath the owner runs the team.
+    # `role_hierarchy` keeps it strictly beneath their own rank.
     MANAGE_STAFF: {
-        Role.client: _A, Role.hr_manager: _DC, Role.recruiter: _D,
+        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _D,
         Role.hiring_manager: _D, Role.interview_manager: _D,
     },
-    # | Assign roles | YES | NO* | NO | NO | NO |
     ASSIGN_ROLES: {
-        Role.client: _A, Role.hr_manager: _DC, Role.recruiter: _D,
+        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _D,
         Role.hiring_manager: _D, Role.interview_manager: _D,
     },
     # Not a 24 row. 7.1 and 7.3 give the seat's transfer to the Super Admin, so

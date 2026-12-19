@@ -614,14 +614,23 @@ async def team_reviews(
     return await _team_reviews_out(session, link_id, user.user_id)
 
 
+async def _link_for_review(
+    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID
+) -> JobCandidateLink:
+    """The application, for a panel member who may remark on it."""
+    link = await _get_link(session, user, link_id)
+    await team_review.require_reviewer(session, user, link.job_id)
+    return link
+
+
 @router.put("/links/{link_id}/team-reviews", response_model=TeamReviewsOut)
 async def save_team_review(
     link_id: uuid.UUID,
     body: TeamReviewIn,
-    user: CurrentUser = Depends(require_capability(caps.DECIDE_PROFILE)),
+    user: CurrentUser = Depends(require_capability(caps.ADD_TEAM_REVIEW_REMARK)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> TeamReviewsOut:
-    link = await _get_link(session, user, link_id)
+    link = await _link_for_review(session, user, link_id)
     existing = (
         await session.execute(
             select(CandidateTeamReview).where(
@@ -673,10 +682,10 @@ async def save_team_review(
 async def rewrite_team_review(
     link_id: uuid.UUID,
     body: TeamReviewRewriteIn,
-    user: CurrentUser = Depends(require_capability(caps.DECIDE_PROFILE)),
+    user: CurrentUser = Depends(require_capability(caps.ADD_TEAM_REVIEW_REMARK)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> TeamReviewRewriteOut:
-    await _get_link(session, user, link_id)
+    await _link_for_review(session, user, link_id)
     fallback = _clean_review_text(body.remarks)
     used_ai = False
     rewritten = fallback

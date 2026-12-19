@@ -11,14 +11,14 @@
 | Level | Name shown | Stored value | Manages staff |
 |---|---|---|---|
 | 1 | Company Owner (exactly one) | `client` | Yes, everyone below |
-| 2 | Company Admin, HR Head (same rank) | `recruitment_manager`, `hr_manager` | No |
+| 2 | Company Admin, HR Head (same rank) | `recruitment_manager`, `hr_manager` | Yes, everyone below except leaders |
 | 3 | Recruiter | `recruiter` | No |
 | 4 | Hiring Manager | `hiring_manager` | No |
 | 5 | Interviewer | `interview_manager` | No |
 | Leader | CEO, MD | `ceo`, `md` | No |
 | Leader | Functional Head (one department) | `functional_head` | No |
 
-**Only the Company Owner manages staff.** The RBAC specification (section 24) refuses `manage_staff` to every other role, and no company setting or personal setting can switch it on. The levels still decide who may report to whom and bound every staff action.
+**The Company Owner, the Company Admin and the HR Head manage staff:** they invite, assign and change roles, set permissions and deactivate, always strictly beneath their own level. Only the Company Owner adds or edits a leader. No company setting or personal setting gives staff management to any other role.
 
 The Recruiter ranks above the Hiring Manager. A leader is a leaf, not a step in the chain, and reports to the Company Owner. A Functional Head reads only their own department.
 
@@ -56,7 +56,7 @@ A "yes" that depends on a job (viewing its candidates, publishing it) still need
 
 | Permission | Company Owner | Company Admin | HR Head | Recruiter | Hiring Manager | Interviewer | CEO | MD | Functional Head |
 |---|---|---|---|---|---|---|---|---|---|
-| `manage_staff` | yes | no | no | no | no | no | no | no | no |
+| `manage_staff` | yes | yes | yes | no | no | no | no | no | no |
 | `edit_job_description` | yes | yes | yes | yes | yes | no | no | no | no |
 | `create_job` | yes | yes | yes | yes | yes | no | no | no | no |
 | `add_compensation` | yes | yes | yes | yes | yes | no | no | no | no |
@@ -89,7 +89,7 @@ A "yes" that depends on a job (viewing its candidates, publishing it) still need
 | `add_team_review_remark` | yes | yes | yes | yes | yes | yes | no | no | no |
 | `view_candidate_reports` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `view_candidate_ratings` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| `assign_roles` | yes | no | no | no | no | no | no | no | no |
+| `assign_roles` | yes | yes | yes | no | no | no | no | no | no |
 | `integrity_disposition` | yes | yes | yes | no | no | no | no | no | no |
 | `view_intelligence_dashboards` | yes | yes | yes | yes | yes | no | yes | yes | no |
 | `open_support_threads` | yes | yes | yes | yes | yes | yes | no | no | no |
