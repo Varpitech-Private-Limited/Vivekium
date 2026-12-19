@@ -24,23 +24,24 @@ Migration chain: `0152_staff_hierarchy` (down `0151_tenant_archive`), `0153_lead
 | R-001 | Local dev | Docker containers and pg17 volume deleted | Rebuilt stack, migrations to head | DONE | `/health` `{"status":"ok","database":"ok","cache":"ok"}`, frontend 200, `alembic current` head |
 | R-002 | Dev script | `upgrade-postgres.sh` refuses every complete dump (marker check on last line) | Check last 5 lines | DONE | commit 689396e7; rerun reached restore step |
 | R-003 | Frontend tests | 24 tests fail on Node 26 (`window.localStorage` undefined) | `--no-experimental-webstorage` in vitest | DONE | `components/assessment` 133 passed |
-| R-004 | Backend tests | `scripts/test.sh` needs `python` on PATH | Run with `backend/.venv/Scripts` on PATH | IN_PROGRESS | |
-| R-010 | W2 rename | "Client-Org Portal" in `org/layout.tsx:195`, `showcase-screens.tsx:96`, comments, `docs/spec/RBAC_SPECIFICATION.md` | Rename to Company Workspace | TODO | |
-| R-020 | W8 | No last-owner protection, ownership transfer, reporting lines, org chart, role-change audit action, `docs/ROLES.md` | Build in L-W8 | TODO | |
-| R-030 | W7 | No leader guest invites, statuses, conflict surface, role brief, confirm step, server gate, leader emails | Build in L-W7 | TODO | |
-| R-040 | W5 | Landing `ProductShowcase` + `showcase-screens.tsx` + `ProductGallery` leak product UI | Delete components and assets | TODO | |
-| R-041 | W6 | Company page lacks six sections | Rebuild per Appendix A | TODO | |
-| R-042 | W6 | Report page has elements to remove | Per Appendix A §3 | TODO | |
-| R-043 | W6 | Why page shows agent names, three outcome rows | Seven-spoke wheel | TODO | |
-| R-044 | W6 | Terms say "credits", Starter one-time top-up | Rewrite per Appendix A §5 | TODO | |
-| R-045 | W6 | `/about` stale (Recruitrix customer counts, credits) | Merge into `/company`, 301 | TODO | |
-| R-046 | W6 | Demo form has no consent line at mobile number | Add consent line | TODO | |
-| R-047 | W6 | HITEC CITY ASCII art in footer | Delete | TODO | |
-| R-048 | W6 | `llms.txt` and `/docs` say credits | Reports | TODO | |
-| R-050 | W9 | "credits" across org billing, layout, jobs, badges, admin | "reports" | TODO | |
-| R-051 | W9 | Agent name "Sutra" in `job-skills.tsx`, `job-swot-analysis.tsx` | Plain wording | TODO | |
-| R-052 | W9 | Candidate status not in five stages | Applied, In process, Action needed, Decision, Closed | TODO | |
-| R-053 | W9 | Rollover three months from purchase, Trial once per customer: verify backend | Fix if wrong, tests | TODO | |
-| R-060 | W1 | No demo simulation | Build demo app on demo host | TODO | |
+| R-004 | Backend tests | `scripts/test.sh` needs `python` on PATH (exit 49 without it) | Run with `backend/.venv/Scripts` on PATH. Baseline taken from CI, local full run stopped at 9% to free the shared test stack | DONE | CI run 49878704187 on 71c31d0d: success |
+| R-010 | W2 rename | "Client-Org Portal" in `org/layout.tsx:195`, `showcase-screens.tsx:96`, comments, `docs/spec/RBAC_SPECIFICATION.md` | Spec, seed and tests done by the orchestrator; `org/layout.tsx` in L-W9, showcase deleted in L-W6, backend comments in L-W8. Applied migration `0002` keeps its comment | IN_PROGRESS | |
+| R-020 | W8 | No last-owner protection, ownership transfer, reporting lines, org chart, role-change audit action, `docs/ROLES.md` | Build in L-W8 | IN_PROGRESS | |
+| R-030 | W7 | No leader guest invites, statuses, conflict surface, role brief, confirm step, server gate, leader emails | Build in L-W7 | IN_PROGRESS | |
+| R-040 | W5 | Landing `ProductShowcase` + `showcase-screens.tsx` + `ProductGallery` leak product UI | Delete components and assets | IN_PROGRESS | |
+| R-041 | W6 | Company page lacks six sections | Rebuild per Appendix A | IN_PROGRESS | |
+| R-042 | W6 | Report page has elements to remove | Per Appendix A §3 | IN_PROGRESS | |
+| R-043 | W6 | Why page shows agent names, three outcome rows | Seven-spoke wheel | IN_PROGRESS | |
+| R-044 | W6 | Terms say "credits", Starter one-time top-up | Rewrite per Appendix A §5 | IN_PROGRESS | |
+| R-045 | W6 | `/about` stale (Recruitrix customer counts, credits) | Merge into `/company`, 301 | IN_PROGRESS | |
+| R-046 | W6 | Demo form has no consent line at mobile number | Add consent line | IN_PROGRESS | |
+| R-047 | W6 | HITEC CITY ASCII art in footer | Delete | IN_PROGRESS | |
+| R-048 | W6 | `llms.txt` and `/docs` say credits | Reports | IN_PROGRESS | |
+| R-050 | W9 | "credits" across org billing, layout, jobs, badges, admin | "reports" | IN_PROGRESS | |
+| R-051 | W9 | Agent name "Sutra" in `job-skills.tsx`, `job-swot-analysis.tsx` | Plain wording | IN_PROGRESS | |
+| R-052 | W9 | Candidate status not in five stages | Applied, In process, Action needed, Decision, Closed | IN_PROGRESS | |
+| R-053 | W9 | Rollover three months from purchase, Trial once per customer: verify backend | Fix if wrong, tests | IN_PROGRESS | |
+| R-060 | W1 | No demo simulation | Build demo app on demo host | IN_PROGRESS | |
 | R-070 | W4 | Old docs at top level; stale README | Move to `docs/history/`, rewrite README | TODO | |
 | R-080 | W3 | Deploy finish branch via main and smoke-test live | release.yml | TODO | |
+| R-005 | Local dev | Dev database empty | Seeded with `app.scripts.seed_dev_data` | DONE | 21 users, 32 jobs; 19 pages probed: 200, or 307 to login for portals |
