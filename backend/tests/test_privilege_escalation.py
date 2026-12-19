@@ -652,7 +652,7 @@ def test_the_tier_beneath_the_owner_manages_only_those_beneath_it(
     invited = client.http.post(
         STAFF,
         json={
-            "email": f"below-{uuid.uuid4().hex[:8]}@esc.test",
+            "email": f"below-{uuid.uuid4().hex[:8]}@example.com",
             "full_name": "Invited Below",
             "role": "recruiter",
         },
