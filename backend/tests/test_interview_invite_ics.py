@@ -28,6 +28,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.services import email_render
+from tests.role_fixtures import assume_confirmed
 
 
 # ── The builder itself ───────────────────────────────────────────────────────
@@ -129,6 +130,7 @@ async def test_the_invite_carries_an_ics_attachment(monkeypatch) -> None:
     async def fake_get_link(_session, _user, _link_id):  # noqa: ANN001
         return link
 
+    assume_confirmed(monkeypatch)
     sent: list[tuple] = []
     monkeypatch.setattr(module, "_get_link", fake_get_link)
     monkeypatch.setattr(

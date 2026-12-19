@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import CurrentUser, get_tenant_db, require_capability
 from app.core.config import get_settings
 from app.models.candidate import Candidate, JobCandidateLink
-from app.models.email_log import EmailLog
+from app.models.email_log import LEADER_EMAIL_TYPES, EmailLog
 from app.models.job import Job
 from app.models.tenant import Tenant
 from app.schemas.emails import (
@@ -44,6 +44,7 @@ from app.services import department_access
 from app.services import generation_sufficiency
 from app.services import assessment_invite, email_outbox, lifecycle_email
 from app.services.audit import audit
+from app.services.leadership import role_gate
 from app.services.mailbox import service as mailbox_service
 from app.services.yukti import projection
 
@@ -151,6 +152,8 @@ async def _load_targets(
             })
             continue
         targets.append((link, candidate, job))
+    for job_id in dict.fromkeys(job.id for _link, _candidate, job in targets):
+        await role_gate.require_confirmed(session, job_id)
     return targets, skipped
 
 
@@ -327,7 +330,13 @@ async def list_email_log(
     """What was sent, to whom, when, and whether it arrived."""
     stmt = (
         select(EmailLog)
-        .where(EmailLog.tenant_id == user.tenant_id)
+        .where(
+            EmailLog.tenant_id == user.tenant_id,
+            # A leader's invitation carries the link that is their only
+            # credential, so this mail is shown on the job's Leaders tab as a
+            # status and never here as a body.
+            EmailLog.email_type.not_in(LEADER_EMAIL_TYPES),
+        )
         .order_by(EmailLog.created_at.desc(), EmailLog.id)
         .offset(skip)
         .limit(limit)

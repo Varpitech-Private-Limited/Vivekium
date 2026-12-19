@@ -30,6 +30,7 @@ import pytest
 from sqlalchemy import text
 
 from app.services.employer_pages import slugify
+from tests.role_fixtures import confirm_role
 
 
 # ── The slug rule (pure) ─────────────────────────────────────────────────────
@@ -356,6 +357,8 @@ async def test_careers_list_shows_only_currently_live_published_jobs() -> None:
                         posting_start_date=now, closed_at=now,
                     ))
                     await s.flush()
+                    for job_id in (live_id, expired_id, closed_id):
+                        await confirm_role(s, job_id)
 
         async with factory() as s:
             async with s.begin():

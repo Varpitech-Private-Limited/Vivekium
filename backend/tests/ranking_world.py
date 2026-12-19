@@ -26,6 +26,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
+from tests.role_fixtures import confirm_role
 
 NOW = datetime.now(timezone.utc)
 
@@ -149,6 +150,7 @@ async def _seed_tenant(tenant: Tenant, *, skills_saved: bool = True) -> None:
                         else None,
                     },
                 )
+                await confirm_role(session, tenant.job)
                 for ordinal, (bucket, name, rank) in enumerate(SKILLS):
                     skill_id = uuid.uuid4()
                     tenant.skills[name] = skill_id

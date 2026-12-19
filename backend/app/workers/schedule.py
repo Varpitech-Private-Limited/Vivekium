@@ -119,6 +119,13 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         ),
     ),
     ScheduledTask(
+        task="pickready.remind_job_leaders",
+        why=(
+            "Reminds an invited leader who has not answered, at most three "
+            "times, and marks the ones past their due date overdue."
+        ),
+    ),
+    ScheduledTask(
         task="pickready.reconcile_proctoring_sessions",
         why=(
             "The nightly check behind the one-time schedule set when a device "
