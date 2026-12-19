@@ -102,7 +102,7 @@ def shortfall_detail(
         f"needs {per_report} reports per V-HINT Analysis, and open invitations and "
         "assessments already under way hold reports too: "
         f"{required} reports in all. Current balance: {balance} reports, "
-        f"{short} short. Nobody was "
+        f"{short} short. Not enough reports for another invitation. Nobody was "
         "invited. Top up, or invite fewer candidates."
     )
 
