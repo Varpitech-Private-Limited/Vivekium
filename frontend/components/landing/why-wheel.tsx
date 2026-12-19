@@ -33,7 +33,7 @@ export function WhyWheel() {
   return (
     <Band id="purposes" tone="canvas" labelledBy="purposes-title">
       <div className="grid gap-8 min-[920px]:grid-cols-[.8fr_1.2fr] min-[920px]:grid-rows-[auto_1fr] min-[920px]:gap-x-16">
-        <BandHeading id="purposes-title" eyebrow="Applied agentic AI" title="Seven purposes. One clear V-HINT Analysis." />
+        <BandHeading id="purposes-title" eyebrow="Applied agentic AI" title="Seven purposes. One report." />
         <div className="relative mx-auto aspect-square w-full max-w-[38rem] min-[920px]:col-start-2 min-[920px]:row-span-2 min-[920px]:row-start-1">
           <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full" aria-hidden="true">
             {PURPOSES.map((purpose, i) => {

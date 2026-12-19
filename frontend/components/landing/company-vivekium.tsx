@@ -70,7 +70,7 @@ export function VivekiumSteps() {
   return (
     <Band id="about-vivekium" tone="dark" labelledBy="about-vivekium-title">
       <div className="max-w-3xl">
-        <h2 id="about-vivekium-title" className="type-eyebrow text-teal-700">About Vivekium</h2>
+        <h2 id="about-vivekium-title" className="font-sans type-eyebrow text-teal-700">About Vivekium</h2>
         <p className="mt-3 type-section-title text-ink">Acquire Human Intelligence. Autonomously.</p>
         <p className="mt-5 type-lead text-ink">
           Vivekium is a Human Intelligence Acquisition Autonomous Platform, built on applied agentic AI. It begins with your business, not with a CV.

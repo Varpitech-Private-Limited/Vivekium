@@ -94,7 +94,7 @@ describe("the landing page's banned-word lint", () => {
       <InvestmentPage key="investment" />, <DemoPage key="demo" />, <ReportPage key="report" />].map(read);
     // A lint that read nothing would pass for ever.
     expect(texts[0]).toContain("Acquire Human Intelligence.");
-    expect(texts[1]).toContain("Seven purposes. One clear V-HINT Analysis.");
+    expect(texts[1]).toContain("Seven purposes. One report.");
 
     expect(texts[5]).toContain("Priya N.");
     for (const text of texts) expect(hits(text)).toEqual([]);

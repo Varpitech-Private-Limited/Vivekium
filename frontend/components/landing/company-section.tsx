@@ -54,7 +54,7 @@ export function CompanySection() {
       <Band id="about-varpitech" tone="canvas" labelledBy="about-varpitech-title">
         <div className="grid gap-8 min-[920px]:grid-cols-[.8fr_1.2fr] min-[920px]:gap-16">
           <div>
-            <h2 id="about-varpitech-title" className="type-eyebrow text-teal-700">About Varpitech</h2>
+            <h2 id="about-varpitech-title" className="font-sans type-eyebrow text-teal-700">About Varpitech</h2>
             <p className="mt-3 type-section-title text-ink">Build Human Intelligence.</p>
           </div>
           <div className="grid gap-6 type-prose-lg text-ink">
