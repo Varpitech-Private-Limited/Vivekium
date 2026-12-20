@@ -369,6 +369,9 @@ class PublicJobOut(BaseModel):
     experience_max_years: int | None = None
     assessment_grade: str | None = None
     company_name: str | None = None
+    #: The company logo, relative to the API base (`company_logo.public_path`);
+    #: None without one, and the page shows the company's initials instead.
+    company_logo_url: str | None = None
     # The narrative sections are candidate-facing by design — they are the part
     # of the JD written FOR the applicant — so the public page gets them too,
     # resolved through the same override -> company-profile chain.

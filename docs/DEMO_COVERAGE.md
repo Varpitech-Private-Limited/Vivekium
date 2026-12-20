@@ -62,7 +62,7 @@ The demo adds `/demo-sim/company/emails`, the inbox of whoever is viewing.
 | `/org/staff` | built | `/demo-sim/company/staff` | Departments (add, rename, remove, refused while somebody heads one), team, org chart and audit log. Invite with a role and a title in the company's own words, accept, edit, role, reports to, permissions, deactivate, reactivate, transfer ownership. A role without the permission sees why |
 | `/org/profile` | built | `/demo-sim/company/profile` | Company details, JD sections, research with an invented draft, branding |
 | `/org/billing` | built | `/demo-sim/company/billing` | Balance, three month rollover, five plans with a simulated purchase, Trial once, usage statement, invoice view, a control that lets a month pass |
-| `/org/compliance` | built | `/demo-sim/company/compliance` | Seven document slots. Any chosen file becomes a sample page |
+| `/org/compliance` | built | `/demo-sim/company/compliance` | Six document slots. Any chosen file becomes a sample page |
 | `/org/support` | built | `/demo-sim/company/support` | Start and continue conversations that the Provider portal answers |
 | `/org/settings` | built | `/demo-sim/company/settings` | Account, role, company email, theme. The demo has no passwords to change |
 | `/org/settings/email` | built | `/demo-sim/company/settings/email` | Connect and disconnect a hiring mailbox, approval simulated |

@@ -273,16 +273,18 @@ def _no(key: str, reason: str) -> Sufficiency:
 EMPTY_STATE_COPY: dict[str, str] = {
     # company profile, public
     "company_profile.about_company.no_sources": (
-        "Write this section yourself. Adding the company website to the "
-        "profile and running the research again usually helps."
+        "The research found too little about this company to write this "
+        "section. Check the website address and run the research again, or "
+        "write it yourself."
     ),
     "company_profile.work_life.no_sources": (
-        "Write this section yourself. Describe the hours, the location, the "
-        "rhythm of the week, and how much autonomy people have."
+        "The research found too little about how people work here to write "
+        "this section. Describe the hours, the location, the rhythm of the "
+        "week, and how much autonomy people have."
     ),
     "company_profile.benefits.no_sources": (
-        "Write this section yourself. List what the company offers beyond "
-        "salary."
+        "The research found too little about benefits to write this section. "
+        "List what the company offers beyond salary."
     ),
     # job description, public
     "job_description.description.no_brief_detail": "To be written by the hiring team.",
@@ -685,19 +687,19 @@ _BENEFIT_TERMS: tuple[str, ...] = (
     "wellness", "creche", "childcare", "relocation", "learning budget",
 )
 
-_SECTION_TERMS: dict[str, tuple[str, ...]] = {
+SECTION_TERMS: dict[str, tuple[str, ...]] = {
     "work_life": _WORK_LIFE_TERMS,
     "benefits": _BENEFIT_TERMS,
 }
 
 
-def _mentions(hit: Mapping[str, Any], terms: Iterable[str]) -> bool:
+def mentions(hit: Mapping[str, Any], terms: Iterable[str]) -> bool:
     blob = f"{hit.get('title') or ''} {hit.get('content') or ''}".casefold()
     return any(term in blob for term in terms)
 
 
 def company_profile_states(
-    company: str, hits: Sequence[Mapping[str, Any]]
+    company: str, hits: Sequence[Mapping[str, Any]], *, attributed: bool = False
 ) -> dict[str, Sufficiency]:
     """One verdict per profile section, over the pages attributable to `company`.
 
@@ -707,7 +709,9 @@ def company_profile_states(
     mentions leave, insurance or hours is not evidence about its benefits, and
     asking a model to write that section from it is asking it to invent one.
     """
-    attributable = attributable_sources(company, hits)
+    # `attributed`: the caller already decided which pages are about the
+    # company (company research counts the company's own website as such).
+    attributable = list(hits) if attributed else attributable_sources(company, hits)
     states: dict[str, Sufficiency] = {}
 
     states["about_company"] = (
@@ -718,8 +722,8 @@ def company_profile_states(
             f"attributable_sources={len(attributable)} of {len(hits)} retrieved",
         )
     )
-    for section, terms in _SECTION_TERMS.items():
-        on_topic = [hit for hit in attributable if _mentions(hit, terms)]
+    for section, terms in SECTION_TERMS.items():
+        on_topic = [hit for hit in attributable if mentions(hit, terms)]
         states[section] = (
             _ok()
             if on_topic

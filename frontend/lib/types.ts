@@ -78,7 +78,6 @@ export type ComplianceDocumentType =
   | "gstin_certificate"
   | "pan_card"
   | "tan_number"
-  | "bank_account_details"
   | "signed_agreement"
   | "purchase_order"
   | "msme_certificate";
@@ -121,7 +120,7 @@ export interface ComplianceDocument {
   uploaded_by_name?: string | null;
 }
 
-/** One of the seven slots. `document: null` renders "Not Available Yet". */
+/** One of the six slots. `document: null` renders "Not Available Yet". */
 export interface ComplianceSlot {
   document_type: ComplianceDocumentType;
   label: string;
@@ -767,15 +766,33 @@ export interface TeamReviewRewrite {
 }
 
 /** Company Portal -> Profile (spec §3.2). */
-export interface CompanyProfile {
-  tenant_id: string;
+/** The company-size bands the profile form offers (`EMPLOYEE_BANDS`). */
+export const EMPLOYEE_BANDS = [
+  "1 to 10",
+  "11 to 50",
+  "51 to 200",
+  "201 to 500",
+  "501 to 1,000",
+  "1,001 to 5,000",
+  "More than 5,000",
+] as const;
+
+export interface CompanyFacts {
   company_name: string;
-  industry?: string | null;
+  website: string | null;
+  headquarters: string | null;
+  industry: string | null;
+  branches: string | null;
+  employee_band: string | null;
+}
+
+export interface CompanyProfile extends CompanyFacts {
+  tenant_id: string;
+  /** Relative to the API base, versioned by content; null without a logo. */
+  logo_url?: string | null;
   about_company?: string | null;
   work_life?: string | null;
   benefits?: string | null;
-  recommended_min_chars: number;
-  recommended_max_chars: number;
 }
 
 // ── Lifecycle emails (spec §6) ───────────────────────────────────────────────
@@ -850,12 +867,20 @@ export interface StaffPermissions {
 }
 
 export interface CompanyProfileResearch {
+  status: "pending" | "ready" | "failed";
   about_company: string;
   work_life: string;
   benefits: string;
   sources: string[];
   degraded: boolean;
   message?: string | null;
+  /** Section -> the server's sentence for a section it found too little to write. */
+  section_messages: Record<string, string>;
+}
+
+export interface CompanyProfileResearchStart {
+  task_id: string;
+  profile: CompanyProfile;
 }
 
 /** The JD, whichever field name the backend used. Never undefined. */

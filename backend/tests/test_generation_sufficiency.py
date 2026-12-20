@@ -199,7 +199,9 @@ async def test_company_research_returns_the_key_and_never_calls_a_model(
     monkeypatch.setattr(company_research, "_gather", _gather)
     monkeypatch.setattr(company_research.llm_router, "chat_completion", _never)
 
-    draft = await company_research.research_company(None, company="Halden Corp")
+    draft = await company_research.research_company(
+        None, company_research.CompanyFacts(name="Halden Corp")
+    )
 
     assert called == []
     assert draft.degraded is True
@@ -242,7 +244,9 @@ async def test_company_research_writes_only_the_sections_the_gate_allowed(
     monkeypatch.setattr(company_research, "_gather", _gather)
     monkeypatch.setattr(company_research.llm_router, "chat_completion", _reply)
 
-    draft = await company_research.research_company(None, company="Halden Corp")
+    draft = await company_research.research_company(
+        None, company_research.CompanyFacts(name="Halden Corp")
+    )
 
     assert draft.about_company
     assert not gs.meta_commentary_defects(draft.about_company)

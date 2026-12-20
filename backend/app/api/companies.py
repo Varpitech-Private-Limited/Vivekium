@@ -59,7 +59,9 @@ from app.models.tenant import Tenant
 from app.models.department import CompanyDepartment
 from app.models.user import User
 from app.schemas.companies import (
+    CompanyFactsIn,
     CompanyProfileResearchOut,
+    CompanyProfileResearchStartOut,
     CompanyProfileIn,
     CompanyProfileOut,
     InviteAcceptOut,
@@ -76,7 +78,7 @@ from app.schemas.companies import (
 )
 # The compliance slot shapes are shared with api/provider.py on purpose: the
 # HR Head who files a document and the owner who reads it must be looking at
-# the same seven-slot structure, and one schema is how that stays true.
+# the same six-slot structure, and one schema is how that stays true.
 from app.schemas.provider import (
     ComplianceDocumentOut,
     ComplianceDocumentSlot,
@@ -84,7 +86,7 @@ from app.schemas.provider import (
 )
 from app.services import auth_sessions
 from app.services import capabilities as caps
-from app.services import company_research
+from app.services import company_logo
 from app.services import department_access
 from app.services import departments
 from app.services import direct_uploads, document_storage
@@ -96,7 +98,9 @@ from app.services import role_hierarchy
 from app.services import tenant_cache
 from app.services.audit import audit
 from app.services.owner import OwnerRoleViolation, ensure_owner_invariant
+from app.workers import status as run_status
 from app.workers.dispatch import dispatch_after_commit
+from app.workers.tasks_company import RESEARCH_TASK
 
 # The invitation's password setup (auth hardening, 2026-09-29).
 import logging
@@ -206,6 +210,11 @@ async def _company_profile_out(
         tenant_id=tenant_id,
         company_name=tenant.name if tenant else "Vivekium",
         industry=tenant.industry if tenant else None,
+        website=tenant.website_domain if tenant else None,
+        headquarters=tenant.headquarters if tenant else None,
+        branches=tenant.branches if tenant else None,
+        employee_band=tenant.employee_band if tenant else None,
+        logo_url=company_logo.public_path(tenant_id, tenant.logo_sha256 if tenant else None),
         about_company=company.about_company if company else None,
         work_life=company.work_life if company else None,
         # `benefits_text` is the Company Profile field. The retired legacy
@@ -214,16 +223,22 @@ async def _company_profile_out(
     )
 
 
+async def _profile_changed(tenant_id: uuid.UUID) -> None:
+    """Drop the cached profile; the public job page picks the change up when
+    its own ten-minute entry expires."""
+    await tenant_cache.delete(cache.key("company_profile", tenant_id))
+
+
 @router.get("/me/profile", response_model=CompanyProfileOut)
 async def get_company_profile(
     user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> CompanyProfileOut:
-    """The company-wide About / Work Life / Benefits every new job snapshots.
+    """The company's facts, logo and About / Work Life / Benefits sections.
 
-    Readable by any signed-in org user — these are the sections that appear on
+    Readable by any signed-in org user: these are the sections that appear on
     the public JD, so there is nothing here a colleague should not see. EDITING
-    is gated separately (see the PATCH below).
+    is gated separately (see the routes below).
 
     Never 404s: a tenant that has not authored a profile yet gets empty
     sections rather than an error, so the page opens straight into the form.
@@ -238,54 +253,102 @@ async def get_company_profile(
     return output
 
 
-@router.post("/me/profile/research", response_model=CompanyProfileResearchOut)
-async def research_company_profile(
-    user: CurrentUser = Depends(require_capability(caps.EDIT_COMPANY_PROFILE)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> CompanyProfileResearchOut:
-    """Draft this company's profile from the web, for a human to edit.
-
-    RETURNS A DRAFT AND WRITES NOTHING. The client decision is that the agent
-    populates the profile and an EXPLICIT Edit control lets the recruiter change
-    it as they need, so applying the draft is the PATCH above, made deliberately,
-    by a person who has read it. A route that saved on its own would rewrite the
-    sections every candidate reads without anyone approving the words.
-
-    Gated on EDIT_COMPANY_PROFILE rather than on a read capability, because a
-    draft is only useful to someone who can act on it, and this spends a web
-    search and a model call per call.
-    """
+async def _save_facts(
+    session: AsyncSession, user: CurrentUser, body: CompanyFactsIn
+) -> Tenant:
     tenant = await session.get(Tenant, user.tenant_id)
-    company = await _get_company(session, user)
-    name = (tenant.name if tenant else None) or ""
-    if not name.strip():
-        raise HTTPException(
-            status_code=422,
-            detail="This account has no company name to research.",
-        )
-    draft = await company_research.research_company(
-        session,
-        company=name,
-        website=(tenant.website_domain if tenant else None),
-        industry=(tenant.industry if tenant else None),
-    )
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="No company for this account")
+    tenant.name = body.company_name
+    tenant.website_domain = body.website
+    tenant.headquarters = body.headquarters
+    tenant.industry = body.industry
+    tenant.branches = body.branches
+    tenant.employee_band = body.employee_band
+    await session.flush()
+    await _profile_changed(user.tenant_id)
     await audit(
         session,
         tenant_id=user.tenant_id,
         actor_user_id=user.user_id,
-        action="company_profile_researched",
-        target_type="company",
-        target_id=(company.id if company else None),
-        metadata={"sources": draft.sources, "degraded": draft.degraded},
+        action="company_facts_updated",
+        target_type="tenant",
+        target_id=user.tenant_id,
+        metadata={"fields": sorted(body.model_dump(exclude_none=True))},
     )
-    return CompanyProfileResearchOut(
-        about_company=draft.about_company,
-        work_life=draft.work_life,
-        benefits=draft.benefits,
-        sources=draft.sources,
-        degraded=draft.degraded,
-        message=draft.message,
-        empty_state_keys=draft.empty_state_keys,
+    return tenant
+
+
+@router.put("/me/profile/facts", response_model=CompanyProfileOut)
+async def update_company_facts(
+    body: CompanyFactsIn,
+    user: CurrentUser = Depends(require_capability(caps.EDIT_COMPANY_PROFILE)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> CompanyProfileOut:
+    """Save the company facts (name, website, headquarters, industry,
+    branches, size) without researching."""
+    await _save_facts(session, user, body)
+    return await _company_profile_out(session, user.tenant_id, await _get_company(session, user))
+
+
+@router.post(
+    "/me/profile/research",
+    response_model=CompanyProfileResearchStartOut,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def research_company_profile(
+    body: CompanyFactsIn,
+    user: CurrentUser = Depends(require_capability(caps.EDIT_COMPANY_PROFILE)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> CompanyProfileResearchStartOut:
+    """Save the facts, then dispatch the research. Answers a task id to poll.
+
+    The draft is never saved by the research: applying it is the PATCH below,
+    made deliberately by a person who has read it.
+
+    DISPATCHED, NOT IN THE REQUEST (rule 4). The research reads a dozen
+    searches and the company's own pages, then writes in up to three attempts;
+    that can run for minutes, past the load balancer's 65-second idle timeout.
+    """
+    await _save_facts(session, user, body)
+    handle = dispatch_after_commit(
+        session, RESEARCH_TASK, args=[str(user.user_id), str(user.tenant_id)]
+    )
+    return CompanyProfileResearchStartOut(
+        task_id=handle.id,
+        profile=await _company_profile_out(
+            session, user.tenant_id, await _get_company(session, user)
+        ),
+    )
+
+
+@router.get("/me/profile/research/{task_id}", response_model=CompanyProfileResearchOut)
+async def read_company_research(
+    task_id: str,
+    user: CurrentUser = Depends(require_capability(caps.EDIT_COMPANY_PROFILE)),
+) -> CompanyProfileResearchOut:
+    """The research draft, once written, to the person who asked for it.
+
+    A record written for anybody else reads exactly like one that does not
+    exist (a 404): telling a caller another company's draft exists is the leak.
+    """
+    record = await run_status.read(task_id)
+    if record.state == run_status.STATE_FAILURE:
+        return CompanyProfileResearchOut(
+            status="failed",
+            degraded=True,
+            message="The research could not finish just now. Run it again, or write the sections yourself.",
+        )
+    if record.state != run_status.STATE_SUCCESS:
+        return CompanyProfileResearchOut(status="pending")
+    payload = record.payload
+    if str(payload.get("owner_user_id")) != str(user.user_id) or str(
+        payload.get("tenant_id")
+    ) != str(user.tenant_id):
+        raise HTTPException(status_code=404, detail="Research not found")
+    return CompanyProfileResearchOut.model_validate(
+        {key: value for key, value in payload.items() if key in CompanyProfileResearchOut.model_fields}
+        | {"status": "ready"}
     )
 
 
@@ -320,7 +383,7 @@ async def update_company_profile(
     if "benefits" in sent:
         company.benefits_text = body.benefits
     await session.flush()
-    await tenant_cache.delete(cache.key("company_profile", user.tenant_id))
+    await _profile_changed(user.tenant_id)
     await audit(
         session,
         tenant_id=user.tenant_id,
@@ -331,6 +394,85 @@ async def update_company_profile(
         metadata={"sections": sorted(sent)},
     )
     return await _company_profile_out(session, user.tenant_id, company)
+
+
+@router.post("/me/profile/logo", response_model=CompanyProfileOut)
+async def upload_company_logo(
+    upload_id: uuid.UUID = Form(..., description=f"A checked company-logo upload: {company_logo.UPLOAD_HINT}"),
+    user: CurrentUser = Depends(require_capability(caps.EDIT_COMPANY_PROFILE)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> CompanyProfileOut:
+    """Set (or replace) the company logo shown on the public job page."""
+    stored = await direct_uploads.claim(upload_id, kind="company-logo", user=user)
+    tenant = await session.get(Tenant, user.tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="No company for this account")
+    tenant.logo_key = stored.key
+    tenant.logo_mime_type = stored.mime_type
+    tenant.logo_sha256 = stored.sha256
+    await session.flush()
+    await _profile_changed(user.tenant_id)
+    await audit(
+        session, tenant_id=user.tenant_id, actor_user_id=user.user_id,
+        action="company_logo_updated", target_type="tenant", target_id=user.tenant_id,
+        metadata={"mime_type": stored.mime_type, "size_bytes": stored.size_bytes},
+    )
+    return await _company_profile_out(session, user.tenant_id, await _get_company(session, user))
+
+
+@router.delete("/me/profile/logo", response_model=CompanyProfileOut)
+async def remove_company_logo(
+    user: CurrentUser = Depends(require_capability(caps.EDIT_COMPANY_PROFILE)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> CompanyProfileOut:
+    """Remove the logo; the public page shows the company's initials again.
+
+    The stored object is left in place, as compliance removal leaves its own:
+    the row no longer points at it, so nothing serves it.
+    """
+    tenant = await session.get(Tenant, user.tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="No company for this account")
+    tenant.logo_key = tenant.logo_mime_type = tenant.logo_sha256 = None
+    await session.flush()
+    await _profile_changed(user.tenant_id)
+    await audit(
+        session, tenant_id=user.tenant_id, actor_user_id=user.user_id,
+        action="company_logo_removed", target_type="tenant", target_id=user.tenant_id,
+    )
+    return await _company_profile_out(session, user.tenant_id, await _get_company(session, user))
+
+
+@router.get("/logos/{tenant_id}")
+async def read_company_logo(
+    tenant_id: uuid.UUID,
+    session: AsyncSession = Depends(get_public_db),
+) -> Response:
+    """A company's logo, public: it is printed on the public job page.
+
+    Filtered by the exact tenant id, and only the logo columns are read. An SVG
+    is served sandboxed (see `services/company_logo`), and the URL carries the
+    content hash, so the response may be cached for a year.
+    """
+    row = (
+        await session.execute(
+            select(Tenant.logo_key, Tenant.logo_mime_type).where(
+                Tenant.id == tenant_id, Tenant.deleted_at.is_(None)
+            )
+        )
+    ).first()
+    if row is None or not row.logo_key:
+        raise HTTPException(status_code=404, detail="No logo")
+    content = await document_storage.fetch_document_bytes(row.logo_key)
+    return Response(
+        content=content,
+        media_type=row.logo_mime_type or "application/octet-stream",
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        },
+    )
 
 
 #: One definition, in the module that owns the hierarchy, so a label and a
@@ -1639,7 +1781,7 @@ async def update_staff_permissions(
 async def _compliance_slots(
     session: AsyncSession, tenant_id: uuid.UUID
 ) -> list[ComplianceDocumentSlot]:
-    """All seven slots, present or not â€” the same shape the Provider sees, so
+    """All six slots, present or not â€” the same shape the Provider sees, so
     the HR Head is looking at exactly the list the owner is looking at."""
     documents = (
         await session.execute(
@@ -1706,7 +1848,7 @@ async def list_compliance_documents(
     ),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> list[ComplianceDocumentSlot]:
-    """The customer's own seven compliance slots, in fixed spec order."""
+    """The customer's own six compliance slots, in fixed spec order."""
     return await _compliance_slots(session, _own_tenant(user))
 
 
@@ -1716,7 +1858,7 @@ async def list_compliance_documents(
     status_code=status.HTTP_201_CREATED,
 )
 async def upload_compliance_document(
-    document_type: str = Form(..., description="One of the seven compliance types."),
+    document_type: str = Form(..., description="One of the six compliance types."),
     upload_id: uuid.UUID = Form(
         ..., description=f"A checked compliance-document upload: {document_storage.UPLOAD_LIMITS_HINT}"
     ),
@@ -1731,7 +1873,7 @@ async def upload_compliance_document(
     already holds, keeps resolving to the current document.
 
     The whole slot list comes back rather than the single row: the page renders
-    the seven slots together, and returning one row would make it reconcile two
+    the six slots together, and returning one row would make it reconcile two
     response shapes for the same view.
     """
     tenant_id = _own_tenant(user)
@@ -1812,7 +1954,7 @@ async def download_own_compliance_document(
     """View or download one of the customer's own filed documents.
 
     Addressed by TYPE rather than id, because the HR Head's page is a list of
-    seven slots and the slot is what they click. The Provider's equivalent is
+    six slots and the slot is what they click. The Provider's equivalent is
     addressed by id, since it navigates from a specific stored row.
     """
     tenant_id = _own_tenant(user)

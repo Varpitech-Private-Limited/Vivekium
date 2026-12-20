@@ -20,7 +20,8 @@ export type UploadKind =
   | "compliance-document"
   | "project-file"
   | "chat-attachment"
-  | "kpi-file";
+  | "kpi-file"
+  | "company-logo";
 
 export interface SignedUpload {
   url: string;

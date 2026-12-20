@@ -79,6 +79,7 @@ from uuid import uuid4 as _uuid4
 from app.services import approval_fsm as fsm
 from app.services import assessment_contract
 from app.services import capabilities as caps
+from app.services import company_logo
 from app.services import credits
 from app.services import department_access
 from app.services import departments
@@ -2166,11 +2167,16 @@ async def get_public_job(
         raise HTTPException(
             status_code=404, detail="This job posting has expired"
         )
-    company_name = (
-        await session.execute(select(Tenant.name).where(Tenant.id == job.tenant_id))
-    ).scalar_one_or_none()
+    company = (
+        await session.execute(
+            select(Tenant.name, Tenant.logo_sha256).where(Tenant.id == job.tenant_id)
+        )
+    ).first()
     out = PublicJobOut.model_validate(job)
-    out.company_name = company_name
+    out.company_name = company.name if company else None
+    out.company_logo_url = company_logo.public_path(
+        job.tenant_id, company.logo_sha256 if company else None
+    )
     # The unified document is what the candidate reads. A job written before
     # 2026-07-28 has none stored, so one is rendered from its sections rather
     # than showing an applicant a blank description.

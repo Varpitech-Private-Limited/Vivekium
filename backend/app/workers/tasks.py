@@ -3437,6 +3437,8 @@ from app.workers import tasks_security_email  # noqa: E402,F401
 # The Leadership Intelligence draft (2026-09-29, spec 17), registered the
 # same way.
 from app.workers import tasks_leadership  # noqa: E402,F401
+# The Company Profile research (2026-12-21), the same way.
+from app.workers import tasks_company  # noqa: E402,F401
 # The closed-role emails (2026-12-19), the same way.
 from app.workers import tasks_closure  # noqa: E402,F401
 # The job-ledger sweep (2026-11-01), registered by the same import rule.
