@@ -44,7 +44,7 @@ SAVED_SKILLS = [
 ]
 CREATE_BODY = {
     "title": "Platform Engineer",
-    "grade": "managerial",
+    "grade": "Managerial",
     "experience_min_years": 4,
     "experience_max_years": 8,
     "jd_markdown": fx.JD_MARKDOWN,

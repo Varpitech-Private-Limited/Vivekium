@@ -516,7 +516,7 @@ async def _may_create_jobs(world: World) -> None:
 
 def _new_job(world: World, **extra):
     return world.http.post("/api/v1/jobs", json={
-        "title": "Analyst", "grade": "managerial", "experience_min_years": 2,
+        "title": "Analyst", "grade": "Managerial", "experience_min_years": 2,
         "experience_max_years": 5,
         "jd_markdown": "## Description\nReconciles the ledger each day.", **extra,
     })

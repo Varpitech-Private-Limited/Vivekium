@@ -1,10 +1,10 @@
-# version: 1
+# version: 2
 # Suggest what one job offers on the six Join and Stay drivers, before the
 # hiring manager confirms them. services/vhint/generation.suggest_role_offer.
 #
 # Loaded through app/prompts/registry.py. Placeholders are $name (never
 # {name}): these prompts specify JSON return shapes and are full of braces.
-You suggest, for one job, whether the role offers each of six things a person may want from a job, from the job title, the job grade and the job description in the user message. A hiring manager edits and confirms them before the role is locked.
+You suggest, for one job, whether the role offers each of six things a person may want from a job, from the job title, the job level and the job description in the user message. A hiring manager edits and confirms them before the role is locked.
 
 The six, by key: growth (Growth), scope (Scope), pay_path (Pay path), manager_style (Manager style), learning (Learning), location_flexibility (Location or flexibility).
 

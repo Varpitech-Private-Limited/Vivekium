@@ -96,6 +96,8 @@ from app.services import skills
 from app.services import status_hygiene
 from app.services import telemetry_events
 from app.services.audit import audit, record_action
+from app.services.vhint import job_settings as vhint_job_settings
+from app.services.vhint import spec as vhint_spec
 from app.workers.dispatch import dispatch_after_commit
 
 logger = logging.getLogger(__name__)
@@ -292,9 +294,43 @@ def resolve_jd_sections(
     return resolved, overridden
 
 
+_FACT_FIELDS: tuple[str, ...] = ("pay_min_inr", "pay_max_inr", "work_mode", "work_location")
+
+
+def _attach_facts(out: JobDetailOut | PublicJobOut, job: Job) -> None:
+    """Compensation and location from the V-HINT settings, the one store."""
+    row = job.vhint_settings
+    for name in _FACT_FIELDS:
+        setattr(out, name, getattr(row, name) if row is not None else None)
+
+
+async def _write_level_and_facts(
+    session: AsyncSession, job: Job, user_id: uuid.UUID, body: JobCreateIn | JobPatchIn
+) -> None:
+    """Write the level and the facts the body SENT through the V-HINT settings'
+    one writer (which also derives the assessment grade). A refusal is a 422
+    with the writer's sentence; a locked level change is refused there (it
+    needs a reason, which the V-HINT panel asks for)."""
+    sent = body.model_fields_set
+    level = body.grade if "grade" in sent else None
+    fields = {name: getattr(body, name) for name in _FACT_FIELDS if name in sent}
+    if level is not None:
+        fields["job_grade"] = level
+    if not fields:
+        return
+    change = vhint_job_settings.SettingsInput(**fields)
+    try:
+        await vhint_job_settings.save(session, job=job, user_id=user_id, change=change)
+    except vhint_job_settings.SettingsRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    await session.flush()
+    await session.refresh(job, ["vhint_settings"])
+
+
 async def _job_detail_out(session: AsyncSession, job: Job) -> JobDetailOut:
     """JobDetailOut with the public URL and the resolved narrative sections."""
     out = JobDetailOut.model_validate(job)
+    _attach_facts(out, job)
     out.jd_markdown = jd_markdown_for(job) or None
     _attach_public_url(out, job)
     _apply_posting_window(out, job)
@@ -478,10 +514,11 @@ async def create_job(
         about_company=seeded["about_company"],
         work_life=seeded["work_life"],
         benefits=seeded["benefits"],
-        # `grade` is a required Create Job field; assessment_grade is its
-        # canonical store. It locks with the skills at the first candidate
-        # start (D5), see `patch_job`.
-        assessment_grade=body.grade,
+        # Derived from the job level (written to the V-HINT settings below).
+        # It locks with the skills at the first candidate start (D5), see
+        # `patch_job`.
+        assessment_grade=vhint_spec.ASSESSMENT_GRADE_FOR_LEVEL[body.grade],
+        hiring_team_json=[member.model_dump(mode="json") for member in body.hiring_team],
         assessment_status="questions_pending_review",
         # RBAC 17's first state, written rather than left to the column default.
         # A row whose lifecycle_state is NULL is refused every state-gated
@@ -506,6 +543,7 @@ async def create_job(
     )
     session.add(job)
     await session.flush()
+    await _write_level_and_facts(session, job, user.user_id, body)
 
     # Master Directive Part 2 section 5.1: EV_REQ_CREATED, emitted the moment
     # the requisition exists. Never allowed to fail the create (emit swallows).
@@ -1334,12 +1372,18 @@ def _frozen_changes(job: Job, body: JobPatchIn) -> list[str]:
         "grade": job.assessment_grade,
     }
     sent = body.model_fields_set
+    # The frozen thing is the assessment grade the level implies: Entry Level
+    # to Junior changes no candidate's question budget.
+    asked = {
+        name: getattr(body, name) for name in FROZEN_METADATA_FIELDS if name in sent
+    }
+    if asked.get("grade") is not None:
+        asked["grade"] = vhint_spec.ASSESSMENT_GRADE_FOR_LEVEL[asked["grade"]]
     return [
         name
-        for name in FROZEN_METADATA_FIELDS
-        if name in sent
-        and not (name in ("title", "grade") and getattr(body, name) is None)
-        and getattr(body, name) != current[name]
+        for name, value in asked.items()
+        if not (name in ("title", "grade") and value is None)
+        and value != current[name]
     ]
 
 
@@ -1390,8 +1434,11 @@ async def patch_job(
     for field in ("experience_min_years", "experience_max_years"):
         if field in sent:
             setattr(job, field, getattr(body, field))
-    if "grade" in sent and body.grade is not None:
-        job.assessment_grade = body.grade
+    await _write_level_and_facts(session, job, user.user_id, body)
+    if "hiring_team" in sent:
+        job.hiring_team_json = [
+            member.model_dump(mode="json") for member in (body.hiring_team or [])
+        ]
     for key in _JD_SECTIONS:
         if key in sent:
             setattr(job, key, getattr(body, key))
@@ -2195,6 +2242,7 @@ async def get_public_job(
         )
     ).first()
     out = PublicJobOut.model_validate(job)
+    _attach_facts(out, job)
     out.company_name = company.name if company else None
     out.company_logo_url = company_logo.public_path(
         job.tenant_id, company.logo_sha256 if company else None

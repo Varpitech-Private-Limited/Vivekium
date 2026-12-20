@@ -1,4 +1,4 @@
-import type { JobGrade } from "./types";
+import type { HiringTeamMember, JobLevel, WorkMode } from "./types";
 
 export type JobFormValues = {
   title: string;
@@ -12,11 +12,17 @@ export type JobFormValues = {
   department_id: string;
   department: string;
   /**
-   * Assessment grade (spec §5/§6), REQUIRED by POST /jobs. Drives the
-   * technical and PPI question counts, so it is sent as the
-   * literal the API expects rather than a trimmed free-text value.
+   * The job level, REQUIRED by POST /jobs (sent as `grade`). The server
+   * derives the assessment budget from it.
    */
-  grade: JobGrade | "";
+  grade: JobLevel | "";
+  /** Annual pay range in rupees, as typed. Shown on the public JD. */
+  pay_min_inr: string;
+  pay_max_inr: string;
+  work_mode: WorkMode | "";
+  work_location: string;
+  /** The four seats, in order. Internal: never on the public JD. */
+  hiring_team: HiringTeamMember[];
   requirement_period: string;
   /**
    * Who the role reports to. Chosen from the server's list
@@ -98,6 +104,13 @@ export function buildJobCreatePayload(form: JobFormValues) {
     experience_max_years: optionalNumber(form.experience_max_years),
     jd_markdown: form.jd_markdown.trim() || null,
     reporting_to: form.reporting_to.trim() || null,
+    pay_min_inr: optionalNumber(form.pay_min_inr),
+    pay_max_inr: optionalNumber(form.pay_max_inr),
+    work_mode: form.work_mode || null,
+    work_location: form.work_location.trim() || null,
+    hiring_team: form.hiring_team
+      .map((member) => ({ ...member, name: member.name.trim(), email: member.email.trim() }))
+      .filter((member) => member.name && member.email),
   };
 }
 

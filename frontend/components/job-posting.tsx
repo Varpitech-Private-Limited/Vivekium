@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/card";
 import { JdBlock } from "@/components/job-description";
 import { JdDocument } from "@/components/jd-document";
+import { JobPostingHeader } from "@/components/job-posting-header";
 import { ErrorState, LoadingRows } from "@/components/page-primitives";
 
 /** The experience band in the employer page's words ("3 to 5 years
@@ -101,9 +102,6 @@ export function FinalJobPostingPreview({
     void load();
   }, [load, reloadKey]);
 
-  const meta = [preview?.department, preview?.experience_band]
-    .filter(Boolean)
-    .join(" · ");
   const narrative = POSTING_NARRATIVE.filter((section) =>
     (preview?.[section.key] ?? "").trim()
   );
@@ -132,26 +130,24 @@ export function FinalJobPostingPreview({
           />
         ) : (
           <>
-            <p>
-              <span className="font-semibold">Grade:</span> {preview.grade_label}.
-              It sets the assessment and is not shown on the posting.
-            </p>
-
             <article
               aria-label="Posting preview"
               className="space-y-6 rounded-xl border border-border p-5 sm:p-6"
             >
-              <header className="space-y-1.5">
-                {preview.company_name ? (
-                  <p className="type-eyebrow">
-                    {preview.company_name}
-                  </p>
-                ) : null}
-                <p className="text-balance text-lg font-semibold leading-snug">
-                  {preview.title}
-                </p>
-                {meta ? <p>{meta}</p> : null}
-              </header>
+              <JobPostingHeader
+                headingLevel={2}
+                title={preview.title}
+                companyName={preview.company_name}
+                department={preview.department}
+                facts={{
+                  level: preview.job_level,
+                  pay_min_inr: preview.pay_min_inr,
+                  pay_max_inr: preview.pay_max_inr,
+                  work_mode: preview.work_mode,
+                  work_location: preview.work_location,
+                  experience_band: preview.experience_band,
+                }}
+              />
 
               {(preview.jd_markdown ?? "").trim() ? (
                 <JdDocument markdown={preview.jd_markdown ?? ""} />
