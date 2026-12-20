@@ -745,7 +745,6 @@ const DOCUMENTS: [ComplianceDocumentType, string, ComplianceSlot["group"]][] = [
   ["gstin_certificate", "GSTIN Certificate", "tax"],
   ["pan_card", "PAN Card", "tax"],
   ["tan_number", "TAN (Tax Deduction Account Number)", "tax"],
-  ["bank_account_details", "Bank Account Details", "tax"],
   ["signed_agreement", "Signed Agreement / Schedule of Terms", "commercial"],
   ["purchase_order", "Purchase Order (PO)", "commercial"],
   ["msme_certificate", "MSME Certificate", "commercial"],

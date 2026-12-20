@@ -40,6 +40,8 @@ CASES = [
     ("chat-attachment", RECRUITER, "note.pdf", "application/pdf", PDF, None, None),
     ("kpi-file", RECRUITER, "kpis.pdf", "application/pdf", PDF, b"MZ" + PDF,
      "not a readable PDF or DOCX"),
+    ("company-logo", RECRUITER, "logo.png", "image/png", PNG, b"GIF89a" + PNG,
+     "not a valid PNG"),
 ]
 
 

@@ -39,6 +39,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PublicNotice, PublicShell } from "@/components/public-shell";
 import { JsonLd, compact } from "@/components/json-ld";
+import { CompanyMark } from "@/components/company-mark";
 import { JdDocument } from "@/components/jd-document";
 import { POSTING_NARRATIVE } from "@/components/job-posting";
 import { Section } from "@/components/page-primitives";
@@ -56,6 +57,8 @@ interface PublicJob {
   title: string;
   department?: string | null;
   company_name?: string | null;
+  /** The company logo, relative to the API base; initials show without one. */
+  company_logo_url?: string | null;
   tenant_name?: string | null;
   jd_json?: Record<string, unknown> | null;
   jd?: Record<string, unknown> | null;
@@ -351,17 +354,7 @@ export default function PublicApplyPage() {
         {/* The role, stated before anything is asked of the candidate. */}
         <div className="mb-8">
           <div className="flex items-start gap-4">
-            <div
-              className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-brand-600 text-base font-bold text-white shadow-brand"
-              aria-hidden="true"
-            >
-              {(companyName ?? "Vivekium")
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((part) => part[0])
-                .join("")
-                .toUpperCase()}
-            </div>
+            <CompanyMark name={companyName} logoUrl={job.company_logo_url} />
             <div className="min-w-0">
               <p className="type-eyebrow text-brand-600">
                 {companyName ?? "Hiring company"}

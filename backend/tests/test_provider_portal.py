@@ -5,7 +5,7 @@ The four things worth guarding here, and why:
   * the analytics BOUNDARIES. `jobs_closed` / `jobs_ongoing` decide what the
     owner believes about a customer's activity, and an off-by-one on an
     inclusive boundary is invisible in manual testing;
-  * the seven compliance SLOTS. A missing PAN card must render as a visible
+  * the six compliance SLOTS. A missing PAN card must render as a visible
     "Not Available Yet" row — the failure mode is a document silently not
     appearing at all, which is the exact opposite of what a compliance view is
     for;
@@ -180,13 +180,13 @@ async def test_candidate_count_alone_still_produces_a_row() -> None:
     assert result[tenant_id].jobs_posted == 0
 
 
-# ── The seven compliance slots ───────────────────────────────────────────────
+# ── The six compliance slots (the bank slot was removed 2026-12-21) ──
 
-def test_there_are_exactly_seven_types_in_two_groups() -> None:
-    assert len(TAX_DOCUMENT_TYPES) == 4
+def test_there_are_exactly_six_types_in_two_groups() -> None:
+    assert len(TAX_DOCUMENT_TYPES) == 3
     assert len(COMMERCIAL_DOCUMENT_TYPES) == 3
-    assert len(DOCUMENT_TYPES) == 7
-    assert len(set(DOCUMENT_TYPES)) == 7
+    assert len(DOCUMENT_TYPES) == 6
+    assert len(set(DOCUMENT_TYPES)) == 6
 
 
 def test_every_type_has_a_label_and_a_group() -> None:
@@ -195,7 +195,7 @@ def test_every_type_has_a_label_and_a_group() -> None:
         assert DOCUMENT_GROUPS[document_type] in {"tax", "commercial"}
 
 
-def test_all_seven_slots_are_returned_even_when_nothing_is_filed() -> None:
+def test_all_six_slots_are_returned_even_when_nothing_is_filed() -> None:
     """The absent ones ARE the point — "Not Available Yet" has to be a rendered
     row, not a gap the client infers from a short list."""
     slots = document_slots({})
@@ -205,7 +205,7 @@ def test_all_seven_slots_are_returned_even_when_nothing_is_filed() -> None:
 
 def test_slot_order_is_tax_records_then_commercial_ones() -> None:
     slots = document_slots({})
-    assert [slot.group for slot in slots] == ["tax"] * 4 + ["commercial"] * 3
+    assert [slot.group for slot in slots] == ["tax"] * 3 + ["commercial"] * 3
 
 
 def test_a_filed_document_lands_in_its_own_slot_only() -> None:

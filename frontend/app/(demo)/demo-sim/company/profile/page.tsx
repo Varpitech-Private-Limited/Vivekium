@@ -37,7 +37,7 @@ function Research({ company, onUse }: { company: Company; onUse: (story: Story) 
     setBusy(true);
     await latency();
     setDraft({
-      about: `${company.name} is a fictional company in ${(company.industry || "its field").toLowerCase()}. It serves customers across India and is growing its team.`,
+      about: `${company.name} works in ${(company.industry || "its field").toLowerCase()}, serves customers across India and is growing its team.`,
       culture: "People agree a plan in writing, work in small teams and review finished work together every fortnight.",
       benefits: "Family health cover, paid learning days, flexible hours and a yearly wellness day.",
     });
@@ -47,7 +47,6 @@ function Research({ company, onUse }: { company: Company; onUse: (story: Story) 
   return (
     <Section
       title="Company research"
-      description="Prepares a draft from the company website before editing begins. In this demo the draft is invented and no website is read."
       actions={
         <Button variant="outline" disabled={busy} onClick={() => void research()}>
           <Search aria-hidden="true" /> {busy ? "Researching" : "Research company"}
@@ -58,7 +57,7 @@ function Research({ company, onUse }: { company: Company; onUse: (story: Story) 
       {draft ? (
         <div className="space-y-4">
           <dl className="space-y-4">
-            <DetailItem label="About company">{draft.about}</DetailItem>
+            <DetailItem label="About the company">{draft.about}</DetailItem>
             <DetailItem label="Work life">{draft.culture}</DetailItem>
             <DetailItem label="Benefits">{draft.benefits}</DetailItem>
           </dl>
@@ -115,18 +114,17 @@ export default function CompanyProfilePage() {
     });
 
   return (
-    <CompanyPage title="Company Profile" needs={["view_company_jobs"]} description={`${company.name}. Candidates read the job description sections beside every job you post.`}>
+    <CompanyPage title="Company Profile" needs={["view_company_jobs"]}>
       <div className="max-w-3xl space-y-6">
         <ReadOnlyNotice canEdit={canEdit} resource="the company profile" />
         {canEdit ? (
           <>
             <RecordEditor
               title="Company details"
-              description="The registered name is set when the workspace is created."
               fields={[
                 { key: "industry", label: "Industry", required: true },
                 { key: "location", label: "Head office", required: true },
-                { key: "website", label: "Website", hint: "For example northwind.example" },
+                { key: "website", label: "Website" },
                 { key: "phone", label: "Phone", type: "tel" },
               ]}
               rows={[{ industry: company.industry, location: company.location, website: workspace?.website ?? "", phone: workspace?.phone ?? "" }]}
@@ -140,11 +138,11 @@ export default function CompanyProfilePage() {
               }}
             />
             <RecordEditor
-              title="Job description sections"
+              title="About, work life and benefits"
               fields={[
-                { key: "about", label: "About company", type: "long", required: true, hint: "What the company does, who it serves, and what stage it is at." },
-                { key: "culture", label: "Work life", type: "long", hint: "How people actually work here: hours, location, rhythm, autonomy." },
-                { key: "benefits", label: "Benefits", type: "long", hint: "What the company offers beyond salary." },
+                { key: "about", label: "About the company", type: "long", required: true },
+                { key: "culture", label: "Work life", type: "long" },
+                { key: "benefits", label: "Benefits", type: "long" },
               ]}
               rows={[story]}
               onSave={([row]) => save(row)}
@@ -165,7 +163,7 @@ export default function CompanyProfilePage() {
               title="Company details"
               items={[["Industry", company.industry], ["Head office", company.location], ["Website", workspace?.website ?? ""], ["Phone", workspace?.phone ?? ""]]}
             />
-            <Facts title="Job description sections" items={[["About company", story.about], ["Work life", story.culture], ["Benefits", story.benefits]]} />
+            <Facts title="About, work life and benefits" items={[["About the company", story.about], ["Work life", story.culture], ["Benefits", story.benefits]]} />
           </>
         )}
         <Branding name={company.name} workspace={workspace} />

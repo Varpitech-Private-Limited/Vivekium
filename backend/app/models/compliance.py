@@ -1,6 +1,6 @@
 """Customer compliance & legal records (Provider Portal spec §3).
 
-Seven documents per customer, in two groups: four mandatory Indian tax /
+Six documents per customer, in two groups: three mandatory Indian tax /
 compliance records and three commercial ones. They are a property of the
 CUSTOMER — the `tenants` row — not of the client-authored `companies` page, so
 a customer that has not yet signed in can still have its signed agreement on
@@ -23,8 +23,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
 
-# ── The 7 document types (spec §3.2) ─────────────────────────────────────────
-# Mirrors the CHECK constraint in migration 0020. The two tuples are ordered:
+# ── The 6 document types (spec §3.2; the bank slot was removed 2026-12-21) ──
+# Mirrors the CHECK constraint (migration 0020, narrowed by 0155). The two tuples are ordered:
 # the Provider Portal renders each group in exactly this sequence, so a
 # customer's document list reads the same way every time.
 
@@ -33,7 +33,6 @@ TAX_DOCUMENT_TYPES: tuple[str, ...] = (
     "gstin_certificate",
     "pan_card",
     "tan_number",
-    "bank_account_details",
 )
 
 #: B. Vital commercial & legal records.
@@ -51,7 +50,6 @@ DOCUMENT_LABELS: dict[str, str] = {
     "gstin_certificate": "GSTIN Certificate",
     "pan_card": "PAN Card",
     "tan_number": "TAN (Tax Deduction Account Number)",
-    "bank_account_details": "Bank Account Details",
     "signed_agreement": "Signed Agreement / Schedule of Terms",
     "purchase_order": "Purchase Order (PO)",
     "msme_certificate": "MSME Certificate",

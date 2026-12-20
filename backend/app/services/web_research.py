@@ -381,7 +381,11 @@ def _provider_failure(exc: Exception) -> str:
 
 
 async def _tavily_search(
-    query: str, api_key: str, *, exclude_domains: tuple[str, ...] | None = None
+    query: str,
+    api_key: str,
+    *,
+    exclude_domains: tuple[str, ...] | None = None,
+    include_domains: tuple[str, ...] | None = None,
 ) -> SearchBatch:
     """One advanced Tavily search with a typed operational outcome.
 
@@ -408,6 +412,9 @@ async def _tavily_search(
             # Baking AI Reach's list in here silently stripped Company
             # Research of a source the client named by name.
             exclude_domains=list(exclude_domains or ()),
+            # Company research scopes one search to the company's own site to
+            # discover its about, careers and culture pages.
+            include_domains=list(include_domains or ()),
         )
 
     try:
@@ -427,6 +434,54 @@ async def _tavily_search(
     return SearchBatch(
         results=tuple(r for r in (results or []) if isinstance(r, dict))
     )
+
+
+#: One extract call reads every page in parallel on the provider's side, so
+#: this bounds the whole step, not one page.
+EXTRACT_TIMEOUT_SECONDS = 25.0
+#: Tavily's per-call ceiling is 20 URLs.
+MAX_EXTRACT_URLS = 20
+
+
+async def tavily_extract(urls: list[str], api_key: str) -> list[dict[str, Any]]:
+    """The full readable text of `urls`, fetched by the provider.
+
+    Fetched by Tavily rather than by this process: the URLs come from a
+    company's own form, and a server-side fetch of a tenant-typed address is a
+    request forgery primitive (see `services/egress`). Pages that failed are
+    simply absent. Never raises; an outage answers an empty list and is logged.
+    """
+    targets = [url for url in dict.fromkeys(urls) if url][:MAX_EXTRACT_URLS]
+    if not targets:
+        return []
+    try:
+        from tavily import TavilyClient
+    except ImportError:
+        logger.warning("web_research.tavily_client_missing")
+        return []
+
+    def _call() -> dict[str, Any]:
+        return TavilyClient(api_key=api_key).extract(
+            urls=targets, extract_depth="advanced", include_images=False
+        )
+
+    try:
+        payload = await asyncio.wait_for(
+            asyncio.to_thread(_call), timeout=EXTRACT_TIMEOUT_SECONDS
+        )
+    except Exception as exc:  # noqa: BLE001 - an extract failure is state, not a crash
+        logger.info(
+            "web_research.extract_failed error=%s outcome=%s",
+            type(exc).__name__,
+            _provider_failure(exc),
+        )
+        return []
+    results = payload.get("results") if isinstance(payload, dict) else None
+    return [
+        {"url": str(item.get("url") or ""), "raw_content": str(item.get("raw_content") or "")}
+        for item in (results or [])
+        if isinstance(item, dict) and item.get("url") and item.get("raw_content")
+    ]
 
 
 def merge_results(batches: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:

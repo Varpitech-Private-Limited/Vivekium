@@ -51,7 +51,6 @@ DocumentType = Literal[
     "gstin_certificate",
     "pan_card",
     "tan_number",
-    "bank_account_details",
     "signed_agreement",
     "purchase_order",
     "msme_certificate",
@@ -165,9 +164,9 @@ class ComplianceDocumentOut(BaseModel):
 
 
 class ComplianceDocumentSlot(BaseModel):
-    """One of the seven slots, present or not.
+    """One of the six slots, present or not.
 
-    The API returns all seven ALWAYS, in fixed order, with `document` null for
+    The API returns all six ALWAYS, in fixed order, with `document` null for
     the ones not yet supplied. The UI's "Not Available Yet" is then a rendering
     of data rather than a gap the client has to reconstruct from a short list —
     which is what keeps a missing PAN card visible instead of invisible.
@@ -182,7 +181,7 @@ class ComplianceDocumentSlot(BaseModel):
 def document_slots(
     documents: dict[str, ComplianceDocumentOut],
 ) -> list[ComplianceDocumentSlot]:
-    """All seven slots in spec order: the four tax records, then the three
+    """All six slots in spec order: the three tax records, then the three
     commercial ones."""
     return [
         ComplianceDocumentSlot(
@@ -231,7 +230,7 @@ class CustomerListOut(PageMeta):
 
 class CustomerDetailOut(CustomerOut):
     """The detail panel (spec §4.1): the list row plus the customer profile
-    prose, the team preview, and all seven compliance slots."""
+    prose, the team preview, and all six compliance slots."""
 
     culture: str | None = None
     details: str | None = None

@@ -41,7 +41,7 @@ from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from app.core import kv
-from app.services import document_storage, object_storage, resume_storage
+from app.services import company_logo, document_storage, object_storage, resume_storage
 from app.services.projects import intake as project_intake
 from app.services.projects import limits as project_limits
 
@@ -190,6 +190,14 @@ KINDS: dict[str, Kind] = {
             check=lambda _data, _filename, content_type: content_type,
             durable_key=lambda record: (
                 f"conversations/{record['tenant_id']}/{record['sha256']}"
+            ),
+        ),
+        Kind(
+            name="company-logo",
+            declare=company_logo.declare_upload,
+            check=lambda data, filename, _ct: company_logo.check_upload(data, filename),
+            durable_key=lambda record: company_logo.durable_key(
+                record["tenant_id"], record["sha256"]
             ),
         ),
         Kind(

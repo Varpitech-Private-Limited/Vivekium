@@ -68,6 +68,19 @@ class Tenant(Base, UUIDPKMixin, CreatedAtMixin):
     website_domain: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
 
+    # ── Company facts and logo (migration 0155) ──────────────────────────────
+    # Collected on the Company Profile form before "Research company"; the
+    # research reads them alongside `name`, `website_domain` and `industry`.
+    headquarters: Mapped[str | None] = mapped_column(String(200))
+    branches: Mapped[str | None] = mapped_column(Text)
+    #: One of `schemas.companies.EMPLOYEE_BANDS`.
+    employee_band: Mapped[str | None] = mapped_column(String(30))
+    #: The logo is a private object, served by `GET /companies/logos/{id}`.
+    #: The hash versions the public URL so a replaced logo is never cached.
+    logo_key: Mapped[str | None] = mapped_column(String(255))
+    logo_mime_type: Mapped[str | None] = mapped_column(String(60))
+    logo_sha256: Mapped[str | None] = mapped_column(String(64))
+
     # ── Billing (migrations 0026, 0072, 0132) ─────────────────────────────────
     # A customer IS a tenant, so billing state lives here rather than on
     # `companies` (which does not exist until the client first signs in; see

@@ -5,8 +5,9 @@ candidate signs their own resume and project files; a recruiter with
 `upload_resumes` signs a sourced resume; `manage_compliance_documents` signs a
 compliance document; `use_conversations` (organisation-wide) signs a chat
 attachment; `edit_job_philosophy` (the hiring manager) signs a V-HINT KPI or
-KRA file. The route that USES the upload checks permission again when it
-claims it (`services/direct_uploads.claim`).
+KRA file; `edit_company_profile` signs the company logo. The route that USES
+the upload checks permission again when it claims it
+(`services/direct_uploads.claim`).
 """
 from __future__ import annotations
 
@@ -55,6 +56,7 @@ _AUTH: dict[str, Callable[..., Any]] = {
     "compliance-document": require_capability(caps.MANAGE_COMPLIANCE_DOCUMENTS),
     "chat-attachment": require_organisation_wide(caps.USE_CONVERSATIONS),
     "kpi-file": require_capability(caps.EDIT_JOB_PHILOSOPHY),
+    "company-logo": require_capability(caps.EDIT_COMPANY_PROFILE),
 }
 assert set(_AUTH) == set(direct_uploads.KINDS), "every upload kind needs its permission"
 

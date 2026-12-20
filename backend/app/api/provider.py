@@ -195,7 +195,7 @@ def _document_out(
 async def _slots_for(
     session: AsyncSession, tenant_id: uuid.UUID
 ) -> list[ComplianceDocumentSlot]:
-    """All seven slots for one customer, present or not.
+    """All six slots for one customer, present or not.
 
     The absent ones are returned too (with `document: null`) so a missing PAN
     card is a visible row rather than something the client has to notice is
@@ -329,7 +329,7 @@ async def get_customer(
     session: AsyncSession = Depends(get_superadmin_db),
 ) -> CustomerDetailOut:
     """The detail panel (spec §4.1): profile, primary contact, team preview,
-    analytics, and all seven compliance slots in one response."""
+    analytics, and all six compliance slots in one response."""
     tenant = await _load_customer(session, customer_id)
     contacts = await _primary_contacts(session, [tenant.id])
     team_sizes = await _team_sizes(session, [tenant.id])
@@ -648,7 +648,7 @@ async def list_compliance_documents(
     customer_id: uuid.UUID,
     session: AsyncSession = Depends(get_superadmin_db),
 ) -> list[ComplianceDocumentSlot]:
-    """All seven slots in fixed order: the four Indian tax/compliance records,
+    """All six slots in fixed order: the three Indian tax/compliance records,
     then the three commercial ones. A slot with `document: null` has not been
     supplied yet."""
     tenant = await _load_customer(session, customer_id)

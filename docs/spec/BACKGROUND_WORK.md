@@ -92,7 +92,7 @@ The worker handler reads each record body as the dispatch payload (`dispatch.pay
 
 ## 6. The two drafts answered in the request
 
-The job description and the company profile are drafts a recruiter is waiting for, so the API function writes them while answering (`services/jd_generation`, `services/company_research`; CLOUD_WORKLOADS group 1). No other function is invoked. JD generation has a 25-second per-attempt and 50-second total model budget. There is no single-candidate resume match function: matching is `pickready.run_matching`, a batch over every candidate linked to a job with stage-by-stage progress, which waits in the bulk queue.
+The job description is a draft a recruiter is waiting for, so the API function writes it while answering (`services/jd_generation`; CLOUD_WORKLOADS group 1). The company profile research is dispatched (`pickready.research_company_profile`, waiting-person queue, since 2026-12-21): it reads a dozen searches and the company's own pages, then writes in up to three attempts, which can pass the load balancer's 65-second idle timeout. The page polls `GET /companies/me/profile/research/{task_id}`. No other function is invoked. JD generation has a 25-second per-attempt and 50-second total model budget. There is no single-candidate resume match function: matching is `pickready.run_matching`, a batch over every candidate linked to a job with stage-by-stage progress, which waits in the bulk queue.
 
 ## 7. The schedule
 
