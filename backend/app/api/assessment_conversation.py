@@ -72,6 +72,7 @@ from app.schemas.assessment_conversation import (
     HistoryEntryOut,
     InvitationResolveOut,
     JoinStayAnswerIn,
+    PreparationOut,
     TurnOut,
     VoiceAnswerOut,
     VoiceUploadLinkIn,
@@ -85,7 +86,6 @@ from app.services import (
     assessment_contract,
     assessment_invite,
     candidate_identity,
-    consent_catalog,
     cost_telemetry,
     entitlements,
     hiring_pipeline,
@@ -423,16 +423,30 @@ def _request_generation(
     """Ask for this candidate's questions, AFTER the commit, at most once per
     `assessment_question_redispatch_seconds` unless `force`.
 
-    Generation is a Fargate task, and a start polled while it runs must not
-    start another each time. A lost invoke is repaired by the next start past
-    the window.
+    Generation is a Fargate task, and a repeated start must not start another
+    each time. A FAILED preparation (`_preparation_failed`) is always asked
+    again: that is the candidate's "Try again".
     """
     last = conversation.questions_requested_at
     window = get_settings().assessment_question_redispatch_seconds
-    if not force and last is not None and (now - last).total_seconds() < window:
+    failed = _preparation_failed(conversation, now)
+    if not force and not failed and last is not None and (now - last).total_seconds() < window:
         return
     conversation.questions_requested_at = now
+    conversation.questions_failed_at = None
     dispatch_after_commit(session, "pickready.generate_candidate_questions", args=[str(link.id)])
+
+
+def _preparation_failed(conversation: AssessmentConversation, now: datetime) -> bool:
+    """Whether the last request for questions has ended without them: the run
+    recorded a failure, or nothing came back inside the redispatch window (a
+    lost dispatch or a killed worker writes no failure, so the window is what
+    makes that terminal too). Asked only while no question exists."""
+    if conversation.questions_failed_at is not None:
+        return True
+    last = conversation.questions_requested_at
+    window = get_settings().assessment_question_redispatch_seconds
+    return last is not None and (now - last).total_seconds() >= window
 
 
 async def _regenerate(
@@ -747,6 +761,49 @@ async def start_conversation(
         await turns.open_turn(session, conversation, ctx.prompts)
     await _flush_cost(ctx, tally)
     return await _view(ctx)
+
+
+PREPARATION_FAILED_DETAIL = (
+    "We could not prepare your assessment. Please try again in a few minutes."
+)
+
+
+# The browser polls THIS while its questions are written, never the start: the
+# start is a rate-limited write, and polling it every few seconds locked a
+# candidate out with 429s on 2026-12-20. Reads only, with its own ceiling.
+@router.get(
+    "/conversations/links/{link_id}/preparation",
+    response_model=PreparationOut,
+    dependencies=[Depends(rate_limit("assessment_preparation", limit=120, window=60))],
+)
+async def preparation_status(
+    link_id: uuid.UUID,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> PreparationOut:
+    """Whether this candidate's assessment is ready to start, still being
+    prepared, or failed to prepare."""
+    link, job = await _candidate_link(session, user, link_id)
+    conversation = await _invited_conversation(session, link, lock=False)
+    if conversation.started_at is not None:
+        return PreparationOut(status="ready")
+    written = (
+        await session.execute(
+            select(CandidateQuestion.id)
+            .where(CandidateQuestion.job_candidate_link_id == link.id)
+            .limit(1)
+        )
+    ).first()
+    if written is not None:
+        return PreparationOut(status="ready")
+    if await project_gate.waiting_on(session, job, link.candidate_id) == project_gate.READING:
+        return PreparationOut(status="preparing", message=project_gate.READING_LABEL)
+    if _preparation_failed(conversation, datetime.now(timezone.utc)):
+        return PreparationOut(status="failed", message=PREPARATION_FAILED_DETAIL)
+    if conversation.questions_requested_at is None:
+        # Nothing has been asked for yet: the start asks.
+        return PreparationOut(status="ready")
+    return PreparationOut(status="preparing", message=PREPARING_LABEL)
 
 
 @router.post(
@@ -1156,10 +1213,6 @@ def _consent_state(consent: object | None) -> ConsentStateOut:
             consent_version=terms.consent_version,
             privacy_policy_version=terms.privacy_policy_version,
             terms_version=terms.terms_version,
-            # Stage B items (vivekium feature 6), served so the screen never
-            # authors consent copy of its own.
-            items=consent_catalog.stage_payload(consent_catalog.STAGE_ASSESSMENT),
-            report_download_text=report_access.TICK_TEXT,
         ),
     )
 
@@ -1186,15 +1239,14 @@ async def accept_assessment_consent(
     session: AsyncSession = Depends(get_candidate_db),
 ) -> ConsentStateOut:
     """Record the candidate's acceptance (3.4). Only acceptance is recorded;
-    a decline stores nothing. Idempotent per session. Every Stage B item must
-    be ticked (vivekium feature 6)."""
+    a decline stores nothing. Idempotent per session. One tick, which the
+    server requires."""
     link, _job, conversation = await _candidate_conversation(session, user, link_id)
     consent = await assessment_consent.record_consent(
         session,
         conversation,
         candidate_id=link.candidate_id,
-        consent_keys=body.consent_keys,
-        report_download=body.report_download,
+        agreed=body.agreed,
     )
     return _consent_state(consent)
 

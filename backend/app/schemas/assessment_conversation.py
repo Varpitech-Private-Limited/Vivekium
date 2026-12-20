@@ -80,13 +80,6 @@ class ConsentTermsOut(BaseModel):
     consent_version: str
     privacy_policy_version: str
     terms_version: str
-    #: The Stage B per-item catalogue (vivekium feature 6), server-authored:
-    #: {key, stage, text, version} each. The screen renders these VERBATIM and
-    #: ticks them one at a time; acceptance stamps each item server-side.
-    items: list[dict] = []
-    #: The download tick's sentence, shown on its own line apart from the
-    #: items (V-13: one separate tick, never bundled).
-    report_download_text: str = ""
 
 
 class JoinStayAnswerIn(BaseModel):
@@ -99,19 +92,12 @@ class JoinStayAnswerIn(BaseModel):
 
 
 class AssessmentConsentIn(BaseModel):
-    """The Stage B items the candidate actually ticked.
-
-    The keys are sent rather than a single boolean because the record has to
-    be able to say each item was agreed to separately (vivekium feature 6).
-    The server refuses anything but the complete Stage B set.
-    """
+    """The one tick: agreement to the Terms of Service and Privacy Policy.
+    The server refuses `agreed: false`."""
 
     model_config = ConfigDict(extra="forbid")
 
-    consent_keys: list[str] = []
-    #: The separate download tick (V-13). Unticked is "Did not consent", and
-    #: the assessment proceeds either way.
-    report_download: bool = False
+    agreed: bool = False
 
 
 class ConsentStateOut(BaseModel):
@@ -193,6 +179,16 @@ class HistoryEntryOut(BaseModel):
 
     question: str
     answer: str
+
+
+class PreparationOut(BaseModel):
+    """The cheap read a browser polls while its questions are written.
+
+    `preparing`: keep polling. `ready`: call the start once. `failed`: the
+    preparation did not finish; show `message` and offer the start again."""
+
+    status: str
+    message: str | None = None
 
 
 class ConversationOut(BaseModel):

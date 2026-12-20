@@ -1,15 +1,15 @@
 # Proctoring
 
-**Status:** current. **Reviewed:** 2026-12-11. Implemented 2026-09-02 from the owner's proctoring specification v1.0 (owner: Manju, Hanulisa Technologies LLP); made browser-only on 2026-12-11 (register P-32, P-33). This file records where each rule is enforced.
+**Status:** current. **Reviewed:** 2026-12-21. Implemented 2026-09-02 from the owner's proctoring specification v1.0 (owner: Manju, Hanulisa Technologies LLP); made browser-only on 2026-12-11 (register P-32, P-33). This file records where each rule is enforced.
 
-Current behaviour in one paragraph: proctoring is browser integrity. Nothing is derived from picture or sound; the camera and microphone only feed the session recording ([SESSION_RECORDING.md](SESSION_RECORDING.md)). Each browser-detected malpractice is one of three attempts; at the third the exam waits, clock held, until the recruiter chooses continue or stop. A lost camera or microphone pauses the assessment (Path P). Every paused second is a row the server wrote in `assessment_pauses`.
+Current behaviour in one paragraph: proctoring is browser integrity. Nothing is derived from picture or sound; the camera and microphone only feed the session recording ([SESSION_RECORDING.md](SESSION_RECORDING.md)). Each browser-detected malpractice is one of three warned attempts; nothing a candidate does pauses or ends the assessment (owner 2026-12-21, register W-57), and every attempt and the recording go to the hiring team. A lost camera or microphone pauses the assessment (Path P). Every paused second is a row the server wrote in `assessment_pauses`.
 
 ## The seven principles, and where each one is enforced
 
 | # | Principle | Enforced by |
 |---|---|---|
 | P1 | Assessment media is stored; the PROCTORING module stores none | Media is written by ONE pipeline, `services/video/`, onto ONE table, `video_recordings`, encrypted at rest, retrievable only by an authorized hiring-team member inside the tenant, and reachable by candidate erasure and the job-closure purge. `backend/tests/test_proctoring_no_media.py` fails the build on a media write outside that pipeline, on a bucket name or object key crossing an API boundary, and on a scorer reaching the media package. |
-| P2 | No person acts during a live session, except on a held exam | There is no live proctor route. The one staff write is the continue or stop decision after the third attempt (P-33), `POST /proctoring/links/{link_id}/hold`, behind the `DECIDE_PROFILE` capability and audited. |
+| P2 | No person acts during a live session | There is no live proctor route and no staff write on a running session. `tests/test_assessment_hold_removed.py` keeps the removed hold routes gone. |
 | P3 | Proctoring never affects any score or ranking | Nothing under `services/proctoring/` is imported by any scorer, by Miti, by Siddhi, by the dashboard or by any ranking query. `backend/tests/test_proctoring_scoring_isolation.py` asserts the import graph. The report is appended to the V-HINT Analysis as its final, informational section and read nowhere else. |
 | P4 | Proctoring is mandatory | `services/proctoring/gate.require_active` runs first in both `start_conversation` and `respond`. There is no enable flag and no role bypass. The earlier optional screen-capture consent component was removed because it contradicted this principle and P1. |
 | P5 | The candidate is always informed | The rules screen renders the server's `candidate_rules` (`GET /proctoring/config`, composed by `phrasing.candidate_rules` from the same numbers the pipeline applies; no fallback text when they cannot load), and the consent screen requires an explicit "I understand and agree" and the timestamp lands on `proctoring_sessions.consented_at`, which is NOT NULL. |
@@ -50,20 +50,11 @@ Fairness rules (engineering choices, not owner statements):
 - A spoken answer is never judged as typing.
 - Fast typing is judged against the candidate's own pace. `QUICK_ANSWER_AFTER_GAP` is no keystroke for `quick_answer_gap_seconds` (90), then at least `quick_answer_min_chars` (100) within `quick_answer_max_seconds` (20). The numbers are starting points, not tuned on samples.
 
-Attempts one and two show a warning that holds the clock until acknowledged. The store of the counter being unreachable answers 503 rather than silently counting nothing.
+All three attempts show a warning that holds the clock until acknowledged; the third says it is the last. Every later attempt is recorded with `no_warning_left` and the assessment carries on. The store of the counter being unreachable answers 503 rather than silently counting nothing.
 
-## The hold and the recruiter's decision
+## No hold (owner, 2026-12-21)
 
-The third attempt opens a `recruiter_decision` pause row (`hold.py`). It has no cap. While it is open no answer is taken, and the candidate sees a waiting screen with the server's sentence. The heartbeat carries the hold, so a decision reaches the screen without a reload.
-
-The recruiter is told by email and sees the held assessments on the job page (`GET /proctoring/jobs/{job_id}/held`), with Continue and Stop. Both need `DECIDE_PROFILE`. Continue resumes; stop ends the session as terminated for warnings.
-
-Engineering choices, not owner statements:
-
-- The email goes to the job's creator when they hold the capability, otherwise to every active user of the tenant who does.
-- The candidate may close the page and return; the sweep does not abandon a held session.
-- After continue, later attempts are recorded without a second hold.
-- An undecided hold ends when the job closes (the hourly sweep).
+Assessments are never paused for a decision (register W-57, replacing P-33's recruiter hold). The hold module, its waiting screen, the job page's "Assessments waiting for your decision" card, the Continue and Stop routes, the email and its task were removed. Migration `0155` closed every open `recruiter_decision` pause. The reason stays in the pause CHECK, and `RECRUITER_CONTINUED`, `RECRUITER_STOPPED` and `HOLD_ENDED_AT_CLOSURE` stay in the catalogue, only so sessions from before still read.
 
 ## Path P, the device pause
 
@@ -103,7 +94,7 @@ number.
 
 `assessment_pauses` (migration 0125) and
 `services/assessment_conversation/pauses.py` are the one implementation, with
-four reasons: `device_loss` (above), `recruiter_decision` (the hold), `warning` (a Path B warning that does
+three reasons written today: `device_loss` (above), `warning` (a Path B warning that does
 not end the session opens one; `POST /proctoring/sessions/{id}/warnings/ack`
 closes it, capped at `assessment_warning_pause_max_seconds`, 30) and
 `transcription` (a spoken answer being transcribed). The turn timer reads the

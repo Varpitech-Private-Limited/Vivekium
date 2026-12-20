@@ -250,11 +250,11 @@ async def test_a_report_with_several_warnings_lists_each_with_its_number() -> No
                     await s.flush()
                     content = (await proctoring_report.generate(s, ps)).report_content
         assert "three times" in content["outcome"] or "three" in content["outcome"]
-        # P-33: the third attempt holds the exam for the hiring team.
+        # Owner 2026-12-21: the third attempt is the last warning, no hold.
         assert [row["what_the_system_did"] for row in content["activity_log"]] == [
             "Issued the first warning",
             "Issued the second warning",
-            "Paused the assessment for the hiring team's decision",
+            "Issued the third warning",
         ]
     finally:
         await _cleanup(factory, fx)

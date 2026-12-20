@@ -32,7 +32,7 @@ from app.models.proctoring import (
     OUTCOME_TERMINATED_WARNINGS,
 )
 from app.schemas.proctoring import EventBatchIn, EventIn
-from app.services.proctoring import catalog, ingestion, state, hold
+from app.services.proctoring import catalog, ingestion, state
 from app.services.proctoring import report as proctoring_report
 from app.services.proctoring.config import get_config
 
@@ -311,7 +311,7 @@ async def test_the_counter_is_shared_across_different_path_b_types() -> None:
                         )
                         if result.warning is not None:
                             numbers.append(result.warning.number)
-                    assert numbers == [1, 2]  # the third holds the exam instead
+                    assert numbers == [1, 2, 3]  # the third is the last warning
                     assert ps.warnings_used == CONFIG.max_warnings
     finally:
         await _cleanup(factory, fx)
@@ -485,7 +485,7 @@ async def test_the_counter_survives_a_lost_store_record_through_the_row_mirror()
                     )
                     assert result.warnings_used == CONFIG.max_warnings
                     assert result.termination is None
-                    assert result.hold is not None
+                    assert result.warning is not None and result.warning.final
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
@@ -508,32 +508,46 @@ async def _three_attempts(fx: _Fx, factory):
                 return result
 
 
-@pytest.mark.parametrize("decision,outcome", [
-    (hold.DECISION_CONTINUE, OUTCOME_ACTIVE),
-    (hold.DECISION_STOP, OUTCOME_TERMINATED_WARNINGS),
-])
 @pytest.mark.asyncio
-async def test_the_third_attempt_holds_and_the_recruiter_decides(decision, outcome) -> None:
+async def test_no_attempt_pauses_or_ends_the_assessment() -> None:
+    """Owner 2026-12-21 (walkthrough line 104): the third attempt is the last
+    warning and a fourth is recorded with no warning; the session stays
+    active, no clock stops for a decision, and every attempt is stored."""
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
         await _seed(factory, fx)
         from app.core.db import superadmin_scope
 
-        result = await _three_attempts(fx, factory)
-        assert result.hold is not None and result.termination is None
+        third = await _three_attempts(fx, factory)
+        assert third.termination is None
+        assert third.warning is not None and third.warning.number == CONFIG.max_warnings
+        assert third.warning.final is True
+        later = datetime.now(timezone.utc) + timedelta(minutes=30)
         async with factory() as s:
             async with s.begin():
                 async with superadmin_scope(s):
                     ps = await _load(s, fx)
-                    assert await hold.is_held(s, ps)
-                    now = datetime.now(timezone.utc) + timedelta(minutes=30)
-                    args = dict(actor_user_id=fx.user_id, now=now, enqueue=fx.enqueue)
-                    await hold.decide(s, ps, decision, **args)
-                    assert ps.outcome == outcome
-                    assert not await hold.is_held(s, ps)
-                    with pytest.raises(hold.NotHeld):
-                        await hold.decide(s, ps, decision, **args)
+                    fourth = await ingestion.ingest(
+                        s, ps, _batch(("FULLSCREEN_EXITED", 30_000)), now=later, enqueue=fx.enqueue,
+                    )
+                    assert fourth.warning is None and fourth.termination is None
+                    assert ps.outcome == OUTCOME_ACTIVE
+        async with factory() as s:
+            async with superadmin_scope(s):
+                reasons = (await s.execute(
+                    text("SELECT reason FROM assessment_pauses WHERE conversation_id = :c"),
+                    {"c": str(fx.conv_id)},
+                )).scalars().all()
+                attempts = (await s.execute(
+                    text(
+                        "SELECT count(*) FROM proctoring_events WHERE proctoring_session_id = :p "
+                        "AND event_type = 'FULLSCREEN_EXITED'"
+                    ),
+                    {"p": str(fx.ps_id)},
+                )).scalar_one()
+        assert "recruiter_decision" not in reasons
+        assert attempts == CONFIG.max_warnings + 1
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

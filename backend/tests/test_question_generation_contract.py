@@ -339,6 +339,44 @@ async def test_a_redelivered_task_keeps_the_questions_it_already_wrote(monkeypat
         await engine.dispose()
 
 
+class _OneUnanchorable(Router):
+    """The resume has no distinct item for the LAST evidence slot, on every
+    attempt: the incident of 2026-12-20 (`failures=1` three times)."""
+
+    async def __call__(self, task_type, messages, **kwargs):
+        raw = await super().__call__(task_type, messages, **kwargs)
+        if task_type == "format_composition" and "EVIDENCE-BASED" in messages[0]["content"]:
+            body = json.loads(raw)
+            body["questions"] = body["questions"][:-1]
+            return json.dumps(body)
+        return raw
+
+
+async def test_one_item_that_fails_every_attempt_is_repaired_alone(monkeypatch) -> None:
+    """One unanchorable slot is served as its prose question, recorded as
+    unanchored, after ONE anchoring pass rather than three."""
+    engine, factory = await _factory()
+    w = await _seed(factory, title="HR Manager", classification="NON_STEM", per_bucket=(3, 3, 3))
+    try:
+        router = _OneUnanchorable()
+        monkeypatch.setattr(llm_router, "invoke_llm", router)
+        result = await _generate(factory, w)
+        anchoring = [
+            task for task, messages in router.calls
+            if task == "format_composition" and "EVIDENCE-BASED" in messages[0]["content"]
+        ]
+        assert len(anchoring) == 1
+        assert len(result.composition["unanchored"]) == 1
+        rows = await _rows(factory, w)
+        assert len(rows) == len(result.rows) > 0
+        unanchored = [r for r in rows if r["ordinal"] in result.composition["unanchored"]]
+        assert unanchored[0]["question_type"] == types.SHORT_ANSWER
+        assert unanchored[0]["resume_anchor"] is None
+    finally:
+        await _drop(factory, w)
+        await engine.dispose()
+
+
 # ── No coding question, and the reason recorded ──────────────────────────────
 
 

@@ -87,7 +87,6 @@ import {
   JobPublishCard,
   type JobSetupStatus,
 } from "@/components/job-publish-card";
-import { HeldAssessmentsCard } from "@/components/proctoring/held-assessments-card";
 import { PPIReportModal } from "@/components/ppi-report-modal";
 import {
   MatchingReasoning,
@@ -1185,14 +1184,6 @@ export default function OrgJobDetailPage() {
           }}
           className={cn(tab !== "jd" && "hidden")}
         />
-      ) : null}
-
-      {/* The one monitoring setting. It stays editable after the freeze
-          (CONTRACT v10), so it sits after the posting chain, not inside it. */}
-      {job && canDecide ? (
-        <div className={cn("mb-6", tab !== "jd" && "hidden")}>
-          <HeldAssessmentsCard jobId={job.id} />
-        </div>
       ) : null}
 
       {/* Hiring intelligence (internal): the SWOT, outside the setup chain.

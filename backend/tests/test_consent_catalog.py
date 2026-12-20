@@ -19,18 +19,20 @@ from app.services import consent_catalog as cc
 # ── The catalogue is what the brief specifies ────────────────────────────────
 
 
-def test_the_catalogue_is_two_stages_and_seven_items():
-    # SEVEN since 2026-09-25: change request 23's optional cross-employer
-    # evidence reuse retired with the reuse it authorised
-    # (`consent_catalog.RETIRED_KEYS`, `tests/test_prefill_removed.py`).
-    assert len(cc.CONSENT_ITEMS) == 7
-    assert set(cc.STAGE_A_KEYS) == {
+def test_the_catalogue_is_the_two_registration_items():
+    # TWO since 2026-12-21: the five Stage B items asked before the
+    # assessment are replaced by the one agreement to the Terms (owner,
+    # walkthrough line 1246), and change request 23's item retired on
+    # 2026-09-25 (`consent_catalog.RETIRED_KEYS`).
+    assert [item.key for item in cc.CONSENT_ITEMS] == [
         "profile_retention",
         "media_and_records_access",
-    }
-    assert len(cc.STAGE_B_KEYS) == 5
-    # Feature 4's statutory tick rides in Stage B.
-    assert "statutory_identifier_verification" in cc.STAGE_B_KEYS
+    ]
+    assert set(cc.STAGE_A_KEYS) == {item.key for item in cc.CONSENT_ITEMS}
+    assert {
+        "job_scoped_assessment_data", "bgv_portability", "accuracy_declaration",
+        "hr_contact_dpdp", "statutory_identifier_verification",
+    } <= set(cc.RETIRED_KEYS)
 
 
 def test_only_the_briefs_own_registration_items_can_block():
@@ -42,7 +44,6 @@ def test_only_the_briefs_own_registration_items_can_block():
         "media_and_records_access",
     }
     assert all(cc.ITEMS_BY_KEY[key].required for key in cc.STAGE_A_KEYS)
-    assert all(cc.ITEMS_BY_KEY[key].required for key in cc.STAGE_B_KEYS)
 
 
 def test_a_retired_key_is_never_a_live_item():
@@ -69,27 +70,6 @@ def test_the_wording_rules_hold_inside_the_catalogue():
         assert "employer clients registered on the platform" in (
             cc.ITEMS_BY_KEY[key].text
         ), key
-
-
-def test_the_statutory_tick_stores_no_numbers_by_its_own_words():
-    text_ = cc.ITEMS_BY_KEY["statutory_identifier_verification"].text
-    assert "No identification numbers are collected" in text_
-
-
-def test_catalogue_payload_is_served_verbatim():
-    payload = cc.catalogue_payload()
-    assert [p["key"] for p in payload] == [i.key for i in cc.CONSENT_ITEMS]
-    assert all(
-        set(p) == {"key", "stage", "text", "version", "required"} for p in payload
-    )
-
-
-def test_stage_payload_is_the_catalogue_filtered_and_nothing_else():
-    served = cc.stage_payload(cc.STAGE_ASSESSMENT)
-    assert [p["key"] for p in served] == list(cc.STAGE_B_KEYS)
-    assert served == [
-        p for p in cc.catalogue_payload() if p["stage"] == cc.STAGE_ASSESSMENT
-    ]
 
 
 # ── The wording ledger: an edit without a version bump fails here ───────────
@@ -276,8 +256,6 @@ def test_record_read_and_reaffirm() -> None:
     assert len(first) == len(cc.CONSENT_ITEMS)
     for key in cc.STAGE_A_KEYS:
         assert by_key_first[key]["consented_at"] is not None, key
-    for key in cc.STAGE_B_KEYS:
-        assert by_key_first[key]["consented_at"] is None, key
 
     # The re-affirmed stamp moved; the untouched one did not; no duplicates.
     assert (
@@ -295,9 +273,6 @@ def test_record_read_and_reaffirm() -> None:
     for key in cc.STAGE_A_KEYS:
         assert by_key_second[key]["consented_version"] == cc.ITEMS_BY_KEY[key].version
         assert by_key_second[key]["wording_current"] is True
-    for key in cc.STAGE_B_KEYS:
-        assert by_key_first[key]["consented_version"] is None
-        assert by_key_first[key]["wording_current"] is False
 
     # THE HISTORY IS THE POINT OF 0117. Two Stage A grants plus the
     # re-affirmation is THREE acts, where the standing rows are two: the

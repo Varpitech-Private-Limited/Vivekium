@@ -318,7 +318,7 @@ def test_the_activity_log_is_chronological_and_says_what_the_system_did() -> Non
     assert times == sorted(times)
     actions = {row["what_the_system_did"] for row in content["activity_log"]}
     assert "Issued the first warning" in actions
-    assert "Paused the assessment for the hiring team's decision" in actions
+    assert "Issued the third warning" in actions
     assert "Noted it" in actions
 
 

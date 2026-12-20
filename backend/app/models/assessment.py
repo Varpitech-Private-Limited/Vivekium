@@ -465,6 +465,10 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     questions_requested_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
+    # When the last generation run FAILED (migration 0155). Cleared by the
+    # next request. With no questions written, the candidate sees a terminal
+    # "could not prepare" state with a retry, never an endless "preparing".
+    questions_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # ── Credit reconciliation (migration 0026) ───────────────────────────────
     # The daily reconciliation job charges an abandoned assessment once and only

@@ -92,6 +92,10 @@ MATCHING = "matching.run"
 #: write that must observe the first one's result, above all a skills edit
 #: arriving while a candidate's start is locking the contract.
 SKILLS = "job_skills.contract"
+#: One question generation per APPLICATION at a time (a lease, REL-D12): a
+#: start past the redispatch window or a retry must not pay for the same set
+#: twice. The subject is the `job_candidate_links.id`.
+QUESTIONS = "assessment_questions.generate"
 #: One Yukti reading of a LINK at a time. The subject is the
 #: `job_candidate_links.id`. Two writers reach the same link independently: a
 #: job's matching run (`pickready.run_matching`, which holds MATCHING for the

@@ -12,6 +12,7 @@ const TERMS = [
   ["Using Vivekium", "You may use Vivekium only through an authorised account and for lawful candidate and people operations. Keep account credentials secure, provide accurate information and promptly remove access for people who no longer need it."],
   ["Customer responsibility", "Customers decide which roles to publish, which candidates to progress and what messages to send. AI output is decision support and must be reviewed by an authorised team member. Customers are responsible for having a lawful basis and giving required notices for data they upload or ask Vivekium to process."],
   ["Candidate responsibility", "Candidates must submit information they reasonably believe is accurate and must not impersonate another person. Assessment and validation responses should be their own unless the workflow expressly permits assistance."],
+  ["Assessments", "When you take an assessment, your camera and microphone record the session, audio and video. Spoken answers are converted to text and only the text is kept. Copying and pasting are blocked and each attempt is recorded. Your answers, the recording and the reports prepared from them are shared with the employer that invited you, for that job only. That employer may view and download your reports for that job and may not use them for another job or purpose without your consent; you can withdraw download consent from your candidate page. The reports and the recording are removed when the employer closes the job. Starting an assessment means you agree to these terms and to the Privacy Policy."],
   ["Plans and payment", "Vivekium plans are charged in Indian rupees at the displayed plan price plus GST. There is no setup fee, annual commitment or lock-in. The customer may cancel at any time; cancellation stops future renewals at the end of the paid period. Reports are shared across all open jobs. Each plan includes a fixed number of reports. Reports you have not used roll over for three months after your purchase. When you have used your reports, you can renew the plan for another month, or move to a larger plan, at any time. The Trial is available once for each new customer."],
   ["Acceptable use", "Do not attempt to bypass access controls, scrape private workspaces, reverse engineer security measures, upload malware, interfere with service availability, use the service for unlawful discrimination or submit information you are not entitled to share."],
   ["Intellectual property", "Vivekium, the Tatva Assessment, the V-HINT Analysis, product design, software and platform content belong to Vivekium or its licensors. Customers and candidates retain rights in the information they submit and grant the limited permission needed to operate the requested service."],
@@ -29,7 +30,7 @@ export default function TermsPage() {
       <p className="mt-5 type-lead">
         These terms govern access to Vivekium. A signed customer agreement or order form may add commercial terms; if it conflicts with this page, the signed document controls for that customer.
       </p>
-      <p className="mt-3 text-sm">Effective: 19 December 2026</p>
+      <p className="mt-3 text-sm">Effective: 21 December 2026</p>
       <div className="mt-12 space-y-10">
         {TERMS.map(([title, body], index) => (
           <section key={title}>

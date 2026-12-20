@@ -16,6 +16,15 @@ Precedence when two entries disagree: the later dated entry wins; an owner state
 
 ---
 
+## Owner statement of 2026-12-21 (walkthrough 1: the assessment)
+
+Built 2026-12-21 on the assessment lane, not released.
+
+| ID | Decision | Replaces | Where |
+|---|---|---|---|
+| W-57 | **Assessments are never paused.** Every candidate finishes the assessment despite warnings; the attempts, the warnings and the video with audio are still recorded and given to the hiring team. The three attempts are all warnings; later ones are recorded without one. The recruiter's hold, its waiting screen, the "Assessments waiting for your decision" card with Continue and Stop, its email and its task are removed (walkthrough line 104). The device pause (a lost camera or microphone, Path P) stays: it is a technical failure, not a malpractice, and without the camera there is no recording to give the team. | The hold after the third attempt in P-33 | [../spec/PROCTORING.md](../spec/PROCTORING.md), [../history/removal-assessment-hold-2026-12-21.md](../history/removal-assessment-hold-2026-12-21.md), `tests/test_assessment_hold_removed.py` |
+| W-58 | **One consent tick before the assessment:** "I agree to Vivekium's Terms of Service and Privacy Policy", both linked. The per-item list (the five Stage B items) and the optional "copy of my analysis" tick are removed (walkthrough line 1246). The Terms state what the session records and that the employer may download this job's reports for this job only, so the agreement records the download consent (V-13) as given; the candidate can still withdraw it. | The separate download tick in V-13 and the per-item Stage B consents | `services/assessment_consent.py`, `services/consent_catalog.py` (`RETIRED_KEYS`), `frontend/app/(public)/terms/page.tsx`, [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) section 11 |
+
 ## Owner statement of 2026-12-20 (leadership, departments, internal skill matrix)
 
 Released to production on 2026-12-20 ([record](../verification/LEADERSHIP_RELEASE_2026-12-20.md)).

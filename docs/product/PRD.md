@@ -93,7 +93,7 @@ Detail and the state tables: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.
 - **Project Evidence Intelligence.** Optional projects (name, up to 100 words, files and/or a public repository link) are turned into decomposed derived evidence; originals are deleted after the evidence is persisted. Absence is never penalised; strength is a word. See [../spec/PROJECT_EVIDENCE_INTELLIGENCE.md](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md).
 - **One identity.** One person has one candidate record, linked at sign-in on a verified address. Delete My Profile erases the record and the Firebase identity.
 - **Deleting a company archives it** (register W-43). The company is hidden, its users are disabled and their sessions end, its open jobs close, its invoices and payment ledger are kept, and its candidates stay linked to it, invisible to every other company. Its stored files are erased after `TENANT_ARCHIVE_OBJECT_RETENTION_DAYS` (30) by a nightly sweep. Nothing restores it, and there is no hard delete.
-- **Consent.** Per-item consent catalogue with versioned text; assessment retention consents gate downloads of the report and the recording.
+- **Consent.** Registration consents are a versioned per-item catalogue; before the assessment the candidate ticks one agreement to the Terms of Service and Privacy Policy, which records the download consent for that job's reports.
 - **Messages and updates.** A candidate is told in the Updates feed (a fixed catalogue, no model, no number) and can chat with the company; recruiters write through one outbound email path.
 
 ## 8. Resume reading and ranking (Yukti)

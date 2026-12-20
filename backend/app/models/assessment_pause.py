@@ -12,9 +12,10 @@ parts of the product:
                     (the voice answer route)
     warning         a blocking proctoring warning is on the screen
     recruiter_decision
-                    the third malpractice attempt: the exam waits, its clock
-                    held, until the recruiter chooses continue or stop (P-33;
-                    no cap, `services/proctoring/hold.py`)
+                    HISTORICAL. The recruiter's hold after the third attempt,
+                    removed 2026-12-21 (assessments are never paused); every
+                    open row was closed by migration 0155 and none is written.
+                    The CHECK keeps admitting the reason so those rows read.
 
 They share this table because the question the turn timer asks is the same
 for all three ("how much of this turn was the clock stopped for"), and three
@@ -52,10 +53,7 @@ from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
 PAUSE_DEVICE_LOSS = "device_loss"
 PAUSE_TRANSCRIPTION = "transcription"
 PAUSE_WARNING = "warning"
-PAUSE_RECRUITER_DECISION = "recruiter_decision"
-PAUSE_REASONS: tuple[str, ...] = (
-    PAUSE_DEVICE_LOSS, PAUSE_TRANSCRIPTION, PAUSE_WARNING, PAUSE_RECRUITER_DECISION
-)
+PAUSE_REASONS: tuple[str, ...] = (PAUSE_DEVICE_LOSS, PAUSE_TRANSCRIPTION, PAUSE_WARNING)
 
 
 class AssessmentPause(Base, UUIDPKMixin, CreatedAtMixin):

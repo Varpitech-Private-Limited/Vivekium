@@ -66,7 +66,6 @@ from app.models.assessment import AssessmentConversation
 from app.models.assessment_pause import (
     PAUSE_DEVICE_LOSS,
     PAUSE_REASONS,
-    PAUSE_RECRUITER_DECISION,
     PAUSE_TRANSCRIPTION,
     PAUSE_WARNING,
     AssessmentPause,
@@ -76,7 +75,6 @@ __all__ = [
     "PAUSE_DEVICE_LOSS",
     "PAUSE_TRANSCRIPTION",
     "PAUSE_WARNING",
-    "PAUSE_RECRUITER_DECISION",
     "PAUSE_REASONS",
     "Interval",
     "UnknownPauseReason",
