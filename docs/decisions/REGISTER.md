@@ -18,7 +18,7 @@ Precedence when two entries disagree: the later dated entry wins; an owner state
 
 ## Owner statement of 2026-12-20 (leadership, departments, internal skill matrix)
 
-Rows are built, not released. The release record goes in [../verification/](../verification/).
+Released to production on 2026-12-20 ([record](../verification/LEADERSHIP_RELEASE_2026-12-20.md)).
 
 | ID | Decision | Replaces | Where |
 |---|---|---|---|
@@ -337,7 +337,7 @@ The owner pre-approved every decision needed to complete the production defect m
 | ID | Decision | Status | Where |
 |---|---|---|---|
 | J-01 | Skills are drafted by Sutra from the JD (and the saved SWOT and Company Profile when they exist). The team edits and saves them: at most five per bucket (Must-have, Nice-to-have, Behavioural). No matrix, weight, priority or grade per skill is ever shown. | Implemented | [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md) |
-| J-02 | The **Final Job Posting** (the JD, the grade and experience band in words, the company narrative) is previewed by the recruiter before publish. **Owner statements 2026-11-02 and 2026-12-20 (W-56):** the Must-have, Nice-to-have and Behavioural skill tiers are internal, for the team's categorisation and the agents' scoring. No public, candidate-facing or preview payload (`/jobs/public/{id}`, `/portal/jobs`, the employer page's open roles, `posting-preview`) carries a skill name or tier and no page renders them; the database, assessment, matching and ranking keep all three. The JD's own AI-written Skills section is unchanged. | Implemented (built, not released) | `api/job_setup.py` (`posting-preview`), `tests/test_posting_preview.py` |
+| J-02 | The **Final Job Posting** (the JD, the grade and experience band in words, the company narrative) is previewed by the recruiter before publish. **Owner statements 2026-11-02 and 2026-12-20 (W-56):** the Must-have, Nice-to-have and Behavioural skill tiers are internal, for the team's categorisation and the agents' scoring. No public, candidate-facing or preview payload (`/jobs/public/{id}`, `/portal/jobs`, the employer page's open roles, `posting-preview`) carries a skill name or tier and no page renders them; the database, assessment, matching and ranking keep all three. The JD's own AI-written Skills section is unchanged. | Implemented (released 2026-12-20) | `api/job_setup.py` (`posting-preview`), `tests/test_posting_preview.py` |
 | J-03 | The first genuine application **freezes** the JD, title, experience band, grade and Skills, in the same transaction as the application. Refusals are one dated sentence (409). A sourced upload, databank link or invitation never freezes. | Implemented | `test_freeze_at_application.py` |
 | J-04 | Candidates are assessed and graded against the locked contract snapshot (`assessment_contract`), never live skill rows. A snapshot is insert-only. | Implemented | `services/assessment_contract.py` |
 | J-05 | Save Skills makes exactly one Sutra call (the recorded exception to "no slow work in a request"), before any write, and never holds the lock across it. | Implemented | `services/skills.py` |
