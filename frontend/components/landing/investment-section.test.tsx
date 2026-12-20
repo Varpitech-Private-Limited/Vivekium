@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ apiGet: vi.fn() }));
 vi.mock("@/lib/api", () => api);
-import { InvestmentSection } from "./investment-section";
+import { InvestmentSection, PLAN_TERMS } from "./investment-section";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -61,7 +61,22 @@ describe("the landing price list", () => {
     expect(plans()).toEqual(expected);
     expect(screen.queryByRole("alert")).toBeNull();
     const text = document.body.textContent ?? "";
-    expect(text).toContain("Prices are per report, excluding GST.");
-    expect(text).toContain("Each plan includes a fixed number of reports. Reports you have not used roll over for three months after your purchase. When you have used your reports, you can renew the plan for another month, or move to a larger plan, at any time. The Trial is available once for each new customer.");
+    expect(text).toContain("Prices, excluding GST");
+    expect(text).toContain(PLAN_TERMS);
+    expect(text).not.toMatch(/fixed number of reports|One report covers|Join and Stay/);
+  });
+});
+
+describe("the plan label", () => {
+  it("reads the label the billing API sends, and falls back to the same wording", async () => {
+    api.apiGet.mockResolvedValueOnce({
+      ...published,
+      plans: published.plans.map((p) => (p.id === "starter" ? { ...p, label: "Label from the API" } : p)),
+    });
+    render(<InvestmentSection />);
+    await waitFor(() => expect(screen.getByText("Label from the API")).toBeTruthy());
+    const trial = within(screen.getByRole("list", { name: "Plans" })).getAllByRole("listitem")[0];
+    expect(trial.textContent).toContain("First Time Purchase");
+    expect(trial.textContent).toContain("Valid for 30 days");
   });
 });

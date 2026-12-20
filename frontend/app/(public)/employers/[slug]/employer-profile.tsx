@@ -26,7 +26,6 @@ import { Separator } from "@/components/ui/separator";
 import { EmptyState, ErrorState, LoadingCards } from "@/components/page-primitives";
 import { JsonLd, compact } from "@/components/json-ld";
 import { SITE_URL } from "@/lib/site";
-import { FadeIn, Stagger, StaggerItem } from "@/components/motion";
 import { experienceBandText } from "@/components/job-posting";
 
 /** Mirrors `schemas.employer_pages.EmployerOpenRoleOut`. */
@@ -200,13 +199,10 @@ export function EmployerProfile({ slug }: { slug: string }) {
           aria-hidden="true"
           className="absolute -top-40 left-1/2 h-[28rem] w-[44rem] -translate-x-1/2 rounded-full bg-navy-600/15 blur-[120px]"
         />
-        <FadeIn className="relative mx-auto max-w-5xl px-6 lg:px-10">
+        <div className="relative mx-auto max-w-5xl px-6 lg:px-10">
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="min-w-0">
-              <p className="type-eyebrow text-teal-700">
-                Employer page
-              </p>
-              <h1 className="mt-3 type-section-title">
+              <h1 className="type-section-title">
                 {data.name}
               </h1>
               {data.industry ? (
@@ -226,14 +222,14 @@ export function EmployerProfile({ slug }: { slug: string }) {
               </Button>
             ) : null}
           </div>
-        </FadeIn>
+        </div>
       </section>
 
       {sections.length > 0 ? (
         <section className="mx-auto max-w-5xl px-6 py-12 lg:px-10">
-          <Stagger className="grid gap-4 lg:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-3">
             {sections.map((section) => (
-              <StaggerItem key={section.key}>
+              <div key={section.key}>
                 <Card className="h-full shadow-card">
                   <CardContent className="p-6">
                     <section.icon
@@ -248,15 +244,15 @@ export function EmployerProfile({ slug }: { slug: string }) {
                     </p>
                   </CardContent>
                 </Card>
-              </StaggerItem>
+              </div>
             ))}
-          </Stagger>
+          </div>
         </section>
       ) : null}
 
       <section className="mx-auto max-w-5xl px-6 pb-20 lg:px-10">
         {sections.length > 0 ? <Separator className="mb-10" /> : null}
-        <FadeIn>
+        <div>
           <div className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-teal-700" aria-hidden="true" />
             <h2 className="text-2xl font-semibold">Careers at {data.name}</h2>
@@ -265,7 +261,7 @@ export function EmployerProfile({ slug }: { slug: string }) {
             Every application goes straight to the hiring team through
             Vivekium.
           </p>
-        </FadeIn>
+        </div>
 
         {data.open_roles.length === 0 ? (
           <div className="mt-6">
@@ -276,14 +272,14 @@ export function EmployerProfile({ slug }: { slug: string }) {
             />
           </div>
         ) : (
-          <Stagger className="mt-6 grid gap-4 sm:grid-cols-2">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2">
             {data.open_roles.map((role) => {
               const band = experienceBandText(
                 role.experience_min_years,
                 role.experience_max_years
               );
               return (
-                <StaggerItem key={role.id}>
+                <div key={role.id}>
                   <Card className="h-full shadow-card transition-shadow duration-150 hover:shadow-card-hover">
                     <CardContent className="flex h-full flex-col gap-3 p-6">
                       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -306,10 +302,10 @@ export function EmployerProfile({ slug }: { slug: string }) {
                       </div>
                     </CardContent>
                   </Card>
-                </StaggerItem>
+                </div>
               );
             })}
-          </Stagger>
+          </div>
         )}
       </section>
     </>

@@ -1,47 +1,46 @@
 import type { Metadata } from "next";
 
-import { FadeIn, Stagger, StaggerItem } from "@/components/motion";
-import { Badge } from "@/components/ui/badge";
+import { Band, BandHeading } from "@/components/landing/band";
 import { publicPageMetadata } from "@/lib/site";
 
 export const metadata: Metadata = publicPageMetadata({
   path: "/insights",
   title: "Insights",
-  description:
-    "Practical thinking on evidence-led candidate decisions, assessment and trust.",
+  description: "Practical thinking from the Vivekium team on evidence-led candidate decisions, assessment and trust.",
 });
 
 const ARTICLES = [
-  ["Decision quality", "Why a shortlist needs evidence, not another score", "A score compresses uncertainty. A good decision profile names it, connects it to evidence and gives the interviewer a useful next question."],
+  ["Decision quality", "Why a shortlist needs evidence, not another score", "A score compresses uncertainty. A good candidate analysis names it, connects it to evidence and gives the interviewer a useful next question."],
   ["Candidate trust", "Consent should feel like a choice, not a buried checkbox", "Clear purpose, retention and withdrawal language is part of the product experience. It tells a candidate what happens before they share anything."],
-  ["Interviews", "The interview should begin where the report ends", "When known strengths and open questions are already visible, the panel can spend its limited time testing judgment rather than repeating the resume."],
-  ["AI operations", "What adaptive matching should learn - and what it should never decide", "Customer patterns can improve future relevance, but protected characteristics and final decisions must remain outside the model's authority."],
-  ["People analytics", "Words make ratings usable", "A stable set of verbal bands creates a common language across role match, behaviour and technical depth without pretending that a person is a decimal."],
+  ["Interviews", "The interview should begin where the report ends", "When known strengths and open questions are already visible, the panel can spend its limited time testing judgement rather than repeating the resume."],
   ["Operating model", "Why one evidence trail beats six disconnected tools", "Context is lost at every hand-off. One continuous trail makes approvals, communication and later review easier to explain."],
 ] as const;
 
 export default function InsightsPage() {
   return (
-    <main id="main" className="mx-auto max-w-6xl px-6 py-20 lg:px-10 lg:py-28">
-      <FadeIn className="max-w-3xl">
-        <p className="type-eyebrow text-teal-700">Vivekium Insights</p>
-        <h1 className="mt-4 type-display">Better evidence. Better conversations.</h1>
-        <p className="mt-6 type-lead">
-          Practical notes for people teams building faster, clearer and more accountable candidate decisions.
-        </p>
-      </FadeIn>
-      <Stagger className="mt-14 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {ARTICLES.map(([tag, title, body]) => (
-          <StaggerItem key={title}>
-            <article className="flex h-full flex-col rounded-2xl border border-border bg-surface p-7 shadow-card">
-              <Badge variant="outline" className="self-start">{tag}</Badge>
-              <h2 className="mt-6 text-xl font-semibold">{title}</h2>
-              <p className="mt-4 text-sm leading-7">{body}</p>
-              <p className="mt-auto pt-8 type-eyebrow text-teal-700">Vivekium editorial</p>
-            </article>
-          </StaggerItem>
-        ))}
-      </Stagger>
+    <main id="main">
+      <Band tone="canvas" labelledBy="insights-title">
+        <BandHeading as="h1" id="insights-title" title="Insights">
+          <p>
+            Practical notes from the Vivekium team for people leaders who want faster, clearer and more accountable
+            decisions about the candidates they appoint.
+          </p>
+        </BandHeading>
+        <ul className="mt-12 border-t border-border">
+          {ARTICLES.map(([topic, title, body]) => (
+            <li
+              key={title}
+              className="grid gap-2 border-b border-border py-8 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] md:gap-10"
+            >
+              <p className="font-semibold text-ink">{topic}</p>
+              <article>
+                <h2 className="font-display text-title text-ink">{title}</h2>
+                <p className="mt-3 text-prose-lg text-ink">{body}</p>
+              </article>
+            </li>
+          ))}
+        </ul>
+      </Band>
     </main>
   );
 }

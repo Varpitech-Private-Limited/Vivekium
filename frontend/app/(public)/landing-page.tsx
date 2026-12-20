@@ -1,4 +1,4 @@
-import { HomeSummary } from "@/components/landing/home-summary";
+import { CtaBand, JourneySection, ProblemSection, ReportTeaser } from "@/components/landing/home-sections";
 import { LandingHero } from "@/components/landing/landing-hero";
 
 import { LandingView } from "./landing-view";
@@ -6,8 +6,9 @@ import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
 
 /**
- * The home page (docs/product/LANDING_PAGE.md section 4): the cover with the
- * city drawing and a short way into each page. The rest of the rule book lives on /why, /report,
+ * The home page (docs/product/LANDING_PAGE.md section 4): the promise and the
+ * product, the problem Vivekium solves, how a role moves through it, what the
+ * V-HINT Analysis holds, and the way to a demo. Detail lives on /why, /report,
  * /company, /investment and /demo.
  */
 export function LandingPage() {
@@ -24,7 +25,10 @@ export function LandingPage() {
 
       <main id="main" className="flex-1">
         <LandingHero />
-        <HomeSummary />
+        <ProblemSection />
+        <JourneySection />
+        <ReportTeaser />
+        <CtaBand />
       </main>
 
       <SiteFooter />

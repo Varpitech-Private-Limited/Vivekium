@@ -65,6 +65,22 @@ The public landing pages use light and dark bands. A dark band (`.band-dark`
 in `frontend/app/globals.css`) re-points the same tokens as the footer: navy
 with cream text in light mode, near black with white text in dark mode (V-35).
 
+The public site is a calm enterprise marketing site (owner, 2026-12-21):
+
+- Every page has one h1. A section is a heading, a real explanatory paragraph
+  that runs the full container width, then one component chosen for its
+  content: a comparison table, a stepper for a sequence, full-width expandable
+  panels for detail, a ruled definition list, tabs for parallel views, a form.
+  Never three equal cards with a title and two lines.
+- No kicker or eyebrow label above any heading (`type-eyebrow` is not used on
+  public pages), no heading ends with a full stop, and no dot separators
+  inside headings. Dot separators belong only in metadata lines.
+- The home hero is the promise, a paragraph, two actions and an illustrative
+  render of the V-HINT Analysis screen (`components/landing/report-preview.tsx`).
+  No drawing, no animation.
+- Comparison tables (`components/landing/compare-table.tsx`) have fixed column
+  widths, wrap text inside cells and stack each row below 768 px.
+
 ## 3. Brand mark
 
 The Vivekium mark is four navy directional chevrons around one teal evidence
@@ -72,7 +88,9 @@ point. The shared vector geometry is used in the header lockup, browser icon,
 Apple touch icon and social card. Do not embed the supplied raster references
 in the product and do not restore their purple centre.
 
-The wordmark reads `Vivekium`. Product-facing copy must not use ReadyPick as a
+The wordmark reads `Vivekium` in Fraunces, and both i dots are drawn in the
+same teal as the evidence point at the centre of the mark (owner,
+2026-12-21; `Wordmark` in `components/brand/logo.tsx`). Product-facing copy must not use ReadyPick as a
 brand name. Infrastructure identifiers may retain the legacy name until they
 are migrated independently.
 
@@ -141,13 +159,14 @@ states use their semantic ramps and never masquerade as evidence grades.
 ## 8. Motion and interaction
 
 Motion explains state change. Use short opacity, colour and small positional
-transitions. Nothing enters on load or on scroll (U-01); the landing page's
-kite chart is drawn in its final state (V-37). Three owner-approved exceptions
-loop: the Vivekium AI mark while it works (U-07), the product walkthrough,
-which can be paused (U-05), and the curved screen band on the home page
-(U-11); the cover drawing also shifts slightly with the pointer. All stop
-under reduced motion. Otherwise avoid decorative looping motion, spring
-overshoot, parallax and large transforms. Respect `prefers-reduced-motion`.
+transitions. Nothing enters on load or on scroll (U-01); the public site's
+kite chart is drawn in its final state (V-37). One owner-approved exception
+loops: the Vivekium AI mark while it works (U-07). It stops under reduced
+motion. The home page's cover drawing and its pointer shift are withdrawn
+(owner, 2026-12-21, replacing U-11). On the public site, motion is limited to
+expanding a panel, switching a tab and hover. Otherwise avoid decorative
+looping motion, spring overshoot, parallax and large transforms. Respect
+`prefers-reduced-motion`.
 
 Keyboard focus is visible on every interactive element. Dialogs restore focus,
 menus support arrow-key behaviour through their primitives, and async states

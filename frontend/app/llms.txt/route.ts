@@ -32,12 +32,12 @@ import sitemap from "../sitemap";
  * the missing sentence visible.
  */
 const NOTES: Record<string, string> = {
-  "/": "Home page: the promise and a sample V-HINT Analysis.",
-  "/why": "Why Vivekium: the four parameters, and the seven purposes of the platform.",
-  "/report": "The V-HINT Analysis with a fictional sample, background verification and trust.",
-  "/company": "Who is behind Vivekium.",
-  "/investment": "Plans and prices: a fixed number of reports per plan.",
-  "/demo": "The Book Demo request.",
+  "/": "Home page: what Vivekium does, how a role moves through it and what the V-HINT Analysis holds.",
+  "/why": "Why companies choose Vivekium, the five job levels and what changes for each role in the team.",
+  "/report": "The V-HINT Analysis: what it contains, the four parameters, background verification and data care.",
+  "/company": "Varpitech, our beliefs, leadership, team and address.",
+  "/investment": "Plans and prices, excluding GST.",
+  "/demo": "Book a product demo with the Vivekium team.",
   "/privacy": "Privacy notice.",
   "/terms": "Terms of use.",
 };
