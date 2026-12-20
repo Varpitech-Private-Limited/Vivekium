@@ -17,7 +17,7 @@ import pytest
 from sqlalchemy import select, text
 
 from app.services.resume_storage import ResumeAsset
-from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION
+from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION, complete_profile
 
 
 def _asset(url: str) -> ResumeAsset:
@@ -34,7 +34,8 @@ FORM_ANSWERS = {
     "total_experience": "6 Years 2 Months",
     "current_ctc": "18 LPA",
     "expected_ctc": "26 LPA",
-    "notice_period": "Maximum of 30 Days",
+    "notice_period": "30 days",
+    "joining_date": "2026-09-01",
     "shift_preference": ["Day Shift", "Not A Real Option"],
     "declaration_accepted": True,
     "declaration_full_name": "Open Applicant",
@@ -259,7 +260,7 @@ async def test_apply_snapshots_the_profile_form_onto_the_application(monkeypatch
                     )).scalar_one()
 
         assert profile.aspects_json["current_city"] == "Bengaluru"
-        assert profile.aspects_json["notice_period"] == "Maximum of 30 Days"
+        assert profile.aspects_json["notice_period"] == "30 days"
         assert profile.aspects_completed_at is not None
         # The declaration carries the Databank consent. It is written when My
         # Profile is saved, where its wording is shown; the apply never writes it.
@@ -292,6 +293,7 @@ async def test_main_resume_replaces_without_rewriting_past_applications(monkeypa
     fx = _Fixture()
     try:
         await _seed(factory, fx)
+        await complete_profile(factory, fx.cand_id)
         user = _user(fx)
 
         async with factory() as s:

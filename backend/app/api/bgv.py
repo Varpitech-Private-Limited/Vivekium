@@ -72,7 +72,11 @@ from app.models.bgv_verification import (
     VERIFICATION_VERIFIED,
 )
 from app.models.conversation import CHANNEL_EMAIL, DELIVERY_SENT, PARTY_RECRUITER
-from app.models.employment import BACKGROUND_EXPERIENCED, EMPLOYMENT_BACKGROUNDS
+from app.models.employment import (
+    BACKGROUND_EXPERIENCED,
+    BACKGROUND_FRESHER,
+    EMPLOYMENT_BACKGROUNDS,
+)
 from app.schemas.bgv_workflow import (
     BGVDocumentOut,
     BGVDocumentsOut,
@@ -306,15 +310,22 @@ async def append_employer_route(
     deleted comes back.
     """
     candidate_id = await _candidate_id_for(session, user)
-    finalized_at = (
+    row = (
         await session.execute(
             text(
-                "SELECT employment_history_finalized_at FROM candidates "
-                "WHERE id = :cid"
+                "SELECT employment_history_finalized_at, employment_background "
+                "FROM candidates WHERE id = :cid"
             ),
             {"cid": str(candidate_id)},
         )
-    ).scalar()
+    ).one()
+    finalized_at, background = row
+    if background == BACKGROUND_FRESHER:
+        # Owner 2026-12-21: a fresher has no employment section at all.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You told us you are a fresher, so there is no previous employer to add.",
+        )
     if finalized_at is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

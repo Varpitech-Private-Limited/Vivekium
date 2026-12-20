@@ -307,7 +307,7 @@ VALIDATION = {
     "current_ctc": f"{AMOUNT} {SENTINEL}",
     "expected_ctc": f"{AMOUNT} {SENTINEL}",
     "notice_period": "30 days",
-    "document_readiness": "All documents ready",
+    "documents_available": ["PAN card"],
 }
 
 

@@ -109,7 +109,7 @@ function ApplicationCard({ application, focused, onWithdraw }: { application: Ap
     setBusy(true);
     try {
       await act((draft) => advance(draft, application.id, result));
-      toast({ title: "Status moved forward", description: "See Updates and Emails for what the candidate receives." });
+      toast({ title: "Status moved forward", description: "See Updates for what the candidate receives." });
     } catch (refused) {
       toast({ title: "The status did not change", description: refused instanceof Error ? refused.message : undefined, variant: "destructive" });
     } finally {

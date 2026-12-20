@@ -3,8 +3,9 @@
 // Background verification on My Profile (add-features spec 2026-09-05,
 // Candidate Verification).
 //
-// The candidate names their previous two employers' departmental mailboxes
-// (hr@, careers@, resumes@ on the company's own domain), sends one inquiry
+// The candidate names their previous two employers' HR Email addresses
+// (hr@, careers@, resumes@ on the company's own domain), hidden entirely for a
+// fresher, sends one inquiry
 // each, and controls which employer they share the result with. Following up
 // with an unresponsive employer is the candidate's own responsibility, and
 // the card says so plainly. Every state is a word, never a number.
@@ -173,6 +174,10 @@ export function BackgroundVerificationCard() {
     }
   };
 
+  // A fresher has no previous employer, so there is nothing to verify and no
+  // form to fill (owner 2026-12-21).
+  if (data?.background === "fresher") return null;
+
   return (
     <Card>
       <CardHeader>
@@ -181,8 +186,8 @@ export function BackgroundVerificationCard() {
           Background verification
         </CardTitle>
         <CardDescription>
-          Add your previous two employers&apos; departmental mailboxes (such as
-          hr@ or careers@ on the company&apos;s own domain). We send one
+          Add the HR Email of your previous two employers (such as hr@ or
+          careers@ on the company&apos;s own domain). We send one
           verification inquiry each; ensuring the employer replies is your
           responsibility. Results stay on your profile and an employer sees
           them only when you share with that employer.
@@ -309,7 +314,7 @@ export function BackgroundVerificationCard() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="bgv-email">Departmental email</Label>
+                    <Label htmlFor="bgv-email">HR Email</Label>
                     <Input
                       id="bgv-email"
                       type="email"

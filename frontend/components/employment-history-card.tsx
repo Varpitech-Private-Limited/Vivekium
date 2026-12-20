@@ -3,7 +3,7 @@
 // The candidate's employment declaration, and the one-way door at the end.
 //
 // THIS IS NOT `background-verification-card.tsx`. That card is the candidate's
-// OWN verification of their history: departmental mailboxes, the candidate
+// OWN verification of their history: HR Email addresses, the candidate
 // sends it, the candidate chooses who sees the result, and it gates nothing.
 // This one is what a hiring company verifies before making an offer: named HR
 // contacts, the recruitment team sends it, and an unverified employer holds an
@@ -188,6 +188,8 @@ export function EmploymentHistoryCard() {
   }
 
   // ── Submitted: a record, not a disabled form ───────────────────────────────
+  // A fresher has no employment history section at all (owner 2026-12-21).
+  if (history.finalized && history.background === "fresher") return null;
   if (history.finalized) {
     return (
       <Card>
@@ -205,12 +207,7 @@ export function EmploymentHistoryCard() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {history.background === "fresher" ? (
-            <p className="text-sm">
-              You told us you are a fresher, so there is no previous employer
-              to contact.
-            </p>
-          ) : (
+          {
             <ul className="space-y-3">
               {history.employments.map((row) => (
                 <li key={row.id} className="space-y-2 rounded-md border p-3">
@@ -222,7 +219,7 @@ export function EmploymentHistoryCard() {
                       {row.started_on} to {row.ended_on}
                     </p>
                     <p className="text-xs">
-                      HR contact: {row.hr_name} ({row.hr_email})
+                      HR contact: {row.hr_name}, HR Email {row.hr_email}
                     </p>
                   </div>
                   {row.correction_needed && row.id ? (
@@ -235,7 +232,7 @@ export function EmploymentHistoryCard() {
                 </li>
               ))}
             </ul>
-          )}
+          }
           <p className="text-xs">
             If something here is wrong, tell the recruitment team through your
             conversation with them. They can record a correction; the submitted
@@ -416,7 +413,7 @@ export function EmploymentHistoryCard() {
                     />
                   </FormField>
                   <FormField
-                    label="HR contact email"
+                    label="HR Email"
                     htmlFor={`hrmail-${index}`}
                     required
                     hint="The verification request goes to this address."
@@ -719,7 +716,7 @@ function HrEmailCorrection({
         will send the request again automatically. Your employment details stay
         exactly as you submitted them.
       </p>
-      <FormField label="Corrected HR email" htmlFor={fieldId} required>
+      <FormField label="Corrected HR Email" htmlFor={fieldId} required>
         <Input
           id={fieldId}
           type="email"

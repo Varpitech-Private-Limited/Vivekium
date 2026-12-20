@@ -219,7 +219,6 @@ export function deleteCandidate(draft: DemoState, candidateId: string): void {
   draft.hiring.checks = draft.hiring.checks.filter((check) => check.candidateId !== candidateId);
   const left = new Set(draft.applications.map((a) => a.id));
   draft.hiring.decisions = Object.fromEntries(Object.entries(draft.hiring.decisions).filter(([id]) => left.has(id)));
-  draft.grievances = [];
   draft.consents = draft.consents.filter((consent) => !consent.key.startsWith(ASSESSMENT_CONSENT));
   sendEmail(draft, { to: email, toName: name, from: "Vivekium", template: "account_deleted", data: {} });
   draft.session.candidate = null;
@@ -235,6 +234,6 @@ export function signUp(draft: DemoState, name: string, email: string): void {
     consent.given = true;
     consent.history = [{ given: true, at }];
   });
-  draft.candidateSettings = { emailUpdates: true, keepProfile: true, confirmedAt: at, nominee: "" };
+  draft.candidateSettings = { emailUpdates: true, keepProfile: true, confirmedAt: at };
   notify(draft, JOHN, "Welcome", "Add your resume and finish your profile, then browse the open jobs.", "/demo-sim/candidate/profile");
 }

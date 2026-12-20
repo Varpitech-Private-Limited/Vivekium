@@ -97,8 +97,7 @@ function ConsentStep({ application, company }: { application: Application; compa
           for {company}, graded in words. AI helps to ask and to summarise. A person makes the hiring decision.
         </p>
         <p>
-          Your personal data is used for this purpose only, under India&apos;s Digital Personal Data Protection Act, 2023.
-          You may withdraw this consent later from Privacy and consent.
+          Your personal data is used for this purpose only. You may withdraw this consent later from Privacy Consent.
         </p>
         <p className="font-medium">
           In the product the camera and microphone are on during the assessment. This demo does not use either.

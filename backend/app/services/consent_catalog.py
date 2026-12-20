@@ -72,6 +72,10 @@ SOURCE_REGISTRATION = "registration"
 SOURCE_ASSESSMENT = "assessment"
 SOURCE_PORTAL = "portal"
 
+#: What an act decided (migration 0155). Every act before it was an acceptance.
+DECISION_ACCEPTED = "accepted"
+DECISION_REJECTED = "rejected"
+
 
 @dataclass(frozen=True)
 class ConsentItem:
@@ -157,9 +161,10 @@ CONSENT_ITEMS: tuple[ConsentItem, ...] = (
         stage=STAGE_ASSESSMENT,
         text=(
             "I consent to the platform contacting my previous employers' HR "
-            "teams for employment verification under India's Digital "
-            "Personal Data Protection Act, 2023."
+            "teams for employment verification."
         ),
+        # v2 (owner 2026-12-21): the candidate portal no longer names the Act.
+        version=2,
     ),
     # Feature 4's statutory tick. CONSENT ONLY: the platform collects no PAN,
     # PF or ESI number, and stores none. The checkbox is the whole record.
@@ -326,9 +331,31 @@ async def items_for(
             )
         ).all()
     }
+    # The latest act per item says whether a consent with no standing row was
+    # rejected or simply never asked.
+    latest = {
+        row[0]: (row[1], row[2])
+        for row in (
+            await session.execute(
+                text(
+                    "SELECT DISTINCT ON (item_key) item_key, decision, recorded_at "
+                    "FROM candidate_consent_events WHERE candidate_id = :cid "
+                    "ORDER BY item_key, recorded_at DESC, id DESC"
+                ),
+                {"cid": str(candidate_id)},
+            )
+        ).all()
+    }
     payload: list[dict[str, Any]] = []
     for item in CONSENT_ITEMS:
         consented_at, consented_version = rows.get(item.key, (None, None))
+        last_decision, decided_at = latest.get(item.key, (None, None))
+        if consented_at is not None:
+            decision, decided_at = DECISION_ACCEPTED, consented_at
+        elif last_decision == DECISION_REJECTED:
+            decision = DECISION_REJECTED
+        else:
+            decision, decided_at = None, None
         payload.append(
             {
                 "key": item.key,
@@ -339,9 +366,58 @@ async def items_for(
                 "consented_at": consented_at,
                 "consented_version": consented_version,
                 "wording_current": consented_version == item.version,
+                "decision": decision,
+                "decided_at": decided_at,
             }
         )
     return payload
+
+
+async def reject_item(
+    session: AsyncSession,
+    *,
+    candidate_id: uuid.UUID,
+    key: str,
+    source: str,
+) -> None:
+    """Record that the candidate REJECTED one item (owner 2026-12-21).
+
+    The standing row is removed, so every reader of `candidate_consents` (the
+    profile gate, the BGV record, the Executive Profile) sees the consent no
+    longer stands. The act is appended with `decision = rejected` and the
+    wording in force, the same record an acceptance leaves.
+    """
+    if key not in ITEMS_BY_KEY:
+        raise ValueError(f"unknown consent item key: {key!r}")
+    item = ITEMS_BY_KEY[key]
+    await session.execute(
+        text(
+            "DELETE FROM candidate_consents "
+            "WHERE candidate_id = :cid AND item_key = :key"
+        ),
+        {"cid": str(candidate_id), "key": key},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO candidate_consent_events "
+            "(id, candidate_id, item_key, stage, source, item_version, "
+            "consent_text, text_sha256, recorded_at, decision) "
+            "VALUES (:id, :cid, :key, :stage, :source, :version, "
+            ":body, :digest, :now, :decision)"
+        ),
+        {
+            "id": str(uuid.uuid4()),
+            "cid": str(candidate_id),
+            "key": key,
+            "stage": item.stage,
+            "source": source,
+            "version": item.version,
+            "body": item.text,
+            "digest": text_digest(item),
+            "now": datetime.now(timezone.utc),
+            "decision": DECISION_REJECTED,
+        },
+    )
 
 
 async def history_for(
@@ -357,7 +433,7 @@ async def history_for(
         await session.execute(
             text(
                 "SELECT item_key, stage, source, item_version, consent_text, "
-                "text_sha256, recorded_at FROM candidate_consent_events "
+                "text_sha256, recorded_at, decision FROM candidate_consent_events "
                 "WHERE candidate_id = :cid ORDER BY recorded_at DESC, id"
             ),
             {"cid": str(candidate_id)},
@@ -372,6 +448,7 @@ async def history_for(
             "text": row[4],
             "text_sha256": row[5],
             "recorded_at": row[6],
+            "decision": row[7],
         }
         for row in rows
     ]

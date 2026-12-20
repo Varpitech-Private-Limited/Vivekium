@@ -103,3 +103,14 @@ describe("loading", () => {
     await waitFor(() => expect(container.textContent).toBe(""));
   });
 });
+
+// Owner 2026-12-21: a fresher gets no employment section and no employer form.
+describe("a fresher", () => {
+  it("renders no employment history and no previous-employer form", async () => {
+    http.apiGet.mockResolvedValue({ ...HISTORY, background: "fresher", employments: [] });
+    const { container } = render(<EmploymentHistoryCard />);
+    await waitFor(() => expect(http.apiGet).toHaveBeenCalled());
+    await waitFor(() => expect(container.textContent).toBe(""));
+    expect(screen.queryByText(/add a previous employer/i)).toBeNull();
+  });
+});

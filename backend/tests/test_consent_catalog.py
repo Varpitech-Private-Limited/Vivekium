@@ -124,6 +124,9 @@ PINNED_DIGESTS: dict[tuple[str, int], str] = {
     ("hr_contact_dpdp", 1): (
         "d570d1e9bf1651df4e7bbdf8ecc642d81bf99c13bdfb491521289d904069ee0d"
     ),
+    ("hr_contact_dpdp", 2): (
+        "2f8e683428a76d8e12eed59caeea660e77dab1ed753853706b61ce03c8288f73"
+    ),
     ("statutory_identifier_verification", 1): (
         "4833d447f743d6f39e5ca9495e04866cce2960ce26d5d5745bb85c2dd19be2fa"
     ),

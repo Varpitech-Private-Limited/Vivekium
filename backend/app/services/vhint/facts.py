@@ -9,13 +9,16 @@ compare" when the answer is not in a form the code can compare (for example
 "Serving notice period" with no end date).
 
 Government numbers are never asked (V-26); the document facts are Yes or No
-for PAN, Aadhaar and PF/UAN. ESI is not asked and not shown until the lawyer
+for PAN, Aadhaar and PF/UAN, read from the documents the candidate ticked on
+My Profile (owner 2026-12-21). ESI is not asked and not shown until the lawyer
 sets the threshold its rule waits for (V-26).
 """
 from __future__ import annotations
 
 import re
 from typing import Any
+
+from app.services import application_validation as av
 
 WITHIN_RANGE = "Within range"
 ABOVE_RANGE = "Above range"
@@ -140,6 +143,14 @@ def _yes_no(value: Any, yes_values: tuple[str, ...]) -> str:
     return YES if text.lower() in {v.lower() for v in yes_values} else NO
 
 
+def _document_fact(ticked: Any, name: str) -> str:
+    """Yes when the candidate ticked the document, No when they answered the
+    list without it, Not answered when they never answered the list."""
+    if not isinstance(ticked, list):
+        return NOT_ANSWERED
+    return YES if name in ticked else NO
+
+
 def compute(
     *,
     application: dict[str, Any] | None,
@@ -159,9 +170,9 @@ def compute(
         "work_mode_location": _work_fact(profile.get("work_mode"), work_mode, work_location),
         "current_pay": _stated(application.get("current_ctc")),
         "documents": {
-            "pan": _yes_no(profile.get("doc_pan"), ("Yes", "Available", "Available for Verification")),
-            "aadhaar": _yes_no(profile.get("doc_aadhaar"), ("Yes", "Available for Verification")),
-            "pf_uan": _yes_no(profile.get("doc_pf_account"), ("Yes", "Available")),
+            "pan": _document_fact(profile.get(av.DOCUMENTS_KEY), av.DOCUMENT_PAN),
+            "aadhaar": _document_fact(profile.get(av.DOCUMENTS_KEY), av.DOCUMENT_AADHAAR),
+            "pf_uan": _document_fact(profile.get(av.DOCUMENTS_KEY), av.DOCUMENT_PF_UAN),
         },
         "resignation_acceptance": _yes_no(profile.get("resignation_acceptance"), ("Yes",)),
     }

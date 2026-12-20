@@ -20,6 +20,9 @@ class CandidateOut(BaseModel):
     age: int | None
     gender: str | None
     consent_databank: bool
+    #: Whether the candidate uploaded a photo; the image itself is served by
+    #: `GET /candidates/{id}/photo`, never by URL.
+    has_photo: bool = False
 
 
 

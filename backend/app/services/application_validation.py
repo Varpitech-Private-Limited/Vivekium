@@ -1,61 +1,52 @@
-"""Mandatory application fields -- validation, captured not assessed (spec §7).
+"""What an application carries for the decision, captured never assessed (spec section 7).
 
-Validation stopped being an agent on 2026-07-30. It is now five mandatory fields
-on the application form itself, submitted together with the candidate's resume
-before they can proceed to the assessment conversation. It was six until
-2026-08-09, when the earliest joining date was removed (see VALIDATION_FIELDS).
+OWNER 2026-12-21 (walkthrough 1): the facts that describe the CANDIDATE move
+to My Profile and are answered once; the facts that describe THIS JOB stay on
+the application. So:
 
-Three consequences, all deliberate:
+* Profile facts: current CTC, expected CTC, notice period, earliest joining
+  date and the documents the candidate holds. Asked on My Profile
+  (`candidate_profile_form`), required before anybody may apply.
+* Application facts: "Why does this role interest you?". Asked per job.
 
-1. **Nothing here is scored, interpreted, or judged.** No agent reads it, no
-   grade is attached to it, and the report shows it exactly as the candidate
-   typed it. The RECRUITER decides whether a candidate's stated interest is
-   genuine -- that judgement is not the product's to make.
-2. **It is captured BEFORE any assessment spend.** CTC and notice period at
-   application time let a recruiter filter out candidates plainly outside the
-   budget or notice window before a single credit is consumed on them.
-3. **It lives on the APPLICATION, not the candidate profile.** Current CTC and
-   notice period change over time and are answered per opportunity; snapshotting
-   them onto `job_candidate_links.validation_json` keeps each application an
-   accurate record of what was true when it was submitted.
+Every application still keeps its OWN snapshot. At apply the server copies the
+profile facts and the posted application facts onto
+`job_candidate_links.validation_json` (`snapshot`), so the recruiter's columns,
+the report and the V-HINT facts read what was true when the candidate applied,
+not a later edit of the profile.
 
-This module is the single source of truth for the field list. The API schema,
-the report's Validation section and the frontend form all read it from here.
+Nothing here is scored, interpreted or judged. The recruiter sees each answer
+as stated.
+
+This module is the single source of truth for the snapshot's fields. The API,
+the report's Validation section and the apply form all read it from here.
 """
 from __future__ import annotations
 
 from typing import Any
 
 __all__ = [
-    "DOCUMENT_READINESS_OPTIONS",
+    "APPLICATION_FIELDS",
+    "DOCUMENTS",
+    "DOCUMENTS_KEY",
     "MANDATORY_KEYS",
     "NOTICE_PERIOD_OPTIONS",
-    "REQUIRED_DOCUMENTS",
+    "PROFILE_FACT_KEYS",
     "ROLE_INTEREST_MAX_CHARS",
     "ROLE_INTEREST_MIN_CHARS",
-    "SECTION_INTRO",
     "VALIDATION_FIELDS",
+    "display_value",
     "missing_fields",
     "normalise",
-    "reusable_defaults",
+    "snapshot",
 ]
 
-#: Shown above the mandatory fields. It states the REUSE behaviour, which is a
-#: fact about the product rather than reassurance: the answers are prefilled on
-#: every later application from the last one submitted, and the candidate edits
-#: them when something has changed. `reusable_defaults` is what makes the
-#: sentence true, so the two live in the same module and cannot drift.
-SECTION_INTRO = (
-    "The following information is mandatory. You fill it in only one time: we "
-    "reuse it for every other job you apply to, and you can change it on any "
-    "application."
-)
-
-#: Named because "All documents ready" listing nothing told the candidate to
-#: attest to a set they could not see. This is the set the readiness answer
-#: refers to; it is displayed beside the field and is never scored.
-REQUIRED_DOCUMENTS: tuple[str, ...] = (
-    "Government photo identity (Aadhaar, passport, or driving licence)",
+#: The onboarding document list. The candidate ticks the ones they hold; the
+#: names are stored, never a level. The V-HINT facts read PAN, Aadhaar and
+#: PF/UAN from these ticks (`vhint.facts`), so those three names are load
+#: bearing and pinned by a test.
+DOCUMENTS: tuple[str, ...] = (
+    "Aadhaar card",
     "PAN card",
     "Class X and Class XII certificates",
     "Degree certificates and consolidated marksheets",
@@ -65,6 +56,10 @@ REQUIRED_DOCUMENTS: tuple[str, ...] = (
     "Provident Fund account number or UAN",
     "Passport size photograph",
 )
+DOCUMENT_AADHAAR = DOCUMENTS[0]
+DOCUMENT_PAN = DOCUMENTS[1]
+DOCUMENT_PF_UAN = DOCUMENTS[7]
+DOCUMENTS_KEY = "documents_available"
 
 NOTICE_PERIOD_OPTIONS: tuple[str, ...] = (
     "Immediate",
@@ -76,122 +71,68 @@ NOTICE_PERIOD_OPTIONS: tuple[str, ...] = (
     "Serving notice period",
 )
 
-DOCUMENT_READINESS_OPTIONS: tuple[str, ...] = (
-    "All documents ready",
-    "Most documents ready",
-    "Some documents pending",
-    "Documents not yet available",
-)
-
 #: The open-text field is the candidate's own words and is shown verbatim. The
 #: floor stops a one-word answer from passing as a considered response; the
 #: ceiling is a storage bound, not an editorial one.
 ROLE_INTEREST_MIN_CHARS = 30
 ROLE_INTEREST_MAX_CHARS = 2000
 
-# ── CTC input format (spec §15) ──────────────────────────────────────────────
-# The client asked for a worked example beside the CTC boxes and for the values
-# to be in rupees. Both live HERE rather than in the form component, for the
-# same reason the field list does: the report renders the same fields the form
-# collected, and an example that exists only in the frontend is an example the
-# report cannot explain.
-#
-# THE EXAMPLE IS THE CLIENT'S OWN, in Indian digit grouping (lakh, then
-# thousand). It is a HINT, not a validator: a candidate who types "4 LPA",
-# "4,00,000" or "400000" has answered the question, and refusing any of them
-# would fail a real answer over punctuation. Nothing scores this field, so the
-# value reaches the recruiter exactly as typed (spec §14).
-CTC_EXAMPLE = "4,00,000"
-CTC_CURRENCY = "INR"
-CTC_CURRENCY_SYMBOL = "Rs."
+#: The profile facts, in the order the profile form asks them. Their labels and
+#: inputs live in `candidate_profile_form`; this is what the snapshot copies.
+PROFILE_FACT_KEYS: tuple[str, ...] = (
+    "current_ctc",
+    "expected_ctc",
+    "notice_period",
+    "joining_date",
+    DOCUMENTS_KEY,
+)
 
-#: (key, label, type, options). `type` is what the frontend renders.
-VALIDATION_FIELDS: tuple[dict[str, Any], ...] = (
-    {
-        "key": "current_ctc",
-        "label": "Current CTC",
-        "type": "text",
-        "hint": (
-            "Your current annual fixed compensation, in Indian rupees. "
-            f"For example {CTC_EXAMPLE}."
-        ),
-        "placeholder": CTC_EXAMPLE,
-        "currency": CTC_CURRENCY,
-    },
-    {
-        "key": "expected_ctc",
-        "label": "Expected CTC",
-        "type": "text",
-        "hint": (
-            "The annual compensation you are looking for, in Indian rupees. "
-            f"For example {CTC_EXAMPLE}."
-        ),
-        "placeholder": CTC_EXAMPLE,
-        "currency": CTC_CURRENCY,
-    },
-    {
-        "key": "notice_period",
-        "label": "Notice period",
-        "type": "select",
-        "options": list(NOTICE_PERIOD_OPTIONS),
-    },
-    # RESTORED (Draft v4, spec §14, which lists joining date among the mandatory
-    # fields in as many words).
-    #
-    # It was removed on 2026-08-09 on the reasoning that it duplicated the
-    # notice period answered one field earlier, and that a date typed months
-    # before an offer is not evidence of anything. That reasoning is still
-    # sound and the client has asked for the field anyway, which is their call
-    # to make. Applications submitted between the two decisions simply have no
-    # value for it and render as not stated.
-    {
-        "key": "joining_date",
-        "label": "Earliest joining date",
-        "type": "date",
-        "hint": "The earliest date you could start, if an offer were made.",
-    },
-    {
-        "key": "document_readiness",
-        "label": "Document readiness",
-        "type": "select",
-        "options": list(DOCUMENT_READINESS_OPTIONS),
-        "hint": "Your readiness to produce the documents listed below.",
-        "documents": list(REQUIRED_DOCUMENTS),
-    },
+#: Asked on the apply form, per job.
+APPLICATION_FIELDS: tuple[dict[str, Any], ...] = (
     {
         "key": "role_interest",
         "label": "Why does this role interest you?",
         "type": "textarea",
-        "hint": "In your own words. Shown to the recruiter exactly as you write it.",
     },
+)
+
+#: Every field of the snapshot with its label, for the report. `source` says
+#: where the candidate answered it.
+VALIDATION_FIELDS: tuple[dict[str, Any], ...] = (
+    {"key": "current_ctc", "label": "Current CTC", "source": "profile"},
+    {"key": "expected_ctc", "label": "Expected CTC", "source": "profile"},
+    {"key": "notice_period", "label": "Notice period", "source": "profile"},
+    {"key": "joining_date", "label": "Earliest joining date", "source": "profile"},
+    {"key": DOCUMENTS_KEY, "label": "Documents available", "source": "profile"},
+    *({**field, "source": "application"} for field in APPLICATION_FIELDS),
 )
 
 MANDATORY_KEYS: tuple[str, ...] = tuple(field["key"] for field in VALIDATION_FIELDS)
 
 
-def reusable_defaults(previous: dict[str, Any] | None) -> dict[str, Any]:
-    """The answers a candidate's NEXT application starts pre-filled with.
-
-    The rule that these fields live on the APPLICATION and not the candidate
-    profile is unchanged and is the reason this returns a copy rather than
-    moving the storage: current CTC and notice period are true when they are
-    answered and stale a quarter later, so every application keeps its own
-    immutable snapshot of what was stated at the time. What the candidate is
-    spared is RETYPING, not the chance to correct: the values arrive filled in
-    and every one of them is editable before submitting.
-    """
-    return normalise(previous)
+def _documents(value: Any) -> list[str] | None:
+    """The ticked documents, in list order, keeping only names on the list."""
+    if not isinstance(value, list):
+        return None
+    ticked = {str(item) for item in value}
+    return [name for name in DOCUMENTS if name in ticked]
 
 
 def normalise(payload: dict[str, Any] | None) -> dict[str, Any]:
     """Trim and keep only the known keys. Unknown keys are dropped, not
     stored: this blob renders straight into the report, so it accepts exactly
-    the fields the form defines and nothing a caller invents."""
+    the fields defined here and nothing a caller invents. The document list
+    stays a list (an empty list is an answer: none held)."""
     source = payload or {}
     out: dict[str, Any] = {}
     for key in MANDATORY_KEYS:
         value = source.get(key)
         if value is None:
+            continue
+        if key == DOCUMENTS_KEY:
+            documents = _documents(value)
+            if documents is not None:
+                out[key] = documents
             continue
         text = str(value).strip()
         if text:
@@ -200,14 +141,14 @@ def normalise(payload: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def missing_fields(payload: dict[str, Any] | None) -> list[str]:
-    """Labels of the mandatory fields still unanswered, in form order.
+    """Labels of the APPLICATION fields still unanswered, in form order.
 
-    Returns LABELS rather than keys because the only caller is an error message
-    the candidate reads.
+    Labels rather than keys because the only caller is an error message the
+    candidate reads. The profile facts are checked by the profile gate.
     """
     values = normalise(payload)
     missing = [
-        field["label"] for field in VALIDATION_FIELDS if not values.get(field["key"])
+        field["label"] for field in APPLICATION_FIELDS if not values.get(field["key"])
     ]
     interest = values.get("role_interest", "")
     if interest and len(interest) < ROLE_INTEREST_MIN_CHARS:
@@ -215,3 +156,23 @@ def missing_fields(payload: dict[str, Any] | None) -> list[str]:
             "Why does this role interest you? (please write at least a sentence)"
         )
     return missing
+
+
+def snapshot(profile_answers: dict[str, Any] | None, posted: dict[str, Any] | None) -> dict[str, Any]:
+    """The application's `validation_json`: the profile facts as they stand
+    now, plus the application fields the candidate posted. A posted value for
+    a profile fact is ignored: those are answered on My Profile only."""
+    profile = profile_answers or {}
+    application_keys = {field["key"] for field in APPLICATION_FIELDS}
+    merged = {key: profile.get(key) for key in PROFILE_FACT_KEYS}
+    merged.update({k: v for k, v in (posted or {}).items() if k in application_keys})
+    return normalise(merged)
+
+
+def display_value(value: Any) -> str | None:
+    """One stored answer as the text a recruiter reads."""
+    if value is None:
+        return None
+    if isinstance(value, list):
+        return ", ".join(str(item) for item in value) or "None of the listed documents"
+    return str(value).strip() or None

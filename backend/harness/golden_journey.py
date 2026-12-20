@@ -222,17 +222,28 @@ TYPED_ANSWERS = (
     "the change when the two agree exactly.",
 )
 
-#: The six mandatory application fields, answered in full.
+#: The per-job answer an application posts (owner 2026-12-21).
 VALIDATION = {
-    "current_ctc": "18,00,000",
-    "expected_ctc": "24,00,000",
-    "notice_period": "30 days",
-    "joining_date": "2026-11-03",
-    "document_readiness": "All documents ready",
     "role_interest": (
         "The role pairs settlement engineering with direct ownership of the "
         "reconciliation platform, which is the work I want to do next."
     ),
+}
+
+#: A complete My Profile (owner 2026-12-21: applying needs one).
+PROFILE_FORM = {
+    "answers": {
+        "current_city": "Bengaluru",
+        "total_experience": "6 Years",
+        "current_ctc": "18,00,000",
+        "expected_ctc": "24,00,000",
+        "notice_period": "30 days",
+        "joining_date": "2026-11-03",
+        "documents_available": ["Aadhaar card", "PAN card", "Provident Fund account number or UAN"],
+        "declaration_accepted": True,
+        "declaration_full_name": "Journey Candidate",
+    },
+    "consent_keys": ["profile_retention", "media_and_records_access"],
 }
 
 #: A system check every browser passed.
@@ -493,6 +504,10 @@ def _apply(
     )
     _expect(f"upload_resume_{who}", status, body, 200)
     _run_dispatched(state, "pickready.parse_resume")
+    status, body = client.call(
+        f"complete_profile_{who}", "PUT", f"{V1}/portal/me/profile-form", json=PROFILE_FORM
+    )
+    _expect(f"complete_profile_{who}", status, body, 200)
     status, body = client.call(
         f"apply_{who}",
         "POST",

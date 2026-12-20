@@ -51,6 +51,7 @@ class UploadStateOut(BaseModel):
 _AUTH: dict[str, Callable[..., Any]] = {
     "resume": get_current_candidate,
     "project-file": get_current_candidate,
+    "candidate-photo": get_current_candidate,
     "sourced-resume": require_capability(caps.UPLOAD_RESUMES),
     "compliance-document": require_capability(caps.MANAGE_COMPLIANCE_DOCUMENTS),
     "chat-attachment": require_organisation_wide(caps.USE_CONVERSATIONS),

@@ -317,6 +317,36 @@ async def get_profile(
     )
 
 
+@router.get("/{candidate_id}/photo")
+async def candidate_photo(
+    candidate_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> Response:
+    """The candidate's photo for the hiring team (owner 2026-12-21).
+
+    Bounded exactly as the profile is: the candidate must be in the caller's
+    department scope and linked to a job in THIS tenant, or the answer is 404.
+    """
+    from app.api.portal import photo_response  # noqa: PLC0415 -- one reader of the object
+
+    candidate = await session.get(Candidate, candidate_id)
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    await department_access.require_candidate_in_scope(session, user, candidate_id)
+    linked = await session.execute(
+        select(JobCandidateLink.id)
+        .where(
+            JobCandidateLink.candidate_id == candidate_id,
+            JobCandidateLink.tenant_id == user.tenant_id,
+        )
+        .limit(1)
+    )
+    if linked.first() is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    return await photo_response(candidate)
+
+
 @router.get("/{candidate_id}/project-evidence")
 async def get_project_evidence(
     candidate_id: uuid.UUID,
