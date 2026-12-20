@@ -40,7 +40,7 @@ const PROVENANCE = [
   "Tatva Assessment: mostly decides this grade.",
   "Resume check: skills, experience and the role, read from the resume.",
   "Application answers: expected pay within range, notice period within 30 days.",
-  "The skills changed after this check. Run AI Matching to refresh.",
+  "The skills or the leadership input changed after this check. Run AI Matching to refresh.",
 ];
 
 const ROW = {

@@ -67,9 +67,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the Company Workspace navigation", () => {
-  it("offers Leadership Intelligence to a leader who authors it", () => {
+  it("offers Leadership Intelligence first to a leader who authors it", () => {
     held.add(CAP.authorLeadershipIntelligence);
-    expect(navHrefs()).toContain("/org/leadership");
+    held.add(CAP.viewLeadershipIntelligence);
+    held.add(CAP.viewStaff);
+    const hrefs = navHrefs();
+    expect(hrefs[0]).toBe("/org/leadership");
+    expect(hrefs.filter((href) => href === "/org/leadership")).toHaveLength(1);
   });
 
   it("offers it to a company-wide reader who cannot author it", () => {

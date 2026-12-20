@@ -72,7 +72,6 @@ const PUBLIC_PREFIXES = [
   "/apply",
   "/verify-employment",
   "/keep-profile",
-  "/leader",
   // Assessment invitation landing. It MUST render signed-out: its whole
   // job is to resolve the token and then send the candidate through
   // /login carrying itself as `next`. Gating it here would bounce them
@@ -389,10 +388,13 @@ export function homePathForRole(role: Role): string {
     // interview_manager fell through to /login until 2026-09-29, which sent a
     // signed-in Interview Manager back to the sign-in page.
     case "interview_manager":
+      return "/org";
+    // A leader signs in to write: their three fields are the one thing they do
+    // here, and every other page is theirs to read (W-54).
     case "ceo":
     case "md":
     case "functional_head":
-      return "/org";
+      return "/org/leadership";
     default:
       return "/login";
   }

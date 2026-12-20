@@ -29,6 +29,7 @@ vi.mock("@/lib/use-permissions", () => ({
 
 import {
   LeadershipEditor,
+  LeadershipOverview,
   REASON_WORDS,
   type LeadershipMe,
 } from "./leadership-intelligence";
@@ -36,24 +37,23 @@ import {
 const HEAD: LeadershipMe = {
   can_author: true,
   refusal: null,
-  author_role: "functional_head",
-  author_label: "Functional Head",
+  author_label: "CTO",
   department: { id: "dep-eng", name: "Engineering" },
-  departments: [],
   profile: null,
 };
 
-const CEO: LeadershipMe = {
-  can_author: true,
-  refusal: null,
-  author_role: "ceo",
-  author_label: "CEO",
-  department: null,
-  departments: [
-    { id: "dep-eng", name: "Engineering" },
-    { id: "dep-fin", name: "Finance" },
-  ],
-  profile: null,
+const FOUNDER: LeadershipMe = { ...HEAD, author_label: "Founder", department: null };
+
+const SAVED = {
+  id: "p1",
+  version: 2,
+  saved_by: "Asha",
+  saved_at: "2026-09-29T10:00:00Z",
+  goals: "Double the number of merchants we settle for.",
+  requirements: "We need aggressive people.",
+  ideal_person: "",
+  lines_not_used: [{ text: "We need aggressive people.", reason: "not_observable" }],
+  used_ai_draft: false,
 };
 
 beforeEach(() => {
@@ -68,11 +68,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("a Functional Head's page", () => {
-  it("names the fixed department and never sends one", async () => {
+describe("a department head's page", () => {
+  it("asks three questions about the one department and never sends it", async () => {
     api.apiPut.mockResolvedValue({ ...HEAD, profile: null });
     render(<LeadershipEditor me={HEAD} onSaved={() => undefined} />);
-    expect(screen.getByText("Leadership Intelligence, Engineering")).toBeTruthy();
+    expect(screen.getByText("What Engineering needs")).toBeTruthy();
+    expect(screen.getAllByRole("textbox")).toHaveLength(3);
+    expect(screen.getByLabelText("Department goals")).toBeTruthy();
+    expect(screen.getByLabelText("The ideal person")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Department requirements"), {
       target: { value: "We need engineers who have shipped services to production." },
     });
@@ -80,10 +83,12 @@ describe("a Functional Head's page", () => {
     await waitFor(() => expect(api.apiPut).toHaveBeenCalled());
     const [path, body] = api.apiPut.mock.calls[0];
     expect(path).toBe("/leadership/me");
-    expect(body).not.toHaveProperty("department_id");
-    expect(body).not.toHaveProperty("department_expectations");
-    expect(body).not.toHaveProperty("company_requirements");
-    expect(body.ai_draft_sources).toBeNull();
+    expect(body).toEqual({
+      goals: "",
+      requirements: "We need engineers who have shipped services to production.",
+      ideal_person: "",
+      ai_draft_sources: null,
+    });
   });
 });
 
@@ -95,8 +100,8 @@ describe("the AI draft", () => {
       .mockResolvedValueOnce({
         status: "drafted",
         fields: {
-          department_requirements: "We need engineers who run services in production.",
-          ideal_employee_expectations: "A new engineer has shipped a service end to end.",
+          requirements: "We need engineers who run services in production.",
+          ideal_person: "A new engineer has shipped a service end to end.",
         },
         sources: [
           { key: "company_profile", label: "Company Profile" },
@@ -144,48 +149,41 @@ describe("the AI draft", () => {
   });
 });
 
-describe("a CEO's page", () => {
-  it("offers one field per department and sends them by id", async () => {
-    api.apiPut.mockResolvedValue({ ...CEO });
-    render(<LeadershipEditor me={CEO} onSaved={() => undefined} />);
-    fireEvent.change(screen.getByLabelText("Finance"), {
-      target: { value: "Finance closes the books on a fixed calendar every month." },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(api.apiPut).toHaveBeenCalled());
-    expect(api.apiPut.mock.calls[0][1].department_expectations).toEqual({
-      "dep-fin": "Finance closes the books on a fixed calendar every month.",
-    });
-    expect(api.apiPut.mock.calls[0][1]).not.toHaveProperty("department_requirements");
+describe("a company leader's page", () => {
+  it("asks the same three questions about the company, and none per department", () => {
+    render(<LeadershipEditor me={FOUNDER} onSaved={() => undefined} />);
+    expect(screen.getByText("What the company needs")).toBeTruthy();
+    expect(screen.getAllByRole("textbox")).toHaveLength(3);
+    expect(screen.getByLabelText("Company goals")).toBeTruthy();
+    expect(screen.getByLabelText("Company requirements")).toBeTruthy();
+    expect(screen.getByLabelText("The ideal person")).toBeTruthy();
   });
 
   it("shows the lines the server did not use, in words", () => {
-    render(
-      <LeadershipEditor
-        me={{
-          ...CEO,
-          profile: {
-            id: "p1",
-            author_role: "ceo",
-            author_label: "CEO",
-            department_id: null,
-            version: 2,
-            saved_by: "Asha",
-            saved_at: "2026-09-29T10:00:00Z",
-            company_requirements: "We need aggressive people.",
-            department_requirements: "",
-            ideal_employee_expectations: "",
-            department_expectations: {},
-            lines_not_used: [{ text: "We need aggressive people.", reason: "not_observable" }],
-            used_ai_draft: false,
-          },
-        }}
-        onSaved={() => undefined}
-      />
-    );
+    render(<LeadershipEditor me={{ ...FOUNDER, profile: SAVED }} onSaved={() => undefined} />);
     const notUsed = screen.getByTestId("lines-not-used").textContent ?? "";
     expect(notUsed).toContain("We need aggressive people.");
     expect(notUsed).toContain(REASON_WORDS.not_observable);
     expect(screen.getByText(/saved by Asha/)).toBeTruthy();
+  });
+});
+
+describe("the company overview", () => {
+  it("names every leader by title, and says who has saved nothing", () => {
+    render(
+      <LeadershipOverview
+        canEdit={false}
+        company={{
+          company: [{ label: "Founder", name: "Asha", department: null, profile: SAVED }],
+          departments: [
+            { label: "CFO", name: "Ravi", department: { id: "d1", name: "Finance" }, profile: null },
+          ],
+        }}
+      />
+    );
+    expect(screen.getByRole("heading", { name: "Asha, Founder" })).toBeTruthy();
+    expect(screen.getByText(SAVED.goals)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Ravi, CFO, Finance" })).toBeTruthy();
+    expect(screen.getByText("Nothing saved yet.")).toBeTruthy();
   });
 });

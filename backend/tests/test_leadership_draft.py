@@ -32,12 +32,7 @@ SENTINEL = "CTC_SENTINEL_5521"
 AMOUNT = "55,21,000"
 NEEDLES = (SENTINEL, AMOUNT, "5521000")
 
-HEAD_ANSWER = {
-    "company_requirements": "",
-    "department_requirements": lf.FH_LINE,
-    "ideal_employee_expectations": lf.IDEAL_LINE,
-    "department_expectations": [],
-}
+HEAD_ANSWER = {"goals": "", "requirements": lf.FH_LINE, "ideal_person": lf.IDEAL_LINE}
 
 
 class Router:
@@ -99,7 +94,7 @@ async def test_the_leadership_draft_carries_no_compensation(world, monkeypatch) 
     w = await world(jd_markdown=f"## Description\nRuns the settlement services.\n{pay}")
     head = await _head(w)
     await _company(w, f"We run payment rails for small lenders.\n{pay}")
-    await lf.save(w, head, department=f"{lf.FH_LINE}\n{pay}")
+    await lf.save(w, head, requirements=f"{lf.FH_LINE}\n{pay}")
     router = Router(HEAD_ANSWER)
     monkeypatch.setattr(llm_router, "chat_completion", router)
 
@@ -135,7 +130,7 @@ async def test_an_unsafe_draft_is_reflected_on_and_re_asked(world, monkeypatch) 
     head = await _head(w)
     unsafe = {
         **HEAD_ANSWER,
-        "department_requirements": (
+        "requirements": (
             "The source pack does not establish much. We want young engineers "
             "who have shipped services to production."
         ),
@@ -149,13 +144,13 @@ async def test_an_unsafe_draft_is_reflected_on_and_re_asked(world, monkeypatch) 
     assert len(router.sent) == 2
     reflection = router.sent[1][-1]["content"]
     assert "personal characteristic" in reflection
-    assert outcome.fields["department_requirements"] == lf.FH_LINE
+    assert outcome.fields["requirements"] == lf.FH_LINE
 
 
 async def test_a_draft_that_never_takes_shape_is_failed_not_a_template(world, monkeypatch) -> None:
     w = await world()
     head = await _head(w)
-    wrong = {**HEAD_ANSWER, "company_requirements": "We need people who shipped a product."}
+    wrong = {"goals": "", "requirements": "", "ideal_person": ""}
     router = Router(wrong, wrong, wrong)
     monkeypatch.setattr(llm_router, "chat_completion", router)
 
@@ -166,19 +161,12 @@ async def test_a_draft_that_never_takes_shape_is_failed_not_a_template(world, mo
     assert outcome.message
 
 
-async def test_a_ceo_draft_maps_departments_by_reference_and_writes_nothing(
-    world, monkeypatch
-) -> None:
+async def test_a_ceo_draft_is_the_three_fields_and_writes_nothing(world, monkeypatch) -> None:
     w = await world()
     engineering = await lf.add_department(w, "Engineering")
     await lf.set_job_department(w, engineering, "Engineering")
     ceo = await lf.add_leader(w, "ceo")
-    answer = {
-        "company_requirements": lf.CEO_LINE,
-        "department_requirements": "",
-        "ideal_employee_expectations": "",
-        "department_expectations": [{"department": "d1", "text": lf.FH_LINE}],
-    }
+    answer = {"goals": lf.CEO_LINE, "requirements": lf.MD_LINE, "ideal_person": lf.IDEAL_LINE}
     router = Router(answer)
     monkeypatch.setattr(llm_router, "chat_completion", router)
     before = await lf.leadership_rows(w)
@@ -186,8 +174,6 @@ async def test_a_ceo_draft_maps_departments_by_reference_and_writes_nothing(
     outcome = await _draft(w, ceo)
 
     assert outcome.status == "drafted"
-    assert outcome.fields["department_expectations"] == {str(engineering): lf.FH_LINE}
-    assert json.loads(router.sent[0][1]["content"])["departments"] == [
-        {"ref": "d1", "name": "Engineering"}
-    ]
+    assert outcome.fields == answer
+    assert json.loads(router.sent[0][1]["content"])["departments"] == ["Engineering"]
     assert await lf.leadership_rows(w) == before

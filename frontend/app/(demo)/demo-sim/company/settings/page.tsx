@@ -5,8 +5,7 @@ import Link from "next/link";
 import { DetailItem, Section } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { act } from "@/lib/demo-sim/store";
-import { findStaff, syncPersona } from "@/lib/demo-sim/workspace";
-import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
+import { findStaff, syncPersona, titleOf } from "@/lib/demo-sim/workspace";
 import { DemoPage } from "../../_components/demo-shell";
 import { RecordEditor } from "../../_components/record-editor";
 import { ThemeCard } from "../../_components/theme-card";
@@ -34,10 +33,10 @@ export default function CompanySettingsPage() {
             })
           }
         />
-        <Section title="Sign-in and role" description="Your sign-in address stays the same. Someone above your level changes your role, from the Staff page.">
+        <Section title="Sign-in and role" description="Your sign-in address stays the same. Someone above your level changes your role, from the Departments and Staff page.">
           <dl className="grid gap-4 sm:grid-cols-2">
             <DetailItem label="Email">{me.email}</DetailItem>
-            <DetailItem label="Role">{COMPANY_ROLE_LABELS[me.role]}</DetailItem>
+            <DetailItem label="Role">{titleOf(me)}</DetailItem>
           </dl>
         </Section>
         <Section

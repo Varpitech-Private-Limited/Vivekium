@@ -44,7 +44,6 @@ from app.services import department_access
 from app.services import generation_sufficiency
 from app.services import assessment_invite, email_outbox, lifecycle_email
 from app.services.audit import audit
-from app.services.leadership import role_gate
 from app.services.mailbox import service as mailbox_service
 from app.services.yukti import projection
 
@@ -152,8 +151,6 @@ async def _load_targets(
             })
             continue
         targets.append((link, candidate, job))
-    for job_id in dict.fromkeys(job.id for _link, _candidate, job in targets):
-        await role_gate.require_confirmed(session, job_id)
     return targets, skipped
 
 
@@ -332,9 +329,8 @@ async def list_email_log(
         select(EmailLog)
         .where(
             EmailLog.tenant_id == user.tenant_id,
-            # A leader's invitation carries the link that is their only
-            # credential, so this mail is shown on the job's Leaders tab as a
-            # status and never here as a body.
+            # Retired mail to a job's leaders carried the link that was their
+            # only credential, so its body is never shown.
             EmailLog.email_type.not_in(LEADER_EMAIL_TYPES),
         )
         .order_by(EmailLog.created_at.desc(), EmailLog.id)

@@ -68,7 +68,6 @@ from app.services.resume_storage import (
     asset_from_upload,
 )
 from app.services import direct_uploads
-from app.services.leadership import role_gate
 from app.services.resume_access import issue_resume_token, verify_resume_token
 from app.workers.dispatch import dispatch_after_commit
 
@@ -745,7 +744,6 @@ async def schedule_interview(
     if candidate is None or tenant is None:
         raise HTTPException(status_code=404, detail="Candidate or tenant missing")
 
-    await role_gate.require_confirmed(session, link.job_id)
     job = await session.get(Job, link.job_id)
     job_title = job.title if job is not None else "the role"
 

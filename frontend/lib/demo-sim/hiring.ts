@@ -5,18 +5,13 @@
 import { advance, findCandidate, findCompany, findJob, finishAssessment, moveStage, openThread, sendEmail, sendMessage } from "./actions";
 import { nextTurn } from "./assessment";
 import { day } from "./format";
-import {
-  answerProblems, applyEdits, cleanAnswers, consolidate, LEADER_TYPES, missingForConfirm, TOPIC_LABELS,
-  type Answers, type LeaderInvite, type LeaderType, type Topic,
-} from "./leader-brief";
 import { JOHN } from "./seed";
 import { CHECK_ITEMS, newSetup, type AnalysisSettings, type JobSetup, type SwotKey } from "./seed-hiring";
 import { newId } from "./store";
 import type { Application, Candidate, Company, DemoEmail, DemoState, Grade, Job, JobFamily } from "./types";
-import { acceptInvite, addOwner, buyPlan, findStaff, holds, type StaffMember } from "./workspace";
+import { acceptInvite, addOwner, buyPlan, departmentsOf, findStaff, holds, type StaffMember } from "./workspace";
 
 const now = () => new Date().toISOString();
-const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 
 /**
  * The jobs this person may see: their company's, and for a Functional Head
@@ -94,9 +89,17 @@ const FAMILIES: [RegExp, JobFamily][] = [
 export const familyFor = (title: string, department: string): JobFamily =>
   (FAMILIES.find(([heard]) => heard.test(title)) ?? FAMILIES.find(([heard]) => heard.test(department)))?.[1] ?? "engineering";
 
+/** Picked from the company's list, never typed in. A job keeps a department removed since. */
+function pickDepartment(draft: DemoState, companyId: string, name: string, current?: string): void {
+  if (name !== current && !departmentsOf(draft, companyId).includes(name)) {
+    throw new Error("Choose one of your company's departments. Your Super Admin adds them on the Departments and Staff page.");
+  }
+}
+
 export function createJob(draft: DemoState, details: JobDetails, jd: Job["jd"]): string {
   const { company } = workspace(draft);
   if (!company) throw new Error("Choose a company workspace first.");
+  pickDepartment(draft, company.id, details.department);
   const id = newId("job");
   const { grade, period, reportingTo, ...job } = details;
   draft.jobs.unshift({ ...job, id, companyId: company.id, family: familyFor(job.title, job.department), status: "Draft", postedAt: now(), jd });
@@ -107,11 +110,9 @@ export function createJob(draft: DemoState, details: JobDetails, jd: Job["jd"]):
 export function duplicateJob(draft: DemoState, jobId: string): string {
   const { job, setup } = edit(draft, jobId);
   const id = newId("job");
-  const fresh = newSetup();
   draft.jobs.unshift({ ...structuredClone(job), id, title: `${job.title} (copy)`, status: "Draft", postedAt: now() });
-  // The leaders answered for the other job, so the copy starts without them.
   draft.hiring.setups[id] = {
-    ...structuredClone(setup), publishedAt: null, closedAt: null, archivedAt: null, linkAt: null, invites: fresh.invites, brief: fresh.brief,
+    ...structuredClone(setup), publishedAt: null, closedAt: null, archivedAt: null, linkAt: null,
     analysis: { ...structuredClone(setup.analysis), locked: false },
   };
   return id;
@@ -137,16 +138,17 @@ export function saveJd(draft: DemoState, jobId: string, jd: Omit<Job["jd"], "ski
 export function saveDetails(draft: DemoState, jobId: string, details: JobDetails): void {
   const { job, setup } = editUnfrozen(draft, jobId);
   const { grade, period, reportingTo, ...rest } = details;
+  pickDepartment(draft, job.companyId, rest.department, job.department);
   Object.assign(job, rest, { family: familyFor(rest.title, rest.department) });
   Object.assign(setup, { grade, period, reportingTo });
 }
 
+/** The internal matrix only. The skills a candidate reads are the JD's own (`job.jd.skills`). */
 export function saveSkills(draft: DemoState, jobId: string, skills: JobSetup["skills"]): void {
-  const { job, setup } = editUnfrozen(draft, jobId);
+  const { setup } = editUnfrozen(draft, jobId);
   if (skills.must.length === 0) throw new Error("Add at least one must-have skill before saving.");
   setup.skills = skills;
   setup.skillsSaved = true;
-  job.jd.skills = [...skills.must, ...skills.nice];
 }
 
 export function saveSwot(draft: DemoState, jobId: string, swot: JobSetup["swot"]): void {
@@ -192,177 +194,6 @@ export function draftSwot(job: Job, setup: JobSetup): Record<SwotKey, string> {
   };
 }
 
-// Hear the leaders ------------------------------------------------------------
-
-export const ROLE_CLOSED = "The role is confirmed, so its leader input is closed to changes.";
-
-function openRole(draft: DemoState, jobId: string) {
-  const found = edit(draft, jobId);
-  if (found.setup.brief.confirmedAt) throw new Error(ROLE_CLOSED);
-  return found;
-}
-
-function seat(draft: DemoState, jobId: string, inviteId: string) {
-  const { job, setup } = openRole(draft, jobId);
-  const invite = setup.invites.find((item) => item.id === inviteId);
-  if (!invite) throw new Error("That invitation is not on this job.");
-  if (invite.revokedAt) throw new Error("This invitation was withdrawn. Invite the leader again.");
-  return { job, setup, invite };
-}
-
-const jobLink = (job: Job) => `/demo-sim/company/jobs/${job.id}?tab=leaders`;
-
-function mailLeader(draft: DemoState, job: Job, invite: LeaderInvite, template: "leader_invite" | "leader_reminder" | "role_confirmed", extra: Record<string, string> = {}) {
-  const company = findCompany(draft, job.companyId)?.name ?? "";
-  const inviter = draft.personas.find((persona) => persona.id === invite.invitedBy)?.name ?? company;
-  sendEmail(draft, {
-    to: invite.email, toName: invite.name, from: company, template,
-    data: { company, role: job.title, inviter, leaderRole: LEADER_TYPES[invite.type], due: `by ${day(invite.dueAt)}`, link: `/demo-sim/leader/${invite.token}`, ...extra },
-  });
-}
-
-export function inviteLeader(draft: DemoState, jobId: string, who: { type: LeaderType; name: string; email: string; dueAt?: string }): void {
-  const { job, setup } = openRole(draft, jobId);
-  const email = who.email.trim();
-  if (setup.invites.some((item) => !item.revokedAt && item.email.toLowerCase() === email.toLowerCase())) {
-    throw new Error(`${email} is already invited to this job. Resend the link instead.`);
-  }
-  const dueAt = who.dueAt ?? inDays(7);
-  if (Date.parse(dueAt) <= Date.now()) throw new Error("Choose a due date in the future.");
-  const invite: LeaderInvite = {
-    id: newId("invite"), token: newId("leader"), replaced: [], type: who.type, name: who.name.trim(), email, invitedBy: draft.session.company, dueAt,
-    openedAt: null, submittedAt: null, remindedAt: null, revokedAt: null, draft: null, answers: null,
-  };
-  setup.invites.push(invite);
-  mailLeader(draft, job, invite, "leader_invite");
-}
-
-/** A new link by email. The earlier one stops working; the answers stay. */
-export function resendLeader(draft: DemoState, jobId: string, inviteId: string): void {
-  const { job, invite } = seat(draft, jobId, inviteId);
-  invite.replaced.push(invite.token);
-  invite.token = newId("leader");
-  if (Date.parse(invite.dueAt) <= Date.now()) invite.dueAt = inDays(7);
-  mailLeader(draft, job, invite, "leader_invite");
-}
-
-export function setDueDate(draft: DemoState, jobId: string, inviteId: string, dueAt: string): void {
-  const { invite } = seat(draft, jobId, inviteId);
-  if (Date.parse(dueAt) <= Date.now()) throw new Error("Choose a due date in the future.");
-  invite.dueAt = dueAt;
-}
-
-/** Withdraw a seat. What that leader said leaves the brief with them. */
-export function revokeLeader(draft: DemoState, jobId: string, inviteId: string): void {
-  const { setup, invite } = seat(draft, jobId, inviteId);
-  invite.revokedAt = now();
-  if (invite.answers) setup.brief = consolidate(setup.invites, setup.brief);
-}
-
-/** Demo control: the reminder the product sends by itself each night. */
-export function remindLeader(draft: DemoState, jobId: string, inviteId: string): void {
-  const { job, invite } = seat(draft, jobId, inviteId);
-  invite.remindedAt = now();
-  mailLeader(draft, job, invite, "leader_reminder");
-}
-
-/** Demo control: let the due date pass. */
-export function passDueDate(draft: DemoState, jobId: string, inviteId: string): void {
-  seat(draft, jobId, inviteId).invite.dueAt = inDays(-1);
-}
-
-export type LeaderLink = { invite: LeaderInvite; job: Job; company: Company; confirmed: boolean } | { closed: string };
-
-/** What a leader's link opens, or the sentence its holder reads. */
-export function leaderLink(state: DemoState, token: string): LeaderLink {
-  for (const [jobId, setup] of Object.entries(state.hiring.setups)) {
-    const invite = setup.invites.find((item) => item.token === token || item.replaced.includes(token));
-    const job = findJob(state, jobId);
-    const company = findCompany(state, job?.companyId);
-    if (!invite || !job || !company) continue;
-    if (invite.revokedAt) return { closed: "This invitation was withdrawn. Contact the person who invited you." };
-    if (invite.token !== token) return { closed: "This link was replaced by a newer one. Open the latest email you received." };
-    return { invite, job, company, confirmed: Boolean(setup.brief.confirmedAt) };
-  }
-  return { closed: "This link is not valid. Check that you opened the whole link from your email." };
-}
-
-function openLink(draft: DemoState, token: string) {
-  const link = leaderLink(draft, token);
-  if ("closed" in link) throw new Error(link.closed);
-  if (link.confirmed) throw new Error(ROLE_CLOSED);
-  return { ...link, setup: draft.hiring.setups[link.job.id] };
-}
-
-export function openedByLeader(draft: DemoState, token: string): void {
-  const link = leaderLink(draft, token);
-  if ("invite" in link) link.invite.openedAt ??= now();
-}
-
-export function saveLeaderDraft(draft: DemoState, token: string, answers: Answers): void {
-  openLink(draft, token).invite.draft = answers;
-}
-
-/** Send the answers: the brief is rebuilt and the person who asked is told. */
-export function submitLeader(draft: DemoState, token: string, answers: Answers): void {
-  const { invite, job, company, setup } = openLink(draft, token);
-  const problems = Object.entries(answerProblems(invite.type, answers));
-  if (problems.length) throw new Error(problems.map(([topic, text]) => `${TOPIC_LABELS[topic as Topic]}: ${text}`).join(" "));
-  invite.answers = cleanAnswers(answers);
-  invite.draft = null;
-  invite.openedAt ??= now();
-  invite.submittedAt = now();
-  setup.brief = consolidate(setup.invites, setup.brief);
-
-  const staff = draft.personas.find((persona) => persona.id === invite.invitedBy);
-  if (!staff) return;
-  const base = { to: staff.email, toName: staff.name, from: company.name };
-  const data = { company: company.name, role: job.title, link: jobLink(job) };
-  sendEmail(draft, { ...base, template: "leader_submitted", data: { ...data, leader: invite.name, leaderRole: LEADER_TYPES[invite.type] } });
-  const [conflict] = setup.brief.conflicts;
-  if (conflict) {
-    const [first, second] = conflict.statements.map((said) => `${said.name}, ${LEADER_TYPES[said.type]}, on ${TOPIC_LABELS[conflict.topic].toLowerCase()}: ${said.text}`);
-    sendEmail(draft, { ...base, template: "leader_conflict", data: { ...data, first, second } });
-  }
-}
-
-function currentBrief(draft: DemoState, jobId: string, version: number) {
-  const found = openRole(draft, jobId);
-  if (found.setup.brief.version !== version) {
-    throw new Error("The brief changed while you were reading it. Review the latest answers first.");
-  }
-  return found;
-}
-
-export function editBrief(draft: DemoState, jobId: string, version: number, edits: Partial<Record<Topic, string>>): void {
-  const { setup } = currentBrief(draft, jobId, version);
-  setup.brief = applyEdits(setup.brief, edits);
-}
-
-const results = (setup: JobSetup) => setup.brief.topics.expected_results.text.split("\n").filter(Boolean).map((line) => line.split(": ")[0]);
-
-export function confirmRole(draft: DemoState, jobId: string, version: number): void {
-  const { job, setup } = currentBrief(draft, jobId, version);
-  const missing = missingForConfirm(setup.brief);
-  if (missing.length) throw new Error(`Before the role can be confirmed, ${missing.join("; ")}.`);
-  const { me, company } = workspace(draft);
-  const confirmer = me?.name ?? "";
-  setup.brief.confirmedAt = now();
-  setup.brief.confirmedBy = confirmer;
-  // The results the leaders expect become the outcomes the analysis reads.
-  if (!setup.analysis.locked && setup.analysis.outcomes.every((text) => !text)) {
-    const expected = results(setup);
-    setup.analysis.outcomes = setup.analysis.outcomes.map((_, index) => expected[index] ?? "");
-  }
-  const invited = setup.invites.filter((invite) => !invite.revokedAt);
-  invited.forEach((invite) => mailLeader(draft, job, invite, "role_confirmed", { confirmer }));
-  new Set(invited.map((invite) => invite.invitedBy)).forEach((id) => {
-    const staff = draft.personas.find((persona) => persona.id === id);
-    if (!staff || !company || invited.some((invite) => invite.email === staff.email)) return;
-    sendEmail(draft, { to: staff.email, toName: staff.name, from: company.name, template: "role_confirmed", data: { confirmer, company: company.name, role: job.title, link: jobLink(job) } });
-  });
-}
-
 // Publishing ------------------------------------------------------------------
 
 /** Every step still missing before the job may be published, in order. */
@@ -370,7 +201,6 @@ export function publishBlockers(job: Job, setup: JobSetup): string[] {
   return [
     ...(job.jd.description.trim() ? [] : ["write the job description"]),
     ...(setup.skillsSaved ? [] : ["save the skills"]),
-    ...(setup.brief.confirmedAt ? [] : [...missingForConfirm(setup.brief), "confirm the role on the Leaders tab"]),
   ];
 }
 
@@ -468,9 +298,9 @@ export function saveAnalysis(draft: DemoState, jobId: string, settings: Analysis
   setup.analysis = { ...settings, locked: lock };
 }
 
-export function draftOutcomes(job: Job, setup: JobSetup): string[] {
+export function draftOutcomes(job: Job): string[] {
   const usual = ["Problems are raised early and end with a lasting fix", "Colleagues can rely on what was agreed", "New work is written down for the next person", "The team learns from each project", "Progress is easy to see"];
-  return [...new Set([...results(setup), ...job.jd.responsibilities, ...usual])].slice(0, 5);
+  return [...new Set([...job.jd.responsibilities, ...usual])].slice(0, 5);
 }
 
 /** The suggested next step for each overall grade, in the product's words. */

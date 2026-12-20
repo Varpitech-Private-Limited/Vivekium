@@ -19,12 +19,9 @@ from app.services.leadership.profiles import FIELD_MAX_CHARS
 class LeadershipSaveIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    company_requirements: str = Field(default="", max_length=FIELD_MAX_CHARS)
-    department_requirements: str = Field(default="", max_length=FIELD_MAX_CHARS)
-    ideal_employee_expectations: str = Field(default="", max_length=FIELD_MAX_CHARS)
-    #: CEO and MD only: {department id: expectation}. Checked against the
-    #: tenant's own departments; a Functional Head sending any is refused.
-    department_expectations: dict[uuid.UUID, str] = Field(default_factory=dict)
+    goals: str = Field(default="", max_length=FIELD_MAX_CHARS)
+    requirements: str = Field(default="", max_length=FIELD_MAX_CHARS)
+    ideal_person: str = Field(default="", max_length=FIELD_MAX_CHARS)
     #: The source keys of an AI draft the leader started from, or None when
     #: they wrote it themselves. Provenance only; the saved text is theirs.
     ai_draft_sources: list[str] | None = Field(default=None, max_length=10)
@@ -44,16 +41,12 @@ class ExcludedLineOut(BaseModel):
 
 class LeadershipProfileOut(BaseModel):
     id: uuid.UUID
-    author_role: str
-    author_label: str
-    department_id: uuid.UUID | None = None
     version: int
     saved_by: str | None = None
     saved_at: datetime
-    company_requirements: str = ""
-    department_requirements: str = ""
-    ideal_employee_expectations: str = ""
-    department_expectations: dict[str, str] = Field(default_factory=dict)
+    goals: str = ""
+    requirements: str = ""
+    ideal_person: str = ""
     lines_not_used: list[ExcludedLineOut] = Field(default_factory=list)
     used_ai_draft: bool = False
 
@@ -61,10 +54,11 @@ class LeadershipProfileOut(BaseModel):
 class LeadershipMeOut(BaseModel):
     can_author: bool
     refusal: str | None = None
-    author_role: str | None = None
+    #: Their title: "Founder", "CFO", or the company's own.
     author_label: str | None = None
+    #: A department head's department. None for a company leader, whose three
+    #: fields are about the whole company.
     department: DepartmentRefOut | None = None
-    departments: list[DepartmentRefOut] = Field(default_factory=list)
     profile: LeadershipProfileOut | None = None
 
 
@@ -86,13 +80,15 @@ class LeadershipDraftOut(BaseModel):
     generated_by_ai: bool = False
 
 
-class FunctionalHeadEntryOut(BaseModel):
-    department: DepartmentRefOut
-    profile: LeadershipProfileOut
+class LeaderEntryOut(BaseModel):
+    """One leader, and what they last saved. `profile` is None until they do."""
+
+    label: str
+    name: str
+    department: DepartmentRefOut | None = None
+    profile: LeadershipProfileOut | None = None
 
 
 class LeadershipCompanyOut(BaseModel):
-    ceo: LeadershipProfileOut | None = None
-    md: LeadershipProfileOut | None = None
-    functional_heads: list[FunctionalHeadEntryOut] = Field(default_factory=list)
-    departments: list[DepartmentRefOut] = Field(default_factory=list)
+    company: list[LeaderEntryOut] = Field(default_factory=list)
+    departments: list[LeaderEntryOut] = Field(default_factory=list)

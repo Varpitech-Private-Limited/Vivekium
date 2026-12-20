@@ -21,7 +21,6 @@ from sqlalchemy import select, text
 from app.services.resume_storage import ResumeAsset
 from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION
 from tests.direct_upload_fixtures import FakeUploads
-from tests.role_fixtures import confirm_role
 
 
 def _asset(url: str) -> ResumeAsset:
@@ -88,8 +87,6 @@ async def _seed(factory, fx: _Fixture) -> None:
                     s.add(Job(id=jid, tenant_id=fx.tenant_id, title="Role", jd_json={},
                               status=JobStatus.ratified, ratified_at=now))
                 await s.flush()
-                for jid in fx.jobs:
-                    await confirm_role(s, jid)
                 fx.cand_id = cand.id
 
 

@@ -73,6 +73,11 @@ class User(Base, UUIDPKMixin, CreatedAtMixin):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
 
+    # ── What the company calls this seat (migration 0154) ─────────────────────
+    # "Founder", "CFO", or the company's own words. NULL shows the role's name.
+    # It grants nothing: `role_hierarchy.clean_title` and `title_of`.
+    role_title: Mapped[str | None] = mapped_column(String(60))
+
     # ── The one department a Functional Head belongs to (migration 0133) ─────
     # Required for `functional_head` and NULL for every other role, by a
     # database CHECK (`ck_users_department_iff_functional_head`), and it can

@@ -534,108 +534,6 @@ async def load_contract_for_conversation(
     return contract
 
 
-# ── The posting: skill NAMES by bucket (CONTRACT v10) ────────────────────────
-
-#: The headings the candidate-facing posting and the recruiter's preview print.
-POSTING_BUCKET_LABELS: dict[str, str] = {
-    BUCKET_MUST_HAVE: "Must-have skills",
-    BUCKET_NICE_TO_HAVE: "Nice-to-have skills",
-    BUCKET_BEHAVIOURAL: "Behavioural competencies",
-}
-
-
-@dataclass(frozen=True)
-class PostingBucket:
-    bucket: str
-    label: str
-    names: tuple[str, ...]
-
-
-def _posting(pairs: Iterable[tuple[str, str]]) -> tuple[PostingBucket, ...]:
-    """(bucket, name) pairs as the three posting buckets, names ALPHABETICAL.
-
-    Alphabetical rather than by priority: the priority is hidden, and an
-    ordered list would publish it.
-    """
-    by_bucket: dict[str, list[str]] = {bucket: [] for bucket in BUCKETS}
-    for bucket, name in pairs:
-        if bucket in by_bucket:
-            by_bucket[bucket].append(name)
-    return tuple(
-        PostingBucket(
-            bucket=bucket,
-            label=POSTING_BUCKET_LABELS[bucket],
-            names=tuple(sorted(by_bucket[bucket], key=lambda name: (name.casefold(), name))),
-        )
-        for bucket in BUCKETS
-    )
-
-
-async def posting_skills(
-    db: AsyncSession, jobs: Sequence[Job], *, include_unsaved: bool = False
-) -> dict[uuid.UUID, tuple[PostingBucket, ...]]:
-    """The skills each job's posting shows, by NAME, for many jobs at once.
-
-    * Frozen: the latest snapshot's names (read through `_from_snapshot`, so a
-      snapshot whose digest no longer describes it RAISES rather than being
-      published).
-    * Not frozen and skills SAVED: the active rows.
-    * Otherwise: an EMPTY tuple, so the posting shows no skills section. With
-      `include_unsaved` (the recruiter's preview, never a public surface) the
-      active rows are shown whether or not they are saved.
-
-    The ONE builder for every surface that shows a posting's skills, so the
-    apply page, the portal, the employer page and the preview cannot
-    disagree. Two queries whatever the number of jobs.
-    """
-    if not jobs:
-        return {}
-    job_ids = [job.id for job in jobs]
-    latest: dict[uuid.UUID, JobSkillSnapshot] = {}
-    for snapshot in (
-        await db.execute(
-            select(JobSkillSnapshot)
-            .where(JobSkillSnapshot.job_id.in_(job_ids))
-            .order_by(JobSkillSnapshot.job_id, JobSkillSnapshot.version.desc())
-        )
-    ).scalars():
-        latest.setdefault(snapshot.job_id, snapshot)
-    live_ids = [
-        job.id
-        for job in jobs
-        if job.id not in latest and (include_unsaved or _saved(job))
-    ]
-    live: dict[uuid.UUID, list[tuple[str, str]]] = {job_id: [] for job_id in live_ids}
-    if live_ids:
-        for job_id, bucket, name in (
-            await db.execute(
-                select(JobCompetency.job_id, JobCompetency.category, JobCompetency.name).where(
-                    JobCompetency.job_id.in_(live_ids), JobCompetency.is_active.is_(True)
-                )
-            )
-        ).all():
-            live[job_id].append((bucket, name))
-    frozen = await leadership_context.load_frozen_many(
-        db, (snapshot.leadership_context_id for snapshot in latest.values())
-    )
-    out: dict[uuid.UUID, tuple[PostingBucket, ...]] = {}
-    for job in jobs:
-        if job.id in latest:
-            snapshot = latest[job.id]
-            contract = _from_snapshot(
-                snapshot,
-                frozen.get(snapshot.leadership_context_id)
-                if snapshot.leadership_context_id is not None
-                else None,
-            )
-            out[job.id] = _posting((skill.bucket, skill.name) for skill in contract.skills)
-        elif job.id in live:
-            out[job.id] = _posting(live[job.id])
-        else:
-            out[job.id] = ()
-    return out
-
-
 # ── The freeze ───────────────────────────────────────────────────────────────
 
 
@@ -648,6 +546,8 @@ async def _lockable_contract(db: AsyncSession, job: Job) -> AssessmentContract |
     """
     if not _saved(job):
         return None
+    # The last moment leadership input may still reach this job.
+    await leadership_context.refresh(db, job)
     live = await _live_contract(db, job)
     return live if live.skills else None
 

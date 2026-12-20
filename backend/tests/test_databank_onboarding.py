@@ -20,7 +20,6 @@ import pytest
 from fastapi import HTTPException
 
 from app.services import hiring_pipeline as hp
-from tests.role_fixtures import assume_confirmed
 
 
 # ── The stage ────────────────────────────────────────────────────────────────
@@ -223,7 +222,6 @@ async def _invite(monkeypatch, job, pairs, link_ids=None):
     from app.api import jobs as jobs_api
     from app.schemas.jobs import DatabankInviteIn
 
-    assume_confirmed(monkeypatch)
     calls: dict = {}
 
     async def _fake_audit(session, **kwargs):

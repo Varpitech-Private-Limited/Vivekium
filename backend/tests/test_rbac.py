@@ -114,11 +114,6 @@ def test_the_flat_model_diverges_only_where_24_says_so() -> None:
         # The staff change log (migration 0152, docs/ROLES.md) is read by the
         # Company Owner and the tier beneath, so not by the Recruiter.
         "view_staff_audit",
-        # Hear the leaders, set the results (migration 0153): the HR Manager
-        # runs a job's leaders and confirms its role; a Recruiter does not.
-        "invite_job_leaders",
-        "view_job_leader_inputs",
-        "confirm_role_brief",
         # (Drishti's authoring capability diverged here until 2026-09-29;
         # the capability left with Drishti's code, migration 0135.)
     }

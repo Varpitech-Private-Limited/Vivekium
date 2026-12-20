@@ -7,6 +7,8 @@ import {
   isPlausiblePhone,
   manageableRoles,
   requiresDepartment,
+  roleGroups,
+  seatTitle,
 } from "./staff-roles";
 
 describe("manageableRoles mirrors services/role_hierarchy", () => {
@@ -80,5 +82,27 @@ describe("the staff form's rules", () => {
     for (const label of Object.values(COMPANY_ROLE_LABELS)) {
       expect(label.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("the company's own names for a seat", () => {
+  it("offers each leadership title under the side it writes for", () => {
+    const groups = roleGroups(manageableRoles("client"), [
+      { role: "ceo", role_title: "Group President" },
+    ]);
+    const titles = Object.fromEntries(
+      groups.map((group) => [group.label, group.seats.map(seatTitle)])
+    );
+    expect(titles["Company leaders"]).toEqual([
+      "Founder", "Chairman", "Group President", "CEO", "MD",
+    ]);
+    expect(titles["Department heads"]).toEqual([
+      "Functional Head", "CFO", "CHRO", "CTO", "CXO",
+    ]);
+  });
+
+  it("offers no leadership title to somebody who may not add a leader", () => {
+    const labels = roleGroups(manageableRoles("hr_manager"), []).map((group) => group.label);
+    expect(labels).toEqual(["Hiring team"]);
   });
 });

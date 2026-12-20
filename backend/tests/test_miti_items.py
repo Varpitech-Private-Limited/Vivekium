@@ -572,7 +572,7 @@ def test_json_scoring_prompt_is_versioned() -> None:
     judge is told what the extra field is (context, never the graded answer)."""
     from app.prompts import registry
 
-    assert registry.version(items.SCORING_PROMPT).startswith("3+")
+    assert registry.version(items.SCORING_PROMPT).startswith("4+")
     assert items.RELATED_KEY in registry.load(items.SCORING_PROMPT).text
 
 

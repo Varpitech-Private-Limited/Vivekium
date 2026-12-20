@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { day } from "@/lib/demo-sim/format";
-import { duplicateJob, jobStatus, setArchived, setupOf, workspace, type JobStatus } from "@/lib/demo-sim/hiring";
+import { duplicateJob, jobStatus, publishBlockers, setArchived, setupOf, workspace, type JobStatus } from "@/lib/demo-sim/hiring";
 import { useDemo } from "@/lib/demo-sim/store";
 import type { Job } from "@/lib/demo-sim/types";
 import { holds } from "@/lib/demo-sim/workspace";
@@ -44,7 +44,7 @@ export default function JobsPage() {
   };
 
   return (
-    <DemoPage title="Jobs" description="Open a job to work on its details, leaders and candidates." actions={create}>
+    <DemoPage title="Jobs" description="Open a job to work on its details, skills and candidates." actions={create}>
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative sm:w-80">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" aria-hidden="true" />
@@ -80,7 +80,7 @@ export default function JobsPage() {
                   <Badge variant={BADGES[status]}>{status}</Badge>
                 </div>
                 <p>
-                  {setup.grade}. {setup.period}. {setup.publishedAt ? `Published on ${day(setup.publishedAt)}. ` : setup.brief.confirmedAt ? "Role confirmed, ready to publish. " : "The role is not confirmed yet. "}
+                  {setup.grade}. {setup.period}. {setup.publishedAt ? `Published on ${day(setup.publishedAt)}. ` : publishBlockers(job, setup).length ? "Not ready to publish yet. " : "Ready to publish. "}
                   {applicants ? `${applicants} applicant${applicants === 1 ? "" : "s"}.` : "No applicants."}
                 </p>
                 {mayEdit ? (

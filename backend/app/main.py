@@ -15,7 +15,6 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api import ai_feedback
 from app.api import health as health_api
-from app.api import job_leaders
 from app.api import leadership as leadership_api
 from app.api import (
     bgv,
@@ -245,10 +244,6 @@ app.include_router(support.router, prefix=f"{API_PREFIX}/support", tags=["suppor
 # tenant session, so neither audience can reach the other's routes.
 app.include_router(bgv.router, prefix=f"{API_PREFIX}/bgv", tags=["bgv"])
 app.include_router(leadership_api.router, prefix=f"{API_PREFIX}/leadership", tags=["leadership"])
-# Hear the leaders, set the results: the company's side on the job, and the
-# invited leader's own page (a token, no password).
-app.include_router(job_leaders.router, prefix=f"{API_PREFIX}/jobs", tags=["job-leaders"])
-app.include_router(job_leaders.guest_router, prefix=f"{API_PREFIX}/leader-inputs", tags=["job-leaders"])
 # Native conversations (recruiter to candidate, and the BGV threads with an
 # employer's HR contact). REST only: screens poll the message list.
 app.include_router(

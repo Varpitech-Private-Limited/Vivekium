@@ -96,9 +96,6 @@ vi.mock("@/components/job-publish-card", () => ({
     return <section aria-label="Publish stub" />;
   },
 }));
-vi.mock("@/components/job-leaders", () => ({
-  JobLeadersPanel: () => <section aria-label="Leaders stub" />,
-}));
 vi.mock("@/components/job-skills", () => ({
   JobSkillsPanel: (props: { onLoaded?: (view: SkillsOut) => void; reloadKey?: number }) => {
     fixtures.skillsProps.push(props);
@@ -207,15 +204,6 @@ function preview(overrides: Partial<PostingPreview> = {}): PostingPreview {
     about_company: "We build payroll software.",
     work_life: null,
     benefits: null,
-    skill_buckets: [
-      { bucket: "must_have", label: "Must-have skills", names: ["Python"] },
-      { bucket: "nice_to_have", label: "Nice-to-have skills", names: ["Terraform"] },
-      {
-        bucket: "behavioural",
-        label: "Behavioural competencies",
-        names: ["Owns incidents to closure"],
-      },
-    ],
     skills_saved: true,
     published: true,
     public_application_url: null,
@@ -241,24 +229,13 @@ async function renderPage() {
   await screen.findByRole("region", { name: "Publish stub" });
 }
 
-describe("the Leaders tab", () => {
-  it("is read when it is opened, and stays mounted behind the others", async () => {
+describe("the job's sections", () => {
+  it("are the description and the candidates, with no Leaders tab", async () => {
     await renderPage();
-    expect(screen.queryByRole("region", { name: "Leaders stub" })).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "Leaders" }));
-    expect(await screen.findByRole("region", { name: "Leaders stub" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Job description" }));
-    expect(screen.getByRole("region", { name: "Leaders stub" })).toBeTruthy();
-  });
-
-  it("opens first from the link in an email", async () => {
-    window.history.replaceState(null, "", "?tab=leaders");
-    try {
-      await renderPage();
-      expect(screen.getByRole("tab", { name: "Leaders" }).getAttribute("aria-selected")).toBe("true");
-    } finally {
-      window.history.replaceState(null, "", "/");
-    }
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Job description",
+      "Candidates",
+    ]);
   });
 });
 
@@ -289,23 +266,11 @@ describe("the setup chain (unfrozen)", () => {
     await renderPage();
 
     const posting = await screen.findByRole("article", { name: "Posting preview" });
-    expect(within(posting).getByText("Python")).toBeTruthy();
-    expect(within(posting).getByText("Must-have skills")).toBeTruthy();
-    expect(within(posting).getByText("Behavioural competencies")).toBeTruthy();
     expect(within(posting).getByText("Acrm Corp")).toBeTruthy();
     expect(screen.queryByText("This job is frozen")).toBeNull();
     expect(screen.getByRole("button", { name: /Edit description/ })).toBeTruthy();
     // Unfrozen, the SWOT may offer a skills re-draft.
     expect(fixtures.swotProps.at(-1)?.canRedraftSkills).toBe(true);
-  });
-
-  it("shows a legacy job with no skills honestly in the preview", async () => {
-    fixtures.preview = preview({ skill_buckets: [], skills_saved: false });
-    await renderPage();
-
-    const posting = await screen.findByRole("article", { name: "Posting preview" });
-    expect(within(posting).getByText(/No skills yet\./)).toBeTruthy();
-    expect(within(posting).queryByRole("region", { name: "Must-have skills" })).toBeNull();
   });
 
   it("re-reads the skills and the preview after a JD save (a draft may start)", async () => {

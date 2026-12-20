@@ -2,21 +2,25 @@
 
 Owner spec 2026-09-29, sections 12, 16, 18 and 28, and rules 37.11 and 37.12.
 
+THREE FIELDS, ONE FORM (owner 2026-12-20, W-54)
+-----------------------------------------------
+`goals`, `requirements` and `ideal_person`, for every leader. A company leader
+writes them for the whole company and a department head for their department;
+which of the two it is decides the column `requirements` lands in.
+
 WHOSE STREAM A SAVE WRITES IS READ FROM THE DATABASE, NEVER FROM A REQUEST
 --------------------------------------------------------------------------
-The author's ROLE and, for a Functional Head, their DEPARTMENT come from the
+The author's ROLE and, for a department head, their DEPARTMENT come from the
 `users` row at the moment of the save. The request carries text and nothing
-that says whose it is, so a CEO cannot write the MD's stream, an MD cannot
-write the CEO's, and a Functional Head cannot write another department's by
-naming it (spec 34.5, 34.6, rule 37.12). A department a CEO or MD writes an
-expectation FOR is checked against the tenant's own departments.
+that says whose it is, so nobody can write another leader's stream (spec 34.5,
+34.6, rule 37.12).
 
 EVERY SAVE IS A NEW VERSION
 ---------------------------
-Nothing is rewritten (the tables are insert-only in the database). The version
+Nothing is rewritten (the table is insert-only in the database). The version
 number is the stream's highest plus one, under an advisory lock per stream so
 two saves of one stream cannot mint the same number; the partial UNIQUE
-indexes of 0135 are the second line. The previous version stays readable, and
+indexes of 0154 are the second line. The previous version stays readable, and
 the audit trail says a new version superseded it.
 
 AN AI DRAFT IS NEVER SAVED BY ITSELF
@@ -35,28 +39,19 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.department import CompanyDepartment
-from app.models.leadership import (
-    AUTHOR_CEO,
-    AUTHOR_FUNCTIONAL_HEAD,
-    AUTHOR_MD,
-    AUTHOR_ROLES,
-    LeadershipDepartmentExpectation,
-    LeadershipProfile,
-)
+from app.models.enums import Role, UserStatus
+from app.models.leadership import AUTHOR_FUNCTIONAL_HEAD, AUTHOR_ROLES, LeadershipProfile
 from app.models.user import User
 from app.services import departments as departments_service
-from app.services import locks
+from app.services import locks, role_hierarchy
 from app.services.audit import record_action
 from app.services.leadership import compiler
-from app.services.leadership.context import latest_profile
+from app.services.leadership.context import company_profiles, latest_profile
 
 __all__ = [
-    "AUTHOR_LABELS",
     "FIELD_MAX_CHARS",
     "LeadershipRefused",
     "NOT_A_LEADER",
-    "WRONG_FIELDS_CEO_MD",
-    "WRONG_FIELDS_FUNCTIONAL_HEAD",
     "author_of",
     "company_overview",
     "my_view",
@@ -66,28 +61,12 @@ __all__ = [
 #: A leader's input is a summary of intent, not a document.
 FIELD_MAX_CHARS = 4000
 
-#: The words a reader is shown for each author role.
-AUTHOR_LABELS: dict[str, str] = {
-    AUTHOR_CEO: "CEO",
-    AUTHOR_MD: "MD",
-    AUTHOR_FUNCTIONAL_HEAD: "Functional Head",
-}
-
 #: Server-authored refusals, rendered verbatim by the screen.
 NOT_A_LEADER = (
-    "Leadership Intelligence is written by a CEO, an MD or a Functional Head. "
-    "Your role can read it but not write it."
+    "Leadership Intelligence is written by your company's leaders and department "
+    "heads. Your role can read it but not write it."
 )
-WRONG_FIELDS_FUNCTIONAL_HEAD = (
-    "A Functional Head writes their own department's requirements and the "
-    "ideal employee for it. Company-wide requirements and other departments' "
-    "expectations are written by the CEO and the MD."
-)
-WRONG_FIELDS_CEO_MD = (
-    "A CEO or MD writes company-wide requirements and an expectation for each "
-    "department. A department's own requirements are written by its Functional "
-    "Head."
-)
+NOTHING_WRITTEN = "Write at least one of the three sections before saving."
 NO_DEPARTMENT = (
     "Your account has no department, so there is nothing to write yet. Ask your "
     "company's Super Admin to assign your department."
@@ -112,7 +91,8 @@ class Author:
     tenant_id: uuid.UUID
     role: str
     department_id: uuid.UUID | None
-    name: str
+    #: Their title, in the company's own words when it gave one.
+    label: str
 
 
 def _role_value(role: Any) -> str:
@@ -132,33 +112,12 @@ async def author_of(session: AsyncSession, user_id: uuid.UUID) -> Author | None:
         tenant_id=user.tenant_id,
         role=role,
         department_id=getattr(user, "department_id", None),
-        name=user.full_name or user.email or "",
+        label=role_hierarchy.title_of(user),
     )
 
 
 def _clean(text: str | None) -> str:
     return (text or "").strip()
-
-
-async def _expectations(
-    session: AsyncSession, profile_id: uuid.UUID
-) -> list[LeadershipDepartmentExpectation]:
-    return list(
-        (
-            await session.execute(
-                select(LeadershipDepartmentExpectation).where(
-                    LeadershipDepartmentExpectation.profile_id == profile_id
-                )
-            )
-        ).scalars()
-    )
-
-
-async def _author_name(session: AsyncSession, user_id: uuid.UUID | None) -> str | None:
-    if user_id is None:
-        return None
-    user = await session.get(User, user_id)
-    return (user.full_name or user.email) if user is not None else None
 
 
 def _excluded(compiled: Mapping[str, Any] | None) -> list[dict[str, str]]:
@@ -175,25 +134,18 @@ async def _profile_out(
 ) -> dict[str, Any] | None:
     if profile is None:
         return None
-    expectations = await _expectations(session, profile.id)
-    excluded = _excluded(profile.compiled_json)
-    for row in expectations:
-        excluded.extend(_excluded(row.compiled_json))
+    author = (
+        await session.get(User, profile.author_user_id) if profile.author_user_id else None
+    )
     return {
         "id": profile.id,
-        "author_role": profile.author_role,
-        "author_label": AUTHOR_LABELS.get(profile.author_role, profile.author_role),
-        "department_id": profile.department_id,
         "version": profile.version,
-        "saved_by": await _author_name(session, profile.author_user_id),
+        "saved_by": (author.full_name or author.email) if author is not None else None,
         "saved_at": profile.created_at,
-        "company_requirements": profile.company_requirements or "",
-        "department_requirements": profile.department_requirements or "",
-        "ideal_employee_expectations": profile.ideal_employee_expectations or "",
-        "department_expectations": {
-            str(row.department_id): row.requirements for row in expectations
-        },
-        "lines_not_used": excluded,
+        "goals": profile.goals or "",
+        "requirements": profile.company_requirements or profile.department_requirements or "",
+        "ideal_person": profile.ideal_employee_expectations or "",
+        "lines_not_used": _excluded(profile.compiled_json),
         "used_ai_draft": bool((profile.draft_provenance_json or {}).get("ai_draft_used")),
     }
 
@@ -206,166 +158,95 @@ async def _department(
     return await departments_service.get_department(session, tenant_id, department_id)
 
 
+async def _stream(session: AsyncSession, author: Author) -> LeadershipProfile | None:
+    return await latest_profile(
+        session,
+        author.tenant_id,
+        author_user_id=author.user_id,
+        department_id=author.department_id,
+    )
+
+
 async def my_view(session: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
-    """What the leader's own page shows: their stream's latest version, and
-    the departments they may write for. A reader who is not a leader is told
-    so, with no stream."""
+    """What the leader's own page shows: their stream's latest version. A
+    reader who is not a leader is told so, with no stream."""
     author = await author_of(session, user_id)
     if author is None:
         return {"can_author": False, "refusal": NOT_A_LEADER}
-    if author.role == AUTHOR_FUNCTIONAL_HEAD:
-        department = await _department(session, author.tenant_id, author.department_id)
-        profile = await latest_profile(
-            session, author.tenant_id, AUTHOR_FUNCTIONAL_HEAD, author.department_id
-        )
-        return {
-            "can_author": department is not None,
-            "refusal": None if department is not None else NO_DEPARTMENT,
-            "author_role": author.role,
-            "author_label": AUTHOR_LABELS[author.role],
-            "department": (
-                {"id": department.id, "name": department.name} if department else None
-            ),
-            "departments": [],
-            "profile": await _profile_out(session, profile),
-        }
-    active = await departments_service.list_departments(session, author.tenant_id)
-    profile = await latest_profile(session, author.tenant_id, author.role)
+    department = await _department(session, author.tenant_id, author.department_id)
+    if author.role == AUTHOR_FUNCTIONAL_HEAD and department is None:
+        return {"can_author": False, "refusal": NO_DEPARTMENT}
     return {
         "can_author": True,
-        "refusal": None,
-        "author_role": author.role,
-        "author_label": AUTHOR_LABELS[author.role],
-        "department": None,
-        "departments": [{"id": row.id, "name": row.name} for row in active],
-        "profile": await _profile_out(session, profile),
+        "author_label": author.label,
+        "department": {"id": department.id, "name": department.name} if department else None,
+        "profile": await _profile_out(session, await _stream(session, author)),
     }
-
-
-async def _next_version(
-    session: AsyncSession, tenant_id: uuid.UUID, role: str, department_id: uuid.UUID | None
-) -> tuple[int, LeadershipProfile | None]:
-    previous = await latest_profile(session, tenant_id, role, department_id)
-    return (previous.version + 1 if previous is not None else 1), previous
 
 
 async def save(
     session: AsyncSession,
     *,
     user_id: uuid.UUID,
-    company_requirements: str | None,
-    department_requirements: str | None,
-    ideal_employee_expectations: str | None,
-    department_expectations: Mapping[uuid.UUID, str],
+    goals: str | None,
+    requirements: str | None,
+    ideal_person: str | None,
     ai_draft_sources: list[str] | None,
 ) -> dict[str, Any]:
     """Save a NEW version of the caller's own stream. Returns `my_view`.
 
-    Refuses (`LeadershipRefused`) a caller who is not a leader (403), a field
-    that belongs to another role (422), a department that is not the tenant's
-    (422) and an empty save (422). Nothing is written on any refusal.
+    Refuses (`LeadershipRefused`) a caller who is not a leader (403), a
+    department head with no department (422) and an empty save (422). Nothing is
+    written on any refusal.
     """
     author = await author_of(session, user_id)
     if author is None:
         raise LeadershipRefused(403, NOT_A_LEADER)
-    company = _clean(company_requirements)
-    department_text = _clean(department_requirements)
-    ideal = _clean(ideal_employee_expectations)
-    expectations = {
-        department_id: _clean(text)
-        for department_id, text in department_expectations.items()
-        if _clean(text)
+    head = author.role == AUTHOR_FUNCTIONAL_HEAD
+    # THE DEPARTMENT IS THE USER ROW'S, never the request's (rule 37.12).
+    if head and await _department(session, author.tenant_id, author.department_id) is None:
+        raise LeadershipRefused(422, NO_DEPARTMENT)
+    needs = _clean(requirements) or None
+    fields = {
+        "goals": _clean(goals) or None,
+        "company_requirements": None if head else needs,
+        "department_requirements": needs if head else None,
+        "ideal_employee_expectations": _clean(ideal_person) or None,
     }
-    if author.role == AUTHOR_FUNCTIONAL_HEAD:
-        if company or department_expectations:
-            raise LeadershipRefused(422, WRONG_FIELDS_FUNCTIONAL_HEAD)
-        # THE DEPARTMENT IS THE USER ROW'S, never the request's (rule 37.12).
-        department = await _department(session, author.tenant_id, author.department_id)
-        if department is None:
-            raise LeadershipRefused(422, NO_DEPARTMENT)
-        stream_department: uuid.UUID | None = department.id
-        if not (department_text or ideal):
-            raise LeadershipRefused(422, "Write at least one of the two sections before saving.")
-    else:
-        if department_text or ideal:
-            raise LeadershipRefused(422, WRONG_FIELDS_CEO_MD)
-        for department_id in department_expectations:
-            if await _department(session, author.tenant_id, department_id) is None:
-                raise LeadershipRefused(422, departments_service.DEPARTMENT_NOT_FOUND)
-        stream_department = None
-        if not (company or expectations):
-            raise LeadershipRefused(
-                422,
-                "Write the company-wide requirements or at least one department's "
-                "expectations before saving.",
-            )
+    if not any(fields.values()):
+        raise LeadershipRefused(422, NOTHING_WRITTEN)
 
-    stream = f"{author.tenant_id}:{author.role}:{stream_department or 'company'}"
+    stream = f"{author.tenant_id}:{author.department_id or author.user_id}"
     await locks.advisory_xact_lock(session, LOCK_NAMESPACE, stream)
-    version, previous = await _next_version(
-        session, author.tenant_id, author.role, stream_department
-    )
+    previous = await _stream(session, author)
+    version = previous.version + 1 if previous is not None else 1
     profile_id = uuid.uuid4()
     compiled = compiler.compile_profile(
         role=author.role,
         profile_id=profile_id,
         version=version,
-        department_id=stream_department,
-        company_requirements=company or None,
-        department_requirements=department_text or None,
-        ideal_employee_expectations=ideal or None,
+        department_id=author.department_id,
+        **fields,
     )
-    profile = LeadershipProfile(
-        id=profile_id,
-        tenant_id=author.tenant_id,
-        author_user_id=author.user_id,
-        author_role=author.role,
-        department_id=stream_department,
-        version=version,
-        company_requirements=company or None,
-        department_requirements=department_text or None,
-        ideal_employee_expectations=ideal or None,
-        compiled_json=compiled,
-        draft_provenance_json={
-            "ai_draft_used": ai_draft_sources is not None,
-            "sources": sorted(set(ai_draft_sources or [])),
-        },
-    )
-    session.add(profile)
-    await session.flush()
-    kept = sum(len(compiled[name]) for name in compiler.LISTS)
-    excluded = len(compiled["excluded_or_unsafe_claims"])
-    for department_id, text in sorted(expectations.items(), key=lambda item: str(item[0])):
-        artifact = compiler.compile_expectation(
-            role=author.role,
-            profile_id=profile_id,
+    session.add(
+        LeadershipProfile(
+            id=profile_id,
+            tenant_id=author.tenant_id,
+            author_user_id=author.user_id,
+            author_role=author.role,
+            department_id=author.department_id,
             version=version,
-            department_id=department_id,
-            requirements=text,
+            compiled_json=compiled,
+            draft_provenance_json={
+                "ai_draft_used": ai_draft_sources is not None,
+                "sources": sorted(set(ai_draft_sources or [])),
+            },
+            **fields,
         )
-        kept += sum(len(artifact[name]) for name in compiler.LISTS)
-        excluded += len(artifact["excluded_or_unsafe_claims"])
-        session.add(
-            LeadershipDepartmentExpectation(
-                profile_id=profile_id,
-                tenant_id=author.tenant_id,
-                department_id=department_id,
-                requirements=text,
-                compiled_json=artifact,
-            )
-        )
+    )
     await session.flush()
 
     # Identifiers and counts only: never a leader's words (spec 29).
-    facts = {
-        "author_role": author.role,
-        "version": version,
-        "department_id": str(stream_department) if stream_department else None,
-        "department_expectations": len(expectations),
-        "lines_kept": kept,
-        "lines_not_used": excluded,
-        "ai_draft_used": ai_draft_sources is not None,
-    }
     await record_action(
         session,
         action="leadership_profile_saved",
@@ -375,7 +256,14 @@ async def save(
         resource_type="leadership_profile",
         resource_id=profile_id,
         new_state={"version": version},
-        metadata=facts,
+        metadata={
+            "author_role": author.role,
+            "version": version,
+            "department_id": str(author.department_id) if author.department_id else None,
+            "lines_kept": sum(len(compiled[name]) for name in compiler.LISTS),
+            "lines_not_used": len(compiled["excluded_or_unsafe_claims"]),
+            "ai_draft_used": ai_draft_sources is not None,
+        },
     )
     if previous is not None:
         await record_action(
@@ -394,28 +282,48 @@ async def save(
 
 
 async def company_overview(session: AsyncSession, tenant_id: uuid.UUID) -> dict[str, Any]:
-    """Every leader's latest version, for the company-wide readers (Super
-    Admin, CEO, MD). Read-only; the capability gate is the route's."""
-    departments = await departments_service.list_departments(
-        session, tenant_id, include_inactive=True
-    )
-    heads = []
-    for department in departments:
-        profile = await latest_profile(
-            session, tenant_id, AUTHOR_FUNCTIONAL_HEAD, department.id
-        )
-        if profile is not None:
-            heads.append(
-                {
-                    "department": {"id": department.id, "name": department.name},
-                    "profile": await _profile_out(session, profile),
-                }
+    """Every leader on the team and what they last saved, or that they have
+    saved nothing yet. Read-only; the capability gate is the route's."""
+    company = [
+        {
+            "label": role_hierarchy.title_of(leader),
+            "name": leader.full_name or leader.email or "",
+            "profile": await _profile_out(session, profile),
+        }
+        for leader, profile in await company_profiles(session, tenant_id)
+    ]
+    heads: dict[uuid.UUID, User] = {}
+    for head in (
+        await session.execute(
+            select(User)
+            .where(
+                User.tenant_id == tenant_id,
+                User.role == Role.functional_head,
+                User.status != UserStatus.disabled,
             )
-    return {
-        "ceo": await _profile_out(session, await latest_profile(session, tenant_id, AUTHOR_CEO)),
-        "md": await _profile_out(session, await latest_profile(session, tenant_id, AUTHOR_MD)),
-        "functional_heads": heads,
-        "departments": [
-            {"id": row.id, "name": row.name} for row in departments if row.is_active
-        ],
-    }
+            .order_by(User.created_at, User.id)
+        )
+    ).scalars():
+        if head.department_id is not None:
+            heads.setdefault(head.department_id, head)
+    entries = []
+    for department in await departments_service.list_departments(
+        session, tenant_id, include_inactive=True
+    ):
+        holder = heads.get(department.id)
+        profile = await latest_profile(session, tenant_id, department_id=department.id)
+        if holder is None and profile is None:
+            continue
+        entries.append(
+            {
+                "label": (
+                    role_hierarchy.title_of(holder)
+                    if holder is not None
+                    else role_hierarchy.ROLE_LABELS[Role.functional_head]
+                ),
+                "name": (holder.full_name or holder.email or "") if holder is not None else "",
+                "department": {"id": department.id, "name": department.name},
+                "profile": await _profile_out(session, profile),
+            }
+        )
+    return {"company": company, "departments": entries}

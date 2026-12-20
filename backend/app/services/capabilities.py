@@ -1070,7 +1070,11 @@ ALL_CAPABILITIES.append(GIVE_AI_FEEDBACK)
 
 for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
     if _role is not Role.bd:
-        _grants[GIVE_AI_FEEDBACK] = bool(_grants.get(VIEW_REVIEW_SCREEN, False))
+        # Not a leader: their own Leadership Intelligence is the one thing they
+        # write (owner 2026-12-20, W-54; migration 0154).
+        _grants[GIVE_AI_FEEDBACK] = bool(
+            _grants.get(VIEW_REVIEW_SCREEN, False)
+        ) and not _grants.get(AUTHOR_LEADERSHIP_INTELLIGENCE, False)
 
 
 # ── The staff hierarchy (migration 0152, docs/ROLES.md) ──────────────────────
@@ -1091,24 +1095,16 @@ for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
         )
 
 
-# ── Hear the leaders, set the results (migration 0153) ───────────────────────
+# ── Departments (migration 0154, owner 2026-12-20, register W-55) ────────────
 #
-# Inviting a job's leaders and confirming its role belong to the people who run
-# hiring for the company; the Hiring Manager and the Functional Head read what
-# was said. Confirming is what lets a job reach candidates, so it is its own
-# capability. Not RBAC 24 rows, so the grant engine decides them alone.
-INVITE_JOB_LEADERS = "invite_job_leaders"
-VIEW_JOB_LEADER_INPUTS = "view_job_leader_inputs"
-CONFIRM_ROLE_BRIEF = "confirm_role_brief"
+# A company's departments exist BEFORE its jobs and its Functional Heads, and
+# the Super Admin creates them on the Departments and Staff page. Anybody who
+# may create a job still picks from the list; nobody else adds to it.
+MANAGE_DEPARTMENTS = "manage_departments"
 
 # Appended, never interleaved (see the notes above).
-ALL_CAPABILITIES.extend((INVITE_JOB_LEADERS, VIEW_JOB_LEADER_INPUTS, CONFIRM_ROLE_BRIEF))
+ALL_CAPABILITIES.append(MANAGE_DEPARTMENTS)
 
-_LEADER_INPUT_MANAGERS = (Role.client, Role.recruitment_manager, Role.hr_manager)
 for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
     if _role is not Role.bd:
-        _grants[INVITE_JOB_LEADERS] = _role in _LEADER_INPUT_MANAGERS
-        _grants[CONFIRM_ROLE_BRIEF] = _role in _LEADER_INPUT_MANAGERS
-        _grants[VIEW_JOB_LEADER_INPUTS] = _role in (
-            *_LEADER_INPUT_MANAGERS, Role.hiring_manager, Role.functional_head
-        )
+        _grants[MANAGE_DEPARTMENTS] = _role is Role.client

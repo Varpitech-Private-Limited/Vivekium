@@ -95,6 +95,7 @@ from app.services import (
 )
 from app.services.assessment_conversation import pauses, timers, turns
 from app.services.assessment_formats import types as question_types
+from app.services.leadership import context as leadership_context
 # PROCTORING IS MANDATORY (proctoring-spec-doc.md, principle P4). The gate is
 # this module's only import-time dependency on the proctoring package, so the
 # scoring isolation the package promises stays visible in the import graph.
@@ -499,6 +500,9 @@ async def _lock_and_start(
     genuine application) and this binds the existing snapshot.
     """
     await locks.advisory_xact_lock(session, locks.SKILLS, job.id)
+    # Before the comparison: binding refreshes it too, and questions must never
+    # be bound to leadership input they were not written against.
+    await leadership_context.refresh(session, job)
     current = await assessment_contract.load_contract(session, job.id)
     if conversation.questions_contract_digest != current.digest:
         await _regenerate(session, conversation, link, now=now)

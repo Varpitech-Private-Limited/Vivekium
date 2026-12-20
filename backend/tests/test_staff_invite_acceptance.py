@@ -303,3 +303,16 @@ async def test_join_with_a_pending_link_still_accepts_through_the_token(world) -
     _user, invite, audits = await _stored(factory, uid)
     assert invite.accepted_at is not None
     assert audits == 1
+
+
+async def test_a_pending_invitation_names_the_role_they_hold_now(world) -> None:
+    """The role was changed, and a title given, after the email went out."""
+    factory, build = world
+    _tid, uid, _email, token = await build()
+    async with factory() as session:
+        person = await session.get(User, uid)
+        person.role, person.role_title = Role.ceo, "Founder"
+        await session.commit()
+    async with factory() as session:
+        shown = await companies_api.read_invite(token, session=session)
+    assert (shown.role, shown.role_title) == ("ceo", "Founder")

@@ -134,6 +134,9 @@ SCORING_PROMPT = "assessment_answer_scoring"
 #: The user-payload key the related passages ride under. Named once: the
 #: scoring prompt tells the judge what this key holds, so the two must agree.
 RELATED_KEY = "other_answers_bearing_on_this_skill"
+#: The user payload key for what the company's leaders need (owner 2026-12-20,
+#: W-54). It places a score inside the band the answer earned, never the band.
+LEADERSHIP_KEY = "what_this_company_needs"
 
 #: `failure` words for the two non-exception reasons an item is not assessed.
 FAILURE_EVALUATION_DEGRADED = "evaluation_degraded"
@@ -239,6 +242,9 @@ class ItemContext:
     job_id: uuid.UUID
     link_id: uuid.UUID
     candidate_id: uuid.UUID
+    #: What the company's leaders need from hires, from the CONTRACT's frozen
+    #: context. Empty when none applies, and the request then carries no key.
+    leadership_needs: tuple[str, ...] = ()
 
 
 # ── The model-backed judgement ───────────────────────────────────────────────
@@ -289,6 +295,7 @@ async def _rubric_score(
     answer: str,
     invoke: Invoke,
     related: str = "",
+    leadership_needs: Sequence[str] = (),
 ) -> tuple[int | None, str | None]:
     """One judgement against `rubric`. Returns (score, failure).
 
@@ -309,9 +316,11 @@ async def _rubric_score(
         rubric_bands=_rubric_text(rubric),
         candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
     )
-    payload: dict[str, str] = {"question": framing, "answer": answer}
+    payload: dict[str, Any] = {"question": framing, "answer": answer}
     if related.strip():
         payload[RELATED_KEY] = related
+    if leadership_needs:
+        payload[LEADERSHIP_KEY] = list(leadership_needs)
     base = [
         {"role": "system", "content": system},
         {"role": "user", "content": json.dumps(payload)},
@@ -712,6 +721,7 @@ async def _rubric_scored(
                 answer=answer,
                 invoke=invoke,
                 related=retrieval.text,
+                leadership_needs=context.leadership_needs,
             )
         if score is None:
             _log_not_assessed(context, skill, question.id, prose_failure or FAILURE_EVALUATION_DEGRADED)
@@ -773,6 +783,7 @@ async def _behavioural(
         answer="\n".join(f"- {item}" for item in collected),
         invoke=invoke,
         related=retrieval.text,
+        leadership_needs=context.leadership_needs,
     )
     if score is None:
         _log_not_assessed(context, skill, None, failure or FAILURE_EVALUATION_DEGRADED)

@@ -56,7 +56,10 @@ APPLICANT_LABEL_SOURCED = "Sourced, not an applicant"
 
 LINE_PENDING = "AI Matching has not read this resume yet."
 LINE_LEGACY = "Checked before evidence tags existed. Run AI Matching to refresh."
-LINE_SKILLS_CHANGED = "The skills changed after this check. Run AI Matching to refresh."
+LINE_SKILLS_CHANGED = (
+    "The skills or the leadership input changed after this check. Run AI Matching to "
+    "refresh."
+)
 LINE_RESUME_CHANGED = "The resume changed after this check. Run AI Matching to refresh."
 LINE_LAST_ATTEMPT_FAILED = (
     "The latest AI check could not be completed, so this is the previous result."

@@ -1,0 +1,13 @@
+# Removal: per-job leaders, the role brief and the role gate (2026-12-20, W-54)
+
+Provenance only, never instructions.
+
+**What it was.** Built 2026-12-19 in the finish run (F-04, F-05, F-10; migration `0153_leader_inputs`; record in [../FINISH_REPORT.md](../FINISH_REPORT.md)). A "Leaders" tab on each job let a Super Admin, Company Admin or HR Head invite the MD, CEO, CXO, Functional Head or Hiring Manager by email. Each answered through a hashed, expiring link with no password (`/leader/[token]`). The answers were merged into a versioned role brief, disagreements were listed for the company to settle, and "Set the results" confirmed it. Until confirmed, a role gate refused publishing, the public page, apply, outreach, recruiting email, the databank invitation, interviews and assessment invitations. A nightly task (`remind_job_leaders`, after `LEADER_REMINDER_DAYS`) nudged leaders who had not answered. The three capabilities were `invite_job_leaders`, `view_job_leader_inputs` and `confirm_role_brief`. Leadership Intelligence also held per-department expectations written by company leaders.
+
+**Why it went.** The owner statement of 2026-12-20 (register W-54): leaders write in one place, Leadership Intelligence, in three fields each, and their input never creates, drafts, publishes or blocks a job.
+
+**What replaced it.** Leadership Intelligence with three fields (goals, requirements, the ideal person), company-wide for Founder, Chairman, CEO and MD and per department for CFO, CHRO, CTO, CXO and Functional Heads; a leader lands there at sign-in; `users.role_title` names a seat and grants nothing (migration `0154_leadership_three_fields`). See [../architecture/ESD.md](../architecture/ESD.md) and [../ROLES.md](../ROLES.md). Departments are now created first on the Departments and Staff page (W-55, `manage_departments`).
+
+**What was kept.** The tables `job_leader_invites`, `job_leader_inputs`, `job_role_briefs` and `leadership_department_expectations`. They may hold a customer's words, so nothing reads or writes them. Dropping them is destructive and needs a guarded migration; that is owed and waits for the owner. Contexts frozen before this date may still name the retired source `role_brief`, so it stays readable.
+
+**How to retrieve.** The last commit holding the code is `27e9af7d`. For example `git show 27e9af7d:backend/app/api/job_leaders.py`; the same commit holds `models/leader_inputs.py`, `schemas/job_leaders.py`, `services/leadership/{brief,job_inputs,leader_emails,role_gate}.py`, `workers/tasks_leader_inputs.py`, `frontend/components/job-leaders.tsx` and `frontend/app/leader/[token]/`.

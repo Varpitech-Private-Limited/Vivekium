@@ -6,33 +6,23 @@
  *
  *     JD -> Skills -> Final Job Posting -> Publish
  *
- * TWO THINGS LIVE HERE, AND THEY SHARE ONE RENDERER ON PURPOSE
- * ------------------------------------------------------------
- * `PostingSkillsList` is how every candidate-facing surface shows a job's
- * skills: the public apply page, the portal's apply dialog, the employer
- * page's open roles, and the recruiter's Final Job Posting preview. One
- * renderer, so the preview cannot promise a posting the candidate never sees.
- *
  * `FinalJobPostingPreview` is the recruiter's last look before Publish. It
  * reads `GET .../posting-preview`, so every word it shows (the grade label,
- * the experience band, the skill names and their order, the narrative) is the
- * server's, and it renders the JD with the same `JdDocument` the public apply
- * page uses for the same markdown.
+ * the experience band, the narrative) is the server's, and it renders the JD
+ * with the same `JdDocument` the public apply page uses for the same markdown.
  *
- * NAMES ONLY
- * ----------
- * A skill reaches a candidate as its name under its bucket's label. The
- * hidden evidence line, the per-bucket priority and the role summary never
- * ride `skill_buckets`, and `postingSkillsFrom` keeps a label and names and
- * drops anything else, so a payload that carried more still renders less.
+ * THE SKILL MATRIX IS NOT HERE
+ * ----------------------------
+ * Must-have, Nice-to-have and Behavioural are the hiring team's own working,
+ * like the SWOT: they grade the assessment and no candidate reads them (owner
+ * 2026-12-20, W-56). What a candidate reads about skills is what the JD says.
  */
 
 import * as React from "react";
 
 import { apiGet } from "@/lib/api";
-import type { PostingPreview, PostingSkillBucket } from "@/lib/types";
+import type { PostingPreview } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -44,102 +34,6 @@ import {
 import { JdBlock } from "@/components/job-description";
 import { JdDocument } from "@/components/jd-document";
 import { ErrorState, LoadingRows } from "@/components/page-primitives";
-
-type BucketKey = PostingSkillBucket["bucket"];
-
-/** Posting order, and the heading used only if the server sent no label. */
-const BUCKET_ORDER: { key: BucketKey; label: string }[] = [
-  { key: "must_have", label: "Must-have skills" },
-  { key: "nice_to_have", label: "Nice-to-have skills" },
-  { key: "behavioural", label: "Behavioural competencies" },
-];
-
-function namesFrom(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const names = value
-    .map((item) => (typeof item === "string" ? item.trim() : ""))
-    .filter(Boolean);
-  return Array.from(new Set(names));
-}
-
-/**
- * A payload's `skill_buckets` as the buckets worth rendering, or null.
- *
- * Null is the honest reading of a legacy job with no saved skills (the server
- * sends `[]`, or an older server sends nothing): the surface then renders no
- * skills section at all. A bucket with no names is skipped. Only the label
- * and the names are kept, in posting order.
- */
-export function postingSkillsFrom(value: unknown): PostingSkillBucket[] | null {
-  if (!Array.isArray(value)) return null;
-  const buckets: PostingSkillBucket[] = [];
-  for (const { key, label } of BUCKET_ORDER) {
-    const entry = value.find(
-      (item) =>
-        item && typeof item === "object" && (item as { bucket?: unknown }).bucket === key
-    ) as { label?: unknown; names?: unknown } | undefined;
-    if (!entry) continue;
-    const names = namesFrom(entry.names);
-    if (names.length === 0) continue;
-    buckets.push({
-      bucket: key,
-      label: typeof entry.label === "string" && entry.label.trim() ? entry.label : label,
-      names,
-    });
-  }
-  return buckets.length > 0 ? buckets : null;
-}
-
-/**
- * The job's skills under their bucket labels, names only, in the order the
- * server sent them. Renders nothing for a job with no skills.
- */
-export function PostingSkillsList({
-  buckets,
-  headingLevel = 3,
-  headingClassName,
-  className,
-}: {
-  buckets: PostingSkillBucket[] | null | undefined;
-  /** The heading level that fits the surrounding document outline. */
-  headingLevel?: 3 | 4;
-  headingClassName?: string;
-  className?: string;
-}) {
-  const id = React.useId();
-  if (!buckets || buckets.length === 0) return null;
-  const Heading = headingLevel === 4 ? "h4" : "h3";
-  return (
-    <div className={cn("space-y-4", className)}>
-      {buckets.map((bucket) => {
-        const headingId = `${id}-${bucket.bucket}`;
-        return (
-          <section
-            key={bucket.bucket}
-            aria-labelledby={headingId}
-            className="space-y-2"
-          >
-            <Heading
-              id={headingId}
-              className={
-                headingClassName ?? "type-eyebrow"
-              }
-            >
-              {bucket.label}
-            </Heading>
-            <ul className="flex flex-wrap gap-1.5">
-              {bucket.names.map((name) => (
-                <li key={name}>
-                  <Badge variant="secondary">{name}</Badge>
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
-    </div>
-  );
-}
 
 /** The experience band in the employer page's words ("3 to 5 years
  *  experience"). A job fact the recruiter typed, not an assessment signal. */
@@ -207,7 +101,6 @@ export function FinalJobPostingPreview({
     void load();
   }, [load, reloadKey]);
 
-  const buckets = postingSkillsFrom(preview?.skill_buckets);
   const meta = [preview?.department, preview?.experience_band]
     .filter(Boolean)
     .join(" · ");
@@ -220,8 +113,8 @@ export function FinalJobPostingPreview({
       <CardHeader>
         <CardTitle>Final job posting</CardTitle>
         <CardDescription>
-          What candidates will read once the job is published. What the
-          assessment knows about each skill stays hidden.
+          What candidates will read once the job is published. Your
+          must-have, nice-to-have and behavioural skills stay with your team.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
@@ -264,24 +157,6 @@ export function FinalJobPostingPreview({
                 <JdDocument markdown={preview.jd_markdown ?? ""} />
               ) : (
                 <p>No job description has been written for this job yet.</p>
-              )}
-
-              {buckets ? (
-                <div className="space-y-2">
-                  <PostingSkillsList buckets={buckets} />
-                  {!preview.skills_saved ? (
-                    <p className="text-xs">
-                      These skills are not saved yet. Save them above before
-                      publishing.
-                    </p>
-                  ) : null}
-                </div>
-              ) : (
-                <p>
-                  No skills yet. The skills you add above appear here by name,
-                  under Must-have skills, Nice-to-have skills and Behavioural
-                  competencies.
-                </p>
               )}
 
               {narrative.length > 0 ? (

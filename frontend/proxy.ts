@@ -124,7 +124,6 @@ const PUBLIC_PREFIXES = [
   // for six months, and bouncing them to /login is exactly the friction that
   // makes their profile get deleted instead of kept.
   "/keep-profile",
-  "/leader", // one invited leader's questions about a role: the token is the sign-in
   // Assessment invitation landing. It MUST render signed-out: its whole
   // job is to resolve the token and then send the candidate through
   // /login carrying itself as `next`. Gating it here would bounce them

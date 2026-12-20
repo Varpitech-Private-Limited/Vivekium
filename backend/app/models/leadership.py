@@ -3,15 +3,19 @@
 Owner spec 2026-09-29, sections 16 to 21, migration 0135. The rework of
 Drishti (spec rule 37.2: there is no second leadership system beside it).
 
-THREE AUTHORS, THREE STREAMS, EVERY SAVE A NEW VERSION
-------------------------------------------------------
-A CEO and an MD each write company-wide hiring requirements and, optionally,
-an expectation per department (`LeadershipDepartmentExpectation`, a child of
-the version it was saved with). A Functional Head writes their OWN
-department's requirements and ideal-employee expectations. Each is a stream
-of versions: the CEO stream and the MD stream per tenant, and one Functional
-Head stream per department. The latest version of a stream is the one in
-force (spec 18.3: "do not overwrite leadership history invisibly").
+THREE FIELDS, EVERY SAVE A NEW VERSION
+--------------------------------------
+Each leader writes THREE fields: goals, requirements and the ideal person. A
+company leader (Founder, Chairman, CEO, MD or the company's own title for one)
+writes them for the whole company, and their stream follows the PERSON: two
+founders each have a form. A department head (Functional Head, CFO, CHRO, CTO)
+writes them for their one department, and the stream is the DEPARTMENT's, so a
+successor continues it. The latest version of a stream is the one in force
+(spec 18.3: "do not overwrite leadership history invisibly").
+
+`leadership_department_expectations` is RETIRED (owner 2026-12-20, W-54): a
+company leader no longer writes per department. The table stays with its rows
+and nothing reads it.
 
 INSERT-ONLY IN THE DATABASE (migration 0135): UPDATE is revoked and a trigger
 refuses every UPDATE and every DELETE that is not a cascade. A row here is a
@@ -24,8 +28,9 @@ The raw text is the leader's, shown back to them and never sent to a model
 that grades a candidate.
 
 `JobLeadershipContext` is the job's frozen leadership context, written by Save
-Skills (`services/skills.save`) and named by the contract snapshot, so a
-candidate who has applied is never assessed against a leadership version saved
+Skills (`services/skills.save`), brought up to date by
+`leadership/context.refresh` until the first application, and named by the
+contract snapshot, so a candidate who has applied is never assessed against a leadership version saved
 after the freeze (spec 21, rule 37.9).
 """
 from __future__ import annotations
@@ -44,7 +49,6 @@ __all__ = [
     "AUTHOR_MD",
     "AUTHOR_ROLES",
     "JobLeadershipContext",
-    "LeadershipDepartmentExpectation",
     "LeadershipProfile",
 ]
 
@@ -79,14 +83,16 @@ class LeadershipProfile(Base, UUIDPKMixin, CreatedAtMixin):
     author_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", name="fk_leadership_profiles_author")
     )
-    #: The AUTHOR'S role at save time, which decides the stream. Taken from the
-    #: user row, never from a request (a CEO cannot write the MD's stream).
+    #: The AUTHOR'S role at save time. Taken from the user row, never from a
+    #: request.
     author_role: Mapped[str] = mapped_column(String(24), nullable=False)
     #: A Functional Head's department, taken from `users.department_id` at save
     #: time. NULL for the CEO and the MD.
     department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     #: 1, 2, ... within the stream. The latest is in force.
     version: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: Migration 0154. What the company, or the department, must achieve.
+    goals: Mapped[str | None] = mapped_column(Text)
     company_requirements: Mapped[str | None] = mapped_column(Text)
     department_requirements: Mapped[str | None] = mapped_column(Text)
     ideal_employee_expectations: Mapped[str | None] = mapped_column(Text)
@@ -95,33 +101,6 @@ class LeadershipProfile(Base, UUIDPKMixin, CreatedAtMixin):
     #: Whether an AI draft was generated before this save and which sources it
     #: read. Provenance only: the saved text is the leader's.
     draft_provenance_json: Mapped[dict | None] = mapped_column(JSONB)
-
-
-class LeadershipDepartmentExpectation(Base, UUIDPKMixin, CreatedAtMixin):
-    """A CEO's or MD's expectation for one department, in one version."""
-
-    __tablename__ = "leadership_department_expectations"
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["profile_id", "tenant_id"],
-            ["leadership_profiles.id", "leadership_profiles.tenant_id"],
-            ondelete="CASCADE",
-            name="fk_leadership_expectations_profile_same_tenant",
-        ),
-        ForeignKeyConstraint(
-            ["department_id", "tenant_id"],
-            ["company_departments.id", "company_departments.tenant_id"],
-            name="fk_leadership_expectations_department_same_tenant",
-        ),
-    )
-
-    profile_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    tenant_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
-    )
-    department_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    requirements: Mapped[str] = mapped_column(Text, nullable=False)
-    compiled_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
 
 
 class JobLeadershipContext(Base, UUIDPKMixin, CreatedAtMixin):

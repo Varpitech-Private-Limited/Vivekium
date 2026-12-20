@@ -138,11 +138,11 @@ const SOURCE_LABEL: Record<SkillSource, string> = {
   jd: "From the JD",
   swot: "From the SWOT",
   company: "From the Company Profile",
-  // Leadership Intelligence (2026-09-29, spec 22.2): the draft names whose
-  // saved expectation a skill answers. The team still decides at Save.
-  leadership_ceo: "From the CEO's expectations",
-  leadership_md: "From the MD's expectations",
-  leadership_functional_head: "From the Functional Head's expectations",
+  // Only on skills drafted before 2026-12-20. Leadership input shapes ranking
+  // and the assessment now, never the draft of a job (W-54).
+  leadership_ceo: "From company leadership",
+  leadership_md: "From company leadership",
+  leadership_functional_head: "From the department head",
   team: "Added by your team",
 };
 

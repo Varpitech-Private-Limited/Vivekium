@@ -30,7 +30,7 @@ export interface JobProps {
   frozen: string | null;
 }
 
-export function JdTab({ onLeaders, ...props }: JobProps & { onLeaders: () => void }) {
+export function JdTab(props: JobProps) {
   const { job, company, frozen } = props;
   return (
     <div className="space-y-6">
@@ -54,7 +54,7 @@ export function JdTab({ onLeaders, ...props }: JobProps & { onLeaders: () => voi
           />
         </div>
       </Section>
-      <PublishCard {...props} onLeaders={onLeaders} />
+      <PublishCard {...props} />
       <section aria-labelledby="hiring-intelligence" className="space-y-4 border-t border-border pt-8">
         <div className="space-y-1">
           <h2 id="hiring-intelligence" className="text-heading">Hiring intelligence (internal)</h2>
@@ -178,8 +178,8 @@ function SkillsCard({ job, setup, me, frozen }: JobProps) {
 
   return (
     <Section
-      title="Skills"
-      description="What every candidate on this job is assessed against. At most five in each list."
+      title="Skills (internal)"
+      description="What every candidate on this job is assessed against. Candidates never see these lists. At most five in each."
       actions={
         editable ? (
           <Button size="sm" variant="outline" disabled={drafting} onClick={() => void suggest()}>

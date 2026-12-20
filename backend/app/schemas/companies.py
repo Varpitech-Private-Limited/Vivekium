@@ -86,6 +86,9 @@ class StaffCreateIn(BaseModel):
     full_name: str = Field(min_length=1, max_length=255)
     phone: str | None = Field(default=None, max_length=20)
     role: str = Field(min_length=1, max_length=30)
+    #: The company's own name for the seat ("Founder", "CFO"). Omitted or blank
+    #: shows the role's name. It grants nothing (`role_hierarchy.clean_title`).
+    role_title: str | None = Field(default=None, max_length=200)
     approval_level: str | None = None  # a JobStatus value if pre-assigned (HMs only)
     #: The one department a Functional Head belongs to (spec 11.2, 13.2):
     #: required for that role, refused for every other, and it must be one of
@@ -106,6 +109,9 @@ class StaffUpdateIn(BaseModel):
     full_name: str = Field(min_length=1, max_length=255)
     phone: str | None = Field(default=None, max_length=20)
     role: str = Field(min_length=1, max_length=30)
+    #: The company's own name for the seat ("Founder", "CFO"). Omitted or blank
+    #: shows the role's name. It grants nothing (`role_hierarchy.clean_title`).
+    role_title: str | None = Field(default=None, max_length=200)
     approval_level: str | None = None
     #: As on create: required for a Functional Head, refused otherwise.
     department_id: uuid.UUID | None = None
@@ -162,6 +168,8 @@ class StaffOut(BaseModel):
     full_name: str | None
     phone: str | None
     role: str
+    #: The company's own name for the seat, or None when it uses the role's.
+    role_title: str | None = None
     status: str
     approval_level: str | None = None  # hiring managers only
     #: A Functional Head's department, by id and by its display name.
@@ -193,6 +201,7 @@ class PublicInviteOut(BaseModel):
     email: str
     full_name: str | None
     role: str
+    role_title: str | None = None
     company_name: str
     invited_by_name: str | None
     expires_at: datetime
@@ -244,7 +253,7 @@ class DepartmentOut(BaseModel):
 
 
 class DepartmentCreateIn(BaseModel):
-    """POST /companies/departments. The name is trimmed and matched case-
+    """POST /companies/departments, PUT /companies/departments/{id}. The name is trimmed and matched case-
     insensitively (`services/departments.normalize`), so creating a name that
     exists answers the existing department rather than a second one."""
 

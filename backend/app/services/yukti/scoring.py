@@ -59,6 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import locks
 from app.services.assessment_contract import BUCKET_MUST_HAVE, BUCKET_NICE_TO_HAVE
+from app.services.leadership import context as leadership_context
 from app.services.yukti import answers, config, grounding, inputs
 from app.services.yukti.grounding import GroundedJudgement
 
@@ -454,6 +455,14 @@ async def score_links(
     The profile paired with a link MUST be the one the link was made with;
     `inputs.candidate_input` refuses anything else.
     """
+    # A leader may have written since the skills were saved; a no-op once a
+    # candidate has applied. Committed at once: it takes the job's SKILLS lock,
+    # which must not be held across the judge's model calls. Committed BEFORE it
+    # too: a matching run has already updated the jobs row, and an application
+    # takes SKILLS first and that row second.
+    await db.commit()
+    await leadership_context.refresh(db, job)
+    await db.commit()
     held: dict[Any, str] = {}
     try:
         summary = await _score_links(db, job, pairs, on_progress=on_progress, held=held)

@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { acceptInvitation, staffInvitation } from "@/lib/demo-sim/hiring";
-import { useDemo, useLoaded } from "@/lib/demo-sim/store";
-import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
+import { getState, useDemo, useLoaded } from "@/lib/demo-sim/store";
+import { companyHome, titleOf } from "@/lib/demo-sim/workspace";
 import { EntryCard } from "../../_components/entry-card";
 import { useAction } from "../jobs/_parts/use-action";
 
@@ -25,7 +25,8 @@ export default function JoinPage() {
 /** Accept a staff invitation. The link in the email carries that email's id. */
 function Join() {
   const invite = useSearchParams().get("invite");
-  const found = staffInvitation(useDemo(), invite);
+  const state = useDemo();
+  const found = staffInvitation(state, invite);
   const loaded = useLoaded();
   const router = useRouter();
   const { busy, error, run } = useAction();
@@ -48,10 +49,10 @@ function Join() {
     event.preventDefault();
     setChecked(true);
     if (!name.trim()) return;
-    if (await run("join", joined ? "Welcome back" : `You joined ${email.data.company}`, (draft) => acceptInvitation(draft, invite, name.trim()))) router.push("/demo-sim/company");
+    if (await run("join", joined ? "Welcome back" : `You joined ${email.data.company}`, (draft) => acceptInvitation(draft, invite, name.trim()))) router.push(companyHome(getState(), member.id));
   };
   return (
-    <EntryCard title={`Join ${email.data.company}`} description={joined ? `${member.name} has already joined.` : `${email.data.inviter} invited you as ${COMPANY_ROLE_LABELS[member.role]}. No password is needed in this demo.`}>
+    <EntryCard title={`Join ${email.data.company}`} description={joined ? `${member.name} has already joined.` : `${email.data.inviter} invited you as ${titleOf(member)}. No password is needed in this demo.`}>
       <form onSubmit={accept} noValidate className="space-y-5">
         <FormField label="Full name" htmlFor="join-name" required error={checked && !name.trim() ? "Enter your name." : null}>
           <Input id="join-name" maxLength={120} readOnly={joined} value={joined ? member.name : name} onChange={(event) => setEdited(event.target.value)} />

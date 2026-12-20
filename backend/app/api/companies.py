@@ -350,7 +350,7 @@ def _staff_out(
 ) -> StaffOut:
     return StaffOut(
         id=u.id, email=u.email or "", full_name=u.full_name, phone=u.phone,
-        role=u.role.value, status=u.status.value, approval_level=approval_level,
+        role=u.role.value, role_title=u.role_title, status=u.status.value, approval_level=approval_level,
         department_id=u.department_id, department_name=department_name,
         reports_to_id=u.reports_to_id,
         can_manage=can_manage,
@@ -487,7 +487,7 @@ async def _issue_invite(
             {
                 "full_name": staff_user.full_name or staff_user.email or "there",
                 "role": staff_user.role.value,
-                "role_label": ROLE_LABELS.get(staff_user.role, staff_user.role.value),
+                "role_label": role_hierarchy.title_of(staff_user),
                 "company_name": company_name,
                 "invited_by": invited_by_name or "Your team",
                 "invite_link": link,
@@ -507,9 +507,9 @@ async def _tenant_name(session: AsyncSession, tenant_id: uuid.UUID | None) -> st
 
 #: The two refusals a department choice can earn, each a sentence the invite
 #: form shows as written.
-DEPARTMENT_REQUIRED_DETAIL = "A Functional Head belongs to one department. Choose it."
+DEPARTMENT_REQUIRED_DETAIL = "A department head belongs to one department. Choose it."
 DEPARTMENT_NOT_APPLICABLE_DETAIL = (
-    "Only a Functional Head belongs to a department. Leave the department empty "
+    "Only a department head belongs to a department. Leave the department empty "
     "for this role."
 )
 
@@ -519,6 +519,8 @@ async def _department_for_role(
     tenant_id: uuid.UUID,
     role: Role,
     department_id: uuid.UUID | None,
+    *,
+    held: uuid.UUID | None = None,
 ) -> CompanyDepartment | None:
     """The department a staff seat carries (spec 11.2, 13.2), checked here and
     again by the database CHECK behind it: required for a department-scoped
@@ -527,10 +529,19 @@ async def _department_for_role(
     if role in role_hierarchy.DEPARTMENT_SCOPED_ROLES:
         if department_id is None:
             raise HTTPException(status_code=422, detail=DEPARTMENT_REQUIRED_DETAIL)
-        return await departments.require_department(session, tenant_id, department_id)
+        return await departments.require_department(
+            session, tenant_id, department_id, held=held
+        )
     if department_id is not None:
         raise HTTPException(status_code=422, detail=DEPARTMENT_NOT_APPLICABLE_DETAIL)
     return None
+
+
+def _role_title(role: Role, title: str | None) -> str | None:
+    try:
+        return role_hierarchy.clean_title(role, title)
+    except role_hierarchy.TitleRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 async def _department_name(session: AsyncSession, staff_user: User) -> str | None:
@@ -635,6 +646,7 @@ async def create_staff(
     department = await _department_for_role(
         session, user.tenant_id, role, body.department_id
     )
+    role_title = _role_title(role, body.role_title)
 
     if role == Role.hiring_manager:
         # FR-2.2: server-side cap on ACTIVE (not disabled) Hiring Managers.
@@ -670,14 +682,14 @@ async def create_staff(
             status_code=409,
             detail=(
                 f"{body.email} is already on your team as a "
-                f"{ROLE_LABELS.get(dup.role, dup.role.value)}"
+                f"{role_hierarchy.title_of(dup)}"
                 + (" (deactivated, reactivate them instead)"
                    if dup.status == UserStatus.disabled else "")
             ),
         )
 
     staff_user = User(
-        tenant_id=user.tenant_id, role=role, email=str(body.email),
+        tenant_id=user.tenant_id, role=role, role_title=role_title, email=str(body.email),
         phone=body.phone, full_name=body.full_name, status=UserStatus.invited,
         department_id=department.id if department is not None else None,
         manager_user_id=user.user_id,
@@ -705,6 +717,7 @@ async def create_staff(
                 action="staff_created", target_type="user", target_id=staff_user.id,
                 metadata={
                     "role": role.value,
+                    "role_title": role_title,
                     "email": str(body.email),
                     "department_id": str(department.id) if department else None,
                 })
@@ -747,7 +760,13 @@ async def update_staff(
     # are being moved to decides whether the edit is a promotion past the actor.
     ensure_can_manage(user.role, role)
     department = await _department_for_role(
-        session, user.tenant_id, role, body.department_id
+        session, user.tenant_id, role, body.department_id, held=staff_user.department_id
+    )
+    # Omitted leaves the name as it is, unless the role it named has changed.
+    role_title = (
+        staff_user.role_title
+        if "role_title" not in body.model_fields_set and role == staff_user.role
+        else _role_title(role, body.role_title)
     )
 
     if (
@@ -798,6 +817,7 @@ async def update_staff(
     # The role and the department change in ONE flush: the database CHECK
     # (`ck_users_department_iff_functional_head`) holds them together.
     staff_user.role = role
+    previous_title, staff_user.role_title = staff_user.role_title, role_title
     staff_user.department_id = department.id if department is not None else None
     await session.flush()
     if role != previous_role:
@@ -840,6 +860,8 @@ async def update_staff(
         metadata={
             "previous_role": previous_role.value,
             "role": role.value,
+            "previous_role_title": previous_title,
+            "role_title": role_title,
             "previous_department_id": (
                 str(previous_department) if previous_department else None
             ),
@@ -912,6 +934,17 @@ async def reactivate_staff(
     ensure_can_manage(user.role, staff_user.role)
     if staff_user.status != UserStatus.disabled:
         raise HTTPException(status_code=409, detail="This account is already active")
+    department = await session.get(
+        CompanyDepartment, staff_user.department_id, with_for_update=True
+    ) if staff_user.department_id else None
+    if department is not None and not department.is_active:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{department.name} was removed from your departments. Add it again, "
+                "then reactivate them."
+            ),
+        )
 
     staff_user.status = (
         UserStatus.active if staff_user.firebase_uid else UserStatus.invited
@@ -1094,16 +1127,15 @@ async def list_company_departments(
 )
 async def create_company_department(
     body: DepartmentCreateIn,
-    user: CurrentUser = Depends(require_organisation_wide(caps.CREATE_JOB)),
+    user: CurrentUser = Depends(require_organisation_wide(caps.MANAGE_DEPARTMENTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> DepartmentOut:
-    """Add a department ("add department" on the Create Job and staff forms).
+    """Add a department, on the Departments and Staff page.
 
-    Behind CREATE_JOB because a department exists to hold jobs, and every role
-    that invites staff already holds it; a new capability for one row per
-    department would be a seeding migration for nothing. Idempotent on the
-    name (`departments.resolve_or_create`): adding "engineering" where
-    "Engineering" exists answers the existing department.
+    Departments come before jobs and before the people who head them, and the
+    Super Admin sets them up (W-55). Idempotent on the name
+    (`departments.resolve_or_create`): adding "engineering" where "Engineering"
+    exists answers the existing department, and a removed one comes back.
     """
     department = await departments.resolve_or_create(session, user.tenant_id, body.name)
     await audit(
@@ -1111,6 +1143,56 @@ async def create_company_department(
         tenant_id=user.tenant_id,
         actor_user_id=user.user_id,
         action="department_saved",
+        target_type="company_department",
+        target_id=department.id,
+        metadata={"name": department.name},
+    )
+    return _department_out(department)
+
+
+@router.put("/departments/{department_id}", response_model=DepartmentOut)
+async def rename_company_department(
+    department_id: uuid.UUID,
+    body: DepartmentCreateIn,
+    user: CurrentUser = Depends(require_organisation_wide(caps.MANAGE_DEPARTMENTS)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> DepartmentOut:
+    """Rename a department. Its jobs, its head and its leadership input stay."""
+    department = await departments.get_department(session, user.tenant_id, department_id)
+    if department is None:
+        raise HTTPException(status_code=404, detail="Department not found")
+    previous = department.name
+    await departments.rename(session, department, body.name)
+    await audit(
+        session,
+        tenant_id=user.tenant_id,
+        actor_user_id=user.user_id,
+        action="department_renamed",
+        target_type="company_department",
+        target_id=department.id,
+        metadata={"previous_name": previous, "name": department.name},
+    )
+    return _department_out(department)
+
+
+@router.delete("/departments/{department_id}", response_model=DepartmentOut)
+async def remove_company_department(
+    department_id: uuid.UUID,
+    user: CurrentUser = Depends(require_organisation_wide(caps.MANAGE_DEPARTMENTS)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> DepartmentOut:
+    """Take a department off the lists. Nothing is deleted: a job already in it
+    keeps it, and adding the name again brings it back. Refused while somebody
+    heads it, because that person would be left with a page about nothing."""
+    department = await departments.get_department(session, user.tenant_id, department_id)
+    if department is None:
+        raise HTTPException(status_code=404, detail="Department not found")
+    await departments.retire(session, department)
+    await audit(
+        session,
+        tenant_id=user.tenant_id,
+        actor_user_id=user.user_id,
+        action="department_removed",
         target_type="company_department",
         target_id=department.id,
         metadata={"name": department.name},
@@ -1177,7 +1259,9 @@ async def read_invite(
     return PublicInviteOut(
         email=invite.email,
         full_name=staff_user.full_name if staff_user else None,
-        role=invite.role,
+        # What they are NOW: the role may have been changed since the invitation.
+        role=staff_user.role.value if staff_user else invite.role,
+        role_title=staff_user.role_title if staff_user else None,
         company_name=await _tenant_name(session, invite.tenant_id),
         invited_by_name=(inviter.full_name or inviter.email) if inviter else None,
         expires_at=invite.expires_at,
@@ -1422,7 +1506,7 @@ async def get_staff_permissions(
     return StaffPermissionsOut(
         user_id=staff_user.id,
         role=staff_user.role.value,
-        role_label=role_hierarchy.ROLE_LABELS.get(staff_user.role),
+        role_label=role_hierarchy.title_of(staff_user),
         full_name=staff_user.full_name,
         email=staff_user.email,
         all_capabilities=holdable,

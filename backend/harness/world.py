@@ -321,16 +321,6 @@ async def _seed_job(
             "closed": closed_at,
         },
     )
-    if published:
-        # Publishing waits for the company to confirm the role, so a published
-        # world is a confirmed one (`services/leadership/role_gate`).
-        await session.execute(
-            sa.text(
-                "INSERT INTO job_role_briefs (id, tenant_id, job_id, version, confirmed_at) "
-                "VALUES (gen_random_uuid(), :tid, :job, 1, :at)"
-            ),
-            {"tid": str(tenant), "job": str(job), "at": start},
-        )
     world.ids[key] = job
     return job
 

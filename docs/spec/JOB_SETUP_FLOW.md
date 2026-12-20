@@ -56,11 +56,11 @@ Every "is it done" question is derived from the tables, never from a stamp:
 
 ### 2.4 Save Skills
 
-`POST /api/v2/assessments/jobs/{id}/skills/save` (`skills.save`), the recorded exception to "no slow work in a request". (1) Refuse if frozen; refuse with every problem if the set cannot be saved (422). (2) One `sutra.build_context` call for exactly these skills: an outage is a 503 whose sentence names no skill and changes nothing; a skill the writer cannot describe observably is a 422 naming every such skill. (3) Take the skills lock, re-check, compare the rows with what was sent: an edit that landed meanwhile is a 409. (4) Write evidence lines, per-bucket priorities, the hidden context (role summary, model, prompt version, digest), the saved stamp, the lifecycle DRAFT to FINALIZED, and two audit rows, each in one insert.
+`POST /api/v2/assessments/jobs/{id}/skills/save` (`skills.save`), the recorded exception to "no slow work in a request". (1) Refuse if frozen; refuse with every problem if the set cannot be saved (422). (2) One `sutra.build_context` call for exactly these skills: an outage is a 503 whose sentence names no skill and changes nothing; a skill the writer cannot describe observably is a 422 naming every such skill. (3) Take the skills lock, re-check, compare the rows with what was sent: an edit that landed meanwhile is a 409. (4) Write evidence lines, per-bucket priorities, the hidden context (role summary, model, prompt version, digest, and the leaders' compiled input when any applies, W-54: it is read here for the assessment and never to draft or block a save), the saved stamp, the lifecycle DRAFT to FINALIZED, and two audit rows, each in one insert.
 
 ### 2.5 The Final Job Posting
 
-`GET /api/v2/assessments/jobs/{id}/posting-preview` (reads only): title, grade as a word, experience band in words, the JD, the company narrative (the job's override, else the Company Profile) and skill names under "Must-have skills", "Nice-to-have skills" and "Behavioural competencies", alphabetical so the hidden priority is not revealed. Never an evidence line, a priority or the role summary. One builder (`assessment_contract.posting_skills`) also feeds the public apply page, the portal job payloads and the employer page: the saved skills, the frozen snapshot's, or an empty list.
+`GET /api/v2/assessments/jobs/{id}/posting-preview` (reads only): title, grade as a word, experience band in words, the JD and the company narrative (the job's override, else the Company Profile). The Must-have, Nice-to-have and Behavioural skill matrix is internal, like the SWOT (W-56): the preview, the public apply page, the portal job payloads and the employer page carry no skill name or tier, only `skills_saved`. The public JD keeps its own AI-written Skills section. Never an evidence line, a priority or the role summary.
 
 ### 2.6 Publish
 
@@ -98,7 +98,7 @@ The sweep selects a job only when it has a JD, is not frozen, and either no draf
 | The publish gate names every step; dispatch after commit | `test_job_publish_gate.py` | |
 | The first genuine application freezes, in its own transaction; nothing else does | `test_freeze_at_application.py` | `regression.the_first_application_freezes_the_job` |
 | A frozen job refuses JD, title, band, grade and skills edits with one dated sentence | `test_job_skills_api.py`, `test_grade_lock.py` | same |
-| The preview and the public posting carry skill names only | `test_posting_preview.py`, `test_employer_pages.py` | |
+| The preview and the public posting carry no skill name or tier (W-56) | `test_posting_preview.py`, `test_employer_pages.py` | |
 | The contract snapshot is immutable | `test_assessment_contract.py` | |
 | The whole order, end to end | `test_golden_journey.py` | `integration.the_golden_journey` |
 

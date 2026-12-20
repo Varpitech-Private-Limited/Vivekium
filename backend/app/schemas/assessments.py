@@ -5,7 +5,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.jobs import PostingSkillBucketOut
 from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
 from app.schemas.reports import NumberFreeDelivery
 from app.services.assessment_formats import types as question_types
@@ -160,12 +159,10 @@ class JobSetupOut(BaseModel):
 class PostingPreviewOut(BaseModel):
     """The Final Job Posting, as the recruiter previews it (CONTRACT v10).
 
-    What the candidate-facing posting says: the JD, the skills by NAME in
-    three buckets, the company narrative, the grade as a WORD and the
-    experience band as words. Never an evidence line, a priority or the role
-    summary. Before the freeze the skills are the job's current active ones
-    (`skills_saved` says whether they are the saved set); once frozen they are
-    the snapshot's.
+    What the candidate-facing posting says: the JD, the company narrative, the
+    grade as a WORD and the experience band as words. Never the hiring team's
+    Must-have, Nice-to-have and Behavioural skills (W-56), an evidence line, a
+    priority or the role summary.
     """
 
     job_id: uuid.UUID
@@ -182,7 +179,6 @@ class PostingPreviewOut(BaseModel):
     about_company: str | None = None
     work_life: str | None = None
     benefits: str | None = None
-    skill_buckets: list[PostingSkillBucketOut]
     skills_saved: bool
     published: bool
     public_application_url: str | None = None

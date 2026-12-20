@@ -12,11 +12,14 @@ import type { DemoState } from "./types";
 import {
   CAPABILITIES,
   acceptInvite,
+  addDepartment,
   adjustReports,
   balance,
   buyPlan,
   byRole,
+  companyHome,
   canEverHold,
+  departmentsOf,
   documentSlots,
   editStaff,
   expireReports,
@@ -28,11 +31,14 @@ import {
   openSupport,
   orgChart,
   passMonth,
+  removeDepartment,
+  renameDepartment,
   replySupport,
   saveLeadership,
   setActive,
   setPins,
   teamOf,
+  titleOf,
   transferOwnership,
   transferOwnershipAsProvider,
   workspaceFor,
@@ -102,7 +108,7 @@ describe("the team", () => {
     setActive(s, actor, "p-interviewer", false);
     expect(person(inviteStaff(s, actor, invite())).status).toBe("invited");
     for (const id of [peer, OWNER]) expect(() => setActive(s, actor, id, false), id).toThrow(/below your own level/);
-    for (const id of ["p-staff-ceo", "p-staff-md", "p-functional"]) expect(() => setActive(s, actor, id, false), id).toThrow(/Only the Company Owner manages a CEO/);
+    for (const id of ["p-staff-ceo", "p-staff-md", "p-functional"]) expect(() => setActive(s, actor, id, false), id).toThrow(/Only the Company Owner manages company leaders/);
     expect(() => setActive(s, actor, actor, false)).toThrow(/your own role/);
     for (const role of ["recruitment_manager", "hr_manager", "ceo", "functional_head"] as const) {
       expect(() => inviteStaff(s, actor, invite({ email: "c@northwind.example", role, department: "Planning" })), role).toThrow(/a role you manage/);
@@ -317,15 +323,51 @@ describe("reports and plans", () => {
 });
 
 describe("the other pages", () => {
+  const renderedRole = () => s.emails[0].data.staffRole;
+
+  it("calls a seat what the company calls it, which grants nothing", () => {
+    const founder = person(inviteStaff(s, OWNER, invite({ role: "ceo", roleTitle: " Founder " })));
+    expect([titleOf(founder), founder.role]).toEqual(["Founder", "ceo"]);
+    expect(renderedRole()).toBe("Founder");
+    acceptInvite(s, founder.id);
+    expect(s.personas.at(-1)?.role).toBe("Founder");
+    expect(companyHome(s, founder.id)).toBe("/demo-sim/company/leadership");
+    expect(companyHome(s, OWNER)).toBe("/demo-sim/company");
+    expect(() => inviteStaff(s, OWNER, invite({ email: "cfo@northwind.example", role: "functional_head", roleTitle: "CFO" }))).toThrow(/department/);
+    expect(() => inviteStaff(s, OWNER, invite({ email: "b@northwind.example", roleTitle: "company owner" }))).toThrow(/already a role here/);
+    editStaff(s, OWNER, founder.id, values(founder.id, { roleTitle: "Chairman" }));
+    expect(s.audit[0].summary).toBe("Role changed from Founder to Chairman.");
+  });
+
+  it("lets only the owner add, rename and remove departments", () => {
+    for (const id of ["p-admin", "p-hr", "p-staff-ceo"]) expect(() => addDepartment(s, id, "Legal"), id).toThrow(/Only the Company Owner/);
+    addDepartment(s, OWNER, " Legal ");
+    expect(departmentsOf(s, NW)).toEqual(["Engineering", "Finance", "Legal", "People", "Planning"]);
+    expect(() => addDepartment(s, OWNER, "legal")).toThrow("You already have a department called Legal.");
+    removeDepartment(s, OWNER, "Legal");
+    expect(departmentsOf(s, NW)).not.toContain("Legal");
+    expect(() => removeDepartment(s, OWNER, "Engineering")).toThrow(/Rahul Sample heads Engineering/);
+
+    renameDepartment(s, OWNER, "Engineering", "Technology");
+    expect(person("p-functional").department).toBe("Technology");
+    expect(s.jobs.find((item) => item.id === "job-backend")?.department).toBe("Technology");
+    expect(s.leadership.map((item) => item.department)).toEqual([null, "Technology"]);
+    expect(departmentsOf(s, "co-saffron")).toEqual(["Finance", "People", "Technology"]);
+    setActive(s, OWNER, "p-functional", false);
+    removeDepartment(s, OWNER, "Technology");
+    expect(departmentsOf(s, NW)).toEqual(["Finance", "People", "Planning"]);
+  });
+
   it("keeps unusable leadership lines out and counts versions by author", () => {
-    const save = (id: string, requirements: string) => saveLeadership(s, id, { requirements, ideal: "", departments: {}, usedDraft: false });
+    const save = (id: string, requirements: string) => saveLeadership(s, id, { goals: "", requirements, ideal: "", usedDraft: false });
     save("p-functional", "Passionate people only.\nReview a design before building it.\nNo married applicants.");
-    const mine = s.leadership.find((item) => item.role === "functional_head");
+    const mine = s.leadership.find((item) => item.authorId === "p-functional");
     expect(mine).toMatchObject({ version: 2, department: "Engineering" });
     expect(mine?.notUsed.map((line) => line.reason)).toEqual(["not_observable", "protected_attribute"]);
     save("p-staff-md", "Finish what you start.");
     expect(s.leadership).toHaveLength(3);
-    expect(() => save(OWNER, "Anything")).toThrow(/Only the CEO/);
+    expect(() => save(OWNER, "Anything")).toThrow(/Only your company's leaders/);
+    expect(() => save("p-staff-ceo", " ")).toThrow(/at least one of the three/);
   });
 
   it("files and replaces one document in its slot", () => {

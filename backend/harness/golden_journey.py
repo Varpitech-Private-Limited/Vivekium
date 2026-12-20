@@ -96,8 +96,9 @@ SWOT = {
 }
 
 #: What the company's leaders saved before the job was created (Leadership
-#: Intelligence, 2026-09-29). Observable, job-related lines, so the compiler
-#: keeps both and they reach Sutra, Yukti, the questions and the report.
+#: Intelligence, W-54): three fields each, in the save route's own keys.
+#: Observable, job-related lines, so the compiler keeps them and they reach the
+#: ranking, the questions, the scoring and the report.
 LEADERSHIP_CEO = (
     "We need people who have led the response to a production incident and "
     "written the review that changed how their team worked."
@@ -106,11 +107,15 @@ LEADERSHIP_HEAD = (
     "Settlement engineers here have reconciled a multi bank settlement break "
     "and fixed the ledger before the next posting run."
 )
-#: What the company confirms the role is for, in its own words.
-ROLE_BRIEF = {
-    "function_mandate": "Keep every partner bank settlement reconciled each day.",
-    "judged_on": "Settlement breaks are found and closed before the next posting run.",
-    "expected_results": "Reconciliation backlog cleared: no open break older than one day.",
+CEO_FIELDS = {
+    "goals": "We have to deliver settlement for two new partner banks within the year.",
+    "requirements": LEADERSHIP_CEO,
+    "ideal_person": "They have explained a production failure to a customer in plain words.",
+}
+HEAD_FIELDS = {
+    "goals": "The team has to deliver a closed ledger by the first working day of each month.",
+    "requirements": LEADERSHIP_HEAD,
+    "ideal_person": "They have written a runbook that another engineer used during an incident.",
 }
 #: The department the job and its Functional Head belong to, seeded by the
 #: world (a department row is what onboarding leaves behind).
@@ -120,7 +125,7 @@ DEPARTMENT = "Settlements"
 #: the harness records each as a trajectory stage. The leaders save first
 #: (2026-09-29); then CONTRACT v10's order: the JD, the skills drafted from it,
 #: the SWOT as separate intelligence (its save drafts nothing), Save Skills,
-#: the company confirming the role, the Final Job Posting preview, publish, and the first genuine application
+#: the Final Job Posting preview, publish, and the first genuine application
 #: FREEZES the JD and skills; the start binds the snapshot the application took.
 GATES = (
     "leadership_saved",
@@ -129,7 +134,6 @@ GATES = (
     "skills_drafted",
     "swot_saved",
     "skills_saved",
-    "role_confirmed",
     "posting_previewed",
     "job_published",
     "applied",
@@ -623,13 +627,13 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
     client.as_leader("ceo")
     status, body = client.call(
         "leadership_ceo", "PUT", f"{V1}/leadership/me",
-        json={"company_requirements": LEADERSHIP_CEO},
+        json=CEO_FIELDS,
     )
     _expect("leadership_ceo", status, body, 200)
     client.as_leader("functional_head")
     status, body = client.call(
         "leadership_head", "PUT", f"{V1}/leadership/me",
-        json={"department_requirements": LEADERSHIP_HEAD},
+        json=HEAD_FIELDS,
     )
     _expect("leadership_head", status, body, 200)
     state.responses["leadership_head"] = body
@@ -689,23 +693,6 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
     _expect("save_skills", status, body, 200)
     state.responses["skills_saved"] = body
     gate("skills_saved", state)
-
-    # The hard gate: until the company confirms the role, nothing reaches a
-    # candidate, and publishing says so.
-    status, body = client.call("publish_unconfirmed", "POST", f"{V1}/jobs/{state.job}/publish")
-    _expect("publish_unconfirmed", status, body, 409)
-    status, body = client.call(
-        "write_brief", "PUT", f"{V1}/jobs/{state.job}/role-brief",
-        json={"version": 0, "topics": ROLE_BRIEF},
-    )
-    _expect("write_brief", status, body, 200)
-    status, body = client.call(
-        "confirm_role", "POST", f"{V1}/jobs/{state.job}/role-brief/confirm", json={"version": 1}
-    )
-    _expect("confirm_role", status, body, 200)
-    if not body["brief"]["confirmed"]:
-        raise JourneyError(f"the role was not confirmed: {body}")
-    gate("role_confirmed", state)
 
     status, body = client.call(
         "posting_preview", "GET", f"{ASSESS}/jobs/{state.job}/posting-preview"

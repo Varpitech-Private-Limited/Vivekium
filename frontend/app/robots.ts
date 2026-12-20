@@ -47,7 +47,6 @@ export default function robots(): MetadataRoute.Robots {
           // Token-addressed routes. A crawled token is a leaked token.
           "/assessments",
           "/verify-employment",
-          "/leader",
           // Sign-in surfaces. Nothing here is content.
           "/login",
           "/register",

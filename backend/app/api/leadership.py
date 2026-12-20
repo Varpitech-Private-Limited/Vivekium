@@ -1,13 +1,13 @@
 """Leadership Intelligence (owner spec 2026-09-29, sections 16 to 18, 28, 31).
 
 The rework of Drishti: `/drishti` and its capability are gone, and this is
-the one surface through which a CEO, an MD or a Functional Head writes what
-the company's leaders want from hires.
+the one surface through which a company's leaders write what they want from
+hires: three fields, for the company or for one department.
 
 * `GET /me` and `PUT /me` take `author_leadership_intelligence`, and the
-  stream a save writes is the AUTHOR's, read from the users row: a CEO cannot
-  write the MD's input, and a Functional Head's department is theirs, never a
-  field of the request (rule 37.12, `services/leadership/profiles`).
+  stream a save writes is the AUTHOR's, read from the users row: nobody writes
+  another leader's, and a department head's department is never a field of the
+  request (rule 37.12, `services/leadership/profiles`).
 * `POST /me/draft` dispatches the AI draft (`pickready.draft_leadership`) and
   `GET /me/draft/{task_id}` reads it back from the run-status record, to the
   leader who asked and nobody else. The draft is NEVER saved by itself (rule
@@ -69,10 +69,9 @@ async def save_my_leadership(
         view = await profiles.save(
             session,
             user_id=user.user_id,
-            company_requirements=body.company_requirements,
-            department_requirements=body.department_requirements,
-            ideal_employee_expectations=body.ideal_employee_expectations,
-            department_expectations=body.department_expectations,
+            goals=body.goals,
+            requirements=body.requirements,
+            ideal_person=body.ideal_person,
             ai_draft_sources=body.ai_draft_sources,
         )
     except profiles.LeadershipRefused as exc:

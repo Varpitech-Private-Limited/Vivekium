@@ -1292,6 +1292,15 @@ def test_the_leadership_roles_write_nothing_in_the_matrix() -> None:
             assert row[role] is expected, (role.value, capability)
 
 
+def test_a_leaders_only_write_is_their_own_leadership_input() -> None:
+    """Owner 2026-12-20 (W-54), over the whole grant matrix: everything else a
+    leader holds is a `view_` capability."""
+    for role in (Role.ceo, Role.md, Role.functional_head):
+        held = {cap for cap, allowed in caps.DEFAULT_PERMISSION_MATRIX[role].items() if allowed}
+        writes = {capability for capability in held if not capability.startswith("view_")}
+        assert writes == {caps.AUTHOR_LEADERSHIP_INTELLIGENCE}, role.value
+
+
 def test_the_recruitment_manager_carries_the_hr_managers_cells() -> None:
     """It ranks beside the HR Manager (spec v4), cell for cell."""
     for capability, row in caps.RBAC_INVARIANTS.items():

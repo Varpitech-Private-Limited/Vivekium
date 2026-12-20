@@ -4,8 +4,7 @@ import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { CAPABILITIES, byRole, canEverHold, capabilityLabel, holds, setPins, type StaffMember } from "@/lib/demo-sim/workspace";
-import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
+import { CAPABILITIES, byRole, canEverHold, capabilityLabel, holds, setPins, titleOf, type StaffMember } from "@/lib/demo-sim/workspace";
 import { useRun } from "../../_components/workspace";
 
 const CHOICES: { label: string; value: boolean | undefined }[] = [
@@ -18,7 +17,7 @@ const CHOICES: { label: string; value: boolean | undefined }[] = [
 export function PermissionsDialog({ actor, member, onClose }: { actor: StaffMember; member: StaffMember; onClose: () => void }) {
   const { busy, run } = useRun();
   const [pins, setDraft] = React.useState(member.pins);
-  const role = COMPANY_ROLE_LABELS[member.role];
+  const role = titleOf(member);
 
   const choose = (name: string, value: boolean | undefined) => {
     const next = { ...pins };

@@ -39,7 +39,6 @@ from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
 from app.services.hiring import pipeline_halt
-from tests.role_fixtures import confirm_role
 
 JD = "## The role\nOwns the payments platform and its two services end to end."
 
@@ -235,7 +234,6 @@ def _save_setup(world: World) -> None:
         async with sessions() as session:
             async with session.begin():
                 async with superadmin_scope(session):
-                    await confirm_role(session, world.job)
                     await session.execute(
                         sa.text(
                             "UPDATE jobs SET framework_approved_at = now(), "

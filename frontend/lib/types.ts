@@ -219,6 +219,8 @@ export interface StaffMember {
   full_name: string;
   phone?: string | null;
   role: StaffRole;
+  /** The company's own name for the seat, or null when it uses the role's. */
+  role_title?: string | null;
   status: string;
   approval_level?: string | null;
   /** A Functional Head's one department. */
@@ -913,18 +915,6 @@ export interface PortalJob {
 }
 
 /**
- * One bucket of a job's skills as the RECRUITER's posting preview shows it
- * (CONTRACT v10): the server's label and the skill NAMES, alphabetical. No
- * candidate-facing payload carries it (owner ruling 2026-11-02). The hidden
- * evidence line, the priority and the role summary never ride this shape.
- */
-export interface PostingSkillBucket {
-  bucket: "must_have" | "nice_to_have" | "behavioural";
-  label: string;
-  names: string[];
-}
-
-/**
  * `GET /api/v2/assessments/jobs/{id}/posting-preview` (`PostingPreviewOut`):
  * the candidate-facing posting, for the recruiter, before and after
  * publishing. Every word here is the server's.
@@ -941,8 +931,7 @@ export interface PostingPreview {
   about_company: string | null;
   work_life: string | null;
   benefits: string | null;
-  skill_buckets: PostingSkillBucket[];
-  /** False: the names are the team's unsaved working set. */
+  /** Whether the hiring team has saved its internal skill matrix. */
   skills_saved: boolean;
   published: boolean;
   public_application_url: string | null;

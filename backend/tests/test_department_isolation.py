@@ -672,7 +672,8 @@ def test_a_department_scoped_writer_cannot_place_a_job_elsewhere() -> None:
     with pytest.raises(HTTPException) as raised:
         asyncio.run(
             departments.assign_job_department(
-                None, _Job(), department_id=None, name=None, scope=uuid.uuid4()
+                None, _Job(), department_id=None, name=None, scope=uuid.uuid4(),
+                may_add=False,
             )
         )
     assert raised.value.status_code == 403

@@ -19,13 +19,13 @@ export const PARAMETERS = [
 ] as const;
 export type Parameter = (typeof PARAMETERS)[number];
 
-export type Portal = "candidate" | "company" | "leader" | "bd" | "provider";
+export type Portal = "candidate" | "company" | "bd" | "provider";
 
 export interface Persona {
   id: string;
   portal: Portal;
   name: string;
-  /** Role word shown beside the name: "HR Head", "Managing Director (guest)". */
+  /** Role word shown beside the name: "HR Head", "Founder". */
   role: string;
   email: string;
   organisation: string;
@@ -153,11 +153,6 @@ export interface Notice {
 }
 
 export type EmailTemplate =
-  | "leader_invite"
-  | "leader_reminder"
-  | "leader_submitted"
-  | "leader_conflict"
-  | "role_confirmed"
   | "candidate_applied"
   | "candidate_in_process"
   | "candidate_action_needed"
@@ -190,9 +185,9 @@ export interface Consent {
 }
 
 export interface DemoState extends WorkspaceState {
-  version: 1;
+  version: 2;
   /** Who the viewer is in each portal. `candidate` is null when signed out. */
-  session: { candidate: string | null; company: string; leader: string; bd: string; provider: string };
+  session: { candidate: string | null; company: string; bd: string; provider: string };
   personas: Persona[];
   companies: Company[];
   jobs: Job[];

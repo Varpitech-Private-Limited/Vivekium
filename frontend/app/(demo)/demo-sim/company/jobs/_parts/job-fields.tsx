@@ -6,9 +6,11 @@ import * as React from "react";
 import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import type { JobDetails } from "@/lib/demo-sim/hiring";
+import { workspace, type JobDetails } from "@/lib/demo-sim/hiring";
 import { JOB_GRADES } from "@/lib/demo-sim/seed-hiring";
+import { useDemo } from "@/lib/demo-sim/store";
 import type { Job } from "@/lib/demo-sim/types";
+import { departmentsOf } from "@/lib/demo-sim/workspace";
 import { SELECT, toLines } from "./use-action";
 
 const MODES: Job["mode"][] = ["Office", "Hybrid", "Remote"];
@@ -20,7 +22,10 @@ const missing = (details: JobDetails, key: Needed) => (details[key].trim() ? nul
 export const detailsProblem = (details: JobDetails) => (Object.keys(NEEDED) as Needed[]).some((key) => missing(details, key));
 
 export function JobDetailsFields({ details, onChange, checked }: { details: JobDetails; onChange: (next: JobDetails) => void; checked: boolean }) {
-  const text = (key: Needed | "reportingTo", label: string) => (
+  const state = useDemo();
+  // A job keeps its department after the company removes it from the list.
+  const departments = [...new Set([...departmentsOf(state, workspace(state).company?.id ?? ""), details.department])].filter(Boolean);
+  const text = (key: "title" | "location" | "reportingTo", label: string) => (
     <FormField label={label} htmlFor={`job-${key}`} required={key !== "reportingTo"} error={checked && key !== "reportingTo" ? missing(details, key) : null}>
       <Input id={`job-${key}`} maxLength={120} value={details[key]} onChange={(event) => onChange({ ...details, [key]: event.target.value })} />
     </FormField>
@@ -35,7 +40,12 @@ export function JobDetailsFields({ details, onChange, checked }: { details: JobD
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {text("title", "Job title")}
-      {text("department", "Department")}
+      <FormField label="Department" htmlFor="job-department" required hint="Your Super Admin adds departments on the Departments and Staff page." error={checked ? missing(details, "department") : null}>
+        <select id="job-department" className={SELECT} value={details.department} onChange={(event) => onChange({ ...details, department: event.target.value })}>
+          <option value="" disabled>{departments.length ? "Choose a department" : "No departments yet"}</option>
+          {departments.map((name) => <option key={name}>{name}</option>)}
+        </select>
+      </FormField>
       {text("location", "Location")}
       {choose("mode", "Way of working", MODES)}
       {choose("grade", "Grade", JOB_GRADES)}

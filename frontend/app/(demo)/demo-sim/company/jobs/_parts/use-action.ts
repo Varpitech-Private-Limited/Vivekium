@@ -32,7 +32,4 @@ export function useAction() {
 export const SELECT =
   "flex h-10 w-full rounded-lg border border-input bg-surface px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
 
-/** The end of a chosen day, where this person is. */
-export const endOfDay = (date: string) => new Date(`${date}T23:59:59`).toISOString();
-
 export const toLines = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean);

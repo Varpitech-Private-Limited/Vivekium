@@ -1,6 +1,6 @@
 # Roles and permissions
 
-**Status:** current. **Reviewed:** 2026-12-19. The canonical role hierarchy, what the server enforces, and the default permission matrix. The normative source is [spec/RBAC_SPECIFICATION.md](spec/RBAC_SPECIFICATION.md); the cell-by-cell mapping is [reference/RBAC.md](reference/RBAC.md).
+**Status:** current. **Reviewed:** 2026-12-20 (against `role_hierarchy.py`, the departments routes in `api/companies.py` and migration 0154). The canonical role hierarchy, what the server enforces, and the default permission matrix. The normative source is [spec/RBAC_SPECIFICATION.md](spec/RBAC_SPECIFICATION.md); the cell-by-cell mapping is [reference/RBAC.md](reference/RBAC.md).
 
 ## The hierarchy
 
@@ -15,14 +15,16 @@
 | 3 | Recruiter | `recruiter` | No |
 | 4 | Hiring Manager | `hiring_manager` | No |
 | 5 | Interviewer | `interview_manager` | No |
-| Leader | CEO, MD | `ceo`, `md` | No |
+| Leader | CEO, MD (the whole company) | `ceo`, `md` | No |
 | Leader | Functional Head (one department) | `functional_head` | No |
 
 **The Company Owner, the Company Admin and the HR Head manage staff:** they invite, assign and change roles, set permissions and deactivate, always strictly beneath their own level. Only the Company Owner adds or edits a leader. No company setting or personal setting gives staff management to any other role.
 
 The Recruiter ranks above the Hiring Manager. A leader is a leaf, not a step in the chain, and reports to the Company Owner. A Functional Head reads only their own department.
 
-**Leader guests** (MD, CEO, CXO, Functional Head, Hiring Manager) give input on one job through a link. They are not staff roles and hold none of the permissions below.
+**A leader writes in one place, Leadership Intelligence** (W-54): three fields (goals, requirements, the ideal person), for the whole company (Founder, Chairman, CEO, MD) or for one department (CFO, CHRO, CTO, CXO, Functional Head). A leader lands on that page at sign-in and everything else is view only. The company may name a seat in its own words (`users.role_title`); a title is a name only and grants nothing. There are no leader guests and no per-job leader input.
+
+**Departments** are created before jobs, by the Company Owner on the Departments and Staff page (`manage_departments`); the job form only picks one (W-55).
 
 The stored values never change, because they are in the database and in sign-in tokens. The names come from `backend/app/services/role_hierarchy.py` (`ROLE_LABELS`) and `frontend/lib/staff-roles.ts`.
 
@@ -101,9 +103,7 @@ A "yes" that depends on a job (viewing its candidates, publishing it) still need
 | `view_email_senders` | yes | yes | yes | no | no | no | yes | yes | no |
 | `author_leadership_intelligence` | no | no | no | no | no | no | yes | yes | yes |
 | `view_leadership_intelligence` | yes | no | no | no | no | no | yes | yes | no |
-| `give_ai_feedback` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `give_ai_feedback` | yes | yes | yes | yes | yes | yes | no | no | no |
 | `transfer_ownership` | yes | no | no | no | no | no | no | no | no |
 | `view_staff_audit` | yes | yes | yes | no | no | no | no | no | no |
-| `invite_job_leaders` | yes | yes | yes | no | no | no | no | no | no |
-| `view_job_leader_inputs` | yes | yes | yes | no | yes | no | no | no | yes |
-| `confirm_role_brief` | yes | yes | yes | no | no | no | no | no | no |
+| `manage_departments` | yes | no | no | no | no | no | no | no | no |

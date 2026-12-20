@@ -10,8 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { act, useDemo } from "@/lib/demo-sim/store";
 import type { DemoState } from "@/lib/demo-sim/types";
-import { findStaff, holds } from "@/lib/demo-sim/workspace";
-import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
+import { findStaff, holds, titleOf } from "@/lib/demo-sim/workspace";
 import { DemoPage } from "./demo-shell";
 
 export function useWorkspace() {
@@ -67,7 +66,7 @@ export function CompanyPage({
     <DemoPage title={title} description={description}>
       <ErrorState
         title={`${title} is not part of your access`}
-        description={me ? `${me.name} is signed in as ${COMPANY_ROLE_LABELS[me.role]}. The Company Owner can open this page, and chooses who else may.` : undefined}
+        description={me ? `${me.name} is signed in as ${titleOf(me)}. The Company Owner can open this page, and chooses who else may.` : undefined}
       />
     </DemoPage>
   );

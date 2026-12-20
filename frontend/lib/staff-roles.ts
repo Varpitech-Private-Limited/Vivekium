@@ -32,6 +32,56 @@ export const COMPANY_ROLE_LABELS: Record<StaffRole | "client", string> = {
   functional_head: "Functional Head",
 };
 
+/** Other names a company gives a leadership seat. The seat works exactly like
+ * its role: Founder and Chairman write for the whole company as a CEO does, the
+ * rest for one department as a Functional Head does (W-54). */
+export const PRESET_TITLES: Partial<Record<StaffRole, readonly string[]>> = {
+  ceo: ["Founder", "Chairman"],
+  functional_head: ["CFO", "CHRO", "CTO", "CXO"],
+};
+
+/** What a custom role can work like, where the role's own name would mislead. */
+export const WORKS_LIKE_LABELS: Partial<Record<StaffRole, string>> = {
+  ceo: "Company leader",
+  functional_head: "Department head",
+};
+
+type Seat = { role: StaffRole; role_title: string };
+
+/** What a person's seat is called: the company's name for it, or the role's. */
+export function seatTitle(seat: {
+  role: StaffRole | "client";
+  role_title?: string | null;
+}): string {
+  return seat.role_title || COMPANY_ROLE_LABELS[seat.role] || seat.role;
+}
+
+/** The Role dropdown: hiring roles, company leaders, department heads, each with
+ * the names the team already gave one. Only what `roles` allows. */
+export function roleGroups(
+  roles: readonly StaffRole[],
+  teamTitles: readonly Seat[]
+): { label: string; seats: Seat[] }[] {
+  const seatsOf = (role: StaffRole) => ({
+    plain: { role, role_title: "" },
+    named: [
+      ...(PRESET_TITLES[role] ?? []).map((role_title) => ({ role, role_title })),
+      ...teamTitles.filter((seat) => seat.role === role),
+    ],
+  });
+  const group = (label: string, members: readonly StaffRole[], namedFirst = false) => {
+    const held = members.filter((role) => roles.includes(role)).map(seatsOf);
+    const plain = held.map((seat) => seat.plain);
+    const named = held.flatMap((seat) => seat.named);
+    return { label, seats: namedFirst ? [...named, ...plain] : [...plain, ...named] };
+  };
+  return [
+    group("Hiring team", CHAIN_ORDER),
+    group("Company leaders", ["ceo", "md"], true),
+    group("Department heads", ["functional_head"]),
+  ].filter((item) => item.seats.length > 0);
+}
+
 /** The chain, top to bottom. The number is the rank; lower outranks higher. */
 const CHAIN_RANK: Partial<Record<Role, number>> = {
   client: 0,

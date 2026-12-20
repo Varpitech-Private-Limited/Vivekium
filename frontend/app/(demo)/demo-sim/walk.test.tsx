@@ -76,7 +76,6 @@ const PARAMS: Record<string, Record<string, string>> = {
   "./company/jobs/[id]/page.tsx": HIRING,
   "./company/jobs/[id]/vhint/page.tsx": HIRING,
   "./company/jobs/[id]/vhint/[applicationId]/page.tsx": HIRING,
-  "./leader/[token]/page.tsx": { token: "job-fleet-rahul" },
   "./verify-employment/[token]/page.tsx": { token: "check-jane-2" },
 };
 const files = Object.keys(pages).filter((file) => !file.includes("[...missing]"));
@@ -102,6 +101,12 @@ describe("the journey", () => {
     fireEvent.click(screen.getByRole("button", { name: /HR Head/ }));
     expect(getState().session.company).toBe("p-hr");
     expect(nav.push).toHaveBeenCalledWith("/demo-sim/company");
+  });
+
+  it("takes a leader to Leadership Intelligence first", async () => {
+    await open("./page.tsx");
+    fireEvent.click(screen.getByRole("button", { name: /Functional Head/ }));
+    expect(nav.push).toHaveBeenCalledWith("/demo-sim/company/leadership");
   });
 
   it("replaces any uploaded file with John Doe's resume and applies", async () => {
@@ -191,11 +196,11 @@ describe("the company and provider pages", () => {
     as("p-recruiter");
     await open("./company/staff/page.tsx");
     expect(screen.getByText(/Only the Company Owner, a Company Admin and the HR Head can invite people/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Edit|Deactivate|Permissions|Transfer/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Edit|Deactivate|Permissions|Transfer|Add department|Rename|Remove/ })).toBeNull();
     cleanup();
     as("p-interviewer");
     await open("./company/staff/page.tsx");
-    expect(screen.getByText("Team is not part of your access")).toBeTruthy();
+    expect(screen.getByText("Departments and Staff is not part of your access")).toBeTruthy();
   });
 
   it("invites a person from the form", async () => {
@@ -210,7 +215,81 @@ describe("the company and provider pages", () => {
     await waitFor(() => expect(getState().staff.at(-1)).toMatchObject({ name: "Zoya Sample", status: "invited" }));
   });
 
-  it("joins from the invitation email and appears active on the Staff page", async () => {
+  it("adds a person under the company's own role name", async () => {
+    await open("./company/staff/page.tsx");
+    fireEvent.click(screen.getByRole("button", { name: "Add team member" }));
+    await screen.findByLabelText(/^Role/);
+    // The form control behind the list: opening the list in a dialog never settles in jsdom.
+    const role = document.querySelector("form select") as HTMLSelectElement;
+    expect([...role.options].map((option) => option.textContent).slice(-10)).toEqual(["Founder", "Chairman", "CEO", "MD", "Functional Head", "CFO", "CHRO", "CTO", "CXO", "Custom role"]);
+    fireEvent.change(role, { target: { value: "custom" } });
+    expect(await screen.findByLabelText(/^Works like/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    expect(screen.getByText("Enter a role name.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^Role name/), { target: { value: "Talent Partner" } });
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Zoya Sample" } });
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "zoya.sample@northwind.example" } });
+    fireEvent.change(screen.getByLabelText(/^Phone/), { target: { value: "+91 90000 00000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    await waitFor(() => expect(getState().staff.at(-1)).toMatchObject({ role: "recruiter", roleTitle: "Talent Partner" }));
+  });
+
+  it("adds a department, and refuses to remove one somebody heads", async () => {
+    await open("./company/staff/page.tsx");
+    fireEvent.change(screen.getByLabelText("New department name"), { target: { value: "Legal" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add department" }));
+    await screen.findByRole("button", { name: "Remove Legal" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove Engineering" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+    expect((await screen.findAllByText(/Rahul Sample heads Engineering/)).length).toBeGreaterThan(0);
+    expect(getState().workspaces[0].departments).toContain("Engineering");
+  });
+
+  it("gives every leader the same three fields, drafted but not saved until they say so", async () => {
+    for (const [id, labels] of [
+      ["p-staff-md", ["Company goals", "Company requirements", "The ideal person"]],
+      ["p-functional", ["Department goals", "Department requirements", "The ideal person"]],
+    ] as const) {
+      as(id);
+      await open("./company/leadership/page.tsx");
+      expect(screen.getAllByRole("link").map((link) => link.textContent)).toContain("Leadership Intelligence");
+      const boxes = screen.getAllByRole("textbox") as HTMLTextAreaElement[];
+      expect(boxes.map((box) => (box.labels?.[0].textContent ?? "").replace(/\W+$/, ""))).toEqual(labels);
+      const before = getState().leadership;
+      fireEvent.click(screen.getByRole("button", { name: "Generate draft with AI" }));
+      await screen.findByText("AI draft, not saved");
+      expect(boxes.every((box) => box.value.trim())).toBe(true);
+      expect(getState().leadership).toEqual(before);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(getState().leadership.find((item) => item.authorId === id)).toMatchObject({ usedDraft: true, goals: boxes[0].value }));
+      cleanup();
+    }
+  });
+
+  it("shows the owner every leader, and who has saved nothing", async () => {
+    await open("./company/leadership/page.tsx");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    const leaders = within(screen.getByRole("region", { name: "Company leaders" }));
+    expect(leaders.getByText("Gita Sample, CEO")).toBeTruthy();
+    expect(leaders.getByText("Nothing saved yet.")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Department heads" })).getByText("Rahul Sample, Functional Head, Engineering")).toBeTruthy();
+  });
+
+  it("never shows a candidate the internal skill lists", async () => {
+    update((draft) => {
+      draft.hiring.setups["job-backend"].skills = { must: ["Secret must"], nice: ["Secret nice"], behavioural: ["Secret habit"] };
+      moveStage(draft, "app-john-platform", "Closed", "Not proceeding");
+      const { assessment } = draft.applications.find((item) => item.id === "app-john-platform")!;
+      assessment.reportDownload = true;
+    });
+    for (const file of files.filter((name) => name.startsWith("./candidate/"))) {
+      await open(file, { id: file.includes("assessment") ? "app-john-backend" : "job-backend" });
+      expect(document.body.textContent, file).not.toMatch(/must.have|nice.to.have|behaviou?ral|Secret/i);
+      cleanup();
+    }
+  });
+
+  it("joins from the invitation email and appears active on the Departments and Staff page", async () => {
     await open("./company/join/page.tsx", {}, "?invite=e-12");
     fireEvent.click(screen.getByRole("button", { name: "Accept and join" }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/demo-sim/company"));

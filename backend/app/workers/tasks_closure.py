@@ -1,4 +1,4 @@
-"""The leader reminder sweep and the closed-role emails.
+"""The closed-role emails.
 
 `workers/tasks.py` imports this module, and that import IS the registration.
 """
@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
 
 from app.workers.registry import Queue, task
 from app.workers.runtime import (
@@ -15,35 +14,6 @@ from app.workers.runtime import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-@task(
-    name="pickready.remind_job_leaders",
-    queue=Queue.DATA_DUTIES,
-    rls="bypass",
-    rls_reason="a sweep: one run reads every tenant's rows",
-)
-def remind_job_leaders():
-    """Remind each invited leader who has not answered, and mark late seats.
-
-    One commit per reminder: the count, the stamp and the queued email land
-    together, and a failure on one seat keeps the work done for the others.
-    """
-    from app.services.leadership import job_inputs
-
-    async def _task() -> dict:
-        now = datetime.now(timezone.utc)
-        reminded = 0
-        async with _worker_session() as session:
-            overdue = await job_inputs.mark_overdue(session, now)
-            await session.commit()
-            for invite_id in await job_inputs.due_for_reminder(session, now):
-                reminded += await job_inputs.remind(session, invite_id, now)
-                await session.commit()
-        logger.info("job_leaders.swept reminded=%d overdue=%d", reminded, overdue)
-        return {"reminded": reminded, "overdue": overdue}
-
-    return _run(_task())
 
 
 @task(

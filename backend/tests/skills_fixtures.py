@@ -29,7 +29,6 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
-from tests.role_fixtures import confirm_role
 
 #: A JD long enough for the SWOT sufficiency gate, with required skills.
 JD_MARKDOWN = "## Description\n" + " ".join(
@@ -86,7 +85,6 @@ async def seed(
     department: str | None = None,
     extra_users: Sequence[tuple[str, str]] = (),
     lifecycle_state: str = "DRAFT",
-    role_confirmed: bool = True,
 ) -> World:
     """One tenant, one client super admin, one job, its SWOT and skills.
 
@@ -143,8 +141,6 @@ async def seed(
                         "dsv": drafted_swot_version, "creator": w.client,
                     },
                 )
-                if role_confirmed:
-                    await confirm_role(session, w.job)
                 if swot_row:
                     await session.execute(
                         text(

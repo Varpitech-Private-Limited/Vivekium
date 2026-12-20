@@ -19,7 +19,7 @@ import type { JobProps } from "./jd-tab";
 import { useAction } from "./use-action";
 
 /** The one place a job goes live, and where its application link is made. */
-export function PublishCard({ job, setup, me, onLeaders }: JobProps & { onLeaders: () => void }) {
+export function PublishCard({ job, setup, me }: JobProps) {
   const { busy, error, run } = useAction();
   const status = jobStatus(setup);
   const missing = publishBlockers(job, setup);
@@ -27,13 +27,12 @@ export function PublishCard({ job, setup, me, onLeaders }: JobProps & { onLeader
   const steps = [
     { label: "Job description", done: Boolean(job.jd.description.trim()) },
     { label: "Skills saved", done: setup.skillsSaved },
-    { label: "Role confirmed", done: Boolean(setup.brief.confirmedAt) },
   ];
 
   return (
     <Section
       title="Publish"
-      description="A job goes live once its description and skills are saved and the role is confirmed on the Leaders tab. Read the final job posting above before publishing."
+      description="A job goes live once its description and skills are saved. Read the final job posting above before publishing."
       contentClassName="space-y-4 text-sm"
     >
       <ul aria-label="Publishing checklist" className="space-y-2">
@@ -50,7 +49,6 @@ export function PublishCard({ job, setup, me, onLeaders }: JobProps & { onLeader
         <div role="status" className="space-y-2">
           <p className="font-medium">Before this job can be published:</p>
           <ul className="list-disc pl-5">{missing.map((step) => <li key={step}>{step}</li>)}</ul>
-          {setup.brief.confirmedAt ? null : <Button size="sm" variant="outline" onClick={onLeaders}>Go to the Leaders tab</Button>}
         </div>
       ) : null}
       {status === "Published" ? <p role="status" className="font-medium">This job is published. It went live on {day(setup.publishedAt ?? job.postedAt)}.</p> : null}

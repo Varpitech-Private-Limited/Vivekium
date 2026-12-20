@@ -198,9 +198,8 @@ export function JobPublishCard({
       <CardHeader>
         <CardTitle>Publish</CardTitle>
         <CardDescription>
-          A job goes live once its description and skills are saved and the
-          role is confirmed on the Leaders tab. Read
-          the final job posting above before publishing.
+          A job goes live once its description and skills are saved. Read the
+          final job posting above before publishing.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">

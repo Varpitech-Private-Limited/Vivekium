@@ -128,9 +128,9 @@ SWOT_NEED_SOURCES: tuple[str, ...] = ("weakness", "opportunity", "threat")
 #: Intelligence, 2026-09-29, spec 22.4): the same part (company-need fit) and
 #: the same weight, never a bonus of their own. At most this many, so leadership
 #: lines cannot crowd the team's own SWOT out of `MAX_NEEDS`; the SWOT takes the
-#: rest. The strings are `services/leadership/context.SOURCES` and the job's
-#: confirmed role brief, restated because
-#: this module is data and imports no service.
+#: rest. The strings are `services/leadership/context.SOURCES`, and the retired
+#: role brief that contracts frozen before 2026-12-20 still carry, restated
+#: because this module is data and imports no service.
 LEADERSHIP_NEED_SOURCES: tuple[str, ...] = (
     "role_brief",
     "leadership_ceo",

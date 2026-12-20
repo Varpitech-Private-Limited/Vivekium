@@ -3,11 +3,11 @@
 // Leadership Intelligence (owner spec 2026-09-29, sections 16, 17 and 28),
 // which replaced Drishti.
 //
-// ONE SIMPLE FORM PER LEADER. A CEO or MD writes company-wide hiring
-// requirements and one expectation per department; a Functional Head writes
-// their own department's requirements and the ideal new joiner, for the
-// department the SERVER says is theirs (it is never a field here, and the
-// save route refuses one). Every Save is a new version, attributed and dated.
+// THREE FIELDS PER LEADER (owner 2026-12-20, W-54): goals, requirements, the
+// ideal person. A company leader writes them for the whole company, a
+// department head for the department the SERVER says is theirs (it is never a
+// field here, and the save route refuses one). Every Save is a new version,
+// attributed and dated.
 //
 // THE AI DRAFT IS NEVER SAVED BY ITSELF (rule 37.11). "Generate draft with
 // AI" asks the server for a draft, fills the fields, and marks them as an AI
@@ -45,18 +45,17 @@ export interface DepartmentRef {
   name: string;
 }
 
-export interface LeadershipProfile {
+interface Fields {
+  goals: string;
+  requirements: string;
+  ideal_person: string;
+}
+
+export interface LeadershipProfile extends Fields {
   id: string;
-  author_role: string;
-  author_label: string;
-  department_id: string | null;
   version: number;
   saved_by: string | null;
   saved_at: string;
-  company_requirements: string;
-  department_requirements: string;
-  ideal_employee_expectations: string;
-  department_expectations: Record<string, string>;
   lines_not_used: { text: string; reason: string }[];
   used_ai_draft: boolean;
 }
@@ -64,31 +63,54 @@ export interface LeadershipProfile {
 export interface LeadershipMe {
   can_author: boolean;
   refusal: string | null;
-  author_role: string | null;
   author_label: string | null;
+  /** A department head's department; null for a company leader. */
   department: DepartmentRef | null;
-  departments: DepartmentRef[];
   profile: LeadershipProfile | null;
 }
 
 export interface LeadershipDraft {
   status: "pending" | "drafted" | "empty" | "failed";
-  fields: {
-    company_requirements?: string;
-    department_requirements?: string;
-    ideal_employee_expectations?: string;
-    department_expectations?: Record<string, string>;
-  };
+  fields: Partial<Fields>;
   sources: { key: string; label: string }[];
   message: string | null;
   generated_by_ai: boolean;
 }
 
+export interface LeaderEntry {
+  label: string;
+  name: string;
+  department: DepartmentRef | null;
+  profile: LeadershipProfile | null;
+}
+
 export interface LeadershipCompany {
-  ceo: LeadershipProfile | null;
-  md: LeadershipProfile | null;
-  functional_heads: { department: DepartmentRef; profile: LeadershipProfile }[];
-  departments: DepartmentRef[];
+  company: LeaderEntry[];
+  departments: LeaderEntry[];
+}
+
+/** The three fields, about the company or about one department. */
+function questions(department: string | null): { key: keyof Fields; label: string; hint: string }[] {
+  const whose = department ?? "the company";
+  return [
+    {
+      key: "goals",
+      label: department ? "Department goals" : "Company goals",
+      hint: `Where is ${whose} heading, and what must new people help it achieve?`,
+    },
+    {
+      key: "requirements",
+      label: department ? "Department requirements" : "Company requirements",
+      hint: department
+        ? `What does ${whose} need from its people and future hires?`
+        : "What does the company need from everybody it hires, and what standards matter across it?",
+    },
+    {
+      key: "ideal_person",
+      label: "The ideal person",
+      hint: `What should ${department ? "a" : "any"} person joining ${whose} be able to do, demonstrate or achieve?`,
+    },
+  ];
 }
 
 /** Why a line was not used, in words. Keyed by the server's reason word. */
@@ -106,28 +128,12 @@ export const REASON_WORDS: Record<string, string> = {
 const DRAFT_POLL_MS = 2000;
 const DRAFT_POLL_LIMIT = 45;
 
-interface Fields {
-  company_requirements: string;
-  department_requirements: string;
-  ideal_employee_expectations: string;
-  department_expectations: Record<string, string>;
-}
-
-const EMPTY: Fields = {
-  company_requirements: "",
-  department_requirements: "",
-  ideal_employee_expectations: "",
-  department_expectations: {},
-};
+const EMPTY: Fields = { goals: "", requirements: "", ideal_person: "" };
 
 function fieldsFrom(profile: LeadershipProfile | null): Fields {
   if (!profile) return EMPTY;
-  return {
-    company_requirements: profile.company_requirements,
-    department_requirements: profile.department_requirements,
-    ideal_employee_expectations: profile.ideal_employee_expectations,
-    department_expectations: { ...profile.department_expectations },
-  };
+  const { goals, requirements, ideal_person } = profile;
+  return { goals, requirements, ideal_person };
 }
 
 function savedLine(profile: LeadershipProfile): string {
@@ -151,8 +157,7 @@ export function LeadershipEditor({ me, onSaved }: { me: LeadershipMe; onSaved: (
   const [draft, setDraft] = React.useState<LeadershipDraft | null>(null);
   const [drafting, setDrafting] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
-  const head = me.author_role === "functional_head";
-  const departmentName = me.department?.name ?? "your department";
+  const department = me.department?.name ?? null;
 
   const generate = async () => {
     setDrafting(true);
@@ -165,17 +170,7 @@ export function LeadershipEditor({ me, onSaved }: { me: LeadershipMe; onSaved: (
         if (result.status === "pending") continue;
         setDraft(result);
         if (result.status === "drafted") {
-          setFields((current) => ({
-            company_requirements: result.fields.company_requirements ?? current.company_requirements,
-            department_requirements:
-              result.fields.department_requirements ?? current.department_requirements,
-            ideal_employee_expectations:
-              result.fields.ideal_employee_expectations ?? current.ideal_employee_expectations,
-            department_expectations: {
-              ...current.department_expectations,
-              ...(result.fields.department_expectations ?? {}),
-            },
-          }));
+          setFields((current) => ({ ...current, ...result.fields }));
         }
         return;
       }
@@ -200,17 +195,8 @@ export function LeadershipEditor({ me, onSaved }: { me: LeadershipMe; onSaved: (
   const save = async () => {
     setSaving(true);
     try {
-      const body = head
-        ? {
-            department_requirements: fields.department_requirements,
-            ideal_employee_expectations: fields.ideal_employee_expectations,
-          }
-        : {
-            company_requirements: fields.company_requirements,
-            department_expectations: fields.department_expectations,
-          };
       const next = await apiPut<LeadershipMe>("/leadership/me", {
-        ...body,
+        ...fields,
         ai_draft_sources:
           draft?.status === "drafted" ? draft.sources.map((source) => source.key) : null,
       });
@@ -233,12 +219,11 @@ export function LeadershipEditor({ me, onSaved }: { me: LeadershipMe; onSaved: (
     <Card>
       <CardHeader>
         <CardTitle>
-          {head ? `Leadership Intelligence, ${departmentName}` : "Leadership Intelligence"}
+          {department ? `What ${department} needs` : "What the company needs"}
         </CardTitle>
         <CardDescription>
-          {head
-            ? `What ${departmentName} needs from its people. Jobs in ${departmentName} are drafted and assessed with it once your hiring team saves their skills.`
-            : "What the company needs from the people it hires, across the company and for each department."}
+          Your words are used to rank candidates and to write and score their
+          assessments. They never hold up a job.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -278,58 +263,16 @@ export function LeadershipEditor({ me, onSaved }: { me: LeadershipMe; onSaved: (
           </div>
         ) : null}
 
-        {head ? (
-          <>
-            <Field
-              id="department-requirements"
-              label="Department requirements"
-              hint={`What does ${departmentName} need from its people and future hires?`}
-              value={fields.department_requirements}
-              onChange={(value) => setFields((f) => ({ ...f, department_requirements: value }))}
-            />
-            <Field
-              id="ideal-employee"
-              label={`What should a person joining ${departmentName} be able to do?`}
-              hint="What they should be able to do, demonstrate or achieve."
-              value={fields.ideal_employee_expectations}
-              onChange={(value) => setFields((f) => ({ ...f, ideal_employee_expectations: value }))}
-            />
-          </>
-        ) : (
-          <>
-            <Field
-              id="company-requirements"
-              label="Company-wide hiring requirements"
-              hint="What kind of people should this company hire, and what standards matter across it?"
-              value={fields.company_requirements}
-              onChange={(value) => setFields((f) => ({ ...f, company_requirements: value }))}
-            />
-            <div className="space-y-4">
-              <p className="text-sm font-semibold">Department expectations</p>
-              {me.departments.length === 0 ? (
-                <p className="text-sm">
-                  Your company has no departments yet. They appear here once a job or a
-                  Functional Head names one.
-                </p>
-              ) : (
-                me.departments.map((department) => (
-                  <Field
-                    key={department.id}
-                    id={`department-${department.id}`}
-                    label={department.name}
-                    value={fields.department_expectations[department.id] ?? ""}
-                    onChange={(value) =>
-                      setFields((f) => ({
-                        ...f,
-                        department_expectations: { ...f.department_expectations, [department.id]: value },
-                      }))
-                    }
-                  />
-                ))
-              )}
-            </div>
-          </>
-        )}
+        {questions(department).map(({ key, label, hint }) => (
+          <Field
+            key={key}
+            id={`leadership-${key}`}
+            label={label}
+            hint={hint}
+            value={fields[key]}
+            onChange={(value) => setFields((current) => ({ ...current, [key]: value }))}
+          />
+        ))}
 
         <div className="flex flex-wrap items-center gap-3">
           <Button type="button" onClick={save} disabled={saving || drafting}>
@@ -342,8 +285,8 @@ export function LeadershipEditor({ me, onSaved }: { me: LeadershipMe; onSaved: (
           <div className="rounded-lg border p-3 text-sm" data-testid="lines-not-used">
             <p className="font-medium">Lines not used in hiring</p>
             <p className="mt-1">
-              These were saved with your version but are kept out of job drafting and
-              assessment. Rewrite each as something a person could be seen doing.
+              These were saved with your version but are not used for ranking or
+              assessments. Rewrite each as something a person could be seen doing.
             </p>
             <ul className="mt-2 space-y-2">
               {me.profile.lines_not_used.map((line, index) => (
@@ -369,82 +312,79 @@ function Field({
 }: {
   id: string;
   label: string;
-  hint?: string;
+  hint: string;
   value: string;
   onChange: (value: string) => void;
 }) {
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
-      {hint ? <p className="text-sm">{hint}</p> : null}
-      <Textarea id={id} rows={5} value={value} onChange={(event) => onChange(event.target.value)} />
+      <p id={`${id}-hint`} className="text-sm">{hint}</p>
+      <Textarea id={id} aria-describedby={`${id}-hint`} rows={5} value={value} onChange={(event) => onChange(event.target.value)} />
     </div>
   );
 }
 
-function ProfileSummary({ title, profile }: { title: string; profile: LeadershipProfile | null }) {
-  if (!profile) {
-    return (
-      <div className="space-y-1">
-        <p className="font-semibold">{title}</p>
-        <p className="text-sm">Nothing saved yet.</p>
-      </div>
-    );
-  }
-  const texts = [
-    profile.company_requirements,
-    profile.department_requirements,
-    profile.ideal_employee_expectations,
-  ].filter(Boolean);
+function Leader({ entry }: { entry: LeaderEntry }) {
+  const department = entry.department?.name ?? null;
   return (
-    <div className="space-y-1">
-      <p className="font-semibold">{title}</p>
-      {texts.map((text, index) => (
-        <p key={index} className="whitespace-pre-line text-sm">
-          {text}
+    <section className="space-y-3 rounded-xl border border-border p-4">
+      <div>
+        <h3 className="font-semibold">
+          {[entry.name, entry.label, department].filter(Boolean).join(", ")}
+        </h3>
+        <p className="text-sm">
+          {entry.profile ? savedLine(entry.profile) : "Nothing saved yet."}
         </p>
-      ))}
-      <p className="text-sm">{savedLine(profile)}</p>
-    </div>
+      </div>
+      {entry.profile
+        ? questions(department).map(({ key, label }) =>
+            entry.profile?.[key] ? (
+              <div key={key}>
+                <p className="type-eyebrow">{label}</p>
+                <p className="whitespace-pre-line text-sm">{entry.profile[key]}</p>
+              </div>
+            ) : null
+          )
+        : null}
+    </section>
   );
 }
 
 export function LeadershipOverview({ company, canEdit }: { company: LeadershipCompany; canEdit: boolean }) {
-  const names = new Map(company.departments.map((department) => [department.id, department.name]));
   return (
     <Card>
       <CardHeader>
         <CardTitle>Across the company</CardTitle>
         <CardDescription>
-          Every leader&apos;s latest saved version. Each leader edits only their own.
+          What every leader last saved. Each leader edits only their own.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         <ReadOnlyNotice
           canEdit={canEdit}
           resource="Leadership Intelligence"
-          message="Leadership Intelligence is written by your CEO, your MD and each department's Functional Head. You can read what they saved."
+          message="Leadership Intelligence is written by your company's leaders and department heads. You can read what they saved."
         />
-        <ProfileSummary title="CEO" profile={company.ceo} />
-        <ProfileSummary title="MD" profile={company.md} />
-        {[company.ceo, company.md].map((profile) =>
-          profile && Object.keys(profile.department_expectations).length > 0 ? (
-            <div key={profile.id} className="space-y-1">
-              <p className="font-semibold">{profile.author_label}, by department</p>
-              {Object.entries(profile.department_expectations).map(([id, text]) => (
-                <p key={id} className="text-sm">
-                  <span className="font-medium">{names.get(id) ?? "A retired department"}:</span> {text}
-                </p>
-              ))}
-            </div>
-          ) : null
-        )}
-        {company.functional_heads.map((entry) => (
-          <ProfileSummary
-            key={entry.department.id}
-            title={`Functional Head, ${entry.department.name}`}
-            profile={entry.profile}
-          />
+        {(
+          [
+            ["Company leaders", company.company],
+            ["Department heads", company.departments],
+          ] as const
+        ).map(([title, entries]) => (
+          <div key={title} className="space-y-3">
+            <h2 className="text-subheading">{title}</h2>
+            {entries.length === 0 ? (
+              <p className="text-sm">
+                None on your team yet. Your Super Admin adds them on the
+                Departments and Staff page.
+              </p>
+            ) : (
+              entries.map((entry, index) => (
+                <Leader key={index} entry={entry} />
+              ))
+            )}
+          </div>
         ))}
       </CardContent>
     </Card>
@@ -487,7 +427,7 @@ export function LeadershipIntelligencePage() {
     <div className="space-y-6">
       <PageHeader
         title="Leadership Intelligence"
-        description="What your leaders want from the people you hire. Saved versions shape how jobs are drafted and how candidates are assessed, once each job's skills are saved."
+        description="What your leaders need from the people you hire. It shapes how candidates are ranked and assessed."
       />
       {error ? (
         <p role="alert" className="text-sm">

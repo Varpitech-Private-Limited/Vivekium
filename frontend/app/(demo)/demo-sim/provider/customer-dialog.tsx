@@ -13,8 +13,7 @@ import { Input } from "@/components/ui/input";
 import { day, moment } from "@/lib/demo-sim/format";
 import { editCustomer, inviteOwner, providerName, setArchived, type CustomerRecord } from "@/lib/demo-sim/provider";
 import { act, useDemo } from "@/lib/demo-sim/store";
-import { EMAIL, SAMPLE_DOCUMENT, adjustReports, documentSlots, transferOwnershipAsProvider } from "@/lib/demo-sim/workspace";
-import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
+import { EMAIL, SAMPLE_DOCUMENT, adjustReports, documentSlots, titleOf, transferOwnershipAsProvider } from "@/lib/demo-sim/workspace";
 import { ChoiceField, RecordEditor } from "../_components/record-editor";
 import { useRun } from "../_components/workspace";
 
@@ -114,7 +113,7 @@ function Team({ customer }: { customer: CustomerRecord }) {
               <span className="break-all">{member.email}</span>
             </span>
             <span className="flex flex-wrap gap-2">
-              <Badge variant="outline">{COMPANY_ROLE_LABELS[member.role]}</Badge>
+              <Badge variant="outline">{titleOf(member)}</Badge>
               {member.status === "active" ? null : <Badge variant="outline">{member.status === "invited" ? "Invited" : "Deactivated"}</Badge>}
             </span>
           </li>

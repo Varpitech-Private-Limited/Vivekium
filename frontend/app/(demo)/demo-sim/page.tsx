@@ -3,18 +3,18 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Building2, Handshake, Mail, Megaphone, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
+import { Building2, Handshake, Mail, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
 
 import { Logo } from "@/components/brand";
 import { LoadingCards, MAIN_CONTENT_ID, SkipToContent } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { update, useDemo, useLoaded } from "@/lib/demo-sim/store";
 import type { Persona, Portal } from "@/lib/demo-sim/types";
+import { companyHome } from "@/lib/demo-sim/workspace";
 
 const PORTALS: { portal: Portal; title: string; about: string; icon: LucideIcon; href: string }[] = [
   { portal: "candidate", title: "Candidate", about: "Find a job, apply, take the assessment and follow the result.", icon: UserRound, href: "/demo-sim/candidate" },
   { portal: "company", title: "Company Workspace", about: "See the jobs, the applicants and the emails from each role in a hiring team.", icon: Building2, href: "/demo-sim/company" },
-  { portal: "leader", title: "Leader guest", about: "Answer a few questions about a role from an emailed link, before any candidate hears of it.", icon: Megaphone, href: "/demo-sim/leader" },
   { portal: "bd", title: "Business Development", about: "Find companies that are hiring and follow each one to a signed agreement.", icon: Handshake, href: "/demo-sim/bd" },
   { portal: "provider", title: "Provider", about: "Look across every customer workspace on the platform.", icon: ShieldCheck, href: "/demo-sim/provider" },
 ];
@@ -31,10 +31,7 @@ export default function DemoHub() {
         draft.session[persona.portal] = persona.id;
       });
     }
-    // A leader has no portal of their own: their way in is the link in the email.
-    const invites = Object.values(state.hiring.setups).flatMap((setup) => (setup.brief.confirmedAt ? [] : setup.invites));
-    const invite = invites.find((item) => item.email === persona.email && !item.revokedAt);
-    router.push(signedOut ? "/demo-sim/sign-up" : persona.portal !== "leader" ? href : invite ? `${href}/${invite.token}` : "/demo-sim/emails");
+    router.push(signedOut ? "/demo-sim/sign-up" : persona.portal === "company" ? companyHome(state, persona.id) : href);
   };
 
   return (

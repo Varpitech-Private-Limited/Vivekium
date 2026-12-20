@@ -20,14 +20,16 @@ import { useAuth } from "@/lib/auth-context";
 import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
 import {
-  COMPANY_ROLE_LABELS as ROLE_LABELS,
   canReportTo,
   isPlausiblePhone,
   manageableRoles as manageableRolesFor,
   requiresDepartment,
+  seatTitle,
 } from "@/lib/staff-roles";
 import { ReadOnlyNotice } from "@/components/permission-notice";
 import { DepartmentPicker } from "@/components/department-picker";
+import { DepartmentsPanel } from "@/components/departments-panel";
+import { RolePicker, customSeats } from "@/components/role-picker";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/app-shell";
 import {
@@ -113,12 +115,18 @@ export default function StaffPage() {
     full_name: "",
     phone: "",
     role: "recruiter" as StaffRole,
+    role_title: "",
     department_id: "",
   });
+  // Whether a new role name is being typed, on each form.
+  const [customRole, setCustomRole] = React.useState(false);
+  const [customEditRole, setCustomEditRole] = React.useState(false);
+  const teamTitles = React.useMemo(() => customSeats(staff), [staff]);
   const [editForm, setEditForm] = React.useState({
     full_name: "",
     phone: "",
     role: "recruiter" as StaffRole,
+    role_title: "",
     department_id: "",
     reports_to_id: "",
   });
@@ -177,6 +185,7 @@ export default function StaffPage() {
     Boolean(form.full_name.trim()) &&
     EMAIL_RE.test(form.email.trim()) &&
     isPlausiblePhone(form.phone) &&
+    (!customRole || Boolean(form.role_title.trim())) &&
     (!requiresDepartment(form.role) || Boolean(form.department_id));
 
   React.useEffect(() => {
@@ -199,8 +208,10 @@ export default function StaffPage() {
       full_name: "",
       phone: "",
       role: manageableRoles[0] ?? "hiring_manager",
+      role_title: "",
       department_id: "",
     });
+    setCustomRole(false);
   };
 
   const create = async () => {
@@ -212,6 +223,7 @@ export default function StaffPage() {
         full_name: form.full_name.trim(),
         phone: form.phone.trim(),
         role: form.role,
+        role_title: form.role_title.trim() || null,
         department_id: requiresDepartment(form.role) ? form.department_id : null,
       });
       setStaff((current) => [...current, { ...member, invite_link: null }]);
@@ -342,14 +354,17 @@ export default function StaffPage() {
       full_name: member.full_name || "",
       phone: member.phone || "",
       role: member.role,
+      role_title: member.role_title || "",
       department_id: member.department_id || "",
       reports_to_id: member.reports_to_id || "",
     });
+    setCustomEditRole(false);
     setEditing(member);
   };
 
   const editComplete =
     Boolean(editForm.full_name.trim()) &&
+    (!customEditRole || Boolean(editForm.role_title.trim())) &&
     (!requiresDepartment(editForm.role) || Boolean(editForm.department_id));
 
   const saveEdit = async () => {
@@ -362,6 +377,7 @@ export default function StaffPage() {
           full_name: editForm.full_name.trim(),
           phone: editForm.phone.trim() || null,
           role: editForm.role,
+          role_title: editForm.role_title.trim() || null,
           approval_level: null,
           department_id: requiresDepartment(editForm.role)
             ? editForm.department_id
@@ -395,7 +411,7 @@ export default function StaffPage() {
   if (forbidden) {
     return (
       <div>
-        <PageHeader eyebrow="Company Workspace" title="Team" />
+        <PageHeader eyebrow="Company Workspace" title="Departments and Staff" />
         <ErrorState
           title="The team is not part of your access"
           description="Ask your Company Admin to grant you access to this page."
@@ -408,7 +424,7 @@ export default function StaffPage() {
     <div>
       <PageHeader
         eyebrow="Company Workspace"
-        title="Team"
+        title="Departments and Staff"
         description={`${active} active team member${
           active === 1 ? "" : "s"
         }.${canManageStaff ? " Manage permissions for the roles beneath you." : ""}`}
@@ -441,7 +457,7 @@ export default function StaffPage() {
                       {inviteResult.full_name || inviteResult.email}
                     </p>
                     <p className="text-sm">
-                      {ROLE_LABELS[inviteResult.role]} · {inviteResult.email}
+                      {seatTitle(inviteResult)} · {inviteResult.email}
                     </p>
                   </div>
                   {inviteResult.invite_link ? (
@@ -542,36 +558,29 @@ export default function StaffPage() {
                         }
                       />
                     </FormField>
-                    <FormField label="Role" required>
-                      <Select
-                        value={form.role}
-                        onValueChange={(role) =>
-                          setForm({
-                            ...form,
-                            role: role as StaffRole,
-                            department_id: requiresDepartment(role as StaffRole)
-                              ? form.department_id
-                              : "",
-                          })
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {manageableRoles.map((role) => (
-                            <SelectItem key={role} value={role}>
-                              {ROLE_LABELS[role]}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </FormField>
+                    <RolePicker
+                      id="team-role"
+                      roles={manageableRoles}
+                      value={form}
+                      teamTitles={teamTitles}
+                      custom={customRole}
+                      onCustomChange={setCustomRole}
+                      onChange={({ role, role_title }) =>
+                        setForm((current) => ({
+                          ...current,
+                          role,
+                          role_title,
+                          department_id: requiresDepartment(role)
+                            ? current.department_id
+                            : "",
+                        }))
+                      }
+                    />
                     {requiresDepartment(form.role) ? (
                       <DepartmentPicker
                         id="team-department"
                         required
-                        hint="A Functional Head sees this department's jobs, candidates and reports, and no other."
+                        hint="They see this department's jobs, candidates and reports, and no other."
                         value={form.department_id}
                         onChange={(department) =>
                           setForm((current) => ({
@@ -610,6 +619,8 @@ export default function StaffPage() {
         resource="your team"
         className="mb-6"
       />
+
+      <DepartmentsPanel staff={staff} onRenamed={() => void load()} />
 
       <Tabs defaultValue="team">
         <TabsList className="mb-4">
@@ -683,7 +694,7 @@ export default function StaffPage() {
                       <TableCell>{member.email}</TableCell>
                       <TableCell>
                         <Badge variant="outline">
-                          {ROLE_LABELS[member.role] ?? member.role}
+                          {seatTitle(member)}
                         </Badge>
                       </TableCell>
                       <TableCell>{member.department_name ?? ""}</TableCell>
@@ -779,7 +790,7 @@ export default function StaffPage() {
                   meta={member.email}
                   actions={
                     <Badge variant="outline">
-                      {ROLE_LABELS[member.role] ?? member.role}
+                      {seatTitle(member)}
                     </Badge>
                   }
                 >
@@ -887,36 +898,31 @@ export default function StaffPage() {
                 }
               />
             </FormField>
-            <FormField label="Role">
-              <Select
-                value={editForm.role}
-                onValueChange={(role) =>
-                  setEditForm({
-                    ...editForm,
-                    role: role as StaffRole,
-                    department_id: requiresDepartment(role as StaffRole)
-                      ? editForm.department_id
-                      : "",
-                    // A line the new role makes invalid is cleared here, as
-                    // the server clears it.
-                    reports_to_id: everyone(chart ?? []).some(
-                      (person) =>
-                        person.id === editForm.reports_to_id &&
-                        !canReportTo(role as StaffRole, person.role)
-                    )
-                      ? ""
-                      : editForm.reports_to_id,
-                  })
-                }
-              >
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {manageableRoles.map((role) => (
-                    <SelectItem key={role} value={role}>{ROLE_LABELS[role]}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FormField>
+            <RolePicker
+              id="edit-team-role"
+              roles={manageableRoles}
+              value={editForm}
+              teamTitles={teamTitles}
+              custom={customEditRole}
+              onCustomChange={setCustomEditRole}
+              onChange={({ role, role_title }) =>
+                setEditForm((current) => ({
+                  ...current,
+                  role,
+                  role_title,
+                  department_id: requiresDepartment(role) ? current.department_id : "",
+                  // A line the new role makes invalid is cleared here, as
+                  // the server clears it.
+                  reports_to_id: everyone(chart ?? []).some(
+                    (person) =>
+                      person.id === current.reports_to_id &&
+                      !canReportTo(role, person.role)
+                  )
+                    ? ""
+                    : current.reports_to_id,
+                }))
+              }
+            />
             {requiresDepartment(editForm.role) ? (
               <DepartmentPicker
                 id="edit-team-department"

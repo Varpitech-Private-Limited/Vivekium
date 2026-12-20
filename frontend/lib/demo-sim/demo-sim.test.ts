@@ -54,7 +54,7 @@ describe("seed", () => {
 
   it("has every persona, every stage for John, and only invented addresses", () => {
     const roles = seed.personas.map((persona) => persona.role);
-    for (const role of ["Company Owner", "Company Admin", "HR Head", "Functional Head", "Hiring Manager", "Recruiter", "Interviewer", "Managing Director (guest)", "Chief Executive (guest)", "CXO (guest)"]) {
+    for (const role of ["Company Owner", "Company Admin", "HR Head", "Functional Head", "Hiring Manager", "Recruiter", "Interviewer", "CEO", "MD"]) {
       expect(roles).toContain(role);
     }
     const stages = seed.applications.filter((a) => a.candidateId === JOHN).map((a) => a.stage);
