@@ -16,7 +16,7 @@ week later. `credit_reconciliation.reconcile` repairs it by asking the TABLE.
 WHAT IS ASSERTED, AND FROM WHERE
 --------------------------------
 The task runs for real (its own worker session and its own commit, on a
-thread, exactly as the Lambda runs it); only the model is replaced, at the
+thread, exactly as the Lambda runs it); the draft is only observed, at the
 `lifecycle_email.draft` boundary. Every row is read from a SECOND connection.
 
 Mutation checks (each broke the code, saw the failure, restored):
@@ -75,21 +75,15 @@ async def seeded():
 
 @pytest.fixture
 def drafts(monkeypatch) -> list[dict]:
-    """The model boundary. Records the context each draft was asked for and
-    answers deterministically, so the test is about the pipeline, not a
-    provider."""
+    """Records the context each draft was asked for, then renders the real
+    fixed template."""
     seen: list[dict] = []
 
-    async def _draft(email_type, context, *, session=None):  # noqa: ARG001
+    real = lifecycle_email.draft
+
+    def _draft(email_type, context):
         seen.append({"email_type": email_type, **context})
-        body = f"Hello {context['candidate_name']}. Start here: {context['assessment_link']}"
-        return {
-            "email_type": email_type,
-            "subject": f"Your assessment for {context['job_title']}",
-            "body": body,
-            "html": body,
-            "generated_by_ai": False,
-        }
+        return real(email_type, context)
 
     monkeypatch.setattr(lifecycle_email, "draft", _draft)
     return seen

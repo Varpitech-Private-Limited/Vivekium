@@ -58,10 +58,9 @@ EMAIL_TYPES: tuple[str, ...] = (
 
 # ── Logged but never AI-drafted (migration 0114) ─────────────────────────────
 # The BGV verification request. It is DELIBERATELY not a member of
-# `EMAIL_TYPES`: every type in that tuple has a prompt in `EMAIL_TYPE_PROMPTS`
-# and is drafted by `lifecycle_email.draft`, and this one is not drafted at all
-# -- a recruiter writes it, or the deterministic template does when automation
-# sends it and there is no recruiter to review a draft. It exists as a type so
+# `EMAIL_TYPES`, the types a recruiter can compose through /emails/draft from
+# the fixed templates in `lifecycle_email`: a recruiter writes this one, or the
+# deterministic template does when automation sends it. It exists as a type so
 # the message has an `email_log` row, which is the only thing a delivery event
 # can be matched back to.
 EMAIL_TYPE_BGV_VERIFICATION = "bgv_verification"
@@ -122,23 +121,6 @@ CANDIDATE_STAGE_EMAILS: dict[str, tuple[str, ...]] = {
     ),
     "Decision": (EMAIL_TYPE_REJECTED, EMAIL_TYPE_OFFER_EXTENDED, EMAIL_TYPE_JOINED),
     "Closed": (EMAIL_TYPE_APPLICATION_CLOSED,),
-}
-
-#: Which prompt template drafts each type (app/prompts/*.txt).
-EMAIL_TYPE_PROMPTS: dict[str, str] = {
-    EMAIL_TYPE_APPLICATION_CONFIRMATION: "email_application_confirmation",
-    EMAIL_TYPE_ASSESSMENT_REMINDER: "email_assessment_reminder",
-    EMAIL_TYPE_SHORTLIST: "email_shortlist",
-    EMAIL_TYPE_REJECTED: "email_rejected",
-    EMAIL_TYPE_HOLD: "email_hold",
-    EMAIL_TYPE_QUESTION_BANK_REMINDER: "email_question_bank_reminder",
-    EMAIL_TYPE_ASSESSMENT_INVITATION: "email_assessment_invitation",
-    EMAIL_TYPE_ASSESSMENT_COMPLETE: "email_assessment_complete",
-    EMAIL_TYPE_INTERVIEW_SCHEDULED: "email_interview_scheduled",
-    EMAIL_TYPE_INTERVIEW_COMPLETED: "email_interview_completed",
-    EMAIL_TYPE_OFFER_EXTENDED: "email_offer_extended",
-    EMAIL_TYPE_JOINED: "email_joined",
-    EMAIL_TYPE_DATABANK_INVITATION: "email_databank_invitation",
 }
 
 STATUS_QUEUED = "queued"

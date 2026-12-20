@@ -5,7 +5,7 @@ and this says it to somebody who does not open the portal. The same people, by
 the same rule: live applications only, never somebody who already has an
 outcome and never a sourced profile that did not apply.
 
-Fixed copy, through `email_outbox`, one per application: the dedupe key makes a
+Fixed copy from `lifecycle_email`, through `email_outbox`, one per application: the dedupe key makes a
 retried run safe.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.email_log import EMAIL_TYPE_APPLICATION_CLOSED
-from app.services import email_outbox
+from app.services import email_outbox, lifecycle_email
 
 
 async def queue_for_job(session: AsyncSession, job_id: uuid.UUID) -> int:
@@ -41,6 +41,15 @@ async def queue_for_job(session: AsyncSession, job_id: uuid.UUID) -> int:
     ).mappings().all()
     queued = 0
     for row in rows:
+        message = lifecycle_email.draft(
+            EMAIL_TYPE_APPLICATION_CLOSED,
+            {
+                "candidate_name": row["full_name"],
+                "job_title": row["title"],
+                "company_name": row["company"],
+                "link_id": row["id"],
+            },
+        )
         log = await email_outbox.queue_candidate_email(
             session,
             tenant_id=uuid.UUID(str(row["tenant_id"])),
@@ -49,15 +58,8 @@ async def queue_for_job(session: AsyncSession, job_id: uuid.UUID) -> int:
             candidate_id=uuid.UUID(str(row["candidate_id"])),
             job_id=job_id,
             link_id=uuid.UUID(str(row["id"])),
-            subject=f"The {row['title']} role at {row['company']} has closed",
-            body=(
-                f"Hello {row['full_name'] or 'there'},\n\n"
-                f"{row['company']} has closed the {row['title']} role you applied for. There is "
-                "nothing more you need to do for this application.\n\n"
-                "Thank you for the time you gave it. You can see your applications and other "
-                "open roles on Vivekium.\n\n"
-                f"Thank you,\n{row['company']}"
-            ),
+            subject=message["subject"],
+            body=message["body"],
             generated_by_ai=False,
             edited_by_human=False,
             sent_by=None,

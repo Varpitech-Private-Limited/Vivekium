@@ -1,11 +1,11 @@
-"""Tenant email-template rendering + .ics building (ESD §11/§12, FR-8.5).
+"""Named email templates, the one HTML layout, and .ics building (ESD §11/§12).
 
-Vivekium ships no fixed email copy — each tenant maintains editable,
-versioned templates (EmailTemplate rows). Rendering picks the tenant's
-highest active version by name; if the tenant has no template yet, a
-deliberately minimal default keeps the pipeline functional (the product
-requirement is "no *shipped* templates", not "silently drop the email" —
-the defaults below are bare functional placeholders, not branded copy).
+Rendering picks the tenant's highest active EmailTemplate row by name, else
+the default below. The defaults are the reviewed copy (owner, 2026-12-21):
+plain, short, polite, no praise, no evaluation content, no em dash, signed by
+the company or by Vivekium. `tests/test_candidate_email_copy.py` renders every
+one and enforces the rules. The candidate application emails live in
+`lifecycle_email`; this table holds the rest.
 """
 from __future__ import annotations
 
@@ -22,9 +22,6 @@ from app.models import EmailTemplate
 
 _PLACEHOLDER_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
 
-# ASSUMPTION: minimal fallback bodies when a tenant hasn't authored templates
-# yet (PRD §5 says no fixed templates are *shipped*; an outreach/verification
-# email still has to say something before the tenant edits theirs).
 DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # OTP delivery must work for EVERY user — including platform-level users
     # (Owner/super_admin) who have no tenant and therefore no tenant-authored
@@ -33,11 +30,12 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "Your Vivekium verification code",
         "Your Vivekium one-time password is {{code}}. It is valid for "
         "{{ttl_minutes}} minutes.\n\n"
-        "If you did not request this code, you can ignore this email.",
+        "If you did not request this code, you can ignore this email.\n\n"
+        "Vivekium",
     ),
-    # AI/manual outreach is composed and approved in the UI before it reaches
-    # the worker. Keep a built-in pass-through so delivery remains available
-    # even before a tenant-specific template row has been created.
+    # A pass-through for a fixed message composed in code (the skills reminder
+    # in workers/tasks). The name is historical: tenant rows of this name
+    # exist from the retired outreach composer and hold the same pass-through.
     "outreach_direct": (
         "{{subject}}",
         "{{body}}",
@@ -48,30 +46,29 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "{{candidate_name}} has listed your organisation as a previous "
         "employer. Please verify their employment details using this secure "
         "form:\n\n{{verification_link}}\n\n"
-        "Alternatively, you may reply directly to this email with the "
-        "details.\n\nRegards,\n{{company_name}} People Team",
+        "You can also reply to this email with the details.\n\n"
+        "Best regards,\n{{company_name}} Hiring Team",
     ),
     # Master Directive Part 5 §4 — the two credit-balance warning tiers. The
     # figures are computed at send time by the worker; the copy states balance,
     # estimated assessments remaining, and the top-up link, per §4.1's table.
     "credit_warning_low": (
-        "Reports running low, {{company_name}}",
+        "Your Vivekium report balance is low",
         "Hello,\n\n"
-        "Reports running low. You have {{balance_credits}} reports remaining. "
-        "At current usage, this covers approximately "
-        "{{estimated_assessments}} more assessments.{{stem_note}}\n\n"
-        "Top up now to keep your pipeline moving:\n\n{{billing_url}}\n\n"
-        "Regards,\nVivekium",
+        "{{company_name}} has {{balance_credits}} reports remaining. At "
+        "current usage, this covers about {{estimated_assessments}} more "
+        "assessments.{{stem_note}}\n\n"
+        "You can add reports from your billing page:\n{{billing_url}}\n\n"
+        "Vivekium",
     ),
     "credit_warning_critical": (
-        "Critical: only {{balance_credits}} reports remaining",
+        "Action needed: {{balance_credits}} reports remaining",
         "Hello,\n\n"
-        "Critical: only {{balance_credits}} reports remaining for "
-        "{{company_name}}. Some assessments may not complete. At current "
-        "usage, this covers approximately {{estimated_assessments}} more "
-        "assessments.{{stem_note}}\n\n"
-        "Top up immediately:\n\n{{billing_url}}\n\n"
-        "Regards,\nVivekium",
+        "{{company_name}} has {{balance_credits}} reports remaining, and some "
+        "assessments may not complete. At current usage, this covers about "
+        "{{estimated_assessments}} more assessments.{{stem_note}}\n\n"
+        "Add reports from your billing page:\n{{billing_url}}\n\n"
+        "Vivekium",
     ),
     # Master Directive Part 5 §7.3 — the GST invoice email that accompanies a
     # settled credit-pack purchase. The invoice itself is a PDF attachment
@@ -84,16 +81,18 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "{{credits_total}} reports have been added to your account."
         "\n\n{{validity_sentence}}\n\n"
         "Invoice {{invoice_number}} (total Rs. {{total_inr}} incl. GST) is "
-        "attached, and remains available from your billing page:\n\n"
+        "attached, and remains available from your billing page:\n"
         "{{billing_url}}\n\n"
-        "Regards,\nVivekium",
+        "Vivekium",
     ),
     "interview_invite": (
-        "Interview invitation, {{job_title}} at {{company_name}}",
-        "Dear {{candidate_name}},\n\n"
-        "You are invited to an interview for the {{job_title}} position at "
-        "{{company_name}}, scheduled for {{scheduled_at}}. A calendar invite "
-        "is attached.\n\nRegards,\n{{company_name}} People Team",
+        "Interview invitation: {{job_title}} at {{company_name}}",
+        "Hi {{candidate_name}},\n\n"
+        "You are invited to an interview for the {{job_title}} role at "
+        "{{company_name}} on {{scheduled_at}}. A calendar invitation is "
+        "attached.\n\n"
+        "If this time does not work for you, please reply to this email.\n\n"
+        "Best regards,\n{{company_name}} Hiring Team",
     ),
     # ── Names that MUST exist here because a caller sends them ───────────────
     # `render` raises ValueError when a template name resolves to neither a
@@ -132,10 +131,10 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "Your profile and all of the data held with it have been permanently "
         "deleted at your request. This cannot be undone.\n\n"
         "You are no longer visible to employer clients registered on the "
-        "platform, and any assessment or shortlisting in progress has been "
+        "platform, and any application or assessment in progress has been "
         "cancelled.\n\n"
-        "If you did not ask for this, reply to this message immediately.\n\n"
-        "Regards,\nVivekium",
+        "If you did not ask for this, reply to this email immediately.\n\n"
+        "Vivekium",
     ),
     # Feature 8, the six-month renewal. THE ONE SLOT EACH OF THESE CARRIES IS
     # `renewal_url`, and it is the thing that makes their own instruction true.
@@ -161,7 +160,7 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "You can also sign in and confirm from your profile. If we do not "
         "hear from you we will write once more before removing your "
         "profile.\n\n"
-        "Regards,\nVivekium",
+        "Vivekium",
     ),
     # THE SENTENCE THIS LETTER HAS TO EARN. It says deletion has not happened
     # yet, so the sweep opens a second window after sending it rather than
@@ -179,7 +178,7 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "matching entirely.\n\n"
         "Confirm here to keep your profile:\n{{renewal_url}}\n\n"
         "You can also sign in and confirm from your profile.\n\n"
-        "Regards,\nVivekium",
+        "Vivekium",
     ),
     # Feature 8, the INACTIVITY rule, and this letter is the whole of change
     # 17. The dormancy path used to read one boolean and erase: no warning, no
@@ -199,7 +198,7 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "deleted along with your assessment data and any background "
         "verification record, and that record would have to be obtained again "
         "from the beginning.\n\n"
-        "Regards,\nVivekium",
+        "Vivekium",
     ),
     "bgv_verification": ("{{subject}}", "{{body}}"),
     # Vivekium feature 4, the three candidate-facing BGV letters. Email 2
@@ -213,7 +212,7 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "A previous employer has completed the employment verification we "
         "requested as part of your application. There is nothing you need "
         "to do.\n\n"
-        "Regards,\nVivekium",
+        "Vivekium",
     ),
     "bgv_no_response": (
         "Awaiting response from your previous employer",
@@ -224,7 +223,7 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "It may help to contact their HR team directly and ask them to "
         "complete the verification link we sent. A verification that is not "
         "completed can hold up an offer.\n\n"
-        "Regards,\nVivekium",
+        "Vivekium",
     ),
     "bgv_bounced": (
         "We could not reach your previous employer",
@@ -233,16 +232,14 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "address ({{masked_hr_email}}) could not be delivered.\n\n"
         "Please sign in, open your employment history and correct the HR "
         "email address so we can send the request again.\n\n"
-        "Regards,\nVivekium",
+        "Vivekium",
     ),
     "client_invite": (
         "Your {{tenant_name}} workspace on Vivekium is ready",
         "Hello,\n\n"
         "A Vivekium workspace has been created for {{tenant_name}}. Accept "
-        "your invitation and sign in here:\n\n{{invite_link}}\n\n"
-        "You will sign in with Google or with an email and password, "
-        "Vivekium never asks you to set a separate password.\n\n"
-        "Regards,\nVivekium",
+        "your invitation and sign in here:\n{{invite_link}}\n\n"
+        "Vivekium",
     ),
     # api/companies.py seeds a tenant-EDITABLE row for this name on first use,
     # but a default belongs here too: the seeding and the send are separate
@@ -253,11 +250,9 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "Hi {{full_name}},\n\n"
         "{{invited_by}} has invited you to join {{company_name}} on Vivekium "
         "as a {{role_label}}.\n\n"
-        "Accept your invitation here:\n\n{{invite_link}}\n\n"
-        "You will sign in with Google or with an email and password, "
-        "Vivekium never asks you to set a separate password.\n\n"
+        "Accept your invitation here:\n{{invite_link}}\n\n"
         "This link expires on {{expires_on}}.\n\n"
-        "Regards,\nThe {{company_name}} team",
+        "Best regards,\n{{company_name}}",
     ),
     # workers/tasks.py `pickready.send_bgv_inquiry` (add-features spec
     # 2026-09-05, Candidate Verification). A FIXED template by design: the
@@ -305,16 +300,16 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "Hello,\n\n"
         "A member of the Vivekium team has replied to your support "
         "conversation, {{subject_line}}.\n\n"
-        "Read the reply and respond here:\n\n{{support_url}}\n\n"
-        "Regards,\nVivekium Support",
+        "Read the reply and respond here:\n{{support_url}}\n\n"
+        "Vivekium Support",
     ),
     "support_message_for_staff": (
         "{{company_name}} is waiting on a reply: {{subject_line}}",
         "Hello,\n\n"
         "{{company_name}} has written in about {{subject_line}} and the "
         "conversation is waiting on a reply.\n\n"
-        "Open it here:\n\n{{support_url}}\n\n"
-        "Regards,\nVivekium",
+        "Open it here:\n{{support_url}}\n\n"
+        "Vivekium",
     ),
     "proctoring_hold_for_recruiter": (
         "An assessment is waiting for your decision: {{job_title}}",
@@ -322,10 +317,18 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "A candidate's assessment for {{job_title}} broke the assessment rules "
         "three times. It is paused with its clock stopped until you choose to "
         "continue or stop it.\n\n"
-        "Open the candidate's V-HINT Analysis from the job:\n\n{{job_link}}\n\n"
-        "Regards,\nVivekium",
+        "Open the candidate's V-HINT Analysis from the job:\n{{job_link}}\n\n"
+        "Vivekium",
     ),
 }
+
+
+#: Templates written in the company's voice and signed by it: their HTML header
+#: shows the company and the footer says "Sent by Vivekium on behalf of" it.
+#: Every other default is Vivekium writing in its own name.
+COMPANY_VOICE_TEMPLATES: frozenset[str] = frozenset(
+    {"interview_invite", "verification", "bgv_verification", "staff_invite"}
+)
 
 
 def substitute(template: str, context: dict[str, Any]) -> str:
@@ -335,71 +338,54 @@ def substitute(template: str, context: dict[str, Any]) -> str:
     )
 
 
-def text_to_html(body: str) -> str:
-    """Render safe, readable letter HTML from an approved plain-text body.
+def text_to_html(body: str, company_name: str | None = None) -> str:
+    """The ONE HTML layout every email uses, from its approved plain-text body.
 
-    Blank-line paragraphs remain paragraphs, standalone links become clear
-    call-to-action buttons, list lines become real bullets and ``**bold**``
-    emphasis is supported after HTML escaping. The text MIME alternative is
-    still sent unchanged.
+    Header: the company name, or "Vivekium" for a platform email. Body: the
+    text's paragraphs, list lines as bullets, links as plain links. Footer:
+    "Sent by Vivekium on behalf of <Company>", or "Sent by Vivekium", and
+    nothing promotional. Every character of the body and the name is
+    HTML-escaped first, so pasted markup can never reach an inbox unescaped.
+    The text MIME alternative is sent unchanged beside it.
     """
     def inline(value: str) -> str:
         escaped = _html.escape(value)
-        escaped = re.sub(
-            r"\*\*(.+?)\*\*",
-            r'<strong style="font-weight:700;color:#111827">\1</strong>',
-            escaped,
-        )
-        escaped = re.sub(
+        escaped = re.sub(r"\*\*(.+?)\*\*", r'<strong style="font-weight:700;color:#111827">\1</strong>', escaped)
+        return re.sub(
             r"(https?://[^\s<]+)",
-            r'<a href="\1" style="color:#6d28d9;text-decoration:underline">\1</a>',
+            r'<a href="\1" style="color:#0F6B5C">\1</a>',
             escaped,
         )
-        return escaped
 
     blocks: list[str] = []
-    paragraphs = [
-        part.strip()
-        for part in re.split(r"\n\s*\n", body.strip())
-        if part.strip()
-    ]
-    for paragraph in paragraphs:
+    for paragraph in re.split(r"\n\s*\n", (body or "").strip()):
         lines = [line.strip() for line in paragraph.splitlines() if line.strip()]
-        if len(lines) == 1 and re.fullmatch(r"https?://\S+", lines[0]):
-            url = _html.escape(lines[0], quote=True)
-            blocks.append(
-                '<p style="margin:24px 0;text-align:center">'
-                f'<a href="{url}" style="display:inline-block;background:#6d28d9;'
-                'color:#ffffff;text-decoration:none;font-weight:700;padding:12px 20px;'
-                'border-radius:9px">Open secure link</a></p>'
-            )
+        if not lines:
             continue
         if all(line.startswith(("- ", "* ")) for line in lines):
-            items = "".join(
-                f'<li style="margin:0 0 8px">{inline(line[2:])}</li>'
-                for line in lines
-            )
-            blocks.append(
-                f'<ul style="margin:0 0 18px;padding-left:22px">{items}</ul>'
-            )
+            items = "".join(f"<li>{inline(line[2:])}</li>" for line in lines)
+            blocks.append(f'<ul style="margin:0 0 16px;padding-left:20px">{items}</ul>')
             continue
         content = "<br>".join(inline(line) for line in lines)
-        blocks.append(f'<p style="margin:0 0 18px">{content}</p>')
+        blocks.append(f'<p style="margin:0 0 16px">{content}</p>')
 
-    content_html = "".join(blocks)
+    company = (company_name or "").strip()
+    header = _html.escape(company or "Vivekium")
+    footer = (
+        f"Sent by Vivekium on behalf of {_html.escape(company)}"
+        if company
+        else "Sent by Vivekium"
+    )
     return (
-        '<div style="margin:0;background:#f5f3ff;padding:28px 12px">'
-        '<div style="max-width:640px;margin:0 auto;overflow:hidden;border:1px solid #e5e7eb;'
-        'border-radius:14px;background:#ffffff">'
-        '<div style="padding:20px 28px;border-bottom:1px solid #ede9fe;'
-        'font-family:Arial,sans-serif;font-size:20px;font-weight:800;color:#111827">'
-        'Vivekium<span style="color:#7c3aed">.</span></div>'
-        '<div style="padding:28px;font-family:Arial,sans-serif;font-size:15px;'
-        f'line-height:1.65;color:#374151">{content_html}</div>'
-        '<div style="padding:16px 28px;background:#fafafa;font-family:Arial,sans-serif;'
-        'font-size:12px;line-height:1.5;color:#6b7280">'
-        'This message was sent through a secure Vivekium workflow.'
-        '</div></div></div>'
+        '<div style="max-width:600px;margin:0 auto;padding:24px 16px;'
+        'font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;'
+        'color:#1B2B4B">'
+        f'<div style="padding-bottom:12px;margin-bottom:20px;border-bottom:1px solid '
+        f'#DDD6CB;font-size:17px;font-weight:700">{header}</div>'
+        f'{"".join(blocks)}'
+        '<div style="margin-top:24px;padding-top:12px;border-top:1px solid #DDD6CB;'
+        f'font-size:12px;color:#5B6578">{footer}</div>'
+        "</div>"
     )
 
 

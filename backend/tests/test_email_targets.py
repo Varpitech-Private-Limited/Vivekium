@@ -8,8 +8,8 @@ with a reason the recruiter reads, and it had no test of its own. It was also
 an N+1: one `session.get` for the link, one for the candidate and one for the
 job, PER recipient, inside a loop, so a fifty-person send cost a hundred and
 fifty round trips before the first draft was composed and the drafting path
-then adds a model call per recipient on top. `api/outreach._resolve` was
-repaired for exactly this shape and this is the same repair.
+then did more per-recipient work on top. Same `.in_(...)` repair as the
+retired outreach composer had.
 
 The query count is asserted directly rather than described in a comment,
 because an N+1 that is fixed and then quietly reintroduced by somebody adding

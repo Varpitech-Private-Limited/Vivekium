@@ -90,3 +90,40 @@ describe("EmailCompositionModal sender", () => {
     );
   });
 });
+
+describe("EmailCompositionModal standard email", () => {
+  it("prepares the server's fixed template and never presents it as AI", async () => {
+    api.apiPost.mockImplementation(async (url: string) =>
+      url === "/emails/draft"
+        ? {
+            email_type: "shortlist",
+            skipped: [],
+            drafts: [
+              {
+                link_id: "link-1",
+                candidate_name: "Asha Rao",
+                email_type: "shortlist",
+                subject: "Shortlisted: Data Engineer at Acme",
+                body: "Hi Asha Rao,\n\nYou have been shortlisted for the next step.",
+                generated_by_ai: false,
+              },
+            ],
+          }
+        : { queued: 1, skipped: [] }
+    );
+    renderModal();
+
+    expect(screen.queryByText(/AI/)).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /prepare emails/i }));
+    });
+    expect(await screen.findByDisplayValue("Shortlisted: Data Engineer at Acme")).toBeTruthy();
+    expect(screen.queryByText(/AI service was unavailable/)).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Send 1$/ }));
+    });
+    const body = api.apiPost.mock.calls.find((call) => call[0] === "/emails/send")![1];
+    expect(body.messages[0]).toMatchObject({ generated_by_ai: false, edited_by_human: false });
+  });
+});

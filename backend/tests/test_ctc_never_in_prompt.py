@@ -189,12 +189,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "Phase 5", "the reviewer's own typed remark", REVIEWED
     ),
     # ── Phase 6: communication and BGV ──────────────────────────────────────
-    "app/services/lifecycle_email.py::draft._execute": Builder(
-        "Phase 6", "candidate name, job title, company name", REVIEWED
-    ),
-    "app/services/outreach_content.py::generate_outreach_email": Builder(
-        "Phase 6 / Phase 2 WP-C", "job facts and positive evidence words", REVIEWED
-    ),
     "app/services/bgv_agent.py::_generate": Builder(
         "Phase 6", "a seven-field fact block with no pay field", REVIEWED
     ),

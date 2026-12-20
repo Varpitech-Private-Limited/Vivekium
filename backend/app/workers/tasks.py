@@ -215,7 +215,13 @@ async def _send_email_async(
         subject, body = await email_render.render(
             session, tenant.id if tenant is not None else None, template_name, context
         )
-        html_body = email_render.text_to_html(body)
+        html_body = email_render.text_to_html(
+            body,
+            tenant.name
+            if tenant is not None
+            and template_name in email_render.COMPANY_VOICE_TEMPLATES
+            else None,
+        )
         message_id = await _deliver_email(
             to=to,
             subject=subject,
@@ -397,7 +403,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
         EmailLog,
     )
     from app.services import conversations, email_outbox
-    from app.services.lifecycle_email import to_html
+    from app.services.email_render import text_to_html
 
     row_id = uuid.UUID(str(email_log_id))
     claimed = await email_outbox.claim(session, row_id)
@@ -456,7 +462,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
         provider_message_id = await _deliver_email(
             to=row.recipient_email,
             subject=row.subject,
-            html=to_html(row.body),
+            html=text_to_html(row.body, tenant.name),
             text=row.body,
             identity=identity,
             reply_to=reply_to,
@@ -621,7 +627,8 @@ async def _autosend_lifecycle_email(
     context = {
         "candidate_name": candidate.full_name or "there",
         "job_title": job.title,
-        "company_name": tenant.name if tenant else "our team",
+        "company_name": tenant.name if tenant else "",
+        "link_id": link.id,
         # Same signed link as the recruiter-drafted path. Built through the
         # one builder so a reminder and an invitation can never point at
         # different things (services/assessment_invite).
@@ -630,7 +637,7 @@ async def _autosend_lifecycle_email(
         ),
         **(extra_context or {}),
     }
-    draft = await lifecycle_email.draft(email_type, context, session=session)
+    draft = lifecycle_email.draft(email_type, context)
 
     row = await email_outbox.queue_candidate_email(
         session,
@@ -726,7 +733,6 @@ def send_assessment_reminder(
                 session,
                 link_id,
                 "assessment_reminder",
-                {"hours_elapsed": str(hours_elapsed)},
                 dedupe_key=email_outbox.reminder_key(link_id, stage),
             )
 

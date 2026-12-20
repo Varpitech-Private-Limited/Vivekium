@@ -305,68 +305,15 @@ def test_the_legend_names_the_two_shapes_by_word() -> None:
 
 # ── Lifecycle email drafting (spec §6) ───────────────────────────────────────
 
-from app.services import lifecycle_email
-from app.models.email_log import EMAIL_TYPES, EMAIL_TYPE_PROMPTS
-from app import prompts
+from app.services import email_render, lifecycle_email
+from app.models.email_log import EMAIL_TYPES
 
 
-def test_every_email_type_has_a_prompt_file() -> None:
-    available = set(prompts.available())
-    for email_type in EMAIL_TYPES:
-        assert EMAIL_TYPE_PROMPTS[email_type] in available, email_type
-
-
-def test_every_prompt_renders_with_only_its_declared_defaults() -> None:
-    """A placeholder the caller never supplies would otherwise ship a literal
-    "{next_steps}" to a candidate's inbox."""
-    import re
-
-    # `{{ }}` in a prompt is an escaped literal brace (the JSON output example)
-    # and legitimately survives .format() as `{ }`. What must NOT survive is an
-    # unfilled PLACEHOLDER — `{identifier}`.
-    placeholder = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
-    base = {"candidate_name": "A", "job_title": "B", "company_name": "C"}
-    for email_type in EMAIL_TYPES:
-        ctx = {**lifecycle_email._PROMPT_DEFAULTS.get(email_type, {}), **base}
-        rendered = prompts.render(EMAIL_TYPE_PROMPTS[email_type], **ctx)
-        assert not placeholder.search(rendered), email_type
-
-
-def test_parse_draft_accepts_plain_json() -> None:
-    assert lifecycle_email.parse_draft('{"subject": "Hi", "body": "There"}') == (
-        "Hi", "There",
-    )
-
-
-def test_parse_draft_tolerates_a_code_fence() -> None:
-    """A model that wraps valid JSON has still produced usable copy — throwing
-    it away to fall back to a template would be discarding the better email."""
-    raw = '```json\n{"subject": "Hi", "body": "There"}\n```'
-    assert lifecycle_email.parse_draft(raw) == ("Hi", "There")
-
-
-def test_parse_draft_strips_newlines_from_the_subject() -> None:
-    """A newline in a subject is header injection."""
-    subject, _ = lifecycle_email.parse_draft(
-        '{"subject": "Hi\\nBcc: evil@example.com", "body": "x"}'
-    )
-    assert "\n" not in subject
-    assert subject == "Hi Bcc: evil@example.com"
-
-
-@pytest.mark.parametrize(
-    "raw",
-    ["", "   ", "not json", "[]", '{"subject": ""}', '{"body": "no subject"}',
-     '{"subject": "s", "body": "   "}'],
-)
-def test_parse_draft_rejects_unusable_responses(raw: str) -> None:
-    assert lifecycle_email.parse_draft(raw) is None
-
-
-def test_fallback_draft_exists_for_every_type_and_names_the_person() -> None:
+def test_every_type_renders_and_names_the_person() -> None:
     ctx = {"candidate_name": "Priya", "job_title": "AI Engineer", "company_name": "Acme"}
     for email_type in EMAIL_TYPES:
-        subject, body = lifecycle_email.fallback_draft(email_type, ctx)
+        draft = lifecycle_email.draft(email_type, ctx)
+        subject, body = draft["subject"], draft["body"]
         assert subject and body
         assert "{" not in subject and "{" not in body
         if email_type != "question_bank_reminder":
@@ -380,9 +327,9 @@ def test_unknown_email_type_is_rejected() -> None:
 
 
 def test_to_html_escapes_interpolated_content() -> None:
-    """A model that emits stray markup — or a recruiter who pastes some — must
-    never inject unescaped HTML into a candidate's inbox."""
-    html = lifecycle_email.to_html('<script>alert("x")</script>\n\nSecond para')
+    """Markup a recruiter pastes must never reach a candidate's inbox
+    unescaped."""
+    html = email_render.text_to_html('<script>alert("x")</script>\n\nSecond para')
     assert "<script>" not in html
     assert "&lt;script&gt;" in html
     assert html.count("<p ") == 2

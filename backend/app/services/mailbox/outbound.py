@@ -25,7 +25,7 @@ from app.services import email_outbox
 from app.services.audit import audit
 from app.services.delivery_errors import TransientDeliveryError
 from app.services.email_sender_resolution import SOURCE_COMPANY_MAILBOX
-from app.services.lifecycle_email import to_html
+from app.services.email_render import text_to_html
 from app.services.mailbox import crypto, service
 from app.services.mailbox.base import (
     AuthRevoked,
@@ -73,7 +73,7 @@ async def deliver(session: AsyncSession, row: EmailLog) -> dict:
     message = OutboundMessage(
         to=(row.recipient_email,),
         subject=row.subject,
-        html=to_html(row.body),
+        html=text_to_html(row.body, tenant.name if tenant else None),
         text=row.body,
         reference=str(row.id),
         from_name=tenant.name if tenant else None,

@@ -49,14 +49,13 @@ THE STAGE-CHANGE EMAIL
 (`hiring_pipeline.TRANSITION_EMAIL`). It lived in `api/pipeline` as
 `_queue_transition_email`, built its `email_log` row by hand with no sender
 and dispatched the send before the request committed; it is here since Phase
-3 WP1, on the one writer. It is drafted by `lifecycle_email` and read by
-nobody before it goes, so it is NOT threaded: posting unreviewed machine copy
+3 WP1, on the one writer. It is the fixed `lifecycle_email` template and read
+by nobody before it goes, so it is NOT threaded: posting unreviewed copy
 into the recruiter's thread as the recruiter's own message would put words in
 a person's mouth that they never read. The recruiter who made the move is
 still recorded in `sent_by`. The assessment invitation is drafted inside a
 dispatched task (`pickready.send_assessment_invitation`), never inside the
-click that invited: a batch of two hundred would otherwise be two hundred
-model calls on one request.
+click that invited: a batch of two hundred stays off the request.
 """
 from __future__ import annotations
 
@@ -108,9 +107,9 @@ def invitation_key(link_id: uuid.UUID | str) -> str:
 
 
 async def dedupe_key_exists(session: AsyncSession, key: str) -> bool:
-    """A cheap look BEFORE drafting, so a redelivered automatic email does not
-    pay for a model call it will then throw away. The insert's ON CONFLICT is
-    still what makes it correct under concurrency; this only saves money."""
+    """A cheap look BEFORE drafting, so a redelivered automatic email skips
+    the reads. The insert's ON CONFLICT is still what makes it correct under
+    concurrency."""
     found = (
         await session.execute(
             select(EmailLog.id).where(EmailLog.dedupe_key == key).limit(1)
@@ -251,17 +250,15 @@ async def queue_transition_email(
     Returns the queued row, or None when there is nothing to send: the
     candidate has no address (a skip, not an error: the stage change already
     happened, and rolling it back over a mail problem is the wrong trade), or
-    `dedupe_key` was already queued. The key is checked BEFORE drafting, so a
-    redelivery does not pay for a model call it would throw away; the insert's
-    ON CONFLICT is still what makes it correct under concurrency.
-
-    The draft is a model call, so a request handler that calls this blocks on
-    it. The invitation path does not: it dispatches
-    `pickready.send_assessment_invitation`, which calls this from a worker.
+    `dedupe_key` was already queued. The key is checked BEFORE drafting; the
+    insert's ON CONFLICT is still what makes it correct under concurrency.
+    The copy is the fixed template for the type (`lifecycle_email`), signed
+    by the recruiter who made the move when there is one.
     """
     from app.models.candidate import Candidate, JobCandidateLink  # noqa: PLC0415
     from app.models.job import Job  # noqa: PLC0415
     from app.models.tenant import Tenant  # noqa: PLC0415
+    from app.models.user import User  # noqa: PLC0415
     from app.services import lifecycle_email  # noqa: PLC0415
 
     link = await session.get(JobCandidateLink, link_id)
@@ -287,16 +284,18 @@ async def queue_transition_email(
     if job is None:
         raise LookupError(f"job {link.job_id} of application {link_id} not found")
     tenant = await session.get(Tenant, link.tenant_id)
-    draft = await lifecycle_email.draft(
+    sender = await session.get(User, sent_by) if sent_by is not None else None
+    draft = lifecycle_email.draft(
         email_type,
         {
             "candidate_name": candidate.full_name or "there",
             "job_title": job.title,
-            "company_name": tenant.name if tenant else "our team",
+            "company_name": tenant.name if tenant else "",
+            "sender_name": sender.full_name if sender else None,
+            "link_id": link.id,
             **transition_context(email_type, link_id=link.id, email=recipient),
             **(extra_context or {}),
         },
-        session=session,
     )
     return await queue_candidate_email(
         session,

@@ -286,7 +286,7 @@ async def send_request(
     """The employer's request with the undertaking ticked, and its email to
     the candidate (through `email_outbox`)."""
     from app.models.email_log import EMAIL_TYPE_REPORT_ACCESS_REQUEST
-    from app.services import email_outbox
+    from app.services import email_outbox, lifecycle_email
 
     if not undertaking:
         raise HTTPException(
@@ -318,6 +318,16 @@ async def send_request(
         )
     ).mappings().one()
     if target["email"]:
+        message = lifecycle_email.draft(
+            EMAIL_TYPE_REPORT_ACCESS_REQUEST,
+            {
+                "candidate_name": target["full_name"],
+                "job_title": target["title"],
+                "company_name": target["tenant_name"],
+                "link_id": link_id,
+                "undertaking": UNDERTAKING_TEXT,
+            },
+        )
         await email_outbox.queue_candidate_email(
             session,
             tenant_id=tenant_id,
@@ -326,16 +336,8 @@ async def send_request(
             candidate_id=row.candidate_id,
             job_id=target["job_id"],
             link_id=link_id,
-            subject=f"{target['tenant_name']} asks to download your report",
-            body=(
-                f"Hello {target['full_name'] or 'there'},\n\n"
-                f"{target['tenant_name']} asks to download your V-HINT Analysis "
-                f"for {target['title']}. They have given this undertaking: "
-                f"\"{UNDERTAKING_TEXT}\"\n\n"
-                "You can accept or decline from your page on Vivekium. If you do "
-                "not answer, the request stays declined and they can only view "
-                "the report."
-            ),
+            subject=message["subject"],
+            body=message["body"],
             generated_by_ai=False,
             edited_by_human=False,
             sent_by=None,

@@ -52,16 +52,11 @@ def _values_for(name: str) -> dict[str, object]:
     both sides together and this stays a test of the WORDING rather than of the
     number.
     """
-    from app.services import outreach_content, ppi
+    from app.services import ppi
     from app.services.rating import GRADE_HIGHLY, GRADE_MATCHING, GRADE_PARTLY
 
     if name == "interview_challenge":
         return {"situation": "$situation"}
-    if name == "outreach_email_system":
-        return {
-            "word_min": outreach_content.WORD_MIN,
-            "word_max": outreach_content.WORD_MAX,
-        }
     return {}
 
 
@@ -101,7 +96,9 @@ def test_the_snapshot_covers_every_agent_prompt() -> None:
     #   contract. A renamed prompt with new inputs is a new prompt, not a moved
     #   one, so it is gated by `generation_sufficiency.GATED_PROMPTS` instead
     #   (Phase 3 WP2).
-    assert len(SNAPSHOTS) == 5, f"the snapshot holds {len(SNAPSHOTS)} prompts"
+    # - the outreach system prompt was deleted with the outreach composer
+    #   (2026-12-21, generated candidate email removed).
+    assert len(SNAPSHOTS) == 4, f"the snapshot holds {len(SNAPSHOTS)} prompts"
     for name in SNAPSHOTS:
         assert name in registry.names(), f"{name} has no prompt file"
 

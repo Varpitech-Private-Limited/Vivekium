@@ -1,8 +1,9 @@
-"""Lifecycle email endpoints (spec §6): draft with AI, edit, send, audit.
+"""Lifecycle email endpoints (spec §6): draft from fixed templates, edit, send.
 
 Flow the UI drives:
   1. Recruiter selects candidates and picks an email type.
-  2. POST /emails/draft  -> one AI draft PER candidate, personalised.
+  2. POST /emails/draft  -> one draft PER candidate, from the fixed template
+     for the type (`lifecycle_email`), with name, role, company and links.
   3. Recruiter reads and optionally edits each draft.
   4. POST /emails/send   -> each message is written to `email_log` first, then
      a dispatched task delivers it (claude.md rules 4 and 5).
@@ -31,6 +32,7 @@ from app.models.candidate import Candidate, JobCandidateLink
 from app.models.email_log import LEADER_EMAIL_TYPES, EmailLog
 from app.models.job import Job
 from app.models.tenant import Tenant
+from app.models.user import User
 from app.schemas.emails import (
     EmailDraftIn,
     EmailDraftOut,
@@ -41,11 +43,9 @@ from app.schemas.emails import (
 )
 from app.services import capabilities as caps
 from app.services import department_access
-from app.services import generation_sufficiency
 from app.services import assessment_invite, email_outbox, lifecycle_email
 from app.services.audit import audit
 from app.services.mailbox import service as mailbox_service
-from app.services.yukti import projection
 
 router = APIRouter()
 
@@ -63,11 +63,7 @@ async def _load_targets(
     ---------------------------------------
     This read one link, one candidate and one job per selected recipient, so a
     fifty-person send was a hundred and fifty round trips before the first
-    draft was composed, and the drafting path then adds a model call per
-    recipient on top. `api/outreach._resolve` was repaired for exactly this and
-    the shape here is the same one on purpose, `.in_(...)` then a dict lookup,
-    because two spellings of one idea is how the second one stops being
-    maintained.
+    draft was composed. The shape is `.in_(...)` then a dict lookup.
 
     What is deliberately unchanged is every decision this function makes: the
     order of the returned targets, which recipients are rejected, and the
@@ -154,57 +150,32 @@ async def _load_targets(
     return targets, skipped
 
 
-def _strengths_prose(link: JobCandidateLink, names: dict[str, str]) -> str:
-    """The skills the candidate's resume EVIDENCED, as prose for the prompt.
-
-    Built from the link's positive skill evidence tags only, by the skill's
-    current name (`yukti.projection.strengths_for_prompt`). No score, grade
-    word or label goes into an email prompt: a candidate must not be able to
-    reconstruct an internal rating from the wording they receive (spec
-    section 10, claude.md).
-    """
-    skills = projection.strengths_for_prompt(link.evidence_tags_json, names)
-    phrase = projection.skill_list_phrase(skills)
-    if phrase:
-        return f"- Evidenced on the resume: {phrase}"
-    # THE CONSTANT, not the literal. `generation_sufficiency` has to RECOGNISE
-    # this exact default in order to refuse generation over it, and a default
-    # and its recogniser held as two independent literals drift the first time
-    # somebody rewords one of them.
-    return generation_sufficiency.GENERIC_STRENGTHS_PLACEHOLDER
-
-
 @router.post("/draft", response_model=EmailDraftsOut)
 async def draft_emails(
     body: EmailDraftIn,
     user: CurrentUser = Depends(require_capability(caps.SEND_OUTREACH)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> EmailDraftsOut:
-    """Draft one personalised email per selected candidate.
+    """One email per selected candidate, from the type's fixed template.
 
-    Drafting NEVER sends. It also never fails on a provider outage — a
-    deterministic template comes back with `generated_by_ai=false` so the
-    recruiter can see at a glance which drafts deserve a closer read.
+    Drafting NEVER sends. The recruiter can edit each draft before sending.
+    No model writes these (owner, 2026-12-21): decision emails carry no
+    praise, skills or evaluation content, by construction.
     """
     targets, skipped = await _load_targets(session, user, body.link_ids)
     tenant = await session.get(Tenant, user.tenant_id)
     company_name = tenant.name if tenant else "our team"
     frontend = get_settings().frontend_url.rstrip("/")
 
+    sender = await session.get(User, user.user_id)
     drafts: list[EmailDraftOut] = []
-    # The job's current skill names, read once per job rather than per
-    # candidate: a tag names a skill by id and the email says its name today.
-    skill_names: dict[uuid.UUID, dict[str, str]] = {}
     for link, candidate, job in targets:
-        if job.id not in skill_names:
-            skill_names[job.id] = dict(
-                (await projection.job_skills_view(session, job.id)).names
-            )
         context = {
             "candidate_name": candidate.full_name or "there",
             "job_title": job.title,
             "company_name": company_name,
-            "strengths": _strengths_prose(link, skill_names[job.id]),
+            "sender_name": sender.full_name if sender else None,
+            "link_id": link.id,
             # Signed, expiring, and bound to this candidate's address, so the
             # click has to pass through the candidate portal sign-in before it
             # can reach an assessment (services/assessment_invite).
@@ -214,9 +185,7 @@ async def draft_emails(
             "job_link": f"{frontend}/org/jobs/{job.id}",
             **body.context,
         }
-        result = await lifecycle_email.draft(
-            body.email_type, context, session=session
-        )
+        result = lifecycle_email.draft(body.email_type, context)
         drafts.append(
             EmailDraftOut(
                 link_id=link.id,

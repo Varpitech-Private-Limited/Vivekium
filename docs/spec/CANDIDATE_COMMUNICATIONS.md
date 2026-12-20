@@ -238,7 +238,48 @@ working in production until that is done and observed.**
 ## 9. What is NOT true yet
 
 - Candidate reply threading does not work on pilot (section 5).
-- The `/outreach` bulk email routes (`api/outreach.py`) and `/companies/me/email-templates` lost their last screen with the review page and the templates builder. A route nothing calls is deleted or declared in `tests/test_route_callers.py` with a reason; whether these two are still declared is not re-checked here.
+- `/companies/me/email-templates` lost its last screen with the templates builder; whether it is still declared in `tests/test_route_callers.py` is not re-checked here. (The `/outreach` routes were deleted on 2026-12-21, section 10.)
+- No live send of the rewritten copy is recorded in `docs/verification/`.
+
+## 10. Email copy (owner, 2026-12-21)
+
+Candidates could tell the emails were generated: a shortlist praised the
+candidate's "agentic AI" experience and a rejection said that experience was
+"not as expected". So no model writes or personalises any candidate email.
+
+- **Fixed, reviewed templates.** The application emails are
+  `services/lifecycle_email.TEMPLATES`; the rest (interview invitation, BGV
+  notices to the candidate, consent and deletion letters, invitations, billing
+  and support notices) are `services/email_render.DEFAULT_TEMPLATES`; security
+  codes are `services/security_email.TEMPLATES`. Only the name, the role, the
+  company, links and dates are filled in. A template has no slot that could
+  carry a skill, a remark or a grade.
+- **The rules.** No praise, no skill names, no evaluation content, no grades,
+  no numbers about the candidate, no em dash, no exclamation marks. A decision
+  email (shortlist, rejection, hold, offer, closed role) is the decision, what
+  happens next and the candidate portal link, within 120 words; others within
+  150. A rejection thanks the candidate, says the company is not proceeding,
+  wishes them well, and gives no reason. Subjects are specific and under 70
+  characters. The sign-off is the recruiter's name and the company when the
+  recruiter is known, else "<Company> Hiring Team".
+- **The composer.** "Standard email" prepares the template per candidate
+  (`POST /emails/draft`); the recruiter may edit it. "Write it myself" sends the
+  recruiter's own text as written. There is no AI draft.
+- **One HTML layout** (`email_render.text_to_html`): the company name as a text
+  header, the body, and a footer "Sent by Vivekium on behalf of <Company>"
+  (or "Sent by Vivekium" for Vivekium's own notices). The plain-text part is
+  sent beside it.
+- **Enforced** by `tests/test_candidate_email_copy.py` (renders every template
+  with sample data: banned evaluation phrases, job skill names, digits outside
+  links and dates, word budgets, subject length, company name, portal link,
+  sign-off, the walk section 14 banned words) and
+  `tests/test_banned_words_lint.py`.
+- **Removed:** the model path in `lifecycle_email` and its thirteen prompts,
+  the strengths prose fed to it, and `/api/v1/outreach` with
+  `services/outreach_content` (no screen called it; its "next round" email was
+  a model praising evidenced skills). Sweep:
+  `tests/test_generated_candidate_email_removed.py`. The BGV Agent still drafts
+  the request to a previous employer's HR, which a recruiter reviews.
 
 ## Company mail through the company's own mailbox (I-58, built 2026-12-14, not yet verified live)
 

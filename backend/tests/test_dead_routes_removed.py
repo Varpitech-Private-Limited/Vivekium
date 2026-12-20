@@ -75,6 +75,10 @@ DELETED_ROUTES: tuple[tuple[str, str], ...] = (
     # product became per-credit only. `test_subscription_removed.py` owns the
     # rest of that removal.
     ("post", "/billing/cancel"),
+    # Generated candidate email removed (2026-12-21): the whole composer.
+    ("post", "/outreach/preview"),
+    ("post", "/outreach/send"),
+    ("post", "/outreach/status"),
 )
 
 #: What must survive beside them: the three declared operator routes and the
@@ -85,7 +89,6 @@ SURVIVORS: tuple[tuple[str, str], ...] = (
     ("post", "/admin/tenants/{tenant_id}/super-admin"),
     ("get", "/admin/audit-log"),
     ("get", "/billing/ledger"),
-    ("post", "/outreach/send"),
     ("post", "/telemetry/landing-view"),
 )
 

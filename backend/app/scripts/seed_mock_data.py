@@ -2168,7 +2168,7 @@ async def fill_email_log(session: AsyncSession, dry_run: bool) -> dict[str, int]
     email only ever goes to someone whose assessment is complete  -  so the two
     screens agree with each other.
     """
-    from app.services.lifecycle_email import fallback_draft
+    from app.services import lifecycle_email
 
     existing = (
         await session.execute(text("SELECT count(*) FROM email_log"))
@@ -2223,7 +2223,8 @@ async def fill_email_log(session: AsyncSession, dry_run: bool) -> dict[str, int]
             "job_title": row["title"],
             "company_name": row["company"],
         }
-        subject, body = fallback_draft(email_type, context)
+        draft = lifecycle_email.draft(email_type, context)
+        subject, body = draft["subject"], draft["body"]
         sent_at = NOW - timedelta(
             hours=_spread(row["link_id"], "sent", buckets=600) + 2
         )
