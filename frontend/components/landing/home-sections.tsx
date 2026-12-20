@@ -110,7 +110,7 @@ export function JourneySection() {
         {JOURNEY.map((step, i) => (
           <li
             key={step.title}
-            className="relative grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-5 pb-10 last:pb-0 md:grid-cols-[2.75rem_minmax(0,18rem)_minmax(0,1fr)] md:gap-x-8"
+            className="relative grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-5 pb-10 last:pb-0 md:grid-cols-[2.75rem_minmax(0,22rem)_minmax(0,1fr)] md:gap-x-8"
           >
             {i < JOURNEY.length - 1 ? (
               <span aria-hidden="true" className="absolute bottom-0 left-[1.375rem] top-11 w-px bg-border" />
