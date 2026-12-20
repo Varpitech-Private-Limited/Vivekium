@@ -1128,6 +1128,18 @@ class Settings(BaseSettings):
     # invoice (Master Directive Part 5 §5.2). Configuration, not code: it is a
     # legal identifier that changes with registration, never with a release.
     readypick_gstin: str = ""
+    # The rest of the supplier block on a GST tax invoice (services/gst_invoice).
+    # Legal facts, so configuration with no value committed. In production an
+    # invoice is refused until the first five are set; the bank block is printed
+    # only when its name, account and IFSC are all set.
+    invoice_supplier_pin: str = ""
+    invoice_supplier_phone: str = ""
+    invoice_supplier_email: str = ""
+    invoice_sac_code: str = ""
+    invoice_bank_name: str = ""
+    invoice_bank_account: str = ""
+    invoice_bank_ifsc: str = ""
+    invoice_upi_id: str = ""
 
     # App
     environment: str = "development"
@@ -1193,6 +1205,15 @@ class Settings(BaseSettings):
                 "session cookies and every signed link, so a "
                 "default or empty value is a full platform compromise. Set it "
                 "in Secrets Manager and redeploy."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _bank_details_are_whole(self) -> "Settings":
+        bank = (self.invoice_bank_name, self.invoice_bank_account, self.invoice_bank_ifsc)
+        if any(bank) and not all(bank):
+            raise ValueError(
+                "INVOICE_BANK_NAME, INVOICE_BANK_ACCOUNT and INVOICE_BANK_IFSC are set together or not at all"
             )
         return self
 

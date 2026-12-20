@@ -9,7 +9,7 @@ import { InvestmentSection } from "./investment-section";
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 const plan = (id: string, name: string, reports: number, price_inr: number, one_time = false, popular = false) => ({
-  id, name, reports, price_inr, gst_inr: 0, total_inr: 0, one_time, popular, validity_months: 3,
+  id, name, reports, price_inr, gst_inr: 0, total_inr: 0, one_time, popular, validity_months: one_time ? null : 3, validity_days: one_time ? 30 : null,
 });
 
 const published = {

@@ -19,7 +19,10 @@ export interface BillingPlan {
   total_inr: number;
   one_time: boolean;
   popular: boolean;
-  validity_months: number;
+  /** Months unused reports roll over; null for a plan sold for a number of days. */
+  validity_months: number | null;
+  /** Days the reports last: the Trial's 30. */
+  validity_days: number | null;
 }
 
 export interface PublicPlans {

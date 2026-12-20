@@ -263,10 +263,10 @@ describe("reports and plans", () => {
     expect(() => buyPlan(s, "p-staff-ceo", "pro")).toThrow(/not buy/);
   });
 
-  it("expires what is left three months after purchase, and not a moment before", () => {
+  it("expires the Trial's reports 30 days after purchase, and not a moment before", () => {
     const workspace = nw();
     const trial = workspace.lots[0];
-    expect(trial.expiresAt).toBe(addMonths(trial.at, 3));
+    expect(Date.parse(trial.expiresAt) - Date.parse(trial.at)).toBe(30 * 86_400_000);
     const before = new Date(Date.parse(trial.expiresAt) - 1).toISOString();
     expireReports(workspace, before);
     expect(balance(workspace, before)).toBe(52);

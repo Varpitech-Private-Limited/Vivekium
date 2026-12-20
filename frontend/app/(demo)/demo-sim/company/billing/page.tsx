@@ -8,6 +8,7 @@ import { DetailItem, EmptyState, Section } from "@/components/page-primitives";
 import { ReadOnlyNotice } from "@/components/permission-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FIRST_TIME_PURCHASE } from "@/lib/plan-terms";
 import { day } from "@/lib/demo-sim/format";
 import { PLANS, gstOn } from "@/lib/demo-sim/seed-workspace";
 import { update } from "@/lib/demo-sim/store";
@@ -118,7 +119,7 @@ export default function CompanyBillingPage() {
                 <li key={plan.id} className="flex flex-col rounded-lg border border-border p-4 text-sm">
                   <span className="flex flex-wrap items-center justify-between gap-2 text-subheading font-semibold">
                     {plan.name}
-                    {plan.oneTime ? <Badge variant="outline">Once only</Badge> : null}
+                    {plan.oneTime ? <Badge variant="outline">{FIRST_TIME_PURCHASE}</Badge> : null}
                   </span>
                   <span className="mt-2">{plan.reports} reports</span>
                   <span className="mt-2 text-heading font-semibold tabular-nums">{inr(plan.price)}</span>

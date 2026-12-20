@@ -85,7 +85,7 @@ Prices exclude GST. The plans show as soon as the page opens: `/investment` hold
 
 | Plan | Price | Reports | Note |
 |---|---|---|---|
-| Trial | ₹9,999 | 20 | One-time purchase |
+| Trial | ₹9,999 | 20 | First Time Purchase |
 | Starter | ₹24,000 | 48 | Reports roll over for three months |
 | Growth (marked Popular) | ₹52,800 | 110 | Reports roll over for three months |
 | Scale | ₹1,19,600 | 260 | Reports roll over for three months |

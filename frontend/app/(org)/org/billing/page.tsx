@@ -34,6 +34,8 @@ import type {
   PurchaseCreateResponse,
 } from "@/lib/types";
 import { PageHeader } from "@/components/app-shell";
+import { BillingDetailsForm } from "@/components/billing/billing-details-form";
+import { PlanCard } from "@/components/billing/plan-card";
 import {
   CreditStatement,
 } from "@/components/billing/credit-statement";
@@ -510,28 +512,24 @@ export default function BillingPage() {
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                   {packs.plans.map((plan) => (
-                    <div key={plan.id} className="flex flex-col rounded-xl border border-border bg-surface p-4">
-                      <h3 className="font-semibold">{plan.name}</h3>
-                      <p className="mt-2 text-xl font-semibold tabular-nums">{formatInr(plan.price_inr)}</p>
-                      <p className="mt-2 text-sm">{plan.reports.toLocaleString("en-IN")} reports</p>
-                      <p className="mt-2 text-xs">
-                        GST {formatInr(plan.gst_inr)}. Total {formatInr(plan.total_inr)}.
-                      </p>
-                      <p className="mt-2 flex-1 text-sm">Unused reports stay for {plan.validity_months} months, then expire.</p>
-                      <Button
-                        className="mt-4 w-full"
-                        variant="outline"
-                        disabled={!canManage || payBusy || !plan.available}
-                        onClick={() => void buyPack(plan)}
-                      >
-                        {plan.available ? `Buy ${plan.name}` : "Already bought"}
-                      </Button>
-                    </div>
+                    <PlanCard
+                      key={plan.id}
+                      plan={plan}
+                      disabled={!canManage || payBusy}
+                      onBuy={(chosen) => void buyPack(chosen)}
+                    />
                   ))}
                 </div>
               )}
             </Section>
           </div>
+
+          <Section
+            title="Billing details"
+            description="Your legal name, address, GSTIN and state appear on the GST invoice for every purchase. The state decides whether CGST and SGST or IGST is charged."
+          >
+            <BillingDetailsForm canManage={canManage} />
+          </Section>
 
           {/* ── Credit statement ───────────────────────────────────────── */}
           {/* Every credit movement, paged from GET /billing/ledger. The

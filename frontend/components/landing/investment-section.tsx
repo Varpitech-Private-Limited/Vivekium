@@ -1,6 +1,7 @@
 "use client";
 
 import { buyNowHref, formatInr, usePublicPlans, type BillingPlan } from "@/lib/billing-plans";
+import { planTerm } from "@/lib/plan-terms";
 
 import { Band, BandHeading } from "./band";
 
@@ -72,7 +73,7 @@ function PlanList() {
           <p className="mt-4 font-display text-title text-ink">{formatInr(plan.price_inr)}</p>
           <p className="mt-1 font-semibold text-ink">for {plan.reports.toLocaleString("en-IN")} reports</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            {plan.one_time ? "One-time purchase" : "Reports roll over for three months"}
+            {planTerm(plan)}
           </p>
           {/* A plain anchor: registration is on the product host (V-51). */}
           <a

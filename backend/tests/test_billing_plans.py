@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import uuid
+from datetime import datetime, timezone
 from io import BytesIO
 
 import pytest
@@ -73,7 +74,10 @@ async def test_the_public_price_list_is_the_c11_list() -> None:
                 for p in served.plans
             ] == C11
             assert [p.total_inr for p in served.plans] == C11_TOTALS
-            assert {p.validity_months for p in served.plans} == {CREDIT_VALIDITY_MONTHS}
+            assert [(p.id, p.validity_months, p.validity_days) for p in served.plans] == [
+                ("trial", None, 30),
+                *[(pid, CREDIT_VALIDITY_MONTHS, None) for pid in ("starter", "growth", "scale", "pro")],
+            ]
     finally:
         await engine.dispose()
 
@@ -137,6 +141,7 @@ def _purchase(**overrides) -> CreditPurchase:
         setup_fee_inr=0, setup_fee_waived=False, gst_inr=9_504,
         total_inr=62_304, status="paid", invoice_number="RP-2026-000200",
         credit_validity_months=CREDIT_VALIDITY_MONTHS,
+        paid_at=datetime(2026, 12, 21, 6, 0, tzinfo=timezone.utc),
     )
     values.update(overrides)
     return CreditPurchase(**values)
@@ -144,8 +149,8 @@ def _purchase(**overrides) -> CreditPurchase:
 
 def test_a_plan_invoice_names_the_plan_and_its_reports() -> None:
     text_ = _invoice_text(_purchase(), "Growth")
-    assert "Growth plan: 110 reports" in text_
-    assert "Rs. 52,800" in text_ and "Rs. 9,504" in text_ and "Rs. 62,304" in text_
+    assert "Vivekium reports: Growth" in text_
+    assert "52,800.00" in text_ and "4,752.00" in text_ and "62,304.00" in text_
     assert " x Rs." not in text_
     assert "valid for 3 months" in text_
 
@@ -212,3 +217,14 @@ def test_the_frontend_carries_no_c11_figure() -> None:
     roots = [REPO / "frontend" / name for name in ("app", "components", "lib")]
     hits = [hit for hit in sweep(figures, roots=roots) if not any(name in hit for name in PRICE_EXEMPT)]
     assert not hits, hits
+
+
+#: The owner renamed the Trial's tag on 2026-12-21: it is a First Time Purchase,
+#: bought once and valid for 30 days, never a "one-time purchase".
+OLD_TRIAL_TAGS = re.compile(r"One-time purchase|Once only")
+
+
+def test_the_trial_is_a_first_time_purchase_everywhere_it_is_labelled() -> None:
+    # Positive control: the new label is in the source this sweep reads.
+    assert sweep(re.compile(r"First Time Purchase"), exempt=(THIS_FILE,))
+    assert not sweep(OLD_TRIAL_TAGS, exempt=(THIS_FILE,))

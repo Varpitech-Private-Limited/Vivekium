@@ -131,7 +131,7 @@ The **Tatva Assessment** is the process; the **V-HINT Analysis** is the document
 
 ## 12. Billing and credits
 
-**Plans (C-11, built in code, not deployed):** excluding GST: Trial ₹9,999 (20 reports, one-time purchase), Starter ₹24,000 (48), Growth ₹52,800 (110), Scale ₹1,19,600 (260) and Pro ₹2,42,000 (550); unused reports roll over for three months. The billing API is the only price source (V-48): every screen reads it and Buy Now carries the plan id. One report, the V-HINT Analysis with its BGV section, is one credit (V-39). Each purchase is one Razorpay Order.
+**Plans (C-11, built in code, not deployed):** excluding GST: Trial ₹9,999 (20 reports; shown as First Time Purchase, valid 30 days, once per company), Starter ₹24,000 (48), Growth ₹52,800 (110), Scale ₹1,19,600 (260) and Pro ₹2,42,000 (550); unused reports of every other plan roll over for three months. The billing API is the only price source (V-48): every screen reads it and Buy Now carries the plan id. One report, the V-HINT Analysis with its BGV section, is one credit (V-39). Each purchase is one Razorpay Order.
 
 **Subscribers on the retired monthly plans (C-10):** no new subscription is sold and a plan cannot be switched. An existing subscription renews on its old terms and can be cancelled. Moving it to the plans at renewal is not built: the terms are unresolved (OPEN T-04).
 
