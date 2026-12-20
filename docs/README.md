@@ -133,6 +133,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 |---|---|
 | [VERIFICATION_RESULTS.md](verification/VERIFICATION_RESULTS.md) | Live vendor runs that succeeded, with dates |
 | [VERIFICATION_PENDING.md](verification/VERIFICATION_PENDING.md) | What remains unproven, stated plainly |
+| [LEADERSHIP_RELEASE_2026-12-20.md](verification/LEADERSHIP_RELEASE_2026-12-20.md) | The release of three-field leader input, departments first and the internal skill matrix (W-54 to W-56) |
 
 ### `history/`: provenance, never instructions
 
