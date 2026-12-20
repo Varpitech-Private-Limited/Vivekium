@@ -24,6 +24,11 @@
 //   * "Reportees" and "Company context" were removed outright.
 //   * The public application link is shown by the Publish card on the job
 //     page, the one place a job can go live.
+//   * Owner walkthrough 2026-12-21: the level is one of the five job levels;
+//     compensation, work mode and location are asked here and shown on the
+//     public JD; the hiring team (Recruiter, Hiring Manager, HR Head,
+//     Functional Head) is recorded here and stays internal. Helper lines that
+//     restated a label are gone.
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -40,7 +45,13 @@ import {
   type JobFormValues,
 } from "@/lib/job-payload";
 import { apiErrorMessage } from "@/lib/validation-errors";
-import { JOB_GRADES, type JobGrade } from "@/lib/types";
+import {
+  JOB_LEVELS,
+  WORK_MODES,
+  type JobLevel,
+  type WorkMode,
+} from "@/lib/types";
+import { HiringTeamFields, teamSeats } from "@/components/hiring-team-fields";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/app-shell";
 import { JdEditor } from "@/components/jd-document";
@@ -141,6 +152,11 @@ export default function CreateJobPage() {
     experience_max_years: "",
     skills: "",
     jd_markdown: "",
+    pay_min_inr: "",
+    pay_max_inr: "",
+    work_mode: "",
+    work_location: "",
+    hiring_team: teamSeats(),
   });
 
   // Free-form brief that seeds the draft. Not sent on create.
@@ -182,6 +198,9 @@ export default function CreateJobPage() {
   const [gradeError, setGradeError] = React.useState<string | null>(null);
   const [departmentError, setDepartmentError] = React.useState<string | null>(null);
   const [experienceError, setExperienceError] = React.useState<string | null>(null);
+  const [payError, setPayError] = React.useState<string | null>(null);
+  const [workplaceError, setWorkplaceError] = React.useState<string | null>(null);
+  const [teamError, setTeamError] = React.useState<string | null>(null);
   // True right after a draft lands, so the editor opens ready to edit.
   const [justDrafted, setJustDrafted] = React.useState(false);
 
@@ -373,7 +392,7 @@ export default function CreateJobPage() {
     }
     setDepartmentError(null);
     if (!form.grade) {
-      setGradeError("Select a grade. It decides which assessment the candidate receives.");
+      setGradeError("Choose the job level.");
       focusInvalid("grade");
       return;
     }
@@ -394,6 +413,34 @@ export default function CreateJobPage() {
       return;
     }
     setReportingError(null);
+    const low = Number(form.pay_min_inr);
+    const high = Number(form.pay_max_inr);
+    if (!form.pay_min_inr.trim() || !form.pay_max_inr.trim()) {
+      setPayError("Give the lowest and the highest annual pay.");
+      focusInvalid("pay_min_inr");
+      return;
+    }
+    if (low > high) {
+      setPayError("The lowest pay cannot be more than the highest.");
+      focusInvalid("pay_min_inr");
+      return;
+    }
+    setPayError(null);
+    if (!form.work_mode || !form.work_location.trim()) {
+      setWorkplaceError("Choose the work mode and give the location.");
+      focusInvalid(form.work_mode ? "work_location" : "work_mode");
+      return;
+    }
+    setWorkplaceError(null);
+    const missing = form.hiring_team.find(
+      (member) => !member.name.trim() || !member.email.trim(),
+    );
+    if (missing) {
+      setTeamError("Name all four people and give each an email.");
+      focusInvalid(`team-${missing.role}-${missing.name.trim() ? "email" : "name"}`);
+      return;
+    }
+    setTeamError(null);
     setBusy(true);
     try {
       const res = await apiPost<unknown>("/jobs", {
@@ -422,11 +469,10 @@ export default function CreateJobPage() {
   const usingOther = reportingChoice === OTHERS;
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div>
       <PageHeader
-        eyebrow="Company Workspace"
         title="Create a job"
-        description="Draft the description, edit it and save the draft. The SWOT, the skills and publishing follow on the job page."
+        description="Save the job as a draft. Skills and publishing follow on the job page."
       />
 
       {requirementsComplete === false ? (
@@ -505,7 +551,7 @@ export default function CreateJobPage() {
 
       <Card>
         <CardContent className="space-y-8 pt-6">
-          <FormSection title="Position">
+          <FormSection title="Role">
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Job title" htmlFor="title" required error={titleError}>
                 <Input id="title" value={form.title} onChange={set("title")} required />
@@ -524,27 +570,21 @@ export default function CreateJobPage() {
                   setDepartmentError(null);
                 }}
               />
-              <FormField
-                label="Grade"
-                htmlFor="grade"
-                required
-                error={gradeError}
-                hint="Decides the assessment a candidate receives for this role."
-              >
+              <FormField label="Job level" htmlFor="grade" required error={gradeError}>
                 <Select
                   value={form.grade}
                   onValueChange={(value) => {
-                    setForm((prev) => ({ ...prev, grade: value as JobGrade }));
+                    setForm((prev) => ({ ...prev, grade: value as JobLevel }));
                     setGradeError(null);
                   }}
                 >
                   <SelectTrigger id="grade">
-                    <SelectValue placeholder="Select a grade" />
+                    <SelectValue placeholder="Select a level" />
                   </SelectTrigger>
                   <SelectContent>
-                    {JOB_GRADES.map((grade) => (
-                      <SelectItem key={grade.value} value={grade.value}>
-                        {grade.label}
+                    {JOB_LEVELS.map((level) => (
+                      <SelectItem key={level} value={level}>
+                        {level}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -555,7 +595,6 @@ export default function CreateJobPage() {
                 htmlFor="requirement_period"
                 required
                 error={periodError}
-                hint="How long this requirement stays open, e.g. Q3 2026."
               >
                 <Input
                   id="requirement_period"
@@ -566,13 +605,14 @@ export default function CreateJobPage() {
               </FormField>
             </div>
 
-            {/* Experience band, replacing the old free-text Level. */}
+            {/* The span limit is a hint because a recruiter would otherwise
+                only learn it from the refusal. */}
             <FormField
-              label="Experience"
+              label="Experience in years"
               htmlFor="experience_min_years"
               required
               error={experienceError}
-              hint={`The range of experience this role expects, in years. A job may span at most ${MAX_EXPERIENCE_SPAN_YEARS} years.`}
+              hint={`At most ${MAX_EXPERIENCE_SPAN_YEARS} years between minimum and maximum.`}
             >
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex items-center gap-2">
@@ -617,7 +657,6 @@ export default function CreateJobPage() {
               htmlFor="reporting_to_choice"
               required
               error={reportingError}
-              hint="Pick the role this person reports to, or choose Others to type it."
             >
               <div className="grid gap-3 sm:grid-cols-2">
                 <Select
@@ -661,22 +700,100 @@ export default function CreateJobPage() {
 
           <Separator />
 
-          <FormSection
-            title="Draft with AI"
-            description="Give the skills and a short brief. The AI writes the description, then you edit it."
-          >
-            <FormField
-              label="Skills"
-              htmlFor="skills"
-              hint="Comma-separated, e.g. Python, FastAPI, Postgres"
-            >
+          <FormSection title="Compensation and location">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField
+                label="Annual pay from (INR)"
+                htmlFor="pay_min_inr"
+                required
+                error={payError}
+              >
+                <Input
+                  id="pay_min_inr"
+                  type="number"
+                  min={0}
+                  inputMode="numeric"
+                  value={form.pay_min_inr}
+                  onChange={(e) => {
+                    setPayError(null);
+                    set("pay_min_inr")(e);
+                  }}
+                />
+              </FormField>
+              <FormField label="Annual pay to (INR)" htmlFor="pay_max_inr" required>
+                <Input
+                  id="pay_max_inr"
+                  type="number"
+                  min={0}
+                  inputMode="numeric"
+                  value={form.pay_max_inr}
+                  onChange={(e) => {
+                    setPayError(null);
+                    set("pay_max_inr")(e);
+                  }}
+                />
+              </FormField>
+              <FormField label="Work mode" htmlFor="work_mode" required error={workplaceError}>
+                <Select
+                  value={form.work_mode}
+                  onValueChange={(value) => {
+                    setForm((prev) => ({ ...prev, work_mode: value as WorkMode }));
+                    setWorkplaceError(null);
+                  }}
+                >
+                  <SelectTrigger id="work_mode">
+                    <SelectValue placeholder="Select a work mode" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {WORK_MODES.map((mode) => (
+                      <SelectItem key={mode} value={mode}>
+                        {mode}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
+              <FormField label="Job location" htmlFor="work_location" required>
+                <Input
+                  id="work_location"
+                  value={form.work_location}
+                  onChange={(e) => {
+                    setWorkplaceError(null);
+                    set("work_location")(e);
+                  }}
+                />
+              </FormField>
+            </div>
+          </FormSection>
+
+          <Separator />
+
+          <FormSection title="Hiring team">
+            <p className="text-body">
+              The four people responsible for this hire. Candidates never see
+              them.
+            </p>
+            <HiringTeamFields
+              value={form.hiring_team}
+              onChange={(hiring_team) => {
+                setTeamError(null);
+                setForm((prev) => ({ ...prev, hiring_team }));
+              }}
+            />
+            {teamError ? (
+              <p role="alert" className="text-sm font-medium text-destructive">
+                {teamError}
+              </p>
+            ) : null}
+          </FormSection>
+
+          <Separator />
+
+          <FormSection title="Job description">
+            <FormField label="Skills" htmlFor="skills">
               <Input id="skills" value={form.skills} onChange={set("skills")} />
             </FormField>
-            <FormField
-              label="Brief"
-              htmlFor="ai-brief"
-              hint="Optional. Anything the AI should know: the team, the product, must-haves."
-            >
+            <FormField label="Brief for the AI draft" htmlFor="ai-brief">
               <Textarea
                 id="ai-brief"
                 rows={3}
@@ -695,8 +812,6 @@ export default function CreateJobPage() {
               {generating ? "Drafting" : hasJd ? "Draft again" : "Generate with AI"}
             </Button>
           </FormSection>
-
-          <Separator />
 
           {/* The read-only role type badge (directive Part 3 §7.1): shown the
               moment the AI draft lands, above the JD editor, right-aligned.

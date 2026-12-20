@@ -327,21 +327,58 @@ export interface JobJD {
 }
 
 /**
- * Job grade (spec §5/§6). Drives the technical question count and the number
- * of PPI questions the candidate is asked (25/20/15/10). Required on
- * create; every job response carries it (never null).
+ * The job level (owner 2026-12-21), in order. Picked on Create Job; the
+ * server derives the assessment budget from it. A job created before levels
+ * were asked may have none.
  */
-export type JobGrade = "non_managerial" | "managerial" | "leadership" | "cxo";
+export const JOB_LEVELS = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"] as const;
+export type JobLevel = (typeof JOB_LEVELS)[number];
 
-export const JOB_GRADES: { value: JobGrade; label: string }[] = [
-  { value: "non_managerial", label: "Non-Managerial" },
-  { value: "managerial", label: "Managerial" },
-  { value: "leadership", label: "Leadership" },
-  { value: "cxo", label: "CXO" },
-];
+export const WORK_MODES = ["Work from office", "Work from home", "Hybrid"] as const;
+export type WorkMode = (typeof WORK_MODES)[number];
 
-export const jobGradeLabel = (grade?: JobGrade | string | null): string =>
-  JOB_GRADES.find((g) => g.value === grade)?.label ?? "-";
+/** The four seats of a job's hiring team, in the order every screen shows them. */
+export const HIRING_TEAM_ROLES = [
+  { role: "recruiter", label: "Recruiter" },
+  { role: "hiring_manager", label: "Hiring Manager" },
+  { role: "hr_head", label: "HR Head" },
+  { role: "functional_head", label: "Functional Head" },
+] as const;
+export type HiringTeamRole = (typeof HIRING_TEAM_ROLES)[number]["role"];
+
+/** One seat of the hiring team. Internal: never on a public or candidate page. */
+export interface HiringTeamMember {
+  role: HiringTeamRole;
+  name: string;
+  email: string;
+}
+
+/** "₹6,00,000 to ₹9,00,000 a year", in Indian digit grouping. */
+export function payRangeLabel(
+  low?: number | null,
+  high?: number | null,
+): string | null {
+  const money = (n: number) =>
+    new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 0,
+    }).format(n);
+  if (low != null && high != null) {
+    return low === high ? `${money(low)} a year` : `${money(low)} to ${money(high)} a year`;
+  }
+  if (low != null) return `From ${money(low)} a year`;
+  if (high != null) return `Up to ${money(high)} a year`;
+  return null;
+}
+
+/** "Hybrid, Pune": the work mode and the location, whichever are set. */
+export function workplaceLabel(
+  mode?: string | null,
+  location?: string | null,
+): string | null {
+  return [mode, location].filter((part) => part && part.trim()).join(", ") || null;
+}
 
 export type JobStatus =
   | "draft"
@@ -374,8 +411,14 @@ export interface Job {
    * published. This is the link a recruiter posts to LinkedIn or Naukri.
    */
   public_application_url?: string | null;
-  /** Assessment grade (spec §5/§6), always present on a job response. */
-  grade: JobGrade;
+  /** The job level, or null for a job created before levels were asked. */
+  grade: JobLevel | null;
+  /** Detail read only: the facts and the internal hiring team. */
+  pay_min_inr?: number | null;
+  pay_max_inr?: number | null;
+  work_mode?: WorkMode | null;
+  work_location?: string | null;
+  hiring_team?: HiringTeamMember[];
   /**
    * STEM / Non-STEM classification (directive Part 3). System-determined,
    * read-only for the client; drives the per-report credit cost shown beside
@@ -713,7 +756,8 @@ export interface RankedCandidate {
 
 export interface RankedCandidatesResponse {
   job_id: string;
-  grade: JobGrade;
+  /** The assessment budget grade code (internal). */
+  grade: string;
   /** The one line above the table, written by the server. */
   ranking_header: string;
   results: RankedCandidate[];
@@ -923,8 +967,11 @@ export interface PostingPreview {
   job_id: string;
   title: string;
   department: string | null;
-  grade: string;
-  grade_label: string;
+  job_level: string | null;
+  pay_min_inr: number | null;
+  pay_max_inr: number | null;
+  work_mode: string | null;
+  work_location: string | null;
   experience_band: string | null;
   jd_markdown: string | null;
   company_name: string | null;

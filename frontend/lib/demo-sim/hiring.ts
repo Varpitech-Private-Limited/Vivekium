@@ -280,7 +280,7 @@ export function missingForLock({ grade, outcomes, payMin, payMax, joinStay }: An
     joinStay.stay_horizon_years && joinStay.needed_by_date && joinStay.max_notice_days && joinStay.notice_buyout_allowed !== undefined &&
     joinStay.decision_days_after_final_round && Object.keys(joinStay.role_offer ?? {}).length === 6;
   return [
-    grade ? "" : "the job grade",
+    grade ? "" : "the job level",
     outcomes.every((text) => text.trim()) ? "" : "all five performance outcomes",
     payMin && payMax ? "" : "the pay range",
     complete ? "" : "every required Join and Stay answer",

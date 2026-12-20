@@ -120,7 +120,15 @@ const JOB = {
   title: "Backend Engineer",
   department: "Platform",
   requirement_period: "Immediate",
-  grade: "managerial",
+  grade: "Managerial",
+  pay_min_inr: 1800000,
+  pay_max_inr: 2400000,
+  work_mode: "Hybrid",
+  work_location: "Pune",
+  hiring_team: [
+    { role: "hr_head", name: "Farah Khan", email: "farah@example.com" },
+    { role: "recruiter", name: "Arjun Mehta", email: "arjun@example.com" },
+  ],
   status: "published",
   experience_min_years: 3,
   experience_max_years: 6,
@@ -196,8 +204,11 @@ function preview(overrides: Partial<PostingPreview> = {}): PostingPreview {
     job_id: "job-1",
     title: "Backend Engineer",
     department: "Platform",
-    grade: "managerial",
-    grade_label: "Managerial",
+    job_level: "Managerial",
+    pay_min_inr: 1800000,
+    pay_max_inr: 2400000,
+    work_mode: "Hybrid",
+    work_location: "Pune",
     experience_band: "3 to 6 years",
     jd_markdown: "Build the ingestion services.",
     company_name: "Acrm Corp",
@@ -230,11 +241,31 @@ async function renderPage() {
 }
 
 describe("the job's sections", () => {
-  it("are the description and the candidates, with no Leaders tab", async () => {
+  it("has no tabs and no candidate table; it summarises and links to the Candidates page", async () => {
     await renderPage();
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Job description",
-      "Candidates",
+    expect(screen.queryAllByRole("tab")).toEqual([]);
+    const summary = screen.getByRole("region", { name: "Candidates" });
+    expect(
+      within(summary).getByRole("link", { name: "View candidates" }).getAttribute("href")
+    ).toBe("/org/candidates?job=job-1");
+    for (const gone of [/Run AI matching/, /Send assessment invitations/, /Upload/]) {
+      expect(screen.queryByRole("button", { name: gone })).toBeNull();
+    }
+  });
+
+  it("shows the level, the pay, the workplace and the hiring team in seat order", async () => {
+    await renderPage();
+    const info = screen.getByLabelText("Job information");
+    expect(within(info).getByText("Managerial")).toBeTruthy();
+    expect(within(info).getByText("₹18,00,000 to ₹24,00,000 a year")).toBeTruthy();
+    expect(within(info).getByText("Hybrid, Pune")).toBeTruthy();
+    const team = screen.getByRole("region", { name: "Hiring team" });
+    const rows = within(team).getAllByRole("row").slice(1).map((row) => row.textContent);
+    expect(rows).toEqual([
+      "RecruiterArjun Mehtaarjun@example.com",
+      "Hiring ManagerNot namedNot named",
+      "HR HeadFarah Khanfarah@example.com",
+      "Functional HeadNot namedNot named",
     ]);
   });
 });
@@ -266,7 +297,7 @@ describe("the setup chain (unfrozen)", () => {
     await renderPage();
 
     const posting = await screen.findByRole("article", { name: "Posting preview" });
-    expect(within(posting).getByText("Acrm Corp")).toBeTruthy();
+    expect(within(posting).getByText("Acrm Corp · Platform")).toBeTruthy();
     expect(screen.queryByText("This job is frozen")).toBeNull();
     expect(screen.getByRole("button", { name: /Edit description/ })).toBeTruthy();
     // Unfrozen, the SWOT may offer a skills re-draft.

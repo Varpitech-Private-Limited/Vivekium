@@ -15,7 +15,7 @@ import { uploadDirect } from "@/lib/direct-upload";
 import { JoinStayFields, joinStayBody, joinStayForm } from "./join-stay-fields";
 import type { VHintListRow, VHintSettings } from "./types";
 
-const JOB_GRADES = ["Junior", "Mid", "Senior", "Leadership", "CXO"];
+const JOB_GRADES = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"];
 const WORK_MODES = ["Work from office", "Work from home", "Hybrid"];
 const PARAMETERS = [
   ["A", "Job-based requirements"],
@@ -135,7 +135,7 @@ function SettingsCard({ jobId }: { jobId: string }) {
         <h2 className="text-lg font-bold">Job settings: {settings.lock_status}</h2>
       </CardHeader>
       <CardContent className="space-y-4">
-        {choose("Job grade", "job_grade", JOB_GRADES)}
+        {choose("Job level", "job_grade", JOB_GRADES)}
         {settings.emphasis ? (
           <p className="text-sm">
             Emphasis.{" "}
@@ -245,7 +245,7 @@ function SettingsCard({ jobId }: { jobId: string }) {
                   variant="outline"
                   disabled={busy}
                   onClick={() => {
-                    if (!window.confirm("Lock the grade, outcomes and Join and Stay answers? The lock cannot be removed.")) return;
+                    if (!window.confirm("Lock the job level, outcomes and Join and Stay answers? The lock cannot be removed.")) return;
                     void run(async () => {
                       await save();
                       await api(`${url}/lock`, { method: "POST" });

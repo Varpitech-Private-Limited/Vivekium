@@ -10,7 +10,7 @@ import Link from "next/link";
 import { Archive, Briefcase, Plus, RotateCcw } from "lucide-react";
 
 import { apiGet, apiPost } from "@/lib/api";
-import { jobGradeLabel, type Job } from "@/lib/types";
+import type { Job } from "@/lib/types";
 import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
 import { useToast } from "@/components/ui/toast";
@@ -113,9 +113,8 @@ export default function OrgJobsPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Company Workspace"
         title="Jobs"
-        description="Open a job to work on its details, matching and candidates."
+        description="Open a job to work on its details, skills and posting."
         actions={createButton}
       />
 
@@ -147,7 +146,7 @@ export default function OrgJobsPage() {
                 <TableRow>
                   <TableHead>Title</TableHead>
                   <TableHead>Department</TableHead>
-                  <TableHead>Grade</TableHead>
+                  <TableHead>Level</TableHead>
                   <TableHead>Requirement period</TableHead>
                   {/* Directive Part 3 §7.2: role type + reports used per analysis on
                       every job row. Typography, not a coloured pill (Part 1
@@ -170,7 +169,7 @@ export default function OrgJobsPage() {
                       </Link>
                     </TableCell>
                     <TableCell>{job.department}</TableCell>
-                    <TableCell>{jobGradeLabel(job.grade)}</TableCell>
+                    <TableCell>{job.grade ?? "Not set"}</TableCell>
                     <TableCell>{job.requirement_period}</TableCell>
                     <TableCell>
                       {job.role_classification === "STEM" ? "STEM" : "Non-STEM"}
@@ -211,7 +210,7 @@ export default function OrgJobsPage() {
                   }
                   meta={
                     <>
-                      {job.department}, {jobGradeLabel(job.grade)}
+                      {job.department}, {job.grade ?? "Not set"}
                     </>
                   }
                   actions={archiveButton(job)}

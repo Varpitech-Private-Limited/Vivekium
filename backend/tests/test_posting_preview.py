@@ -113,7 +113,7 @@ async def test_the_preview_is_the_posting_and_nothing_hidden(world) -> None:
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["skills_saved"] is False
-    assert body["grade"] == "managerial" and body["grade_label"] == "Managerial"
+    assert body["job_level"] is None and "grade" not in body
     assert body["experience_band"] == "5 to 9 years"
     assert body["jd_markdown"] == fx.JD_MARKDOWN
     assert body["about_company"] == "We run payment rails for small lenders."

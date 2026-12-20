@@ -168,10 +168,13 @@ class PostingPreviewOut(BaseModel):
     job_id: uuid.UUID
     title: str
     department: str | None = None
-    #: The grade code, for a reader that keys on it.
-    grade: str
-    #: The grade as the posting prints it.
-    grade_label: str
+    #: The job level (Entry Level to CXO), None when never set.
+    job_level: str | None = None
+    #: The public JD's facts row: compensation and location.
+    pay_min_inr: int | None = None
+    pay_max_inr: int | None = None
+    work_mode: str | None = None
+    work_location: str | None = None
     #: "3 to 5 years", "at least 3 years", or None when no band is set.
     experience_band: str | None = None
     jd_markdown: str | None = None

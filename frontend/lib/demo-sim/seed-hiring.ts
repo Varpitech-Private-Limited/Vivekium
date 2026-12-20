@@ -3,7 +3,7 @@
 import type { JoinStayInputs } from "@/components/vhint/types";
 import type { Application, DemoEmail, Job } from "./types";
 
-export const JOB_GRADES = ["Non-Managerial", "Managerial", "Leadership", "CXO"] as const;
+export const JOB_GRADES = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"] as const;
 export const BUCKETS = { must: "Must-have", nice: "Nice-to-have", behavioural: "Behavioural" } as const;
 export type Bucket = keyof typeof BUCKETS;
 export const SWOT = {
@@ -69,7 +69,7 @@ export const newAnalysis = (): AnalysisSettings => ({
 });
 
 export const newSetup = (): JobSetup => ({
-  grade: "Non-Managerial",
+  grade: "Junior",
   period: "Within three months",
   reportingTo: "",
   publishedAt: null,
@@ -148,12 +148,12 @@ function fleetSetup(): JobSetup {
 function backendSetup(job: Job): JobSetup {
   return {
     ...liveSetup(job),
-    grade: "Non-Managerial",
+    grade: "Junior",
     reportingTo: "Engineering Manager",
     skills: { must: ["Python", "PostgreSQL", "System design"], nice: ["Event queues"], behavioural: ["Ownership", "Clear writing"] },
     swot: { ...SWOT_SAMPLE },
     analysis: {
-      grade: "Senior", outcomes: [...OUTCOMES], payMin: "2400000", payMax: "3600000", joiningDays: "60", workMode: "Hybrid", location: "Bengaluru", joinStay: JOIN_STAY, locked: true,
+      grade: "Managerial", outcomes: [...OUTCOMES], payMin: "2400000", payMax: "3600000", joiningDays: "60", workMode: "Hybrid", location: "Bengaluru", joinStay: JOIN_STAY, locked: true,
     },
   };
 }

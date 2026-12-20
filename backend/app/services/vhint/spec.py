@@ -10,8 +10,33 @@ from __future__ import annotations
 REPORT_VERSION = "3.0"
 REPORT_TYPE = "V-HINT"
 
-#: V-04: the five job grades.
-JOB_GRADES: tuple[str, ...] = ("Junior", "Mid", "Senior", "Leadership", "CXO")
+#: V-04: the five job levels, in order (owner walkthrough, 2026-12-21). The
+#: code and the API call the field `job_grade`; every screen calls it the job
+#: level.
+JOB_GRADES: tuple[str, ...] = ("Entry Level", "Junior", "Managerial", "Leadership", "CXO")
+
+#: The names before 2026-12-21, mapped by meaning (migration 0155). Only a
+#: settings row locked before that date still stores one, flagged
+#: `grade_names_legacy`; `models.vhint.JobVHintSettings.job_grade` reads it
+#: through this map. "Junior" is in both vocabularies with different meanings,
+#: which is why the flag, not the value, says which one a row uses.
+LEGACY_JOB_GRADES: dict[str, str] = {
+    "Junior": "Entry Level",
+    "Mid": "Junior",
+    "Senior": "Managerial",
+    "Leadership": "Leadership",
+    "CXO": "CXO",
+}
+
+#: The assessment budget grade (`jobs.assessment_grade`, question counts) a
+#: job level implies. Derived on every level write; nobody picks it.
+ASSESSMENT_GRADE_FOR_LEVEL: dict[str, str] = {
+    "Entry Level": "non_managerial",
+    "Junior": "non_managerial",
+    "Managerial": "managerial",
+    "Leadership": "leadership",
+    "CXO": "cxo",
+}
 
 #: Section 4: parameters in their fixed order (V-03).
 PARAMETERS: tuple[tuple[str, str], ...] = (
@@ -31,7 +56,7 @@ SUB_PARAMETERS: dict[str, tuple[tuple[str, str], ...]] = {
         ("responsibilities", "Responsibilities"),
         ("must_have_skills", "Must-have skills"),
         ("nice_to_have_skills", "Nice-to-have skills"),
-        ("capabilities_at_grade", "Capabilities at the job grade"),
+        ("capabilities_at_grade", "Capabilities at the job level"),
     ),
     "B": (
         ("function_knowledge", "Function knowledge"),
@@ -66,9 +91,9 @@ NOT_ASSESSED = "Not assessed"
 
 #: V-38: the emphasis table, adopted for the first release.
 EMPHASIS: dict[str, dict[str, str]] = {
-    "Junior": {"A": "Highest", "B": "Moderate", "C": "Lower", "D": "Moderate"},
-    "Mid": {"A": "Highest", "B": "Highest", "C": "Lower", "D": "Moderate"},
-    "Senior": {"A": "Moderate", "B": "Highest", "C": "Moderate", "D": "Highest"},
+    "Entry Level": {"A": "Highest", "B": "Moderate", "C": "Lower", "D": "Moderate"},
+    "Junior": {"A": "Highest", "B": "Highest", "C": "Lower", "D": "Moderate"},
+    "Managerial": {"A": "Moderate", "B": "Highest", "C": "Moderate", "D": "Highest"},
     "Leadership": {"A": "Lower", "B": "Moderate", "C": "Highest", "D": "Highest"},
     "CXO": {"A": "Lower", "B": "Moderate", "C": "Highest", "D": "Highest"},
 }

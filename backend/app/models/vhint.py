@@ -7,7 +7,7 @@ live in the migration; these mappings mirror its columns.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text, text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -36,7 +36,13 @@ class JobVHintSettings(Base, UUIDPKMixin, CreatedAtMixin):
         UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, unique=True
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
-    job_grade: Mapped[str | None] = mapped_column(String(16))
+    #: The stored level. Read and write `job_grade`, never this: a row locked
+    #: before migration 0155 keeps the old name it was locked with
+    #: (`grade_names_legacy`), and `job_grade` maps it by meaning.
+    stored_job_grade: Mapped[str | None] = mapped_column("job_grade", String(16))
+    grade_names_legacy: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     #: [{"id": "o1", "text": str, "source": "ai | edited | kpi"}], five at lock.
     outcomes_json: Mapped[list] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
@@ -64,6 +70,25 @@ class JobVHintSettings(Base, UUIDPKMixin, CreatedAtMixin):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
+
+    @property
+    def job_grade(self) -> str | None:
+        """The job level in today's names (spec.JOB_GRADES)."""
+        from app.services.vhint.spec import LEGACY_JOB_GRADES
+
+        stored = self.stored_job_grade
+        if stored is not None and self.grade_names_legacy:
+            return LEGACY_JOB_GRADES[stored]
+        return stored
+
+    @job_grade.setter
+    def job_grade(self, value: str | None) -> None:
+        # Re-writing the same level is not a change: a legacy locked row must
+        # keep its stored name, or the lock trigger sees an unversioned edit.
+        if value == self.job_grade and self.stored_job_grade is not None:
+            return
+        self.stored_job_grade = value
+        self.grade_names_legacy = False
 
 
 class JobVHintSettingsChange(Base, UUIDPKMixin, CreatedAtMixin):

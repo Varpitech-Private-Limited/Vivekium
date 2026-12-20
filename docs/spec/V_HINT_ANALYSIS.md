@@ -19,9 +19,9 @@ V-HINT Analysis (Vivekium's Human Intelligence Analysis) replaces the report str
 |---|---|
 | Grades | Words only: Very High, High, Medium, Low for parameters and sub-parameters. No number, percentage, star or letter grade in the portal, the PDF, emails, API responses to the portal, or logs an employer can see (V-02). |
 | Structure | Overall analysis first, then the four parameters in fixed order. Performance outcomes feed the Overall recommendation (V-03). |
-| Job grades | Five: Junior, Mid, Senior, Leadership, CXO. All five have Performance outcomes (V-04). The code has no job-grade field from this list today. |
+| Job levels | Five, in order: Entry Level, Junior, Managerial, Leadership, CXO (owner 2026-12-21; the API field is `job_grade`). All five have Performance outcomes (V-04). Picked on Create Job; the assessment budget grade is derived from it. Old names map by meaning: Junior to Entry Level, Mid to Junior, Senior to Managerial (migration 0155). A settings row locked before then keeps its stored name and is read through that map; written reports keep the words they were written with. |
 | Word limits | Maximums, not targets: 75 words for a sub-parameter, 150 words for a parameter. Enforced on write. A draft over the limit is regenerated shorter, never truncated silently (V-05). |
-| Performance outcomes | Exactly five per report, for every job grade. Each is shown as Reached, Not clear or Not reached, with a description of what the candidate showed (V-06). |
+| Performance outcomes | Exactly five per report, for every job level. Each is shown as Reached, Not clear or Not reached, with a description of what the candidate showed (V-06). |
 | Probing questions | 3 to 5 per parameter, for every grade and every parameter, plain language, under about 20 words each. The interviewer may use them or ask anything else. There is no edit or add control anywhere in the portal (V-07). |
 | People decide | V-HINT helps; the hiring manager decides. Where a grade is not Very High, the report says where to focus (V-08). |
 | Lock | Once the hiring manager confirms the outcomes and the weighting, they are locked for that job. Nobody edits a grade by hand (V-08). |
@@ -34,7 +34,7 @@ V-HINT Analysis (Vivekium's Human Intelligence Analysis) replaces the report str
 
 The order is fixed.
 
-1. **Header:** candidate, job title, job grade, date, lock status, consent status.
+1. **Header:** candidate, job title, job level, date, lock status, consent status.
 2. **Overall analysis:** a kite chart with four word-labelled axes (one per parameter), the Overall phrase, the next-round recommendation in words, a short summary, and where to focus.
 3. **Parameter A, Job-based requirements.** From the hiring manager.
 4. **Parameter B, Functional alignment.** From the functional head.
@@ -59,7 +59,7 @@ The 39 Tatva aspects are each tagged to exactly one sub-parameter. The tagging i
 | | Responsibilities | Whether the candidate has done the work the job lists |
 | | Must-have skills | Each must-have shown, partly shown or not shown |
 | | Nice-to-have skills | The same, with lower weight |
-| | Capabilities at the job grade | What the grade is expected to do, with an "Expected at this grade" line |
+| | Capabilities at the job level | What the level is expected to do, with an "Expected at this level" line |
 | B. Functional alignment | Function knowledge | Depth in the function (sales, finance, supply chain and so on) |
 | | Practices and process fit | Familiarity with how the function normally works |
 | | Working with the function's stakeholders | How the candidate deals with the people the function serves |
@@ -76,13 +76,13 @@ Rules for text:
 ## 5. Grades, job-grade emphasis and the overall recommendation
 
 - **Grades.** Every parameter and sub-parameter is stored as one of the four words. A number may be used inside the scoring engine but never leaves it: not in the API response to the portal, the PDF, the email or the logs an employer can see. Miti is the only scoring authority (S-01).
-- **Emphasis by job grade.** The table in the owner's spec is adopted for the first release and reviewed after the first analyses (V-38). It shows, in words, how much each parameter counts toward the Overall phrase.
+- **Emphasis by job level.** The table in the owner's spec is adopted for the first release and reviewed after the first analyses (V-38). It shows, in words, how much each parameter counts toward the Overall phrase.
 
-  | Job grade | A. Job-based | B. Functional | C. Business | D. Outcomes |
+  | Job level | A. Job-based | B. Functional | C. Business | D. Outcomes |
   |---|---|---|---|---|
-  | Junior | Highest | Moderate | Lower | Moderate |
-  | Mid | Highest | Highest | Lower | Moderate |
-  | Senior | Moderate | Highest | Moderate | Highest |
+  | Entry Level | Highest | Moderate | Lower | Moderate |
+  | Junior | Highest | Highest | Lower | Moderate |
+  | Managerial | Moderate | Highest | Moderate | Highest |
   | Leadership | Lower | Moderate | Highest | Highest |
   | CXO | Lower | Moderate | Highest | Highest |
 
@@ -98,7 +98,7 @@ Rules for text:
 
 - **What they are.** Five things the job will be judged on, such as "cut order-to-delivery time" or "keep month-end close on schedule".
 - **How they are set, before any candidate interview:**
-  1. The AI suggests five outcomes from the job description and the job grade.
+  1. The AI suggests five outcomes from the job description and the job level.
   2. The hiring manager can edit any outcome, replace it, or attach the job's KPIs or KRAs. The AI condenses whatever is attached to five.
   3. The hiring manager previews and confirms. The five outcomes and the weighting are locked for that job.
   4. The attached KPI or KRA file is deleted once the questionnaire is built. Only the five outcomes stay.
@@ -118,7 +118,7 @@ Rules for text:
 
 ## 7. Interview support: probing questions, proofs and Q&A
 
-- **Probing questions.** 3 to 5 per parameter, for every job grade and every parameter, including those graded Very High. One question each, under about 20 words, asking for a real example. Generated by Siddhi from the sub-parameters below Very High first, then the rest. A first-three set ("first questions") is shown at the top. No edit or add control exists anywhere.
+- **Probing questions.** 3 to 5 per parameter, for every job level and every parameter, including those graded Very High. One question each, under about 20 words, asking for a real example. Generated by Siddhi from the sub-parameters below Very High first, then the rest. A first-three set ("first questions") is shown at the top. No edit or add control exists anywhere.
 - **Proofs (Vaada).** During the assessment, Vaada asks whether the candidate can attach proofs, such as a thesis, a project or a work sample. If attached, Vaada talks with the candidate about it, and the report carries a "Proof reviewed" note saying the proof was consistent with the candidate's account. The note never says the proof is authentic or genuine. If not attached, nothing happens: no penalty and no mention in the grades. Attached proofs follow the same retention as transcripts.
   - **Ruled (V-19):** a GitHub repository or a ZIP file only, as S-30 and D-30 already say.
   - **Build:** the proof is the project the candidate already attaches (S-30); one read before the assessment ended was in the questions Vaada asked. The report then carries the note "Consistent with the candidate's account." (`spec.PROOF_NOTE`). Grading never reads it.
@@ -134,7 +134,7 @@ The old donut charts are removed.
 | Kite chart | Overall analysis | Four axes, one per parameter, each labelled with a word. Legible at 400 px |
 | Evidence pie | Must-have and Nice-to-have skills only | Demonstrated, partly shown, not shown |
 | Outcome tiles | Parameter D | Five tiles, each Reached, Not clear or Not reached |
-| Expected-at-grade line | Under Capabilities | One line on what the job grade is expected to do |
+| Expected-at-grade line | Under Capabilities | One line on what the job level is expected to do |
 
 Rules: meaning is never carried by colour alone; every visual has its word next to it. Works in light and dark themes. The PDF uses the same visuals in print-safe contrast.
 
@@ -236,7 +236,7 @@ One JSON object per candidate per job. Grades are words. The shape the portal an
 {
   "report_version": "3.0",
   "report_type": "V-HINT",
-  "job": { "job_id": "string", "title": "string", "grade": "Junior | Mid | Senior | Leadership | CXO",
+  "job": { "job_id": "string", "title": "string", "grade": "Entry Level | Junior | Managerial | Leadership | CXO",
            "emphasis": { "A": "Highest | High | Moderate | Lower", "B": "...", "C": "...", "D": "..." },
            "locked": true, "locked_at": "ISO-8601",
            "requirements": { "pay_range": "string | null", "joining_window": "string | null", "work_mode_location": "string | null" } },
@@ -310,7 +310,7 @@ Schema rules: no numeric grade field is exposed; internal scores stay in a separ
 
 | Agent | Change |
 |---|---|
-| Drishti | Capture the job grade, pay range, joining window, work mode and location. Read an attached KPI or KRA file for Sutra. What it captures about the business and the function feeds the Join and Stay suggestion (section 18) |
+| Drishti | Capture the job level, pay range, joining window, work mode and location. Read an attached KPI or KRA file for Sutra. What it captures about the business and the function feeds the Join and Stay suggestion (section 18) |
 | Bodha | Map job requirements to sub-parameters A1 to A6, B1 to B3 and C1 to C3. Join and Stay: collect the manager inputs at the role lock; the AI suggests the six role offer levels and examples, and the hiring manager edits them (section 18) |
 | Sutra | Hold the 39 Tatva aspects tagged to sub-parameters and the expected capability level per grade. Build the assessment questions and the probing questions. Suggest the five outcomes [owner to confirm agent] |
 | Yukti | No change |
@@ -325,7 +325,7 @@ Portal: job creation with the new fields; the review-and-lock step; KPI attachme
 
 The work is done when all of these pass.
 
-1. A report for each of the five job grades shows the Overall analysis, four parameters and facts in the section 3 order.
+1. A report for each of the five job levels shows the Overall analysis, four parameters and facts in the section 3 order.
 2. No number, percentage or letter appears as a grade anywhere a user can see: UI, PDF, email, API response, or logs an employer can see.
 3. Sub-parameter text is 75 words or fewer; parameter text is 150 words or fewer. A longer draft fails validation.
 4. Parameter D has exactly five outcomes for every grade, each with a status and a description.
@@ -363,7 +363,7 @@ The owner's specification listed items 1 to 14. Each is now ruled in [../decisio
 
 | # | Item | Ruling or owner |
 |---|---|---|
-| 1 | Emphasis table by job grade (section 5) | Adopted for the first release: V-38 |
+| 1 | Emphasis table by job level (section 5) | Adopted for the first release: V-38 |
 | 2 | Overall phrase set and the four next-round labels (section 5) | V-17 and V-18 (words); V-29 (labels) |
 | 3 | Download window length after day 8 or closure | V-21 |
 | 4 | Consent and undertaking wording against the DPDP Act | V-21 and V-44; the lawyer checks the wording before publication |

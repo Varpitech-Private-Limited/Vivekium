@@ -318,7 +318,6 @@ async def get_posting_preview(
         resolve_jd_sections,
     )
     from app.models.tenant import Tenant  # noqa: PLC0415
-    from app.services.job_candidates import grade_label  # noqa: PLC0415
 
     job = await _staff_job(session, user, job_id)
     resolved, _overridden = resolve_jd_sections(
@@ -331,8 +330,11 @@ async def get_posting_preview(
         job_id=job.id,
         title=job.title,
         department=job.department,
-        grade=job.assessment_grade or "non_managerial",
-        grade_label=grade_label(job.assessment_grade),
+        job_level=job.job_level,
+        pay_min_inr=job.vhint_settings.pay_min_inr if job.vhint_settings else None,
+        pay_max_inr=job.vhint_settings.pay_max_inr if job.vhint_settings else None,
+        work_mode=job.vhint_settings.work_mode if job.vhint_settings else None,
+        work_location=job.vhint_settings.work_location if job.vhint_settings else None,
         experience_band=experience_band(job.experience_min_years, job.experience_max_years),
         jd_markdown=jd_markdown_for(job) or None,
         company_name=tenant.name if tenant is not None else None,

@@ -8,7 +8,7 @@ from sqlalchemy import (
 )
 from sqlalchemy import event, inspect, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
 from app.models.enums import ApprovalDecision, JobStatus
@@ -100,6 +100,12 @@ class Job(Base, UUIDPKMixin, CreatedAtMixin):
     experience_min_years: Mapped[int | None] = mapped_column(Integer)
     experience_max_years: Mapped[int | None] = mapped_column(Integer)
     compensation_json: Mapped[dict | None] = mapped_column(JSONB)
+    #: The job's hiring team (migration 0155): Recruiter, Hiring Manager, HR
+    #: Head and Functional Head, each {"role", "name", "email"}. INTERNAL: no
+    #: public or candidate schema carries it (tests/test_job_hiring_team.py).
+    hiring_team_json: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
     status: Mapped[JobStatus] = mapped_column(
         Enum(JobStatus, native_enum=False, length=20), nullable=False, default=JobStatus.draft
     )
@@ -124,12 +130,25 @@ class Job(Base, UUIDPKMixin, CreatedAtMixin):
         String(40), nullable=False, default="questions_pending_review",
         server_default="questions_pending_review",
     )
-    # Canonical store for the REQUIRED Create Job `grade` field (spec §5/§6):
-    # non_managerial | managerial | leadership | cxo. NOT NULL as of 0014.
+    # The assessment budget grade (spec §5/§6): non_managerial | managerial |
+    # leadership | cxo. DERIVED from the job level on every level write
+    # (`spec.ASSESSMENT_GRADE_FOR_LEVEL`); nobody picks it. NOT NULL as of 0014.
     assessment_grade: Mapped[str] = mapped_column(
         String(40), nullable=False, default="non_managerial",
         server_default="non_managerial",
     )
+    #: The V-HINT settings row, which holds the job level (`job_grade`), the
+    #: pay range, the work mode and the location. Eager, read-only here:
+    #: `services/vhint/job_settings.save` is its one writer.
+    vhint_settings: Mapped["JobVHintSettings | None"] = relationship(  # noqa: F821
+        "JobVHintSettings", lazy="selectin", viewonly=True, uselist=False,
+        primaryjoin="Job.id == foreign(JobVHintSettings.job_id)",
+    )
+
+    @property
+    def job_level(self) -> str | None:
+        """The job level (Entry Level to CXO), or None before one is set."""
+        return self.vhint_settings.job_grade if self.vhint_settings else None
     # ── Fixed 30-day posting window (migration 0018) ─────────────────────────
     # `posting_start_date` is the only writable one — stamped when the job
     # publishes. The other two are Postgres GENERATED columns, so the database

@@ -27,7 +27,7 @@
 
 import * as React from "react";
 import { useParams } from "next/navigation";
-import { AlertCircle, Clock, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2 } from "lucide-react";
 
 import { ApiError, apiGet } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
@@ -41,6 +41,7 @@ import { PublicNotice, PublicShell } from "@/components/public-shell";
 import { JsonLd, compact } from "@/components/json-ld";
 import { JdDocument } from "@/components/jd-document";
 import { POSTING_NARRATIVE } from "@/components/job-posting";
+import { JobPostingHeader } from "@/components/job-posting-header";
 import { Section } from "@/components/page-primitives";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -67,6 +68,25 @@ interface PublicJob {
   about_company?: string | null;
   work_life?: string | null;
   benefits?: string | null;
+  /** The job level, and the facts row (owner 2026-12-21). */
+  grade?: string | null;
+  pay_min_inr?: number | null;
+  pay_max_inr?: number | null;
+  work_mode?: string | null;
+  work_location?: string | null;
+  experience_min_years?: number | null;
+  experience_max_years?: number | null;
+  /** The company's logo, when its profile has one. */
+  company_logo_url?: string | null;
+}
+
+/** "3 to 6 years" from the band, when the job states one. */
+function experienceBand(job: PublicJob): string | null {
+  const low = job.experience_min_years;
+  const high = job.experience_max_years;
+  if (low != null && high != null) return low === high ? `${low} years` : `${low} to ${high} years`;
+  if (low != null) return `At least ${low} years`;
+  return null;
 }
 
 const SECTION_HEADING =
@@ -109,23 +129,13 @@ function jdText(value: unknown): string | null {
   return lines.length ? lines.join(" ") : null;
 }
 
-/** "~3 min read" from the whole JD at 200 wpm; never reports "0 min". */
-function readTimeMinutes(jd: Record<string, unknown>): number {
-  const words = Object.values(jd)
-    .flatMap((v) => asLines(v))
-    .join(" ")
-    .split(/\s+/)
-    .filter(Boolean).length;
-  return Math.max(1, Math.round(words / 200));
-}
-
 /**
  * The JobPosting payload for this role.
  *
- * EVERY FIELD COMES FROM THE FETCHED JOB, AND NOTHING IS INVENTED. No
- * `baseSalary`, because compensation is stripped from every job fact this
- * product carries. No `employmentType`, `jobLocation` or `validThrough`,
- * because `GET /jobs/public/{id}` returns none of them, and a structured-data
+ * EVERY FIELD COMES FROM THE FETCHED JOB, AND NOTHING IS INVENTED. The pay
+ * range and the location are the employer's own, stated on the posting. No
+ * `employmentType` or `validThrough`, because `GET /jobs/public/{id}`
+ * returns neither, and a structured-data
  * field asserting something the record does not say is worse than its absence:
  * it is published, machine-read, and nobody on the hiring team ever sees it.
  *
@@ -164,6 +174,22 @@ function jobPostingSchema(
       ? { "@type": "Organization", name: companyName }
       : undefined,
     occupationalCategory: job.department ?? undefined,
+    jobLocation: job.work_location
+      ? { "@type": "Place", address: { "@type": "PostalAddress", addressLocality: job.work_location } }
+      : undefined,
+    baseSalary:
+      job.pay_min_inr != null && job.pay_max_inr != null
+        ? {
+            "@type": "MonetaryAmount",
+            currency: "INR",
+            value: {
+              "@type": "QuantitativeValue",
+              minValue: job.pay_min_inr,
+              maxValue: job.pay_max_inr,
+              unitText: "YEAR",
+            },
+          }
+        : undefined,
     skills: asLines(jd.skills).join(", ") || undefined,
     educationRequirements: jdText(jd.education) ?? undefined,
     // The application is submitted on this page, not on a third-party board.
@@ -331,10 +357,6 @@ export default function PublicApplyPage() {
 
   const companyName = job.company_name ?? job.tenant_name ?? undefined;
   const jd = (job.jd_json ?? job.jd ?? {}) as Record<string, unknown>;
-  const subtitle =
-    [companyName, job.department].filter(Boolean).join(" · ") || "Open role";
-
-  const readMinutes = readTimeMinutes(jd);
   const jdMarkdown = (job.jd_markdown ?? "").trim();
   const hasJdContent =
     Boolean(jdMarkdown) || Object.values(jd).some((v) => asLines(v).length > 0);
@@ -350,39 +372,20 @@ export default function PublicApplyPage() {
 
         {/* The role, stated before anything is asked of the candidate. */}
         <div className="mb-8">
-          <div className="flex items-start gap-4">
-            <div
-              className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-brand-600 text-base font-bold text-white shadow-brand"
-              aria-hidden="true"
-            >
-              {(companyName ?? "Vivekium")
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((part) => part[0])
-                .join("")
-                .toUpperCase()}
-            </div>
-            <div className="min-w-0">
-              <p className="type-eyebrow text-brand-600">
-                {companyName ?? "Hiring company"}
-              </p>
-              <h1 className="mt-1.5 text-2xl font-semibold sm:text-3xl">
-                {job.title}
-              </h1>
-              <p className="mt-2 text-sm">{subtitle}</p>
-            </div>
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1 font-medium">
-              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-              About {readMinutes} min read
-            </span>
-            {typeof jd.experience_years === "number" && jd.experience_years > 0 ? (
-              <span className="inline-flex items-center rounded-full border border-border bg-surface px-3 py-1 font-medium">
-                {jd.experience_years}+ years experience
-              </span>
-            ) : null}
-          </div>
+          <JobPostingHeader
+            title={job.title}
+            companyName={companyName}
+            department={job.department}
+            logoUrl={job.company_logo_url}
+            facts={{
+              level: job.grade,
+              pay_min_inr: job.pay_min_inr,
+              pay_max_inr: job.pay_max_inr,
+              work_mode: job.work_mode,
+              work_location: job.work_location,
+              experience_band: experienceBand(job),
+            }}
+          />
         </div>
 
         <Tabs value={tab} onValueChange={(v) => setTab(v as "jd" | "apply")}>
@@ -410,7 +413,7 @@ export default function PublicApplyPage() {
                 hidden because the tab already labels it on screen, which is
                 why nothing here changes size or position. */}
             <h2 className="sr-only">Job description</h2>
-            <Section title="About this role" description={subtitle} contentClassName="space-y-7">
+            <Section title="About this role" contentClassName="space-y-7">
                 {hasJdContent ? (
                   <>
                     {/* The canonical document, rendered the way the recruiter's
@@ -455,26 +458,6 @@ export default function PublicApplyPage() {
                         value={job[section.key]}
                       />
                     ))}
-                    <section className="space-y-3">
-                      <h3 className="type-eyebrow text-brand-600">
-                        At a glance
-                      </h3>
-                      <dl className="grid gap-x-6 gap-y-3 rounded-xl border border-border bg-secondary p-4 text-sm sm:grid-cols-2">
-                        <Fact label="Company" value={companyName} />
-                        <Fact label="Department" value={job.department} />
-                        <Fact label="Reporting to" value={jdText(jd.reporting_to)} />
-                        <Fact label="Reportees" value={jdText(jd.reportees)} />
-                        <Fact
-                          label="Experience"
-                          value={
-                            typeof jd.experience_years === "number" &&
-                            jd.experience_years > 0
-                              ? `${jd.experience_years}+ years`
-                              : null
-                          }
-                        />
-                      </dl>
-                    </section>
                   </>
                 ) : (
                   <>
@@ -558,15 +541,5 @@ export default function PublicApplyPage() {
           </TabsContent>
         </Tabs>
     </PublicShell>
-  );
-}
-
-function Fact({ label, value }: { label: string; value?: string | null }) {
-  if (!value) return null;
-  return (
-    <div className="flex flex-wrap gap-x-2">
-      <dt className="font-normal">{label}</dt>
-      <dd className="font-semibold">{value}</dd>
-    </div>
   );
 }

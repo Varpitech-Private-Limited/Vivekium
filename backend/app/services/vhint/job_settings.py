@@ -110,7 +110,7 @@ async def save(
         session.add(row)
 
     if change.job_grade is not _UNSET and change.job_grade is not None and change.job_grade not in spec.JOB_GRADES:
-        raise SettingsRefused("Choose a job grade: Junior, Mid, Senior, Leadership or CXO.")
+        raise SettingsRefused("Choose a job level: Entry Level, Junior, Managerial, Leadership or CXO.")
     if change.work_mode is not _UNSET and change.work_mode is not None and change.work_mode not in spec.WORK_MODES:
         raise SettingsRefused("Choose a work mode: Work from office, Work from home or Hybrid.")
     for name in ("pay_min_inr", "pay_max_inr", "joining_window_days"):
@@ -128,6 +128,19 @@ async def save(
             setattr(row, name, (value.strip() or None) if isinstance(value, str) else value)
 
     new_grade = row.job_grade if change.job_grade is _UNSET else change.job_grade
+    # The level decides the assessment budget grade; derive it here, the one
+    # writer of the level. Once candidates have started, the budget they were
+    # given is frozen (D5), so a level that would change it is refused.
+    budget = spec.ASSESSMENT_GRADE_FOR_LEVEL.get(new_grade or "")
+    if budget is not None and budget != job.assessment_grade:
+        from app.services import assessment_contract, locks
+
+        await locks.advisory_xact_lock(session, locks.SKILLS, job.id)
+        try:
+            await assessment_contract.require_unlocked(session, job.id)
+        except assessment_contract.SkillsLocked as exc:
+            raise SettingsRefused(exc.detail) from None
+        job.assessment_grade = budget
     new_outcomes = (
         list(row.outcomes_json or []) if change.outcomes is _UNSET else clean_outcomes(change.outcomes)
     )
@@ -157,7 +170,7 @@ async def save(
             )
         if new_grade is None or len(new_outcomes) != spec.OUTCOME_COUNT:
             raise SettingsRefused(
-                f"Locked settings keep a job grade and exactly {spec.OUTCOME_COUNT} outcomes."
+                f"Locked settings keep a job level and exactly {spec.OUTCOME_COUNT} outcomes."
             )
         # A job locked before Join and Stay may carry none; once added, the
         # inputs stay complete.
@@ -196,7 +209,7 @@ async def lock(session: AsyncSession, *, job: Job, user_id: uuid.UUID | None) ->
     row = await get(session, job.id)
     if row is None or row.job_grade is None or len(row.outcomes_json or []) != spec.OUTCOME_COUNT:
         raise SettingsRefused(
-            f"Set the job grade and exactly {spec.OUTCOME_COUNT} performance outcomes before locking."
+            f"Set the job level and exactly {spec.OUTCOME_COUNT} performance outcomes before locking."
         )
     if row.locked_at is not None:
         raise SettingsRefused("The settings are already locked.")

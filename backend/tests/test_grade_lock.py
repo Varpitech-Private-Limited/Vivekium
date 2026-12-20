@@ -55,7 +55,7 @@ async def test_the_frozen_fields_move_freely_before_the_freeze(world) -> None:
     async with http.api(w) as api:
         response = await api.http.patch(
             f"{http.JOBS}/{w.job}",
-            json={"grade": "leadership", "title": "Lead Data Engineer",
+            json={"grade": "Leadership", "title": "Lead Data Engineer",
                   "experience_min_years": 6, "experience_max_years": 10},
         )
     assert response.status_code == 200, response.text
@@ -67,11 +67,11 @@ async def test_the_frozen_fields_move_freely_before_the_freeze(world) -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        {"grade": "cxo"},
+        {"grade": "CXO"},
         {"title": "Renamed"},
         {"experience_min_years": 6},
         {"experience_max_years": 10},
-        {"grade": "cxo", "about_company": "Also sent, and not written."},
+        {"grade": "CXO", "about_company": "Also sent, and not written."},
     ],
     ids=["grade", "title", "band_low", "band_high", "mixed"],
 )
@@ -107,7 +107,7 @@ async def test_unfrozen_fields_and_unchanged_values_stay_editable_after_the_free
         response = await api.http.patch(
             f"{http.JOBS}/{w.job}",
             json={
-                "grade": "managerial",
+                "grade": "Managerial",
                 "title": "Senior Data Engineer",
                 "experience_min_years": 5,
                 "about_company": "We run payment rails for lenders across India.",

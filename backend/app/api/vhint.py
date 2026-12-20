@@ -168,7 +168,7 @@ async def suggest_outcomes(
     job = await _editable_job(session, user, job_id)
     row = await job_settings.get(session, job.id)
     if row is None or row.job_grade is None:
-        raise HTTPException(status_code=409, detail="Save the job grade first.")
+        raise HTTPException(status_code=409, detail="Save the job level first.")
     if row.locked_at is not None:
         raise HTTPException(status_code=409, detail="The settings are already locked.")
     handle = dispatch_after_commit(
@@ -192,7 +192,7 @@ async def attach_kpi_file(
     job = await _editable_job(session, user, job_id)
     row = await job_settings.get(session, job.id)
     if row is None or row.job_grade is None:
-        raise HTTPException(status_code=409, detail="Save the job grade first.")
+        raise HTTPException(status_code=409, detail="Save the job level first.")
     if row.locked_at is not None:
         raise HTTPException(status_code=409, detail="The settings are already locked.")
     upload = await direct_uploads.claim(body.upload_id, kind="kpi-file", user=user)

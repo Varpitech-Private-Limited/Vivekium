@@ -48,7 +48,7 @@ export function JobDetailsFields({ details, onChange, checked }: { details: JobD
       </FormField>
       {text("location", "Location")}
       {choose("mode", "Way of working", MODES)}
-      {choose("grade", "Grade", JOB_GRADES)}
+      {choose("grade", "Job level", JOB_GRADES)}
       {choose("period", "Requirement period", PERIODS)}
       {text("reportingTo", "Reporting to")}
     </div>

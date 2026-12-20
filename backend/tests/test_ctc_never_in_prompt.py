@@ -577,24 +577,24 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
         "q1", "What do you earn?", f"My current CTC is {AMOUNT} {SENTINEL}.", None, None
     )
     grades = grading.compute(
-        job_grade="Mid", items=[], outcome_statuses=["Reached"] * 5, must_have_failed=False
+        job_grade="Junior", items=[], outcome_statuses=["Reached"] * 5, must_have_failed=False
     )
     for call in (
         lambda: generation._tag(
-            None, job_title="Data Engineer", job_grade="Mid", to_tag={"i1": dim},
+            None, job_title="Data Engineer", job_grade="Junior", to_tag={"i1": dim},
             outcomes=outcomes, exchanges=[exchange],
         ),
         lambda: generation._write(
-            None, job_title="Data Engineer", job_grade="Mid", grades=grades,
+            None, job_title="Data Engineer", job_grade="Junior", grades=grades,
             items=[(dim, spec.MUST_HAVE_SUB)], outcomes=outcomes, qa={"A": [exchange]},
         ),
         lambda: generation.suggest_outcomes(
             None, job=SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY),
-            job_grade="Mid",
+            job_grade="Junior",
         ),
         lambda: generation.suggest_role_offer(
             None, job=SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY),
-            job_grade="Mid",
+            job_grade="Junior",
         ),
         # Join and Stay: the buy-out limit is money and the candidate's own
         # words may carry pay; neither reaches the model.
