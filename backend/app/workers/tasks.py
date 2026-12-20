@@ -1771,11 +1771,15 @@ def remind_unsaved_skills():
     max_attempts=3,
 )
 def parse_resume(profile_id: str):
+    from app.core.db import commit_before_model_calls
     from app.services import resume_parsing
 
     async def _task():
         async with _worker_session() as session:
-            await resume_parsing.parse_resume(session, profile_id)
+            # REL-D12: the profile read is not held open across the extraction
+            # call (or the embedding after it); the writes stand on their own.
+            async with commit_before_model_calls(session):
+                await resume_parsing.parse_resume(session, profile_id)
             logger.info("resume.parsed profile_id=%s", profile_id)
     _run(_task())
     # AFTER the parse, and as a SEPARATE dispatch. `resume_parsing` commits its
@@ -1862,13 +1866,19 @@ def index_document(source_type: str, source_id: str):
     draft, the resume may not be parsed yet. Raising on those would spend three
     attempts against a state that is not going to change on its own.
     """
+    from app.core.db import commit_before_model_calls
     from app.services.rag import index as rag_index
 
     async def _task():
         async with _worker_session() as session:
-            result = await rag_index.index_source(
-                session, source_type=source_type, source_id=uuid.UUID(str(source_id))
-            )
+            # REL-D12: the prefixes and the embeddings are model calls made
+            # after the run read the existing chunks. Holding that read open
+            # across a long document was killed by the idle-in-transaction
+            # timeout (incident 2026-12-20); the writes run in a fresh one.
+            async with commit_before_model_calls(session):
+                result = await rag_index.index_source(
+                    session, source_type=source_type, source_id=uuid.UUID(str(source_id))
+                )
             if result is None:
                 logger.info(
                     "rag.index.nothing_to_index source_type=%s source_id=%s",

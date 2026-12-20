@@ -96,3 +96,4 @@ Code comments and older documents cite these paths. Use this table to find where
 ## Writing a record
 
 Follow [../engineering/documentation-policy.md](../engineering/documentation-policy.md): a few lines per item, no instructions, no copied bodies, always the retrieval command. A superseded design that still explains something visible in code gets a record; a statement that was simply wrong or is fully captured by Git history does not.
+| [removal-assessment-hold-2026-12-21.md](removal-assessment-hold-2026-12-21.md) | The recruiter's hold after the third attempt, its card, email and task, and the per-item consent checklist (replaced by W-57, W-58) |

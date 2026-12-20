@@ -52,20 +52,15 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 const CONSENT = "/api/v2/assessments/conversations/links/link-1/consent";
-const ITEMS = [
-  { key: "job_scoped_assessment_data", stage: "B", text: "Item one.", version: 1, required: true },
-  { key: "accuracy_declaration", stage: "B", text: "Item two.", version: 1, required: true },
-];
 
 function consentState(consented: boolean) {
   return {
     consented,
     consent: {
       text: "Consent text from the server.",
-      consent_version: "2026-09-24",
+      consent_version: "2026-12-21",
       privacy_policy_version: "v1",
       terms_version: "v1",
-      items: ITEMS,
     },
   };
 }
@@ -158,18 +153,15 @@ describe("the assessment page", () => {
     warn.mockRestore();
   });
 
-  it("posts each ticked item and only then opens the shell", async () => {
+  it("posts the one agreement and only then opens the shell", async () => {
     apiGet.mockResolvedValue(consentState(false));
     apiPost.mockResolvedValue(consentState(true));
     render(<AssessmentPage />);
     await screen.findByText("Consent text from the server.");
-    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
-    fireEvent.click(screen.getByRole("button", { name: "I agree to each of these" }));
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
     await screen.findByTestId("proctoring-shell");
-    expect(apiPost).toHaveBeenCalledWith(CONSENT, {
-      consent_keys: ITEMS.map((item) => item.key),
-      report_download: false,
-    });
+    expect(apiPost).toHaveBeenCalledWith(CONSENT, { agreed: true });
   });
 });

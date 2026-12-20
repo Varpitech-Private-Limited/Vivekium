@@ -1,18 +1,9 @@
 // @vitest-environment jsdom
 //
-// The one consent screen (Appendix B section 1, vivekium feature 6: each item
-// consented and timestamped INDIVIDUALLY).
-//
-// Four properties are pinned. One control per consent item, and no agreement
-// until every one of them is ticked. There is one screen for every candidate:
-// no mode, no mode-specific title. The rules are NOT repeated here: the
-// proctoring shell's next screen shows the server's rules once, and this one
-// says that it comes next. And declining records nothing: it is a way back to
-// the applications, not a request.
-//
-// The copy is asserted to come from the props rather than being matched
-// verbatim, because the catalogue is the server's and this screen must never
-// hold a consent sentence of its own.
+// The one consent screen: a single tick on the server's sentence, with the
+// Terms of Service and the Privacy Policy linked (owner, 2026-12-21). No
+// per-item list, no optional download tick, no mode. Declining records
+// nothing: it is a way back to the applications.
 
 import * as React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -33,112 +24,49 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// Every Stage B item is mandatory, which is why the button waits for all of
-// them; the optional registration item lives on the profile form instead.
-const ITEMS = [
-  {
-    key: "job_scoped_assessment_data",
-    stage: "B",
-    text: "Item one text.",
-    version: 1,
-    required: true,
-  },
-  { key: "bgv_portability", stage: "B", text: "Item two text.", version: 1, required: true },
-  {
-    key: "accuracy_declaration",
-    stage: "B",
-    text: "Item three text.",
-    version: 2,
-    required: true,
-  },
-];
+const AGREEMENT = "I agree to Vivekium's Terms of Service and Privacy Policy.";
 
 function terms(overrides: Partial<AssessmentConsentTerms> = {}): AssessmentConsentTerms {
   return {
-    text: "The consent wording the server configured.",
-    consent_version: "2026-09-24",
+    text: AGREEMENT,
+    consent_version: "2026-12-21",
     privacy_policy_version: "v1",
     terms_version: "v1",
-    items: ITEMS,
     ...overrides,
   };
 }
 
-function mount(
-  props: Partial<React.ComponentProps<typeof AssessmentConsentScreen>> = {}
-) {
-  render(
-    <AssessmentConsentScreen
-      terms={terms()}
-      busy={false}
-      error={null}
-      onAccept={vi.fn()}
-      {...props}
-    />
-  );
+function mount(props: Partial<React.ComponentProps<typeof AssessmentConsentScreen>> = {}) {
+  render(<AssessmentConsentScreen terms={terms()} busy={false} error={null} onAccept={vi.fn()} {...props} />);
 }
 
-const acceptButton = () =>
-  screen.getByRole("button", { name: CONSENT_ACTION }) as HTMLButtonElement;
+const acceptButton = () => screen.getByRole("button", { name: CONSENT_ACTION }) as HTMLButtonElement;
 
 afterEach(cleanup);
 
 describe("assessment consent screen", () => {
-  it("is one screen for every candidate, with the server's text, and says the rules come next", () => {
+  it("is one checkbox on the server's sentence, with both documents linked", () => {
     mount();
     expect(screen.getByText(CONSENT_TITLE)).toBeTruthy();
-    expect(screen.getByText("The consent wording the server configured.")).toBeTruthy();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    expect(screen.getByRole("checkbox").closest("label")?.textContent).toBe(AGREEMENT);
+    expect(screen.getByRole("link", { name: "Terms of Service" }).getAttribute("href")).toBe("/terms");
+    expect(screen.getByRole("link", { name: "Privacy Policy" }).getAttribute("href")).toBe("/privacy");
     expect(screen.getByText(CONSENT_NEXT)).toBeTruthy();
-    // Nothing on it offers or names a mode.
-    expect(screen.queryByText(/video interview/i)).toBeNull();
-    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByText(/optional/i)).toBeNull();
   });
 
-  it("renders one tickable control per item, using the server's words", () => {
-    mount();
-    expect(screen.getAllByRole("checkbox")).toHaveLength(ITEMS.length);
-    for (const item of ITEMS) {
-      expect(screen.getByText(item.text)).toBeTruthy();
-    }
-  });
-
-  it("refuses to accept until every item is ticked", () => {
+  it("waits for the tick, and un-ticking withdraws it again", () => {
     const onAccept = vi.fn();
     mount({ onAccept });
     expect(acceptButton().disabled).toBe(true);
-
-    const boxes = screen.getAllByRole("checkbox");
-    fireEvent.click(boxes[0]);
-    fireEvent.click(boxes[1]);
-    // Two of three: still refused.
-    expect(acceptButton().disabled).toBe(true);
-
-    fireEvent.click(boxes[2]);
+    fireEvent.click(screen.getByRole("checkbox"));
     expect(acceptButton().disabled).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(acceptButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(acceptButton());
-    expect(onAccept).toHaveBeenCalledWith(ITEMS.map((item) => item.key), false);
-  });
-
-  it("un-ticking an item withdraws the agreement again", () => {
-    const onAccept = vi.fn();
-    mount({ onAccept });
-    const boxes = screen.getAllByRole("checkbox");
-    boxes.forEach((box) => fireEvent.click(box));
-    expect(acceptButton().disabled).toBe(false);
-
-    fireEvent.click(boxes[1]);
-    expect(acceptButton().disabled).toBe(true);
-    expect(onAccept).not.toHaveBeenCalled();
-  });
-
-  it("holds no consent copy of its own", () => {
-    mount({ terms: terms({ items: [] }) });
-    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
-    for (const item of ITEMS) {
-      expect(screen.queryByText(item.text)).toBeNull();
-    }
-    // And with nothing to agree to, there is nothing to accept.
-    expect(acceptButton().disabled).toBe(true);
+    expect(onAccept).toHaveBeenCalledTimes(1);
   });
 
   it("declines by going back to the applications, recording nothing", () => {
@@ -148,22 +76,5 @@ describe("assessment consent screen", () => {
     expect(decline.getAttribute("href")).toBe("/portal/applications");
     fireEvent.click(decline);
     expect(onAccept).not.toHaveBeenCalled();
-  });
-
-  it("shows the separate download tick before the assessment, optional and sent as chosen", () => {
-    // V-HINT acceptance criterion 11 and V-13: one tick, never bundled.
-    const onAccept = vi.fn();
-    mount({ onAccept, terms: terms({ report_download_text: "The download sentence." }) });
-    expect(screen.getByText("The download sentence.")).toBeTruthy();
-    const boxes = screen.getAllByRole("checkbox");
-    expect(boxes).toHaveLength(ITEMS.length + 1);
-    ITEMS.forEach((_, index) => fireEvent.click(boxes[index]));
-    // The assessment can begin without it.
-    expect(acceptButton().disabled).toBe(false);
-    fireEvent.click(acceptButton());
-    expect(onAccept).toHaveBeenLastCalledWith(ITEMS.map((item) => item.key), false);
-    fireEvent.click(boxes[ITEMS.length]);
-    fireEvent.click(acceptButton());
-    expect(onAccept).toHaveBeenLastCalledWith(ITEMS.map((item) => item.key), true);
   });
 });

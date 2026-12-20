@@ -22,10 +22,11 @@ also be OPTIONAL (`required=False`): the stage says when it is asked, and
 profile gate refuses over, so an optional consent can never become a
 condition of having a profile.
 
-Stage A is asked at registration; Stage B during the assessment interaction,
-recorded in the same transaction as the assessment-mode consent
-(`assessment_consent.record_consent`), which is what makes the brief's "one
-operation" literally true.
+Stage A is asked at registration. Stage B, the per-item list once asked before
+the assessment, was RETIRED on 2026-12-21 (owner, walkthrough line 1246): the
+assessment now asks one agreement to the Terms of Service and Privacy Policy
+(`assessment_consent.record_consent`), and the Terms carry what the items
+said (`RETIRED_KEYS`).
 
 THE WORDING RULES, both enforced by `tests/test_platform_audit.py`: no em
 dash anywhere, and never the forbidden relationship terms; the sanctioned
@@ -65,11 +66,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 STAGE_REGISTRATION = "A"
-STAGE_ASSESSMENT = "B"
 
 #: How a consent arrived, recorded so a dispute can say which screen asked.
 SOURCE_REGISTRATION = "registration"
-SOURCE_ASSESSMENT = "assessment"
 SOURCE_PORTAL = "portal"
 
 
@@ -128,50 +127,6 @@ CONSENT_ITEMS: tuple[ConsentItem, ...] = (
             "decisions."
         ),
     ),
-    ConsentItem(
-        key="job_scoped_assessment_data",
-        stage=STAGE_ASSESSMENT,
-        text=(
-            "The assessment report for this job, including my scores and "
-            "interview transcript, is tied to this job only. When the "
-            "employer closes the position it is automatically and "
-            "permanently removed."
-        ),
-    ),
-    ConsentItem(
-        key="bgv_portability",
-        stage=STAGE_ASSESSMENT,
-        text=(
-            "My background verification records are retained independently "
-            "of any job. Only my last two employers are kept; updating my "
-            "employment history automatically replaces the oldest record."
-        ),
-    ),
-    ConsentItem(
-        key="accuracy_declaration",
-        stage=STAGE_ASSESSMENT,
-        text="All information I have provided is accurate and complete.",
-    ),
-    ConsentItem(
-        key="hr_contact_dpdp",
-        stage=STAGE_ASSESSMENT,
-        text=(
-            "I consent to the platform contacting my previous employers' HR "
-            "teams for employment verification under India's Digital "
-            "Personal Data Protection Act, 2023."
-        ),
-    ),
-    # Feature 4's statutory tick. CONSENT ONLY: the platform collects no PAN,
-    # PF or ESI number, and stores none. The checkbox is the whole record.
-    ConsentItem(
-        key="statutory_identifier_verification",
-        stage=STAGE_ASSESSMENT,
-        text=(
-            "I consent to verification against my statutory employment "
-            "records (PAN, PF, ESI). No identification numbers are collected "
-            "or stored by the platform."
-        ),
-    ),
 )
 
 ITEMS_BY_KEY: dict[str, ConsentItem] = {item.key: item for item in CONSENT_ITEMS}
@@ -187,17 +142,21 @@ ITEMS_BY_KEY: dict[str, ConsentItem] = {item.key: item for item in CONSENT_ITEMS
 #: evidence any more: every item of every assessment is asked (Phase 3,
 #: 2026-09-25), so asking for the consent would be asking permission for
 #: something the product does not do.
+#:
+#: The five Stage B items were asked one tick each before the assessment and
+#: are replaced by the single agreement to the Terms (owner, 2026-12-21).
 RETIRED_KEYS: dict[str, str] = {
     "cross_employer_evidence_reuse": "2026-09-25",
+    "job_scoped_assessment_data": "2026-12-21",
+    "bgv_portability": "2026-12-21",
+    "accuracy_declaration": "2026-12-21",
+    "hr_contact_dpdp": "2026-12-21",
+    "statutory_identifier_verification": "2026-12-21",
 }
 
 STAGE_A_KEYS: tuple[str, ...] = tuple(
     item.key for item in CONSENT_ITEMS if item.stage == STAGE_REGISTRATION
 )
-STAGE_B_KEYS: tuple[str, ...] = tuple(
-    item.key for item in CONSENT_ITEMS if item.stage == STAGE_ASSESSMENT
-)
-
 #: The registration items that BLOCK. `STAGE_A_KEYS` is what a screen shows;
 #: this is what the profile gate refuses over, and the two are different sets
 #: the moment an optional item exists. Deriving it rather than listing it
@@ -208,31 +167,6 @@ STAGE_A_REQUIRED_KEYS: tuple[str, ...] = tuple(
     for item in CONSENT_ITEMS
     if item.stage == STAGE_REGISTRATION and item.required
 )
-
-
-def catalogue_payload() -> list[dict[str, Any]]:
-    """The items as the API serves them, stage and wording included, so no
-    screen ever authors consent copy of its own.
-
-    The version travels with the text because the two are one fact: a client
-    that cached a payload and posts a tick against stale words should be
-    visible in the record as having consented to those words.
-    """
-    return [
-        {
-            "key": item.key,
-            "stage": item.stage,
-            "text": item.text,
-            "version": item.version,
-            "required": item.required,
-        }
-        for item in CONSENT_ITEMS
-    ]
-
-
-def stage_payload(stage: str) -> list[dict[str, Any]]:
-    """The catalogue for one stage, the shape every consent screen renders."""
-    return [item for item in catalogue_payload() if item["stage"] == stage]
 
 
 async def record_items(

@@ -57,7 +57,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import AssessmentConversation, CandidateQuestion
@@ -427,6 +427,17 @@ async def _write_coding(
 # ── Anchoring and objective: the bounded composition loop ────────────────────
 
 
+#: The share of a set that may be repaired per item (`composition.fall_back`)
+#: instead of re-running the whole anchoring and objective pass: one item, or a
+#: fifth of the set if that is more. Each repaired item is recorded in the
+#: composition record (`unanchored`, `degraded`), never served as generated.
+ITEM_FALL_BACK_SHARE = 0.2
+
+
+def _item_fall_back_tolerance(total: int) -> int:
+    return max(1, int(total * ITEM_FALL_BACK_SHARE))
+
+
 async def _fill_and_validate(
     session: AsyncSession,
     *,
@@ -490,6 +501,17 @@ async def _fill_and_validate(
         )
         if not failures:
             return
+        # The incident of 2026-12-20: one evidence slot the resume had no
+        # distinct item for failed all three passes (about 25 s each) and the
+        # set was only finished by the fallback anyway. A failure confined to
+        # a few items is repaired per item below instead of re-asking for all.
+        repairable = composition.needing_fall_back(slots)
+        if repairable and len(repairable) <= _item_fall_back_tolerance(len(slots)):
+            logger.warning(
+                "assessment_questions.items_fell_back attempt=%d items=%s failures=%s",
+                attempt, [slot.index + 1 for slot in repairable], failures,
+            )
+            break
 
     # Deterministic and always valid: an unanchored evidence slot is asked as
     # the prose question already written for its skill, and an objective slot
@@ -598,6 +620,26 @@ async def _resume_passages(
         if read.text:
             passages[skill_id] = read.text
     return passages
+
+
+async def record_failure(session: AsyncSession, link_id: uuid.UUID, *, at: datetime) -> None:
+    """Stamp a failed generation on the invitation, so the candidate's status
+    read turns terminal. Nothing when the questions exist after all."""
+    written = (
+        await session.execute(
+            select(CandidateQuestion.id)
+            .where(CandidateQuestion.job_candidate_link_id == link_id)
+            .limit(1)
+        )
+    ).first()
+    if written is not None:
+        return
+    await session.execute(
+        update(AssessmentConversation)
+        .where(AssessmentConversation.job_candidate_link_id == link_id)
+        .values(questions_failed_at=at)
+    )
+    logger.error("assessment_questions.failed link_id=%s", link_id)
 
 
 async def generate_candidate_questions(

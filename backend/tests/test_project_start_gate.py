@@ -81,7 +81,8 @@ async def test_a_rewrite_for_a_parse_keeps_the_redispatch_window(monkeypatch) ->
 
     now = datetime.now(timezone.utc)
     conversation = SimpleNamespace(
-        id=uuid.uuid4(), questions_contract_digest="d", questions_requested_at=now
+        id=uuid.uuid4(), questions_contract_digest="d", questions_requested_at=now,
+        questions_failed_at=None,
     )
     link = SimpleNamespace(id=uuid.uuid4())
     await assessment_conversation._regenerate(

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -115,38 +115,6 @@ class PauseOut(BaseModel):
     max_pauses: int
 
 
-class HoldOut(BaseModel):
-    """The exam is held for the recruiter's decision (P-33). Words only: what
-    happened, that the clock is stopped, and that the candidate may close the
-    page and come back. Present while held; absent otherwise."""
-
-    message: str
-
-
-class HeldAssessmentOut(BaseModel):
-    """One assessment of a job waiting for the recruiter's decision."""
-
-    link_id: uuid.UUID
-    candidate_name: str | None
-    held_since: datetime
-
-
-class DecisionIn(BaseModel):
-    """POST /proctoring/links/{link_id}/hold: the recruiter's choice on a
-    held exam."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    decision: Literal["continue", "stop"]
-
-
-class DecisionOut(BaseModel):
-    """What the decision did, in words."""
-
-    decision: str
-    message: str
-
-
 class WarningAckOut(BaseModel):
     """POST /proctoring/sessions/{id}/warnings/ack. `resumed` is true when a
     warning pause was open and this acknowledgement closed it."""
@@ -166,7 +134,6 @@ class SessionOut(BaseModel):
     pause: PauseOut
     #: The recruiter-decision hold, so a candidate who closed the page while
     #: held comes back to the waiting screen.
-    hold: HoldOut | None = None
 
 
 class ProctoringConfigOut(BaseModel):
@@ -225,9 +192,8 @@ class WarningOut(BaseModel):
     event_type: str
     #: The whole message, specific and actionable, composed server-side.
     message: str
-    #: True on the last attempt. Since P-33 the last attempt holds the exam
-    #: (`hold`) instead of being returned as a warning, so this is False on
-    #: every warning a candidate sees; kept for the client contract.
+    #: True on the last warning. Later attempts are recorded without one, and
+    #: the assessment carries on (owner, 2026-12-21).
     final: bool
 
 
@@ -246,7 +212,6 @@ class IngestOut(BaseModel):
     termination: TerminationOut | None = None
     #: None only when the session has ended.
     pause: PauseOut | None = None
-    hold: HoldOut | None = None
 
 
 class MonitoringStateIn(BaseModel):
@@ -278,7 +243,6 @@ class HeartbeatOut(BaseModel):
     termination: TerminationOut | None = None
     #: None only when the session has ended.
     pause: PauseOut | None = None
-    hold: HoldOut | None = None
 
 
 # ── The report (section 7) ───────────────────────────────────────────────────

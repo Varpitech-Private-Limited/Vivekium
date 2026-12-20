@@ -878,34 +878,17 @@ class Settings(BaseSettings):
     # CONSENT IS A HARD PREREQUISITE FOR STARTING (spec section 3). The
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
-    # settled by which wording was accepted. The default is complete and
-    # honest, in plain language, with no em dash.
-    assessment_consent_version: str = "2026-12-11"
+    # settled by which wording was accepted, with no em dash.
+    assessment_consent_version: str = "2026-12-21"
     assessment_privacy_policy_version: str = "2026-09-05"
-    assessment_terms_version: str = "2026-09-05"
-    #: ONE text since 2026-09-24: there is one assessment mode (Appendix B
-    #: section 1). It states every collection the session makes, the
-    #: removal of the recording at job closure (V-30), the transcription of spoken answers
-    #: with only the text kept, and the paste rule, because a candidate must be
-    #: told the rules before they start. No storage vendor is named
-    #: (claude.md 2026-07-26); the transcription service is, because it is a
-    #: processor of the candidate's voice.
-    assessment_consent_text: str = (
-        "Before you begin the assessment, please understand and agree to the "
-        "following. Your camera and microphone record the whole session, audio "
-        "and video, while you answer. The recording is compressed and stored "
-        "securely, and only the hiring team for this role can view it. It is "
-        "deleted when the job closes. If you choose to speak an answer, your speech is "
-        "converted to text by an automated speech-to-text service (Amazon "
-        "Transcribe); only the text is kept, and that text is your final answer. "
-        "Vivekium collects what you submit during the assessment: your written "
-        "and spoken answers, your responses to multiple-choice, fill-in-the-blank "
-        "and coding questions, and session data such as timings and interaction "
-        "records. Copying and pasting are blocked, and every attempt is recorded. "
-        "Your answers are analyzed by AI as part of your evaluation and may be "
-        "included in the report the hiring team receives about your candidacy. "
-        "If you do not agree, you will not be able to take the assessment."
-    )
+    assessment_terms_version: str = "2026-12-21"
+    #: ONE agreement since 2026-12-21 (owner, walkthrough line 1246): a single
+    #: tick on this sentence. What the session collects (the recording, the
+    #: transcription, the paste rule) and the employer's download of the
+    #: reports for this job only (V-HINT spec section 12) are stated in the
+    #: Terms of Service it names (`/terms`, "Assessments"), so the terms
+    #: version stamped beside it is what settles a dispute.
+    assessment_consent_text: str = "I agree to Vivekium's Terms of Service and Privacy Policy."
     # ── The session recording: ceilings and processing knobs ────────────────
     # Every ceiling is a setting, never a literal in the pipeline (same rule
     # as proctoring and projects).

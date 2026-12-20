@@ -11,7 +11,6 @@ from __future__ import annotations
 import pytest
 
 from app.core.config import get_settings
-from app.services import consent_catalog
 from app.services.assessment_consent import CONSENT_REQUIRED_DETAIL
 from tests import conversation_world as cw
 from tests.candidate_session import close_candidate_session, create_candidate_session
@@ -29,17 +28,12 @@ async def candidate():
         await close_candidate_session(factory, person)
 
 
-def test_the_consent_text_states_what_the_session_collects_and_keeps() -> None:
+def test_the_consent_is_one_agreement_to_the_terms_and_privacy_policy() -> None:
+    """Owner 2026-12-21 (walkthrough line 1246): one tick, one line."""
     settings = get_settings()
     text = settings.assessment_consent_text
-    assert settings.assessment_consent_version == "2026-12-11"
-    for required in (
-        "record the whole session",
-        "deleted when the job closes",
-        "only the text is kept",
-        "pasting are blocked",
-    ):
-        assert required in text, f"the consent text no longer says {required!r}"
+    assert settings.assessment_consent_version == "2026-12-21"
+    assert text == "I agree to Vivekium's Terms of Service and Privacy Policy."
     assert chr(8212) not in text
     assert not hasattr(settings, "assessment_consent_text_video")
     assert not hasattr(settings, "assessment_consent_text_conversational")
@@ -55,10 +49,13 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         with cw.client(candidate) as http:
             shown = http.get(f"{cw.BASE}/conversations/links/{world.link}/consent")
             refused = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
-            keys = [item["key"] for item in shown.json()["consent"]["items"]]
+            unticked = http.post(
+                f"{cw.BASE}/conversations/links/{world.link}/consent",
+                json={"agreed": False},
+            )
             accepted = http.post(
                 f"{cw.BASE}/conversations/links/{world.link}/consent",
-                json={"consent_keys": keys},
+                json={"agreed": True},
             )
             started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
 
@@ -66,28 +63,37 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         body = shown.json()
         assert body["consented"] is False
         assert body["consent"]["text"] == get_settings().assessment_consent_text
-        assert body["consent"]["consent_version"] == "2026-12-11"
+        assert body["consent"]["consent_version"] == "2026-12-21"
         assert "mode" not in body and "modes" not in body
-        assert keys == [
-            item["key"]
-            for item in consent_catalog.stage_payload(consent_catalog.STAGE_ASSESSMENT)
-        ]
+        assert set(body["consent"]) == {
+            "text", "consent_version", "privacy_policy_version", "terms_version",
+        }
+        assert unticked.status_code == 422
 
         assert refused.status_code == 409
         assert refused.json()["detail"] == CONSENT_REQUIRED_DETAIL
         assert accepted.status_code == 200, accepted.text
         assert accepted.json()["consented"] is True
+        # The Terms cover the employer's download for this job only (V-HINT
+        # spec section 12), so the one agreement records it as given.
+        assert accepted.json()["report_download"] == "Consented"
         assert started.status_code == 200, started.text
 
         consents = await cw.committed(
             factory,
-            "SELECT assessment_mode, consent_version FROM assessment_consents "
+            "SELECT assessment_mode, consent_version, report_download FROM assessment_consents "
             "WHERE conversation_id = :c",
             c=str(world.conversation),
         )
-        assert [(row.assessment_mode, row.consent_version) for row in consents] == [
-            ("conversational", "2026-12-11")
-        ]
+        assert [
+            (row.assessment_mode, row.consent_version, row.report_download) for row in consents
+        ] == [("conversational", "2026-12-21", "consented")]
+        stage_b = await cw.committed(
+            factory,
+            "SELECT count(*) AS n FROM candidate_consents WHERE candidate_id = :c",
+            c=str(candidate.candidate_id),
+        )
+        assert stage_b[0].n == 0
         row = await cw.conversation_row(factory, world)
         assert row.mode == "conversational"
     finally:

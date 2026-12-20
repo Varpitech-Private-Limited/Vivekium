@@ -121,12 +121,13 @@ describe("the journey", () => {
     await waitFor(() => expect(getState().applications[0]).toMatchObject({ jobId: "job-sales", candidateId: JOHN, stage: "Applied" }));
   });
 
-  it("asks for every consent before the first question, then finishes in words", async () => {
+  it("asks for the one agreement before the first question, then finishes in words", async () => {
     await open("./candidate/assessment/[id]/page.tsx", { id: "app-john-backend" });
-    const agree = screen.getByRole("button", { name: "I agree to each of these" }) as HTMLButtonElement;
+    const agree = screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement;
     expect(agree.disabled).toBe(true);
     expect(screen.queryByLabelText("Your answer")).toBeNull();
-    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(agree);
     fireEvent.click(await screen.findByRole("button", { name: "Skip these" }));
     for (let i = 0; i < 8; i += 1) {

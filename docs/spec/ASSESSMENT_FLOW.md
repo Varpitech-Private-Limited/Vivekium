@@ -60,7 +60,23 @@ binds the conversation's `skill_snapshot_id` and `contract_digest`),
 `log_digest("vaada", ...)`, and the `started_at` stamp. The proctoring gate
 (`gate.require_active`) runs first on the start and on every answer. A
 conversation whose questions are missing answers `preparing` and dispatches
-after the commit; it never dispatches and then raises.
+after the commit; it never dispatches and then raises. A repeated start inside
+`assessment_question_redispatch_seconds` dispatches nothing.
+
+**Preparation (incident 2026-12-20).** The browser never polls the start (a
+rate-limited write): it polls `GET /conversations/links/{id}/preparation`
+(its own ceiling, 120 a minute) with backoff (2, 4, 8, then 15 seconds) and
+stops on `ready` (it starts once) or `failed` ("We could not prepare your
+assessment. Please try again in a few minutes.", with Try again, which is the
+start and always dispatches afresh). `failed` is a generation run that raised
+(`assessment_conversations.questions_failed_at`, migration `0155`) or a
+request with no questions after the redispatch window (a lost dispatch or a
+killed worker). The generation task runs once, under a lease, and commits
+before every model call (`commit_before_model_calls`, REL-D12), writing the
+questions in a fresh transaction at the end. A composition failure confined to
+at most a fifth of the set (at least one item) is repaired per item by
+`composition.fall_back` after the first pass instead of re-running every pass,
+and is recorded in the composition record (`unanchored`, `degraded`).
 
 **Decided (J-16, J-19, J-20), not built:** the SWOT must be complete before assessment invitations are sent, and it freezes when the first assessment begins. Invitations are therefore refused with one server sentence when no SWOT is saved.
 

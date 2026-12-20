@@ -102,7 +102,6 @@ async def test_a_session_records_consent_with_its_timestamp() -> None:
                     assert out.session_id == fx.ps_id
                     assert out.status == OUTCOME_ACTIVE
                     assert out.consented_at is not None
-                    assert out.hold is None
                     assert out.max_warnings == CONFIG.max_warnings
                     assert out.config["max_warnings"] == CONFIG.max_warnings
     finally:

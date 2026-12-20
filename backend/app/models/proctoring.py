@@ -40,8 +40,8 @@ from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
 OUTCOME_ACTIVE = "active"
 OUTCOME_COMPLETED = "completed"
 OUTCOME_TERMINATED_INTEGRITY = "terminated_integrity"
-#: Since P-33 (2026-11-30): the recruiter chose to stop the exam after the
-#: third malpractice attempt, or the job closed while that choice was pending.
+#: HISTORICAL (2026-11-30 to 2026-12-21): the recruiter stopped the exam held
+#: after the third attempt, or its job closed first. No longer written.
 OUTCOME_TERMINATED_WARNINGS = "terminated_warnings"
 OUTCOME_ABANDONED = "abandoned"
 OUTCOME_TECHNICAL_FAILURE = "technical_failure"

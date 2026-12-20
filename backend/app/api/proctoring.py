@@ -4,9 +4,8 @@ Candidate routes: the session, its events, its heartbeat and the
 acknowledgement of a warning. Each one proves the caller is the candidate the
 application belongs to before it reads a row: the signed-in person is resolved
 to their candidate record by `services/candidate_identity`, the one resolver,
-and the application must be theirs. Two staff routes: the recruiter's continue
-or stop on an exam held after the third attempt (P-33, `decide_profile`), and
-the report, served to a recruiter who may view the review screen; both answers 404 for a link outside the
+and the application must be theirs. One staff route: the report, served to a recruiter who may view the review
+screen; it answers 404 for a link outside the
 tenant rather than 403, because a cross-tenant read must not confirm the row
 exists, and answers 410 once the job's assessment records are withheld by its
 closure (`job_assessment_retention.require_readable`), exactly as the V-HINT
@@ -38,15 +37,11 @@ from app.api.deps import (
     require_capability,
 )
 from app.models.assessment import AssessmentConversation
-from app.models.assessment_pause import AssessmentPause
-from app.models.candidate import Candidate, JobCandidateLink
+from app.models.candidate import JobCandidateLink
 from app.models.job import Job
 from app.models.proctoring import OUTCOME_ACTIVE, ProctoringSession
 from app.schemas.proctoring import (
-    DecisionIn,
-    DecisionOut,
     EventBatchIn,
-    HeldAssessmentOut,
     HeartbeatIn,
     HeartbeatOut,
     IngestOut,
@@ -57,12 +52,9 @@ from app.schemas.proctoring import (
     WarningAckOut,
 )
 from app.services import candidate_identity, job_assessment_retention
-from app.services.assessment_conversation import pauses as assessment_pauses
-from app.services.audit import audit
 from app.services import capabilities as caps
 from app.services import department_access
 from app.services.proctoring import gate as proctoring_gate
-from app.services.proctoring import hold as proctoring_hold
 from app.services.proctoring import ingestion, phrasing
 from app.services.proctoring import report as proctoring_report
 from app.services.proctoring import state as proctoring_state
@@ -133,7 +125,6 @@ async def _session_out(
         consented_at=ps.consented_at,
         config=client_config(),
         pause=pause,
-        hold=await proctoring_hold.hold_out(session, ps),
     )
 
 
@@ -300,82 +291,6 @@ async def _staff_link(
     return link, job
 
 
-@router.get("/jobs/{job_id}/held", response_model=list[HeldAssessmentOut])
-async def list_held_assessments(
-    job_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.DECIDE_PROFILE)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> list[HeldAssessmentOut]:
-    """This job's assessments held for a decision (P-33), oldest first."""
-    job = await session.get(Job, job_id)
-    if job is None or job.tenant_id != user.tenant_id or not department_access.in_scope(
-        await department_access.department_scope(session, user), job.department_id
-    ):
-        raise HTTPException(status_code=404, detail="Job not found")
-    rows = await session.execute(
-        select(
-            ProctoringSession.job_candidate_link_id,
-            Candidate.full_name,
-            AssessmentPause.started_at,
-        )
-        .join(
-            AssessmentPause,
-            AssessmentPause.conversation_id == ProctoringSession.conversation_id,
-        )
-        .outerjoin(Candidate, Candidate.id == ProctoringSession.candidate_id)
-        .where(
-            ProctoringSession.job_id == job.id,
-            ProctoringSession.outcome == OUTCOME_ACTIVE,
-            AssessmentPause.reason == assessment_pauses.PAUSE_RECRUITER_DECISION,
-            AssessmentPause.ended_at.is_(None),
-        )
-        .order_by(AssessmentPause.started_at)
-    )
-    return [
-        HeldAssessmentOut(link_id=link_id, candidate_name=name, held_since=since)
-        for link_id, name, since in rows
-    ]
-
-
-@router.post("/links/{link_id}/hold", response_model=DecisionOut)
-async def decide_held_assessment(
-    link_id: uuid.UUID,
-    body: DecisionIn,
-    user: CurrentUser = Depends(require_capability(caps.DECIDE_PROFILE)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> DecisionOut:
-    """The recruiter's continue or stop on an exam held after the third
-    malpractice attempt (P-33). 409 when nothing is waiting for a decision,
-    so two recruiters pressing different buttons produce one decision."""
-    link, _job = await _staff_link(session, user, link_id, not_found="Assessment not found")
-    ps = (
-        await session.execute(
-            select(ProctoringSession).where(ProctoringSession.job_candidate_link_id == link.id)
-        )
-    ).scalars().first()
-    if ps is None:
-        raise HTTPException(status_code=404, detail="Assessment not found")
-    try:
-        message = await proctoring_hold.decide(
-            session, ps, body.decision,
-            actor_user_id=user.user_id, now=_now(),
-            enqueue=ingestion.enqueue_after_commit(session),
-        )
-    except proctoring_hold.NotHeld:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This assessment is not waiting for a decision.",
-        )
-    await audit(
-        session,
-        tenant_id=user.tenant_id,
-        actor_user_id=user.user_id,
-        action="proctoring_hold_decided",
-        target_type="job_candidate_link",
-        target_id=link.id,
-        metadata={"decision": body.decision},
-    )
-    return DecisionOut(decision=body.decision, message=message)
 
 
 @router.get("/links/{link_id}/report", response_model=ProctoringReportOut)
