@@ -48,7 +48,7 @@ def research_company_profile(user_id: str, tenant_id: str):
                 session,
                 company_research.CompanyFacts(
                     name=tenant.name if tenant else "",
-                    website=tenant.website_domain if tenant else None,
+                    website=(tenant.research_website or tenant.website_domain) if tenant else None,
                     headquarters=tenant.headquarters if tenant else None,
                     industry=tenant.industry if tenant else None,
                     branches=tenant.branches if tenant else None,

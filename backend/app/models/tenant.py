@@ -66,6 +66,9 @@ class Tenant(Base, UUIDPKMixin, CreatedAtMixin):
     # Provider-editable customer metadata. Distinct from `domain` above, which
     # is the immutable internal tenant key derived at onboarding.
     website_domain: Mapped[str | None] = mapped_column(String(255))
+    # The website a company user types on the Company Profile form. Research
+    # input only; no authorisation check reads it (see W-66 security note).
+    research_website: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
 
     # ── Company facts and logo (migration 0155) ──────────────────────────────

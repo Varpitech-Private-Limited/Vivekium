@@ -297,7 +297,7 @@ export default function CompanyProfilePage() {
                 id={`fact-${field.key}`}
                 value={facts[field.key]}
                 placeholder={field.placeholder}
-                readOnly={!canEdit}
+                readOnly={!canEdit || field.key === "company_name"}
                 disabled={busy}
                 onChange={(event) => setFacts({ ...facts, [field.key]: event.target.value })}
               />

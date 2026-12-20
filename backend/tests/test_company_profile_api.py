@@ -206,18 +206,25 @@ def test_research_saves_the_facts_dispatches_and_is_polled_by_its_owner(
     monkeypatch.setattr(web_research, "tavily_extract", _extract)
     monkeypatch.setattr(company_research.llm_router, "chat_completion", _chat)
 
-    started = caller.as_("alpha").post(f"{URL}/me/profile/research", json=FACTS)
+    before = rows("SELECT name, website_domain FROM tenants WHERE id = :t", t=world.tenant)[0]
+    # A renamed company in the request must not rename the tenant (it signs
+    # candidate emails), and the typed website must not reach website_domain
+    # (the mailbox domain allowlist trusts it).
+    started = caller.as_("alpha").post(
+        f"{URL}/me/profile/research", json={**FACTS, "company_name": "Impostor Corp"}
+    )
     assert started.status_code == 202, started.text
     body = started.json()
     assert body["profile"]["website"] == "alpha-labs.example"
     assert body["profile"]["employee_band"] == "51 to 200"
     saved = rows(
-        "SELECT name, website_domain, headquarters, branches, employee_band, industry "
+        "SELECT name, website_domain, research_website, headquarters, branches, employee_band, industry "
         "FROM tenants WHERE id = :t",
         t=world.tenant,
     )[0]
     assert saved == {
-        "name": "Profile Alpha Labs", "website_domain": "alpha-labs.example",
+        "name": before["name"], "website_domain": before["website_domain"],
+        "research_website": "alpha-labs.example",
         "headquarters": "Hyderabad", "branches": "Bengaluru, Pune",
         "employee_band": "51 to 200", "industry": "Technology",
     }

@@ -55,6 +55,7 @@ def _check(types: tuple[str, ...]) -> None:
 
 
 def upgrade() -> None:
+    op.add_column("tenants", sa.Column("research_website", sa.String(255)))
     op.add_column("tenants", sa.Column("headquarters", sa.String(200)))
     op.add_column("tenants", sa.Column("branches", sa.Text()))
     op.add_column("tenants", sa.Column("employee_band", sa.String(30)))

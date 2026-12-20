@@ -210,7 +210,7 @@ async def _company_profile_out(
         tenant_id=tenant_id,
         company_name=tenant.name if tenant else "Vivekium",
         industry=tenant.industry if tenant else None,
-        website=tenant.website_domain if tenant else None,
+        website=(tenant.research_website or tenant.website_domain) if tenant else None,
         headquarters=tenant.headquarters if tenant else None,
         branches=tenant.branches if tenant else None,
         employee_band=tenant.employee_band if tenant else None,
@@ -259,8 +259,13 @@ async def _save_facts(
     tenant = await session.get(Tenant, user.tenant_id)
     if tenant is None:
         raise HTTPException(status_code=404, detail="No company for this account")
-    tenant.name = body.company_name
-    tenant.website_domain = body.website
+    # The tenant name is NOT changed here: it signs candidate emails and the
+    # public employer page, so renaming stays a Provider action. The form shows
+    # it read-only; whatever the request carries is ignored.
+    # NOT website_domain: that column is Provider-controlled and the mailbox
+    # domain allowlist trusts it (mailbox/service.py). A self-typed research
+    # website must never widen which addresses a tenant may connect.
+    tenant.research_website = body.website
     tenant.headquarters = body.headquarters
     tenant.industry = body.industry
     tenant.branches = body.branches
