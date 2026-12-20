@@ -1,6 +1,6 @@
 # Decision register
 
-**Status:** current. **Reviewed:** 2026-10-14 (documentation audit; entries were read against code names, tests and specs, not re-run). **Updated:** 2026-12-20 (leadership, departments and the internal skill matrix, W-54 to W-56); 2026-12-16 (vulnerability report answers, W-32 to W-52); 2026-12-14 (Join and Stay, V-53 to V-58, from the owner's document of 2026-12-11; the earlier rows are unchanged). Earlier: 2026-12-09 (owner answers V-16 to V-52 of 2026-12-09); 2026-12-08 (owner decisions of 2026-11-29 to 2026-12-07, and the 2026-12-08 decisions; the reversed rows moved to [../history/RULINGS.md](../history/RULINGS.md)).
+**Status:** current. **Reviewed:** 2026-10-14 (documentation audit; entries were read against code names, tests and specs, not re-run). **Updated:** 2026-12-21 (owner walkthrough, W-57 to W-71); 2026-12-20 (leadership, departments and the internal skill matrix, W-54 to W-56); 2026-12-16 (vulnerability report answers, W-32 to W-52); 2026-12-14 (Join and Stay, V-53 to V-58, from the owner's document of 2026-12-11; the earlier rows are unchanged). Earlier: 2026-12-09 (owner answers V-16 to V-52 of 2026-12-09); 2026-12-08 (owner decisions of 2026-11-29 to 2026-12-07, and the 2026-12-08 decisions; the reversed rows moved to [../history/RULINGS.md](../history/RULINGS.md)).
 **What this is:** every owner and architecture decision that is in force today, one row each. A decision that was reversed or replaced is not here; it is in [../history/RULINGS.md](../history/RULINGS.md).
 **What this is not:** a place for detail. The "Where" column names the document or test that holds the detail.
 
@@ -15,6 +15,28 @@
 Precedence when two entries disagree: the later dated entry wins; an owner statement beats an inferred rule ([../engineering/documentation-policy.md](../engineering/documentation-policy.md)). Unanswered questions are in [OPEN.md](OPEN.md); an unanswered question is never treated as approved.
 
 ---
+
+## Owner walkthrough of 2026-12-21 (product, website, emails)
+
+From the owner's walkthrough document and spoken notes of 2026-12-21. The document replaces every earlier decision it touches. Status: built on `feat/walkthrough-1`, not released (this line changes when the release record exists).
+
+| ID | Decision | Replaces | Where |
+|---|---|---|---|
+| W-57 | **Job levels are Entry Level, Junior, Managerial, Leadership and CXO,** in that order, in the product and on the website. Stored jobs map by meaning (old Junior to Entry Level, Mid to Junior, Senior to Managerial). The emphasis table follows the new names. | Junior, Mid, Senior, Leadership, CXO (V-38) | `services/vhint/job_settings.py`, [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) |
+| W-58 | **SWOT analysis is removed from the platform completely,** including every input it fed. Any gate that waited for it is void. | SWOT before invitations (J-10 to J-21 part), W-56 "like the SWOT" | [../history/removal-swot-2026-12-21.md](../history/removal-swot-2026-12-21.md) |
+| W-59 | **Assessments are never paused.** Every candidate finishes; warnings, malpractice events and the recording reach the hiring team. | Pause after repeated rule breaks and the Continue or Stop decision | [../spec/PROCTORING.md](../spec/PROCTORING.md) |
+| W-60 | **One agreement before the assessment:** a single tick, "I agree to Vivekium's Terms of Service and Privacy Policy". | The per-item consent checklist and the optional copy request | `components/assessment/assessment-consent-screen.tsx` |
+| W-61 | **Each job names its hiring team:** Recruiter, Hiring Manager, HR Head and Functional Head, with name and email. Internal only, never on the public job description. Compensation and location are captured at creation and shown on the public job description; "At a glance" is removed; the company logo replaces the initials. | Job header initials; no per-job team | `api/jobs.py`, `components/job-posting.tsx` |
+| W-62 | **`/org/candidates` is the only candidates dashboard,** with a job selector; the job page has no Candidates tab. The dashboard is tabular, total by default and per job on request. | Per-job Candidates tab | `frontend/app/(org)/org/candidates/` |
+| W-63 | **Company workspace navigation starts with Company Profile, then Hiring Team** (renamed from Departments and Staff). The org chart is removed. Search covers pages, jobs and candidates; it runs on PostgreSQL, not Elasticsearch, because a search cluster is an infrastructure change (see the verification record). | Departments and Staff, org chart, Ctrl K page search | `frontend/components/app-shell.tsx` |
+| W-64 | **Every company user connects their own mailbox** (Google or Microsoft), authenticated as themselves. The Super Admin restriction and the typed address are removed. | Super Admin only mailbox connection | `api/mailboxes.py` |
+| W-65 | **Sign in offers three roles:** Company, Candidate (the only one with Google) and Vivekium Staff. | Four tabs including Provider and Business dev | `components/login-flow.tsx` |
+| W-66 | **Company research starts from a form** (name, website, headquarters, industry, branches, employees) and drafts the Company Profile; the Super Admin uploads the company logo. Bank Account Details leaves the compliance documents. | Name-only research; seven compliance slots | `services/company_research.py` |
+| W-67 | **Applying starts in the candidate portal:** sign in, complete the profile (autofill from the resume first), then apply. Document readiness is a set of ticks. A fresher sees no employment history. "HR Email" replaces "Departmental email". Candidates may upload a photo. The portal drops Emails, Nominate someone, the privacy notice and data requests; "Privacy Consent" holds the consents (accept or reject) and a PDF copy of the candidate's data. | Long signed-out application form | `frontend/app/apply/`, `frontend/app/(candidate)/portal/` |
+| W-68 | **Candidate emails read like a real company's:** a shortlist says shortlisted and what happens next; a rejection thanks and declines. No reasons, skills, praise or assessment content in any candidate email. | AI-personalised decision emails | [../spec/CANDIDATE_COMMUNICATIONS.md](../spec/CANDIDATE_COMMUNICATIONS.md) |
+| W-69 | **The Trial is a First Time Purchase, valid 30 days, once per company.** Invoices follow the GST tax invoice format. | One-time purchase with three-month roll-over | billing services |
+| W-70 | **The public website says what Vivekium does and why, never how.** No eyebrow labels, no full stops in headings, full-width text, purposeful components, no hero animation, the teal i dots in the logo, the owner's founder and team text, Book Demo with a contact consent tick. | The 7 December landing rule book where it conflicts (L-01, V-35 to V-37 motion exception U-11) | [../product/LANDING_PAGE.md](../product/LANDING_PAGE.md) |
+| W-71 | **Fixes from the 2026-12-20 incidents.** Question preparation no longer holds a database transaction across model calls, a failed preparation is a visible state with retry, and the browser polls a status read instead of the rate-limited start. Company research no longer rejects every draft on a fixed 120-word floor. | | [../verification/](../verification/) |
 
 ## Owner statement of 2026-12-20 (leadership, departments, internal skill matrix)
 
