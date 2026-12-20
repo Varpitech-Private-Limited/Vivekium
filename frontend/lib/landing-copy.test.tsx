@@ -27,7 +27,7 @@ import { LandingPage } from "@/app/(public)/landing-page";
 import ReportPage from "@/app/(public)/report/page";
 import WhyPage from "@/app/(public)/why/page";
 import { MISSING_DETAILS } from "@/components/landing/demo-form";
-import { SAMPLE_CANDIDATE } from "@/components/landing/sample-analysis";
+import { SAMPLE_ANALYSIS } from "@/components/landing/sample-analysis";
 import { LANDING_TITLE, SITE_DESCRIPTION } from "@/lib/site";
 
 const frontend = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -53,13 +53,8 @@ const BANNED: Array<[string, RegExp]> = [
 
 /** The owner's decided lines (LANDING_PAGE.md section 5) that contain a guarded word. */
 const ALLOWED_PHRASES = [
-  "The first thing you read",
-  "The role you would run first",
-  "One job only",
-  "Only your candidates",
-  // The owner's Company page copy (2026-12-19).
+  // The owner's founder line (2026-12-21).
   "a first-of-its-kind AI-driven integrated platform as a service (iPaaS) for hiring",
-  "Only what is relevant.",
 ];
 
 function hits(text: string): string[] {
@@ -93,10 +88,9 @@ describe("the landing page's banned-word lint", () => {
     const texts = [<LandingPage key="home" />, <WhyPage key="why" />, <CompanyPage key="company" />,
       <InvestmentPage key="investment" />, <DemoPage key="demo" />, <ReportPage key="report" />].map(read);
     // A lint that read nothing would pass for ever.
-    expect(texts[0]).toContain("Acquire Human Intelligence.");
-    expect(texts[1]).toContain("Seven purposes. One report.");
-
-    expect(texts[5]).toContain("Priya N.");
+    expect(texts[0]).toContain("Acquire Human Intelligence, autonomously");
+    expect(texts[1]).toContain("What sets Vivekium apart");
+    expect(texts[5]).toContain("Background verification status");
     for (const text of texts) expect(hits(text)).toEqual([]);
     expect(hits(`${LANDING_TITLE}\n${SITE_DESCRIPTION}`)).toEqual([]);
   });
@@ -131,22 +125,24 @@ describe("the landing page's banned-word lint", () => {
     ]) {
       expect(hits(line), line).not.toEqual([]);
     }
-    expect(hits("The hiring manager decides. The first thing you read.")).toEqual([]);
+    expect(hits("The hiring manager decides.")).toEqual([]);
   });
 });
 
-describe("the sample analysis", () => {
-  it("carries no number about the candidate", () => {
-    expect(JSON.stringify(SAMPLE_CANDIDATE)).not.toMatch(/\d/);
+describe("the illustrative V-HINT Analysis", () => {
+  it("carries no number and names no person", () => {
+    expect(JSON.stringify(SAMPLE_ANALYSIS)).not.toMatch(/\d/);
+    expect(Object.keys(SAMPLE_ANALYSIS)).not.toContain("name");
   });
 
-  it("is labelled as fictional, with no progress bar", () => {
-    const home = render(<LandingPage />);
-    expect(pageText()).toContain("V-HINT Analysis · Sample · fictional candidate");
-    home.unmount();
-    render(<ReportPage />);
-    expect(pageText()).toContain("Fictional candidate and sample wording. V-HINT gives an indication. People make the decision.");
-    expect(document.querySelector("progress, [role=progressbar]")).toBeNull();
+  it("is a product render on the home page and /report, with no fictional label and no progress bar", () => {
+    for (const page of [<LandingPage key="home" />, <ReportPage key="report" />]) {
+      const view = render(page);
+      expect(screen.getByRole("img", { name: /Kite chart/ })).toBeTruthy();
+      expect(pageText()).not.toMatch(/fictional|sample wording/i);
+      expect(document.querySelector("progress, [role=progressbar]")).toBeNull();
+      view.unmount();
+    }
   });
 });
 

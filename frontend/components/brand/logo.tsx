@@ -43,6 +43,34 @@ export function LogoGlyph({
   );
 }
 
+/**
+ * An "i" whose dot is the mark's teal centre (owner, 2026-12-21). The letter
+ * is the dotless i of the same face, and the dot is drawn above it.
+ */
+function TealDotI() {
+  return (
+    <span className="relative inline-block">
+      {"\u0131"}
+      <span
+        aria-hidden="true"
+        className="absolute left-1/2 top-[0.1em] h-[0.17em] w-[0.17em] -translate-x-1/2 rounded-full bg-teal-600"
+      />
+    </span>
+  );
+}
+
+/** "Vivekium" in Fraunces, both i dots in the mark's teal. Read as one word. */
+export function Wordmark({ fontSize }: { fontSize: number }) {
+  return (
+    <span className="font-display font-normal leading-none tracking-[-0.03em] text-ink" style={{ fontSize }}>
+      <span className="sr-only">Vivekium</span>
+      <span aria-hidden="true">
+        V<TealDotI />vek<TealDotI />um
+      </span>
+    </span>
+  );
+}
+
 export function Logo({
   variant = "full",
   height = 32,
@@ -68,12 +96,7 @@ export function Logo({
     >
       {mark}
       {variant === "full" ? (
-        <span
-          className="font-display font-normal tracking-[-0.03em] text-ink"
-          style={{ fontSize: Math.max(20, Math.round(height * 0.76)) }}
-        >
-          Vivekium
-        </span>
+        <Wordmark fontSize={Math.max(20, Math.round(height * 0.76))} />
       ) : null}
     </span>
   );

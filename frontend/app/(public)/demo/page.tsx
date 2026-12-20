@@ -6,7 +6,7 @@ import { publicPageMetadata } from "@/lib/site";
 export const metadata: Metadata = publicPageMetadata({
   path: "/demo",
   title: "Book Demo",
-  description: "Thirty minutes. One role.",
+  description: "Book a product demo with the Vivekium team.",
 });
 
 export default function DemoPage() {

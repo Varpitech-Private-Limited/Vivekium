@@ -33,7 +33,7 @@ export const SITE_NAME = "Vivekium";
  * description and as the Organization's `description` in structured data.
  *
  * IT SAYS V-HINT ANALYSIS, AND IT USED TO SAY "PPI Assessment Report". The naming
- * rule (2026-08-23) is that the Tatva Assessment is the PROCESS and the V-HINT
+ * rule (2026-08-23) is that the AI assessment is the PROCESS and the V-HINT
  * Analysis is the DOCUMENT, and that user-visible copy never calls either of
  * them PPI. This string is the default meta description for every page in the
  * product that does not declare one, so the forbidden name was being served on
@@ -41,7 +41,7 @@ export const SITE_NAME = "Vivekium";
  * The `ppi` identifiers in CODE stay exactly as they are; this is copy.
  */
 export const SITE_DESCRIPTION =
-  "Acquire Human Intelligence. Autonomously. Vivekium reads each candidate against what your business needs and gives you an analysis in words.";
+  "Vivekium is a Human Intelligence Acquisition platform by Applied Agentic AI. It matches every candidate to your business, your function and the role, and gives your leaders a V-HINT Analysis to decide with.";
 
 /**
  * How a company gets a ReadyPick workspace: it asks for one.
@@ -150,3 +150,6 @@ export function publicPageMetadata({
     },
   };
 }
+
+/** Varpitech's office, as the Company page and the footer print it. */
+export const COMPANY_ADDRESS = "Tower 9, 13th Floor, Raheja Mindspace, Hitec City, Hyderabad";
