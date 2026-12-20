@@ -244,8 +244,8 @@ export function EmailCompositionModal({
           </FormField>
 
           <p className="text-xs">
-            Sent from your company&apos;s connected mailbox. Connect one in
-            Settings, Company email, before sending.
+            Sent from your own connected mailbox, or from the Vivekium address
+            under your company&apos;s name if you have not connected one.
           </p>
 
           <div className="flex gap-2">

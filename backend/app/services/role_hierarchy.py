@@ -57,7 +57,6 @@ __all__ = [
     "title_of",
     "ROLE_RANK",
     "can_manage",
-    "can_report_to",
     "grantable_capabilities",
     "rank",
     "subordinate_roles",
@@ -220,23 +219,6 @@ def _as_role(role: Role | str | None) -> Role | None:
         return role if isinstance(role, Role) else Role(str(role))
     except ValueError:
         return None
-
-
-def can_report_to(report_role: Role | str | None, manager_role: Role | str | None) -> bool:
-    """Whether a reporting line from `report_role` up to `manager_role` is valid.
-
-    The manager ranks AT OR ABOVE the report, so peers may line up under a team
-    lead. A leaf reports to the Company Owner only and manages nobody, and the
-    Company Owner reports to nobody. The line is for display: it grants nothing.
-    """
-    report, manager = _as_role(report_role), _as_role(manager_role)
-    if report == Role.client:
-        return False
-    if report in LEAF_ROLES:
-        return manager == Role.client
-    if report not in ROLE_RANK or manager not in ROLE_RANK:
-        return False
-    return ROLE_RANK[manager] <= ROLE_RANK[report]
 
 
 def subordinate_roles(actor_role: Role | str | None) -> list[Role]:

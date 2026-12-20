@@ -38,20 +38,11 @@ const mailbox = (o = {}) => ({
   email: "hiring@acme.example",
   display_name: null,
   status: "active",
-  is_default: true,
   reads_replies: true,
   needs_reconnect: false,
   ...o,
 });
-const list = (o = {}) => ({ mailboxes: [], available: ["google", "microsoft"], can_manage: true, ...o });
-
-async function typeAddress(value = "hiring@acme.example") {
-  const input = await screen.findByLabelText("Hiring email address");
-  fireEvent.change(input, { target: { value } });
-  await act(async () => {
-    fireEvent.blur(input);
-  });
-}
+const list = (o = {}) => ({ mailboxes: [], available: ["google", "microsoft"], ...o });
 
 beforeEach(() => {
   api.apiGet.mockReset();
@@ -63,61 +54,51 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("MailboxConnectCard", () => {
-  it("shows one primary button for the detected provider and redirects on connect", async () => {
+  it("asks for no address: the person picks a provider and is sent to sign in as themselves", async () => {
     api.apiGet.mockResolvedValue(list());
-    api.apiPost.mockImplementation(async (path: string) =>
-      path === "/mailboxes/detect"
-        ? { provider: "google", available: ["google", "microsoft"] }
-        : { authorization_url: "https://accounts.example/consent" }
-    );
+    api.apiPost.mockResolvedValue({ authorization_url: "https://accounts.example/consent" });
     const location = { href: "" };
     vi.stubGlobal("location", location);
     render(<MailboxConnectCard />);
-    await typeAddress();
 
-    expect(screen.queryByRole("button", { name: "Connect Microsoft 365" })).toBeNull();
+    await screen.findByRole("button", { name: /Connect Google/ });
+    expect(screen.queryByRole("textbox")).toBeNull();
     await act(async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "Connect Google Workspace" }));
+      fireEvent.click(screen.getByRole("button", { name: /Connect Microsoft/ }));
     });
-    expect(api.apiPost).toHaveBeenCalledWith("/mailboxes/connect", {
-      email: "hiring@acme.example",
-      provider: "google",
-    });
+    expect(api.apiPost).toHaveBeenCalledWith("/mailboxes/connect", { provider: "microsoft" });
     expect(location.href).toBe("https://accounts.example/consent");
     vi.unstubAllGlobals();
   });
 
-  it("offers both providers when undetected, disabling one not set up", async () => {
+  it("disables a provider this deployment cannot connect", async () => {
     api.apiGet.mockResolvedValue(list({ available: ["microsoft"] }));
-    api.apiPost.mockResolvedValue({ provider: null, available: ["microsoft"] });
     render(<MailboxConnectCard />);
-    await typeAddress();
-
-    expect(await screen.findByText(/could not tell which one/)).toBeTruthy();
-    expect(
-      (screen.getByRole("button", { name: "Connect Google Workspace" }) as HTMLButtonElement).disabled
-    ).toBe(true);
+    const google = (await screen.findByRole("button", { name: /Connect Google/ })) as HTMLButtonElement;
+    expect(google.disabled).toBe(true);
     expect(screen.getByText("Not set up on this deployment yet")).toBeTruthy();
-    expect(
-      (screen.getByRole("button", { name: "Connect Microsoft 365" }) as HTMLButtonElement).disabled
-    ).toBe(false);
+    expect((screen.getByRole("button", { name: /Connect Microsoft/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("shows the server sentence when detect refuses the address", async () => {
+  it("shows the server sentence when connect is refused", async () => {
     api.apiGet.mockResolvedValue(list());
-    api.apiPost.mockRejectedValue(new api.ApiError(422, "Use an address on your company domain."));
+    api.apiPost.mockRejectedValue(new api.ApiError(422, "Choose Google or Microsoft."));
     render(<MailboxConnectCard />);
-    await typeAddress("me@gmail.com");
-    expect(await screen.findByText("Use an address on your company domain.")).toBeTruthy();
+    const google = await screen.findByRole("button", { name: /Connect Google/ });
+    await act(async () => {
+      fireEvent.click(google);
+    });
+    expect(await screen.findByText("Choose Google or Microsoft.")).toBeTruthy();
   });
 
-  it("lists a mailbox, and disconnect needs a confirmation before it deletes", async () => {
+  it("shows your mailbox, and disconnect needs a confirmation before it deletes", async () => {
     api.apiGet.mockResolvedValue(list({ mailboxes: [mailbox()] }));
     api.apiDelete.mockResolvedValue(undefined);
     render(<MailboxConnectCard />);
 
     expect(await screen.findByText("Connected")).toBeTruthy();
     expect(screen.getByText(/Replies are read/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Connect Google/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     expect(api.apiDelete).not.toHaveBeenCalled();
     await act(async () => {
@@ -126,7 +107,7 @@ describe("MailboxConnectCard", () => {
     expect(api.apiDelete).toHaveBeenCalledWith("/mailboxes/m-1");
   });
 
-  it("offers Reconnect when the mailbox needs it", async () => {
+  it("reconnects through the same provider, with no address", async () => {
     api.apiGet.mockResolvedValue(
       list({ mailboxes: [mailbox({ status: "needs_reauth", needs_reconnect: true, reads_replies: false })] })
     );
@@ -139,20 +120,15 @@ describe("MailboxConnectCard", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
     });
-    expect(api.apiPost).toHaveBeenCalledWith("/mailboxes/connect", {
-      email: "hiring@acme.example",
-      provider: "google",
-    });
+    expect(api.apiPost).toHaveBeenCalledWith("/mailboxes/connect", { provider: "google" });
     vi.unstubAllGlobals();
   });
 
-  it("is read-only without can_manage", async () => {
-    api.apiGet.mockResolvedValue(list({ can_manage: false, mailboxes: [mailbox()] }));
+  it("never limits connecting to an administrator", async () => {
+    api.apiGet.mockResolvedValue(list());
     render(<MailboxConnectCard />);
-
-    expect(await screen.findByText("Only your company's Super Admin can connect a mailbox.")).toBeTruthy();
-    expect(screen.queryByLabelText("Hiring email address")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+    await screen.findByRole("button", { name: /Connect Google/ });
+    expect(screen.queryByText(/Super Admin/)).toBeNull();
   });
 
   it("renders the callback error as text and clears the query string", async () => {
@@ -168,6 +144,6 @@ describe("MailboxConnectCard", () => {
   it("shows the not-configured state on 503", async () => {
     api.apiGet.mockRejectedValue(new api.ApiError(503, "x"));
     render(<MailboxConnectCard />);
-    expect(await screen.findByText("Company email is not set up on this deployment yet.")).toBeTruthy();
+    expect(await screen.findByText("Mailbox connections are not set up on this deployment yet.")).toBeTruthy();
   });
 });

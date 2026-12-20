@@ -1088,6 +1088,9 @@ def test_the_interview_manager_holds_only_what_section_13_grants() -> None:
         # may say whether it was accurate. Reads nothing more, changes nothing
         # in the pipeline; migration 0150 seeds it.
         caps.GIVE_AI_FEEDBACK,
+        # Owner 2026-12-21 (W-70): every company user connects their own
+        # mailbox. It touches nobody else's data and no pipeline state.
+        caps.CONNECT_OWN_MAILBOX,
     }
     for capability in INTERVIEW_MANAGER_MUST_NOT:
         assert not caps.DEFAULT_PERMISSION_MATRIX[Role.interview_manager].get(
@@ -1294,11 +1297,12 @@ def test_the_leadership_roles_write_nothing_in_the_matrix() -> None:
 
 def test_a_leaders_only_write_is_their_own_leadership_input() -> None:
     """Owner 2026-12-20 (W-54), over the whole grant matrix: everything else a
-    leader holds is a `view_` capability."""
+    leader holds is a `view_` capability, except their own mailbox (W-70,
+    2026-12-21), which writes nothing of the company's."""
     for role in (Role.ceo, Role.md, Role.functional_head):
         held = {cap for cap, allowed in caps.DEFAULT_PERMISSION_MATRIX[role].items() if allowed}
         writes = {capability for capability in held if not capability.startswith("view_")}
-        assert writes == {caps.AUTHOR_LEADERSHIP_INTELLIGENCE}, role.value
+        assert writes == {caps.AUTHOR_LEADERSHIP_INTELLIGENCE, caps.CONNECT_OWN_MAILBOX}, role.value
 
 
 def test_the_recruitment_manager_carries_the_hr_managers_cells() -> None:

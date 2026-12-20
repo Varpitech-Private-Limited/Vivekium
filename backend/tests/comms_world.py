@@ -140,9 +140,11 @@ async def add_mailbox(
     world: World,
     *,
     status: str = "active",
+    owner: uuid.UUID | None = None,
 ) -> uuid.UUID:
-    """A connected company mailbox (W-45: the only way recruiting mail is
-    sent). The sealed token is a placeholder: nothing here calls a provider."""
+    """A mailbox connected by `owner` (the world's recruiter by default): their
+    own mail leaves through it (W-70). The sealed token is a placeholder:
+    nothing here calls a provider."""
     mailbox_id = uuid.uuid4()
     async with sessions() as session:
         async with session.begin():
@@ -152,9 +154,9 @@ async def add_mailbox(
             await session.execute(
                 sa.text(
                     "INSERT INTO mailbox_connections (id, tenant_id, provider, "
-                    " email, provider_subject, status, is_default, "
+                    " email, provider_subject, status, connected_by, "
                     " sealed_refresh_token) "
-                    "VALUES (:id, :tid, 'google', :email, :sub, :status, true, 'x')"
+                    "VALUES (:id, :tid, 'google', :email, :sub, :status, :owner, 'x')"
                 ),
                 {
                     "id": str(mailbox_id),
@@ -162,6 +164,7 @@ async def add_mailbox(
                     "email": f"hr-{mailbox_id.hex[:8]}@corp.comms.test",
                     "sub": mailbox_id.hex,
                     "status": status,
+                    "owner": str(owner or world.recruiter),
                 },
             )
     return mailbox_id

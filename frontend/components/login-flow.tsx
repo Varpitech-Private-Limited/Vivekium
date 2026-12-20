@@ -33,56 +33,38 @@ import { PortalSwitch } from "@/components/portal-switch";
 import { useWakeOnIntent } from "@/lib/wake-on-intent";
 
 /**
- * Which sign-in page this is. The surface is the portal: a candidate page
- * opens the candidate workspace, the company page a company workspace, and the
- * Provider and business development pages their consoles.
+ * Which sign-in page this is: exactly three (owner 2026-12-21, W-73). A
+ * candidate page opens the candidate workspace, the company page a company
+ * workspace, and the Vivekium Staff page the Provider or business development
+ * console, whichever the account's own role is.
  *
- * Google is offered to candidates, the Provider and business development.
- * NEVER on the company page: every company role signs in with an email and
- * password, and the server refuses a Google sign-in for one even when a caller
- * skips this screen (auth spec 2.6 and 8).
+ * Google is offered to candidates ONLY. Every company role and every Vivekium
+ * Staff account signs in with an email and password.
  */
-export type SignInSurface = "candidate" | "company" | "provider" | "bd";
+export type SignInSurface = "candidate" | "company" | "staff";
 
 const PURPOSE: Record<SignInSurface, ExchangePurpose> = {
   candidate: "candidate_login",
   company: "company_login",
-  provider: "provider_login",
-  bd: "bd_login",
-};
-
-const GOOGLE_ALLOWED: Record<SignInSurface, boolean> = {
-  candidate: true,
-  company: false,
-  provider: true,
-  bd: true,
+  staff: "staff_login",
 };
 
 const TITLES: Record<SignInSurface, string> = {
   candidate: "Sign in to Vivekium",
   company: "Sign in to your company workspace",
-  provider: "Provider sign in",
-  bd: "Business development sign in",
+  staff: "Vivekium Staff sign in",
 };
 
 /**
- * `/login`: the candidate sign-in page, which also carries the Provider and
- * business development sign-ins behind `?portal=owner` and `?portal=bd`
- * (each asks its own security check, so the surface is chosen before the
- * check is drawn). `?portal=org` is the company page's sign-in; the company
- * page itself lives at /company/login. `?portal=candidate`, which invitation
- * links carry, is the candidate page.
+ * `/login`: the candidate sign-in page, which also carries the Vivekium Staff
+ * sign-in behind `?portal=staff`. `?portal=org` is the company page's sign-in;
+ * the company page itself lives at /company/login. `?portal=candidate`, which
+ * invitation links carry, is the candidate page.
  */
 export function LoginPageFlow() {
   const portal = useSearchParams().get("portal");
   const surface: SignInSurface =
-    portal === "owner"
-      ? "provider"
-      : portal === "bd"
-        ? "bd"
-        : portal === "org"
-          ? "company"
-          : "candidate";
+    portal === "staff" ? "staff" : portal === "org" ? "company" : "candidate";
   return <LoginFlow key={surface} surface={surface} title={TITLES[surface]} />;
 }
 
@@ -178,8 +160,7 @@ export function LoginFlow({
             failure instanceof ApiError &&
             (failure.status === 409 ||
               failure.status === 404 ||
-              (failure.status === 403 &&
-                (surface === "provider" || surface === "bd")));
+              (failure.status === 403 && surface === "staff"));
           if (!fallThrough) throw failure;
         }
       }
@@ -281,7 +262,7 @@ export function LoginFlow({
           {!resetOpen ? (
             <>
               <PortalSwitch current={surface} />
-              {GOOGLE_ALLOWED[surface] ? (
+              {surface === "candidate" ? (
                 <>
                   <Button
                     type="button"

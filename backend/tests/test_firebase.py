@@ -178,7 +178,7 @@ async def test_owner_google_login_succeeds_for_configured_email() -> None:
     try:
         ident = _identity(provider="google.com", email=get_settings().owner_email.upper())
         async with factory() as session:
-            response, out = await _call(session, ident, monkeypatch, "provider_login")
+            response, out = await _call(session, ident, monkeypatch, "staff_login")
         assert out.user.role == Role.super_admin
         assert "pr_access" in _cookie_names(response)
     finally:

@@ -10,9 +10,8 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-// The CANDIDATE sign-in page (Google or email and password, with a security
-// check). Company team members sign in at /company/login; the Provider and
-// business development sign-ins are `?portal=owner` and `?portal=bd` here.
+// The CANDIDATE sign-in page (Google or email and password). Company team
+// members sign in at /company/login; Vivekium Staff at `?portal=staff` here.
 // Suspense guards the search-param read in the flow.
 export default function LoginPage() {
   return (

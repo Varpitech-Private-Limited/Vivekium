@@ -103,7 +103,6 @@ export default function UpdatesPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Candidate Portal"
         title="Updates"
         description="Everything that has happened on your applications, in one place. If an email ever goes missing, it is still here."
       />

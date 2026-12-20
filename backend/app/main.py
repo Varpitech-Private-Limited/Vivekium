@@ -45,6 +45,7 @@ from app.api import (
     proctoring,
     provider,
     report_access,
+    search,
     ses_events,
     support,
     telemetry,
@@ -212,6 +213,8 @@ app.include_router(emails.router, prefix=f"{API_PREFIX}/emails", tags=["emails"]
 app.include_router(ses_events.router, prefix=API_PREFIX, tags=["ses-events"])
 # Company mailboxes: OAuth to Google Workspace / Microsoft 365 (I-20, 2026-12-14).
 app.include_router(mailboxes.router, prefix=f"{API_PREFIX}/mailboxes", tags=["mailboxes"])
+# The company workspace header search (W-71).
+app.include_router(search.router, prefix=f"{API_PREFIX}/search", tags=["search"])
 app.include_router(pipeline.router, prefix=f"{API_PREFIX}/pipeline", tags=["pipeline"])
 app.include_router(provider.router, prefix=f"{API_PREFIX}/provider", tags=["provider"])
 # Business Development Portal, the fourth portal (/bd in the UI and the API).

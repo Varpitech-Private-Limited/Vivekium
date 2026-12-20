@@ -186,26 +186,26 @@ describe("the company and provider pages", () => {
   const as = (id: string) => update((draft) => void (draft.session.company = id));
 
   it("shows each role the team controls it has, or the reason it has none", async () => {
-    await open("./company/staff/page.tsx");
+    await open("./company/hiring-team/page.tsx");
     expect(screen.getByRole("button", { name: "Deactivate Arjun Sample" })).toBeTruthy();
     cleanup();
     as("p-hr");
-    await open("./company/staff/page.tsx");
+    await open("./company/hiring-team/page.tsx");
     expect(screen.getByRole("button", { name: "Deactivate Arjun Sample" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /(Asha|Vikram|Meera|Gita|Dev|Rahul) Sample|Transfer/ })).toBeNull();
     cleanup();
     as("p-recruiter");
-    await open("./company/staff/page.tsx");
+    await open("./company/hiring-team/page.tsx");
     expect(screen.getByText(/Only the Company Owner, a Company Admin and the HR Head can invite people/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Edit|Deactivate|Permissions|Transfer|Add department|Rename|Remove/ })).toBeNull();
     cleanup();
     as("p-interviewer");
-    await open("./company/staff/page.tsx");
-    expect(screen.getByText("Departments and Staff is not part of your access")).toBeTruthy();
+    await open("./company/hiring-team/page.tsx");
+    expect(screen.getByText("Hiring Team is not part of your access")).toBeTruthy();
   });
 
   it("invites a person from the form", async () => {
-    await open("./company/staff/page.tsx");
+    await open("./company/hiring-team/page.tsx");
     fireEvent.click(screen.getByRole("button", { name: "Add team member" }));
     fireEvent.click(await screen.findByRole("button", { name: "Send invitation" }));
     expect(screen.getByText("Enter a name.")).toBeTruthy();
@@ -217,7 +217,7 @@ describe("the company and provider pages", () => {
   });
 
   it("adds a person under the company's own role name", async () => {
-    await open("./company/staff/page.tsx");
+    await open("./company/hiring-team/page.tsx");
     fireEvent.click(screen.getByRole("button", { name: "Add team member" }));
     await screen.findByLabelText(/^Role/);
     // The form control behind the list: opening the list in a dialog never settles in jsdom.
@@ -236,7 +236,7 @@ describe("the company and provider pages", () => {
   });
 
   it("adds a department, and refuses to remove one somebody heads", async () => {
-    await open("./company/staff/page.tsx");
+    await open("./company/hiring-team/page.tsx");
     fireEvent.change(screen.getByLabelText("New department name"), { target: { value: "Legal" } });
     fireEvent.click(screen.getByRole("button", { name: "Add department" }));
     await screen.findByRole("button", { name: "Remove Legal" });
@@ -290,14 +290,14 @@ describe("the company and provider pages", () => {
     }
   });
 
-  it("joins from the invitation email and appears active on the Departments and Staff page", async () => {
+  it("joins from the invitation email and appears active on the Hiring Team page", async () => {
     await open("./company/join/page.tsx", {}, "?invite=e-12");
     fireEvent.click(screen.getByRole("button", { name: "Accept and join" }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/demo-sim/company"));
     expect(getState().session.company).toBe("staff-nila");
     cleanup();
     as("p-owner");
-    await open("./company/staff/page.tsx");
+    await open("./company/hiring-team/page.tsx");
     expect(screen.queryByRole("button", { name: "Demo: accept the invitation as Nila Sample" })).toBeNull();
   });
 

@@ -225,7 +225,6 @@ export interface StaffMember {
   /** A Functional Head's one department. */
   department_id?: string | null;
   department_name?: string | null;
-  reports_to_id?: string | null;
   /**
    * Whether THE CALLER may edit, re-invite, deactivate or re-permission this
    * person. The server answers it per row; a view-only reader (a CEO or MD)
@@ -240,15 +239,6 @@ export interface StaffMember {
   email_dispatch?: "queued" | null;
 }
 
-/** One person on GET /companies/me/staff/org-chart, with their reports. */
-export interface OrgChartNode {
-  id: string;
-  name: string;
-  role: StaffRole | "client";
-  role_label: string;
-  title: string;
-  reports: OrgChartNode[];
-}
 
 /** Row from GET /companies/me/staff/audit. `summary` is shown verbatim. */
 export interface StaffAuditEntry {

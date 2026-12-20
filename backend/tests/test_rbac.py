@@ -103,14 +103,6 @@ def test_the_flat_model_diverges_only_where_24_says_so() -> None:
         ASSIGN_ROLES,
         # spec-doc6 C7: HR Manager by right, Super Admin by audited override.
         INTEGRITY_DISPOSITION,
-        # 2026-09-05 Corporate Email System spec: registering and verifying a
-        # corporate sender is manager-level work (the organisation-wide pair),
-        # not the Recruiter's; ACTIVATING one stays the Super Admin's alone.
-        "manage_email_senders",
-        # The leadership release (2026-09-29, spec 15) split READ from the
-        # sender list's write, and a role's VIEW grant equals its MANAGE
-        # grant, so the new read diverges exactly where the write already did.
-        "view_email_senders",
         # The staff change log (migration 0152, docs/ROLES.md) is read by the
         # Company Owner and the tier beneath, so not by the Recruiter.
         "view_staff_audit",

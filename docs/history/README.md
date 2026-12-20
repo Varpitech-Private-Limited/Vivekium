@@ -28,6 +28,7 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [removal-codex-graphify-hooks-2026-12-14.md](removal-codex-graphify-hooks-2026-12-14.md) | The Graphify hooks in `.codex/hooks.json` (register row 5) |
 | [removal-job-leaders-2026-12-20.md](removal-job-leaders-2026-12-20.md) | The per-job Leaders tab, guest links, role brief, role gate and reminders (F-04, F-05, F-10; replaced by W-54) |
 | [removal-public-site-rebuild-2026-12-21.md](removal-public-site-rebuild-2026-12-21.md) | The home city drawing (U-11), the explore list, the seven-purpose wheel and the old public sections (founder walkthrough, 2026-12-21) |
+| [removal-org-chart-and-sender-grants-2026-12-21.md](removal-org-chart-and-sender-grants-2026-12-21.md) | The org chart and reporting lines, the Super Admin-only mailbox and its grants, the Ctrl K box, the four sign-in tabs (replaced by W-70 to W-73) |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
 | [LEGACY_RESET_SURVEY.md](LEGACY_RESET_SURVEY.md) | Brief record kept at the path the reset script writes to |
 | [DEVOPS_UPGRADE_2026-12-15.md](DEVOPS_UPGRADE_2026-12-15.md) | The owner's DevOps upgrade brief (findings, target, four phases) and what replaced it |

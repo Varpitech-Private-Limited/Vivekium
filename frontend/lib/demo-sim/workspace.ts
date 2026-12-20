@@ -2,8 +2,8 @@
 // rules (docs/ROLES.md), reports and plans, leadership input, documents and
 // support. Every function edits the draft it is given. One that the server
 // would refuse throws, and `act` then saves nothing.
-import { COMPANY_ROLE_LABELS, canReportTo, manageableRoles, requiresDepartment, seatTitle } from "@/lib/staff-roles";
-import type { ComplianceDocumentType, ComplianceSlot, OrgChartNode, StaffRole, SupportMessage, SupportThreadStatus } from "@/lib/types";
+import { COMPANY_ROLE_LABELS, manageableRoles, requiresDepartment, seatTitle } from "@/lib/staff-roles";
+import type { ComplianceDocumentType, ComplianceSlot, StaffRole, SupportMessage, SupportThreadStatus } from "@/lib/types";
 import { sendEmail } from "./actions";
 import { PLANS, ROLLOVER_MONTHS, TRIAL_DAYS, addMonths, blankWorkspace, gstOn, planExpiry } from "./seed-workspace";
 import { newId } from "./store";
@@ -22,12 +22,13 @@ export interface StaffMember {
   roleTitle?: string;
   /** Department heads only. */
   department: string | null;
-  reportsTo: string | null;
   status: "active" | "invited" | "disabled";
   /** True once the invitation was accepted. */
   joined: boolean;
   /** Permissions set for this person alone; everything else follows the role. */
   pins: Record<string, boolean>;
+  /** Their own connected mailbox (W-70): only they connect or disconnect it. */
+  mailbox?: { email: string; provider: string } | null;
 }
 
 export interface AuditEntry {
@@ -87,7 +88,6 @@ export interface Workspace {
   purchases: Purchase[];
   ledger: Ledger[];
   documents: { type: ComplianceDocumentType; fileName: string; size: number; at: string; by: string }[];
-  mailbox: { email: string; provider: string } | null;
 }
 
 export interface LeadershipInput {
@@ -205,18 +205,16 @@ export const GRANTS: Record<string, readonly CompanyRole[]> = {
   integrity_disposition: HEADS,
   view_intelligence_dashboards: [...TEAM, ...TOP],
   open_support_threads: CHAIN,
-  manage_email_senders: HEADS,
-  authorize_email_senders: OWNER,
   retrieve_disputed_assessment: OWNER,
   view_staff: [...TO_RECRUITER, ...TOP],
   view_compliance_documents: [...TEAM, ...TOP],
-  view_email_senders: [...HEADS, ...TOP],
   author_leadership_intelligence: [...TOP, "functional_head"],
   view_leadership_intelligence: [...OWNER, ...TOP],
   give_ai_feedback: CHAIN,
   transfer_ownership: OWNER,
   view_staff_audit: HEADS,
   manage_departments: OWNER,
+  connect_own_mailbox: EVERYONE,
 };
 
 /** No setting can give these to a role that lacks them by default (RBAC specification, section 24). */
@@ -346,7 +344,7 @@ export function addOwner(draft: DemoState, companyId: string, name: string, emai
   const address = email.trim().toLowerCase();
   if (draft.staff.some((member) => member.email.toLowerCase() === address)) refuse("Someone already uses this email address.");
   const owner: StaffMember = {
-    id: newId("staff"), companyId, name: name.trim(), email: address, phone: "", role: "client", department: null, reportsTo: null, status: "invited", joined: false, pins: {},
+    id: newId("staff"), companyId, name: name.trim(), email: address, phone: "", role: "client", department: null, status: "invited", joined: false, pins: {},
   };
   draft.staff.push(owner);
   return owner;
@@ -369,7 +367,6 @@ export function inviteStaff(draft: DemoState, actorId: string, values: StaffValu
     role: values.role,
     roleTitle: cleanTitle(values.role, values.roleTitle),
     department: requiresDepartment(values.role) ? values.department : null,
-    reportsTo: null,
     status: "invited",
     joined: false,
     pins: {},
@@ -406,31 +403,11 @@ export function acceptInvite(draft: DemoState, id: string, name?: string): void 
   logTeam(draft, member.name, member, "Accepted the invitation.");
 }
 
-/** Who this person may report to: the same level or higher, never themselves or anyone beneath them. */
-export function managersFor(s: DemoState, member: StaffMember, role: CompanyRole = member.role): StaffMember[] {
-  if (role === "client") return [];
-  return teamOf(s, member.companyId).filter((other) => {
-    if (other.status === "disabled" || !canReportTo(role, other.role)) return false;
-    for (let at: StaffMember | undefined = other; at; at = findStaff(s, at.reportsTo)) {
-      if (at.id === member.id) return false;
-    }
-    return true;
-  });
-}
-
-/** Clear every reporting line a role change made invalid. */
-function tidyLines(draft: DemoState, companyId: string): void {
-  for (const member of teamOf(draft, companyId)) {
-    const manager = findStaff(draft, member.reportsTo);
-    if (manager && (member.role === "client" || !canReportTo(member.role, manager.role))) member.reportsTo = null;
-  }
-}
-
 export function editStaff(
   draft: DemoState,
   actorId: string,
   id: string,
-  values: Omit<StaffValues, "email"> & { reportsTo: string | null },
+  values: Omit<StaffValues, "email">,
 ): void {
   const { actor, target } = managed(draft, actorId, id);
   const name = values.name.trim();
@@ -438,22 +415,14 @@ export function editStaff(
   if (!name) refuse("Enter a name.");
   if (!manageableRoles(actor.role).includes(values.role)) refuse("You can only give a role you manage, below your own level.");
   if (requiresDepartment(values.role) && !values.department) refuse("Choose the department they lead.");
-  if (values.reportsTo && values.reportsTo !== target.reportsTo && !managersFor(draft, target, values.role).some((person) => person.id === values.reportsTo)) {
-    refuse("That person cannot be their manager. A manager is at the same level or higher.");
-  }
   const before = { ...target };
   const department = requiresDepartment(values.role) ? values.department : null;
-  Object.assign(target, { name, phone, role: values.role, roleTitle: cleanTitle(values.role, values.roleTitle), department, reportsTo: values.reportsTo });
-  tidyLines(draft, target.companyId);
+  Object.assign(target, { name, phone, role: values.role, roleTitle: cleanTitle(values.role, values.roleTitle), department });
   syncPersona(draft, target);
 
   if (before.name !== name || before.phone !== phone) logTeam(draft, actor.name, target, "Contact details changed.");
   if (titleOf(before) !== titleOf(target) || before.role !== target.role) logTeam(draft, actor.name, target, `Role changed from ${titleOf(before)} to ${titleOf(target)}.`);
   else if (before.department !== department) logTeam(draft, actor.name, target, `Department changed to ${department}.`);
-  if (before.reportsTo !== target.reportsTo) {
-    const manager = findStaff(draft, target.reportsTo);
-    logTeam(draft, actor.name, target, manager ? `Now reports to ${manager.name}.` : "Reports to nobody now.");
-  }
 }
 
 export function setActive(draft: DemoState, actorId: string, id: string, active: boolean): void {
@@ -481,11 +450,9 @@ function passOwnership(draft: DemoState, target: StaffMember, by: string): void 
   if (target === owner) refuse("This person is already the Company Owner.");
   if (target.status !== "active") refuse("Choose a colleague whose account is active.");
   if (owner) {
-    for (const member of teamOf(draft, target.companyId)) if (member.reportsTo === owner.id) member.reportsTo = target.id;
-    Object.assign(owner, { role: "recruitment_manager", roleTitle: undefined, pins: {}, reportsTo: target.id });
+    Object.assign(owner, { role: "recruitment_manager", roleTitle: undefined, pins: {} });
   }
-  Object.assign(target, { role: "client", roleTitle: undefined, pins: {}, reportsTo: null, department: null });
-  tidyLines(draft, target.companyId);
+  Object.assign(target, { role: "client", roleTitle: undefined, pins: {}, department: null });
   if (owner) syncPersona(draft, owner);
   syncPersona(draft, target);
   logTeam(draft, by, target, owner ? `Became the Company Owner. ${owner.name} is now a Company Admin.` : "Became the Company Owner.");
@@ -499,19 +466,6 @@ export function transferOwnership(draft: DemoState, actorId: string, id: string)
 
 export function transferOwnershipAsProvider(draft: DemoState, id: string, by: string): void {
   passOwnership(draft, findStaff(draft, id) ?? refuse("This person is not in the company."), by);
-}
-
-export function orgChart(s: DemoState, companyId: string): OrgChartNode[] {
-  const people = teamOf(s, companyId).filter((member) => member.status !== "disabled");
-  const node = (member: StaffMember): OrgChartNode => ({
-    id: member.id,
-    name: member.name,
-    role: member.role,
-    role_label: titleOf(member),
-    title: titleOf(member) + (member.department ? `, ${member.department}` : ""),
-    reports: people.filter((other) => other.reportsTo === member.id).map(node),
-  });
-  return people.filter((member) => !people.some((other) => other.id === member.reportsTo)).map(node);
 }
 
 /* Departments */

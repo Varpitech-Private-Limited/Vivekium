@@ -1,13 +1,13 @@
-"""Connect a company's own mailbox (Google Workspace or Microsoft 365).
+"""Connect your own mailbox (Google Workspace or Gmail, Microsoft 365 or Outlook).
 
-    enter hiring address -> detect provider -> Connect -> provider consent
-    -> callback -> identity checked -> saved (sealed) -> candidate mail flows
+    choose Google or Microsoft -> provider consent as yourself -> callback
+    -> identity read from the provider -> saved (sealed) -> your mail flows
 
-OAuth consent is the only step the company performs. Connecting and removing a
-mailbox is `authorize_email_senders` (client Super Admin only): choosing the
-address every candidate email speaks from is the same decision as authorising a
-sender, so it is the same grant, not a new capability. Reading is
-`view_email_senders`.
+Every company user connects, reconnects and disconnects THEIR OWN mailbox
+(owner 2026-12-21, W-70) under `connect_own_mailbox`. The address is the
+account the person signed in to at the provider, never typed, so there is no
+"different account" to refuse. Each route sees only the caller's own
+connections; another person's, in this company or another, is a 404.
 
 Nothing here returns a token, a sealed token or an authorization code.
 """
@@ -23,14 +23,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, get_tenant_db, require_capability, require_organisation_wide
+from app.api.deps import CurrentUser, get_tenant_db, require_capability
 from app.core.config import get_settings
 from app.models.mailbox import MailboxConnection
 from app.models.tenant import Tenant
+from app.models.user import User
 from app.services import capabilities as caps
 from app.services.mailbox import service
 from app.services.mailbox.base import PROVIDERS
-from app.services.mailbox.detect import detect_provider
 from app.services.mailbox.registry import ProviderNotConfigured, configured_providers
 from app.services.rate_limit import rate_limit
 
@@ -38,20 +38,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-class DetectIn(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-
-
-class DetectOut(BaseModel):
-    #: "google", "microsoft", or null when the person must choose.
-    provider: str | None
-    #: Providers this deployment can connect right now.
-    available: list[str]
-
-
 class ConnectIn(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-    provider: str
+    provider: str = Field(max_length=20)
 
 
 class ConnectOut(BaseModel):
@@ -64,16 +52,16 @@ class MailboxOut(BaseModel):
     email: str
     display_name: str | None
     status: str
-    is_default: bool
     #: Whether candidate replies are synchronised for this mailbox.
     reads_replies: bool
     needs_reconnect: bool
 
 
 class MailboxListOut(BaseModel):
+    #: The caller's own live connection, at most one.
     mailboxes: list[MailboxOut]
+    #: Providers this deployment can connect right now.
     available: list[str]
-    can_manage: bool
 
 
 def _out(row: MailboxConnection) -> MailboxOut:
@@ -83,7 +71,6 @@ def _out(row: MailboxConnection) -> MailboxOut:
         email=row.email,
         display_name=row.display_name,
         status=row.status,
-        is_default=row.is_default,
         reads_replies=row.can_read,
         needs_reconnect=row.status == "needs_reauth",
     )
@@ -98,46 +85,21 @@ async def _tenant(session: AsyncSession, user: CurrentUser) -> Tenant:
 
 @router.get("", response_model=MailboxListOut)
 async def list_mailboxes(
-    user: CurrentUser = Depends(require_organisation_wide(caps.VIEW_EMAIL_SENDERS)),
+    user: CurrentUser = Depends(require_capability(caps.CONNECT_OWN_MAILBOX)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> MailboxListOut:
-    from app.services import rbac  # noqa: PLC0415
-
     rows = (
         await session.execute(
             select(MailboxConnection)
-            .where(MailboxConnection.tenant_id == user.tenant_id, MailboxConnection.status != "disconnected")
+            .where(
+                MailboxConnection.tenant_id == user.tenant_id,
+                MailboxConnection.connected_by == user.user_id,
+                MailboxConnection.status != "disconnected",
+            )
             .order_by(MailboxConnection.created_at)
         )
     ).scalars().all()
-    can_manage = await rbac.has_capability(
-        session, user.tenant_id, user.role, caps.AUTHORIZE_EMAIL_SENDERS, user.user_id
-    )
-    return MailboxListOut(
-        mailboxes=[_out(r) for r in rows], available=configured_providers(), can_manage=can_manage
-    )
-
-
-@router.post(
-    "/detect",
-    response_model=DetectOut,
-    dependencies=[Depends(rate_limit("mailbox_detect", limit=30, window=3600))],
-)
-async def detect(
-    body: DetectIn,
-    user: CurrentUser = Depends(require_capability(caps.AUTHORIZE_EMAIL_SENDERS)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> DetectOut:
-    try:
-        email = service.normalise_email(body.email)
-    except service.MailboxRefused as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
-    try:
-        service._assert_company_domain(await _tenant(session, user), email)  # noqa: SLF001
-    except service.MailboxRefused as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
-    result = await detect_provider(email)
-    return DetectOut(provider=result.provider, available=configured_providers())
+    return MailboxListOut(mailboxes=[_out(r) for r in rows], available=configured_providers())
 
 
 @router.post(
@@ -147,15 +109,19 @@ async def detect(
 )
 async def connect(
     body: ConnectIn,
-    user: CurrentUser = Depends(require_capability(caps.AUTHORIZE_EMAIL_SENDERS)),
+    user: CurrentUser = Depends(require_capability(caps.CONNECT_OWN_MAILBOX)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> ConnectOut:
     if body.provider not in PROVIDERS:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose Google or Microsoft.")
     tenant = await _tenant(session, user)
+    me = await session.get(User, user.user_id)
     try:
         url = service.begin_connect(
-            tenant=tenant, user_id=user.user_id, email=body.email, provider=body.provider
+            tenant=tenant,
+            user_id=user.user_id,
+            login_hint=me.email if me is not None else None,
+            provider=body.provider,
         )
     except service.MailboxRefused as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
@@ -170,7 +136,7 @@ async def oauth_callback(
     code: str | None = Query(default=None, max_length=2048),
     state: str | None = Query(default=None, max_length=4096),
     error: str | None = Query(default=None, max_length=200),
-    user: CurrentUser = Depends(require_capability(caps.AUTHORIZE_EMAIL_SENDERS)),
+    user: CurrentUser = Depends(require_capability(caps.CONNECT_OWN_MAILBOX)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> RedirectResponse:
     """The provider sends the browser here. The session cookie (SameSite=Lax,
@@ -208,12 +174,17 @@ def _back(*, connected: bool, reason: str | None, reads: bool = False) -> Redire
 @router.delete("/{mailbox_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_mailbox(
     mailbox_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.AUTHORIZE_EMAIL_SENDERS)),
+    user: CurrentUser = Depends(require_capability(caps.CONNECT_OWN_MAILBOX)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> None:
     row = await session.get(MailboxConnection, mailbox_id)
-    # A mailbox outside the tenant is a 404, never a 403: existence is not
-    # confirmed across tenants.
-    if row is None or row.tenant_id != user.tenant_id or row.status == "disconnected":
+    # Another person's mailbox, in this company or another, is a 404, never a
+    # 403: existence is not confirmed to anybody but its owner.
+    if (
+        row is None
+        or row.tenant_id != user.tenant_id
+        or row.connected_by != user.user_id
+        or row.status == "disconnected"
+    ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Mailbox not found")
     await service.disconnect(session, row, actor_user_id=user.user_id)

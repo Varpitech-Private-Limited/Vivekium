@@ -25,8 +25,9 @@ logger = logging.getLogger(__name__)
 PORTAL_TO_FILTER = {
     "candidate": "candidate",
     "company": "org",
-    "provider": "owner",
-    "bd": "bd",
+    # The demo has no Provider seat: a Vivekium Staff demo sign-in is a
+    # business development seat.
+    "staff": "bd",
 }
 
 #: A developer-set secret shorter than this never opens the demo.

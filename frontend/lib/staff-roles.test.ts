@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   COMPANY_ROLE_LABELS,
   LEADERSHIP_ROLES,
-  canReportTo,
   isPlausiblePhone,
   manageableRoles,
   requiresDepartment,
@@ -48,20 +47,6 @@ describe("manageableRoles mirrors services/role_hierarchy", () => {
   });
 });
 
-describe("canReportTo mirrors role_hierarchy.can_report_to", () => {
-  it("accepts the same level or higher", () => {
-    expect(canReportTo("recruiter", "client")).toBe(true);
-    expect(canReportTo("recruiter", "recruiter")).toBe(true);
-    expect(canReportTo("hiring_manager", "recruiter")).toBe(true);
-  });
-
-  it("refuses a lower level, and any manager but the owner for a leader", () => {
-    expect(canReportTo("recruiter", "hiring_manager")).toBe(false);
-    expect(canReportTo("recruiter", "ceo")).toBe(false);
-    expect(canReportTo("ceo", "recruitment_manager")).toBe(false);
-    expect(canReportTo("ceo", "client")).toBe(true);
-  });
-});
 
 describe("the staff form's rules", () => {
   it("requires a department for a Functional Head only", () => {

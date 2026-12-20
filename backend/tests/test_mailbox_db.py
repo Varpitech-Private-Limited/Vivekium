@@ -121,11 +121,11 @@ async def _tenant(session, _label=None) -> Tenant:
     return await session.get(Tenant, tid)
 
 
-async def _connection(session, tenant, *, email=None, subject=None, status="active", can_read=True):
+async def _connection(session, tenant, *, email=None, subject=None, status="active", can_read=True, owner=None):
     row = MailboxConnection(
         id=uuid.uuid4(), tenant_id=tenant.id, provider="google", email=email or f"admin@{tenant.domain}",
         provider_subject=subject or uuid.uuid4().hex, status=status, can_read=can_read,
-        is_default=status == "active", granted_scopes=[], sealed_refresh_token="",
+        granted_scopes=[], sealed_refresh_token="", connected_by=owner,
     )
     row.sealed_refresh_token = crypto.seal("rt", binding=str(row.id))
     session.add(row)
@@ -192,7 +192,7 @@ async def test_revoked_consent_fails_the_email_and_flags_the_mailbox(fake):
             fake.send_error = AuthRevoked()
             out = await outbound.deliver(s, log)
             assert out["error"] == service.REAUTH_ERROR and log.status == "failed"
-            assert c.status == "needs_reauth" and c.is_default is False
+            assert c.status == "needs_reauth"
             await s.rollback()
     finally:
         await engine.dispose()
@@ -231,8 +231,6 @@ async def test_another_tenants_mailbox_can_never_carry_this_tenants_email(fake):
             log = await _email(s, mine, foreign)  # a row pointing at someone else's mailbox
             out = await outbound.deliver(s, log)
             assert out["error"] == "mailbox_missing" and not fake.sent
-            assert await service.active_connection(s, mine.id) is None
-            assert (await service.active_connection(s, mine.id, foreign.id)) is None
             await s.rollback()
     finally:
         await engine.dispose()
@@ -377,15 +375,15 @@ async def test_a_send_only_mailbox_is_not_synced(fake):
 # ── Connecting ──────────────────────────────────────────────────────────────
 
 
-def _state(tenant, user, email=None, provider="google"):
-    return crypto.seal_state({"t": str(tenant.id), "u": str(user), "p": provider, "e": email or f"admin@{tenant.domain}", "v": "ver"}, purpose=service.STATE_PURPOSE)
+def _state(tenant, user, provider="google"):
+    return crypto.seal_state({"t": str(tenant.id), "u": str(user), "p": provider, "v": "ver"}, purpose=service.STATE_PURPOSE)
 
 
-async def _user(session, tenant) -> uuid.UUID:
+async def _user(session, tenant, role="client") -> uuid.UUID:
     uid = uuid.uuid4()
     await session.execute(
-        text("INSERT INTO users (id, tenant_id, role, email, status, auth_providers) VALUES (:i, :t, 'client', :e, 'active', '[]'::jsonb)"),
-        {"i": str(uid), "t": str(tenant.id), "e": f"u{uid.hex[:6]}@{tenant.domain}"},
+        text("INSERT INTO users (id, tenant_id, role, email, status, auth_providers) VALUES (:i, :t, :r, :e, 'active', '[]'::jsonb)"),
+        {"i": str(uid), "t": str(tenant.id), "r": role, "e": f"u{uid.hex[:6]}@{tenant.domain}"},
     )
     return uid
 
@@ -401,7 +399,7 @@ async def test_connect_saves_a_sealed_token_for_the_verified_identity(fake):
             fake.identity_email = f"admin@{t.domain}"
             done = await service.complete_connect(s, tenant=t, user_id=uid, provider="google", state=_state(t, uid), code="code")
             c = done.connection
-            assert (c.email, c.status, c.is_default, c.can_read) == (f"admin@{t.domain}", "active", True, True)
+            assert (c.email, c.status, c.connected_by, c.can_read) == (f"admin@{t.domain}", "active", uid, True)
             assert "rt-1" not in c.sealed_refresh_token and crypto.unseal(c.sealed_refresh_token, binding=str(c.id)) == "rt-1"
             await s.rollback()
     finally:
@@ -409,7 +407,7 @@ async def test_connect_saves_a_sealed_token_for_the_verified_identity(fake):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["wrong_account", "other_domain", "no_send_scope", "no_refresh", "foreign_state", "bad_state"])
+@pytest.mark.parametrize("case", ["other_domain", "no_send_scope", "no_refresh", "foreign_state", "bad_state"])
 async def test_connect_refusals(fake, case):
     engine, factory = await _engine_or_skip()
     try:
@@ -419,11 +417,8 @@ async def test_connect_refusals(fake, case):
             uid = await _user(s, t)
             state = _state(t, uid)
             fake.identity_email = f"admin@{t.domain}"
-            if case == "wrong_account":
-                fake.identity_email = f"someone.else@{t.domain}"
-            elif case == "other_domain":
+            if case == "other_domain":
                 fake.identity_email = "admin@other.test"
-                state = _state(t, uid, email="admin@other.test")
             elif case == "no_send_scope":
                 fake.scopes = ("openid", "email")
             elif case == "no_refresh":
@@ -460,6 +455,78 @@ async def test_a_mailbox_live_in_one_company_cannot_be_connected_by_another(fake
 
 
 @pytest.mark.asyncio
+async def test_the_address_is_the_signed_in_account_never_a_typed_one(fake):
+    """W-70: whatever company account the person signs in to IS the mailbox;
+    there is no typed address for it to mismatch."""
+    engine, factory = await _engine_or_skip()
+    try:
+        async with factory() as s:
+            await _scope(s)
+            t = await _tenant(s)
+            uid = await _user(s, t)  # signs in to Vivekium as u....@domain
+            fake.identity_email = f"hiring@{t.domain}"
+            done = await service.complete_connect(s, tenant=t, user_id=uid, provider="google", state=_state(t, uid), code="c")
+            assert (done.connection.email, done.connection.connected_by) == (f"hiring@{t.domain}", uid)
+            await s.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_nobody_takes_over_a_colleagues_mailbox(fake):
+    engine, factory = await _engine_or_skip()
+    try:
+        async with factory() as s:
+            await _scope(s)
+            t = await _tenant(s)
+            owner, colleague = await _user(s, t), await _user(s, t, "recruiter")
+            theirs = await _connection(s, t, email=f"hiring@{t.domain}", subject="sub-1", owner=owner)
+            fake.identity_email = f"hiring@{t.domain}"
+            with pytest.raises(service.MailboxRefused, match="Someone else"):
+                await service.complete_connect(s, tenant=t, user_id=colleague, provider="google",
+                                               state=_state(t, colleague), code="c")
+            assert (theirs.connected_by, theirs.status) == (owner, "active")
+            await s.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_second_address_replaces_the_persons_first(fake):
+    engine, factory = await _engine_or_skip()
+    try:
+        async with factory() as s:
+            await _scope(s)
+            t = await _tenant(s)
+            uid = await _user(s, t)
+            first = await _connection(s, t, email=f"one@{t.domain}", owner=uid)
+            fake.identity_email, fake.subject = f"two@{t.domain}", "sub-two"
+            done = await service.complete_connect(s, tenant=t, user_id=uid, provider="google", state=_state(t, uid), code="c")
+            assert first.status == "disconnected" and first.sealed_refresh_token == ""
+            assert (await service.sending_connection(s, t.id, uid)).id == done.connection.id
+            await s.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_each_person_sends_through_their_own_mailbox_only(fake):
+    engine, factory = await _engine_or_skip()
+    try:
+        async with factory() as s:
+            await _scope(s)
+            t = await _tenant(s)
+            owner, colleague = await _user(s, t), await _user(s, t, "recruiter")
+            theirs = await _connection(s, t, owner=owner)
+            assert (await service.sending_connection(s, t.id, owner)).id == theirs.id
+            assert await service.sending_connection(s, t.id, colleague) is None
+            assert await service.sending_connection(s, t.id, None) is None
+            await s.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_reconnect_requeues_recent_reauth_failures_and_disconnect_destroys_the_token(fake, monkeypatch):
     from app.services import email_outbox
 
@@ -477,7 +544,7 @@ async def test_reconnect_requeues_recent_reauth_failures_and_disconnect_destroys
             await _scope(s)
             t = await _tenant(s)
             uid = await _user(s, t)
-            old = await _connection(s, t, status="needs_reauth")
+            old = await _connection(s, t, status="needs_reauth", owner=uid)
             log = await _email(s, t, old)
             log.status, log.error = "failed", service.REAUTH_ERROR
             await s.flush()
@@ -564,15 +631,16 @@ async def test_a_mailbox_needing_reconnect_holds_company_mail_instead_of_falling
         async with factory() as s:
             await _scope(s)
             t = await _tenant(s)
-            c = await _connection(s, t, status="needs_reauth")
-            assert (await service.active_connection(s, t.id)) is None
-            stamped = await service.sending_connection(s, t.id)
+            uid = await _user(s, t)
+            c = await _connection(s, t, status="needs_reauth", owner=uid)
+            stamped = await service.sending_connection(s, t.id, uid)
             assert stamped is not None and stamped.id == c.id
             log = await _email(s, t, stamped)
             assert (await outbound.deliver(s, log))["error"] == service.REAUTH_ERROR
             gone = await _tenant(s)
-            await _connection(s, gone, status="disconnected")
-            assert await service.sending_connection(s, gone.id) is None  # truly none: platform path
+            owner = await _user(s, gone)
+            await _connection(s, gone, status="disconnected", owner=owner)
+            assert await service.sending_connection(s, gone.id, owner) is None  # truly none: platform path
             await s.rollback()
     finally:
         await engine.dispose()

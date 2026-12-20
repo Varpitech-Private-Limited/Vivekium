@@ -25,9 +25,9 @@ THE RESOURCE
 `/api/v1/mailboxes` (the registered-sender resource this file used to drive
 was removed on 2026-12-16, W-45). It is tenant-scoped, capability-gated AND
 rate limited, which is what makes all five reachable on one surface. Two of
-its routes are used: `POST /detect` for 401, 403, 422 and 429, and
+its routes are used: `POST /connect` for 401, 403, 422 and 429, and
 `DELETE /{id}` for 404, because a collection endpoint has no id to make
-cross-tenant.
+cross-tenant (or, since W-70, cross-person).
 
 WHAT NEEDS A DATABASE AND WHAT DOES NOT
 -----------------------------------------
@@ -70,8 +70,8 @@ from app.models.enums import Role
 from app.services import capabilities as caps
 
 MAILBOXES = "/api/v1/mailboxes"
-DETECT = f"{MAILBOXES}/detect"
-LIMIT = 30  # mailbox_detect: 30 per 3600 seconds
+CONNECT = f"{MAILBOXES}/connect"
+LIMIT = 20  # mailbox_connect: 20 per 3600 seconds
 
 
 def _run(coro):
@@ -136,7 +136,7 @@ def test_an_anonymous_request_is_401_and_not_403(limiter_off) -> None:
     """
     with TestClient(app) as http:
         refused = http.post(
-            DETECT, json={"email": "hr@sarkarcorp.com"}
+            CONNECT, json={"provider": "google"}
         )
     assert refused.status_code == 401, refused.text
 
@@ -147,8 +147,8 @@ def test_a_garbage_cookie_is_401_and_never_a_500(limiter_off) -> None:
     an error page."""
     with TestClient(app) as http:
         refused = http.post(
-            DETECT,
-            json={"email": "hr@sarkarcorp.com"},
+            CONNECT,
+            json={"provider": "google"},
             cookies={"pr_access": "not-a-jwt-at-all"},
         )
     assert refused.status_code == 401, refused.text
@@ -181,7 +181,7 @@ def test_a_session_from_another_portal_is_403_and_not_401(
     try:
         with TestClient(app) as http:
             refused = http.post(
-                DETECT, json={"email": "hr@sarkarcorp.com"}
+                CONNECT, json={"provider": "google"}
             )
     finally:
         app.dependency_overrides.clear()
@@ -221,10 +221,10 @@ def test_the_route_is_actually_rate_limited() -> None:
     limited = [
         route
         for route in mailboxes_api.router.routes
-        if getattr(route, "path", None) == "/detect"
+        if getattr(route, "path", None) == "/connect"
         and "POST" in getattr(route, "methods", set())
     ]
-    assert limited, "the detect POST is gone"
+    assert limited, "the connect POST is gone"
     names = [
         getattr(dependency.call, "__qualname__", "")
         for dependency in limited[0].dependant.dependencies
@@ -248,9 +248,9 @@ def test_over_the_limit_is_429_with_a_retry_after(
     # call would reset the window on every request and report 401 for ever,
     # which is the exact shape of a limiter test that measures nothing.
     monkeypatch.setattr(kv, "add", _FakeCounter())
-    body = {"email": "hr@sarkarcorp.com"}
+    body = {"provider": "google"}
     with TestClient(app) as http:
-        statuses = [http.post(DETECT, json=body).status_code for _ in range(LIMIT + 1)]
+        statuses = [http.post(CONNECT, json=body).status_code for _ in range(LIMIT + 1)]
 
     # THE ORDERING ASSERTION. The first LIMIT are 401, which proves the
     # limiter ran BEFORE authentication and let them through rather than never
@@ -259,7 +259,7 @@ def test_over_the_limit_is_429_with_a_retry_after(
     assert statuses[LIMIT] == 429, statuses
 
     with TestClient(app) as http:
-        final = http.post(DETECT, json=body)
+        final = http.post(CONNECT, json=body)
     assert final.status_code == 429
     # A caller told to back off needs to know for how long, and by how much
     # they overshot.
@@ -275,8 +275,10 @@ class World:
     def __init__(self) -> None:
         self.tenant_a = uuid.uuid4()
         self.tenant_b = uuid.uuid4()
-        self.allowed = uuid.uuid4()      # holds AUTHORIZE_EMAIL_SENDERS
-        self.refused = uuid.uuid4()      # does not
+        self.allowed = uuid.uuid4()      # holds CONNECT_OWN_MAILBOX
+        self.refused = uuid.uuid4()      # pinned without it
+        self.colleague = uuid.uuid4()    # same tenant as `allowed`
+        self.mailbox_a = uuid.uuid4()    # the colleague's own mailbox
         self.mailbox_b = uuid.uuid4()    # tenant B's connected mailbox
 
 
@@ -311,44 +313,49 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
                                 "domain": f"{tid.hex[:10]}.contract.test",
                             },
                         )
-                    # `client` is the tenant Super Admin and holds the
-                    # capability; `hiring_manager` is the lowest staff role
-                    # and does not. Both are real roles, so the 403 comes from
-                    # the seeded permission data rather than from a fixture
-                    # that invented a role nobody has.
-                    for uid, tid, role in (
-                        (w.allowed, w.tenant_a, "client"),
-                        (w.refused, w.tenant_a, "hiring_manager"),
+                    # Every company role holds the capability (W-70), so the
+                    # 403 comes from a per-person pin: real permission data,
+                    # not a fixture that invented a role nobody has.
+                    for uid, tid, role, pins in (
+                        (w.allowed, w.tenant_a, "client", None),
+                        (w.refused, w.tenant_a, "hiring_manager", '{"connect_own_mailbox": false}'),
+                        (w.colleague, w.tenant_a, "recruiter", None),
                     ):
                         await session.execute(
                             sa.text(
                                 "INSERT INTO users (id, tenant_id, email, "
-                                " full_name, role, status) "
+                                " full_name, role, status, permissions_json) "
                                 "VALUES (:id, :tid, :email, 'Priya Raman', "
-                                " :role, 'active')"
+                                " :role, 'active', CAST(:pins AS jsonb))"
                             ),
                             {
                                 "id": str(uid),
                                 "tid": str(tid),
                                 "email": f"{uid.hex[:10]}@contract.test",
                                 "role": role,
+                                "pins": pins,
                             },
                         )
-                    await session.execute(
-                        sa.text(
-                            "INSERT INTO mailbox_connections "
-                            "(id, tenant_id, provider, email, provider_subject, "
-                            " status, sealed_refresh_token) "
-                            "VALUES (:id, :tid, 'google', :email, :sub, "
-                            " 'active', 'x')"
-                        ),
-                        {
-                            "id": str(w.mailbox_b),
-                            "sub": w.mailbox_b.hex,
-                            "tid": str(w.tenant_b),
-                            "email": f"hr@{w.tenant_b.hex[:10]}.example.com",
-                        },
-                    )
+                    for mailbox, tid, owner in (
+                        (w.mailbox_a, w.tenant_a, w.colleague),
+                        (w.mailbox_b, w.tenant_b, None),
+                    ):
+                        await session.execute(
+                            sa.text(
+                                "INSERT INTO mailbox_connections "
+                                "(id, tenant_id, provider, email, provider_subject, "
+                                " status, sealed_refresh_token, connected_by) "
+                                "VALUES (:id, :tid, 'google', :email, :sub, "
+                                " 'active', 'x', :owner)"
+                            ),
+                            {
+                                "id": str(mailbox),
+                                "sub": mailbox.hex,
+                                "tid": str(tid),
+                                "email": f"hr@{tid.hex[:10]}.example.com",
+                                "owner": str(owner) if owner else None,
+                            },
+                        )
 
     async def _teardown() -> None:
         async with sessions() as session:
@@ -416,10 +423,10 @@ def test_a_caller_without_the_capability_is_403_and_names_it(
     detail for exactly that reason."""
     client.acting_as(world.refused, world.tenant_a, Role.hiring_manager)
     refused = client.http.post(
-        DETECT, json={"email": "hr@sarkarcorp.com"}
+        CONNECT, json={"provider": "google"}
     )
     assert refused.status_code == 403, refused.text
-    assert caps.AUTHORIZE_EMAIL_SENDERS in refused.json()["detail"]
+    assert caps.CONNECT_OWN_MAILBOX in refused.json()["detail"]
 
 
 def test_another_tenants_mailbox_is_404_and_not_403(
@@ -437,12 +444,27 @@ def test_another_tenants_mailbox_is_404_and_not_403(
     assert refused.json() == imaginary.json()
 
 
+def test_a_colleagues_mailbox_is_404_and_stays_connected(
+    client: Caller, world: World
+) -> None:
+    """W-70: a mailbox belongs to the person who connected it. The company's
+    Super Admin cannot list or remove a colleague's, and is told nothing."""
+    listed = client.http.get(MAILBOXES)
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["mailboxes"] == []
+    refused = client.http.delete(f"{MAILBOXES}/{world.mailbox_a}")
+    assert refused.status_code == 404, refused.text
+
+    client.acting_as(world.colleague, world.tenant_a, Role.recruiter)
+    mine = client.http.get(MAILBOXES).json()["mailboxes"]
+    assert [m["id"] for m in mine] == [str(world.mailbox_a)]
+
+
 @pytest.mark.parametrize(
     ("label", "body"),
     [
-        ("missing_email", {}),
-        ("empty_email", {"email": ""}),
-        ("wrong_type", {"email": ["hr@sarkarcorp.com"]}),
+        ("missing_provider", {}),
+        ("wrong_type", {"provider": ["google"]}),
         ("not_an_object", []),
     ],
 )
@@ -456,25 +478,23 @@ def test_an_invalid_body_is_422_and_not_500(
     the shape that most often produces a 500 in a handler that indexes the
     payload before validating it.
     """
-    refused = client.http.post(DETECT, json=body)
+    refused = client.http.post(CONNECT, json=body)
     assert refused.status_code == 422, (label, refused.status_code, refused.text)
 
 
 def test_a_business_rule_refusal_is_also_422_and_carries_its_reason(
     client: Caller, world: World
 ) -> None:
-    """A free-provider mailbox is well-formed and still unacceptable.
+    """A provider name that is well-formed and not one we connect.
 
     Asserted beside the schema failures because the two must agree on a status
     for the client to have one error path: a caller that handled 422 as "fix
     your JSON" and got a 400 here would show the user a parser error instead
-    of the sentence explaining why a gmail address cannot send for a company.
+    of the sentence saying what to choose.
     """
-    refused = client.http.post(
-        DETECT, json={"email": "rahul.sarkar@gmail.com"}
-    )
+    refused = client.http.post(CONNECT, json={"provider": "yahoo"})
     assert refused.status_code == 422, refused.text
-    assert "gmail.com" in str(refused.json()["detail"])
+    assert "Google or Microsoft" in str(refused.json()["detail"])
 
 
 def test_a_valid_request_from_an_authorized_caller_succeeds(
@@ -487,17 +507,26 @@ def test_a_valid_request_from_an_authorized_caller_succeeds(
     outage, and it is what makes the 403 a permission answer rather than a
     broken endpoint.
     """
-    from types import SimpleNamespace
+    from cryptography.fernet import Fernet
 
-    async def _google(_email):  # no DNS lookup from a test
-        return SimpleNamespace(provider="google")
+    from app.services.mailbox import service as mailbox_service
 
-    monkeypatch.setattr(mailboxes_api, "detect_provider", _google)
-    found = client.http.post(
-        DETECT, json={"email": f"hr@{world.tenant_a.hex[:10]}.contract.test"}
-    )
+    hints: list = []
+
+    class _Google:
+        def authorization_url(self, **kw):
+            hints.append(kw["login_hint"])
+            return "https://accounts.example/auth"
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "mailbox_token_keys", Fernet.generate_key().decode())
+    monkeypatch.setattr(settings, "mailbox_oauth_redirect_base", "https://api.example.test")
+    monkeypatch.setattr(mailbox_service, "get_provider", lambda _name: _Google())
+    found = client.http.post(CONNECT, json={"provider": "google"})
     assert found.status_code == 200, found.text
-    assert found.json()["provider"] == "google"
+    assert found.json()["authorization_url"] == "https://accounts.example/auth"
+    # Nothing typed: the provider is only nudged toward the person's own account.
+    assert hints == [f"{world.allowed.hex[:10]}@contract.test"]
 
 
 def test_all_five_refusals_are_distinct_on_this_one_resource(
@@ -519,7 +548,7 @@ def test_all_five_refusals_are_distinct_on_this_one_resource(
     try:
         with TestClient(app) as anonymous:
             observed["401 unauthenticated"] = anonymous.post(
-                DETECT, json={"email": "hr@sarkarcorp.com"}
+                CONNECT, json={"provider": "google"}
             ).status_code
     finally:
         app.dependency_overrides.clear()
@@ -527,7 +556,7 @@ def test_all_five_refusals_are_distinct_on_this_one_resource(
 
     client.acting_as(world.refused, world.tenant_a, Role.hiring_manager)
     observed["403 unauthorized"] = client.http.post(
-        DETECT, json={"email": "hr@sarkarcorp.com"}
+        CONNECT, json={"provider": "google"}
     ).status_code
 
     client.acting_as(world.allowed, world.tenant_a, Role.client)
@@ -535,7 +564,7 @@ def test_all_five_refusals_are_distinct_on_this_one_resource(
         f"{MAILBOXES}/{world.mailbox_b}"
     ).status_code
     observed["422 invalid body"] = client.http.post(
-        DETECT, json={}
+        CONNECT, json={}
     ).status_code
 
     assert observed == {

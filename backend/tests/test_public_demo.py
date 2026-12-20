@@ -359,7 +359,7 @@ async def test_candidate_demo_session_creates_once_and_retrieves(world, monkeypa
 async def test_bd_demo_session_creates_once_retrieves_and_has_no_owner_reach(world, monkeypatch) -> None:
     _demo_settings(monkeypatch, mode=True)
     email = _email(world, "bduser")
-    created = await world.session(email=email, portal="bd", password="first")
+    created = await world.session(email=email, portal="staff", password="first")
     assert created.status_code == 200, created.text
     body = created.json()
     assert body["user"]["role"] == "bd"
@@ -370,7 +370,7 @@ async def test_bd_demo_session_creates_once_retrieves_and_has_no_owner_reach(wor
     # The session cookie is a BD session: the owner-only console stays shut.
     owner_only = await world.http.get("/api/v1/admin/bd-users")
     assert owner_only.status_code == 403
-    again = await world.session(email=email, portal="bd", password="second")
+    again = await world.session(email=email, portal="staff", password="second")
     assert again.status_code == 200, again.text
     assert again.json()["user"]["id"] == body["user"]["id"]
     assert len(await world.user_by_email(email)) == 1
@@ -382,7 +382,7 @@ async def test_one_email_is_one_user_per_portal_even_in_parallel(world, monkeypa
     _demo_settings(monkeypatch, mode=True)
     email = _email(world, "parallel")
     results = await asyncio.gather(*[
-        world.session(email=email, portal="bd", password=f"p{n}") for n in range(5)
+        world.session(email=email, portal="staff", password=f"p{n}") for n in range(5)
     ])
     assert [r.status_code for r in results] == [200] * 5, [r.text for r in results]
     assert len({r.json()["user"]["id"] for r in results}) == 1
@@ -400,9 +400,9 @@ async def test_demo_session_refuses_owner_real_accounts_and_other_portals(world,
     assert refused.json()["detail"] == OWNER_REFUSED
     company = await world.session(email=owner, portal="company")
     assert company.status_code == 403
+    # There is no separate Provider surface any more (W-73).
     provider = await world.session(email=_email(world, "prov"), portal="provider")
-    assert provider.status_code == 403
-    assert "workspace is linked" in provider.json()["detail"]
+    assert provider.status_code == 422
     real = _email(world, "real")
     await world.add_user(email=real, role=Role.client, public_demo=False, tenant=True)
     clash = await world.session(email=real, portal="candidate")
@@ -529,7 +529,7 @@ async def test_demo_bd_user_sees_only_own_leads_and_cannot_use_ai_reach(world, m
             ))
     try:
         first = _email(world, "bda")
-        assert (await world.session(email=first, portal="bd")).status_code == 200
+        assert (await world.session(email=first, portal="staff")).status_code == 200
         created = await world.http.post(
             "/api/v1/bd/leads", json={"channel": "personal", "company_name": "Mine Ltd"}
         )
@@ -563,14 +563,14 @@ async def test_demo_bd_user_sees_only_own_leads_and_cannot_use_ai_reach(world, m
             f"/api/v1/bd/leads/{real_id}/restore"
         )).status_code == 404
         second = _email(world, "bdb")
-        assert (await world.session(email=second, portal="bd")).status_code == 200
+        assert (await world.session(email=second, portal="staff")).status_code == 200
         other = await world.http.get("/api/v1/bd/leads")
         assert other.json()["total"] == 0
         assert (await world.http.patch(
             f"/api/v1/bd/leads/{mine}", json={"notes": "x"}
         )).status_code == 404
         # The first user, signing in again with another password, still has the lead.
-        assert (await world.session(email=first, portal="bd", password="new")).status_code == 200
+        assert (await world.session(email=first, portal="staff", password="new")).status_code == 200
         again = await world.http.get("/api/v1/bd/leads")
         assert [lead["company_name"] for lead in again.json()["leads"]] == ["Mine Ltd"]
     finally:

@@ -9,7 +9,6 @@ import {
   ChevronLeft,
   LogOut,
   Menu,
-  Search,
   type LucideIcon,
 } from "lucide-react";
 
@@ -34,7 +33,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { QuickJump } from "@/components/quick-jump";
+import { WorkspaceSearch } from "@/components/workspace-search";
 
 export interface NavItem {
   href: string;
@@ -47,6 +46,8 @@ export interface NavItem {
    * a badge is that its presence means something.
    */
   badge?: number;
+  /** The sidebar heading this item sits under. Consecutive items share one. */
+  group?: string;
 }
 
 function isActive(pathname: string, item: NavItem) {
@@ -148,38 +149,103 @@ function NavLink({
   );
 }
 
-function AccountBlock({ compact = false }: { compact?: boolean }) {
+/** Who is signed in, where, and the two ways out: another workspace, or sign out. */
+function AccountBlock() {
   const { user, logout } = useAuth();
   return (
-    <div className={cn("space-y-3", compact ? "p-4" : "p-4")}>
+    <div className="space-y-2 p-3">
       {user ? (
-        <>
-          <div className="flex items-center gap-3 rounded-lg bg-secondary px-3 py-2.5">
-            <span
-              aria-hidden="true"
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-600 text-xs font-semibold text-white"
-            >
-              {(user.full_name || user.email || "?").slice(0, 1).toUpperCase()}
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-body-sm font-semibold">
-                {user.full_name || user.email}
-              </p>
-              <p className="truncate text-meta">{user.email}</p>
-            </div>
+        <div className="flex items-center gap-3 px-2 py-1.5">
+          <span
+            aria-hidden="true"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-600 text-sm font-semibold text-white"
+          >
+            {(user.full_name || user.email || "?").slice(0, 1).toUpperCase()}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-body-sm font-semibold">
+              {user.full_name || user.email}
+            </p>
+            <p className="truncate text-meta">{user.email}</p>
           </div>
-          <WorkspaceSwitcher />
-        </>
-      ) : null}
-      <Button
-        variant="outline"
-        size="sm"
-        className="w-full justify-start gap-2"
-        onClick={() => void logout()}
-      >
-        <LogOut className="h-4 w-4" aria-hidden="true" /> Sign out
-      </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={() => void logout()}
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </div>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full justify-start gap-2"
+          onClick={() => void logout()}
+        >
+          <LogOut className="h-4 w-4" aria-hidden="true" /> Sign out
+        </Button>
+      )}
+      {user ? <WorkspaceSwitcher /> : null}
     </div>
+  );
+}
+
+/** The rail's links in their groups. A group heading is a plain label; in the
+ * icon-only rail it becomes a rule, so the grouping still reads. */
+function GroupedNav({
+  nav,
+  pathname,
+  pill,
+  label,
+  onNavigate,
+  collapsed = false,
+}: {
+  nav: NavItem[];
+  pathname: string;
+  pill: string;
+  label: string;
+  onNavigate?: () => void;
+  collapsed?: boolean;
+}) {
+  const groups: { name?: string; items: NavItem[] }[] = [];
+  for (const item of nav) {
+    const last = groups.at(-1);
+    if (last && last.name === item.group) last.items.push(item);
+    else groups.push({ name: item.group, items: [item] });
+  }
+  return (
+    <nav
+      className={cn("flex-1 overflow-y-auto overflow-x-hidden", collapsed ? "px-2 py-3" : "px-3 py-3")}
+      aria-label={label}
+    >
+      {groups.map((group, index) => (
+        <div key={`${group.name ?? "items"}-${index}`} className={cn(index > 0 && "mt-4")}>
+          {group.name ? (
+            collapsed ? (
+              index > 0 ? <Separator className="mb-3" /> : null
+            ) : (
+              <p className="mb-1 px-3 text-meta font-semibold">{group.name}</p>
+            )
+          ) : null}
+          <ul className="space-y-0.5">
+            {group.items.map((item) => (
+              <li key={item.href}>
+                <NavLink
+                  pill={pill}
+                  item={item}
+                  active={isActive(pathname, item)}
+                  onNavigate={onNavigate}
+                  collapsed={collapsed}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
   );
 }
 
@@ -189,23 +255,25 @@ function AccountBlock({ compact = false }: { compact?: boolean }) {
  *
  * Layout is a fixed 264px rail on `md` and up, and a slide-over sheet below it,
  * so the shell is usable from 360px without the content ever scrolling
- * sideways. Glass is used on the mobile top bar only, per DESIGN_BRIEF rule 7,
- * and never behind a form or a table.
+ * sideways. The rail holds the brand, the workspace, the grouped navigation
+ * and the person; the header above the content holds the search (W-71).
  */
 export function AppShell({
   title,
   nav,
+  searchRecords = false,
   children,
 }: {
   title: string;
   nav: NavItem[];
+  /** Search jobs and candidates as well as pages (the company workspace). */
+  searchRecords?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, loading, logout } = useAuth();
   const [open, setOpen] = React.useState(false);
-  const [jumpOpen, setJumpOpen] = React.useState(false);
 
   // Expandable / collapsible desktop rail (directive Part 1 sections 9-10).
   // The choice persists per browser; it is a personal convenience, not a
@@ -272,27 +340,6 @@ export function AppShell({
     setOpen(false);
   }, [pathname]);
 
-  const railNav = (pill: string, onNavigate?: () => void, railCollapsed = false) => (
-    <nav
-      className={cn(
-        "flex-1 space-y-1 overflow-y-auto overflow-x-hidden",
-        railCollapsed ? "p-2" : "p-3"
-      )}
-      aria-label={title}
-    >
-      {nav.map((item) => (
-        <NavLink
-          key={item.href}
-          pill={pill}
-          item={item}
-          active={isActive(pathname, item)}
-          onNavigate={onNavigate}
-          collapsed={railCollapsed}
-        />
-      ))}
-    </nav>
-  );
-
   return (
     <div className="flex min-h-screen bg-canvas text-foreground">
       <SkipToContent />
@@ -325,52 +372,31 @@ export function AppShell({
           ) : (
             <>
               <Logo variant="full" height={34} href="/" />
-              <p className="mt-3 type-eyebrow">
-                {title}
-              </p>
-              {user ? (
-                <div
-                  className="mt-3 flex items-center gap-2.5 rounded-xl border border-border bg-canvas px-3 py-2.5"
-                  data-active-workspace={user.workspace_name}
-                >
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-teal-50 text-teal-700">
-                    <Building2 className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs text-muted-foreground">
-                      Active workspace
-                    </p>
-                    <p className="truncate text-sm font-semibold leading-5">{user.workspace_name}</p>
-                  </div>
+              <div
+                className="mt-4 flex items-center gap-2.5"
+                data-active-workspace={user?.workspace_name}
+              >
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-teal-50 text-teal-700">
+                  <Building2 className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold leading-5">
+                    {user?.workspace_name ?? title}
+                  </p>
+                  <p className="truncate text-meta">{title}</p>
                 </div>
-              ) : null}
+              </div>
             </>
           )}
         </div>
-        <div className={collapsed ? "flex justify-center px-2" : "px-3"}>
-          <RailTip label="Search pages" show={collapsed}>
-            <button
-              type="button"
-              onClick={() => setJumpOpen(true)}
-              aria-label="Search pages"
-              className={cn(
-                "flex h-10 items-center gap-3 rounded-lg border border-border bg-canvas text-sm hover:border-field-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                collapsed ? "w-10 justify-center" : "w-full px-3",
-              )}
-            >
-              <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {collapsed ? null : (
-                <>
-                  <span className="truncate">Search pages</span>
-                  <kbd className="ml-auto rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-xs">
-                    Ctrl K
-                  </kbd>
-                </>
-              )}
-            </button>
-          </RailTip>
-        </div>
-        {railNav("rail-pill", undefined, collapsed)}
+        <Separator />
+        <GroupedNav
+          nav={nav}
+          pathname={pathname}
+          pill="rail-pill"
+          label={title}
+          collapsed={collapsed}
+        />
         <Separator />
         {collapsed ? (
           <div className="flex justify-center p-2 pb-4">
@@ -390,7 +416,6 @@ export function AppShell({
         )}
       </aside>
       </TooltipProvider>
-      <QuickJump nav={nav} open={jumpOpen} onOpenChange={setJumpOpen} />
 
       <div
         className={cn(
@@ -409,14 +434,20 @@ export function AppShell({
               <SheetTitle className="sr-only">{title}</SheetTitle>
               <div className="px-5 py-6">
                 <Logo variant="full" height={32} />
-                <p className="mt-3 type-eyebrow">
-                  {title}
+                <p className="mt-3 truncate text-sm font-semibold">
+                  {user?.workspace_name ?? title}
                 </p>
               </div>
               <Separator />
-              {railNav("sheet-pill", () => setOpen(false))}
+              <GroupedNav
+                nav={nav}
+                pathname={pathname}
+                pill="sheet-pill"
+                label={title}
+                onNavigate={() => setOpen(false)}
+              />
               <Separator />
-              <AccountBlock compact />
+              <AccountBlock />
             </SheetContent>
           </Sheet>
           <Logo variant="mark" height={32} href="/" />
@@ -433,6 +464,9 @@ export function AppShell({
             <LogOut className="h-4 w-4" aria-hidden="true" />
           </Button>
         </header>
+        <div className="sticky top-16 z-30 border-b border-border bg-canvas px-4 py-2.5 md:top-0 md:px-10 md:py-3">
+          <WorkspaceSearch nav={nav} searchRecords={searchRecords} />
+        </div>
 
         <main
           id={MAIN_CONTENT_ID}
@@ -466,21 +500,16 @@ function ShellSkeleton() {
 
 /**
  * The one page title block. Every screen in every portal opens with this, so
- * the eye lands in the same place on every route.
- *
- * `eyebrow` is the small brand-coloured kicker above the title (it is the only
- * place a non-ink text colour is allowed, and it carries no information a
- * colour-blind reader would lose). `description` is one short line about the
- * task, never a paragraph explaining how the feature is implemented.
+ * the eye lands in the same place on every route. No label above the title
+ * (owner 2026-12-21): the sidebar already says where you are. `description`
+ * is a short line about the task, never how the feature is implemented.
  */
 export function PageHeader({
-  eyebrow,
   title,
   description,
   actions,
   className,
 }: {
-  eyebrow?: string;
   title: string;
   description?: React.ReactNode;
   actions?: React.ReactNode;
@@ -493,22 +522,10 @@ export function PageHeader({
         className
       )}
     >
-      <div className="min-w-0">
-        {eyebrow ? (
-          <p className="type-eyebrow text-brand-600">{eyebrow}</p>
-        ) : null}
-        <h1
-          className={cn(
-            "type-page-title text-balance",
-            eyebrow && "mt-2"
-          )}
-        >
-          {title}
-        </h1>
+      <div className="min-w-0 flex-1">
+        <h1 className="type-page-title text-balance">{title}</h1>
         {description ? (
-          <p className="mt-2.5 max-w-prose text-pretty text-body">
-            {description}
-          </p>
+          <p className="mt-2.5 text-pretty text-body">{description}</p>
         ) : null}
       </div>
       {actions ? (

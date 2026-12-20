@@ -20,11 +20,11 @@
 
 **The Company Owner, the Company Admin and the HR Head manage staff:** they invite, assign and change roles, set permissions and deactivate, always strictly beneath their own level. Only the Company Owner adds or edits a leader. No company setting or personal setting gives staff management to any other role.
 
-The Recruiter ranks above the Hiring Manager. A leader is a leaf, not a step in the chain, and reports to the Company Owner. A Functional Head reads only their own department.
+The Recruiter ranks above the Hiring Manager. A leader is a leaf, not a step in the chain, managed by the Company Owner alone. A Functional Head reads only their own department.
 
 **A leader writes in one place, Leadership Intelligence** (W-54): three fields (goals, requirements, the ideal person), for the whole company (Founder, Chairman, CEO, MD) or for one department (CFO, CHRO, CTO, CXO, Functional Head). A leader lands on that page at sign-in and everything else is view only. The company may name a seat in its own words (`users.role_title`); a title is a name only and grants nothing. There are no leader guests and no per-job leader input.
 
-**Departments** are created before jobs, by the Company Owner on the Departments and Staff page (`manage_departments`); the job form only picks one (W-55).
+**Departments** are created before jobs, by the Company Owner on the Hiring Team page (`/org/hiring-team`; the old `/org/staff` address redirects, W-72) (`manage_departments`); the job form only picks one (W-55).
 
 The stored values never change, because they are in the database and in sign-in tokens. The names come from `backend/app/services/role_hierarchy.py` (`ROLE_LABELS`) and `frontend/lib/staff-roles.ts`.
 
@@ -34,10 +34,9 @@ The stored values never change, because they are in the database and in sign-in 
 2. **Manage strictly below.** Nobody edits a peer, a superior or themselves (403). Someone in another company is not found (404).
 3. **Grant only what you hold.** Nobody gives a permission they do not have (403), or one the person's role can never hold (422).
 4. **Exactly one Company Owner.** A unique database index holds it. The owner cannot deactivate or demote themselves (409): they transfer ownership first.
-5. **Transfer ownership.** Only the current Company Owner, only to an active colleague in the same company. In one transaction the owner becomes a Company Admin, then the colleague becomes the Company Owner. Both lose their personal permission settings and are signed out. People who reported to the old owner report to the new one.
+5. **Transfer ownership.** Only the current Company Owner, only to an active colleague in the same company. In one transaction the owner becomes a Company Admin, then the colleague becomes the Company Owner. Both lose their personal permission settings and are signed out.
 6. **Role changes take effect now.** Changing a role or deactivating an account ends that person's sessions.
-7. **Reporting lines are for display** and grant nothing. A manager is at the same level or higher; a leader reports to the Company Owner; the Company Owner reports to nobody; loops are refused. A role change clears any line it makes invalid.
-8. **Every change is recorded** in the append-only audit log: role changes (old and new), reporting lines, ownership, invitations, permissions and account status. The Company Owner, Company Admin and HR Head can read it.
+7. **Every change is recorded** in the append-only audit log: role changes (old and new), ownership, invitations, permissions and account status. The Company Owner, Company Admin and HR Head can read it.
 
 ## Staff endpoints
 
@@ -45,7 +44,7 @@ All under `/api/v1/companies/me/staff`.
 
 | Endpoint | Permission |
 |---|---|
-| `GET /`, `GET /org-chart` | `view_staff` |
+| `GET /` | `view_staff` |
 | `POST /`, `PUT /{id}`, `DELETE /{id}`, `/{id}/resend-invite`, `/{id}/reactivate`, `/{id}/permissions` | `manage_staff`, and rules 2 and 3 |
 | `POST /{id}/transfer-ownership` | `transfer_ownership`, and being the current owner |
 | `GET /audit` | `view_staff_audit` |
@@ -95,15 +94,13 @@ A "yes" that depends on a job (viewing its candidates, publishing it) still need
 | `integrity_disposition` | yes | yes | yes | no | no | no | no | no | no |
 | `view_intelligence_dashboards` | yes | yes | yes | yes | yes | no | yes | yes | no |
 | `open_support_threads` | yes | yes | yes | yes | yes | yes | no | no | no |
-| `manage_email_senders` | yes | yes | yes | no | no | no | no | no | no |
-| `authorize_email_senders` | yes | no | no | no | no | no | no | no | no |
 | `retrieve_disputed_assessment` | yes | no | no | no | no | no | no | no | no |
 | `view_staff` | yes | yes | yes | yes | no | no | yes | yes | no |
 | `view_compliance_documents` | yes | yes | yes | yes | yes | no | yes | yes | no |
-| `view_email_senders` | yes | yes | yes | no | no | no | yes | yes | no |
 | `author_leadership_intelligence` | no | no | no | no | no | no | yes | yes | yes |
 | `view_leadership_intelligence` | yes | no | no | no | no | no | yes | yes | no |
 | `give_ai_feedback` | yes | yes | yes | yes | yes | yes | no | no | no |
 | `transfer_ownership` | yes | no | no | no | no | no | no | no | no |
 | `view_staff_audit` | yes | yes | yes | no | no | no | no | no | no |
 | `manage_departments` | yes | no | no | no | no | no | no | no | no |
+| `connect_own_mailbox` | yes | yes | yes | yes | yes | yes | yes | yes | yes |

@@ -12,7 +12,7 @@ import { ThemeCard } from "../../_components/theme-card";
 import { useWorkspace } from "../../_components/workspace";
 
 export default function CompanySettingsPage() {
-  const { me, workspace } = useWorkspace();
+  const { me } = useWorkspace();
   if (!me) return null;
   return (
     <DemoPage title="Settings" description="Your account details and how the product looks.">
@@ -33,18 +33,18 @@ export default function CompanySettingsPage() {
             })
           }
         />
-        <Section title="Sign-in and role" description="Your sign-in address stays the same. Someone above your level changes your role, from the Departments and Staff page.">
+        <Section title="Sign-in and role" description="Your sign-in address stays the same. Someone above your level changes your role, from the Hiring Team page.">
           <dl className="grid gap-4 sm:grid-cols-2">
             <DetailItem label="Email">{me.email}</DetailItem>
             <DetailItem label="Role">{titleOf(me)}</DetailItem>
           </dl>
         </Section>
         <Section
-          title="Company email"
-          description="Connect your own hiring address so candidate email comes from your company."
-          actions={<Button asChild size="sm" variant="outline"><Link href="/demo-sim/company/settings/email">Set up company email</Link></Button>}
+          title="Your mailbox"
+          description="Connect the Google or Microsoft mailbox you send candidate email from."
+          actions={<Button asChild size="sm" variant="outline"><Link href="/demo-sim/company/settings/email">Manage your mailbox</Link></Button>}
         >
-          <p className="break-words text-sm">{workspace?.mailbox ? `Connected: ${workspace.mailbox.email}` : "No mailbox connected. Candidate email goes out from Vivekium."}</p>
+          <p className="break-words text-sm">{me.mailbox ? `Connected: ${me.mailbox.email}` : "No mailbox connected. Your candidate email goes out from Vivekium under your company's name."}</p>
         </Section>
         <ThemeCard />
       </div>

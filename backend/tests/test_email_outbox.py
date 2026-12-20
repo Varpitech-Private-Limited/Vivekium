@@ -88,15 +88,16 @@ async def _email_row(email_log_id) -> dict:
 # ── Who it is from ───────────────────────────────────────────────────────────
 
 
-async def test_the_connected_mailbox_is_stamped_on_the_row(world) -> None:
+async def test_the_senders_own_mailbox_is_stamped_on_the_row(world) -> None:
     mailbox = await comms_world.add_mailbox(comms_world.factory(), world)
-    row_id = await _queue(world)
+    row_id = await _queue(world, sent_by=world.recruiter, thread=False)
     assert (await _email_row(row_id))["mailbox_connection_id"] == mailbox
 
 
-async def test_no_mailbox_is_the_recorded_platform_fallback(world) -> None:
-    """An AUTOMATIC email still goes out without a mailbox: the worker sends
-    it from the platform address under the company name (W-45)."""
+async def test_an_automatic_email_never_borrows_a_persons_mailbox(world) -> None:
+    """No person sent it, so no person's mailbox carries it, even when one is
+    connected: the worker sends it from the platform address (W-45, W-70)."""
+    await comms_world.add_mailbox(comms_world.factory(), world)
     row_id = await _queue(world)
     assert (await _email_row(row_id))["mailbox_connection_id"] is None
 
@@ -234,25 +235,20 @@ async def test_a_recruiters_email_goes_through_the_mailbox_and_joins_the_thread(
     assert [i.args[0] for i in dispatch_mod.recorded() if i.name == SEND] == [row_id]
 
 
-async def test_a_recruiters_email_without_a_mailbox_is_refused_and_writes_nothing(
+async def test_a_recruiters_email_without_a_mailbox_goes_from_the_platform(
     world, as_staff
 ) -> None:
-    """W-45: recruiting mail a person writes goes only through a connected
-    mailbox. Without one the send is a 409 that says to connect one."""
+    """W-70: a person with no connected mailbox still sends; the row carries no
+    mailbox, so the worker sends from the platform address."""
     http, _ = as_staff
-    refused = http.post(
+    sent = http.post(
         "/api/v1/emails/send",
         json={
             "email_type": "shortlist",
             "messages": [{"link_id": str(world.link), "subject": "S", "body": "B"}],
         },
     )
-    assert refused.status_code == 409
-    assert "Connect your company mailbox" in refused.json()["detail"]
-    counted = await comms_world.rows(
-        comms_world.factory(),
-        "SELECT count(*) AS n FROM email_log WHERE tenant_id = :tid",
-        {"tid": str(world.tenant)},
-    )
-    assert counted[0]["n"] == 0
-    assert SEND not in dispatch_mod.recorded_names()
+    assert sent.status_code == 202, sent.text
+    row = await _email_row(sent.json()["logs"][0]["id"])
+    assert row["mailbox_connection_id"] is None
+    assert row["sent_by"] == world.recruiter
