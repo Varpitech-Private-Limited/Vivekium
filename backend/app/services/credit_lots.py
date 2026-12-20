@@ -123,6 +123,7 @@ async def open_lot(
     ledger_entry_id: uuid.UUID,
     subunits: int,
     expires: bool = True,
+    validity_days: int | None = None,
 ) -> uuid.UUID:
     """Create the lot a grant just paid for. Returns its id.
 
@@ -131,6 +132,10 @@ async def open_lot(
     parameter exists because migration 0111's backfill needs the other answer,
     and a backfill that had to reach around this function would be a second
     implementation of "what a lot is".
+
+    `validity_days` replaces the three calendar months with that many days: the
+    Trial's 30. It changes the date only; the expiry is still the `expiry`
+    ledger row `expire_due` appends, never a delete.
 
     The expiry is computed by POSTGRES, from the row's own `issued_at`, so a
     worker whose clock has drifted cannot mint a lot that expires at a
@@ -159,8 +164,10 @@ async def open_lot(
             # a type from, so each one is cast (asyncpg would otherwise deduce
             # text for a uuid column).
             "SELECT CAST(:id AS uuid), CAST(:tid AS uuid), CAST(:entry AS uuid), "
-            "c.t, CASE WHEN CAST(:expires AS boolean) THEN c.t "
-            "+ make_interval(months => CAST(:months AS integer)) END, "
+            "c.t, CASE WHEN CAST(:expires AS boolean) THEN c.t + "
+            "CASE WHEN CAST(:days AS integer) IS NULL "
+            "THEN make_interval(months => CAST(:months AS integer)) "
+            "ELSE make_interval(days => CAST(:days AS integer)) END END, "
             "CAST(:units AS integer), CAST(:units AS integer), CAST(:source AS text) "
             "FROM (SELECT clock_timestamp() AS t) AS c"
         ),
@@ -170,6 +177,7 @@ async def open_lot(
             "entry": str(ledger_entry_id),
             "expires": expires,
             "months": CREDIT_VALIDITY_MONTHS,
+            "days": validity_days,
             "units": subunits,
             "source": SOURCE_GRANT,
         },

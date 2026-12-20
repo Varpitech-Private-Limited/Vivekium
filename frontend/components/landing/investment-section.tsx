@@ -3,6 +3,7 @@
 import { Check } from "lucide-react";
 
 import { buyNowHref, formatInr, usePublicPlans, type BillingPlan } from "@/lib/billing-plans";
+import { planTerm } from "@/lib/plan-terms";
 import { cn } from "@/lib/utils";
 
 import { Band, BandHeading } from "./band";
@@ -18,14 +19,10 @@ export const EVERY_PLAN = ["Every feature on every plan.", "No seats. No limits 
 export const PLAN_TERMS =
   "Reports you have not used roll over for a maximum of three months after your purchase. When you have used your reports, you can renew the plan for another month, or move to a larger plan, at any time. The Trial is available once per company and is valid for 30 days.";
 
-/** The line under a plan's report count. The billing API may send its own (`label`); this is the same wording. */
-const TRIAL_LABEL = "First Time Purchase";
+/** Shown under the Trial's term. The term itself comes from `planTerm`, shared with billing. */
 const TRIAL_VALIDITY = "Valid for 30 days";
-const PLAN_LABEL = "Reports roll over for three months";
 
-type PlanRow = Pick<BillingPlan, "id" | "name" | "reports" | "price_inr" | "one_time" | "popular"> & {
-  label?: string;
-};
+type PlanRow = Pick<BillingPlan, "id" | "name" | "reports" | "price_inr" | "one_time" | "popular">;
 
 /**
  * The owner's five plans, shown at once and kept when the billing API cannot
@@ -33,11 +30,11 @@ type PlanRow = Pick<BillingPlan, "id" | "name" | "reports" | "price_inr" | "one_
  * with any price change.
  */
 const PUBLISHED_PLANS: PlanRow[] = [
-  { id: "trial", name: "Trial", reports: 20, price_inr: 9999, one_time: true, popular: false, label: TRIAL_LABEL },
-  { id: "starter", name: "Starter", reports: 48, price_inr: 24000, one_time: false, popular: false, label: PLAN_LABEL },
-  { id: "growth", name: "Growth", reports: 110, price_inr: 52800, one_time: false, popular: true, label: PLAN_LABEL },
-  { id: "scale", name: "Scale", reports: 260, price_inr: 119600, one_time: false, popular: false, label: PLAN_LABEL },
-  { id: "pro", name: "Pro", reports: 550, price_inr: 242000, one_time: false, popular: false, label: PLAN_LABEL },
+  { id: "trial", name: "Trial", reports: 20, price_inr: 9999, one_time: true, popular: false },
+  { id: "starter", name: "Starter", reports: 48, price_inr: 24000, one_time: false, popular: false },
+  { id: "growth", name: "Growth", reports: 110, price_inr: 52800, one_time: false, popular: true },
+  { id: "scale", name: "Scale", reports: 260, price_inr: 119600, one_time: false, popular: false },
+  { id: "pro", name: "Pro", reports: 550, price_inr: 242000, one_time: false, popular: false },
 ];
 
 /** Investment (/investment): plans and prices. */
@@ -89,7 +86,7 @@ function PlanList() {
           </div>
           <p className="mt-4 font-display text-title text-ink">{formatInr(plan.price_inr)}</p>
           <p className="mt-1 font-semibold text-ink">for {plan.reports.toLocaleString("en-IN")} reports</p>
-          <p className="mt-2 text-sm text-ink">{plan.label ?? (plan.one_time ? TRIAL_LABEL : PLAN_LABEL)}</p>
+          <p className="mt-2 text-sm text-ink">{planTerm(plan)}</p>
           {plan.one_time ? <p className="text-sm text-ink">{TRIAL_VALIDITY}</p> : null}
           <span className="flex-1" aria-hidden="true" />
           {/* A plain anchor: registration is on the product host (V-51). */}

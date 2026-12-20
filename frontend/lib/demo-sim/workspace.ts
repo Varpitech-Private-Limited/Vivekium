@@ -5,7 +5,7 @@
 import { COMPANY_ROLE_LABELS, canReportTo, manageableRoles, requiresDepartment, seatTitle } from "@/lib/staff-roles";
 import type { ComplianceDocumentType, ComplianceSlot, OrgChartNode, StaffRole, SupportMessage, SupportThreadStatus } from "@/lib/types";
 import { sendEmail } from "./actions";
-import { PLANS, ROLLOVER_MONTHS, addMonths, blankWorkspace, gstOn } from "./seed-workspace";
+import { PLANS, ROLLOVER_MONTHS, TRIAL_DAYS, addMonths, blankWorkspace, gstOn, planExpiry } from "./seed-workspace";
 import { newId } from "./store";
 import type { DemoState, Job } from "./types";
 
@@ -591,11 +591,12 @@ export function needReports(s: DemoState, companyId: string | undefined): void {
 export const reportsUsed = (workspace: Workspace | undefined, kind?: Kind) =>
   (workspace?.ledger ?? []).filter((row) => row.event === "used" && (!kind || row.kind === kind)).length;
 
-/** Take what is past its three months off the balance, with a line in the statement for each. */
+/** Take what is past its term (three months, or 30 days for the Trial) off the balance, with a line in the statement for each. */
 export function expireReports(workspace: Workspace, at = now()): void {
   for (const lot of workspace.lots) {
     if (lot.left === 0 || lot.expiresAt > at) continue;
-    move(workspace, "expired", -lot.left, `${lot.name}, unused after three months`, lot.expiresAt);
+    const term = Date.parse(lot.expiresAt) - Date.parse(lot.at) < 60 * 86_400_000 ? `${TRIAL_DAYS} days` : "three months";
+    move(workspace, "expired", -lot.left, `${lot.name}, unused after ${term}`, lot.expiresAt);
     lot.left = 0;
   }
   workspace.ledger.sort((a, b) => b.at.localeCompare(a.at));
@@ -610,8 +611,8 @@ function draw(workspace: Workspace, count: number): void {
   }
 }
 
-function addLot(workspace: Workspace, name: string, reports: number, at: string): void {
-  workspace.lots.push({ id: newId("lot"), name, left: reports, at, expiresAt: addMonths(at, ROLLOVER_MONTHS) });
+function addLot(workspace: Workspace, name: string, reports: number, at: string, expiresAt = addMonths(at, ROLLOVER_MONTHS)): void {
+  workspace.lots.push({ id: newId("lot"), name, left: reports, at, expiresAt });
 }
 
 export const alreadyBought = (workspace: Workspace | undefined, planId: string) =>
@@ -623,10 +624,10 @@ export function buyPlan(draft: DemoState, actorId: string, planId: string): void
   const plan = PLANS.find((item) => item.id === planId) ?? refuse("This plan is not on sale.");
   if (!actor || !holds(actor, "manage_billing")) return refuse("Your role can read billing but not buy a plan.");
   const workspace = workspaceFor(draft, actor.companyId);
-  if (alreadyBought(workspace, planId)) refuse("The Trial can be bought once for each company.");
+  if (alreadyBought(workspace, planId)) refuse("The Trial can be bought once for each company. Choose another plan.");
   const at = now();
   expireReports(workspace, at);
-  addLot(workspace, `${plan.name} plan`, plan.reports, at);
+  addLot(workspace, `${plan.name} plan`, plan.reports, at, planExpiry(plan, at));
   const count = draft.workspaces.reduce((sum, item) => sum + item.purchases.length, 0);
   workspace.purchases.unshift({
     id: newId("buy"),

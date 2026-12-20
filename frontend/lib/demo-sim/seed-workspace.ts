@@ -7,6 +7,8 @@ import type { AuditEntry, Kind, Ledger, Lot, Purchase, StaffMember, Workspace, W
 export const GST_PERCENT = 18;
 /** Unused reports roll over for this long after they are bought. */
 export const ROLLOVER_MONTHS = 3;
+/** The Trial's reports last 30 days, not three months. */
+export const TRIAL_DAYS = 30;
 
 export interface Plan {
   id: string;
@@ -37,6 +39,10 @@ export function addMonths(iso: string, months: number): string {
   date.setUTCDate(Math.min(dayOfMonth, last));
   return date.toISOString();
 }
+
+/** When a plan's reports stop being spendable. */
+export const planExpiry = (plan: Plan, at: string): string =>
+  plan.oneTime ? new Date(Date.parse(at) + TRIAL_DAYS * 86_400_000).toISOString() : addMonths(at, ROLLOVER_MONTHS);
 
 export const blankWorkspace = (companyId: string, createdAt: string): Workspace => ({
   companyId,
@@ -91,7 +97,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
     const plan = PLANS.find((item) => item.id === planId) as Plan;
     const at = daysAgo(age);
     return {
-      lot: { id: `lot-${invoice}`, name: `${plan.name} plan`, left: plan.reports - used, at, expiresAt: addMonths(at, ROLLOVER_MONTHS) },
+      lot: { id: `lot-${invoice}`, name: `${plan.name} plan`, left: plan.reports - used, at, expiresAt: planExpiry(plan, at) },
       purchase: { id: `buy-${invoice}`, planId, name: plan.name, reports: plan.reports, price: plan.price, gst: gstOn(plan.price), at, invoice },
       row: { id: `led-${invoice}`, at, event: "added", delta: plan.reports, note: `${plan.name} plan` },
     };
@@ -100,7 +106,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
     days.map((age) => ({ id: `led-${company}-${age}`, at: daysAgo(age), event: "used", delta: -1, note: "", kind }));
   const newestFirst = (rows: Ledger[]) => rows.sort((a, b) => b.at.localeCompare(a.at));
 
-  const trial = bought("trial", "DEMO-0001", 75, 16);
+  const trial = bought("trial", "DEMO-0001", 25, 16);
   const starter = bought("starter", "DEMO-0002", 40, 0);
   const oldTrial = bought("trial", "DEMO-0003", 100, 20);
   const growth = bought("growth", "DEMO-0004", 20, 4);
@@ -173,7 +179,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         ledger: newestFirst([
           oldTrial.row,
           ...used("bf", "NON_STEM", beforeItLapsed),
-          { id: "led-bf-expired", at: addMonths(daysAgo(100), ROLLOVER_MONTHS), event: "expired", delta: -7, note: "Trial plan, unused after three months" },
+          { id: "led-bf-expired", at: planExpiry(PLANS[0], daysAgo(100)), event: "expired", delta: -7, note: "Trial plan, unused after 30 days" },
         ]),
       },
       {

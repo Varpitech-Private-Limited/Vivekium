@@ -74,6 +74,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | File | Holds |
 |---|---|
 | [RBAC_SPECIFICATION.md](spec/RBAC_SPECIFICATION.md) | Rank 1 (owner-filed, amended by the register): roles, capabilities, isolation, lifecycle |
+| [BILLING.md](spec/BILLING.md) | Plans, the 30 day Trial bought once per company, the GST tax invoice and its settings |
 | [HIRING_WORKFLOW.md](spec/HIRING_WORKFLOW.md) | The candidate and client journeys and the eight gates |
 | [JOB_SETUP_FLOW.md](spec/JOB_SETUP_FLOW.md) | JD, Skills, Save Skills, the Final Job Posting, publish, the freeze; section 7 is the decided approval flow |
 | [ASSESSMENT_FLOW.md](spec/ASSESSMENT_FLOW.md) | Invitation to V-HINT Analysis: question budget, the start, the server clock, scoring stages, Miti and Siddhi interfaces |

@@ -493,7 +493,7 @@ function installBilling() {
         gst_rate_percent: 18,
         plans: [{
           id: "starter", name: "Starter", reports: 48, price_inr: 1000, gst_inr: 180,
-          total_inr: 1180, one_time: false, popular: false, validity_months: 3, available: true,
+          total_inr: 1180, one_time: false, popular: false, validity_months: 3, validity_days: null, available: true,
         }],
       };
     }

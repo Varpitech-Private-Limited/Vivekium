@@ -9,7 +9,7 @@ import { InvestmentSection, PLAN_TERMS } from "./investment-section";
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 const plan = (id: string, name: string, reports: number, price_inr: number, one_time = false, popular = false) => ({
-  id, name, reports, price_inr, gst_inr: 0, total_inr: 0, one_time, popular, validity_months: 3,
+  id, name, reports, price_inr, gst_inr: 0, total_inr: 0, one_time, popular, validity_months: one_time ? null : 3, validity_days: one_time ? 30 : null,
 });
 
 const published = {
@@ -67,16 +67,16 @@ describe("the landing price list", () => {
   });
 });
 
-describe("the plan label", () => {
-  it("reads the label the billing API sends, and falls back to the same wording", async () => {
-    api.apiGet.mockResolvedValueOnce({
-      ...published,
-      plans: published.plans.map((p) => (p.id === "starter" ? { ...p, label: "Label from the API" } : p)),
-    });
+describe("the plan term", () => {
+  it("words every plan through the billing helper, the Trial with its 30 days", async () => {
+    api.apiGet.mockResolvedValueOnce(published);
     render(<InvestmentSection />);
-    await waitFor(() => expect(screen.getByText("Label from the API")).toBeTruthy());
-    const trial = within(screen.getByRole("list", { name: "Plans" })).getAllByRole("listitem")[0];
-    expect(trial.textContent).toContain("First Time Purchase");
-    expect(trial.textContent).toContain("Valid for 30 days");
+    const items = await waitFor(() => within(screen.getByRole("list", { name: "Plans" })).getAllByRole("listitem"));
+    expect(items[0].textContent).toContain("First Time Purchase");
+    expect(items[0].textContent).toContain("Valid for 30 days");
+    for (const paid of items.slice(1)) {
+      expect(paid.textContent).toContain("Reports roll over for three months");
+      expect(paid.textContent).not.toContain("Valid for 30 days");
+    }
   });
 });

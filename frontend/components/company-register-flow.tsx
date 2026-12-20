@@ -27,6 +27,7 @@ import { friendlyAuthError } from "@/lib/firebase-session";
 import { useAuth } from "@/lib/auth-context";
 import { openOrderCheckout } from "@/lib/razorpay";
 import { formatInr, usePublicPlans, type BillingPlan } from "@/lib/billing-plans";
+import { FIRST_TIME_PURCHASE, planValidity } from "@/lib/plan-terms";
 import type {
   AuthSession,
   OnboardingState,
@@ -568,7 +569,7 @@ export function CompanyRegisterFlow() {
                   <p className="mt-2 text-2xl font-semibold tabular-nums">{formatInr(plan.price_inr)}</p>
                   <p className="mt-2 text-sm">{plan.reports.toLocaleString("en-IN")} reports</p>
                   <p className="mt-3 text-sm">GST: {formatInr(plan.gst_inr)}. Due today: {formatInr(plan.total_inr)}.</p>
-                  <p className="mt-2 text-sm">Unused reports stay for {plan.validity_months} months, then expire.</p>
+                  <p className="mt-2 text-sm">{plan.one_time ? `${FIRST_TIME_PURCHASE}. ` : ""}{planValidity(plan)}</p>
                   <Button className="mt-5 w-full" disabled={busy || paymentPending} onClick={() => buy(plan)}>
                     {busy ? "Opening checkout..." : `Buy ${plan.name}`}
                   </Button>

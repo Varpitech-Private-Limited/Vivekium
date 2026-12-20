@@ -14,9 +14,13 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.services.gst_invoice import GSTIN_PATTERN, STATES
 
 __all__ = [
+    "BillingDetailsIn",
+    "BillingDetailsOut",
     "CreditLotOut",
     "BillingOverviewOut",
     "CreditLedgerEntryOut",
@@ -194,8 +198,11 @@ class PlanOut(BaseModel):
     total_inr: int
     one_time: bool
     popular: bool
-    #: Months the granted reports stay spendable (C-11 rollover).
-    validity_months: int
+    #: Months the granted reports stay spendable (C-11 rollover); None for a
+    #: plan sold for a number of days.
+    validity_months: int | None
+    #: Days the granted reports stay spendable: the Trial's 30.
+    validity_days: int | None
 
 
 class PlanQuoteOut(PlanOut):
@@ -276,3 +283,42 @@ class ProviderBillingRowOut(BaseModel):
     balance_subunits: int
     balance_credits: Decimal
     in_deficit: bool
+
+
+class StateOut(BaseModel):
+    code: str
+    name: str
+
+
+class BillingDetailsOut(BaseModel):
+    """What a GST invoice says about the company: the bill-to block."""
+
+    legal_name: str
+    address: str
+    gstin: str
+    state_code: str
+    states: list[StateOut]
+
+
+class BillingDetailsIn(BaseModel):
+    legal_name: str = Field(min_length=1, max_length=255)
+    address: str = Field(min_length=1, max_length=500)
+    #: Optional: a company without a GSTIN is invoiced as unregistered.
+    gstin: str = Field(default="", max_length=15)
+    state_code: str = Field(min_length=2, max_length=2)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "BillingDetailsIn":
+        self.legal_name = self.legal_name.strip()
+        self.address = self.address.strip()
+        self.gstin = self.gstin.strip().upper()
+        if not self.legal_name or not self.address:
+            raise ValueError("The legal name and address cannot be blank.")
+        if self.state_code not in STATES:
+            raise ValueError("Choose a state from the list.")
+        if self.gstin:
+            if not GSTIN_PATTERN.match(self.gstin):
+                raise ValueError("The GSTIN is not in the 15 character GST format.")
+            if self.gstin[:2] != self.state_code:
+                raise ValueError("The state must match the first two digits of the GSTIN.")
+        return self

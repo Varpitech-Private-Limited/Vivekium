@@ -164,6 +164,12 @@ class Tenant(Base, UUIDPKMixin, CreatedAtMixin):
     #: Client GSTIN, collected for B2B input-credit purposes (§5.2). Optional;
     #: printed on the invoice when present.
     gstin: Mapped[str | None] = mapped_column(String(20))
+    #: The bill-to block of a GST tax invoice (migration 0155), written by the
+    #: company from its billing page. The name falls back to `name`; the state
+    #: code (GST's two digits) decides CGST and SGST against IGST.
+    billing_legal_name: Mapped[str | None] = mapped_column(String(255))
+    billing_address: Mapped[str | None] = mapped_column(Text)
+    billing_state_code: Mapped[str | None] = mapped_column(String(2))
 
     # ── Public employer page (migration 0084) ────────────────────────────────
     # The URL identity of the customer's PUBLIC employer page

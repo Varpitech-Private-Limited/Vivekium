@@ -1,5 +1,9 @@
 """C-11 plan checkout, settlement and GST invoices.
 
+The Trial (shown to customers as First Time Purchase) is valid for 30 days and
+can be bought once per company, ever. Every other plan's reports roll over for
+three months.
+
 A plan is a fixed number of reports for a price excluding GST, read from
 `billing_plans` (the single price source, V-48). One report is one credit: a
 V-HINT Analysis with its BGV section (V-39). Each purchase is one Razorpay
@@ -9,17 +13,16 @@ Settlement is idempotent across Checkout verification and webhook delivery.
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from io import BytesIO
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.billing import (
     CREDIT_VALIDITY_MONTHS,
-    GST_RATE_PERCENT,
     LEGACY_STARTER_TOPUP_SLUG,
     PRICE_PER_CREDIT_INR,
     PURCHASE_CREATED,
@@ -31,9 +34,14 @@ from app.models.billing import (
     CreditPurchase,
 )
 from app.models.tenant import Tenant
-from app.services import credits, locks, razorpay
+from app.services import credits, gst_invoice, locks, razorpay
 
-TRIAL_ALREADY_BOUGHT = "The Trial plan can be bought once per company."
+log = logging.getLogger(__name__)
+
+TRIAL_ALREADY_BOUGHT = (
+    "The Trial can be bought once per company, and this company has used it. "
+    "Choose another plan."
+)
 UNKNOWN_PLAN = "Unknown plan."
 
 
@@ -51,8 +59,16 @@ class PlanQuote:
     popular: bool
     #: False only for a one-time plan this company has already bought.
     available: bool
-    #: Months the granted reports stay spendable (C-11 rollover).
-    validity_months: int
+    #: Months the granted reports stay spendable (C-11 rollover); None for a
+    #: plan sold for a number of days.
+    validity_months: int | None
+    #: Days the granted reports stay spendable, for the Trial only.
+    validity_days: int | None
+
+
+def validity_months(plan: BillingPlan) -> int | None:
+    """Months the plan's reports roll over; None for a plan sold in days."""
+    return None if plan.validity_days else CREDIT_VALIDITY_MONTHS
 
 
 async def plans(session: AsyncSession) -> list[BillingPlan]:
@@ -74,14 +90,24 @@ async def plan_name(session: AsyncSession, plan_id: str) -> str | None:
     return plan.name if plan is not None else None
 
 
-async def _bought(session: AsyncSession, tenant_id: uuid.UUID, plan_id: str) -> bool:
+async def _bought(
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    plan_id: str,
+    *,
+    excluding: uuid.UUID | None = None,
+) -> bool:
     row = (
         await session.execute(
             text(
                 "SELECT 1 FROM credit_purchases WHERE tenant_id = :t "
-                "AND pack_slug = :p AND status = :paid LIMIT 1"
+                "AND pack_slug = :p AND status = :paid "
+                "AND id <> CAST(:x AS uuid) LIMIT 1"
             ),
-            {"t": str(tenant_id), "p": plan_id, "paid": PURCHASE_PAID},
+            {
+                "t": str(tenant_id), "p": plan_id, "paid": PURCHASE_PAID,
+                "x": str(excluding or uuid.UUID(int=0)),
+            },
         )
     ).first()
     return row is not None
@@ -103,7 +129,8 @@ async def quote(session: AsyncSession, tenant: Tenant) -> list[PlanQuote]:
                 one_time=plan.one_time,
                 popular=plan.popular,
                 available=not bought,
-                validity_months=CREDIT_VALIDITY_MONTHS,
+                validity_months=validity_months(plan),
+                validity_days=plan.validity_days,
             )
         )
     return quotes
@@ -119,9 +146,8 @@ async def _purchasable(
         # Held to commit: the second of two racing free checkouts waits, then
         # sees the first one's settled Trial.
         await locks.advisory_xact_lock(session, locks.ONE_TIME_PLAN, tenant.id)
-        # shortcut: two gateway Trial orders opened before either is paid can
-        # both settle (money taken always wins); refuse or refund at settlement
-        # if that is seen.
+        # Two gateway Trial orders opened before either is paid are both
+        # allowed here; `settle_purchase` grants only the first to be paid.
         if await _bought(session, tenant.id, plan.id):
             raise ValueError(TRIAL_ALREADY_BOUGHT)
     return plan
@@ -151,7 +177,8 @@ def _new_purchase(
         gst_inr=0 if free else plan.gst_inr,
         total_inr=0 if free else plan.total_inr,
         status=PURCHASE_CREATED,
-        credit_validity_months=CREDIT_VALIDITY_MONTHS,
+        credit_validity_months=validity_months(plan),
+        credit_validity_days=plan.validity_days,
     )
 
 
@@ -251,7 +278,21 @@ async def settle_purchase(
     inside the same order, so a declined first attempt marks the row failed and
     the captured retry arrives afterwards. This function is only reached from a
     captured payment, so money taken always wins over an earlier failure.
+
+    The one exception is a second Trial. Two Trial orders can be open at once
+    and both paid; the first to settle is granted and the second is not, so a
+    company never holds two. That second payment is money taken for nothing, and
+    it is logged at error level for a refund.
     """
+    plan = await session.get(BillingPlan, purchase.pack_slug)
+    if plan is not None and plan.one_time:
+        await locks.advisory_xact_lock(session, locks.ONE_TIME_PLAN, purchase.tenant_id)
+        if await _bought(session, purchase.tenant_id, plan.id, excluding=purchase.id):
+            log.error(
+                "billing.second_trial_payment_needs_refund purchase=%s tenant=%s payment=%s",
+                purchase.id, purchase.tenant_id, payment_id,
+            )
+            return False
     won = (
         await session.execute(
             text(
@@ -283,6 +324,7 @@ async def settle_purchase(
             "bonus_credits": purchase.bonus_credits,
             "razorpay_order_id": purchase.razorpay_order_id,
         },
+        validity_days=purchase.credit_validity_days,
     )
 
     # Rule 1 + Rule 6 on the tenant, in one statement. trial_used goes TRUE on
@@ -352,137 +394,77 @@ async def settle_purchase(
 
 # ── GST invoice PDF (§5.2 / §7.3) ────────────────────────────────────────────
 
-#: Vivekium brand navy for the invoice header (Part 1's palette).
-_NAVY = (0.06, 0.13, 0.28)
+
+def validity_phrase(purchase: CreditPurchase) -> str | None:
+    """The term the purchase was sold under: "30 days", "3 months", or None for
+    a purchase that predates plans and never expires. Read from the ROW, never
+    from a constant, so an old invoice keeps the term it was issued with."""
+    if purchase.credit_validity_days is not None:
+        return f"{purchase.credit_validity_days} days"
+    if purchase.credit_validity_months is not None:
+        return f"{purchase.credit_validity_months} months"
+    return None
 
 
-def _inr(amount: int) -> str:
-    """Whole rupees with thousands separators. "Rs." rather than the rupee
-    sign because the PDF's built-in Helvetica has no glyph for it, and a
-    missing-glyph box on a tax document is worse than the abbreviation."""
-    return f"Rs. {amount:,}"
+def bill_to(tenant: Tenant) -> gst_invoice.BillTo:
+    """The buyer block, from the company's own billing details."""
+    return gst_invoice.BillTo(
+        name=tenant.billing_legal_name or tenant.name,
+        address=tenant.billing_address or "",
+        gstin=tenant.gstin or "",
+        state_code=tenant.billing_state_code or "",
+    )
 
 
 def render_invoice_pdf(
     purchase: CreditPurchase, tenant: Tenant, plan_name: str | None = None
 ) -> bytes:
-    """One-page GST-compliant invoice for a settled purchase (§5.2, §7.3).
+    """The GST tax invoice for a settled purchase (§5.2, §7.3).
 
-    Everything printed comes from the STORED purchase row — nothing is
-    recomputed here, so the PDF a customer downloads in two years matches the
-    money that actually moved, whatever the constants say by then.
+    Amounts and terms come from the STORED purchase row. Only the bill-to block
+    is read live: a company that completes its billing details later gets them
+    on the invoice it downloads.
     """
-    from reportlab.lib.pagesizes import A4
-    from reportlab.pdfgen import canvas as pdf_canvas
-
     from app.core.config import get_settings
 
-    settings = get_settings()
-    buffer = BytesIO()
-    page = pdf_canvas.Canvas(buffer, pagesize=A4)
-    width, height = A4
-
-    # Header band: brand navy, white wordmark.
-    page.setFillColorRGB(*_NAVY)
-    page.rect(0, height - 90, width, 90, stroke=0, fill=1)
-    page.setFillColorRGB(1, 1, 1)
-    page.setFont("Helvetica-Bold", 22)
-    page.drawString(40, height - 55, "Vivekium")
-    page.setFont("Helvetica", 11)
-    page.drawRightString(width - 40, height - 55, "TAX INVOICE")
-
-    y = height - 130
-    page.setFillColorRGB(0, 0, 0)
-    page.setFont("Helvetica-Bold", 11)
-    page.drawString(40, y, f"Invoice No: {purchase.invoice_number or ''}")
-    invoice_date = purchase.paid_at or purchase.created_at
-    page.drawRightString(
-        width - 40, y, f"Date: {invoice_date:%d %b %Y}" if invoice_date else "Date:"
-    )
-    y -= 18
-    page.setFont("Helvetica", 10)
-    if settings.readypick_gstin:
-        page.drawString(40, y, f"Vivekium GSTIN: {settings.readypick_gstin}")
-        y -= 14
-    page.drawString(40, y, f"Billed to: {tenant.name}")
-    y -= 14
-    if tenant.gstin:
-        page.drawString(40, y, f"Client GSTIN: {tenant.gstin}")
-        y -= 14
-
-    # Line items. Column layout: description, qty x rate, amount.
-    y -= 20
-    page.setFont("Helvetica-Bold", 10)
-    page.drawString(40, y, "Description")
-    page.drawRightString(width - 40, y, "Amount")
-    y -= 6
-    page.setLineWidth(0.5)
-    page.line(40, y, width - 40, y)
-    y -= 18
-
-    page.setFont("Helvetica", 10)
-
-    def line(label: str, amount_text: str) -> None:
-        nonlocal y
-        page.drawString(40, y, label)
-        page.drawRightString(width - 40, y, amount_text)
-        y -= 16
-
     if plan_name is not None:
-        line(
-            f"{plan_name} plan: {purchase.credits_purchased} reports",
-            _inr(purchase.subtotal_inr),
-        )
+        description = f"Vivekium reports: {plan_name}"
     elif purchase.pack_slug == LEGACY_STARTER_TOPUP_SLUG:
-        line("Starter top-up: 75 completed assessments", _inr(purchase.subtotal_inr))
+        description = "Starter top-up: 75 completed assessments"
     else:
         # Preserve the description of historical invoices as sold.
-        line(
+        description = (
             f"Vivekium Intelligence Report Credits "
-            f"({purchase.credits_purchased} x {_inr(PRICE_PER_CREDIT_INR)})",
-            _inr(purchase.subtotal_inr),
+            f"({purchase.credits_purchased} x Rs. {PRICE_PER_CREDIT_INR})"
         )
+    lines = [
+        gst_invoice.LineInput(description, purchase.credits_purchased, purchase.subtotal_inr * 100)
+    ]
     if purchase.bonus_credits:
-        # Rule 3: the bonus is a gift, never a discount — it appears at Rs. 0
-        # and the purchased credits above stay at full price.
-        line(
-            f"Bonus Credits ({purchase.bonus_credits} credits, free)",
-            _inr(0),
+        # Rule 3: the bonus is a gift, never a discount: it appears at zero and
+        # the purchased credits above stay at full price.
+        lines.append(
+            gst_invoice.LineInput("Bonus credits (free)", purchase.bonus_credits, 0)
         )
     if purchase.setup_fee_inr:
-        line("Account Setup Fee (one-time)", _inr(purchase.setup_fee_inr))
+        lines.append(gst_invoice.LineInput("Account setup fee (one-time)", 1, purchase.setup_fee_inr * 100))
     elif purchase.setup_fee_waived:
-        line("Account Setup Fee (waived, early client)", _inr(0))
+        lines.append(gst_invoice.LineInput("Account setup fee (waived, early client)", 1, 0))
 
-    y -= 4
-    page.line(300, y, width - 40, y)
-    y -= 18
-    line("Subtotal", _inr(purchase.subtotal_inr + purchase.setup_fee_inr))
-    line(f"GST @ {GST_RATE_PERCENT}%", _inr(purchase.gst_inr))
-    page.setFont("Helvetica-Bold", 11)
-    line("Grand Total", _inr(purchase.total_inr))
-
-    y -= 24
-    page.setFont("Helvetica", 8)
-    page.setFillColorRGB(0.35, 0.35, 0.35)
-    # Read from the ROW, never from the constant. An invoice issued before
-    # change request 25 carries NULL here and keeps saying what it said when
-    # it was issued; printing today's three-month term over a purchase sold as
-    # never-expiring would be a tax document contradicting itself.
-    validity = purchase.credit_validity_months
-    # A never-expiring purchase predates plans: its invoice keeps the word it
-    # was issued with, "Credits".
-    validity_sentence = (
+    phrase = validity_phrase(purchase)
+    terms = (
         "Credits never expire."
-        if validity is None
-        else f"Unused reports are valid for {validity} months from the date of this invoice."
+        if phrase is None
+        else f"Unused reports are valid for {phrase} from the date of this invoice."
+    ) + " Payment is due in full at purchase. This is a computer-generated invoice."
+    invoice = gst_invoice.build_invoice(
+        number=purchase.invoice_number or "",
+        issued=gst_invoice.issue_date(purchase.paid_at or purchase.created_at),
+        bill_to=bill_to(tenant),
+        lines=lines,
+        grand_total_inr=purchase.total_inr,
+        terms=terms,
     )
-    page.drawString(
-        40,
-        y,
-        f"{validity_sentence} GST collected is remitted to the government. "
-        "This is a system-generated invoice.",
+    return gst_invoice.render_pdf(
+        invoice, gst_invoice.supplier_from_settings(get_settings())
     )
-    page.showPage()
-    page.save()
-    return buffer.getvalue()

@@ -31,9 +31,9 @@ import { CompanyRegisterFlow } from "./company-register-flow";
 
 const PLANS = { gst_rate_percent: 18, plans: [
   { id: "trial", name: "Trial", reports: 20, price_inr: 9999, gst_inr: 1800, total_inr: 11799,
-    one_time: true, popular: false, validity_months: 3 },
+    one_time: true, popular: false, validity_months: null, validity_days: 30 },
   { id: "starter", name: "Starter", reports: 48, price_inr: 24000, gst_inr: 4320, total_inr: 28320,
-    one_time: false, popular: false, validity_months: 3 },
+    one_time: false, popular: false, validity_months: 3, validity_days: null },
 ] };
 
 let stage: Record<string, unknown> = { stage: "details" };
