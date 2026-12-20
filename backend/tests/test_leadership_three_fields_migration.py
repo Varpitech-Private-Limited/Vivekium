@@ -85,10 +85,10 @@ def _leader_feedback(connection) -> set[bool]:
     )
 
 
-def _retired_grants(connection) -> int:
+def _previous_release_grants(connection) -> int:
     return connection.execute(
-        text("SELECT count(*) FROM role_permissions WHERE capability = ANY(:c)"),
-        {"c": list(migration.RETIRED_CAPABILITIES)},
+        text("SELECT count(*) FROM role_permissions WHERE capability = 'confirm_role_brief' "
+             "AND role = 'client' AND allowed")
     ).scalar_one()
 
 
@@ -101,18 +101,14 @@ async def test_the_migration_round_trips() -> None:
             assert "role_title" not in _columns(connection, "users")
             assert _allowed(connection) == []
             assert _leader_feedback(connection) == {True}
-            # A grant the release before seeded, on this company too.
-            for owner in (None, tenant):
-                connection.execute(
-                    text("INSERT INTO role_permissions (id, tenant_id, role, capability, allowed) "
-                         "VALUES (gen_random_uuid(), :t, 'client', 'confirm_role_brief', true)"),
-                    {"t": owner},
-                )
+            before = _previous_release_grants(connection)
+            assert before > 0
             migration.upgrade()
         assert "goals" in _columns(connection, "leadership_profiles")
         assert "role_title" in _columns(connection, "users")
         assert _allowed(connection) == ["client"]
-        assert _retired_grants(connection) == 0
+        # The running release still asks for these until the new one takes over.
+        assert _previous_release_grants(connection) == before
         assert _leader_feedback(connection) == {False}
         # The retired tables keep a customer's words.
         for table in ("job_leader_invites", "job_leader_inputs", "job_role_briefs",

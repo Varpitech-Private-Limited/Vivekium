@@ -14,14 +14,15 @@ it, which runs on this schema while the new one starts.
    It grants nothing.
 4. Capability `manage_departments`, seeded as global template rows, for the
    Company Owner. Literals, the convention of every seed migration.
-5. The three capabilities of the per-job leader invitations leave with their
-   routes, every tenant's rows included, as 0135 did for Drishti's.
-6. A leader writes their own input and nothing else, so CEO, MD and Functional
+5. A leader writes their own input and nothing else, so CEO, MD and Functional
    Head lose `give_ai_feedback` in the global template.
 
 KEPT, unread and unwritten: `job_leader_invites`, `job_leader_inputs`,
 `job_role_briefs` and `leadership_department_expectations`. They may hold a
 customer's words, and the release before this one still reads them.
+The grants of `invite_job_leaders`, `view_job_leader_inputs` and
+`confirm_role_brief` stay for the same reason: the running release asks for them
+until the new one takes over, and nothing asks after it.
 """
 from __future__ import annotations
 
@@ -34,7 +35,6 @@ branch_labels = None
 depends_on = None
 
 COMPANY_STREAM = "uq_leadership_profiles_company_stream"
-RETIRED_CAPABILITIES = ("invite_job_leaders", "view_job_leader_inputs", "confirm_role_brief")
 CAPABILITY = "manage_departments"
 ROLES = (
     "client",
@@ -86,8 +86,6 @@ def upgrade() -> None:
             )
             """
         )
-    retired = ", ".join(f"'{name}'" for name in RETIRED_CAPABILITIES)
-    op.execute(f"DELETE FROM role_permissions WHERE capability IN ({retired})")
     _leader_feedback("false")
 
 
