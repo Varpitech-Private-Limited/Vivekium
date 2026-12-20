@@ -225,6 +225,9 @@ async def ranked_candidates(
     include_archived: bool = False,
     profile_age_filter: str | None = None,
     arrival_filter: str | None = None,
+    source_type_filter: str | None = None,
+    status_filter: str | None = None,
+    grade_filter: str | None = None,
 ) -> RankedPage:
     """One page of the job's candidate table, in `yukti.ranking` order.
 
@@ -234,8 +237,11 @@ async def ranked_candidates(
 
     `profile_age_filter` narrows to Old or New Profiles, and `arrival_filter`
     to the New Candidates section (workflow section 32) or to everything else.
-    Both are validated against a module constant rather than interpolated, so
-    nothing caller-supplied ever reaches the SQL text.
+    `source_type_filter` (a procurement type), `status_filter` (a pipeline
+    stage; `offer_extended` includes the legacy `offered`) and `grade_filter`
+    (an AI Match grade word) narrow the table the same way. Each is validated
+    against a module constant and its value is BOUND or chosen from a
+    constant, so nothing caller-supplied ever reaches the SQL text.
 
     The job's skills and contract digest are read ONCE for the page
     (`projection.job_skills_view`), never per row: a tag's text is the skill's
@@ -256,6 +262,24 @@ async def ranked_candidates(
         # every row on a job that has never invited anybody -- i.e. the whole
         # table. COALESCE says what is meant: not-new includes not-yet-decided.
         arrival = f"AND NOT COALESCE({_NEW_CANDIDATE_SQL}, FALSE)"
+
+    from app.models.candidate import SOURCE_TYPES
+    from app.services import hiring_pipeline, rating
+
+    params: dict[str, Any] = {"job_id": str(job_id)}
+    narrow = ""
+    if source_type_filter in SOURCE_TYPES:
+        narrow += " AND COALESCE(l.source_type, 'applied') = :source_type"
+        params["source_type"] = source_type_filter
+    if status_filter in hiring_pipeline.PIPELINE_ORDER:
+        narrow += " AND l.status::text = ANY(:statuses)"
+        params["statuses"] = [
+            raw for raw in hiring_pipeline.ALL_STATUSES
+            if hiring_pipeline.normalize(raw) == status_filter
+        ]
+    if grade_filter in rating.GRADES:
+        narrow += f" AND {ranking.grade_filter_sql(grade_filter)}"
+    age_filter += narrow
 
     counts = (
         await session.execute(
@@ -281,12 +305,14 @@ async def ranked_candidates(
                     ) > 0 AS has_assessed
                 FROM job_candidate_links l
                 JOIN jobs j ON j.id = l.job_id
+                -- For the grade filter's key, which reads the tenant's ratio.
+                JOIN tenants t ON t.id = j.tenant_id
                 LEFT JOIN functional_skills_reports rep
                        ON rep.job_candidate_link_id = l.id
                 WHERE l.job_id = :job_id
                 """
             ),
-            {"job_id": str(job_id)},
+            params,
         )
     ).one()
     total, new_candidate_count = int(counts[0]), int(counts[1])
@@ -414,7 +440,7 @@ async def ranked_candidates(
                 LIMIT :limit OFFSET :offset
                 """
             ),
-            {"job_id": str(job_id), "limit": resolved_size, "offset": offset},
+            {**params, "limit": resolved_size, "offset": offset},
         )
     ).mappings().all()
 

@@ -956,19 +956,26 @@ export interface PortalApplication {
 
 // ---- Dashboard ----
 
+/** People in one pipeline stage. A count of people, never a grade. */
+export interface DashboardStageCount {
+  status: string;
+  label: string;
+  count: number;
+}
+
 export interface DashboardJobMetrics {
   job_id: string;
   title: string;
-  databank_matched: number;
-  fresh_sourced: number;
-  shortlisted: number;
-  offered: number;
-  joined: number;
+  /** Every stage, in pipeline order. */
+  stages: DashboardStageCount[];
+  total: number;
 }
 
+/** `GET /dashboard/summary`: the stage table and its totals row. */
 export interface DashboardSummary {
   jobs: DashboardJobMetrics[];
-  total_jobs_worked: number;
+  totals: DashboardStageCount[];
+  total: number;
 }
 
 // ---- AI Dashboard: REMOVED (spec 30) ----

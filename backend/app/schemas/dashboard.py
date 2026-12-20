@@ -4,19 +4,30 @@ import uuid
 from pydantic import BaseModel
 
 
+class StageCountOut(BaseModel):
+    """People in one pipeline stage. A count of people, never a grade."""
+
+    status: str
+    label: str
+    count: int
+
+
 class JobMetricsOut(BaseModel):
+    """One job's row of the stage table: every stage, in pipeline order."""
+
     job_id: uuid.UUID
     title: str
-    databank_matched: int
-    fresh_sourced: int
-    shortlisted: int
-    offered: int
-    joined: int
+    stages: list[StageCountOut]
+    total: int
 
 
 class DashboardSummaryOut(BaseModel):
+    """The stage table. `totals` is the column sums over `jobs`, so the
+    totals row and the job rows are one computation, not two."""
+
     jobs: list[JobMetricsOut]
-    total_jobs_worked: int
+    totals: list[StageCountOut]
+    total: int
 
 
 # ── AI Dashboard (2026-08-09) ────────────────────────────────────────────────
@@ -310,6 +321,9 @@ class StageOptionsOut(BaseModel):
     allowed_transitions: list[dict]
     can_move: bool
     disabled_reason: str | None = None
+    #: True while an integrity finding is open, which is when the panel
+    #: offers the HR Manager's disposition.
+    under_integrity_review: bool = False
 
 
 class IntegrityDispositionIn(BaseModel):

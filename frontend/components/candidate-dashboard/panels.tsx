@@ -27,12 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { CandidateCasePanel } from "@/components/candidate-case-panel";
 
-import type {
-  DashboardRow,
-  ReadyPickProfile,
-  StageOptions,
-  TeamReviewPanel,
-} from "./types";
+import type { PanelRow, ReadyPickProfile, StageOptions } from "./types";
 
 const BASE = "/dashboard";
 
@@ -66,14 +61,14 @@ function PanelState({
   return <>{children}</>;
 }
 
-/* ── Column 6: the ReadyPick Profile panel ──────────────────────────────── */
+/* ── The Candidate Evidence panel ──────────────────────────────── */
 
 export function ReadyPickProfilePanel({
   row,
   open,
   onOpenChange,
 }: {
-  row: DashboardRow | null;
+  row: PanelRow | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -233,191 +228,7 @@ export function ReadyPickProfilePanel({
   );
 }
 
-/* ── Column 7: the Team Review panel ─────────────────────────────────────── */
-
-export function TeamReviewSheet({
-  row,
-  open,
-  onOpenChange,
-  onSaved,
-}: {
-  row: DashboardRow | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
-}) {
-  const { toast } = useToast();
-  const [panel, setPanel] = React.useState<TeamReviewPanel | null>(null);
-  const [loading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  const [verdict, setVerdict] = React.useState<string | null>(null);
-  const [remarks, setRemarks] = React.useState("");
-  const [saving, setSaving] = React.useState(false);
-
-  React.useEffect(() => {
-    if (!open || !row) return;
-    let active = true;
-    setLoading(true);
-    setError(null);
-    apiGet<TeamReviewPanel>(
-      `${BASE}/jobs/${row.job_id}/candidates/${row.link_id}/team-review`
-    )
-      .then((result) => {
-        if (!active) return;
-        setPanel(result);
-        const mine = result.entries.find((entry) => entry.editable);
-        setVerdict(mine?.verdict ?? null);
-        setRemarks(mine?.remarks ?? "");
-      })
-      .catch((cause) => {
-        if (active)
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Team Review could not be loaded."
-          );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [open, row]);
-
-  const save = async () => {
-    if (!row || !verdict) return;
-    setSaving(true);
-    try {
-      const result = await apiPut<TeamReviewPanel>(
-        `${BASE}/jobs/${row.job_id}/candidates/${row.link_id}/team-review`,
-        { verdict, remarks }
-      );
-      setPanel(result);
-      // NO NUDGE. A verdict that differs from the ReadyPick Grade gets exactly
-      // this toast and nothing else: no warning, no confirmation step, no
-      // "are you sure", no colour change. spec-doc6 8.2 and PRODUCT.md.
-      toast({ title: "Team Review saved" });
-      onSaved();
-    } catch (cause) {
-      toast({
-        title: "Team Review not saved",
-        description:
-          cause instanceof Error ? cause.message : "Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
-        <SheetHeader>
-          <SheetTitle>Team Review</SheetTitle>
-          <SheetDescription>
-            Your own independent read, recorded beside everyone else&apos;s.
-          </SheetDescription>
-        </SheetHeader>
-        <div className="mt-6 space-y-6">
-          <PanelState loading={loading} error={error}>
-            {panel ? (
-              <>
-                {panel.can_write ? (
-                  <section className="space-y-3">
-                    <fieldset>
-                      <legend className="type-eyebrow">
-                        Your verdict
-                      </legend>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {panel.verdicts.map((value) => (
-                          <label
-                            key={value}
-                            className={cn(
-                              "cursor-pointer rounded-md border px-3 py-1.5 text-sm",
-                              verdict === value
-                                ? "border-navy-600 bg-navy-50 font-semibold"
-                                : "border-border"
-                            )}
-                          >
-                            <input
-                              type="radio"
-                              name="team-review-verdict"
-                              className="sr-only"
-                              value={value}
-                              checked={verdict === value}
-                              onChange={() => setVerdict(value)}
-                            />
-                            {panel.verdict_labels[value] ?? value}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                    <label className="block type-eyebrow">
-                      What you saw
-                      <Textarea
-                        className="mt-2"
-                        rows={4}
-                        value={remarks}
-                        onChange={(event) => setRemarks(event.target.value)}
-                      />
-                    </label>
-                    <Button
-                      type="button"
-                      onClick={save}
-                      disabled={!verdict || !remarks.trim() || saving}
-                    >
-                      {saving ? "Saving" : "Save my review"}
-                    </Button>
-                  </section>
-                ) : (
-                  <p className="rounded-xl border border-dashed p-4 text-sm">
-                    You can read this panel and cannot add to it.
-                  </p>
-                )}
-
-                <section>
-                  <h3 className="type-eyebrow">
-                    The panel
-                  </h3>
-                  {panel.entries.length ? (
-                    <ul className="mt-2 divide-y rounded-xl border">
-                      {panel.entries.map((entry) => (
-                        <li key={entry.id} className="p-3">
-                          <p className="text-sm font-semibold">
-                            {entry.verdict_label}
-                            {/* RBAC 29: author and timestamp, always. */}
-                            <span className="ml-2 font-normal">
-                              {entry.reviewer_email ?? entry.reviewer_user_id}
-                            </span>
-                          </p>
-                          <p className="mt-1 whitespace-pre-wrap text-sm leading-6">
-                            {entry.remarks}
-                          </p>
-                          <p className="mt-1 text-meta tabular-nums">
-                            {new Date(entry.updated_at).toLocaleString()}
-                            {entry.editable ? " (yours)" : ""}
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="mt-2 rounded-xl border border-dashed p-4 text-sm">
-                      Nobody has reviewed this candidate yet.
-                    </p>
-                  )}
-                </section>
-              </>
-            ) : null}
-          </PanelState>
-        </div>
-      </SheetContent>
-    </Sheet>
-  );
-}
-
-/* ── Column 8: the Stage move ────────────────────────────────────────────── */
+/* ── The Stage move and the integrity disposition ────────────────────────────────────────────── */
 
 export function StageSheet({
   row,
@@ -426,7 +237,7 @@ export function StageSheet({
   onMoved,
   canDisposition,
 }: {
-  row: DashboardRow | null;
+  row: PanelRow | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onMoved: () => void;
@@ -545,7 +356,7 @@ export function StageSheet({
                   </p>
                 )}
 
-                {row?.under_integrity_review && canDisposition ? (
+                {options.under_integrity_review && canDisposition ? (
                   <section className="space-y-2 border-t pt-4">
                     <h3 className="type-eyebrow">
                       Integrity disposition
