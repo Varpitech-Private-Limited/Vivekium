@@ -23,7 +23,6 @@ from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
 from app.services.resume_storage import ResumeAsset
-from tests.role_fixtures import confirm_role
 
 
 def engine_and_factory():
@@ -79,7 +78,6 @@ async def seed_employer(
                         jd_json={}, status=JobStatus.ratified, ratified_at=now,
                     ))
                     await session.flush()
-                    await confirm_role(session, job_id)
                     employer.job_ids.append(job_id)
     return employer
 

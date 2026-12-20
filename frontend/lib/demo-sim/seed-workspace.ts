@@ -44,6 +44,7 @@ export const blankWorkspace = (companyId: string, createdAt: string): Workspace 
   phone: "",
   tagline: "",
   colour: "Navy",
+  departments: [],
   notes: "",
   archivedAt: null,
   createdAt,
@@ -58,8 +59,8 @@ const northwind = "Northwind Example Pvt Ltd";
 
 /** Two leaders who are staff, so every company role can be tried. */
 export const WORKSPACE_PERSONAS: Persona[] = [
-  { id: "p-staff-ceo", portal: "company", name: "Gita Sample", role: "CEO", email: "gita.sample@northwind.example", organisation: northwind, about: "Says what the company needs from the people it hires." },
-  { id: "p-staff-md", portal: "company", name: "Dev Sample", role: "MD", email: "dev.sample@northwind.example", organisation: northwind, about: "Adds the business view to every department's hiring." },
+  { id: "p-staff-ceo", portal: "company", name: "Gita Sample", role: "CEO", email: "gita.sample@northwind.example", organisation: northwind, about: "Writes what the whole company needs from the people it hires." },
+  { id: "p-staff-md", portal: "company", name: "Dev Sample", role: "MD", email: "dev.sample@northwind.example", organisation: northwind, about: "Writes the business view of who the company should hire." },
 ];
 
 export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => string): WorkspaceState {
@@ -154,6 +155,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         phone: "+91 90000 00000",
         tagline: "Software for people who move things",
         colour: "Teal",
+        departments: ["Engineering", "Finance", "People", "Planning"],
         lots: [trial.lot, starter.lot],
         purchases: [starter.purchase, trial.purchase],
         ledger: newestFirst([trial.row, starter.row, ...used("nw", "STEM", [70, 66, 61, 58, 54, 50, 47, 43, 39, 35, 30, 24, 18, 11, 6, 3])]),
@@ -165,6 +167,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
       {
         ...blankWorkspace("co-bluefinch", daysAgo(110)),
         website: "bluefinch.example",
+        departments: ["Customer care", "Sales"],
         lots: [oldTrial.lot],
         purchases: [oldTrial.purchase],
         ledger: newestFirst([
@@ -176,6 +179,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
       {
         ...blankWorkspace("co-saffron", daysAgo(60)),
         website: "saffron.example",
+        departments: ["Finance", "People", "Technology"],
         lots: [growth.lot],
         purchases: [growth.purchase],
         ledger: newestFirst([growth.row, ...used("sf", "NON_STEM", [14, 10, 2]), ...used("sf", "STEM", [7])]),
@@ -186,29 +190,29 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
       {
         id: "lead-in-ceo",
         companyId: "co-northwind",
-        role: "ceo",
+        authorId: "p-staff-ceo",
         department: null,
         version: 2,
         savedBy: "Gita Sample",
         at: daysAgo(20),
         usedDraft: false,
+        goals: "Every customer sees where a delivery is without calling us.\nGrow into new regions without growing the number of mistakes.",
         requirements: "Explain a decision in writing so someone in another city can act on it.\nShow work that was finished, not only started.",
-        ideal: "",
-        departments: { Engineering: "Own a service after it is released.", Planning: "Turn delivery records into a decision before noon." },
+        ideal: "Take a customer's problem from the first report to a fix that stays fixed.",
         notUsed: [],
       },
       {
         id: "lead-in-eng",
         companyId: "co-northwind",
-        role: "functional_head",
+        authorId: "p-functional",
         department: "Engineering",
         version: 1,
         savedBy: "Rahul Sample",
         at: daysAgo(12),
         usedDraft: true,
+        goals: "Payments settle correctly every day as more customers join.",
         requirements: "Review a design with the team before building it.\nMust be a good culture fit.",
         ideal: "Run a payments service on call within the first three months.",
-        departments: {},
         notUsed: [{ text: "Must be a good culture fit.", reason: "culture_fit" }],
       },
     ],

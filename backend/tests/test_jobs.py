@@ -28,7 +28,6 @@ from app.schemas.jobs import (
     PublicJobOut,
 )
 from pydantic import ValidationError
-from tests.role_fixtures import assume_confirmed
 
 
 def _user(role: Role = Role.recruiter) -> CurrentUser:
@@ -458,7 +457,6 @@ class _PublicSession:
 
 @pytest.mark.asyncio
 async def test_public_read_returns_only_published(monkeypatch) -> None:
-    assume_confirmed(monkeypatch)
     published = Job(id=uuid.uuid4(), tenant_id=uuid.uuid4(), title="Data Eng",
                     department="Eng",
                     jd_json={"role": "pipelines"}, status=JobStatus.ratified,
@@ -692,7 +690,6 @@ class _PublishSession(_FakeSession):
 
 def _stub_publish_deps(monkeypatch) -> dict:
     calls: dict = {"tasks": []}
-    assume_confirmed(monkeypatch)
 
     async def _fake_audit(session, **kwargs):
         calls["audit"] = kwargs

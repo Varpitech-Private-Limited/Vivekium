@@ -45,10 +45,10 @@ decision and the write.
 THE FINAL JOB POSTING
 ---------------------
 `GET /jobs/{id}/posting-preview` is what the candidate-facing posting says,
-for the recruiter before publishing: the JD, the skills by NAME in three
-buckets, the company narrative. `assessment_contract.posting_skills` is the
-one builder, shared with the public apply page, the portal and the employer
-page. Never an evidence line, a priority or the role summary.
+for the recruiter before publishing: the JD and the company narrative. Never
+the Must-have, Nice-to-have and Behavioural skills: like the SWOT they are the
+hiring team's own working (owner 2026-12-20, W-56), and what a candidate reads
+about skills is what the JD says.
 """
 from __future__ import annotations
 
@@ -306,17 +306,14 @@ async def get_posting_preview(
 ) -> PostingPreviewOut:
     """The Final Job Posting as the candidate will read it (CONTRACT v10).
 
-    READS ONLY. Before the freeze the skills are the job's CURRENT active
-    ones (`skills_saved` says whether they are the saved set, which is what
-    the public posting will show); once frozen they are the snapshot's. Skill
-    NAMES only, in alphabetical order inside each bucket.
+    READS ONLY, and carries no skill matrix (W-56): `skills_saved` says only
+    whether the hiring team has finished its own.
     """
     # Imported here for the reason `get_job_setup` gives.
     from app.api.jobs import (  # noqa: PLC0415
         _company_sections,
         _publication_blocked,
         jd_markdown_for,
-        posting_skill_buckets,
         public_job_url,
         resolve_jd_sections,
     )
@@ -324,7 +321,6 @@ async def get_posting_preview(
     from app.services.job_candidates import grade_label  # noqa: PLC0415
 
     job = await _staff_job(session, user, job_id)
-    postings = await assessment_contract.posting_skills(session, [job], include_unsaved=True)
     resolved, _overridden = resolve_jd_sections(
         job, await _company_sections(session, job.tenant_id)
     )
@@ -343,7 +339,6 @@ async def get_posting_preview(
         about_company=resolved["about_company"],
         work_life=resolved["work_life"],
         benefits=resolved["benefits"],
-        skill_buckets=posting_skill_buckets(postings[job.id]),
         skills_saved=await assessment_contract.skills_saved(session, job.id),
         published=published,
         public_application_url=(

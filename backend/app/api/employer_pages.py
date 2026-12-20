@@ -44,7 +44,6 @@ from app.schemas.employer_pages import (
 )
 from app.services import job_posting
 from app.services.employer_pages import visible_tenant_conditions
-from app.services.leadership import role_gate
 from app.services.rate_limit import rate_limit
 
 router = APIRouter()
@@ -163,7 +162,6 @@ async def get_employer_page(
             .where(
                 Job.tenant_id == tenant.id,
                 Job.ratified_at.is_not(None),
-                role_gate.confirmed_clause(Job.id),
                 Job.archived_at.is_(None),
             )
             .order_by(Job.posting_start_date.desc(), Job.id)

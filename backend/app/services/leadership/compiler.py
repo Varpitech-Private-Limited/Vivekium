@@ -40,15 +40,16 @@ WHERE A KEPT SENTENCE GOES
 --------------------------
 Into exactly ONE list. A sentence that states a must, a gap, an outcome or a
 working behaviour goes to that list by its wording; any other goes to the
-list its FIELD names (company-wide requirements to `company_priorities`,
-department requirements and expectations to `department_priorities`, the
-ideal employee to `observable_competencies`). The lists are
+list its FIELD names (goals to `success_outcomes`, company-wide requirements to
+`company_priorities`, department requirements to `department_priorities`, the
+ideal person to `observable_competencies`). The lists are
 implementation intelligence (spec 16.3), never a form the leader fills.
 """
 from __future__ import annotations
 
 import re
 import uuid
+from itertools import zip_longest
 from typing import Any, Mapping
 
 from app.services import ppi
@@ -60,7 +61,7 @@ __all__ = [
     "DEPARTMENT_PRIORITIES",
     "FIELD_COMPANY",
     "FIELD_DEPARTMENT",
-    "FIELD_DEPARTMENT_EXPECTATION",
+    "FIELD_GOALS",
     "FIELD_IDEAL",
     "LISTS",
     "MAX_FIELD_LINES",
@@ -76,7 +77,6 @@ __all__ = [
     "SCHEMA_VERSION",
     "STRATEGIC_GAPS",
     "SUCCESS_OUTCOMES",
-    "compile_expectation",
     "compile_profile",
     "kept_lines",
     "judge_sentence",
@@ -110,15 +110,15 @@ LISTS: tuple[str, ...] = (
 )
 
 #: The input fields, and the list a plainly worded sentence of each lands in.
+FIELD_GOALS = "goals"
 FIELD_COMPANY = "company_requirements"
 FIELD_DEPARTMENT = "department_requirements"
 FIELD_IDEAL = "ideal_employee_expectations"
-FIELD_DEPARTMENT_EXPECTATION = "department_expectation"
 _FIELD_LIST: dict[str, str] = {
+    FIELD_GOALS: SUCCESS_OUTCOMES,
     FIELD_COMPANY: COMPANY_PRIORITIES,
     FIELD_DEPARTMENT: DEPARTMENT_PRIORITIES,
     FIELD_IDEAL: OBSERVABLE_COMPETENCIES,
-    FIELD_DEPARTMENT_EXPECTATION: DEPARTMENT_PRIORITIES,
 }
 
 REASON_PROTECTED = "protected_attribute"
@@ -201,22 +201,32 @@ def _empty(role: str, department_id: uuid.UUID | None, profile_id: uuid.UUID, ve
     return artifact
 
 
-def _compile_into(
-    artifact: dict[str, Any],
-    fields: Mapping[str, str | None],
+def compile_profile(
     *,
     role: str,
     profile_id: uuid.UUID,
     version: int,
     department_id: uuid.UUID | None,
-    budget: int,
-) -> int:
+    goals: str | None = None,
+    company_requirements: str | None = None,
+    department_requirements: str | None = None,
+    ideal_employee_expectations: str | None = None,
+) -> dict[str, Any]:
+    """The artifact for one leader's three fields. Pure; the same input, the
+    same artifact."""
+    artifact = _empty(role, department_id, profile_id, version)
+    fields: dict[str, str | None] = {
+        FIELD_GOALS: goals,
+        FIELD_COMPANY: company_requirements,
+        FIELD_DEPARTMENT: department_requirements,
+        FIELD_IDEAL: ideal_employee_expectations,
+    }
     kept_total = 0
     for field, text in fields.items():
         kept_here = 0
         for sentence in sentences(text):
             reason = judge_sentence(sentence)
-            if reason is None and (kept_here >= MAX_FIELD_LINES or kept_total >= budget):
+            if reason is None and (kept_here >= MAX_FIELD_LINES or kept_total >= MAX_PROFILE_LINES):
                 reason = REASON_OVER_LIMIT
             if reason is not None:
                 artifact["excluded_or_unsafe_claims"].append(
@@ -238,63 +248,14 @@ def _compile_into(
             )
             kept_here += 1
             kept_total += 1
-    return kept_total
-
-
-def compile_profile(
-    *,
-    role: str,
-    profile_id: uuid.UUID,
-    version: int,
-    department_id: uuid.UUID | None,
-    company_requirements: str | None = None,
-    department_requirements: str | None = None,
-    ideal_employee_expectations: str | None = None,
-) -> dict[str, Any]:
-    """The artifact for one leader's own fields. Pure; the same input, the
-    same artifact. A CEO's or MD's per-department expectations compile
-    separately (`compile_expectation`), one artifact per department row."""
-    artifact = _empty(role, department_id, profile_id, version)
-    _compile_into(
-        artifact,
-        {
-            FIELD_COMPANY: company_requirements,
-            FIELD_DEPARTMENT: department_requirements,
-            FIELD_IDEAL: ideal_employee_expectations,
-        },
-        role=role,
-        profile_id=profile_id,
-        version=version,
-        department_id=department_id,
-        budget=MAX_PROFILE_LINES,
-    )
-    return artifact
-
-
-def compile_expectation(
-    *,
-    role: str,
-    profile_id: uuid.UUID,
-    version: int,
-    department_id: uuid.UUID,
-    requirements: str,
-) -> dict[str, Any]:
-    """The artifact for a CEO's or MD's expectation of ONE department."""
-    artifact = _empty(role, department_id, profile_id, version)
-    _compile_into(
-        artifact,
-        {FIELD_DEPARTMENT_EXPECTATION: requirements},
-        role=role,
-        profile_id=profile_id,
-        version=version,
-        department_id=department_id,
-        budget=MAX_FIELD_LINES,
-    )
     return artifact
 
 
 def kept_lines(compiled: Mapping[str, Any] | None) -> list[tuple[str, str]]:
-    """(list name, sentence) for every kept line, in provenance order.
+    """(list name, sentence) for every kept line, one from each FIELD in turn.
+
+    In turn, because a reader caps how many lines it takes: in plain order a
+    long first field would leave the second and third unread.
 
     RE-JUDGED against today's bar, not the bar the day it was compiled: a
     stored artifact outlives the compiler that wrote it, and a rule that only
@@ -308,9 +269,15 @@ def kept_lines(compiled: Mapping[str, Any] | None) -> list[tuple[str, str]]:
     provenance = compiled.get("provenance")
     entries: list[tuple[str, str]] = []
     if isinstance(provenance, list) and provenance:
+        by_field: dict[str, list[tuple[str, str]]] = {}
         for entry in provenance:
             if isinstance(entry, Mapping):
-                entries.append((str(entry.get("list") or ""), str(entry.get("text") or "")))
+                by_field.setdefault(str(entry.get("field") or ""), []).append(
+                    (str(entry.get("list") or ""), str(entry.get("text") or ""))
+                )
+        entries = [
+            entry for turn in zip_longest(*by_field.values()) for entry in turn if entry
+        ]
     else:
         for list_name in LISTS:
             for text in compiled.get(list_name) or []:

@@ -286,7 +286,8 @@ def test_a_renamed_skill_changes_the_tag_text_and_never_the_order(client, tenant
     # The digest the reading was made against no longer describes the skills.
     assert renamed["ai_match_stale"] is True
     assert (
-        "The skills changed after this check. Run AI Matching to refresh."
+        "The skills or the leadership input changed after this check. Run AI Matching to "
+        "refresh."
         in renamed["provenance"]
     )
 

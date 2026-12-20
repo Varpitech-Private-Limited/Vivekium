@@ -11,11 +11,6 @@ export interface RenderedEmail {
 }
 
 export const TEMPLATE_LABELS: Record<EmailTemplate, string> = {
-  leader_invite: "Leader invitation",
-  leader_reminder: "Leader reminder",
-  leader_submitted: "Leader input received",
-  leader_conflict: "Leaders disagree",
-  role_confirmed: "Role confirmed",
   candidate_applied: "Applied",
   candidate_in_process: "In process",
   candidate_action_needed: "Action needed",
@@ -26,9 +21,6 @@ export const TEMPLATE_LABELS: Record<EmailTemplate, string> = {
   account_deleted: "Profile deleted",
   outreach: "Outreach",
 };
-
-/** An email written without a link opens the workspace. */
-const open = (d: Record<string, string>, label: string) => ({ label, href: d.link ?? "/demo-sim/company" });
 
 type Template = (d: Record<string, string>) => RenderedEmail;
 
@@ -53,48 +45,6 @@ const CLOSED: Record<string, (d: Record<string, string>) => string[]> = {
 };
 
 const TEMPLATES: Record<EmailTemplate, Template> = {
-  leader_invite: (d) => ({
-    subject: `Your input on ${d.role}`,
-    heading: "What should this role deliver?",
-    paragraphs: [
-      `${d.inviter} at ${d.company} is defining the ${d.role} role and would like your view as ${d.leaderRole}.`,
-      `There are a few short questions and no password. Please answer ${d.due}. No candidate is contacted until the role is confirmed.`,
-    ],
-    action: open(d, "Answer the questions"),
-  }),
-  leader_reminder: (d) => ({
-    subject: `Reminder: your input on ${d.role}`,
-    heading: "Your view is still needed",
-    paragraphs: [
-      `${d.company} is waiting for your input as ${d.leaderRole} on the ${d.role} role. It is due ${d.due}.`,
-      "The questions are short, and you can save and come back.",
-    ],
-    action: open(d, "Answer the questions"),
-  }),
-  leader_submitted: (d) => ({
-    subject: `${d.leader} has answered for ${d.role}`,
-    heading: "A leader has answered",
-    paragraphs: [
-      `${d.leader}, ${d.leaderRole}, has sent their input for the ${d.role} role.`,
-      "Read it beside the other answers, then confirm the role when everyone agrees.",
-    ],
-    action: open(d, "Read the answers"),
-  }),
-  leader_conflict: (d) => ({
-    subject: `Two views to settle on ${d.role}`,
-    heading: "Two leaders want different things",
-    paragraphs: [d.first, d.second, "Choose which view the role should follow. It cannot be confirmed until this is settled."],
-    action: open(d, "Settle it on the Leaders tab"),
-  }),
-  role_confirmed: (d) => ({
-    subject: `${d.role} is confirmed`,
-    heading: "The role is confirmed",
-    paragraphs: [
-      `${d.confirmer} confirmed the ${d.role} role at ${d.company}.`,
-      "The job can now be published, shared by link and used to invite candidates.",
-    ],
-    action: open(d, "See the role"),
-  }),
   candidate_applied: (d) => ({
     subject: `We have your application for ${d.role}`,
     heading: "Application received",
@@ -150,7 +100,7 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
       `${d.candidate} has named ${d.employer} as an employer and agreed that ${d.company} may ask you to confirm it.`,
       "There are a few statements to confirm, with nothing to type. The link works once.",
     ],
-    action: open(d, "Open the form"),
+    action: { label: "Open the form", href: d.link },
   }),
   account_deleted: () => ({
     subject: "Your Vivekium profile has been deleted",

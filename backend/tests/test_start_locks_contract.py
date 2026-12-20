@@ -201,6 +201,31 @@ async def test_questions_from_another_contract_are_rewritten_before_the_first_an
         await cw.cleanup(factory, world)
 
 
+async def test_leadership_written_after_the_questions_rewrites_them_before_the_start(
+    candidate, monkeypatch
+) -> None:
+    """The questions match the skills, but a leader wrote since: they are
+    written again for the new context rather than bound to it (W-54)."""
+    from tests import leadership_fixtures as lf
+    from tests import skills_fixtures as fx
+
+    cw.quiet_models(monkeypatch)
+    factory = cw.sessions()
+    world = await _world(candidate)
+    try:
+        company = fx.World(tenant=world.tenant, job=world.job)
+        await lf.save(company, await lf.add_leader(company, "ceo"), goals=lf.CEO_LINE)
+        with cw.client(candidate) as http:
+            started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+        assert started.status_code == 200, started.text
+        assert started.json()["status"] == "preparing"
+        row = await cw.conversation_row(factory, world)
+        assert row.started_at is None and row.skill_snapshot_id is None
+        assert dispatch_mod.recorded_names().count(GENERATE) == 1
+    finally:
+        await cw.cleanup(factory, world)
+
+
 async def test_missing_questions_are_requested_once_per_window(candidate, monkeypatch) -> None:
     """Generation is its own Fargate task. A start polled while it runs must
     not start another each time."""

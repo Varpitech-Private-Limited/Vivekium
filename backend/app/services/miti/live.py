@@ -45,6 +45,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 from app.services import compensation_guard
+from app.services.assessment_contract import AssessmentContract
 from app.services.hiring import gates
 from app.services.miti import dimensions, grades, items, pipeline, tiering
 from app.services.miti.dimensions import EvidenceView
@@ -398,6 +399,7 @@ async def evaluate_application(
         job_id=job.id,
         link_id=link.id,
         candidate_id=link.candidate_id,
+        leadership_needs=_leadership_needs(contract),
     )
     skill_grades = await items.evaluate_skills(
         session,
@@ -447,6 +449,17 @@ async def evaluate_application(
     result.evidence_count = len(views)
     result.competency_sources = _sources_by_competency(views, mapping)
     return result
+
+
+def _leadership_needs(contract: AssessmentContract) -> tuple[str, ...]:
+    """The frozen leadership lines as the scorer reads them: redacted text."""
+    if contract.leadership is None:
+        return ()
+    texts = (
+        compensation_guard.redact_text(line.text).strip()
+        for line in contract.leadership.context.lines
+    )
+    return tuple(text for text in texts if text)
 
 
 async def _item_invoke(

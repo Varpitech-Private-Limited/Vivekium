@@ -61,9 +61,8 @@ requirement period, the compensation and the SWOT stay editable.
 
 Capability: `view_company_jobs` (the same as every job read). Reads only.
 What the candidate-facing posting will say, for the recruiter, before and
-after publishing. Skill NAMES only: never an evidence line, a priority or the
-role summary. Names inside a bucket are in alphabetical order (the internal
-priority order is not revealed).
+after publishing. It carries no skill name or tier (W-56, section 4), and never
+an evidence line, a priority or the role summary.
 
 ```jsonc
 {
@@ -78,12 +77,7 @@ priority order is not revealed).
   "about_company": "...",                     // resolved: job override, else Company Profile
   "work_life": "...",
   "benefits": "...",
-  "skill_buckets": [                          // ALWAYS three, in this order
-    {"bucket": "must_have",    "label": "Must-have skills",        "names": ["Kafka stream processing", "SQL query optimisation"]},
-    {"bucket": "nice_to_have", "label": "Nice-to-have skills",     "names": []},
-    {"bucket": "behavioural",  "label": "Behavioural competencies","names": ["Production incident ownership"]}
-  ],
-  "skills_saved": true,                       // false: the names are the team's unsaved working set
+  "skills_saved": true,                       // whether the team has saved its skills; the skills themselves are never here
   "published": false,
   "public_application_url": null,             // the absolute link once published
   "publish_blocked_reason": null,             // verbatim, same sentence as /setup
@@ -93,35 +87,9 @@ priority order is not revealed).
 }
 ```
 
-Preview skills: once frozen, the snapshot's names; otherwise the job's
-current active skills (saved or not; `skills_saved` says which).
+## 4. The skill matrix is not in the posting
 
-## 4. `skill_buckets`: recruiter preview only
-
-Since 2026-11-02 (owner statement, register J-02) the three tiers are the
-recruiting team's criteria. `skill_buckets` is carried ONLY by the posting
-preview above. It is NOT in `GET /api/v1/jobs/public/{id}` (`PublicJobOut`),
-`GET /api/v1/portal/jobs` or `.../{id}` (`PortalJobOut`), or the
-`open_roles[]` of `GET /api/v1/employers/{slug}` (`EmployerOpenRoleOut`), and
-no public page renders it (`tests/test_posting_preview.py`).
-
-The preview's shape:
-
-```jsonc
-"skill_buckets": [
-  {"bucket": "must_have",    "label": "Must-have skills",         "names": ["..."]},
-  {"bucket": "nice_to_have", "label": "Nice-to-have skills",      "names": []},
-  {"bucket": "behavioural",  "label": "Behavioural competencies", "names": ["..."]}
-]
-```
-
-* `[]` (empty list) when the job has no SAVED skills (a legacy published job,
-  or skills edited after publishing and not yet saved again). Render no skills
-  section at all.
-* Otherwise exactly three entries in that order; a bucket may have an empty
-  `names` list, which the page skips.
-* Once frozen, the names come from the frozen snapshot.
-* Alphabetical within a bucket. Nothing else about a skill crosses.
+Since 2026-12-20 (owner statement, register W-56; the 2026-11-02 statement J-02 first took it off the public pages) the Must-have, Nice-to-have and Behavioural skills are internal, like the SWOT. No `skill_buckets` field and no skill name is carried by the posting preview above, `GET /api/v1/jobs/public/{id}` (`PublicJobOut`), `GET /api/v1/portal/jobs` or `.../{id}` (`PortalJobOut`), or the `open_roles[]` of `GET /api/v1/employers/{slug}` (`EmployerOpenRoleOut`), and no public page renders one (`tests/test_posting_preview.py`). The public JD keeps its own AI-written Skills section.
 
 ## 5. Refusals, each rendered verbatim (`detail`)
 

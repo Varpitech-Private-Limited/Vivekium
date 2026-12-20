@@ -1,8 +1,7 @@
 """The pure input helpers of the Skills draft (`services/hiring/sutra.py`).
 
 They decide what the model is shown, so each arm is pinned: what a half-filled
-job gives, what a SWOT with blank sections gives, and which leadership lines
-count as supplied. They also carry the branch floor for the hiring package.
+job gives and what a SWOT with blank sections gives. They also carry the branch floor for the hiring package.
 """
 
 from types import SimpleNamespace
@@ -44,12 +43,6 @@ def test_leadership_lines_accept_none_or_plain_lines():
     assert sutra._leadership_lines(None) == []
     line = {"source": "x", "scope": "company", "text": "t"}
     assert sutra._leadership_lines([line]) == [line]
-
-
-def test_supplied_sources_keep_only_known_leadership_sources():
-    known = next(iter(sutra.LEADERSHIP_SOURCES))
-    lines = [{"source": known}, {"source": "not-a-source"}, {}]
-    assert sutra._supplied_sources(lines) == frozenset({known})
 
 
 def test_a_context_result_finds_its_skill_or_says_which_is_missing():

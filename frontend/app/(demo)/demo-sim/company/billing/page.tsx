@@ -11,8 +11,7 @@ import { Button } from "@/components/ui/button";
 import { day } from "@/lib/demo-sim/format";
 import { PLANS, gstOn } from "@/lib/demo-sim/seed-workspace";
 import { update } from "@/lib/demo-sim/store";
-import { alreadyBought, balance, buyPlan, expireReports, inr, passMonth, workspaceFor, type Ledger, type Purchase } from "@/lib/demo-sim/workspace";
-import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
+import { alreadyBought, balance, buyPlan, expireReports, inr, passMonth, titleOf, workspaceFor, type Ledger, type Purchase } from "@/lib/demo-sim/workspace";
 import { DataTable } from "../../_components/data-table";
 import { InvoiceDialog } from "../../_components/invoice-dialog";
 import { CompanyPage, useRun, useWorkspace } from "../../_components/workspace";
@@ -56,7 +55,7 @@ export default function CompanyBillingPage() {
   return (
     <CompanyPage title="Billing" needs={["view_billing"]} description="Your report balance, what used it, and your purchases. Payments here are simulated and nothing is charged.">
       <div className="space-y-6">
-        <ReadOnlyNotice canEdit={canBuy} resource="billing" message={`You are ${COMPANY_ROLE_LABELS[me.role]}. You can read billing but not buy a plan.`} />
+        <ReadOnlyNotice canEdit={canBuy} resource="billing" message={`You are ${titleOf(me)}. You can read billing but not buy a plan.`} />
         {left <= LOW ? (
           <div role="alert" className="flex items-start gap-3 rounded-xl border border-destructive/50 bg-destructive/5 p-4 text-sm">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />

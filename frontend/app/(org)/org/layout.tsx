@@ -113,12 +113,21 @@ export default function OrgLayout({
 }) {
   const { can: hasCapability } = usePermissions();
 
+  // First for a leader, whose own page it is (W-54). Both capabilities are in
+  // ALL_CAPABILITIES, so /auth/me returns them and `hasCapability` sees them.
+  const leadership = {
+    href: "/org/leadership",
+    label: "Leadership Intelligence",
+    icon: Compass,
+  };
+
   const nav = [
+    hasCapability(CAP.authorLeadershipIntelligence) ? leadership : null,
     // The team list is a READ (view_staff) since the leadership release: a
     // CEO or MD reads the whole team, and only a holder of manage_staff sees
     // the controls on it.
     hasCapability(CAP.viewStaff)
-      ? { href: "/org/staff", label: "Staff", icon: Users }
+      ? { href: "/org/staff", label: "Departments and Staff", icon: Users }
       : null,
     // Compliance & legal records (Provider Portal spec §3). Capability-gated
     // to the Company Admin by default, a GSTIN certificate and a signed
@@ -144,16 +153,10 @@ export default function OrgLayout({
     // Company Profile (2026-07-27 spec §3.2): the About / Work Life / Benefits
     // sections every new job snapshots into its JD.
     { href: "/org/profile", label: "Company Profile", icon: FileText },
-    // Leadership Intelligence (2026-09-29, spec 27 and 28), which replaced
-    // Drishti. Offered to a leader who AUTHORS (CEO, MD, Functional Head) and
-    // to a company-wide reader (the Super Admin, the CEO, the MD), each gated
-    // on the capability its routes require: both are in ALL_CAPABILITIES, so
-    // /auth/me returns them and `hasCapability` can see them. A leader's page
-    // IS the feature: a gated route nobody can reach is a leadership input
-    // nobody ever saves, and the pipeline would change nothing.
-    hasCapability(CAP.authorLeadershipIntelligence) ||
-    hasCapability(CAP.viewLeadershipIntelligence)
-      ? { href: "/org/leadership", label: "Leadership Intelligence", icon: Compass }
+    // For somebody who reads it and does not write it: the Super Admin.
+    hasCapability(CAP.viewLeadershipIntelligence) &&
+    !hasCapability(CAP.authorLeadershipIntelligence)
+      ? leadership
       : null,
     { href: "/org/dashboard", label: "Dashboard", icon: LayoutDashboard },
     // Talent Intelligence (2026-09-05 spec): the 18 operational dashboards.

@@ -13,7 +13,7 @@ A copy of the product that runs entirely in the browser with invented data. It i
 
 ## Data
 
-One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-demo-v2`.
+One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-demo-v3`.
 
 | Call | Use |
 |---|---|
@@ -51,24 +51,26 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `bd.ts`), so
 - A change the server would refuse throws. `act` then saves nothing, and `useRun()` in `_components/workspace.tsx` shows the reason.
 - `holds(member, "view_staff")` answers a permission. `useWorkspace()` gives the current person, their company and `can(...)`. `<CompanyPage needs={[...]}>` explains a page to a role that may not open it.
 - `GRANTS` is the demo's only permission list, for hiring and management. It copies the table in [docs/ROLES.md](../../../docs/ROLES.md); a test compares the two.
+- `roleTitle` is the company's own name for a seat ("Founder", "CFO") and grants nothing. Show it with `titleOf(member)`.
+- A company's departments are `workspace.departments`, changed only by `addDepartment`, `renameDepartment` and `removeDepartment`. A job picks from them.
+- A company leader has their own leadership input; a department has one, whoever heads it. Read it with `leaderInput(state, leader)`. It is for ranking and the assessment, never for creating or publishing a job.
+- `companyHome(state, id)` is where a person lands: a leader on Leadership Intelligence.
 - `staff` is the source for a person's name and role. Call `syncPersona` after changing one, so the persona switcher agrees. `acceptInvite(draft, staffId)` turns an invitation into a persona.
 - `balance(workspace)` is the sum of the statement. Finishing an assessment calls `spendReport`.
 - `intelligence.json` was exported from the product's dashboard registry; its readings are invented.
 
 ## Hiring
 
-`state.hiring` holds what candidates never see: each job's setup by job id (grade, skills, SWOT, leader invitations, role brief, analysis settings), the hiring manager's decisions, and employer checks.
+`state.hiring` holds what candidates never see: each job's setup by job id (grade, skills, SWOT, analysis settings), the hiring manager's decisions, and employer checks.
 
-- `leader-brief.ts`: the leader questions, how answers are put together, what counts as a disagreement. The same rules as `services/leadership/brief.py`; change both.
-- `hiring.ts`: every action. Who may do one is `holds(me, "publish_job")` from `workspace.ts`, with the permission the real route asks for. A refused action throws the sentence to show. `publishJob` refuses until the role is confirmed.
+- `setup.skills` (Must-have, Nice-to-have, Behavioural) is internal, like the SWOT. A candidate reads only `job.jd.skills`, and no candidate page names those lists.
+- `hiring.ts`: every action. Who may do one is `holds(me, "publish_job")` from `workspace.ts`, with the permission the real route asks for. A refused action throws the sentence to show. `publishJob` needs a description and saved skills, nothing else.
 - `hiring-report.ts`: the analysis in the shape `components/vhint/report.tsx` draws.
 - `seed-hiring.ts`: types and sample data. It imports no actions, or the store would load before its seed.
 - A job reaches candidates only while its `status` is `Open`; `hiring.ts` keeps that in step with publishing, closing and archiving.
 - A `staff_invite` email links to `company/join` by its own id. Add the person with `inviteStaff`, or a new company's owner with `addOwner`; the email, the join page and the Staff page then show the same person.
 - `moveStage` refuses to invite, and an assessment refuses to start or finish, while the company has no reports. Finishing one uses a report, and the statement keeps its role type: Billing, classification and cost all count `reportsUsed`.
 - Read jobs through `workspace(state).jobs`, or `currentJobs(state)` without the archived ones. Both leave out what a Functional Head may not see.
-
-Leader guests are personas with `portal: "leader"`; the hub opens the latest form they still have to answer.
 
 ## John Doe's resume
 

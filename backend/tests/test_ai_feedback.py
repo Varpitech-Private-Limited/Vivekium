@@ -16,6 +16,7 @@ from app.api import ai_feedback
 from app.core.db import superadmin_scope, tenant_scope
 from app.models.enums import Role
 from app.services import capabilities as caps
+from app.services.role_hierarchy import LEAF_ROLES
 from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
 
@@ -59,11 +60,13 @@ async def _count(tenant: uuid.UUID) -> int:
                 return (await session.execute(text("SELECT count(*) FROM ai_feedback"))).scalar_one()
 
 
-def test_every_role_that_reads_the_analysis_may_give_feedback() -> None:
+def test_every_role_that_reads_the_analysis_may_give_feedback_but_a_leader() -> None:
+    """A leader writes their own Leadership Intelligence and nothing else (W-54)."""
     for role, grants in caps.DEFAULT_PERMISSION_MATRIX.items():
         if role is Role.bd:
             continue
-        assert grants.get(caps.GIVE_AI_FEEDBACK) == grants.get(caps.VIEW_REVIEW_SCREEN), role
+        reads = grants.get(caps.VIEW_REVIEW_SCREEN) and role not in LEAF_ROLES
+        assert bool(grants.get(caps.GIVE_AI_FEEDBACK)) is bool(reads), role
     assert caps.GIVE_AI_FEEDBACK in caps.ALL_CAPABILITIES
 
 

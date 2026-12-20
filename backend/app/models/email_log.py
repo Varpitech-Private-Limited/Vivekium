@@ -79,24 +79,17 @@ EMAIL_TYPE_MESSAGE_NOTIFICATION = "message_notification"
 EMAIL_TYPE_BGV_NOTICE = "bgv_notice"
 EMAIL_TYPE_REPORT_ACCESS_REQUEST = "report_access_request"
 
-# ── Hear the leaders, and the closed role (migration 0153) ───────────────────
-# Fixed copy from `services/leadership/leader_emails` and
-# `services/closure_emails`, never drafted by a model.
-EMAIL_TYPE_LEADER_INVITE = "leader_invite"
-EMAIL_TYPE_LEADER_REMINDER = "leader_reminder"
-EMAIL_TYPE_LEADER_SUBMITTED = "leader_submitted"
-EMAIL_TYPE_LEADER_CONFLICT = "leader_conflict"
-EMAIL_TYPE_ROLE_CONFIRMED = "role_confirmed"
+# The closed role (migration 0153): fixed copy from `services/closure_emails`.
 EMAIL_TYPE_APPLICATION_CLOSED = "application_closed"
 
-#: Mail to leaders and staff about setting the role up. It is what happens
-#: BEFORE the role is confirmed, and the invitation carries the leader's link.
+#: RETIRED 2026-12-20 with the per-job leader invitations (W-54). Nothing writes
+#: one. Rows sent before that stay in the log, and the CHECK still admits them.
 LEADER_EMAIL_TYPES: tuple[str, ...] = (
-    EMAIL_TYPE_LEADER_INVITE,
-    EMAIL_TYPE_LEADER_REMINDER,
-    EMAIL_TYPE_LEADER_SUBMITTED,
-    EMAIL_TYPE_LEADER_CONFLICT,
-    EMAIL_TYPE_ROLE_CONFIRMED,
+    "leader_invite",
+    "leader_reminder",
+    "leader_submitted",
+    "leader_conflict",
+    "role_confirmed",
 )
 
 NON_LIFECYCLE_EMAIL_TYPES: tuple[str, ...] = (
@@ -111,17 +104,6 @@ NON_LIFECYCLE_EMAIL_TYPES: tuple[str, ...] = (
 #: Everything the `ck_email_log_type` CHECK admits. Mirrored by migrations
 #: 0114, 0121, 0141 and 0153 -- keep them in step.
 LOGGED_EMAIL_TYPES: tuple[str, ...] = EMAIL_TYPES + NON_LIFECYCLE_EMAIL_TYPES
-
-#: Mail about a job that does not reach a candidate, so it does not wait for the
-#: role to be confirmed (`services/leadership/role_gate`). Every other type does.
-NOT_CANDIDATE_EMAIL_TYPES: frozenset[str] = frozenset(
-    {
-        EMAIL_TYPE_QUESTION_BANK_REMINDER,
-        EMAIL_TYPE_BGV_VERIFICATION,
-        EMAIL_TYPE_BGV_NOTICE,
-        *LEADER_EMAIL_TYPES,
-    }
-)
 
 #: The five moments a candidate hears about, and the emails that carry each.
 CANDIDATE_STAGE_EMAILS: dict[str, tuple[str, ...]] = {

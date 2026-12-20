@@ -18,7 +18,7 @@ export default function AllEmailsPage() {
       <main id={MAIN_CONTENT_ID} tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 outline-none sm:px-6">
         <DemoPage
           title="Every email"
-          description="Each message the product has sent in this demo, to candidates, leaders and staff."
+          description="Each message the product has sent in this demo, to candidates and staff."
           actions={
             <Button asChild variant="outline">
               <Link href="/demo-sim">Back to portals</Link>

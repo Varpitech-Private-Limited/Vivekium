@@ -120,7 +120,7 @@ function SettingsCard({ job, setup, mayEdit }: { job: Job; setup: JobSetup; mayE
             onChange={(event) => setDraft({ ...draft, outcomes: draft.outcomes.map((old, at) => (at === index ? event.target.value : old)) })}
           />
         ))}
-        {editable ? <Button variant="outline" size="sm" disabled={suggesting} onClick={() => void suggest(() => setDraft((now) => ({ ...now, outcomes: draftOutcomes(job, setup) })))}>Suggest outcomes</Button> : null}
+        {editable ? <Button variant="outline" size="sm" disabled={suggesting} onClick={() => void suggest(() => setDraft((now) => ({ ...now, outcomes: draftOutcomes(job) })))}>Suggest outcomes</Button> : null}
       </fieldset>
       <JoinStayFields
         draft={join}

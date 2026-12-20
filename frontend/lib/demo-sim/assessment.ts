@@ -161,17 +161,18 @@ export function mustHaveGrade(evidence: SkillEvidence[]): Grade {
 
 const lower = (a: Grade, b: Grade) => GRADES[Math.max(GRADES.indexOf(a), GRADES.indexOf(b))];
 
-/** As in the product, a must-have skill that was not shown limits the overall word to Medium. */
+/** As in the product, a must-have skill that was not shown limits the overall word to Medium.
+ * A candidate may read these words, so they never name the list a skill is on. */
 export function withMustHaves(report: Report, evidence: SkillEvidence[]): Report {
   const first = report.parameters["Job-based requirements"];
   const grade = lower(first.grade, mustHaveGrade(evidence));
   const missing = evidence.some((item) => item.status === "Not shown");
   return {
     overall: missing ? lower(report.overall, "Medium") : report.overall,
-    summary: missing ? `${report.summary} Not every must-have skill was shown.` : report.summary,
+    summary: missing ? `${report.summary} Not every skill this role needs was shown.` : report.summary,
     parameters: {
       ...report.parameters,
-      "Job-based requirements": grade === first.grade ? first : { grade, note: missing ? "Not every must-have skill was shown." : "Some must-have skills are on the resume but did not come up in the answers." },
+      "Job-based requirements": grade === first.grade ? first : { grade, note: missing ? "Not every skill this role needs was shown." : "Some of the skills this role needs are on the resume but did not come up in the answers." },
     },
   };
 }

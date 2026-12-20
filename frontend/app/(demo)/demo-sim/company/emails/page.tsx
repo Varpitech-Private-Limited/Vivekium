@@ -6,7 +6,7 @@ import { useDemo } from "@/lib/demo-sim/store";
 import { DemoPage } from "../../_components/demo-shell";
 import { EmailInbox } from "../../_components/email-inbox";
 
-/** Everything the company's workspace has sent: to leaders, staff and candidates. */
+/** Everything the company's workspace has sent: to staff and candidates. */
 export default function CompanyEmailsPage() {
   const state = useDemo();
   const me = state.personas.find((persona) => persona.id === state.session.company);

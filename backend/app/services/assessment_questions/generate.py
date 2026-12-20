@@ -83,8 +83,7 @@ from app.services.assessment_formats import config as format_config
 from app.services.assessment_formats import types as question_types
 from app.services.assessment_questions import budget
 from app.services.generation_sufficiency import meta_commentary_defects
-from app.services.leadership import brief as role_brief
-from app.services.leadership.context import SOURCE_ROLE_BRIEF
+from app.services.leadership.context import SOURCE_LABELS
 from app.services.stem_classification import STEM
 
 logger = logging.getLogger(__name__)
@@ -246,18 +245,10 @@ def _parse_prose(raw: str, *, total: int, max_chars: int) -> _ProseAttempt:
 def _slot_payload(
     slot: composition.Slot,
     skills: dict[uuid.UUID, ContractSkill],
-    contract: AssessmentContract,
     resume_passages: Mapping[uuid.UUID, str] | None,
 ) -> dict[str, Any]:
-    """One slot as the question writer reads it.
-
-    `leadership_expectations` (Leadership Intelligence, spec 22.6) is present
-    ONLY on a slot whose skill was drafted from a leadership line, and it is
-    read from the CONTRACT's frozen leadership context, never the live input:
-    the question stays bounded by the finalized skill, and a slot with no
-    leadership source sends exactly the keys it always sent.
-    """
-    entry: dict[str, Any] = {
+    """One slot as the question writer reads it."""
+    return {
         "index": slot.index,
         "bucket": slot.category,
         "skill": slot.skill_name,
@@ -268,31 +259,20 @@ def _slot_payload(
             (resume_passages or {}).get(slot.competency_id, "")
         ),
     }
-    leadership = getattr(contract, "leadership", None)
-    if leadership is not None:
-        expectations = [
-            compensation_guard.redact_text(line.text).strip()
-            for line in leadership.lines_for_skill(slot.competency_id)
-        ]
-        expectations = [text for text in expectations if text]
-        if expectations:
-            entry["leadership_expectations"] = expectations
-    return entry
 
 
-def _role_brief(contract: AssessmentContract) -> list[dict[str, str]]:
-    """What the company confirmed the role is judged on, from the CONTRACT's
-    frozen context: the parameter each line informs, its topic and its text."""
+def _leadership_lines(contract: AssessmentContract) -> list[dict[str, str]]:
+    """What the company's leaders need from hires, from the CONTRACT's frozen
+    context, never the live input: whose need each line is, and its text."""
     leadership = getattr(contract, "leadership", None)
     if leadership is None:
         return []
     lines = [
         {
-            "parameter": role_brief.TOPIC_PARAMETERS[line.list_name],
-            "topic": role_brief.TOPIC_LABELS[line.list_name],
+            "from": SOURCE_LABELS[line.source],
             "text": compensation_guard.redact_text(line.text).strip(),
         }
-        for line in leadership.context.lines_for(SOURCE_ROLE_BRIEF)
+        for line in leadership.context.lines
     ]
     return [line for line in lines if line["text"]]
 
@@ -320,7 +300,7 @@ async def _write_prose(
     payload = {
         "job": {"title": job.title, "grade": contract.grade},
         "role_summary": contract.role_summary,
-        "slots": [_slot_payload(slot, skills, contract, resume_passages) for slot in slots],
+        "slots": [_slot_payload(slot, skills, resume_passages) for slot in slots],
         # Redacted HERE, at the one place the request is assembled, so a
         # caller that hands in raw text still sends no pay (the CTC canary in
         # tests/test_ctc_never_in_prompt.py calls this function directly).
@@ -328,9 +308,9 @@ async def _write_prose(
         "candidate_resume": compensation_guard.redact_text(resume_text)[:6000],
         "project_evidence": project_evidence,
     }
-    brief = _role_brief(contract)
-    if brief:
-        payload["role_brief"] = brief
+    leadership = _leadership_lines(contract)
+    if leadership:
+        payload["leadership_context"] = leadership
     best: dict[int, str] = {}
 
     async def execute(reflection: str) -> _ProseAttempt:

@@ -81,6 +81,7 @@ beforeEach(() => {
   api.apiGet.mockImplementation((path: string) => {
     if (path.endsWith("/org-chart")) return chartAnswer();
     if (path.includes("/audit")) return Promise.resolve(AUDIT);
+    if (path.endsWith("/departments")) return Promise.resolve([]);
     return Promise.resolve([MEMBER]);
   });
 });
@@ -164,6 +165,21 @@ describe("the edit form", () => {
     render(<StaffPage />);
     expect(await screen.findByText("The team is not part of your access")).toBeTruthy();
     expect(screen.queryByText("You have read-only access")).toBeNull();
-    expect(api.apiGet).toHaveBeenCalledTimes(1);
+    expect(api.apiGet).not.toHaveBeenCalledWith("/companies/me/staff/org-chart");
+  });
+
+  it("keeps the company's own name for a seat when something else changes", async () => {
+    const president = { ...MEMBER, role: "ceo", role_title: "Group President" };
+    api.apiGet.mockImplementation((path: string) =>
+      Promise.resolve(path.endsWith("/org-chart") ? CHART : path.endsWith("/departments") ? [] : [president])
+    );
+    api.apiPut.mockResolvedValue(president);
+    render(<StaffPage />);
+    expect((await screen.findAllByText("Group President")).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    expect(await screen.findByLabelText(/^Role/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.apiPut).toHaveBeenCalled());
+    expect(api.apiPut.mock.calls[0][1]).toMatchObject({ role: "ceo", role_title: "Group President" });
   });
 });

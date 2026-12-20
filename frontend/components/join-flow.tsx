@@ -16,7 +16,7 @@
 // THERE IS NO GOOGLE HERE. Every company role signs in with an email and
 // password, and the server refuses Google for one whatever this page shows.
 
-import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
+import { seatTitle } from "@/lib/staff-roles";
 import * as React from "react";
 import { Check, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
 import { signInWithEmailAndPassword } from "firebase/auth";
@@ -32,7 +32,7 @@ import {
   isContextsResponse,
   selectContext,
 } from "@/lib/firebase-session";
-import { useAuth } from "@/lib/auth-context";
+import { homePathForRole, useAuth } from "@/lib/auth-context";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import type { AuthSession, StaffRole } from "@/lib/types";
 import { AuthShell } from "@/components/auth-shell";
@@ -50,17 +50,12 @@ type InviteInfo = {
   email: string;
   full_name?: string | null;
   role: StaffRole;
+  role_title?: string | null;
   company_name: string;
   invited_by_name?: string | null;
   expires_at: string;
   status: "pending";
 };
-
-const ROLE_LABELS: Partial<Record<string, string>> = COMPANY_ROLE_LABELS;
-
-function roleLabel(role: string): string {
-  return ROLE_LABELS[role] ?? "team member";
-}
 
 export function JoinFlow({ token }: { token: string }) {
   const router = useRouter();
@@ -244,14 +239,14 @@ export function JoinFlow({ token }: { token: string }) {
     return (
       <AuthShell
         title={`You joined ${invite.company_name}`}
-        description={`Your ${roleLabel(invite.role)} workspace is ready.`}
+        description={`Your ${seatTitle(invite)} workspace is ready.`}
       >
         <div className="flex justify-center">
           <span className="grid h-14 w-14 place-items-center rounded-2xl bg-rating-1-bg text-rating-1">
             <Check className="h-7 w-7" strokeWidth={2.5} aria-hidden="true" />
           </span>
         </div>
-        <Button size="lg" className="w-full" onClick={() => router.replace("/org")}>
+        <Button size="lg" className="w-full" onClick={() => router.replace(homePathForRole(invite.role))}>
           Open company workspace
         </Button>
       </AuthShell>
@@ -266,7 +261,7 @@ export function JoinFlow({ token }: { token: string }) {
           {invite.invited_by_name
             ? `${invite.invited_by_name} invited you`
             : "You were invited"}{" "}
-          as {roleLabel(invite.role)}.
+          as {seatTitle(invite)}.
         </>
       }
     >

@@ -12,8 +12,8 @@ from a SECOND connection after the request committed or rolled back:
   assignment on it, which is what every SCOPED cell of RBAC 24 reads, and so
   can publish it. A Recruiter who did not create it cannot, and neither can an
   HR Manager (RBAC 24 NO*).
-* Publication names EVERY missing step, in order: the JD, the saved skills
-  and the confirmed role. The SWOT is NOT a step (CONTRACT v10): a job with no SWOT, or an
+* Publication names EVERY missing step, in order: the JD and the saved
+  skills. No leader is a step (W-54), and the SWOT is NOT a step (CONTRACT v10): a job with no SWOT, or an
   unsaved one, publishes.
 * Create asks Sutra for a skills draft from its JD, after the commit
   (CONTRACT v10), and dispatches nothing else.
@@ -36,7 +36,6 @@ from app.models.enums import Role
 from app.schemas.jobs import PUBLISH_IS_SEPARATE_DETAIL
 from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
-from tests.role_fixtures import confirm_role_committed
 
 MUST, NICE, BEHAV = "must_have", "nice_to_have", "behavioural"
 SAVED_SKILLS = [
@@ -96,7 +95,6 @@ async def _make_publishable(world: fx.World, job_id) -> None:
         "WHERE id = :j",
         ctx='{"role_summary": "", "generated_by": "sutra"}', j=job_id,
     )
-    await confirm_role_committed(fx.sessions(), job_id)
 
 
 # ── Create saves a draft ─────────────────────────────────────────────────────
@@ -171,14 +169,14 @@ async def test_a_super_admin_creator_is_not_assigned(world) -> None:
 
 
 async def test_publish_names_every_missing_step_in_order(world) -> None:
-    w = await world(swot_saved=False, role_confirmed=False)
+    w = await world(swot_saved=False, )
     await http.sql(w, "UPDATE jobs SET jd_markdown = '## Description' WHERE id = :j", j=w.job)
     async with http.api(w) as api:
         response = await api.http.post(f"{http.JOBS}/{w.job}/publish")
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == (
-        "Before this job can be published, write and save the job description, "
-        "save the skills and confirm the role on the Leaders tab."
+        "Before this job can be published, write and save the job description "
+        "and save the skills."
     )
     assert (await _job(w.job))["ratified_at"] is None
 
@@ -196,6 +194,24 @@ async def test_the_swot_is_not_a_publication_step(world, swot) -> None:
     assert response.status_code == 200, response.text
     assert (await _job(w.job))["ratified_at"] is not None
     assert setup["published"] is True and setup["publish_blocked_reason"] is None
+
+
+async def test_no_leader_is_needed_to_publish(world) -> None:
+    """W-54: with the JD and saved skills a job goes live on a team that has no
+    company leader and no department head, and nobody is asked to write."""
+    w = await world(skills=SAVED_SKILLS, saved=True, lifecycle_state="FINALIZED")
+    leaders = await http.read(
+        "SELECT id FROM users WHERE tenant_id = :t AND role IN ('ceo', 'md', 'functional_head')",
+        t=w.tenant,
+    )
+    assert leaders == []
+    async with http.api(w) as api:
+        setup = (await api.http.get(http.SETUP.format(job=w.job))).json()
+        response = await api.http.post(f"{http.JOBS}/{w.job}/publish")
+    assert setup["publish_blocked_reason"] is None
+    assert "leader" not in str(setup).lower()
+    assert response.status_code == 200, response.text
+    assert await http.read("SELECT id FROM email_log WHERE tenant_id = :t", t=w.tenant) == []
 
 
 async def test_skills_edited_after_saving_block_publication_again(world) -> None:

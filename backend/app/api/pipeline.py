@@ -23,7 +23,6 @@ from app.services import email_outbox
 from app.services import hiring_pipeline as pipeline
 from app.services import telemetry_events
 from app.services.audit import audit
-from app.services.leadership import role_gate
 
 router = APIRouter()
 
@@ -356,7 +355,6 @@ async def schedule_interview(
     have to remember whether this is round two or three.
     """
     row = await _link_or_404(session, user, link_id)
-    await role_gate.require_confirmed(session, row["job_id"])
     next_number = (
         await session.execute(
             text(

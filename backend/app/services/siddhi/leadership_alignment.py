@@ -14,7 +14,8 @@ statement passed through the citation chokepoint like every other section:
   team saved FROM a leadership line, with Miti's grade WORD for it, citing the
   candidate's own answers (the item's grounding) or, for a gap, the record
   that it was assessed. Miti decided the grade; this section never recomputes
-  one, and a leadership expectation moves no grade (rule 37.10).
+  one. The scorer read the same frozen statements (W-54): they place a score
+  inside the band an answer earned and never choose the band.
 * Follow-up questions: the Gap Analysis's own grounded probes for those
   not-demonstrated skills, REUSED, so the report never carries two differently
   worded probes for one gap.
@@ -68,8 +69,8 @@ NOTE = (
     "findings about the candidate, and the grades are the assessment's own."
 )
 NO_LEADERSHIP_SKILLS = (
-    "No skill on this job was drawn from a leadership expectation, so the "
-    "skills above carry the whole comparison."
+    "These statements were read when the assessment was written and scored, so "
+    "the grades above already take them into account."
 )
 
 #: The four grade words that count as demonstrated evidence. Restated from

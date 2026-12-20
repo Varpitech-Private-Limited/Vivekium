@@ -2,7 +2,7 @@
 // rules (docs/ROLES.md), reports and plans, leadership input, documents and
 // support. Every function edits the draft it is given. One that the server
 // would refuse throws, and `act` then saves nothing.
-import { COMPANY_ROLE_LABELS, canReportTo, manageableRoles, requiresDepartment } from "@/lib/staff-roles";
+import { COMPANY_ROLE_LABELS, canReportTo, manageableRoles, requiresDepartment, seatTitle } from "@/lib/staff-roles";
 import type { ComplianceDocumentType, ComplianceSlot, OrgChartNode, StaffRole, SupportMessage, SupportThreadStatus } from "@/lib/types";
 import { sendEmail } from "./actions";
 import { PLANS, ROLLOVER_MONTHS, addMonths, blankWorkspace, gstOn } from "./seed-workspace";
@@ -18,7 +18,9 @@ export interface StaffMember {
   email: string;
   phone: string;
   role: CompanyRole;
-  /** Functional Heads only. */
+  /** The company's own name for the seat: "Founder", "CFO". A name only: it grants nothing. */
+  roleTitle?: string;
+  /** Department heads only. */
   department: string | null;
   reportsTo: string | null;
   status: "active" | "invited" | "disabled";
@@ -75,6 +77,8 @@ export interface Workspace {
   phone: string;
   tagline: string;
   colour: string;
+  /** Added by the Company Owner, and picked from everywhere else. */
+  departments: string[];
   /** The Provider's own notes. */
   notes: string;
   archivedAt: string | null;
@@ -89,15 +93,16 @@ export interface Workspace {
 export interface LeadershipInput {
   id: string;
   companyId: string;
-  role: CompanyRole;
+  authorId: string;
+  /** A department has one input, whoever heads it. Null for a company leader, who has their own. */
   department: string | null;
   version: number;
   savedBy: string;
   at: string;
   usedDraft: boolean;
+  goals: string;
   requirements: string;
   ideal: string;
-  departments: Record<string, string>;
   notUsed: { text: string; reason: keyof typeof NOT_USED }[];
 }
 
@@ -208,12 +213,10 @@ export const GRANTS: Record<string, readonly CompanyRole[]> = {
   view_email_senders: [...HEADS, ...TOP],
   author_leadership_intelligence: [...TOP, "functional_head"],
   view_leadership_intelligence: [...OWNER, ...TOP],
-  give_ai_feedback: EVERYONE,
+  give_ai_feedback: CHAIN,
   transfer_ownership: OWNER,
   view_staff_audit: HEADS,
-  invite_job_leaders: HEADS,
-  view_job_leader_inputs: [...SKILLS, "functional_head"],
-  confirm_role_brief: HEADS,
+  manage_departments: OWNER,
 };
 
 /** No setting can give these to a role that lacks them by default (RBAC specification, section 24). */
@@ -247,41 +250,53 @@ export const ownerOf = (s: DemoState, companyId: string) => s.staff.find((member
 export const companyName = (s: DemoState, id: string) =>
   s.companies.find((company) => company.id === id)?.name ?? s.leads.find((lead) => lead.id === id)?.company_name ?? "A former customer";
 
-export function departmentsOf(s: DemoState, companyId: string): string[] {
-  const named = [
-    ...s.jobs.filter((job) => job.companyId === companyId).map((job) => job.department),
-    ...teamOf(s, companyId).flatMap((member) => member.department ?? []),
-  ];
-  return [...new Set(named.length ? named : ["Engineering", "Finance", "People", "Sales"])].sort();
-}
+export const departmentsOf = (s: DemoState, companyId: string): string[] =>
+  s.workspaces.find((item) => item.companyId === companyId)?.departments ?? [];
 
 export function record(draft: DemoState, entry: Omit<AuditEntry, "id" | "at">): void {
   draft.audit.unshift({ ...entry, id: newId("aud"), at: now() });
 }
 
+/** What somebody's seat is called: the company's name for it, or the role's. */
+export const titleOf = (member: Pick<StaffMember, "role" | "roleTitle">) => seatTitle({ role: member.role, role_title: member.roleTitle });
+
+/** The title as it is stored. It may not borrow the name of a role its holder does not have. */
+function cleanTitle(role: CompanyRole, title = ""): string | undefined {
+  const shown = title.trim().replace(/\s+/g, " ");
+  const same = (label: string) => label.toLowerCase() === shown.toLowerCase();
+  if (!shown || same(COMPANY_ROLE_LABELS[role])) return undefined;
+  if (shown.length > 60) refuse("A role name is at most 60 characters.");
+  if (Object.values(COMPANY_ROLE_LABELS).some(same)) refuse(`${shown} is already a role here. Choose it from the list instead.`);
+  return shown;
+}
+
 const ABOUT: Record<CompanyRole, string> = {
   client: "Owns the workspace, the plan and every permission in it.",
   recruitment_manager: "Runs the workspace day to day and manages the team below.",
-  hr_manager: "Owns hiring across departments, confirms each role and manages the team below.",
+  hr_manager: "Owns hiring across departments and manages the team below.",
   recruiter: "Publishes jobs, keeps candidates informed and records decisions.",
   hiring_manager: "Writes the JD and reads each analysis.",
   interview_manager: "Reads the analysis and probing questions before an interview.",
-  ceo: "Says what the company needs from the people it hires.",
-  md: "Adds the business view to every department's hiring.",
-  functional_head: "Says what the function needs from each role.",
+  ceo: "Writes what the whole company needs from the people it hires.",
+  md: "Writes the business view of who the company should hire.",
+  functional_head: "Writes what the department needs from the people it hires.",
 };
 
 /** Keep the persona switcher showing the same person the team list shows. */
 export function syncPersona(draft: DemoState, member: StaffMember): void {
   const persona = draft.personas.find((item) => item.id === member.id && item.portal === "company");
   if (!persona) return;
-  const role = COMPANY_ROLE_LABELS[member.role];
+  const role = titleOf(member);
   if (persona.role !== role) persona.about = ABOUT[member.role];
   Object.assign(persona, { name: member.name, email: member.email, role });
 }
 
 export const WHO_MANAGES = "Only the Company Owner, a Company Admin and the HR Head manage the team.";
 const LEADERS: CompanyRole[] = [...TOP, "functional_head"];
+
+/** Where somebody lands: a leader on the one page they write, everybody else on the overview. */
+export const companyHome = (s: DemoState, id: string) =>
+  holds(findStaff(s, id), "author_leadership_intelligence") ? "/demo-sim/company/leadership" : "/demo-sim/company";
 
 /** Whether `actor` may change `target`: strictly below, and a leader only by the Company Owner. */
 export const manages = (actor: StaffMember, target: StaffMember) =>
@@ -299,7 +314,7 @@ function managed(draft: DemoState, actorId: string, targetId: string): { actor: 
   const people = pair(draft, actorId, targetId);
   if (!holds(people.actor, "manage_staff")) refuse(WHO_MANAGES);
   if (people.actor === people.target) refuse(people.actor.role === "client" ? "You cannot change your own role or account. Transfer ownership first." : "You cannot change your own role or account.");
-  if (!manages(people.actor, people.target)) refuse(LEADERS.includes(people.target.role) ? "Only the Company Owner manages a CEO, an MD or a Functional Head." : "You can only manage people below your own level.");
+  if (!manages(people.actor, people.target)) refuse(LEADERS.includes(people.target.role) ? "Only the Company Owner manages company leaders and department heads." : "You can only manage people below your own level.");
   return people;
 }
 
@@ -311,6 +326,7 @@ export interface StaffValues {
   email: string;
   phone: string;
   role: StaffRole;
+  roleTitle?: string;
   department: string | null;
 }
 
@@ -321,7 +337,7 @@ export function emailInvite(draft: DemoState, member: StaffMember, inviter: stri
     toName: member.name,
     from: company,
     template: "staff_invite",
-    data: { company, inviter, staffRole: COMPANY_ROLE_LABELS[member.role] },
+    data: { company, inviter, staffRole: titleOf(member) },
   });
 }
 
@@ -343,7 +359,7 @@ export function inviteStaff(draft: DemoState, actorId: string, values: StaffValu
   const email = values.email.trim().toLowerCase();
   if (!values.name.trim() || !EMAIL.test(email)) refuse("Enter a name and a valid email address.");
   if (draft.staff.some((member) => member.email.toLowerCase() === email)) refuse("Someone already uses this email address.");
-  if (requiresDepartment(values.role) && !values.department) refuse("Choose the department this Functional Head leads.");
+  if (requiresDepartment(values.role) && !values.department) refuse("Choose the department they lead.");
   const member: StaffMember = {
     id: newId("staff"),
     companyId: actor.companyId,
@@ -351,6 +367,7 @@ export function inviteStaff(draft: DemoState, actorId: string, values: StaffValu
     email,
     phone: values.phone.trim(),
     role: values.role,
+    roleTitle: cleanTitle(values.role, values.roleTitle),
     department: requiresDepartment(values.role) ? values.department : null,
     reportsTo: null,
     status: "invited",
@@ -359,7 +376,7 @@ export function inviteStaff(draft: DemoState, actorId: string, values: StaffValu
   };
   draft.staff.push(member);
   emailInvite(draft, member, actor.name);
-  logTeam(draft, actor.name, member, `Invited as ${COMPANY_ROLE_LABELS[member.role]}.`);
+  logTeam(draft, actor.name, member, `Invited as ${titleOf(member)}.`);
   return member.id;
 }
 
@@ -381,7 +398,7 @@ export function acceptInvite(draft: DemoState, id: string, name?: string): void 
     id,
     portal: "company",
     name: member.name,
-    role: COMPANY_ROLE_LABELS[member.role],
+    role: titleOf(member),
     email: member.email,
     organisation: companyName(draft, member.companyId),
     about: ABOUT[member.role],
@@ -420,18 +437,18 @@ export function editStaff(
   const phone = values.phone.trim();
   if (!name) refuse("Enter a name.");
   if (!manageableRoles(actor.role).includes(values.role)) refuse("You can only give a role you manage, below your own level.");
-  if (requiresDepartment(values.role) && !values.department) refuse("Choose the department this Functional Head leads.");
+  if (requiresDepartment(values.role) && !values.department) refuse("Choose the department they lead.");
   if (values.reportsTo && values.reportsTo !== target.reportsTo && !managersFor(draft, target, values.role).some((person) => person.id === values.reportsTo)) {
     refuse("That person cannot be their manager. A manager is at the same level or higher.");
   }
   const before = { ...target };
   const department = requiresDepartment(values.role) ? values.department : null;
-  Object.assign(target, { name, phone, role: values.role, department, reportsTo: values.reportsTo });
+  Object.assign(target, { name, phone, role: values.role, roleTitle: cleanTitle(values.role, values.roleTitle), department, reportsTo: values.reportsTo });
   tidyLines(draft, target.companyId);
   syncPersona(draft, target);
 
   if (before.name !== name || before.phone !== phone) logTeam(draft, actor.name, target, "Contact details changed.");
-  if (before.role !== target.role) logTeam(draft, actor.name, target, `Role changed from ${COMPANY_ROLE_LABELS[before.role]} to ${COMPANY_ROLE_LABELS[target.role]}.`);
+  if (titleOf(before) !== titleOf(target) || before.role !== target.role) logTeam(draft, actor.name, target, `Role changed from ${titleOf(before)} to ${titleOf(target)}.`);
   else if (before.department !== department) logTeam(draft, actor.name, target, `Department changed to ${department}.`);
   if (before.reportsTo !== target.reportsTo) {
     const manager = findStaff(draft, target.reportsTo);
@@ -465,9 +482,9 @@ function passOwnership(draft: DemoState, target: StaffMember, by: string): void 
   if (target.status !== "active") refuse("Choose a colleague whose account is active.");
   if (owner) {
     for (const member of teamOf(draft, target.companyId)) if (member.reportsTo === owner.id) member.reportsTo = target.id;
-    Object.assign(owner, { role: "recruitment_manager", pins: {}, reportsTo: target.id });
+    Object.assign(owner, { role: "recruitment_manager", roleTitle: undefined, pins: {}, reportsTo: target.id });
   }
-  Object.assign(target, { role: "client", pins: {}, reportsTo: null, department: null });
+  Object.assign(target, { role: "client", roleTitle: undefined, pins: {}, reportsTo: null, department: null });
   tidyLines(draft, target.companyId);
   if (owner) syncPersona(draft, owner);
   syncPersona(draft, target);
@@ -490,11 +507,55 @@ export function orgChart(s: DemoState, companyId: string): OrgChartNode[] {
     id: member.id,
     name: member.name,
     role: member.role,
-    role_label: COMPANY_ROLE_LABELS[member.role],
-    title: COMPANY_ROLE_LABELS[member.role] + (member.department ? `, ${member.department}` : ""),
+    role_label: titleOf(member),
+    title: titleOf(member) + (member.department ? `, ${member.department}` : ""),
     reports: people.filter((other) => other.reportsTo === member.id).map(node),
   });
   return people.filter((member) => !people.some((other) => other.id === member.reportsTo)).map(node);
+}
+
+/* Departments */
+
+/** The company's list, for the one person who may change it. */
+function ownDepartments(draft: DemoState, actorId: string): Workspace {
+  const actor = findStaff(draft, actorId);
+  if (!actor || !holds(actor, "manage_departments")) return refuse("Only the Company Owner adds, renames and removes departments.");
+  return workspaceFor(draft, actor.companyId);
+}
+
+/** A name nobody in the list has yet, apart from the department being renamed. */
+function freeName(workspace: Workspace, name: string, current?: string): string {
+  const shown = name.trim().replace(/\s+/g, " ");
+  if (!shown) refuse("Enter a department name.");
+  const taken = workspace.departments.find((item) => item !== current && item.toLowerCase() === shown.toLowerCase());
+  if (taken) refuse(`You already have a department called ${taken}.`);
+  return shown;
+}
+
+export function addDepartment(draft: DemoState, actorId: string, name: string): void {
+  const workspace = ownDepartments(draft, actorId);
+  workspace.departments = [...workspace.departments, freeName(workspace, name)].sort();
+}
+
+/** The new name follows to the jobs, the department head and what they wrote. */
+export function renameDepartment(draft: DemoState, actorId: string, from: string, to: string): void {
+  const workspace = ownDepartments(draft, actorId);
+  const name = freeName(workspace, to, from);
+  workspace.departments = workspace.departments.map((item) => (item === from ? name : item)).sort();
+  for (const row of [...draft.jobs, ...draft.staff, ...draft.leadership]) {
+    if (row.companyId === workspace.companyId && row.department === from) row.department = name;
+  }
+}
+
+export const headsOf = (s: DemoState, companyId: string, department: string) =>
+  leadersOf(s, companyId).departments.filter((member) => member.department === department);
+
+/** Off the lists people choose from. Jobs already in it keep it. */
+export function removeDepartment(draft: DemoState, actorId: string, name: string): void {
+  const workspace = ownDepartments(draft, actorId);
+  const [head] = headsOf(draft, workspace.companyId, name);
+  if (head) refuse(`${head.name} heads ${name}. Move them to another department or deactivate them first.`);
+  workspace.departments = workspace.departments.filter((item) => item !== name);
 }
 
 /* Reports and plans */
@@ -619,7 +680,7 @@ export function passMonth(draft: DemoState, companyId: string): void {
 
 /* Leadership Intelligence */
 
-/** Why a saved line is kept out of job drafting and assessment. */
+/** Why a saved line is kept out of ranking and assessment. */
 export const NOT_USED = {
   protected_attribute: "It names a personal characteristic, which can never be a hiring criterion.",
   culture_fit: "It names culture fit, which an assessment cannot judge.",
@@ -644,28 +705,36 @@ export const linesNotUsed = (text: string): LeadershipInput["notUsed"] =>
       return rule ? [{ text: line, reason: rule[0] }] : [];
     });
 
-export const leaderInput = (s: DemoState, companyId: string, role: CompanyRole, department: string | null) =>
-  s.leadership.find((item) => item.companyId === companyId && item.role === role && item.department === department);
+/** A leader's latest input: their department's, or their own for the whole company. */
+export const leaderInput = (s: DemoState, leader: StaffMember) =>
+  s.leadership.find((item) => item.companyId === leader.companyId && item.department === leader.department && (leader.department || item.authorId === leader.id));
+
+/** Everybody who writes, in the two groups the overview shows. */
+export function leadersOf(s: DemoState, companyId: string): { company: StaffMember[]; departments: StaffMember[] } {
+  const team = teamOf(s, companyId).filter((member) => member.status !== "disabled");
+  return { company: team.filter((member) => TOP.includes(member.role)), departments: team.filter((member) => member.role === "functional_head") };
+}
 
 export function saveLeadership(
   draft: DemoState,
   actorId: string,
-  values: Pick<LeadershipInput, "requirements" | "ideal" | "departments" | "usedDraft">,
+  values: Pick<LeadershipInput, "goals" | "requirements" | "ideal" | "usedDraft">,
 ): void {
   const actor = findStaff(draft, actorId);
-  if (!actor || !holds(actor, "author_leadership_intelligence")) return refuse("Only the CEO, the MD and Functional Heads write this.");
-  const department = actor.role === "functional_head" ? actor.department : null;
-  const before = leaderInput(draft, actor.companyId, actor.role, department);
+  if (!actor || !holds(actor, "author_leadership_intelligence")) return refuse("Only your company's leaders and department heads write this.");
+  const words = [values.goals, values.requirements, values.ideal].join("\n");
+  if (!words.trim()) refuse("Write at least one of the three sections before saving.");
+  const before = leaderInput(draft, actor);
   const next: LeadershipInput = {
     ...values,
     id: before?.id ?? newId("lead-in"),
     companyId: actor.companyId,
-    role: actor.role,
-    department,
+    authorId: actor.id,
+    department: actor.department,
     version: (before?.version ?? 0) + 1,
     savedBy: actor.name,
     at: now(),
-    notUsed: linesNotUsed([values.requirements, values.ideal, ...Object.values(values.departments)].join("\n")),
+    notUsed: linesNotUsed(words),
   };
   draft.leadership = [...draft.leadership.filter((item) => item !== before), next];
 }

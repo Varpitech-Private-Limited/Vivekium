@@ -43,6 +43,7 @@ from __future__ import annotations
 
 
 from app.models.enums import Role
+from app.models.user import User
 
 __all__ = [
     "DEPARTMENT_SCOPED_ROLES",
@@ -50,6 +51,10 @@ __all__ = [
     "LEAF_ROLES",
     "MANAGEABLE_ROLES",
     "ROLE_LABELS",
+    "TITLE_MAX",
+    "TitleRefused",
+    "clean_title",
+    "title_of",
     "ROLE_RANK",
     "can_manage",
     "can_report_to",
@@ -146,6 +151,38 @@ MANAGEABLE_ROLES: frozenset[Role] = frozenset(
 #: does not place (a candidate, a bd user), so `can_manage` refuses rather than
 #: raising on a role it was never meant to see.
 _UNRANKED = len(HIERARCHY) + 1
+
+
+#: `users.role_title`'s width.
+TITLE_MAX = 60
+
+
+class TitleRefused(ValueError):
+    """A title that would name a role its holder does not have."""
+
+
+def clean_title(role: Role, title: str | None) -> str | None:
+    """The company's own name for a seat, as it is stored, or None.
+
+    A title is a NAME and nothing else: what the person may see and do comes
+    from `role`. So a Founder is a CEO seat called Founder, a CFO a Functional
+    Head seat called CFO, and a company may name any seat in its own words. It
+    may not borrow ANOTHER role's name: "Company Owner" on a Recruiter's seat
+    would tell everybody who reads the team list something untrue.
+    """
+    shown = " ".join((title or "").split())
+    if not shown or shown.casefold() == ROLE_LABELS[role].casefold():
+        return None
+    if len(shown) > TITLE_MAX:
+        raise TitleRefused(f"A role name is at most {TITLE_MAX} characters.")
+    if shown.casefold() in {label.casefold() for label in ROLE_LABELS.values()}:
+        raise TitleRefused(f"{shown} is already a role here. Choose it from the list instead.")
+    return shown
+
+
+def title_of(user: User) -> str:
+    """What this person's seat is called: the company's name for it, or ours."""
+    return user.role_title or ROLE_LABELS[user.role]
 
 
 def rank(role: Role | str | None) -> int:

@@ -1,9 +1,7 @@
 // What the Company Workspace's hiring pages start with: the setup behind every
-// job, the leaders' answers, hiring decisions and employer checks. Everybody
-// here is invented. It imports no actions, so `seed.ts` can use it safely.
+// job, hiring decisions and employer checks. Everybody here is invented. It imports no actions, so `seed.ts` can use it safely.
 import type { JoinStayInputs } from "@/components/vhint/types";
-import { applyEdits, consolidate, emptyBrief, LEADER_TYPES, NO_ANSWERS, type Answers, type LeaderInvite, type LeaderType, type RoleBrief } from "./leader-brief";
-import type { Application, DemoEmail, EmailTemplate, Job } from "./types";
+import type { Application, DemoEmail, Job } from "./types";
 
 export const JOB_GRADES = ["Non-Managerial", "Managerial", "Leadership", "CXO"] as const;
 export const BUCKETS = { must: "Must-have", nice: "Nice-to-have", behavioural: "Behavioural" } as const;
@@ -41,8 +39,6 @@ export interface JobSetup {
   skills: Record<Bucket, string[]>;
   skillsSaved: boolean;
   swot: Record<SwotKey, string>;
-  invites: LeaderInvite[];
-  brief: RoleBrief;
   analysis: AnalysisSettings;
 }
 
@@ -83,43 +79,10 @@ export const newSetup = (): JobSetup => ({
   skills: { must: [], nice: [], behavioural: [] },
   skillsSaved: false,
   swot: { strengths: "", weaknesses: "", opportunities: "", threats: "" },
-  invites: [],
-  brief: emptyBrief(),
   analysis: newAnalysis(),
 });
 
 type Ago = (days: number, hours?: number) => string;
-
-const answers = (given: Partial<Answers>): Answers => ({ ...NO_ANSWERS, ...given });
-
-const LEADERS: Record<string, { type: LeaderType; name: string }> = {
-  kavya: { type: "md", name: "Kavya Example" },
-  nikhil: { type: "ceo", name: "Nikhil Example" },
-  tara: { type: "cxo", name: "Tara Example" },
-  rahul: { type: "functional_head", name: "Rahul Sample" },
-  divya: { type: "hiring_manager", name: "Divya Sample" },
-};
-
-function invite(job: string, who: string, dueAt: string, rest: Partial<LeaderInvite> = {}): LeaderInvite {
-  const { type, name } = LEADERS[who];
-  return {
-    id: `${job}-${who}`,
-    token: `${job}-${who}`,
-    replaced: [],
-    type,
-    name,
-    email: `${name.toLowerCase().replace(" ", ".")}@northwind.example`,
-    invitedBy: "p-hr",
-    dueAt,
-    openedAt: null,
-    submittedAt: null,
-    remindedAt: null,
-    revokedAt: null,
-    draft: null,
-    answers: null,
-    ...rest,
-  };
-}
 
 const FLEET: Job = {
   id: "job-fleet", companyId: "co-northwind", title: "Fleet Platform Lead", department: "Engineering", location: "Bengaluru", mode: "Hybrid", family: "engineering", status: "Draft", postedAt: "",
@@ -168,33 +131,8 @@ const JOIN_STAY: JoinStayInputs = {
   retention_note: "People stay because they can finish things properly.",
 };
 
-/** Leaders still being heard: two disagree, one is late, one has the link open. */
-function fleetSetup(ago: Ago): JobSetup {
-  const invites = [
-    invite("job-fleet", "kavya", ago(-4), {
-      openedAt: ago(2, 6),
-      submittedAt: ago(2),
-      answers: answers({
-        business_direction: "We are adding three new regions and customers expect live tracking in each one.",
-        leadership_expectations: "Lead the engineers closely and bring decisions to operations early.",
-        judged_on: "Live tracking working in every new region within 6 months\nFewer customer calls about late vans",
-        expected_results: [{ outcome: "Live tracking in each new region", measure: "Customers can see every van on opening day" }],
-      }),
-    }),
-    invite("job-fleet", "nikhil", ago(-4), {
-      openedAt: ago(1, 8),
-      submittedAt: ago(1),
-      answers: answers({
-        business_direction: "Reliability is what customers renew for, so growth has to wait for it.",
-        leadership_expectations: "Lead the engineers closely and keep operations involved in decisions.",
-        judged_on: "Live tracking working in every new region within 12 months\nFewer customer calls about late vans",
-        expected_results: [{ outcome: "Live tracking in each new region", measure: "Customers can see every van on opening day" }],
-      }),
-    }),
-    invite("job-fleet", "tara", ago(1), { remindedAt: ago(1, 3) }),
-    invite("job-fleet", "rahul", ago(-4), { openedAt: ago(0, 5), draft: answers({ function_mandate: "Engineering keeps fleet tracking running and " }) }),
-    invite("job-fleet", "divya", ago(-4)),
-  ];
+/** Written and saved, and waiting for somebody to publish it. */
+function fleetSetup(): JobSetup {
   return {
     ...newSetup(),
     grade: "Leadership",
@@ -202,58 +140,32 @@ function fleetSetup(ago: Ago): JobSetup {
     skills: { must: ["System design", "Team leadership", "Event queues"], nice: ["Device data"], behavioural: ["Clear writing", "Calm under pressure"] },
     skillsSaved: true,
     swot: { ...SWOT_SAMPLE },
-    invites,
-    brief: consolidate(invites, emptyBrief()),
     analysis: { ...newAnalysis(), grade: "Leadership", workMode: "Hybrid", location: "Bengaluru" },
   };
 }
 
-/** A role every leader has answered for and the HR Head has confirmed. */
-function backendSetup(ago: Ago, job: Job): JobSetup {
-  const shared = {
-    leadership_expectations: "Work in the open with the team and write decisions down.",
-    judged_on: "Payments settle correctly every day\nThe service is easier to change than it was",
-    expected_results: [{ outcome: "Settlement without manual steps", measure: "The finance team no longer corrects entries by hand" }],
-  };
-  const direction = "More customers are paying through us, so the order and payment services must stay correct as they grow.";
-  const mandate = "Engineering owns every service that records an order or a payment. This role owns settlement from design to on-call.";
-  const at = { openedAt: ago(7), submittedAt: ago(6), dueAt: ago(5) };
-  const sent = (who: string, given: Partial<Answers>) => invite("job-backend", who, at.dueAt, { ...at, answers: answers({ ...shared, ...given }) });
-  const invites = [
-    sent("kavya", { business_direction: direction, leadership_expectations: "Work in the open with the team and start within 30 days." }),
-    sent("nikhil", { business_direction: direction }),
-    sent("tara", { business_direction: direction, function_mandate: mandate }),
-    sent("rahul", { function_mandate: mandate, leadership_expectations: "Work in the open with the team, and wait up to 90 days for someone with payments experience." }),
-    sent("divya", { function_mandate: mandate }),
-  ];
-  const brief = applyEdits(consolidate(invites, emptyBrief()), {
-    leadership_expectations: "Work in the open with the team and write decisions down.\nPayments experience matters more than an early start.",
-  });
+/** A published job with its analysis settings locked. */
+function backendSetup(job: Job): JobSetup {
   return {
     ...liveSetup(job),
     grade: "Non-Managerial",
     reportingTo: "Engineering Manager",
     skills: { must: ["Python", "PostgreSQL", "System design"], nice: ["Event queues"], behavioural: ["Ownership", "Clear writing"] },
     swot: { ...SWOT_SAMPLE },
-    invites,
-    brief: { ...brief, confirmedAt: ago(4), confirmedBy: "Meera Sample" },
     analysis: {
       grade: "Senior", outcomes: [...OUTCOMES], payMin: "2400000", payMax: "3600000", joiningDays: "60", workMode: "Hybrid", location: "Bengaluru", joinStay: JOIN_STAY, locked: true,
     },
   };
 }
 
-/** A job that was already live, so its role counts as confirmed. */
+/** A job that was already live. */
 function liveSetup(job: Job): JobSetup {
-  const brief = emptyBrief();
-  brief.confirmedAt = job.postedAt;
   return {
     ...newSetup(),
     publishedAt: job.postedAt,
     linkAt: job.postedAt,
     skills: { must: [...job.jd.skills], nice: [], behavioural: ["Clear writing"] },
     skillsSaved: true,
-    brief,
     analysis: { ...newAnalysis(), workMode: { Office: "Work from office", Remote: "Work from home", Hybrid: "Hybrid" }[job.mode], location: job.location },
   };
 }
@@ -271,8 +183,8 @@ export const CHECK_ITEMS = [
 export function hiringSeed(jobs: Job[], ago: Ago): HiringState {
   const setups = Object.fromEntries(jobs.map((job) => [job.id, liveSetup(job)]));
   const backend = jobs.find((job) => job.id === "job-backend");
-  if (backend) setups[backend.id] = backendSetup(ago, backend);
-  setups["job-fleet"] = fleetSetup(ago);
+  if (backend) setups[backend.id] = backendSetup(backend);
+  setups["job-fleet"] = fleetSetup();
   return {
     setups,
     decisions: {},
@@ -307,35 +219,10 @@ export function withAnswers(applications: Application[]): Application[] {
   return applications;
 }
 
-/** The emails behind the role that is still being settled, and one employer check. */
-export function hiringEmails(ago: Ago): DemoEmail[] {
-  const company = "Northwind Example Pvt Ltd";
-  const role = FLEET.title;
-  const job = "/demo-sim/company/jobs/job-fleet?tab=leaders";
-  const hr = { to: "meera.sample@northwind.example", toName: "Meera Sample" };
-  const row = (id: string, template: EmailTemplate, who: { to: string; toName: string }, at: string, data: Record<string, string>, read = true): DemoEmail => ({
-    id, template, ...who, from: company, at, read, data: { company, role, inviter: "Meera Sample", ...data },
-  });
-  const leader = (key: string) => {
-    const { name, type } = LEADERS[key];
-    return { who: { to: `${name.toLowerCase().replace(" ", ".")}@northwind.example`, toName: name }, data: { leaderRole: LEADER_TYPES[type], link: `/demo-sim/leader/job-fleet-${key}` } };
-  };
-  const invited = Object.keys(LEADERS).map((key) => {
-    const { who, data } = leader(key);
-    return row(`e-fleet-${key}`, "leader_invite", who, ago(3), { ...data, due: "within a week" }, key !== "divya");
-  });
-  return [
-    row("e-fleet-conflict", "leader_conflict", hr, ago(1), {
-      link: job,
-      first: "Kavya Example, MD: Live tracking working in every new region within 6 months",
-      second: "Nikhil Example, CEO: Live tracking working in every new region within 12 months",
-    }, false),
-    row("e-fleet-nikhil-in", "leader_submitted", hr, ago(1), { link: job, leader: "Nikhil Example", leaderRole: "CEO" }, false),
-    row("e-fleet-tara-late", "leader_reminder", leader("tara").who, ago(1, 3), { ...leader("tara").data, due: "tomorrow" }, false),
-    row("e-fleet-kavya-in", "leader_submitted", hr, ago(2), { link: job, leader: "Kavya Example", leaderRole: "MD" }),
-    ...invited,
-    row("e-check-jane", "employment_check", { to: "hr@birch-example-labs.example", toName: "Birch Example Labs HR" }, ago(2), {
-      candidate: "Jane Roe", candidateId: "cand-jane", employer: "Birch Example Labs", link: "/demo-sim/verify-employment/check-jane-2",
-    }, false),
-  ];
-}
+/** The email behind one employer check. */
+export const hiringEmails = (ago: Ago): DemoEmail[] => [
+  {
+    id: "e-check-jane", template: "employment_check", to: "hr@birch-example-labs.example", toName: "Birch Example Labs HR", from: "Northwind Example Pvt Ltd", at: ago(2), read: false,
+    data: { company: "Northwind Example Pvt Ltd", candidate: "Jane Roe", candidateId: "cand-jane", employer: "Birch Example Labs", link: "/demo-sim/verify-employment/check-jane-2" },
+  },
+];

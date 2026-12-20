@@ -270,7 +270,7 @@ def needs_from_leadership(leadership: Any) -> tuple[tuple[str, str], ...]:
 
     Never the live leadership input: a candidate is read against what the
     contract froze (spec 21). At most `MAX_LEADERSHIP_NEEDS`, in the context's
-    own order (department expectations before company-wide lines), with the
+    own order (one line from each leader in turn, the department's head first), with the
     same length, pay and duplicate rules as a SWOT need.
     """
     if leadership is None:
@@ -397,8 +397,8 @@ async def job_context(db: AsyncSession, job: Any) -> JobContext:
         needs = needs_from_swot(
             swot_row.weaknesses, swot_row.opportunities, swot_row.threats
         )
-    # Leadership needs come from the CONTRACT (frozen at Save Skills and at the
-    # freeze), never from the live leadership input.
+    # Leadership needs come from the CONTRACT, which `scoring.score_links` has
+    # just brought up to date (`leadership/context.refresh`).
     leadership_needs = needs_from_leadership(contract.leadership)
     if leadership_needs:
         needs = combined_needs(needs, leadership_needs)

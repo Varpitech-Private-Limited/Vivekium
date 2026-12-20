@@ -45,7 +45,6 @@ from app.models.user import User
 from app.schemas.auth import FirebaseSessionIn
 from app.services import candidate_identity, firebase_auth
 from app.services.firebase_auth import FirebaseIdentity
-from tests.role_fixtures import confirm_role
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
@@ -326,7 +325,6 @@ async def _job_with_sourced_link(factory, sourced_candidate: uuid.UUID):
                                 ratified_at=datetime.now(timezone.utc),
                                 assessment_grade="non_managerial"))
                 await session.flush()
-                await confirm_role(session, job_id)
                 session.add(JobCandidateLink(
                     id=link_id, tenant_id=tenant_id, job_id=job_id,
                     candidate_id=sourced_candidate, source=LinkSource.fresh,

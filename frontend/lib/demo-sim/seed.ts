@@ -285,7 +285,6 @@ export function createSeed(now: Date = new Date()): DemoState {
   const saffron = "Saffron Example Foods Ltd";
   const role = "Senior Backend Engineer";
   const john = "john.doe@example.com";
-  const leaders = { company: northwind, role, inviter: "Meera Sample", link: "/demo-sim/company/jobs/job-backend?tab=leaders" };
   const jobs: Job[] = JOBS.map(({ age, description, responsibilities, education, experience_years, skills, ...job }) => ({
     ...job,
     status: "Open",
@@ -311,22 +310,19 @@ export function createSeed(now: Date = new Date()): DemoState {
     });
 
   return {
-    version: 1,
+    version: 2,
     ...createWorkspaceSeed(daysAgo),
-    session: { candidate: JOHN, company: "p-owner", leader: "p-md", bd: "p-bd", provider: "p-provider" },
+    session: { candidate: JOHN, company: "p-owner", bd: "p-bd", provider: "p-provider" },
     personas: [
       { id: JOHN, portal: "candidate", name: "John Doe", role: "Candidate", email: john, organisation: "Looking for a role", about: "Applies to jobs, takes the assessment and follows every update." },
       { id: "p-owner", portal: "company", name: "Asha Sample", role: "Company Owner", email: "asha.sample@northwind.example", organisation: northwind, about: "Owns the workspace, the plan and every permission in it." },
       { id: "p-admin", portal: "company", name: "Vikram Sample", role: "Company Admin", email: "vikram.sample@northwind.example", organisation: northwind, about: "Runs the workspace day to day and manages the team below." },
-      { id: "p-hr", portal: "company", name: "Meera Sample", role: "HR Head", email: "meera.sample@northwind.example", organisation: northwind, about: "Owns hiring across departments, confirms each role and manages the team below." },
-      { id: "p-functional", portal: "company", name: "Rahul Sample", role: "Functional Head", email: "rahul.sample@northwind.example", organisation: northwind, about: "Says what the function needs from each role." },
+      { id: "p-hr", portal: "company", name: "Meera Sample", role: "HR Head", email: "meera.sample@northwind.example", organisation: northwind, about: "Owns hiring across departments and manages the team below." },
+      { id: "p-functional", portal: "company", name: "Rahul Sample", role: "Functional Head", email: "rahul.sample@northwind.example", organisation: northwind, about: "Writes what the department needs from the people it hires." },
       { id: "p-manager", portal: "company", name: "Divya Sample", role: "Hiring Manager", email: "divya.sample@northwind.example", organisation: northwind, about: "Writes the JD and reads each analysis." },
       { id: "p-recruiter", portal: "company", name: "Arjun Sample", role: "Recruiter", email: "arjun.sample@northwind.example", organisation: northwind, about: "Publishes jobs, keeps candidates informed and records decisions." },
       { id: "p-interviewer", portal: "company", name: "Leela Sample", role: "Interviewer", email: "leela.sample@northwind.example", organisation: northwind, about: "Reads the analysis and probing questions before an interview." },
       ...WORKSPACE_PERSONAS,
-      { id: "p-md", portal: "leader", name: "Kavya Example", role: "Managing Director (guest)", email: "kavya.example@northwind.example", organisation: northwind, about: "Adds business expectations to a role from a guest link." },
-      { id: "p-ceo", portal: "leader", name: "Nikhil Example", role: "Chief Executive (guest)", email: "nikhil.example@northwind.example", organisation: northwind, about: "Says what success in the role means for the company." },
-      { id: "p-cxo", portal: "leader", name: "Tara Example", role: "CXO (guest)", email: "tara.example@northwind.example", organisation: northwind, about: "Adds the view of the wider leadership team." },
       { id: "p-bd", portal: "bd", name: "Ishaan Sample", role: "Business Development", email: "ishaan.sample@example.com", organisation: "Vivekium (sample)", about: "Finds companies that are hiring and turns them into customers." },
       { id: "p-provider", portal: "provider", name: "Priya Sample", role: "Provider (platform admin)", email: "priya.sample@example.com", organisation: "Vivekium (sample)", about: "Looks after every customer workspace on the platform." },
     ],
@@ -375,13 +371,8 @@ export function createSeed(now: Date = new Date()): DemoState {
       email("e-1", "candidate_action_needed", "John Doe", john, northwind, 0, { company: northwind, role, application: "app-john-backend" }, false),
       email("e-2", "candidate_applied", "John Doe", john, northwind, 1, { company: northwind, role: "Data Analyst", application: "app-john-data" }),
       email("e-3", "candidate_in_process", "John Doe", john, northwind, 3, { company: northwind, role: "Frontend Engineer", application: "app-john-frontend" }),
-      email("e-10", "role_confirmed", "Divya Sample", "divya.sample@northwind.example", northwind, 4, { ...leaders, confirmer: "Meera Sample" }),
       email("e-4", "candidate_decision", "John Doe", john, saffron, 5, { company: saffron, role: "Platform Engineer", application: "app-john-platform" }),
-      email("e-9", "leader_conflict", "Meera Sample", "meera.sample@northwind.example", northwind, 5, { ...leaders, first: "The Managing Director wants someone who can start within a month.", second: "The Functional Head prefers to wait for deeper payments experience." }),
       email("e-5", "candidate_closed", "John Doe", john, bluefinch, 6, { company: bluefinch, role: "Customer Support Lead", application: "app-john-support", outcome: "Not proceeding" }),
-      email("e-8", "leader_submitted", "Meera Sample", "meera.sample@northwind.example", northwind, 6, { ...leaders, leader: "Nikhil Example", leaderRole: "Chief Executive" }),
-      email("e-7", "leader_reminder", "Tara Example", "tara.example@northwind.example", northwind, 7, { ...leaders, leaderRole: "CXO", due: "tomorrow", link: "/demo-sim/leader/job-backend-tara" }),
-      email("e-6", "leader_invite", "Kavya Example", "kavya.example@northwind.example", northwind, 9, { ...leaders, leaderRole: "Managing Director", due: "in three days", link: "/demo-sim/leader/job-backend-kavya" }),
       email("e-12", "staff_invite", "Nila Sample", "nila.sample@northwind.example", northwind, 3, { company: northwind, inviter: "Asha Sample", staffRole: "Recruiter" }, false),
       email("e-11", "staff_invite", "Leela Sample", "leela.sample@northwind.example", northwind, 15, { company: northwind, inviter: "Asha Sample", staffRole: "Interviewer" }),
       ...hiringEmails(daysAgo),

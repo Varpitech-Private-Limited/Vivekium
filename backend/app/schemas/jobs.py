@@ -17,24 +17,6 @@ from app.models.job import REPORTING_TO_OPTIONS
 JobGrade = Literal["non_managerial", "managerial", "leadership", "cxo"]
 
 
-class PostingSkillBucketOut(BaseModel):
-    """One bucket of a job posting's skills, by NAME only (CONTRACT v10).
-
-    ONLY the recruiter's Final Job Posting preview carries it. The public apply
-    page, the portal job view and the employer page do not (owner ruling
-    2026-11-02): the three tiers are the recruiting team's criteria. Nothing
-    else about a skill crosses either: never its evidence line, its priority
-    or the role summary, which are the hidden half of the assessment contract.
-    Names are in alphabetical order, so the order does not reveal the hidden
-    priority either. Built by `assessment_contract.posting_skills`.
-    """
-
-    bucket: Literal["must_have", "nice_to_have", "behavioural"]
-    #: "Must-have skills", "Nice-to-have skills" or "Behavioural competencies".
-    label: str
-    names: list[str] = []
-
-
 # `JDIn`, the per-section JD input, is DELETED (Vivekium release). The
 # document (`jd_markdown`) is the one canonical JD and its three writers are
 # now one (`PATCH /jobs/{id}/jd`); the sections on `jd_json` are derived from
@@ -394,8 +376,7 @@ class PublicJobOut(BaseModel):
     work_life: str | None = None
     benefits: str | None = None
     #: No skill tiers here. Must-have, nice-to-have and behavioural skills are
-    #: the recruiting team's criteria (owner ruling 2026-11-02); the recruiter's
-    #: posting preview carries them, no candidate-facing payload does.
+    #: the hiring team's own, like the SWOT (W-56).
     created_at: datetime
 
     @computed_field  # type: ignore[prop-decorator]

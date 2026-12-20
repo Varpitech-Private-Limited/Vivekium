@@ -273,18 +273,18 @@ def test_a_functional_head_sees_a_fixed_department(caller: Caller, world: World)
     assert body["can_author"] is True
     assert body["author_label"] == "Functional Head"
     assert body["department"] == {"id": str(world.engineering), "name": "Engineering"}
-    assert body["departments"] == []
+    assert "departments" not in body
 
 
 def test_the_engineering_head_saves_versions_of_the_engineering_stream(
     caller: Caller, world: World
 ) -> None:
     fh = caller.as_("fh_engineering")
-    first = fh.put(f"{URL}/me", {"department_requirements": lf.FH_LINE})
+    first = fh.put(f"{URL}/me", {"requirements": lf.FH_LINE})
     assert first.status_code == 200, first.text
     second = fh.put(
         f"{URL}/me",
-        {"department_requirements": lf.FH_LINE, "ideal_employee_expectations": lf.IDEAL_LINE},
+        {"requirements": lf.FH_LINE, "ideal_person": lf.IDEAL_LINE},
     )
     assert second.status_code == 200, second.text
     assert second.json()["profile"]["version"] == first.json()["profile"]["version"] + 1
@@ -309,29 +309,24 @@ def test_the_engineering_head_saves_versions_of_the_engineering_stream(
 def test_a_functional_head_cannot_write_another_department_by_payload(
     caller: Caller, world: World
 ) -> None:
-    """Rule 37.12, both ways a payload could try: a department field is refused
-    by the schema, and a per-department expectation is refused by the service.
-    Neither writes anything."""
-    fh = caller.as_("fh_engineering")
+    """Rule 37.12: a department in the request is refused by the schema, and
+    nothing is written."""
     before = len(_profiles(world, "functional_head", world.finance))
-
-    smuggled = fh.put(
-        f"{URL}/me",
-        {"department_requirements": lf.FH_LINE, "department_id": str(world.finance)},
-    )
-    assert smuggled.status_code == 422
-    as_expectation = fh.put(
-        f"{URL}/me",
+    for smuggled in (
+        {"department_id": str(world.finance)},
         {"department_expectations": {str(world.finance): lf.FH_LINE}},
-    )
-    assert as_expectation.status_code == 422
-    assert "Functional Head" in as_expectation.json()["detail"]
+        {"author_user_id": str(world.users["fh_finance"])},
+    ):
+        refused = caller.as_("fh_engineering").put(
+            f"{URL}/me", {"requirements": lf.FH_LINE, **smuggled}
+        )
+        assert refused.status_code == 422, smuggled
     assert len(_profiles(world, "functional_head", world.finance)) == before
 
 
 def test_the_finance_head_writes_finance_not_engineering(caller: Caller, world: World) -> None:
     response = caller.as_("fh_finance").put(
-        f"{URL}/me", {"department_requirements": lf.MD_LINE}
+        f"{URL}/me", {"requirements": lf.MD_LINE}
     )
     assert response.status_code == 200, response.text
     assert response.json()["department"]["id"] == str(world.finance)
@@ -341,62 +336,38 @@ def test_the_finance_head_writes_finance_not_engineering(caller: Caller, world: 
 # ── 34.6: the CEO and the MD, each their own stream ──────────────────────────
 
 
-def test_the_ceo_saves_company_wide_and_per_department(caller: Caller, world: World) -> None:
-    ceo = caller.as_("ceo")
-    view = ceo.get(f"{URL}/me").json()
-    assert {d["name"] for d in view["departments"]} == {"Engineering", "Finance"}
-    response = ceo.put(
+def test_a_company_leader_saves_the_same_three_fields(caller: Caller, world: World) -> None:
+    response = caller.as_("ceo").put(
         f"{URL}/me",
-        {
-            "company_requirements": lf.CEO_LINE,
-            "department_expectations": {
-                str(world.engineering): lf.FH_LINE,
-                str(world.finance): lf.MD_LINE,
-            },
-        },
+        {"goals": lf.MD_LINE, "requirements": lf.CEO_LINE, "ideal_person": lf.IDEAL_LINE},
     )
     assert response.status_code == 200, response.text
-    profile = response.json()["profile"]
-    assert profile["author_label"] == "CEO"
-    assert set(profile["department_expectations"]) == {str(world.engineering), str(world.finance)}
-    saved = _profiles(world, "ceo")[-1]
-    children = rows(
-        "SELECT department_id FROM leadership_department_expectations WHERE profile_id = :p",
-        p=saved["id"],
+    body = response.json()
+    assert body["author_label"] == "CEO" and body["department"] is None
+    profile = body["profile"]
+    assert (profile["goals"], profile["requirements"], profile["ideal_person"]) == (
+        lf.MD_LINE, lf.CEO_LINE, lf.IDEAL_LINE
     )
-    assert {row["department_id"] for row in children} == {world.engineering, world.finance}
+    saved = _profiles(world, "ceo")[-1]
+    assert saved["department_id"] is None and saved["department_requirements"] is None
+    assert (saved["goals"], saved["company_requirements"]) == (lf.MD_LINE, lf.CEO_LINE)
 
 
 def test_the_ceo_and_the_md_never_overwrite_each_other(caller: Caller, world: World) -> None:
     ceo_before = _profiles(world, "ceo")
     md = caller.as_("md")
-    response = md.put(f"{URL}/me", {"company_requirements": lf.MD_LINE})
+    response = md.put(f"{URL}/me", {"requirements": lf.MD_LINE})
     assert response.status_code == 200, response.text
-    assert response.json()["profile"]["author_label"] == "MD"
+    assert response.json()["author_label"] == "MD"
     # The CEO's stream is exactly as it was.
     assert _profiles(world, "ceo") == ceo_before
     md_saved = _profiles(world, "md")
     ceo = caller.as_("ceo")
-    again = ceo.put(f"{URL}/me", {"company_requirements": lf.CEO_LINE})
+    again = ceo.put(f"{URL}/me", {"requirements": lf.CEO_LINE})
     assert again.status_code == 200
     # ...and the MD's stream is exactly as it was after the CEO saved again.
     assert _profiles(world, "md") == md_saved
     assert all(row["author_user_id"] == world.users["md"] for row in md_saved)
-
-
-def test_a_ceo_cannot_write_a_department_head_field_or_a_foreign_department(
-    caller: Caller, world: World
-) -> None:
-    ceo = caller.as_("ceo")
-    before = len(_profiles(world, "ceo"))
-    wrong_field = ceo.put(f"{URL}/me", {"department_requirements": lf.FH_LINE})
-    assert wrong_field.status_code == 422
-    foreign = ceo.put(
-        f"{URL}/me",
-        {"department_expectations": {str(world.foreign_department): lf.FH_LINE}},
-    )
-    assert foreign.status_code == 422
-    assert len(_profiles(world, "ceo")) == before
 
 
 def test_unusable_lines_are_kept_out_and_shown_back(caller: Caller, world: World) -> None:
@@ -404,7 +375,7 @@ def test_unusable_lines_are_kept_out_and_shown_back(caller: Caller, world: World
     and the leader is shown why after Save."""
     response = caller.as_("md").put(
         f"{URL}/me",
-        {"company_requirements": f"{lf.MD_LINE} {lf.UNSAFE_LINE} {lf.VAGUE_LINE}"},
+        {"requirements": f"{lf.MD_LINE} {lf.UNSAFE_LINE} {lf.VAGUE_LINE}"},
     )
     assert response.status_code == 200, response.text
     excluded = {line["reason"] for line in response.json()["profile"]["lines_not_used"]}
@@ -425,7 +396,7 @@ def test_a_role_without_the_grant_cannot_author(caller: Caller) -> None:
     for key in ("client", "recruiter"):
         assert caller.as_(key).get(f"{URL}/me").status_code == 403, key
         assert caller.as_(key).put(
-            f"{URL}/me", {"company_requirements": lf.CEO_LINE}
+            f"{URL}/me", {"requirements": lf.CEO_LINE}
         ).status_code == 403, key
 
 
@@ -436,11 +407,12 @@ def test_the_company_overview_is_for_the_company_wide_readers(
         response = caller.as_(key).get(f"{URL}/company")
         assert response.status_code == 200, (key, response.text)
     body = caller.as_("client").get(f"{URL}/company").json()
-    assert body["ceo"]["author_label"] == "CEO"
-    assert body["md"]["author_label"] == "MD"
-    assert {entry["department"]["name"] for entry in body["functional_heads"]} >= {
-        "Engineering", "Finance"
+    assert {(entry["label"], entry["name"]) for entry in body["company"]} == {
+        ("CEO", "Test Ceo"), ("MD", "Test Md")
     }
+    assert [
+        (entry["department"]["name"], entry["name"]) for entry in body["departments"]
+    ] == [("Engineering", "Test Fh Engineering"), ("Finance", "Test Fh Finance")]
     # A Functional Head and a Recruiter hold no company-wide read.
     assert caller.as_("fh_engineering").get(f"{URL}/company").status_code == 403
     assert caller.as_("recruiter").get(f"{URL}/company").status_code == 403
@@ -497,10 +469,9 @@ def test_the_ai_draft_is_polled_by_its_owner_and_never_saved(
     from app.services import llm_router
 
     answer = {
-        "company_requirements": "",
-        "department_requirements": lf.FH_LINE,
-        "ideal_employee_expectations": lf.IDEAL_LINE,
-        "department_expectations": [],
+        "goals": "",
+        "requirements": lf.FH_LINE,
+        "ideal_person": lf.IDEAL_LINE,
     }
     calls: list[str] = []
 
@@ -525,7 +496,7 @@ def test_the_ai_draft_is_polled_by_its_owner_and_never_saved(
     assert drafted.status_code == 200, drafted.text
     body = drafted.json()
     assert body["status"] == "drafted" and body["generated_by_ai"] is True
-    assert body["fields"]["department_requirements"] == lf.FH_LINE
+    assert body["fields"]["requirements"] == lf.FH_LINE
     assert "department_jobs" in {source["key"] for source in body["sources"]}
     # Somebody else polling the same id is told nothing exists.
     assert caller.as_("fh_finance").get(f"{URL}/me/draft/{task_id}").status_code == 404
@@ -546,5 +517,5 @@ def test_a_role_that_cannot_author_cannot_ask_for_a_draft(caller: Caller) -> Non
 def lf_counts(world: World) -> dict[str, int]:
     return {
         table: rows(f"SELECT count(*) AS n FROM {table} WHERE tenant_id = :t", t=world.tenant)[0]["n"]  # noqa: S608
-        for table in ("leadership_profiles", "leadership_department_expectations", "job_leadership_contexts")
+        for table in ("leadership_profiles", "job_leadership_contexts")
     }

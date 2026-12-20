@@ -206,6 +206,8 @@ grants it to the Super Admin and the HR Manager.
 `Role.recruitment_manager` is not in RBAC 24. It holds the HR Manager's cells,
 which is what its rank in `role_hierarchy.HIERARCHY` already meant.
 
+Capabilities with no RBAC 24 row, all data in `role_permissions`: `manage_departments` (add, rename and remove the company's departments; the Company Owner by default and nobody else, W-55), and the leadership pair `author_leadership_intelligence` (CEO, MD, Functional Head) and `view_leadership_intelligence` (W-54). The three per-job leader capabilities of 2026-12-19 (`invite_job_leaders`, `view_job_leader_inputs`, `confirm_role_brief`) were removed with their routes by migration 0154. A seat's title (`users.role_title`) grants nothing.
+
 ### Grants that exceed the ceiling
 
 Six grants predate the specification and sit above its ceiling. All come from

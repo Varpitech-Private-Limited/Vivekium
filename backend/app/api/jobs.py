@@ -67,7 +67,6 @@ from app.schemas.jobs import (
     JobDetailOut,
     JobOut,
     JobPatchIn,
-    PostingSkillBucketOut,
     PublicJobOut,
     PublishJobOut,
     ReportingToOptionsOut,
@@ -95,7 +94,6 @@ from app.services import rbac
 from app.services import skills
 from app.services import status_hygiene
 from app.services import telemetry_events
-from app.services.leadership import role_gate
 from app.services.audit import audit, record_action
 from app.workers.dispatch import dispatch_after_commit
 
@@ -338,6 +336,12 @@ async def _get_visible_job(
     return job
 
 
+async def _may_add_departments(session: AsyncSession, user: CurrentUser) -> bool:
+    return await rbac.has_capability(
+        session, user.tenant_id, user.role, caps.MANAGE_DEPARTMENTS, user.user_id
+    )
+
+
 async def _require_create_gates(session: AsyncSession, tenant_id: uuid.UUID) -> None:
     """The two gates on starting a new job, in order, before any work.
 
@@ -497,6 +501,7 @@ async def create_job(
         department_id=body.department_id,
         name=body.department,
         scope=await department_access.department_scope(session, user),
+        may_add=await _may_add_departments(session, user),
     )
     session.add(job)
     await session.flush()
@@ -748,9 +753,6 @@ async def publish_job(
 #: editable at any time and never a prerequisite of publication.
 PUBLISH_STEP_JD = "write and save the job description"
 PUBLISH_STEP_SKILLS = "save the skills"
-#: The hard gate (`services/leadership/role_gate`): no candidate sees a role the
-#: company has not confirmed.
-PUBLISH_STEP_ROLE_CONFIRMED = "confirm the role on the Leaders tab"
 
 
 async def publication_missing_steps(session: AsyncSession, job: Job) -> list[str]:
@@ -759,15 +761,14 @@ async def publication_missing_steps(session: AsyncSession, job: Job) -> list[str
     Asked of the TABLES, never of the lifecycle: the JD from the document
     itself, and the skills from the saved stamp AND the hidden context
     (`assessment_contract.skills_saved`), so "publishable" and "freezable"
-    can never disagree, and the role from its confirmed brief.
+    can never disagree. Leadership Intelligence is never a step: it shapes
+    ranking and the assessment, not whether a job may go live (W-54).
     """
     missing: list[str] = []
     if not has_publishable_jd(job):
         missing.append(PUBLISH_STEP_JD)
     if not await assessment_contract.skills_saved(session, job.id):
         missing.append(PUBLISH_STEP_SKILLS)
-    if not await role_gate.is_confirmed(session, job.id):
-        missing.append(PUBLISH_STEP_ROLE_CONFIRMED)
     return missing
 
 
@@ -812,7 +813,6 @@ async def renew_job(
         raise HTTPException(
             status_code=409, detail="Publish this job before renewing it."
         )
-    await role_gate.require_confirmed(session, job.id)
     window = job_posting.describe(job)
     if window.posting_status not in (job_posting.STATUS_GRACE, job_posting.STATUS_EXPIRED):
         raise HTTPException(
@@ -1382,6 +1382,7 @@ async def patch_job(
             department_id=body.department_id,
             name=body.department,
             scope=await department_access.department_scope(session, user),
+            may_add=await _may_add_departments(session, user),
         )
     if "requirement_period" in sent:
         job.requirement_period = body.requirement_period
@@ -1940,7 +1941,6 @@ async def invite_databank_candidates(
     tells the recruiter twenty invitations went out when eleven did.
     """
     job = await _get_visible_job(session, user, job_id)
-    await role_gate.require_confirmed(session, job.id)
     window = job_posting.describe(job)
     if not window.is_active:
         # The link in the mail would 404. Sending it anyway is worse than
@@ -2154,7 +2154,6 @@ async def get_public_job(
         job is None
         or job.ratified_at is None
         or job.archived_at is not None
-        or not await role_gate.is_confirmed(session, job.id)
     ):
         raise HTTPException(status_code=404, detail="Job not found")
     # Spec Rule 2: an externally shared link (Naukri, LinkedIn, a forwarded
@@ -2184,15 +2183,3 @@ async def get_public_job(
     out.benefits = resolved["benefits"]
     await cache.set(cache_key, out.model_dump(mode="json"), ttl=cache.TTL_JOB_DESCRIPTION)
     return out
-
-
-def posting_skill_buckets(
-    buckets: tuple[assessment_contract.PostingBucket, ...],
-) -> list[PostingSkillBucketOut]:
-    """`assessment_contract.PostingBucket`s as the response model of the
-    recruiter's posting preview, the only surface that carries the skill tiers
-    (never a candidate-facing one). The one conversion."""
-    return [
-        PostingSkillBucketOut(bucket=bucket.bucket, label=bucket.label, names=list(bucket.names))
-        for bucket in buckets
-    ]

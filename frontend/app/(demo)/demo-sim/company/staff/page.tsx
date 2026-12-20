@@ -19,11 +19,12 @@ import {
   resendInvite,
   setActive,
   teamOf,
+  titleOf,
   transferOwnership,
   type StaffMember,
 } from "@/lib/demo-sim/workspace";
-import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
 import { CompanyPage, useRun, useWorkspace } from "../../_components/workspace";
+import { DepartmentsSection } from "./departments-section";
 import { PermissionsDialog } from "./permissions-dialog";
 import { StaffDialog } from "./staff-dialog";
 
@@ -94,7 +95,7 @@ export default function StaffPage() {
 
   return (
     <CompanyPage
-      title="Team"
+      title="Departments and Staff"
       needs={["view_staff"]}
       description={`${activeCount} team member${activeCount === 1 ? "" : "s"} with an account.${canManage ? " Manage roles and permissions for the people below your level." : ""}`}
       actions={
@@ -109,9 +110,10 @@ export default function StaffPage() {
         canEdit={canManage}
         resource="the team"
         className="mb-6"
-        message={`You are ${COMPANY_ROLE_LABELS[me.role]}. Only the Company Owner, a Company Admin and the HR Head can invite people, change roles or permissions, and deactivate accounts.`}
+        message={`You are ${titleOf(me)}. Only the Company Owner, a Company Admin and the HR Head can invite people, change roles or permissions, and deactivate accounts.`}
       />
       {canManage && me.role !== "client" ? <p className="mb-6 max-w-prose text-sm">You manage people below your own level. The Company Owner looks after admins, the HR Head and leaders.</p> : null}
+      <DepartmentsSection me={me} />
       <Tabs defaultValue="team">
         <TabsList>
           <TabsTrigger value="team">Team</TabsTrigger>
@@ -134,7 +136,7 @@ export default function StaffPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Badge variant="brand">{COMPANY_ROLE_LABELS[member.role]}</Badge>
+                      <Badge variant="brand">{titleOf(member)}</Badge>
                       <Badge variant="outline">{STATUS[member.status]}</Badge>
                     </div>
                   </div>

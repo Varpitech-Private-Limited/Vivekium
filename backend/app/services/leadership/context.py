@@ -2,93 +2,87 @@
 
 Owner spec 2026-09-29, sections 20 and 21.
 
+WHAT IT IS FOR (owner 2026-12-20, W-54). Ranking candidates, and writing and
+scoring their assessment. Never drafting, saving or publishing a job: Sutra's
+skills draft and the SWOT draft do not read it.
+
 TWO READS, NEVER CONFUSED
 -------------------------
-* `resolve_for_job` is LIVE: the latest CEO, MD and department Functional Head
-  versions as they stand now. Only the steps that happen BEFORE the freeze read
-  it: Sutra's skills draft, the SWOT draft, and Save Skills, which writes the
-  result as a `job_leadership_contexts` row in the same transaction.
-* `FrozenLeadership` is what an `AssessmentContract` carries: the row Save
-  Skills wrote, named by the snapshot. Yukti, Vaada, Miti's rubrics and the
-  V-HINT Analysis read THIS, so a leadership version saved next month never
+* `resolve_for_job` is LIVE: the latest saved version of each leader the job
+  answers to. Save Skills writes it as a `job_leadership_contexts` row, and
+  `refresh` brings that row up to date before every ranking run and at the
+  first application, so a leader who writes AFTER the job was published is
+  still heard.
+* `FrozenLeadership` is what an `AssessmentContract` carries. Once a candidate
+  has applied the snapshot names one row for good: Yukti, the question writer,
+  Miti and the V-HINT Analysis read THIS, so a version saved next month never
   moves how an applied candidate is assessed (spec 21, rule 37.9).
 
 AN ENHANCEMENT LAYER, NOT A DEPENDENCY (spec 20)
 ------------------------------------------------
-Missing CEO, MD or Functional Head input blocks nothing. With no applicable
-line the answer is None, and every consumer then sends the request it sent
-before Leadership Intelligence existed: the prompt KEY is absent, never
-present and empty, so the bytes are identical.
+Missing input blocks nothing. With no applicable line the answer is None, and
+every consumer then sends the request it sent before Leadership Intelligence
+existed: the prompt KEY is absent, never present and empty.
 
 WHAT A JOB READS, IN ORDER
 --------------------------
-The CEO's expectation of the job's department, the CEO's company-wide lines,
-the MD's two of the same, then the department's Functional Head. A job with no
-department (a legacy job) reads the company-wide lines only. Every line is
-re-judged against today's bar (`compiler.kept_lines`), each source is capped so
-one leader cannot crowd out the others, and the whole is capped in lines and
-characters so client-authored text can never dominate the instruction above it
-(the argument Drishti's prompt caps made, kept).
-
-THE CONFIRMED ROLE BRIEF COMES FIRST (2026-12-19). What the job's own leaders
-said and the company confirmed (`leadership/brief`) is about THIS role, so its
-lines lead the context, each naming its topic. An unconfirmed brief is nobody's
-decision and is never read. Confirming after Save Skills re-freezes the context
-(`refresh_after_confirm`), so the order of the two steps does not matter.
+One line from each leader in turn, the department's head first, then the
+company leaders. In turn, because a reader takes only the first few lines and
+must not hear one voice. Every line is re-judged against today's bar
+(`compiler.kept_lines`), each leader is capped, and the whole is capped in lines
+and characters so client-authored text can never dominate the instruction
+above it.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import uuid
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
+from itertools import zip_longest
 from typing import Any, Iterable, Mapping, Sequence
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.department import CompanyDepartment
-from app.models.leader_inputs import JobRoleBrief
+from app.models.enums import Role, UserStatus
 from app.models.leadership import (
     AUTHOR_CEO,
     AUTHOR_FUNCTIONAL_HEAD,
     AUTHOR_MD,
     JobLeadershipContext,
-    LeadershipDepartmentExpectation,
     LeadershipProfile,
 )
+from app.models.user import User
 from app.services import locks
-from app.services.leadership import brief as role_brief
-from app.services.leadership import compiler, role_gate
+from app.services.leadership import compiler
 
 __all__ = [
     "CONTEXT_SCHEMA_VERSION",
     "FrozenLeadership",
     "LeadershipContext",
     "LeadershipLine",
-    "MAX_CHARS_PER_SOURCE",
+    "MAX_CHARS_PER_LEADER",
     "MAX_CONTEXT_CHARS",
     "MAX_CONTEXT_LINES",
-    "MAX_LINES_PER_SOURCE",
+    "MAX_LINES_PER_LEADER",
     "ROLE_FOR_SOURCE",
     "SCOPE_COMPANY",
     "SCOPE_DEPARTMENT",
-    "SCOPE_JOB",
     "SOURCE_CEO",
     "SOURCE_FUNCTIONAL_HEAD",
     "SOURCE_LABELS",
     "SOURCE_MD",
-    "SOURCE_ROLE_BRIEF",
     "SOURCES",
-    "confirmed_results",
+    "company_profiles",
     "context_digest",
     "frozen_from_row",
     "latest_profile",
     "load_frozen",
-    "load_frozen_many",
     "profile_ids",
     "record_for_job",
-    "refresh_after_confirm",
+    "refresh",
     "resolve_for_job",
 ]
 
@@ -99,8 +93,8 @@ SOURCE_CEO = "leadership_ceo"
 SOURCE_MD = "leadership_md"
 SOURCE_FUNCTIONAL_HEAD = "leadership_functional_head"
 SOURCES: tuple[str, ...] = (SOURCE_CEO, SOURCE_MD, SOURCE_FUNCTIONAL_HEAD)
-#: The job's confirmed role brief. Not one of SOURCES: those name a leader's
-#: standing profile, and a drafted skill is never attributed to the brief.
+#: RETIRED 2026-12-20 with the per-job role brief. Still in contexts frozen
+#: before then, which candidates were assessed against, so it is still readable.
 SOURCE_ROLE_BRIEF = "role_brief"
 ROLE_FOR_SOURCE: dict[str, str] = {
     SOURCE_CEO: AUTHOR_CEO,
@@ -108,32 +102,32 @@ ROLE_FOR_SOURCE: dict[str, str] = {
     SOURCE_FUNCTIONAL_HEAD: AUTHOR_FUNCTIONAL_HEAD,
 }
 _SOURCE_FOR_ROLE = {role: source for source, role in ROLE_FOR_SOURCE.items()}
-#: How a reader is told whose expectation a line is. Words only.
+#: How a reader is told whose expectation a line is. The SIDE, not a title: a
+#: Founder and a CEO both write for the company, a CFO for their department.
 SOURCE_LABELS: dict[str, str] = {
-    SOURCE_CEO: "CEO",
-    SOURCE_MD: "MD",
-    SOURCE_FUNCTIONAL_HEAD: "Functional Head",
+    SOURCE_CEO: "Company leadership",
+    SOURCE_MD: "Company leadership",
+    SOURCE_FUNCTIONAL_HEAD: "Department head",
     SOURCE_ROLE_BRIEF: "Role brief",
 }
 
 SCOPE_COMPANY = "company"
 SCOPE_DEPARTMENT = "department"
-SCOPE_JOB = "job"
 
-#: Per SOURCE, so no leader crowds out another: the CEO's twenty lines cannot
-#: leave the Functional Head none. The totals follow from the per-source caps.
-MAX_LINES_PER_SOURCE = 5
-MAX_CHARS_PER_SOURCE = 800
-MAX_CONTEXT_LINES = MAX_LINES_PER_SOURCE * 3
-MAX_CONTEXT_CHARS = MAX_CHARS_PER_SOURCE * 3
+#: Per LEADER, two lines from each of their three fields, so nobody crowds
+#: anybody out; then the whole, however many company leaders there are.
+MAX_LINES_PER_LEADER = 6
+MAX_CHARS_PER_LEADER = 1200
+MAX_CONTEXT_LINES = 18
+MAX_CONTEXT_CHARS = 3600
 
 
 @dataclass(frozen=True)
 class LeadershipLine:
     ref: str            # "l1".. stable within one context
-    source: str         # one of SOURCES, or SOURCE_ROLE_BRIEF
-    scope: str          # SCOPE_COMPANY | SCOPE_DEPARTMENT | SCOPE_JOB
-    list_name: str      # one of compiler.LISTS, or of brief.TOPICS
+    source: str         # one of SOURCES
+    scope: str          # SCOPE_COMPANY | SCOPE_DEPARTMENT
+    list_name: str      # one of compiler.LISTS
     text: str
     profile_id: str
     version: int
@@ -158,7 +152,8 @@ class LeadershipContext:
     department_name: str | None
     lines: tuple[LeadershipLine, ...]
     #: {source: {"profile_id": str, "version": int}} for every source that
-    #: contributed at least one line.
+    #: contributed at least one line, naming the FIRST profile of each: two
+    #: founders share a source, and every line carries its own profile id.
     sources: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def as_json(self) -> dict[str, Any]:
@@ -197,9 +192,6 @@ class LeadershipContext:
     def supplied_sources(self) -> frozenset[str]:
         return frozenset(line.source for line in self.lines)
 
-    def lines_for(self, source: str) -> tuple[LeadershipLine, ...]:
-        return tuple(line for line in self.lines if line.source == source)
-
     def prompt_lines(self) -> list[dict[str, str]]:
         """What a model prompt is given: the source, the scope and the text.
         Never an id, a version or a person's name."""
@@ -230,11 +222,6 @@ class FrozenLeadership:
     def is_leadership_skill(self, skill_id: uuid.UUID | str) -> bool:
         return self.source_of(skill_id) in SOURCES
 
-    def lines_for_skill(self, skill_id: uuid.UUID | str) -> tuple[LeadershipLine, ...]:
-        """The lines of the source a leadership-sourced skill was drafted from."""
-        source = self.source_of(skill_id)
-        return self.context.lines_for(source) if source in SOURCES else ()
-
 
 def context_digest(compiled_context: Mapping[str, Any], skill_sources: Mapping[str, str]) -> str:
     """sha256 over the frozen content: the compiled context and the sources."""
@@ -263,100 +250,85 @@ def frozen_from_row(row: JobLeadershipContext) -> FrozenLeadership:
 async def latest_profile(
     session: AsyncSession,
     tenant_id: uuid.UUID,
-    role: str,
+    *,
+    author_user_id: uuid.UUID | None = None,
     department_id: uuid.UUID | None = None,
 ) -> LeadershipProfile | None:
-    """The version in force of one stream (the highest)."""
-    query = select(LeadershipProfile).where(
-        LeadershipProfile.tenant_id == tenant_id,
-        LeadershipProfile.author_role == role,
-    )
-    if role == AUTHOR_FUNCTIONAL_HEAD:
-        if department_id is None:
-            return None
+    """The version in force of one stream: a department's, or a person's
+    company-wide one."""
+    query = select(LeadershipProfile).where(LeadershipProfile.tenant_id == tenant_id)
+    if department_id is not None:
         query = query.where(LeadershipProfile.department_id == department_id)
     else:
-        query = query.where(LeadershipProfile.department_id.is_(None))
-    return (
-        await session.execute(query.order_by(LeadershipProfile.version.desc()).limit(1))
-    ).scalar_one_or_none()
-
-
-async def _expectation(
-    session: AsyncSession, profile: LeadershipProfile, department_id: uuid.UUID
-) -> LeadershipDepartmentExpectation | None:
+        query = query.where(
+            LeadershipProfile.department_id.is_(None),
+            LeadershipProfile.author_user_id == author_user_id,
+        )
     return (
         await session.execute(
-            select(LeadershipDepartmentExpectation).where(
-                LeadershipDepartmentExpectation.profile_id == profile.id,
-                LeadershipDepartmentExpectation.department_id == department_id,
-            )
+            query.order_by(
+                LeadershipProfile.created_at.desc(), LeadershipProfile.version.desc()
+            ).limit(1)
         )
     ).scalar_one_or_none()
 
 
-def _bounded(
-    candidates: Sequence[tuple[str, str, str, str, LeadershipProfile]],
-    lead: Sequence[LeadershipLine] = (),
-) -> tuple[LeadershipLine, ...]:
-    """Cap each source in lines and characters. Order is kept, after `lead`."""
-    per_source: dict[str, int] = {}
-    chars: dict[str, int] = {}
-    lines: list[LeadershipLine] = list(lead)
-    for source, scope, list_name, text, profile in candidates:
-        if per_source.get(source, 0) >= MAX_LINES_PER_SOURCE:
-            continue
-        if chars.get(source, 0) + len(text) > MAX_CHARS_PER_SOURCE:
-            continue
-        per_source[source] = per_source.get(source, 0) + 1
-        chars[source] = chars.get(source, 0) + len(text)
-        lines.append(
-            LeadershipLine(
-                ref=f"l{len(lines) + 1}",
-                source=source,
-                scope=scope,
-                list_name=list_name,
-                text=text,
-                profile_id=str(profile.id),
-                version=profile.version,
-            )
-        )
-    return tuple(lines)
-
-
-async def _brief_lines(session: AsyncSession, job_id: uuid.UUID) -> list[LeadershipLine]:
-    """The confirmed role brief as context lines, or none."""
-    row = (
+async def company_profiles(
+    session: AsyncSession, tenant_id: uuid.UUID
+) -> list[tuple[User, LeadershipProfile | None]]:
+    """Every company leader on the team with their version in force, longest
+    serving first. Somebody who left or changed role no longer speaks for the
+    company, so their input stops applying to jobs nobody has applied to."""
+    leaders = (
         await session.execute(
-            select(JobRoleBrief).where(
-                JobRoleBrief.job_id == job_id, JobRoleBrief.confirmed_at.is_not(None)
+            select(User)
+            .where(
+                User.tenant_id == tenant_id,
+                User.role.in_((Role.ceo, Role.md)),
+                User.status != UserStatus.disabled,
             )
+            .order_by(User.created_at, User.id)
         )
-    ).scalar_one_or_none()
-    if row is None:
-        return []
-    kept, _left_out = role_brief.context_lines(row.consolidated_json or {})
+    ).scalars().all()
     return [
-        LeadershipLine(
-            ref=f"l{index}",
-            source=SOURCE_ROLE_BRIEF,
-            scope=SCOPE_JOB,
-            list_name=topic,
-            text=text,
-            profile_id=str(row.id),
-            version=row.version,
-        )
-        for index, (topic, text) in enumerate(kept, 1)
+        (leader, await latest_profile(session, tenant_id, author_user_id=leader.id))
+        for leader in leaders
     ]
 
 
-async def confirmed_results(session: AsyncSession, job_id: uuid.UUID) -> str:
-    """The confirmed brief's results alone, one per line, or an empty string."""
-    return "\n".join(
-        line.text
-        for line in await _brief_lines(session, job_id)
-        if line.list_name in (role_brief.JUDGED_ON, role_brief.EXPECTED_RESULTS)
-    )
+def _lines(profiles: Sequence[LeadershipProfile]) -> tuple[LeadershipLine, ...]:
+    """The capped lines of these profiles, one from each in turn."""
+    columns: list[list[tuple[LeadershipProfile, str, str]]] = []
+    for profile in profiles:
+        taken: list[tuple[LeadershipProfile, str, str]] = []
+        chars = 0
+        for list_name, text in compiler.kept_lines(profile.compiled_json):
+            if len(taken) < MAX_LINES_PER_LEADER and chars + len(text) <= MAX_CHARS_PER_LEADER:
+                taken.append((profile, list_name, text))
+                chars += len(text)
+        columns.append(taken)
+    lines: list[LeadershipLine] = []
+    total = 0
+    for turn in zip_longest(*columns):
+        for entry in turn:
+            if entry is None:
+                continue
+            profile, list_name, text = entry
+            if len(lines) >= MAX_CONTEXT_LINES or total + len(text) > MAX_CONTEXT_CHARS:
+                return tuple(lines)
+            total += len(text)
+            lines.append(
+                LeadershipLine(
+                    ref=f"l{len(lines) + 1}",
+                    source=_SOURCE_FOR_ROLE[profile.author_role],
+                    scope=SCOPE_DEPARTMENT if profile.department_id else SCOPE_COMPANY,
+                    list_name=list_name,
+                    text=text,
+                    profile_id=str(profile.id),
+                    version=profile.version,
+                )
+            )
+    return tuple(lines)
 
 
 def _sources(lines: Iterable[LeadershipLine]) -> dict[str, dict[str, Any]]:
@@ -372,29 +344,15 @@ async def resolve_for_job(session: AsyncSession, job: Any) -> LeadershipContext 
     """The job's leadership context as it stands NOW, or None when none applies."""
     tenant_id = job.tenant_id
     department_id: uuid.UUID | None = getattr(job, "department_id", None)
-    candidates: list[tuple[str, str, str, str, LeadershipProfile]] = []
-    for role in (AUTHOR_CEO, AUTHOR_MD):
-        profile = await latest_profile(session, tenant_id, role)
-        if profile is None:
-            continue
-        source = _SOURCE_FOR_ROLE[role]
-        # The department expectation FIRST: under the per-source cap the lines
-        # a leader wrote about THIS department are the more specific ones.
-        if department_id is not None:
-            expectation = await _expectation(session, profile, department_id)
-            if expectation is not None:
-                for list_name, text in compiler.kept_lines(expectation.compiled_json):
-                    candidates.append((source, SCOPE_DEPARTMENT, list_name, text, profile))
-        for list_name, text in compiler.kept_lines(profile.compiled_json):
-            candidates.append((source, SCOPE_COMPANY, list_name, text, profile))
+    profiles: list[LeadershipProfile] = []
     if department_id is not None:
-        head = await latest_profile(session, tenant_id, AUTHOR_FUNCTIONAL_HEAD, department_id)
+        head = await latest_profile(session, tenant_id, department_id=department_id)
         if head is not None:
-            for list_name, text in compiler.kept_lines(head.compiled_json):
-                candidates.append(
-                    (SOURCE_FUNCTIONAL_HEAD, SCOPE_DEPARTMENT, list_name, text, head)
-                )
-    lines = _bounded(candidates, await _brief_lines(session, job.id))
+            profiles.append(head)
+    for _leader, profile in await company_profiles(session, tenant_id):
+        if profile is not None:
+            profiles.append(profile)
+    lines = _lines(profiles)
     if not lines:
         return None
     department_name = None
@@ -458,13 +416,21 @@ async def record_for_job(
     return row
 
 
-async def refresh_after_confirm(session: AsyncSession, job: Any) -> None:
-    """Put a confirmed brief into the context of skills that are already saved.
+def _said(context: LeadershipContext | None) -> dict[str, Any] | None:
+    """What the leaders said, without the department's display name: renaming a
+    department is not new input, and must not put every ranking out of date."""
+    if context is None:
+        return None
+    return {k: v for k, v in context.as_json().items() if k != "department_name"}
 
-    Called by the confirmation and, for a save that raced it, by Save Skills.
-    Idempotent. The leaders' standing lines stay exactly the ones the skills
-    were saved with. A job whose contract is locked is left alone: what a
-    candidate applied to never moves.
+
+async def refresh(session: AsyncSession, job: Any) -> None:
+    """Bring an unlocked job's leadership context up to what the leaders say now.
+
+    Called before a ranking run and at the first application, so input written
+    after the skills were saved still counts. Idempotent: nothing is written
+    when nothing changed. A job whose contract is locked is left alone: what a
+    candidate applied to never moves. Takes the SKILLS lock, re-entrantly.
     """
     from app.services import assessment_contract  # noqa: PLC0415 (it imports this module)
 
@@ -475,41 +441,22 @@ async def refresh_after_confirm(session: AsyncSession, job: Any) -> None:
         saved is None
         or job.framework_approved_at is None
         or await assessment_contract.is_locked(session, job.id)
-        or not await role_gate.is_confirmed(session, job.id)
     ):
         return
     frozen = await load_frozen(session, saved.get("leadership_context_id"))
-    if frozen is not None and SOURCE_ROLE_BRIEF in frozen.context.supplied_sources:
+    current = await resolve_for_job(session, job)
+    if _said(frozen.context if frozen else None) == _said(current):
         return
-    lead = await _brief_lines(session, job.id)
-    if not lead:
-        return
-    before = frozen.context if frozen is not None else None
-    lines = tuple(lead) + tuple(
-        replace(line, ref=f"l{index}")
-        for index, line in enumerate(before.lines if before else (), len(lead) + 1)
-    )
-    department_id = getattr(job, "department_id", None)
-    row = await record_for_job(
-        session,
-        job,
-        LeadershipContext(
-            department_id=(
-                before.department_id if before else str(department_id) if department_id else None
-            ),
-            department_name=before.department_name if before else job.department,
-            lines=lines,
-            sources=_sources(lines),
-        ),
-        frozen.skill_sources if frozen is not None else {},
-    )
-    job.assessment_context_json = {**saved, "leadership_context_id": str(row.id)}
+    updated = {key: value for key, value in saved.items() if key != "leadership_context_id"}
+    if current is not None:
+        row = await record_for_job(
+            session, job, current, frozen.skill_sources if frozen is not None else {}
+        )
+        updated["leadership_context_id"] = str(row.id)
+    job.assessment_context_json = updated
     await session.flush()
     contract = await assessment_contract.load_contract(session, job.id)
-    job.assessment_context_json = {
-        **job.assessment_context_json,
-        "skills_digest": contract.digest,
-    }
+    job.assessment_context_json = {**updated, "skills_digest": contract.digest}
     await session.flush()
 
 
@@ -527,18 +474,3 @@ async def load_frozen(
     if row is None:
         raise LookupError(f"job_leadership_contexts {context_id} is not readable")
     return frozen_from_row(row)
-
-
-async def load_frozen_many(
-    session: AsyncSession, context_ids: Iterable[uuid.UUID]
-) -> dict[uuid.UUID, FrozenLeadership]:
-    """Many frozen contexts in one query (the posting builder reads many jobs)."""
-    wanted = [context_id for context_id in context_ids if context_id is not None]
-    if not wanted:
-        return {}
-    rows = (
-        await session.execute(
-            select(JobLeadershipContext).where(JobLeadershipContext.id.in_(wanted))
-        )
-    ).scalars().all()
-    return {row.id: frozen_from_row(row) for row in rows}

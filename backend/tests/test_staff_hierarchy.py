@@ -503,6 +503,61 @@ def test_the_org_chart_is_the_whole_company_as_a_tree(world: World) -> None:
     assert str(world.target) not in world.call("GET", "/org-chart").text
 
 
+def test_a_role_title_is_shown_everywhere_and_grants_nothing(world: World) -> None:
+    """W-55: the company's own name for a seat. What the person may do still
+    comes from the role alone."""
+    world.act_as(Role.client)
+    created = world.call("POST", json={
+        "email": f"{uuid.uuid4().hex[:10]}@example.com", "full_name": "Asha Rao",
+        "role": "ceo", "role_title": "  Founder ",
+    })
+    assert created.status_code == 201, created.text
+    person = uuid.UUID(created.json()["id"])
+    assert created.json()["role_title"] == _person(person)["role_title"] == "Founder"
+
+    def permissions() -> dict:
+        response = world.call("GET", f"/{person}/permissions")
+        assert response.status_code == 200, response.text
+        body = response.json()
+        return {key: value for key, value in body.items() if key not in {"role_label", "full_name"}}
+
+    titled = permissions()
+    listed = {row["id"]: row for row in world.call("GET").json()}
+    assert listed[str(person)]["role_title"] == "Founder"
+    assert listed[str(person)]["role"] == "ceo"
+    chart = world.call("GET", "/org-chart").json()
+    nodes = {node["id"]: node for root in chart for node in (root, *root["reports"])}
+    assert nodes[str(person)]["title"] == nodes[str(person)]["role_label"] == "Founder"
+
+    # Renamed, kept by an edit that does not mention it, then cleared: the same
+    # access throughout.
+    def title_after(role: Role, **extra) -> str | None:
+        response = world.put(person, role, **extra)
+        assert response.status_code == 200, response.text
+        return _person(person)["role_title"]
+
+    assert title_after(Role.ceo, role_title="Managing Partner") == "Managing Partner"
+    assert title_after(Role.ceo) == "Managing Partner"
+    assert permissions() == titled
+    assert title_after(Role.ceo, role_title=None) is None
+    assert permissions() == titled
+    # A title belongs to the seat: a new role does not carry the old one.
+    assert title_after(Role.ceo, role_title="Founder") == "Founder"
+    assert title_after(Role.recruiter) is None
+
+
+@pytest.mark.parametrize("title", ["Company Owner", " company  owner ", "Recruiter", "x" * 61])
+def test_a_title_may_not_borrow_another_roles_name(world: World, title: str) -> None:
+    world.act_as(Role.client)
+    assert world.put(world.target, Role.interview_manager, role_title=title).status_code == 422
+    assert _person(world.target)["role_title"] is None
+    refused = world.call("POST", json={
+        "email": f"{uuid.uuid4().hex[:10]}@example.com", "full_name": "John Doe",
+        "role": "interview_manager", "role_title": title,
+    })
+    assert refused.status_code == 422, refused.text
+
+
 def test_the_audit_log_reads_in_words_newest_first(world: World) -> None:
     world.act_as(Role.client)
     assert world.put(world.target, Role.recruiter).status_code == 200
@@ -516,3 +571,121 @@ def test_the_audit_log_reads_in_words_newest_first(world: World) -> None:
     assert all(entry["target_name"] and entry["actor_name"] for entry in page["entries"])
     first = world.call("GET", "/audit", params={"limit": 1}).json()
     assert len(first["entries"]) == 1 and first["has_more"] is True
+
+
+# ── Departments come first, and the Company Owner sets them up (W-55) ────────
+
+DEPARTMENTS = "/api/v1/companies/departments"
+
+
+def _department(department_id: str) -> dict:
+    (row,) = _run(_sql("SELECT * FROM company_departments WHERE id = :d", d=department_id))
+    return dict(row)
+
+
+async def _may_create_jobs(world: World) -> None:
+    """Past the credit gate and the Company Profile gate, each tested elsewhere."""
+    await _sql("UPDATE tenants SET is_demo = true WHERE id = :t", t=world.tenant)
+    await _sql(
+        "INSERT INTO companies (id, tenant_id, about_company) "
+        "VALUES (:i, :t, 'We run payment rails for small lenders.')",
+        i=uuid.uuid4(), t=world.tenant,
+    )
+
+
+def _new_job(world: World, **extra):
+    return world.http.post("/api/v1/jobs", json={
+        "title": "Analyst", "grade": "managerial", "experience_min_years": 2,
+        "experience_max_years": 5,
+        "jd_markdown": "## Description\nReconciles the ledger each day.", **extra,
+    })
+
+
+def test_the_owner_adds_renames_and_removes_a_department(world: World) -> None:
+    _run(_may_create_jobs(world))
+    world.act_as(Role.client)
+    added = world.http.post(DEPARTMENTS, json={"name": "Finance"})
+    assert added.status_code == 201, added.text
+    finance = added.json()["id"]
+    job = _new_job(world, department_id=finance)
+    assert job.status_code == 201, job.text
+
+    vector = "[" + ",".join(["0.1"] * 1024) + "]"
+    _run(_sql("UPDATE jobs SET embedding = CAST(:v AS vector) WHERE id = :j",
+              v=vector, j=job.json()["id"]))
+    taken = world.http.put(f"{DEPARTMENTS}/{finance}", json={"name": " ENGINEERING "})
+    assert taken.status_code == 409 and "already have a department" in taken.json()["detail"]
+    assert _department(finance)["name"] == "Finance"
+    renamed = world.http.put(f"{DEPARTMENTS}/{finance}", json={"name": "Finance and Risk"})
+    assert renamed.status_code == 200, renamed.text
+    # The job's text copy follows the rename, and its embedding is made again.
+    (stored,) = _run(_sql(
+        "SELECT department, embedding IS NULL AS cleared FROM jobs WHERE id = :j",
+        j=job.json()["id"],
+    ))
+    assert dict(stored) == {"department": "Finance and Risk", "cleared": True}
+
+    assert world.http.delete(f"{DEPARTMENTS}/{finance}").status_code == 200
+    assert _department(finance)["is_active"] is False
+    assert finance not in {row["id"] for row in world.http.get(DEPARTMENTS).json()}
+    # A removed department takes no new job, and keeps the one it has.
+    assert _new_job(world, department_id=finance).status_code == 422
+    kept = world.http.patch(f"/api/v1/jobs/{job.json()['id']}", json={"department_id": finance})
+    assert kept.status_code == 200, kept.text
+    again = world.http.post(DEPARTMENTS, json={"name": "finance and risk"})
+    assert again.json()["id"] == finance and _department(finance)["is_active"] is True
+
+
+def test_a_department_somebody_heads_cannot_be_removed(world: World) -> None:
+    world.act_as(Role.client)
+    url = f"{DEPARTMENTS}/{world.department}"
+    refused = world.http.delete(url)
+    assert refused.status_code == 409 and "heads Engineering" in refused.json()["detail"]
+    assert _department(str(world.department))["is_active"] is True
+    head = world.people[Role.functional_head]
+    assert world.call("DELETE", f"/{head}").status_code == 200
+    assert world.http.delete(url).status_code == 200
+    # Nobody comes back to head a department that is gone, until it is back.
+    back = world.call("POST", f"/{head}/reactivate")
+    assert back.status_code == 409 and "Engineering was removed" in back.json()["detail"]
+    assert _person(head)["status"] == "disabled"
+    assert world.http.post(DEPARTMENTS, json={"name": "Engineering"}).status_code == 201
+    assert world.call("POST", f"/{head}/reactivate").status_code == 200
+
+
+def test_another_companys_department_is_a_404(world: World) -> None:
+    foreign = uuid.uuid4()
+    _run(_sql(
+        "INSERT INTO company_departments (id, tenant_id, name, normalized_name) "
+        "VALUES (:i, :t, 'Legal', 'legal')", i=foreign, t=world.other_tenant,
+    ))
+    world.act_as(Role.client)
+    assert world.http.put(f"{DEPARTMENTS}/{foreign}", json={"name": "X"}).status_code == 404
+    assert world.http.delete(f"{DEPARTMENTS}/{foreign}").status_code == 404
+
+
+@pytest.mark.parametrize("role", [r for r in COMPANY_ROLES if r != Role.client])
+def test_nobody_else_manages_departments(world: World, role: Role) -> None:
+    world.act_as(role)
+    url = f"{DEPARTMENTS}/{world.department}"
+    assert world.http.post(DEPARTMENTS, json={"name": "Sales"}).status_code == 403
+    assert world.http.put(url, json={"name": "Sales"}).status_code == 403
+    assert world.http.delete(url).status_code == 403
+
+
+def test_a_recruiter_picks_a_department_and_cannot_invent_one(world: World) -> None:
+    _run(_may_create_jobs(world))
+    world.act_as(Role.recruiter)
+    refused = _new_job(world, department="Sales")
+    assert refused.status_code == 422, refused.text
+    assert "Choose one of your company's departments" in refused.json()["detail"]
+    picked = _new_job(world, department=" engineering ")
+    assert picked.status_code == 201, picked.text
+    job = f"/api/v1/jobs/{picked.json()['id']}"
+    assert world.http.patch(job, json={"department": "Sales"}).status_code == 422
+    (stored,) = _run(_sql("SELECT department_id FROM jobs WHERE id = :j", j=picked.json()["id"]))
+    assert stored["department_id"] == world.department
+
+    # The Company Owner, who may add one, still names it on the job.
+    world.act_as(Role.client)
+    assert _new_job(world, department="Sales").status_code == 201

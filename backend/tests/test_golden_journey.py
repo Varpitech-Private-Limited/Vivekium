@@ -168,8 +168,8 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
         # Two versions, each in its OWN stream, written by the route from the
         # author's own row: the head's is the seeded department's.
         rows = await _rows(
-            "SELECT author_role, department_id, version, company_requirements, "
-            "department_requirements FROM leadership_profiles WHERE tenant_id = :t "
+            "SELECT author_role, department_id, version, goals, company_requirements, "
+            "department_requirements, ideal_employee_expectations FROM leadership_profiles WHERE tenant_id = :t "
             "ORDER BY author_role",
             t=str(state.tenant),
         )
@@ -177,9 +177,13 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
             ("ceo", 1), ("functional_head", 1)
         ], rows
         assert rows[0].department_id is None
-        assert rows[0].company_requirements == journey.LEADERSHIP_CEO
         assert rows[1].department_id == state.department
-        assert rows[1].department_requirements == journey.LEADERSHIP_HEAD
+        for row, fields in ((rows[0], journey.CEO_FIELDS), (rows[1], journey.HEAD_FIELDS)):
+            assert {
+                "goals": row.goals,
+                "requirements": row.company_requirements or row.department_requirements,
+                "ideal_person": row.ideal_employee_expectations,
+            } == fields
         return
     if name == "job_created":
         rows = await _rows("SELECT tenant_id, ratified_at FROM jobs WHERE id = :j", j=job)
@@ -201,14 +205,12 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
         assert drafted[0].skills_draft_status == "drafted"
         assert drafted[0].skills_drafted_swot_version is None
         assert not await _rows("SELECT id FROM job_swot_analyses WHERE job_id = :j", j=job)
-        # The CEO's saved expectation reached Sutra's draft, which names it as
-        # the source of the behavioural skill (spec 22.2).
+        # The leaders' input shapes no job's draft (W-54).
         sourced = await _rows(
-            "SELECT provenance_json FROM job_competencies WHERE job_id = :j "
-            "AND category = 'behavioural' AND is_active",
+            "SELECT provenance_json FROM job_competencies WHERE job_id = :j AND is_active",
             j=job,
         )
-        assert [row.provenance_json["source"] for row in sourced] == ["leadership_ceo"]
+        assert not [row for row in sourced if "leadership" in str(row.provenance_json)]
     elif name == "swot_saved":
         rows = await _rows(
             "SELECT weaknesses, version FROM job_swot_analyses WHERE job_id = :j", j=job
@@ -234,43 +236,29 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
         # Save Skills froze the leadership context it was made with and named
         # it on the job (spec 21).
         contexts = await _rows(
-            "SELECT id, skill_sources_json, ceo_profile_id, functional_head_profile_id "
+            "SELECT id, compiled_context_json, ceo_profile_id, functional_head_profile_id "
             "FROM job_leadership_contexts WHERE job_id = :j",
             j=job,
         )
         assert len(contexts) == 1, contexts
         context = contexts[0]
-        assert "leadership_ceo" in context.skill_sources_json.values()
+        assert {line["text"] for line in context.compiled_context_json["lines"]} == {
+            *journey.CEO_FIELDS.values(), *journey.HEAD_FIELDS.values()
+        }
         assert context.ceo_profile_id and context.functional_head_profile_id
         named = await _rows("SELECT assessment_context_json FROM jobs WHERE id = :j", j=job)
         assert named[0].assessment_context_json["leadership_context_id"] == str(context.id)
         state.responses["leadership_context"] = context.id
-    elif name == "role_confirmed":
-        # Confirming after Save Skills re-froze the context, with the brief in it.
-        contexts = await _rows(
-            "SELECT id, compiled_context_json FROM job_leadership_contexts "
-            "WHERE job_id = :j ORDER BY version",
-            j=job,
-        )
-        assert [c.id for c in contexts][0] == state.responses["leadership_context"]
-        lines = contexts[1].compiled_context_json["lines"]
-        texts = {line["text"] for line in lines if line["source"] == "role_brief"}
-        assert texts == set(journey.ROLE_BRIEF.values())
-        assert {"leadership_ceo", "leadership_functional_head"} <= {li["source"] for li in lines}
-        named = await _rows("SELECT assessment_context_json FROM jobs WHERE id = :j", j=job)
-        assert named[0].assessment_context_json["leadership_context_id"] == str(contexts[1].id)
-        state.responses["leadership_context"] = contexts[1].id
     elif name == "posting_previewed":
         preview = state.responses["posting_preview"]
-        buckets = {bucket["bucket"]: bucket["names"] for bucket in preview["skill_buckets"]}
         names = await _rows(
-            "SELECT category, name FROM job_competencies WHERE job_id = :j AND is_active",
+            "SELECT name FROM job_competencies WHERE job_id = :j AND is_active AND "
+            "category = 'behavioural'",
             j=job,
         )
-        for bucket in ("must_have", "nice_to_have", "behavioural"):
-            assert buckets[bucket] == sorted(
-                (row.name for row in names if row.category == bucket), key=str.casefold
-            )
+        assert names
+        for hidden in ("must_have", "nice_to_have", "behavioural", *(row.name for row in names)):
+            assert hidden.lower() not in str(preview).lower(), hidden
         assert "evidence" not in str(preview).lower()
         assert not await _rows(
             "SELECT id FROM job_skill_snapshots WHERE job_id = :j", j=job
@@ -505,8 +493,8 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
         alignment = profile["leadership_alignment"]
         assert alignment and alignment["groups"], alignment
         lines = [line["text"] for group in alignment["groups"] for line in group["lines"]]
-        assert f"CEO: {journey.LEADERSHIP_CEO}" in lines, lines
-        assert any("Ownership under pressure" in line for line in lines), lines
+        assert f"Company leadership: {journey.LEADERSHIP_CEO}" in lines, lines
+        assert f"Department head: {journey.LEADERSHIP_HEAD}" in lines, lines
     else:
         raise AssertionError(f"no judge for gate {name!r}")
 

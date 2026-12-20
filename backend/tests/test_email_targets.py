@@ -27,7 +27,6 @@ import uuid
 
 import pytest
 from sqlalchemy import event
-from tests.role_fixtures import confirm_role
 
 
 async def _factory_or_skip():
@@ -124,7 +123,6 @@ async def _seed(factory, fx: _Fx) -> None:
                     )
                 )
                 await s.flush()
-                await confirm_role(s, fx.job_id)
                 for link_id, cand_id in zip(fx.link_ids, fx.cand_ids):
                     s.add(
                         JobCandidateLink(

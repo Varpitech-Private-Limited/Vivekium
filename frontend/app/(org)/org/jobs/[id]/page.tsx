@@ -3,11 +3,8 @@
 // The job detail page (2026-07-27 spec §2/§3/§7). This IS the review screen,
 // there is no separate one any more.
 //
-// Three tabs. The LEADERS tab (2026-12-19) is who was asked what the role is
-// for and the brief the company confirms: nothing reaches a candidate before
-// that, and the publish checklist says so. The JOB DESCRIPTION tab is the
-// job's setup, in the order the work happens (CONTRACT v10, owner ruling
-// 2026-09-28, superseding D1's order):
+// Two tabs. The JOB DESCRIPTION tab is the job's setup, in the order the work
+// happens (CONTRACT v10, owner ruling 2026-09-28, superseding D1's order):
 //
 //   [ Frozen banner, once the first genuine application froze the job     ]
 //   [ JD: the one markdown document + the job's details (grade, band, ...) ]
@@ -79,7 +76,6 @@ import { ErrorState, LoadingRows } from "@/components/page-primitives";
 import { JdDocument } from "@/components/jd-document";
 import { CandidateRankingTable } from "@/components/candidate-ranking-table";
 import { DatabankUpload } from "@/components/databank-upload";
-import { JobLeadersPanel } from "@/components/job-leaders";
 import { PipelineFunnel } from "@/components/pipeline-status";
 import { PostingWindowBanner } from "@/components/posting-window";
 import { AssessmentRetentionPanel } from "@/components/assessment-retention-panel";
@@ -271,18 +267,7 @@ export default function OrgJobDetailPage() {
   // Which of the two top-level screens is showing. The JD opens first: a
   // recruiter arriving at a job usually wants to check the posting before the
   // applicants.
-  const [tab, setTab] = React.useState<"jd" | "leaders" | "candidates">("jd");
-  const canSeeLeaders = hasCapability(CAP.viewJobLeaderInputs);
-  // Read when first opened and kept mounted after, so switching tabs never
-  // loses a half-written brief.
-  const [leadersOpened, setLeadersOpened] = React.useState(false);
-  React.useEffect(() => {
-    if (tab === "leaders") setLeadersOpened(true);
-  }, [tab]);
-  React.useEffect(() => {
-    // The emails to staff link straight here.
-    if (new URLSearchParams(window.location.search).get("tab") === "leaders") setTab("leaders");
-  }, []);
+  const [tab, setTab] = React.useState<"jd" | "candidates">("jd");
 
   const [job, setJob] = React.useState<Job | null>(null);
   const [company, setCompany] = React.useState<CompanyProfile | null>(null);
@@ -833,10 +818,7 @@ export default function OrgJobDetailPage() {
         aria-label="Job sections"
         className="mb-6 inline-flex rounded-xl border border-border bg-secondary p-1"
       >
-        {(canSeeLeaders
-          ? (["jd", "leaders", "candidates"] as const)
-          : (["jd", "candidates"] as const)
-        ).map((key) => (
+        {(["jd", "candidates"] as const).map((key) => (
           <button
             key={key}
             type="button"
@@ -850,7 +832,7 @@ export default function OrgJobDetailPage() {
                 : "font-medium hover:bg-brand-100/70 hover:text-accent-foreground"
             )}
           >
-            {{ jd: "Job description", leaders: "Leaders", candidates: "Candidates" }[key]}
+            {{ jd: "Job description", candidates: "Candidates" }[key]}
           </button>
         ))}
       </div>
@@ -1242,14 +1224,6 @@ export default function OrgJobDetailPage() {
             onRequestSkillsRedraft={() => setRedraftSignal((n) => n + 1)}
           />
         </section>
-      ) : null}
-
-      {job && canSeeLeaders && leadersOpened ? (
-        <JobLeadersPanel
-          jobId={job.id}
-          onConfirmed={refreshChecklist}
-          className={cn(tab !== "leaders" && "hidden")}
-        />
       ) : null}
 
       {/* Everything below is the Candidates screen. Hidden rather than

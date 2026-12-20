@@ -6,7 +6,7 @@ import * as React from "react";
 import { createSeed } from "./seed";
 import type { DemoState } from "./types";
 
-export const STORAGE_KEY = "vivekium-demo-v2";
+export const STORAGE_KEY = "vivekium-demo-v3";
 
 let state: DemoState | null = null;
 /** False when the browser refuses storage; the demo then lasts until reload. */
@@ -20,7 +20,7 @@ function read(): DemoState | null {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DemoState;
-    if (parsed?.version !== 1) return null;
+    if (parsed?.version !== 2) return null;
     // A collection added after this visitor's last visit comes from the seed.
     return { ...createSeed(), ...parsed };
   } catch {

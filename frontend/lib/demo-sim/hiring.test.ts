@@ -5,11 +5,10 @@ import { apply, deleteCandidate, sendEmail } from "./actions";
 import { renderEmail } from "./emails";
 import { JOHN, createSeed } from "./seed";
 import {
-  acceptInvitation, advanceForCompany, aiMatch, answerCheck, closeJob, confirmRole, createJob, draftJd, duplicateJob, editBrief, employersToAsk, familyFor, inviteLeader, jobStatus, leaderLink, openedByLeader, passDueDate, publishBlockers, publishJob, recordDecision, registerCompany, remindLeader, resendLeader, revokeLeader, saveAnalysis, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, setDueDate, staffInvitation, submitLeader, workspace, currentJobs,
+  acceptInvitation, advanceForCompany, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, recordDecision, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
 } from "./hiring";
 import { jobVolumes } from "./dashboard";
 import { buildReport, evidenceOf, reportText } from "./hiring-report";
-import { consolidate, emptyBrief, leaderStatus, missingForConfirm, NO_ANSWERS, notUsed, type Answers, type LeaderInvite, type LeaderType } from "./leader-brief";
 import { PARAMETERS, type DemoState } from "./types";
 import { adjustReports, balance, holds, inviteStaff, setActive, workspaceFor } from "./workspace";
 
@@ -21,143 +20,52 @@ const seeded = () => {
 };
 const setup = (s: DemoState, id = JOB) => s.hiring.setups[id];
 const job = (s: DemoState, id = JOB) => s.jobs.find((item) => item.id === id)!;
-const seat = (s: DemoState, who: string) => setup(s).invites.find((invite) => invite.id === `${JOB}-${who}`)!;
-const RAHUL: Answers = {
-  ...NO_ANSWERS,
-  function_mandate: "Engineering runs fleet tracking from the device to the screen.",
-  leadership_expectations: "Lead the engineers closely and bring decisions to operations early.",
-  judged_on: "Fewer customer calls about late vans",
-  expected_results: [{ outcome: "Live tracking in each new region", measure: "Customers can see every van on opening day" }],
-};
-/** Rahul answers, the company settles the dispute. Everything but confirming. */
-const settle = (s: DemoState) => {
-  submitLeader(s, seat(s, "rahul").token, RAHUL);
-  editBrief(s, JOB, setup(s).brief.version, { judged_on: "Live tracking working in every new region within 9 months" });
-};
 
-describe("the role gate", () => {
-  it("refuses to publish before the role is confirmed, naming every missing step", () => {
+describe("publishing", () => {
+  const details = { title: "Sales Lead", department: "Planning", location: "Pune", mode: "Office" as const, grade: "Managerial", period: "Immediately", reportingTo: "" };
+
+  it("needs a description and saved skills, and nothing from a leader", () => {
     const s = seeded();
-    expect(() => publishJob(s, JOB)).toThrow("settle the disagreement on: What the role will be judged on; write: The function's mandate; confirm the role on the Leaders tab");
-    expect(job(s).status).toBe("Draft");
-    expect(() => confirmRole(s, JOB, setup(s).brief.version)).toThrow("Before the role can be confirmed");
+    s.leadership = [];
+    const id = createJob(s, details, { ...draftJd(details, ["Negotiation"], "Own the region", ""), description: "" });
+    expect(publishBlockers(job(s, id), setup(s, id))).toEqual(["write the job description", "save the skills"]);
+    expect(() => publishJob(s, id)).toThrow("write the job description; save the skills");
+    saveJd(s, id, { ...job(s, id).jd, description: "Own the region." });
+    saveSkills(s, id, { must: ["Negotiation"], nice: [], behavioural: [] });
+    publishJob(s, id);
+    expect(job(s, id).status).toBe("Open");
+    expect(job(s, id).family).toBe("sales");
   });
 
-  it("publishes once the role is confirmed, and tells everybody who was asked", () => {
+  it("starts a copy as a draft that is ready to publish", () => {
     const s = seeded();
-    settle(s);
-    expect(publishBlockers(job(s), setup(s))).toEqual(["confirm the role on the Leaders tab"]);
-    expect(() => publishJob(s, JOB)).toThrow("confirm the role");
-    const before = s.emails.length;
-    confirmRole(s, JOB, setup(s).brief.version);
-    const told = s.emails.slice(0, s.emails.length - before);
-    expect(told.every((email) => email.template === "role_confirmed")).toBe(true);
-    expect(told.map((email) => email.toName).sort()).toEqual(["Divya Sample", "Kavya Example", "Meera Sample", "Nikhil Example", "Rahul Sample", "Tara Example"]);
-    publishJob(s, JOB);
-    expect(job(s).status).toBe("Open");
-    expect(() => submitLeader(s, seat(s, "rahul").token, RAHUL)).toThrow("closed to changes");
-    expect(() => inviteLeader(s, JOB, { type: "md", name: "A", email: "a@example.com" })).toThrow("closed to changes");
-  });
-
-  it("will not confirm a brief that changed while it was being read", () => {
-    const s = seeded();
-    settle(s);
-    const { version } = setup(s).brief;
-    submitLeader(s, seat(s, "rahul").token, { ...RAHUL, function_mandate: "Engineering owns fleet tracking and how it recovers." });
-    expect(() => confirmRole(s, JOB, version)).toThrow("changed while you were reading");
-  });
-
-  it("starts every new job and every copy behind the gate", () => {
-    const s = seeded();
-    const details = { title: "Sales Lead", department: "Sales", location: "Pune", mode: "Office" as const, grade: "Managerial", period: "Immediately", reportingTo: "" };
-    const created = createJob(s, details, draftJd(details, ["Negotiation"], "Own the region", ""));
     const copy = duplicateJob(s, "job-backend");
-    for (const id of [created, copy]) expect(() => publishJob(s, id)).toThrow("confirm the role");
-    expect(job(s, copy).title).toBe("Senior Backend Engineer (copy)");
-    expect(setup(s, copy).invites).toEqual([]);
-    expect(setup(s, "job-backend").invites).toHaveLength(5);
-    expect(job(s, created).family).toBe("sales");
+    expect(job(s, copy)).toMatchObject({ title: "Senior Backend Engineer (copy)", status: "Draft" });
+    publishJob(s, copy);
+    expect(job(s, copy).status).toBe("Open");
   });
-});
 
-describe("hearing the leaders", () => {
-  it("shows a disagreement with both answers, chooses neither, and emails whoever asked", () => {
+  it("picks a department from the company's list, and keeps one removed since", () => {
     const s = seeded();
-    const [conflict] = setup(s).brief.conflicts;
-    expect(conflict).toMatchObject({ topic: "judged_on", statements: [{ name: "Kavya Example" }, { name: "Nikhil Example" }] });
-    expect(setup(s).brief.topics.judged_on.text).toBe("");
-    submitLeader(s, seat(s, "nikhil").token, { ...seat(s, "nikhil").answers!, judged_on: "Live tracking working in every new region within 18 months" });
-    expect(s.emails.slice(0, 2).map((email) => email.template)).toEqual(["leader_conflict", "leader_submitted"]);
-    expect(renderEmail(s.emails[0]).paragraphs.join(" ")).toMatch(/Kavya Example, MD.*6 months.*Nikhil Example, CEO.*18 months/);
-    expect(renderEmail(s.emails[0]).action?.href).toBe(`/demo-sim/company/jobs/${JOB}?tab=leaders`);
+    expect(() => createJob(s, { ...details, department: "Sales" }, draftJd(details, ["Negotiation"], "", ""))).toThrow(/Departments and Staff page/);
+    workspaceFor(s, "co-northwind").departments = ["Planning"];
+    const { title, department, location, mode } = job(s);
+    const kept = { title, department, location, mode, grade: "Leadership", period: "Immediately", reportingTo: "" };
+    saveDetails(s, JOB, kept);
+    expect(() => saveDetails(s, JOB, { ...kept, department: "Finance" })).toThrow(/Departments and Staff page/);
   });
 
-  it("a withdrawn leader takes their words, and the disagreement, with them", () => {
+  it("keeps the internal skill lists out of the JD a candidate reads", () => {
     const s = seeded();
-    revokeLeader(s, JOB, seat(s, "nikhil").id);
-    expect(setup(s).brief.conflicts).toEqual([]);
-    expect(JSON.stringify(setup(s).brief)).not.toContain("Nikhil");
-    expect(leaderLink(s, seat(s, "nikhil").token)).toEqual({ closed: expect.stringContaining("withdrawn") });
-  });
-
-  it("has every status, and a resent link replaces the old one", () => {
-    const s = seeded();
-    expect(setup(s).invites.map((invite) => leaderStatus(invite))).toEqual(["Submitted", "Submitted", "Overdue", "Opened", "Invited"]);
-    const divya = seat(s, "divya");
-    openedByLeader(s, divya.token);
-    expect(leaderStatus(divya)).toBe("Opened");
-    passDueDate(s, JOB, divya.id);
-    expect(leaderStatus(divya)).toBe("Overdue");
-    const old = divya.token;
-    resendLeader(s, JOB, divya.id);
-    expect(leaderStatus(divya)).toBe("Opened");
-    expect(leaderLink(s, old)).toEqual({ closed: expect.stringContaining("replaced") });
-    expect(renderEmail(s.emails[0]).action?.href).toBe(`/demo-sim/leader/${divya.token}`);
-    remindLeader(s, JOB, divya.id);
-    expect(s.emails[0].template).toBe("leader_reminder");
-    expect(leaderLink(s, "nonsense")).toEqual({ closed: expect.stringContaining("not valid") });
-  });
-
-  it("refuses a second seat for one address, a past date and short answers", () => {
-    const s = seeded();
-    expect(() => inviteLeader(s, JOB, { type: "cxo", name: "T", email: "TARA.example@northwind.example" })).toThrow("already invited");
-    expect(() => setDueDate(s, JOB, seat(s, "divya").id, "2020-01-01T00:00:00Z")).toThrow("in the future");
-    expect(() => submitLeader(s, seat(s, "divya").token, NO_ANSWERS)).toThrow("Please write a little more.");
-  });
-
-  const say = (id: string, type: LeaderType, given: Partial<Answers>): LeaderInvite => ({
-    id, token: id, replaced: [], type, name: id, email: `${id}@example.com`, invitedBy: "p-hr", dueAt: "", openedAt: null, submittedAt: "x", remindedAt: null, revokedAt: null, draft: null, answers: { ...NO_ANSWERS, ...given },
-  });
-
-  it("joins answers that add to each other and keeps the company's own words", () => {
-    const a = say("a", "md", { business_direction: "Open two regions", judged_on: "Reduce hiring time\nKeep customers" });
-    const b = say("b", "ceo", { business_direction: "Protect what we have", judged_on: "reduce hiring time\nTrain the new managers" });
-    const brief = consolidate([a, b], emptyBrief());
-    expect(brief.conflicts).toEqual([]);
-    expect(brief.topics.business_direction.text).toBe("Open two regions\nProtect what we have");
-    expect(brief.topics.judged_on.text).toBe("Reduce hiring time\nKeep customers\nTrain the new managers");
-    brief.topics.judged_on = { ...brief.topics.judged_on, text: "Our words", edited: true };
-    expect(consolidate([a, b], brief).topics.judged_on.text).toBe("Our words");
-    expect(missingForConfirm(brief)).toEqual(["write: The function's mandate", "write: Expected results"]);
-  });
-
-  it("treats a no against a yes, different measures and unrelated answers as disagreements", () => {
-    const topics = (x: Partial<Answers>, y: Partial<Answers>) => consolidate([say("a", "md", x), say("b", "ceo", y)], emptyBrief()).conflicts.map((conflict) => conflict.topic);
-    expect(topics({ judged_on: "Open regional offices" }, { judged_on: "Do not open regional offices" })).toEqual(["judged_on"]);
-    expect(topics({ expected_results: [{ outcome: "Close the books", measure: "weekly sign off" }] }, { expected_results: [{ outcome: "Close the books", measure: "auditor letter" }] })).toEqual(["expected_results"]);
-    expect(topics({ leadership_expectations: "Be present on the shop floor" }, { leadership_expectations: "Write everything down" })).toEqual(["leadership_expectations"]);
-  });
-
-  it("says which lines the assessment leaves out", () => {
-    expect(notUsed("Close the books on time\nShould be a young person\nA good culture fit").map((line) => line.text)).toEqual(["Should be a young person", "A good culture fit"]);
+    const before = structuredClone(job(s).jd);
+    saveSkills(s, JOB, { must: ["Internal only"], nice: ["Also internal"], behavioural: ["Calm"] });
+    expect(job(s).jd).toEqual(before);
   });
 });
 
 describe("applying by link", () => {
   it("puts the candidate in that job's pipeline, with the emails, and freezes the job", () => {
     const s = seeded();
-    settle(s);
-    confirmRole(s, JOB, setup(s).brief.version);
     publishJob(s, JOB);
     const id = apply(s, JOHN, JOB);
     expect(s.applications.filter((item) => item.jobId === JOB).map((item) => item.candidateId)).toEqual([JOHN]);
@@ -170,7 +78,6 @@ describe("applying by link", () => {
     advanceForCompany(s, id);
     const application = s.applications.find((item) => item.id === id)!;
     expect(application.stage).toBe("Decision");
-    expect(buildReport(s, application)?.parameters.D.outcomes?.map((outcome) => outcome.text)).toEqual(["Live tracking in each new region"]);
     advanceForCompany(s, id);
     expect(application.outcome).toBe("Selected");
   });
@@ -306,10 +213,10 @@ describe("people in the workspace", () => {
       s.session.company = id;
       return holds(workspace(s).me, capability);
     };
-    expect(may("p-hr", "invite_job_leaders")).toBe(true);
+    expect(may("p-owner", "manage_departments")).toBe(true);
     expect(may("p-hr", "publish_job")).toBe(false);
     expect(may("p-recruiter", "publish_job")).toBe(true);
-    expect(may("p-recruiter", "invite_job_leaders")).toBe(false);
+    expect(may("p-hr", "manage_departments")).toBe(false);
     expect(may("p-interviewer", "edit_job_description")).toBe(false);
     expect(may("nobody", "edit_job_description")).toBe(false);
     s.session.company = "p-manager";
@@ -339,7 +246,7 @@ describe("people in the workspace", () => {
     for (const invite of [() => inviteToAssessment(s, ["app-john-frontend"]), () => advanceForCompany(s, "app-john-frontend")]) expect(invite).toThrow("no reports left");
   });
 
-  it("lets a person invited on the Staff page join from the email, once", () => {
+  it("lets a person invited on the Departments and Staff page join from the email, once", () => {
     const s = seeded();
     const invited = inviteStaff(s, "p-hr", { name: "N Person", email: "new.person@northwind.example", phone: "", role: "recruiter", department: null });
     const { id } = s.emails[0];

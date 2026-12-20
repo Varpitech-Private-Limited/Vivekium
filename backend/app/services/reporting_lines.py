@@ -17,7 +17,7 @@ from app.models.department import CompanyDepartment
 from app.models.enums import Role, UserStatus
 from app.models.user import User
 from app.schemas.companies import OrgChartNode
-from app.services.role_hierarchy import MANAGEABLE_ROLES, ROLE_LABELS, can_report_to
+from app.services.role_hierarchy import MANAGEABLE_ROLES, ROLE_LABELS, can_report_to, title_of
 
 #: {member id: (old manager id, new manager id)}, for the caller's audit rows.
 Changes = dict[uuid.UUID, tuple[uuid.UUID | None, uuid.UUID | None]]
@@ -121,12 +121,8 @@ async def org_chart(session: AsyncSession, tenant_id: uuid.UUID) -> list[OrgChar
             id=person.id,
             name=person.full_name or person.email or "Name pending",
             role=person.role.value,
-            role_label=ROLE_LABELS[person.role],
-            title=(
-                f"{ROLE_LABELS[person.role]}, {department}"
-                if department
-                else ROLE_LABELS[person.role]
-            ),
+            role_label=title_of(person),
+            title=f"{title_of(person)}, {department}" if department else title_of(person),
             reports=[],
         )
         for person, department in rows

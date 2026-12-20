@@ -524,8 +524,6 @@ def _job_namespace() -> SimpleNamespace:
 async def test_the_swot_prompt_carries_no_compensation(monkeypatch) -> None:
     from app.services import swot_analysis
 
-    from app.services.leadership import context as leadership_context
-
     router = CapturingRouter(
         lambda task, messages: json.dumps(
             {"strengths": "a", "weaknesses": "b", "opportunities": "c", "threats": "d"}
@@ -533,15 +531,8 @@ async def test_the_swot_prompt_carries_no_compensation(monkeypatch) -> None:
     )
     _install(monkeypatch, router)
 
-    # Leadership lines reach the SWOT too (spec 22.3), and a leader can type
-    # pay into one: the line is redacted like every other client string.
-    async def _leadership(_session, _job):
-        return _leadership_context_with_pay()
-
-    monkeypatch.setattr(leadership_context, "resolve_for_job", _leadership)
     await swot_analysis.draft(None, _job_namespace())
     _assert_no_pay(router)
-    assert "production incidents" in router.sent[0][1]["content"]
 
 
 def _leadership_context_with_pay():

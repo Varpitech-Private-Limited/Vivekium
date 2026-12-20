@@ -896,8 +896,6 @@ async def save(
         # keeps the column's starting version.
         job.criteria_version = (job.criteria_version or 1) + 1
     await db.flush()
-    # A role confirmed while the model was writing is in no context yet.
-    await leadership_context.refresh_after_confirm(db, job)
     contract = await assessment_contract.load_contract(db, job.id)
     job.assessment_context_json = {
         **job.assessment_context_json,
@@ -1165,10 +1163,6 @@ async def draft(
         # None when the draft read no saved SWOT, which is a normal state now.
         "swot_version": swot_version,
     }
-    if result.leadership is not None:
-        # Which leadership versions the draft READ (spec 22.2). Provenance
-        # only: what a candidate is assessed against is frozen at Save Skills.
-        provenance["leadership"] = dict(result.leadership.sources)
     for skill in result.skills:
         found = _find(rows, skill.bucket, skill.name)
         if found is not None:

@@ -121,8 +121,8 @@ export const CAP = {
   viewComplianceDocuments: "view_compliance_documents",
   viewEmailSenders: "view_email_senders",
   /**
-   * Leadership Intelligence (spec 2.13): AUTHOR is a leader's own input (the
-   * CEO's, the MD's, a Functional Head's for their department), VIEW is the
+   * Leadership Intelligence (spec 2.13): AUTHOR is a leader's own input (a
+   * company leader's, or a department head's for their department), VIEW is the
    * Super Admin's visibility of all of it.
    */
   authorLeadershipIntelligence: "author_leadership_intelligence",
@@ -132,13 +132,8 @@ export const CAP = {
    * that reads the Analysis may say whether it was accurate.
    */
   giveAiFeedback: "give_ai_feedback",
-  /**
-   * Hear the leaders, set the results (migration 0153). Confirming the role is
-   * what lets a job reach candidates, so it is its own capability.
-   */
-  inviteJobLeaders: "invite_job_leaders",
-  viewJobLeaderInputs: "view_job_leader_inputs",
-  confirmRoleBrief: "confirm_role_brief",
+  /** Add, rename and remove the company's departments (W-55, migration 0154). */
+  manageDepartments: "manage_departments",
 } as const;
 
 export type CapabilityName = (typeof CAP)[keyof typeof CAP];

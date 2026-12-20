@@ -2,13 +2,15 @@
 
 import * as React from "react";
 
+import { RolePicker, customSeats } from "@/components/role-picker";
+import { InlineError } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { useDemo } from "@/lib/demo-sim/store";
-import { EMAIL, departmentsOf, editStaff, inviteStaff, managersFor, type StaffMember } from "@/lib/demo-sim/workspace";
-import { COMPANY_ROLE_LABELS, isPlausiblePhone, manageableRoles, requiresDepartment } from "@/lib/staff-roles";
+import { EMAIL, departmentsOf, editStaff, inviteStaff, managersFor, teamOf, type StaffMember } from "@/lib/demo-sim/workspace";
+import { isPlausiblePhone, manageableRoles, requiresDepartment } from "@/lib/staff-roles";
 import type { StaffRole } from "@/lib/types";
 import { ChoiceField } from "../../_components/record-editor";
 import { useRun } from "../../_components/workspace";
@@ -25,9 +27,11 @@ export function StaffDialog({ actor, member, onClose }: { actor: StaffMember; me
     email: member?.email ?? "",
     phone: member?.phone ?? "",
     role: (member?.role ?? "recruiter") as StaffRole,
+    role_title: member?.roleTitle ?? "",
     department: member?.department ?? "",
     reportsTo: member?.reportsTo ?? null,
   });
+  const [custom, setCustom] = React.useState(false);
   const [checked, setChecked] = React.useState(false);
   const managers = member ? managersFor(state, member, values.role) : [];
   // A manager who is not possible for the new role is dropped, as saving would.
@@ -37,6 +41,7 @@ export function StaffDialog({ actor, member, onClose }: { actor: StaffMember; me
     name: values.name.trim() ? null : "Enter a name.",
     email: member || EMAIL.test(values.email.trim()) ? null : "Enter a valid email address.",
     phone: isPlausiblePhone(values.phone) ? null : "Enter a phone number, such as +91 90000 00000.",
+    title: custom && !values.role_title.trim() ? "Enter a role name." : null,
     department: !requiresDepartment(values.role) || values.department ? null : "Choose the department they lead.",
   };
 
@@ -44,7 +49,8 @@ export function StaffDialog({ actor, member, onClose }: { actor: StaffMember; me
     event.preventDefault();
     setChecked(true);
     if (Object.values(errors).some(Boolean)) return;
-    const next = { ...values, department: values.department || null, reportsTo: manager?.id ?? null };
+    const { role_title: roleTitle, ...rest } = values;
+    const next = { ...rest, roleTitle, department: values.department || null, reportsTo: manager?.id ?? null };
     const ok = member
       ? await run((draft) => editStaff(draft, actor.id, member.id, next), { title: "Team member updated", description: next.name })
       : await run((draft) => void inviteStaff(draft, actor.id, next), { title: "Invitation sent", description: "It is under Every email, from the demo's front page. Use the demo control beside their name to accept it." });
@@ -72,14 +78,16 @@ export function StaffDialog({ actor, member, onClose }: { actor: StaffMember; me
           <FormField label="Phone" htmlFor="staff-phone" required error={checked ? errors.phone : null}>
             <Input id="staff-phone" type="tel" value={values.phone} onChange={(event) => setValues({ ...values, phone: event.target.value })} />
           </FormField>
-          <FormField label="Role" htmlFor="staff-role" required>
-            <ChoiceField
-              id="staff-role"
-              value={COMPANY_ROLE_LABELS[values.role]}
-              options={roles.map((role) => COMPANY_ROLE_LABELS[role])}
-              onChange={(label) => setValues({ ...values, role: roles.find((role) => COMPANY_ROLE_LABELS[role] === label) ?? values.role })}
-            />
-          </FormField>
+          <RolePicker
+            id="staff-role"
+            roles={roles}
+            value={values}
+            teamTitles={customSeats(teamOf(state, actor.companyId).map((person) => ({ role: person.role as StaffRole, role_title: person.roleTitle })))}
+            custom={custom}
+            onCustomChange={setCustom}
+            onChange={({ role, role_title }) => setValues((now) => ({ ...now, role, role_title }))}
+          />
+          <InlineError>{checked ? errors.title : null}</InlineError>
           {requiresDepartment(values.role) ? (
             <FormField label="Department" htmlFor="staff-department" required error={checked ? errors.department : null}>
               <ChoiceField id="staff-department" value={values.department} options={departmentsOf(state, actor.companyId)} onChange={(department) => setValues({ ...values, department })} />

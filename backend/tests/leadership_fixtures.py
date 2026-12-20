@@ -88,10 +88,9 @@ async def save(
     w: fx.World,
     user_id: uuid.UUID,
     *,
-    company: str = "",
-    department: str = "",
+    goals: str = "",
+    requirements: str = "",
     ideal: str = "",
-    expectations: dict[uuid.UUID, str] | None = None,
 ) -> dict[str, Any]:
     """`profiles.save` in one committed transaction, as the route runs it."""
     from app.services.leadership import profiles
@@ -102,10 +101,9 @@ async def save(
                 return await profiles.save(
                     session,
                     user_id=user_id,
-                    company_requirements=company,
-                    department_requirements=department,
-                    ideal_employee_expectations=ideal,
-                    department_expectations=expectations or {},
+                    goals=goals,
+                    requirements=requirements,
+                    ideal_person=ideal,
                     ai_draft_sources=None,
                 )
 
@@ -115,11 +113,7 @@ async def leadership_rows(w: fx.World) -> dict[str, int]:
     out: dict[str, int] = {}
     async with fx.sessions()() as session:
         async with superadmin_scope(session):
-            for table in (
-                "leadership_profiles",
-                "leadership_department_expectations",
-                "job_leadership_contexts",
-            ):
+            for table in ("leadership_profiles", "job_leadership_contexts"):
                 out[table] = (
                     await session.execute(
                         text(f"SELECT count(*) FROM {table} WHERE tenant_id = :t"),  # noqa: S608

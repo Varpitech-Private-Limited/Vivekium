@@ -1,20 +1,17 @@
-"""Leadership Intelligence through the hiring pipeline (spec 20 to 22, 34.8).
+"""Leadership Intelligence through the hiring pipeline (owner 2026-12-20, W-54).
 
-For the saved leadership sources, over a real database with only the model
-doubled at the router boundary:
+Over a real database with only the model doubled at the router boundary:
 
-* Save Skills gives Sutra's hidden context the leadership lines, freezes the
-  context as a `job_leadership_contexts` row with where each saved skill came
-  from, names it on the job, and the contract carries it and hashes it;
-* with no leadership input nothing is written, no key is sent, and the
-  contract digest is exactly the three-part formula it always was;
-* the first application freezes the context onto the snapshot, and a CEO
-  editing leadership AFTER the freeze moves neither the contract's leadership
-  nor its digest, while the live resolution sees the new version;
-* Yukti reads leadership needs from the CONTRACT and names the context in its
-  provenance; question generation gives a leadership-sourced slot the frozen
-  expectations and no other slot any; and the V-HINT plan names the same
-  frozen version.
+* every company leader keeps a stream of their own, and a job reads one line
+  from each leader in turn, the department's head first;
+* Save Skills gives the hidden assessment context the leadership lines and
+  freezes them as a `job_leadership_contexts` row the contract names and hashes;
+  with no input nothing is written and no key is sent;
+* input saved AFTER Save Skills reaches the ranking and the contract the first
+  application freezes; input saved after that moves nothing;
+* ranking, the question writer and the scorer read the CONTRACT's lines,
+  redacted of pay; the SWOT draft never does (the skills draft's half is in
+  `test_job_skills_draft.py`).
 """
 from __future__ import annotations
 
@@ -71,8 +68,8 @@ async def _with_leadership(w: fx.World) -> dict[str, uuid.UUID]:
     await lf.set_job_department(w, engineering, "Engineering")
     ceo = await lf.add_leader(w, "ceo")
     head = await lf.add_leader(w, "functional_head", department_id=engineering)
-    await lf.save(w, ceo, company=lf.CEO_LINE)
-    await lf.save(w, head, department=lf.FH_LINE)
+    await lf.save(w, ceo, requirements=lf.CEO_LINE)
+    await lf.save(w, head, requirements=lf.FH_LINE)
     await _source(w, "Production incident ownership", "leadership_ceo")
     await _source(w, "Kafka stream processing", "leadership_functional_head")
     return {"engineering": engineering, "ceo": ceo, "head": head}
@@ -80,6 +77,28 @@ async def _with_leadership(w: fx.World) -> dict[str, uuid.UUID]:
 
 def _save(w: fx.World):
     return lambda s, j: skills.save(s, j, actor_user_id=w.client, actor_role="client")
+
+
+async def _sql(statement: str, **params) -> None:
+    async with fx.sessions()() as session:
+        async with session.begin():
+            async with superadmin_scope(session):
+                await session.execute(text(statement), params)
+
+
+async def _live(w: fx.World):
+    return await fx.run_as(
+        w, lambda s, j: leadership_context.resolve_for_job(s, j), commit=False
+    )
+
+
+async def _profiles(w: fx.World) -> list[dict]:
+    async with fx.sessions()() as session:
+        async with superadmin_scope(session):
+            rows = await session.execute(
+                text("SELECT * FROM leadership_profiles WHERE tenant_id = :t"), {"t": w.tenant}
+            )
+            return [dict(row) for row in rows.mappings()]
 
 
 async def _contract(w: fx.World):
@@ -197,7 +216,7 @@ async def test_a_leadership_edit_after_the_freeze_moves_no_contract(world, monke
             ).scalar_one()
     assert snapshot_context == frozen.leadership.context_id
 
-    await lf.save(w, people["ceo"], company=lf.MD_LINE)
+    await lf.save(w, people["ceo"], requirements=lf.MD_LINE)
 
     after = await _contract(w)
     assert after.digest == frozen.digest
@@ -205,9 +224,7 @@ async def test_a_leadership_edit_after_the_freeze_moves_no_contract(world, monke
     assert [line.text for line in after.leadership.context.lines] == [
         line.text for line in frozen.leadership.context.lines
     ]
-    live = await fx.run_as(
-        w, lambda s, j: leadership_context.resolve_for_job(s, j), commit=False
-    )
+    live = await _live(w)
     assert lf.MD_LINE in [line.text for line in live.lines]
     assert lf.MD_LINE not in [line.text for line in after.leadership.context.lines]
 
@@ -250,37 +267,169 @@ def _slot(skill, index: int):
     )
 
 
-async def test_question_generation_sees_leadership_only_on_its_skills(world, monkeypatch) -> None:
+async def _question_request(w: fx.World, monkeypatch) -> dict:
+    """The question writer's request, as the provider would receive it."""
+    from app.services import llm_router
     from app.services.assessment_questions import generate
 
+    sent: list[dict] = []
+
+    async def _model(_task, messages, **_kwargs):
+        sent.append(json.loads(messages[1]["content"]))
+        return json.dumps({"questions": [{"index": 0, "prompt": (
+            "Tell me about a pipeline you fixed, what you decided and what happened next."
+        )}]})
+
+    monkeypatch.setattr(llm_router, "invoke_llm", _model)
+
+    async def _write(session, job):
+        contract = await assessment_contract.load_contract(session, job.id)
+        await generate._write_prose(
+            session, job=job, contract=contract, slots=[_slot(contract.skills[0], 0)],
+            skills={skill.id: skill for skill in contract.skills}, resume_excerpt="",
+            resume_text="", project_evidence="",
+        )
+
+    await fx.run_as(w, _write, commit=False)
+    return sent[0]
+
+
+async def _scoring_request(contract) -> dict:
+    """The scorer's request for one answer, with the needs Miti reads."""
+    from app.services.miti import items, live
+
+    sent: list[dict] = []
+
+    async def _judge(_task, messages, **_kwargs):
+        sent.append(json.loads(messages[1]["content"]))
+        return json.dumps({"score": 82, "band": "75_89"})
+
+    score, failure = await items._rubric_score(
+        None, framing="Tell me about an incident.", rubric={"90_100": "Names the decision."},
+        answer="I rolled the release back.", invoke=_judge,
+        leadership_needs=live._leadership_needs(contract),
+    )
+    assert (score, failure) == (82, None)
+    return sent[0]
+
+
+PAY_LINE = "We have shipped payroll to customers at a salary of 55,21,000 INR per year."
+
+
+async def test_the_questions_and_the_scoring_read_the_leaders_without_pay(
+    world, monkeypatch
+) -> None:
+    w = await world()
+    people = await _with_leadership(w)
+    await lf.save(w, people["ceo"], goals=PAY_LINE, requirements=lf.CEO_LINE)
+    fx.install(monkeypatch, fx.FakeRouter(fx.context_answer(ACTIVE)))
+    await fx.run_as(w, _save(w))
+    contract = await _contract(w)
+    assert PAY_LINE in [line.text for line in contract.leadership.context.lines]
+
+    asked = (await _question_request(w, monkeypatch))["leadership_context"]
+    assert asked[0] == {"from": "Department head", "text": lf.FH_LINE}
+    assert {"from": "Company leadership", "text": lf.CEO_LINE} in asked
+    needs = (await _scoring_request(contract))["what_this_company_needs"]
+    assert needs == [line["text"] for line in asked]
+    assert "55,21,000" not in json.dumps([asked, needs])
+
+
+async def test_without_leadership_input_neither_request_has_a_key(world, monkeypatch) -> None:
+    w = await world()
+    fx.install(monkeypatch, fx.FakeRouter(fx.context_answer(ACTIVE)))
+    await fx.run_as(w, _save(w))
+    assert "leadership_context" not in await _question_request(w, monkeypatch)
+    assert "what_this_company_needs" not in await _scoring_request(await _contract(w))
+
+
+async def test_the_swot_draft_never_reads_the_leaders(world, monkeypatch) -> None:
+    from app.services import swot_analysis
+
+    w = await world()
+    await _with_leadership(w)
+    context = await fx.run_as(w, lambda s, j: swot_analysis.build_context(s, j), commit=False)
+    request = swot_analysis._user_message(context)
+    assert "Senior Data Engineer" in request
+    assert lf.CEO_LINE not in request and lf.FH_LINE not in request
+    assert "leader" not in json.dumps(context).lower()
+
+
+async def test_two_company_leaders_both_reach_the_job_after_its_head(world) -> None:
+    w = await world()
+    people = await _with_leadership(w)
+    second = await lf.add_leader(w, "ceo")
+    await lf.save(w, second, goals=lf.IDEAL_LINE, requirements=lf.MD_LINE)
+    rows = await _profiles(w)
+    assert {(row["author_user_id"], row["version"]) for row in rows} == {
+        (people["ceo"], 1), (second, 1), (people["head"], 1)
+    }
+
+    live = await _live(w)
+    assert [line.text for line in live.lines] == [
+        lf.FH_LINE, lf.CEO_LINE, lf.IDEAL_LINE, lf.MD_LINE
+    ]
+    assert [line.scope for line in live.lines] == ["department", "company", "company", "company"]
+
+    # A leader who leaves, or moves to another seat, no longer speaks for the company.
+    await _sql("UPDATE users SET status = 'disabled' WHERE id = :u", u=people["ceo"])
+    await _sql("UPDATE users SET role = 'recruiter' WHERE id = :u", u=second)
+    assert [line.text for line in (await _live(w)).lines] == [lf.FH_LINE]
+
+
+async def test_a_leader_who_changes_role_keeps_writing_and_the_latest_is_read(world) -> None:
+    """Three versions as the CEO, then the same person as the MD, whose own
+    version 1 from an earlier spell already exists."""
+    w = await world()
+    person = await lf.add_leader(w, "md")
+    await lf.save(w, person, goals=lf.FH_LINE)
+    await _sql("UPDATE users SET role = 'ceo' WHERE id = :u", u=person)
+    for line in (lf.CEO_LINE, lf.IDEAL_LINE, lf.CEO_LINE):
+        await lf.save(w, person, goals=line)
+    await _sql("UPDATE users SET role = 'md' WHERE id = :u", u=person)
+    await lf.save(w, person, goals=lf.MD_LINE)
+    assert [line.text for line in (await _live(w)).lines] == [lf.MD_LINE]
+
+
+async def test_input_saved_after_save_skills_reaches_the_first_application(
+    world, monkeypatch
+) -> None:
+    """Nothing was written when the skills were saved; the leader writes later,
+    and the contract the first application freezes carries it."""
+    w = await world()
+    fx.install(monkeypatch, fx.FakeRouter(fx.context_answer(ACTIVE)))
+    await fx.run_as(w, _save(w))
+    before = await _contract(w)
+    assert before.leadership is None
+    ceo = await lf.add_leader(w, "ceo")
+    await lf.save(w, ceo, ideal=lf.IDEAL_LINE)
+
+    await _freeze(w)
+
+    frozen = await _contract(w)
+    assert frozen.locked and frozen.digest != before.digest
+    assert [line.text for line in frozen.leadership.context.lines] == [lf.IDEAL_LINE]
+    job = await fx.committed_job(w)
+    assert job["assessment_context_json"]["skills_digest"] == frozen.digest
+    assert len(await _contexts(w)) == 1
+
+    # Locked: a refresh writes nothing and the contract stays what it was.
+    await lf.save(w, ceo, ideal=lf.MD_LINE)
+    await fx.run_as(w, lambda s, j: leadership_context.refresh(s, j))
+    assert (await _contract(w)).digest == frozen.digest
+    assert len(await _contexts(w)) == 1
+
+
+async def test_a_refresh_with_nothing_new_writes_nothing(world, monkeypatch) -> None:
     w = await world()
     await _with_leadership(w)
     fx.install(monkeypatch, fx.FakeRouter(fx.context_answer(ACTIVE)))
     await fx.run_as(w, _save(w))
-    contract = await _contract(w)
-    by_name = {skill.name: skill for skill in contract.skills}
-    skills_by_id = {skill.id: skill for skill in contract.skills}
-
-    incident = generate._slot_payload(
-        _slot(by_name["Production incident ownership"], 0), skills_by_id, contract, {}
-    )
-    assert incident["leadership_expectations"] == [lf.CEO_LINE]
-    kafka = generate._slot_payload(
-        _slot(by_name["Kafka stream processing"], 1), skills_by_id, contract, {}
-    )
-    assert kafka["leadership_expectations"] == [lf.FH_LINE]
-
-
-async def test_question_generation_carries_no_leadership_key_without_it(world, monkeypatch) -> None:
-    from app.services.assessment_questions import generate
-
-    w = await world()
-    fx.install(monkeypatch, fx.FakeRouter(fx.context_answer(ACTIVE)))
-    await fx.run_as(w, _save(w))
-    contract = await _contract(w)
-    skill = contract.skills[0]
-    payload = generate._slot_payload(_slot(skill, 0), {skill.id: skill}, contract, {})
-    assert "leadership_expectations" not in payload
+    before = await _contract(w)
+    for _ in range(2):
+        await fx.run_as(w, lambda s, j: leadership_context.refresh(s, j))
+    assert len(await _contexts(w)) == 1
+    assert (await _contract(w)).digest == before.digest
 
 
 async def test_the_vhint_plan_names_the_same_frozen_version(world, monkeypatch) -> None:

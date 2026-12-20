@@ -39,7 +39,6 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
-from tests.role_fixtures import confirm_role
 
 BASE = "/api/v2/assessments"
 
@@ -177,7 +176,6 @@ async def seed(
                 ))
                 s.add(Profile(id=world.profile, candidate_id=candidate_id, resume_text=RESUME))
                 await s.flush()
-                await confirm_role(s, world.job)
                 s.add(JobCandidateLink(
                     id=world.link, tenant_id=world.tenant, job_id=world.job,
                     candidate_id=candidate_id, profile_id=world.profile,
