@@ -67,13 +67,27 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the Company Workspace navigation", () => {
-  it("offers Leadership Intelligence first to a leader who authors it", () => {
+  it("puts Company Profile first and the Hiring Team second (owner 2026-12-21)", () => {
     held.add(CAP.authorLeadershipIntelligence);
     held.add(CAP.viewLeadershipIntelligence);
     held.add(CAP.viewStaff);
+    held.add(CAP.viewComplianceDocuments);
     const hrefs = navHrefs();
-    expect(hrefs[0]).toBe("/org/leadership");
+    expect(hrefs.slice(0, 2)).toEqual(["/org/profile", "/org/hiring-team"]);
     expect(hrefs.filter((href) => href === "/org/leadership")).toHaveLength(1);
+    expect(hrefs).not.toContain("/org/staff");
+  });
+
+  it("names the team page Hiring Team and groups every entry", () => {
+    held.add(CAP.viewStaff);
+    render(
+      <OrgLayout>
+        <span>content</span>
+      </OrgLayout>
+    );
+    const nav = navSpy.mock.calls.at(-1)?.[0] as { href: string; label: string; group?: string }[];
+    expect(nav.find((item) => item.href === "/org/hiring-team")?.label).toBe("Hiring Team");
+    expect(nav.every((item) => Boolean(item.group))).toBe(true);
   });
 
   it("offers it to a company-wide reader who cannot author it", () => {

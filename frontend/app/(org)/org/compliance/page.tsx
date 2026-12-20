@@ -105,7 +105,6 @@ export default function CompliancePage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Company Workspace"
         title="Compliance and legal documents"
         description="Your company's tax and commercial records. Vivekium can view these; only your company can upload or replace them."
       />

@@ -171,7 +171,6 @@ export default function CompanyProfilePage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Company Workspace"
         title="Company Profile"
         description={
           profile

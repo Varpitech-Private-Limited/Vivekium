@@ -92,7 +92,7 @@ export const familyFor = (title: string, department: string): JobFamily =>
 /** Picked from the company's list, never typed in. A job keeps a department removed since. */
 function pickDepartment(draft: DemoState, companyId: string, name: string, current?: string): void {
   if (name !== current && !departmentsOf(draft, companyId).includes(name)) {
-    throw new Error("Choose one of your company's departments. Your Super Admin adds them on the Departments and Staff page.");
+    throw new Error("Choose one of your company's departments. Your Super Admin adds them on the Hiring Team page.");
   }
 }
 

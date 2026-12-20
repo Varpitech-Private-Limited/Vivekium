@@ -1,4 +1,4 @@
-"""The provider-neutral mailbox layer: sealing, detection, push receiver, the
+"""The provider-neutral mailbox layer: sealing, the push receiver, the
 guard that keeps platform mail off company mailboxes. Pure: no database."""
 from __future__ import annotations
 
@@ -7,13 +7,11 @@ import json
 import pathlib
 import re
 
-import httpx
 import pytest
 from cryptography.fernet import Fernet
 
 from app.core.config import get_settings
 from app.services.mailbox import crypto
-from app.services.mailbox.detect import detect_provider
 from app.workers.entrypoints import webhooks
 
 
@@ -57,55 +55,6 @@ def test_state_is_opaque_purpose_bound_and_expires(keys):
         crypto.open_state(blob, purpose="something-else", ttl_seconds=600)
     with pytest.raises(crypto.TokenSealError):
         crypto.open_state(blob[:-6] + "AAAAAA", purpose="mailbox-connect", ttl_seconds=600)
-
-
-# ── Provider detection ──────────────────────────────────────────────────────
-
-
-def _dns_and_realm(mx: list[str] | None, namespace: str | None, *, fail=False):
-    def handler(request: httpx.Request) -> httpx.Response:
-        if fail:
-            raise httpx.ConnectError("down")
-        if "dns.google" in request.url.host:
-            answers = [{"type": 15, "data": f"10 {h}."} for h in (mx or [])]
-            return httpx.Response(200, json={"Answer": answers} if answers else {})
-        return httpx.Response(200, json={"NameSpaceType": namespace or "Unknown"})
-
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
-
-
-@pytest.mark.asyncio
-async def test_detects_google_from_mx():
-    async with _dns_and_realm(["aspmx.l.google.com"], "Unknown") as c:
-        result = await detect_provider("admin@straftstudio.com", client=c)
-    assert result.provider == "google"
-
-
-@pytest.mark.asyncio
-async def test_detects_microsoft_from_mx():
-    async with _dns_and_realm(["straft-com.mail.protection.outlook.com"], "Managed") as c:
-        assert (await detect_provider("a@straft.com", client=c)).provider == "microsoft"
-
-
-@pytest.mark.asyncio
-async def test_gateway_domain_falls_back_to_microsoft_realm():
-    async with _dns_and_realm(["mx1.mimecast.com"], "Managed") as c:
-        assert (await detect_provider("a@x.com", client=c)).provider == "microsoft"
-
-
-@pytest.mark.asyncio
-async def test_google_mx_wins_over_an_unused_entra_tenant():
-    async with _dns_and_realm(["aspmx.l.google.com"], "Managed") as c:
-        assert (await detect_provider("a@x.com", client=c)).provider == "google"
-
-
-@pytest.mark.asyncio
-async def test_unknown_or_unreachable_is_ambiguous_never_a_guess():
-    async with _dns_and_realm(["mx.selfhosted.example"], "Unknown") as c:
-        assert (await detect_provider("a@x.com", client=c)).provider is None
-    async with _dns_and_realm(None, None, fail=True) as c:
-        result = await detect_provider("a@x.com", client=c)
-    assert result.provider is None and result.evidence == ("lookup_failed",)
 
 
 # ── The push receiver ───────────────────────────────────────────────────────
@@ -196,13 +145,6 @@ def test_security_and_platform_senders_do_not_know_mailboxes():
         assert not re.search(r"(from|import)\s+app\.services\.mailbox|mailbox_connection", text), (
             f"{name} must not reach a company mailbox"
         )
-
-
-def test_the_send_endpoint_refuses_a_tenant_without_a_mailbox():
-    """W-45: recruiting mail a person writes goes only through a mailbox. The
-    behaviour is asserted on a database in `test_email_outbox.py`."""
-    source = (pathlib.Path(__file__).resolve().parents[1] / "app/api/emails.py").read_text(encoding="utf-8")
-    assert "mailbox_service.sending_connection(session, user.tenant_id) is None" in source
 
 
 def test_only_the_receivers_own_authentication_result_is_believed():

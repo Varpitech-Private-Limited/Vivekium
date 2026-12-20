@@ -7,7 +7,7 @@ const LEADERSHIP = { href: "/demo-sim/company/leadership", label: "Leadership In
 /** Shown to every role: a page that is not part of somebody's access says why. */
 const MANAGEMENT_NAV: DemoNavItem[] = [
   { href: "/demo-sim/company/dashboard", label: "Dashboard", icon: BarChart3 },
-  { href: "/demo-sim/company/staff", label: "Departments and Staff", icon: Users },
+  { href: "/demo-sim/company/hiring-team", label: "Hiring Team", icon: Users },
   { href: "/demo-sim/company/profile", label: "Company Profile", icon: FileText },
   LEADERSHIP,
   { href: "/demo-sim/company/intelligence", label: "Intelligence", icon: Gauge },

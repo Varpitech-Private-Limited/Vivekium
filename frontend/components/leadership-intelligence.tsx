@@ -377,7 +377,7 @@ export function LeadershipOverview({ company, canEdit }: { company: LeadershipCo
             {entries.length === 0 ? (
               <p className="text-sm">
                 None on your team yet. Your Super Admin adds them on the
-                Departments and Staff page.
+                Hiring Team page.
               </p>
             ) : (
               entries.map((entry, index) => (

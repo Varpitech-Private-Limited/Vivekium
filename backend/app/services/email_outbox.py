@@ -7,11 +7,11 @@ the request committed. This module is where all of that is decided once:
 
 WHO IT IS FROM
 --------------
-The tenant's connected mailbox (`mailbox_service.sending_connection`,
-register I-58) is stamped on the row, and the worker sends through it. A
-tenant with no connected mailbox gets no stamp: the worker sends from the
-platform address under the company name and records the fallback
-(`email_sender_resolution`, W-45). There is no other choice to make:
+The sending person's own connected mailbox (`mailbox_service.sending_connection`,
+register I-58, W-70) is stamped on the row, and the worker sends through it.
+An automatic email (no `sent_by`), or a person with no connected mailbox, gets
+no stamp: the worker sends from the platform address under the company name
+and records the fallback (`email_sender_resolution`, W-45). There is no other choice to make:
 the registered company sender was removed on 2026-12-16.
 
 ONCE, WHEN IT MUST BE ONCE
@@ -158,9 +158,9 @@ async def queue_candidate_email(
     if thread and candidate_id is None:
         raise ValueError("a threaded email needs the candidate it is written to")
 
-    # THE COMPANY'S CONNECTED MAILBOX (I-58, W-45): company mail
-    # leaves through it, never SES. None means the recorded platform fallback.
-    mailbox = await mailbox_service.sending_connection(session, tenant_id)
+    # THE SENDER'S OWN CONNECTED MAILBOX (I-58, W-45, W-70): their mail leaves
+    # through it. None means the recorded platform fallback.
+    mailbox = await mailbox_service.sending_connection(session, tenant_id, sent_by)
 
     values = {
         "id": uuid.uuid4(),

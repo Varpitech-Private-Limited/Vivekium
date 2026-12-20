@@ -73,7 +73,7 @@ export function DepartmentPicker({
         required={required}
         hint={
           departments?.length === 0
-            ? "Your company has no departments yet. Your Super Admin adds them on the Departments and Staff page."
+            ? "Your company has no departments yet. Your Super Admin adds them on the Hiring Team page."
             : hint
         }
         error={error ?? loadError ?? undefined}

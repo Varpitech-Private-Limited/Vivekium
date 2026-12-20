@@ -137,6 +137,14 @@ states use their semantic ramps and never masquerade as evidence grades.
 - Recruiter tables may become stacked records on narrow screens, but no field
   or action may disappear solely because the viewport is small.
 - Verify at 320, 768, 1024 and 1440 pixels.
+- Signed-in shell (`components/app-shell.tsx`): a 264px rail with the brand,
+  the workspace name, the navigation in plain-label groups (Company, Hiring,
+  Insights, Account in the company workspace, Company Profile first), one
+  solid active item, and the person with sign out at the foot. The search
+  field sits in a sticky bar above the content, with no keyboard-shortcut
+  hint.
+- A page opens with `PageHeader`: the title alone, never a label above it,
+  then one line about the task running the container's full width.
 
 ## 8. Motion and interaction
 

@@ -113,7 +113,6 @@ export default function OrgJobsPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Company Workspace"
         title="Jobs"
         description="Open a job to work on its details, matching and candidates."
         actions={createButton}

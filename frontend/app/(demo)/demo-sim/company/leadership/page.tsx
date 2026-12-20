@@ -174,7 +174,7 @@ export default function LeadershipPage() {
             {([["Company leaders", company, []], ["Department heads", departments, unheaded]] as const).map(([title, leaders, others]) => (
               <section key={title} aria-label={title}>
                 <h3 className="text-subheading font-semibold">{title}</h3>
-                {leaders.length + others.length === 0 ? <p className="mt-2 text-sm">None on your team yet. Your Super Admin adds them on the Departments and Staff page.</p> : null}
+                {leaders.length + others.length === 0 ? <p className="mt-2 text-sm">None on your team yet. Your Super Admin adds them on the Hiring Team page.</p> : null}
                 <ul className="divide-y divide-border">
                   {leaders.map((leader) => (
                     <Leader

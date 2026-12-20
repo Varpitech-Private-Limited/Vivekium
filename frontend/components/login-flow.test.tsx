@@ -4,7 +4,7 @@
 // `company_login`; the candidate page offers Google and names
 // `candidate_login`; the exchange carries the surface and no proof.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const http = vi.hoisted(() => ({ apiPost: vi.fn() }));
@@ -128,14 +128,29 @@ describe("the candidate sign-in page", () => {
     expect(screen.getByRole("link", { name: "Create one" }).getAttribute("href")).toBe("/register");
   });
 
-  it("uses the Provider purpose behind ?portal=owner", async () => {
+  it("uses the Vivekium Staff purpose behind ?portal=staff, with no Google", async () => {
     serve();
-    navigation.params = new URLSearchParams("portal=owner");
+    navigation.params = new URLSearchParams("portal=staff");
     render(<LoginPageFlow />);
+    expect(screen.queryByRole("button", { name: /continue with google/i })).toBeNull();
     await signIn();
     expect(http.apiPost).toHaveBeenCalledWith("/auth/firebase/session", {
       id_token: "id-token",
-      captcha_purpose: "provider_login",
+      captcha_purpose: "staff_login",
     });
+  });
+
+  it("offers exactly three ways in: Company, Candidate and Vivekium Staff", () => {
+    render(<LoginPageFlow />);
+    const ways = within(screen.getByRole("navigation", { name: "Choose how you sign in" }))
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+    expect(ways).toEqual(["Company", "Candidate", "Vivekium Staff"]);
+  });
+
+  it("offers Google only on the candidate page", () => {
+    navigation.params = new URLSearchParams("portal=org");
+    render(<LoginPageFlow />);
+    expect(screen.queryByRole("button", { name: /continue with google/i })).toBeNull();
   });
 });

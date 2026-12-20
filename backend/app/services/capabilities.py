@@ -801,41 +801,13 @@ DEFAULT_PERMISSION_MATRIX[Role.interview_manager] = {
     OPEN_SUPPORT_THREADS: True,
 }
 
-# ── Corporate email senders (Corporate Email System spec, 2026-09-05) ────────
+# ── Email senders are retired (owner 2026-12-21, register W-70) ─────────────
 #
-# Two capabilities, because the spec's section 10 separates them explicitly:
-# registering and verifying a mailbox is operational work, while ACTIVATING it
-# as an official automated sender is the client Super Admin's decision and
-# "unauthorized client users" must not be able to make it. Seeded by migration
-# 0080 (a capability constant is only half a change).
-
-#: Add a sender, resend / enter its verification OTP, list senders.
-MANAGE_EMAIL_SENDERS = "manage_email_senders"
-#: Authorize (activate), disable, re-enable and revoke a verified sender.
-AUTHORIZE_EMAIL_SENDERS = "authorize_email_senders"
-
-# Appended, never interleaved: resolve_capability_set returns capabilities in
-# ALL_CAPABILITIES order and an existing response's field order must not
-# shuffle (same reasoning as the 2026-08-29 batch above).
-ALL_CAPABILITIES.extend([MANAGE_EMAIL_SENDERS, AUTHORIZE_EMAIL_SENDERS])
-
-# The grant layer, mirrored row for row by migration 0080's SEED_ROWS and
-# compared against the migrated database by tests/test_capability_seed_parity.
-DEFAULT_PERMISSION_MATRIX[Role.client].update(
-    {MANAGE_EMAIL_SENDERS: True, AUTHORIZE_EMAIL_SENDERS: True}
-)
-# hr_manager receives the SAME grant as recruitment_manager: the legacy role
-# "ranks beside Recruitment Manager until existing accounts are migrated
-# deliberately" (claude.md, spec v4), and tests/test_rbac.py pins the two
-# organisation-wide roles as identical grant-for-grant.
-for _role in (Role.recruitment_manager, Role.hr_manager):
-    DEFAULT_PERMISSION_MATRIX[_role].update(
-        {MANAGE_EMAIL_SENDERS: True, AUTHORIZE_EMAIL_SENDERS: False}
-    )
-for _role in (Role.recruiter, Role.hiring_manager, Role.interview_manager):
-    DEFAULT_PERMISSION_MATRIX[_role].update(
-        {MANAGE_EMAIL_SENDERS: False, AUTHORIZE_EMAIL_SENDERS: False}
-    )
+# `manage_email_senders`, `authorize_email_senders` and `view_email_senders`
+# made connecting the company mailbox a Super Admin decision. Every company
+# user now connects their OWN mailbox (`CONNECT_OWN_MAILBOX`, at the end of
+# this module). Their global rows stay in the database for the release that is
+# still running during a rollout; nothing in this code asks for them.
 
 # ── Talent Intelligence dashboards (2026-09-05 spec, sections 2-5) ──────────
 #
@@ -941,14 +913,12 @@ for _role in (Role.recruiter, Role.hiring_manager, Role.interview_manager):
 # the day before. A route never asks "view OR manage": one capability per gate.
 VIEW_STAFF = "view_staff"
 VIEW_COMPLIANCE_DOCUMENTS = "view_compliance_documents"
-VIEW_EMAIL_SENDERS = "view_email_senders"
 
 #: The VIEW twin of each split MANAGE capability. Read by migration 0133's
 #: mirror (as literals) and by the tests that pin the mirror.
 VIEW_FOR_MANAGE: dict[str, str] = {
     MANAGE_STAFF: VIEW_STAFF,
     MANAGE_COMPLIANCE_DOCUMENTS: VIEW_COMPLIANCE_DOCUMENTS,
-    MANAGE_EMAIL_SENDERS: VIEW_EMAIL_SENDERS,
 }
 
 # ── Leadership Intelligence (the leadership release, 2026-09-29, spec 2.13) ──
@@ -970,7 +940,6 @@ ALL_CAPABILITIES.extend(
     [
         VIEW_STAFF,
         VIEW_COMPLIANCE_DOCUMENTS,
-        VIEW_EMAIL_SENDERS,
         AUTHOR_LEADERSHIP_INTELLIGENCE,
         VIEW_LEADERSHIP_INTELLIGENCE,
     ]
@@ -1020,7 +989,6 @@ CEO_MD_GRANTS: frozenset[str] = _LEADERSHIP_READS | frozenset(
         VIEW_BILLING,
         VIEW_COMPLIANCE_DOCUMENTS,
         VIEW_STAFF,
-        VIEW_EMAIL_SENDERS,
         # Read-only background verification status. MANAGE_BGV stays refused.
         VIEW_BGV,
         AUTHOR_LEADERSHIP_INTELLIGENCE,
@@ -1029,7 +997,7 @@ CEO_MD_GRANTS: frozenset[str] = _LEADERSHIP_READS | frozenset(
 )
 
 #: Functional Head: one department's hiring, read (spec 2.11, 27.2). No
-#: billing, staff, compliance, email senders or intelligence dashboards: each
+#: billing, staff, compliance or intelligence dashboards: each
 #: of those is tenant-wide and cannot be narrowed to one department.
 FUNCTIONAL_HEAD_GRANTS: frozenset[str] = _LEADERSHIP_READS | frozenset(
     {AUTHOR_LEADERSHIP_INTELLIGENCE}
@@ -1098,7 +1066,7 @@ for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
 # ── Departments (migration 0154, owner 2026-12-20, register W-55) ────────────
 #
 # A company's departments exist BEFORE its jobs and its Functional Heads, and
-# the Super Admin creates them on the Departments and Staff page. Anybody who
+# the Super Admin creates them on the Hiring Team page. Anybody who
 # may create a job still picks from the list; nobody else adds to it.
 MANAGE_DEPARTMENTS = "manage_departments"
 
@@ -1108,3 +1076,20 @@ ALL_CAPABILITIES.append(MANAGE_DEPARTMENTS)
 for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
     if _role is not Role.bd:
         _grants[MANAGE_DEPARTMENTS] = _role is Role.client
+
+
+# ── Own mailbox (owner 2026-12-21, register W-70) ────────────────────────────
+#
+# Connect, reconnect and disconnect YOUR OWN Google or Microsoft mailbox. The
+# connection belongs to the person who signed in to the provider, inside their
+# company; nobody connects or removes somebody else's. Every company role holds
+# it, the read-only leaders included: the mailbox is theirs, not the company's
+# record. Seeded by migration 0155.
+CONNECT_OWN_MAILBOX = "connect_own_mailbox"
+
+# Appended, never interleaved (see the notes above).
+ALL_CAPABILITIES.append(CONNECT_OWN_MAILBOX)
+
+for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
+    if _role is not Role.bd:
+        _grants[CONNECT_OWN_MAILBOX] = True

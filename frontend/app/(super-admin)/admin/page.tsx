@@ -323,7 +323,6 @@ export default function CustomersPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Provider Portal"
         title="Customers"
         description="Every onboarded company, what they are running on the platform, and their compliance records."
         actions={

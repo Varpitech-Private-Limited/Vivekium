@@ -9,13 +9,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { useDemo } from "@/lib/demo-sim/store";
-import { EMAIL, departmentsOf, editStaff, inviteStaff, managersFor, teamOf, type StaffMember } from "@/lib/demo-sim/workspace";
+import { EMAIL, departmentsOf, editStaff, inviteStaff, teamOf, type StaffMember } from "@/lib/demo-sim/workspace";
 import { isPlausiblePhone, manageableRoles, requiresDepartment } from "@/lib/staff-roles";
 import type { StaffRole } from "@/lib/types";
 import { ChoiceField } from "../../_components/record-editor";
 import { useRun } from "../../_components/workspace";
 
-const NOBODY = "Nobody";
 
 /** Invite somebody when `member` is null, and otherwise change them. */
 export function StaffDialog({ actor, member, onClose }: { actor: StaffMember; member: StaffMember | null; onClose: () => void }) {
@@ -29,13 +28,9 @@ export function StaffDialog({ actor, member, onClose }: { actor: StaffMember; me
     role: (member?.role ?? "recruiter") as StaffRole,
     role_title: member?.roleTitle ?? "",
     department: member?.department ?? "",
-    reportsTo: member?.reportsTo ?? null,
   });
   const [custom, setCustom] = React.useState(false);
   const [checked, setChecked] = React.useState(false);
-  const managers = member ? managersFor(state, member, values.role) : [];
-  // A manager who is not possible for the new role is dropped, as saving would.
-  const manager = managers.find((person) => person.id === values.reportsTo);
 
   const errors = {
     name: values.name.trim() ? null : "Enter a name.",
@@ -50,7 +45,7 @@ export function StaffDialog({ actor, member, onClose }: { actor: StaffMember; me
     setChecked(true);
     if (Object.values(errors).some(Boolean)) return;
     const { role_title: roleTitle, ...rest } = values;
-    const next = { ...rest, roleTitle, department: values.department || null, reportsTo: manager?.id ?? null };
+    const next = { ...rest, roleTitle, department: values.department || null };
     const ok = member
       ? await run((draft) => editStaff(draft, actor.id, member.id, next), { title: "Team member updated", description: next.name })
       : await run((draft) => void inviteStaff(draft, actor.id, next), { title: "Invitation sent", description: "It is under Every email, from the demo's front page. Use the demo control beside their name to accept it." });
@@ -63,7 +58,7 @@ export function StaffDialog({ actor, member, onClose }: { actor: StaffMember; me
         <DialogHeader>
           <DialogTitle>{member ? "Edit team member" : "Add team member"}</DialogTitle>
           <DialogDescription>
-            {member ? "Change their details, role or manager. A new role applies at once." : "They set up their own sign-in from the invitation sent to this address. In this demo nothing is delivered."}
+            {member ? "Change their details or role. A new role applies at once." : "They set up their own sign-in from the invitation sent to this address. In this demo nothing is delivered."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={save} noValidate className="space-y-4">
@@ -91,16 +86,6 @@ export function StaffDialog({ actor, member, onClose }: { actor: StaffMember; me
           {requiresDepartment(values.role) ? (
             <FormField label="Department" htmlFor="staff-department" required error={checked ? errors.department : null}>
               <ChoiceField id="staff-department" value={values.department} options={departmentsOf(state, actor.companyId)} onChange={(department) => setValues({ ...values, department })} />
-            </FormField>
-          ) : null}
-          {member ? (
-            <FormField label="Reports to" htmlFor="staff-manager" hint="Someone at the same level or higher. It is for display and gives no permission.">
-              <ChoiceField
-                id="staff-manager"
-                value={manager?.name ?? NOBODY}
-                options={[NOBODY, ...managers.map((person) => person.name)]}
-                onChange={(name) => setValues({ ...values, reportsTo: managers.find((person) => person.name === name)?.id ?? null })}
-              />
             </FormField>
           ) : null}
           <DialogFooter className="gap-2">

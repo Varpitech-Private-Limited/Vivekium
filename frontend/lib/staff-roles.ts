@@ -120,16 +120,6 @@ export function manageableRoles(actor: Role | null | undefined): StaffRole[] {
   return actor === "client" ? [...chain, ...LEADERSHIP_ROLES] : chain;
 }
 
-/** Whether `report` may report to `manager`: the same level or higher, and a
- * leader to the Company Owner only. The server refuses the rest. */
-export function canReportTo(report: StaffRole, manager: Role): boolean {
-  if ((LEADERSHIP_ROLES as readonly string[]).includes(report)) {
-    return manager === "client";
-  }
-  const managerRank = CHAIN_RANK[manager];
-  return managerRank !== undefined && managerRank <= (CHAIN_RANK[report] ?? -1);
-}
-
 /** A plausible mobile number: digits, an optional leading plus, spaces and
  * dashes, at most the twenty characters the server stores. */
 export function isPlausiblePhone(value: string): boolean {

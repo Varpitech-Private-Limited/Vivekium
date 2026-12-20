@@ -1221,7 +1221,7 @@ async def transfer_super_admin(
     await session.execute(
         text(
             "UPDATE users SET role = :role, department_id = NULL, "
-            "permissions_json = NULL, reports_to_id = NULL WHERE id = :uid"
+            "permissions_json = NULL WHERE id = :uid"
         ),
         {"role": Role.client.value, "uid": str(to_user_id)},
     )
@@ -1229,16 +1229,6 @@ async def transfer_super_admin(
         text("DELETE FROM hiring_managers WHERE user_id = :uid AND tenant_id = :tid"),
         {"uid": str(to_user_id), "tid": str(tenant_id)},
     )
-    # Everyone who reported to the outgoing holder, and that holder, now report
-    # to the new one. The new holder reports to nobody, so no cycle can form.
-    if previous_holder is not None:
-        await session.execute(
-            text(
-                "UPDATE users SET reports_to_id = :new WHERE tenant_id = :tid "
-                "AND id <> :new AND (id = :old OR reports_to_id = :old)"
-            ),
-            {"new": str(to_user_id), "old": previous_holder, "tid": str(tenant_id)},
-        )
     # The demoted holder's token still names the Super Admin role; end it so
     # the demotion applies now, not at token expiry (SEC-A02).
     if previous_holder is not None:

@@ -52,7 +52,6 @@ export const blankWorkspace = (companyId: string, createdAt: string): Workspace 
   purchases: [],
   ledger: [],
   documents: [],
-  mailbox: null,
 });
 
 const northwind = "Northwind Example Pvt Ltd";
@@ -68,7 +67,6 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
     id: string,
     name: string,
     role: StaffMember["role"],
-    reportsTo: string | null,
     extra: Partial<StaffMember> = {},
   ): StaffMember => ({
     id,
@@ -78,7 +76,6 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
     phone: "+91 90000 00000",
     role,
     department: null,
-    reportsTo,
     status: "active",
     joined: true,
     pins: {},
@@ -125,21 +122,21 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
 
   return {
     staff: [
-      member("p-owner", "Asha Sample", "client", null),
-      member("p-admin", "Vikram Sample", "recruitment_manager", "p-owner"),
-      member("p-hr", "Meera Sample", "hr_manager", "p-owner"),
-      member("p-recruiter", "Arjun Sample", "recruiter", "p-hr"),
-      member("p-manager", "Divya Sample", "hiring_manager", "p-hr"),
-      member("p-interviewer", "Leela Sample", "interview_manager", "p-manager"),
-      member("p-staff-ceo", "Gita Sample", "ceo", "p-owner"),
-      member("p-staff-md", "Dev Sample", "md", "p-owner"),
-      member("p-functional", "Rahul Sample", "functional_head", "p-owner", { department: "Engineering" }),
-      member("staff-nila", "Nila Sample", "recruiter", null, { status: "invited", joined: false }),
-      member("staff-omkar", "Omkar Sample", "hiring_manager", "p-hr", { status: "disabled" }),
-      member("staff-kiran", "Kiran Sample", "client", null, { ...bluefinch, email: "kiran.sample@bluefinch.example" }),
-      member("staff-tanvi", "Tanvi Sample", "hr_manager", "staff-kiran", { ...bluefinch, email: "tanvi.sample@bluefinch.example" }),
-      member("staff-farah", "Farah Sample", "client", null, { ...saffron, email: "farah.sample@saffron.example" }),
-      member("staff-imran", "Imran Sample", "recruitment_manager", "staff-farah", { ...saffron, email: "imran.sample@saffron.example" }),
+      member("p-owner", "Asha Sample", "client"),
+      member("p-admin", "Vikram Sample", "recruitment_manager"),
+      member("p-hr", "Meera Sample", "hr_manager"),
+      member("p-recruiter", "Arjun Sample", "recruiter"),
+      member("p-manager", "Divya Sample", "hiring_manager"),
+      member("p-interviewer", "Leela Sample", "interview_manager"),
+      member("p-staff-ceo", "Gita Sample", "ceo"),
+      member("p-staff-md", "Dev Sample", "md"),
+      member("p-functional", "Rahul Sample", "functional_head", { department: "Engineering" }),
+      member("staff-nila", "Nila Sample", "recruiter", { status: "invited", joined: false }),
+      member("staff-omkar", "Omkar Sample", "hiring_manager", { status: "disabled" }),
+      member("staff-kiran", "Kiran Sample", "client", { ...bluefinch, email: "kiran.sample@bluefinch.example" }),
+      member("staff-tanvi", "Tanvi Sample", "hr_manager", { ...bluefinch, email: "tanvi.sample@bluefinch.example" }),
+      member("staff-farah", "Farah Sample", "client", { ...saffron, email: "farah.sample@saffron.example" }),
+      member("staff-imran", "Imran Sample", "recruitment_manager", { ...saffron, email: "imran.sample@saffron.example" }),
     ],
     audit: [
       change("aud-5", 3, "Nila Sample", "Invited as Recruiter."),
@@ -226,7 +223,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         assignedTo: "Priya Sample",
         messages: [
           message("sm-1", "customer", "Vikram Sample", "Where do we change the address candidates see?", 6),
-          message("sm-2", "staff", "Priya Sample", "Open Settings, then Company email. Your Company Owner can connect the address there.", 5),
+          message("sm-2", "staff", "Priya Sample", "Open Settings, then Your mailbox. Each person connects their own there.", 5),
         ],
       },
       {

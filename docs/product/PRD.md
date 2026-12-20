@@ -64,7 +64,7 @@ flowchart LR
 - **Compliance.** Seven records can be uploaded, replaced, downloaded and removed: GSTIN certificate, PAN, TAN, bank details, signed agreement, purchase order, MSME document. Providers see them read-only. Files are private objects, one per upload, served only through authenticated, tenant-scoped, capability-checked routes.
 - **Dashboard.** Operational summaries from job, candidate, assessment and pipeline data; the materialized views refresh about every five minutes. A Functional Head sees only their department.
 - **Leadership Intelligence.** The only place leaders write, and the only thing they write: goals, requirements and the ideal person, with AI help and editable. A company leader (Founder, Chairman, CEO, MD) writes for the whole company; a department head (CFO, CHRO, CTO, CXO, Functional Head) for their one department. A leader lands on this page at sign-in; everything else is view only. Versions are insert-only and compiled deterministically; an AI draft is never saved. The input ranks candidates and shapes how assessments are written and scored (it places a score inside the rubric band, never moves the band). It never creates, drafts or publishes a job and never blocks one. It is read at Save Skills, refreshed before each ranking run and at the first application, then frozen (W-54).
-- **Departments.** Created before jobs by the Super Admin on the Departments and Staff page: add, rename, remove (refused while somebody heads it). The job form only picks (W-55).
+- **Departments.** Created before jobs by the Super Admin on the Hiring Team page: add, rename, remove (refused while somebody heads it). The job form only picks (W-55).
 
 ## 6. Jobs
 

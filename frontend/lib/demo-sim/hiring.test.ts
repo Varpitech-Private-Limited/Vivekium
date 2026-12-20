@@ -47,12 +47,12 @@ describe("publishing", () => {
 
   it("picks a department from the company's list, and keeps one removed since", () => {
     const s = seeded();
-    expect(() => createJob(s, { ...details, department: "Sales" }, draftJd(details, ["Negotiation"], "", ""))).toThrow(/Departments and Staff page/);
+    expect(() => createJob(s, { ...details, department: "Sales" }, draftJd(details, ["Negotiation"], "", ""))).toThrow(/Hiring Team page/);
     workspaceFor(s, "co-northwind").departments = ["Planning"];
     const { title, department, location, mode } = job(s);
     const kept = { title, department, location, mode, grade: "Leadership", period: "Immediately", reportingTo: "" };
     saveDetails(s, JOB, kept);
-    expect(() => saveDetails(s, JOB, { ...kept, department: "Finance" })).toThrow(/Departments and Staff page/);
+    expect(() => saveDetails(s, JOB, { ...kept, department: "Finance" })).toThrow(/Hiring Team page/);
   });
 
   it("keeps the internal skill lists out of the JD a candidate reads", () => {
@@ -246,7 +246,7 @@ describe("people in the workspace", () => {
     for (const invite of [() => inviteToAssessment(s, ["app-john-frontend"]), () => advanceForCompany(s, "app-john-frontend")]) expect(invite).toThrow("no reports left");
   });
 
-  it("lets a person invited on the Departments and Staff page join from the email, once", () => {
+  it("lets a person invited on the Hiring Team page join from the email, once", () => {
     const s = seeded();
     const invited = inviteStaff(s, "p-hr", { name: "N Person", email: "new.person@northwind.example", phone: "", role: "recruiter", department: null });
     const { id } = s.emails[0];

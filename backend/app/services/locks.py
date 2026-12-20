@@ -76,8 +76,8 @@ logger = logging.getLogger(__name__)
 #: are hashed into the key, so a typo does not fail loudly, it silently takes a
 #: DIFFERENT lock and excludes nobody.
 SCORING = "functional_assessment.scoring"
-#: One change to a company's reporting lines or owner seat at a time, per
-#: TENANT: two concurrent edits could otherwise each pass the cycle check.
+#: One change to a company's staff ranks or owner seat at a time, per TENANT:
+#: two concurrent edits could otherwise each pass the rank checks.
 STAFF_HIERARCHY = "staff.hierarchy"
 #: One matching run per JOB. Same reasoning as SCORING one level up: five UI
 #: and pipeline call sites dispatch `pickready.run_matching`, each message gets

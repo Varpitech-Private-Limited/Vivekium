@@ -5,8 +5,7 @@ hierarchy belongs to the Company Workspace — staff creation moved here from
 the Owner console (Readypick.docx §2).
 
 STAFF HIERARCHY (docs/ROLES.md): who may manage whom is decided by rank in
-`services/role_hierarchy`, reporting lines live in `services/reporting_lines`,
-and gating stays `require_capability`.
+`services/role_hierarchy`, and gating stays `require_capability`.
 
 INVITE LIFECYCLE — there is no password anywhere (claude.md rule 2):
   create staff row (status=invited)
@@ -64,7 +63,6 @@ from app.schemas.companies import (
     CompanyProfileOut,
     InviteAcceptOut,
     PublicInviteOut,
-    OrgChartNode,
     StaffAuditPage,
     StaffCreateIn,
     StaffPermissionsIn,
@@ -90,7 +88,6 @@ from app.services import departments
 from app.services import direct_uploads, document_storage
 from app.services import locks
 from app.services import rbac
-from app.services import reporting_lines
 from app.services import staff_audit
 from app.services import role_hierarchy
 from app.services import tenant_cache
@@ -352,7 +349,6 @@ def _staff_out(
         id=u.id, email=u.email or "", full_name=u.full_name, phone=u.phone,
         role=u.role.value, role_title=u.role_title, status=u.status.value, approval_level=approval_level,
         department_id=u.department_id, department_name=department_name,
-        reports_to_id=u.reports_to_id,
         can_manage=can_manage,
         created_at=u.created_at,
         invite_status=(
@@ -693,9 +689,6 @@ async def create_staff(
         phone=body.phone, full_name=body.full_name, status=UserStatus.invited,
         department_id=department.id if department is not None else None,
         manager_user_id=user.user_id,
-        # The creator ranks strictly above the new seat, so this first line is
-        # always valid. "Reports to" on the edit form changes it.
-        reports_to_id=user.user_id,
     )
     session.add(staff_user)
     await session.flush()
@@ -831,24 +824,6 @@ async def update_staff(
             target_type="user",
             target_id=staff_user.id,
             metadata={"old": previous_role.value, "new": role.value},
-        )
-    lines: reporting_lines.Changes = {}
-    if "reports_to_id" in body.model_fields_set:
-        lines |= await reporting_lines.set_line(session, staff_user, body.reports_to_id)
-    if role != previous_role:
-        lines |= await reporting_lines.clear_invalid(session, staff_user)
-    for member_id, (old, new) in lines.items():
-        await audit(
-            session,
-            tenant_id=user.tenant_id,
-            actor_user_id=user.user_id,
-            action=staff_audit.REPORTS_TO_CHANGED,
-            target_type="user",
-            target_id=member_id,
-            metadata={
-                "old": str(old) if old else None,
-                "new": str(new) if new else None,
-            },
         )
     await audit(
         session,
@@ -1070,16 +1045,6 @@ async def transfer_ownership(
     return _staff_out(target)
 
 
-@router.get("/me/staff/org-chart", response_model=list[OrgChartNode])
-async def get_org_chart(
-    user: CurrentUser = Depends(require_organisation_wide(caps.VIEW_STAFF)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> list[OrgChartNode]:
-    """The whole company as a tree: the Company Owner first, then anybody who
-    has no active manager set. Names and titles only."""
-    return await reporting_lines.org_chart(session, user.tenant_id)
-
-
 @router.get("/me/staff/audit", response_model=StaffAuditPage)
 async def get_staff_audit(
     limit: int = Query(default=50, ge=1, le=100),
@@ -1130,7 +1095,7 @@ async def create_company_department(
     user: CurrentUser = Depends(require_organisation_wide(caps.MANAGE_DEPARTMENTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> DepartmentOut:
-    """Add a department, on the Departments and Staff page.
+    """Add a department, on the Hiring Team page.
 
     Departments come before jobs and before the people who head them, and the
     Super Admin sets them up (W-55). Idempotent on the name

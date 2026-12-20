@@ -3,7 +3,6 @@
 import * as React from "react";
 import { Crown, History, Pencil, Plus, RefreshCw, ShieldCheck, UserCheck } from "lucide-react";
 
-import { OrgChart } from "@/app/(org)/org/staff/org-chart";
 import { ConfirmButton } from "@/components/confirm-button";
 import { EmptyState } from "@/components/page-primitives";
 import { ReadOnlyNotice } from "@/components/permission-notice";
@@ -13,9 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { moment } from "@/lib/demo-sim/format";
 import {
   acceptInvite,
-  findStaff,
   manages,
-  orgChart,
   resendInvite,
   setActive,
   teamOf,
@@ -95,7 +92,7 @@ export default function StaffPage() {
 
   return (
     <CompanyPage
-      title="Departments and Staff"
+      title="Hiring Team"
       needs={["view_staff"]}
       description={`${activeCount} team member${activeCount === 1 ? "" : "s"} with an account.${canManage ? " Manage roles and permissions for the people below your level." : ""}`}
       actions={
@@ -117,23 +114,18 @@ export default function StaffPage() {
       <Tabs defaultValue="team">
         <TabsList>
           <TabsTrigger value="team">Team</TabsTrigger>
-          <TabsTrigger value="org-chart">Org chart</TabsTrigger>
           {can("view_staff_audit") ? <TabsTrigger value="audit">Audit log</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="team">
           <ul className="divide-y divide-border rounded-xl border border-border bg-surface" aria-label="Team members">
             {team.map((member) => {
-              const manager = findStaff(state, member.reportsTo);
               return (
                 <li key={member.id} className="space-y-3 p-4 sm:p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 text-sm">
                       <p className="text-subheading font-semibold">{member.name}{member.id === me.id ? " (you)" : ""}</p>
                       <p className="break-all">{member.email}</p>
-                      <p className="mt-1">
-                        {member.department ? `${member.department}. ` : ""}
-                        {manager ? `Reports to ${manager.name}.` : member.role === "client" ? "Reports to nobody." : "No manager set."}
-                      </p>
+                      {member.department ? <p className="mt-1">{member.department}</p> : null}
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <Badge variant="brand">{titleOf(member)}</Badge>
@@ -145,9 +137,6 @@ export default function StaffPage() {
               );
             })}
           </ul>
-        </TabsContent>
-        <TabsContent value="org-chart">
-          <OrgChart chart={orgChart(state, me.companyId)} error={null} onRetry={() => undefined} />
         </TabsContent>
         {can("view_staff_audit") ? (
           <TabsContent value="audit">

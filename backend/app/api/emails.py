@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,7 +44,6 @@ from app.services import department_access
 from app.services import generation_sufficiency
 from app.services import assessment_invite, email_outbox, lifecycle_email
 from app.services.audit import audit
-from app.services.mailbox import service as mailbox_service
 from app.services.yukti import projection
 
 router = APIRouter()
@@ -233,14 +232,6 @@ async def draft_emails(
     return EmailDraftsOut(email_type=body.email_type, drafts=drafts, skipped=skipped)
 
 
-#: The refusal a company with no connected mailbox sees (W-45).
-NO_MAILBOX_DETAIL = (
-    "Connect your company mailbox before sending recruiting email. "
-    "Go to Settings, Company email, and connect your Google Workspace or "
-    "Microsoft 365 hiring address."
-)
-
-
 @router.post("/send", response_model=EmailSendOut, status_code=status.HTTP_202_ACCEPTED)
 async def send_emails(
     body: EmailSendIn,
@@ -249,19 +240,12 @@ async def send_emails(
 ) -> EmailSendOut:
     """Record and queue the messages exactly as the recruiter left them.
 
-    Recruiting mail a person writes leaves ONLY through the tenant's connected
-    Gmail or Microsoft 365 mailbox (W-44, W-45). With none connected the whole
-    send is refused with a 409 that says to connect one; nothing is queued.
-    (Automatic notices, such as the assessment invitation, still go out from
-    the platform address under the company name: `email_outbox`.)
-    The deliveries are dispatched AFTER the request commits, so a request that
+    Mail a person writes leaves through THEIR OWN connected Gmail or Microsoft
+    365 mailbox, and from the platform address under the company name when
+    they have none (owner 2026-12-21, W-70; `email_outbox` decides). The
+    deliveries are dispatched AFTER the request commits, so a request that
     fails part way queues nothing at all.
     """
-    if await mailbox_service.sending_connection(session, user.tenant_id) is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=NO_MAILBOX_DETAIL,
-        )
 
     by_link = {m.link_id: m for m in body.messages}
     targets, skipped = await _load_targets(session, user, list(by_link))

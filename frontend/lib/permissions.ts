@@ -84,7 +84,8 @@ export const CAP = {
   manageComplianceDocuments: "manage_compliance_documents",
   manageBilling: "manage_billing",
   viewBilling: "view_billing",
-  authorizeEmailSenders: "authorize_email_senders",
+  /** Connect, reconnect and disconnect your own mailbox (W-70). Every company role. */
+  connectOwnMailbox: "connect_own_mailbox",
   viewIntelligenceDashboards: "view_intelligence_dashboards",
   viewCandidateReports: "view_candidate_reports",
   viewCandidateRatings: "view_candidate_ratings",
@@ -112,14 +113,13 @@ export const CAP = {
    */
   retrieveDisputedAssessment: "retrieve_disputed_assessment",
   /**
-   * The READ halves of three surfaces that used to be read and written under
+   * The READ halves of two surfaces that used to be read and written under
    * one capability (the leadership release, 2026-09-29, spec 15). A CEO or MD
    * holds the view and not the manage; a navigation entry asks the view, and
    * every write control on the page asks the manage.
    */
   viewStaff: "view_staff",
   viewComplianceDocuments: "view_compliance_documents",
-  viewEmailSenders: "view_email_senders",
   /**
    * Leadership Intelligence (spec 2.13): AUTHOR is a leader's own input (a
    * company leader's, or a department head's for their department), VIEW is the

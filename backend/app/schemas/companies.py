@@ -70,7 +70,7 @@ class StaffPermissionsOut(BaseModel):
     #: What actually applies: role defaults with the overlay on top.
     effective: list[str]
     #: The role's display name in the hierarchy (spec §29), so the screen names
-    #: it the same way the org chart does.
+    #: it the same way the team list does.
     role_label: str | None = None
     #: What the CALLER may grant: exactly what the caller holds. A hierarchy
     #: whose managers can grant what they do not hold is a ladder, not a
@@ -115,9 +115,6 @@ class StaffUpdateIn(BaseModel):
     approval_level: str | None = None
     #: As on create: required for a Functional Head, refused otherwise.
     department_id: uuid.UUID | None = None
-    #: Who this person reports to. OMITTED leaves the line as it is; an explicit
-    #: null clears it. Checked by `services/reporting_lines`.
-    reports_to_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _valid_level(self) -> "StaffUpdateIn":
@@ -126,17 +123,6 @@ class StaffUpdateIn(BaseModel):
             if self.approval_level not in valid:
                 raise ValueError(f"approval_level must be one of {sorted(valid)}")
         return self
-
-
-class OrgChartNode(BaseModel):
-    """One person on GET /companies/me/staff/org-chart, with their reports."""
-    id: uuid.UUID
-    name: str
-    role: str
-    role_label: str
-    #: The title in words: the role, and the department where there is one.
-    title: str
-    reports: list["OrgChartNode"] = []
 
 
 class StaffAuditEntry(BaseModel):
@@ -175,7 +161,6 @@ class StaffOut(BaseModel):
     #: A Functional Head's department, by id and by its display name.
     department_id: uuid.UUID | None = None
     department_name: str | None = None
-    reports_to_id: uuid.UUID | None = None
     #: Whether THE CALLER may edit, re-invite, deactivate or re-permission
     #: this person: they hold `manage_staff` and this person sits beneath
     #: them (`role_hierarchy.can_manage`). A view-only reader (a CEO or MD

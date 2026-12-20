@@ -424,7 +424,6 @@ export default function CreateJobPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
-        eyebrow="Company Workspace"
         title="Create a job"
         description="Draft the description, edit it and save the draft. The SWOT, the skills and publishing follow on the job page."
       />

@@ -11,11 +11,11 @@ export default function OrgSettingsPage() {
   return (
     <SettingsPage>
       <Section
-        title="Company email"
-        description="Connect your own hiring address so candidate email comes from your company."
+        title="Your mailbox"
+        description="Connect the Google or Microsoft mailbox you send candidate email from."
         actions={
           <Button asChild size="sm" variant="outline">
-            <Link href="/org/settings/email">Set up company email</Link>
+            <Link href="/org/settings/email">Manage your mailbox</Link>
           </Button>
         }
         contentClassName="hidden"
