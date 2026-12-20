@@ -457,27 +457,7 @@ async def candidate_pipeline(
         raise HTTPException(status_code=404, detail="Job not found")
     await department_access.require_job_in_scope(session, user, job_id)
 
-    rows = (
-        await session.execute(
-            text(
-                """
-                SELECT l.status, count(*) AS n
-                FROM job_candidate_links l
-                JOIN jobs j ON j.id = l.job_id
-                WHERE l.job_id = :jid AND j.tenant_id = :tid
-                  AND l.archived_at IS NULL
-                GROUP BY l.status
-                """
-            ),
-            {"jid": str(job_id), "tid": str(user.tenant_id)},
-        )
-    ).mappings().all()
-
-    counts: dict[str, int] = {stage: 0 for stage in pipeline.PIPELINE_ORDER}
-    for row in rows:
-        counts[pipeline.normalize(row["status"])] = (
-            counts.get(pipeline.normalize(row["status"]), 0) + row["n"]
-        )
+    counts = (await pipeline.stage_counts(session, [job_id]))[job_id]
     return {
         "job_id": str(job_id),
         "stages": [

@@ -1,33 +1,25 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { CandidateDashboard } from "@/components/candidate-dashboard/candidate-dashboard";
-import { PageHeader } from "@/components/app-shell";
 
 /**
- * The Candidate Dashboard, at `/org/candidates`.
- *
- * A NEW surface rather than a replacement. The job page's inline candidate
- * table answers "who applied to THIS job", which is what a recruiter opens a
- * job to see. This answers "what should I do next", across every job the
- * caller may see, which is a different question and the one somebody signs in
- * to ask. Both are kept.
+ * The Candidates page, at `/org/candidates`: the ONE candidate dashboard
+ * (owner, 2026-12-21). A job selector chooses whose candidates show
+ * (`?job=<id>`), and every candidate action for that job lives here.
  */
 export const metadata: Metadata = {
-  // No site name here. `app/layout.tsx` sets a `%s | ReadyPick` template, so
-  // repeating it would render it twice.
+  // No site name here: `app/layout.tsx` sets the title template.
   title: "Candidates",
   description:
-    "Every candidate you can act on, with their pre-screen signal, Vivekium Grade, evidence and stage.",
+    "Every candidate for the job you choose, with their AI Match, stage, resume and reports.",
 };
 
 export default function CandidatesPage() {
+  // The selector reads `?job=`, which needs a Suspense boundary to prerender.
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Candidates"
-        description="Sort by Vivekium Grade, open the evidence, record your own read, and move people forward."
-      />
+    <Suspense fallback={null}>
       <CandidateDashboard />
-    </div>
+    </Suspense>
   );
 }

@@ -353,7 +353,7 @@ def test_the_dashboard_figures_exclude_finance(caller: Caller, world: World) -> 
     assert summary.status_code == 200, summary.text
     jobs = {row["job_id"] for row in summary.json()["jobs"]}
     assert jobs == {str(world.eng_job)}
-    assert summary.json()["total_jobs_worked"] == 1
+    assert summary.json()["total"] == 1
 
     page = fh.get(f"{V1}/dashboard/candidates")
     assert page.status_code == 200, page.text

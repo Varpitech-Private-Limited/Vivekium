@@ -1428,6 +1428,20 @@ async def list_job_candidates(
             "the last assessment round on this job) or to everyone else."
         ),
     ),
+    source_type: str | None = Query(
+        default=None,
+        pattern="^(applied|sourced|databank)$",
+        description="Narrow to one Type of Procurement.",
+    ),
+    stage: str | None = Query(
+        default=None,
+        alias="status",
+        description="Narrow to one pipeline stage (a status from the pipeline order).",
+    ),
+    ai_match: str | None = Query(
+        default=None,
+        description="Narrow to one AI Match grade word.",
+    ),
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> RankedCandidatesOut:
@@ -1449,6 +1463,12 @@ async def list_job_candidates(
     `new_candidate_count` (workflow section 32), computed over the WHOLE job
     rather than over the rows on this page.
     """
+    from app.services import hiring_pipeline, rating
+
+    if stage is not None and stage not in hiring_pipeline.PIPELINE_ORDER:
+        raise HTTPException(status_code=422, detail="Unknown pipeline stage.")
+    if ai_match is not None and ai_match not in rating.GRADES:
+        raise HTTPException(status_code=422, detail="Unknown AI Match grade.")
     job = await _get_visible_job(session, user, job_id)
     grade = job.assessment_grade or "non_managerial"
     result = await job_candidates.ranked_candidates(
@@ -1459,6 +1479,9 @@ async def list_job_candidates(
         include_archived=include_archived,
         profile_age_filter=profile_age,
         arrival_filter=arrival,
+        source_type_filter=source_type,
+        status_filter=stage,
+        grade_filter=ai_match,
     )
     return RankedCandidatesOut(
         job_id=job.id,

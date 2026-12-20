@@ -123,6 +123,33 @@ def rank_score_sql(link: str = "l", report: str = "rep", tenant: str = "t") -> s
     )
 
 
+def grade_filter_sql(
+    grade: str, link: str = "l", report: str = "rep", tenant: str = "t"
+) -> str:
+    """A WHERE fragment keeping the rows whose key grades as `grade`.
+
+    The bounds come from `rating.GRADE_FLOORS`, the same table `grade_word`
+    reads, and the key is rounded to six places exactly as `grade_word` rounds
+    it, so a row the filter finds always shows the word that was asked for.
+    A row with no key has no grade and matches no grade. `grade` must be one of
+    `rating.GRADES`; anything else is a programming error, never caller text.
+    """
+    if grade not in rating.GRADES:
+        raise ValueError(f"{grade!r} is not a grade word")
+    key = f"ROUND(CAST({rank_score_sql(link, report, tenant)} AS numeric), 6)"
+    floors = dict(rating.GRADE_FLOORS)
+    ordered = [floor for _, floor in rating.GRADE_FLOORS]
+    clauses = [f"{key} IS NOT NULL"]
+    if grade in floors:
+        clauses.append(f"{key} >= {int(floors[grade])}")
+        index = ordered.index(floors[grade])
+        if index > 0:
+            clauses.append(f"{key} < {int(ordered[index - 1])}")
+    else:
+        clauses.append(f"{key} < {int(ordered[-1])}")
+    return "(" + " AND ".join(clauses) + ")"
+
+
 def order_by_sql(link: str = "l", report: str = "rep", tenant: str = "t") -> str:
     """The table's TOTAL order: one key, then arrival, then id."""
     return (

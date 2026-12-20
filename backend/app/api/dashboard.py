@@ -9,19 +9,16 @@
 # scope is the caller's tenant (enforced by RLS).
 """
 import uuid
-from collections import defaultdict
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, get_tenant_db, require_capability
-from app.models.candidate import JobCandidateLink, PipelineStatusEntry
-from app.models.enums import LinkSource, PipelineStatus
 from app.models.job import Job
-from app.schemas.dashboard import DashboardSummaryOut, JobMetricsOut
+from app.schemas.dashboard import DashboardSummaryOut, JobMetricsOut, StageCountOut
 from app.services import audit, capabilities as caps
-from app.services import department_access
+from app.services import department_access, hiring_pipeline
 from app.services import telemetry_events
 
 router = APIRouter()
@@ -29,79 +26,61 @@ router = APIRouter()
 
 @router.get("/summary", response_model=DashboardSummaryOut)
 async def dashboard_summary(
+    job_id: uuid.UUID | None = None,
     user: CurrentUser = Depends(require_capability(caps.VIEW_DASHBOARD)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> DashboardSummaryOut:
+    """People per pipeline stage, per job, with a totals row.
+
+    Every job the caller may see by default; `job_id` narrows to one job, and
+    a job outside the caller's scope (another tenant's, another department's,
+    or no job at all) is the same 404, never an empty table. Counts are
+    numbers of people, which the no-numbers rule permits; nothing graded is
+    returned.
+    """
     # The department boundary (spec 2.11): a Functional Head's figures are
     # their own department's, so every count below is computed over the
     # scoped job set and nothing else.
     scope = await department_access.department_scope(session, user)
-    jobs = (
-        await session.execute(
-            select(Job).where(
-                Job.tenant_id == user.tenant_id,
-                Job.ratified_at.isnot(None),
-                department_access.job_scope_clause(scope, Job.department_id),
-            ).order_by(Job.created_at.desc())
-        )
-    ).scalars().all()
-    job_ids = [j.id for j in jobs]
+    query = select(Job).where(
+        Job.tenant_id == user.tenant_id,
+        Job.ratified_at.isnot(None),
+        department_access.job_scope_clause(scope, Job.department_id),
+    )
+    if job_id is not None:
+        query = query.where(Job.id == job_id)
+    jobs = (await session.execute(query.order_by(Job.created_at.desc()))).scalars().all()
+    if job_id is not None and not jobs:
+        raise HTTPException(status_code=404, detail="Job not found")
 
-    links = []
-    if job_ids:
-        links = (
-            await session.execute(
-                select(JobCandidateLink).where(JobCandidateLink.job_id.in_(job_ids))
+    counts = await hiring_pipeline.stage_counts(session, [j.id for j in jobs])
+
+    def _stages(per_stage: dict[str, int]) -> list[StageCountOut]:
+        return [
+            StageCountOut(
+                status=stage,
+                label=hiring_pipeline.STAGE_LABELS.get(stage, stage),
+                count=per_stage.get(stage, 0),
             )
-        ).scalars().all()
+            for stage in hiring_pipeline.PIPELINE_ORDER
+        ]
 
-    link_job: dict[uuid.UUID, uuid.UUID] = {l.id: l.job_id for l in links}
-    databank: dict[uuid.UUID, int] = defaultdict(int)
-    fresh: dict[uuid.UUID, int] = defaultdict(int)
-    for link in links:
-        if link.source == LinkSource.databank:
-            databank[link.job_id] += 1
-        else:
-            fresh[link.job_id] += 1
-
-    # Latest pipeline status per link (history table; last write wins).
-    latest: dict[uuid.UUID, PipelineStatus] = {}
-    if link_job:
-        entries = (
-            await session.execute(
-                select(PipelineStatusEntry)
-                .where(PipelineStatusEntry.job_candidate_link_id.in_(list(link_job)))
-                .order_by(PipelineStatusEntry.at)
-            )
-        ).scalars().all()
-        for entry in entries:
-            latest[entry.job_candidate_link_id] = entry.status
-
-    by_status: dict[uuid.UUID, dict[PipelineStatus, int]] = defaultdict(lambda: defaultdict(int))
-    for link_id, status_value in latest.items():
-        by_status[link_job[link_id]][status_value] += 1
-
+    totals = {
+        stage: sum(counts[j.id].get(stage, 0) for j in jobs)
+        for stage in hiring_pipeline.PIPELINE_ORDER
+    }
     return DashboardSummaryOut(
         jobs=[
             JobMetricsOut(
                 job_id=j.id,
                 title=j.title,
-                databank_matched=databank[j.id],
-                fresh_sourced=fresh[j.id],
-                shortlisted=by_status[j.id][PipelineStatus.shortlisted],
-                # Both spellings. Migration 0018 renamed this stage to
-                # `offer_extended` but kept `offered` valid rather than
-                # rewriting history, so a tenant can hold rows of either and
-                # counting only one silently reports a smaller funnel.
-                offered=(
-                    by_status[j.id][PipelineStatus.offered]
-                    + by_status[j.id][PipelineStatus.offer_extended]
-                ),
-                joined=by_status[j.id][PipelineStatus.joined],
+                stages=_stages(counts[j.id]),
+                total=sum(counts[j.id].values()),
             )
             for j in jobs
         ],
-        total_jobs_worked=len(jobs),
+        totals=_stages(totals),
+        total=sum(totals.values()),
     )
 
 
@@ -165,7 +144,7 @@ async def dashboard_summary(
 # rows that do speak to it.
 
 
-from fastapi import Body, HTTPException, Query
+from fastapi import Body, Query
 from sqlalchemy import text as sql_text
 
 from app.models.hiring import ReviewDisposition
@@ -185,7 +164,7 @@ from app.schemas.dashboard import (
 from app.services import assessment_invitations
 from app.services import calibration as calibration_service
 from app.services import dashboard as dashboard_service
-from app.services import hiring_pipeline, rbac, reference_code, team_review
+from app.services import rbac, reference_code, team_review
 from app.services.capabilities import Invariant
 from app.services.hiring import gates as hiring_gates
 
@@ -751,9 +730,11 @@ async def stage_options(
         reason = STAGE_DISABLED_UNDER_REVIEW
     elif not can_move:
         reason = STAGE_DISABLED_REASON
-    return _stage_options(
+    options = _stage_options(
         hiring_pipeline.normalize(link["status"]), can_move=can_move, reason=reason
     )
+    options.under_integrity_review = under_review
+    return options
 
 
 @router.post(
