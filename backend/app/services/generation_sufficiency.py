@@ -62,21 +62,6 @@ on a public page, neutral and precise in an internal report.
 | services/yukti/judge          | yukti_matching_system.txt       | yukti_matching            | internal         | `grounding` over every tag and quote; a failure is `not_assessed`, never a default |
 | assessment_questions/generate | assessment_question_generation.txt | question_generation | candidate-facing | a saved, invited contract (`ContractNotReady`, `LookupError`); a template, recorded, for any slot not written |
 | services/swot_analysis        | swot_analysis_system.txt        | swot_analysis             | internal         | `swot_input_state` |
-| services/outreach_content     | outreach_email_system.txt       | email_composition         | candidate-facing | `outreach_state` |
-| services/outreach_content     | email_generation.txt            | email_composition         | candidate-facing | `outreach_state` |
-| services/lifecycle_email      | email_application_confirmation  | email_composition         | candidate-facing | `lifecycle_email_state` |
-| services/lifecycle_email      | email_assessment_invitation     | email_composition         | candidate-facing | `lifecycle_email_state` |
-| services/lifecycle_email      | email_assessment_reminder       | email_composition         | candidate-facing | `lifecycle_email_state` |
-| services/lifecycle_email      | email_assessment_complete       | email_composition         | candidate-facing | `lifecycle_email_state` |
-| services/lifecycle_email      | email_shortlist                 | email_composition         | candidate-facing | `lifecycle_email_state` |
-| services/lifecycle_email      | email_rejected                  | email_composition         | candidate-facing | `lifecycle_email_state` |
-| services/lifecycle_email      | email_hold                      | email_composition         | candidate-facing | `lifecycle_email_state` |
-| services/lifecycle_email      | email_interview_scheduled       | email_composition         | candidate-facing | `lifecycle_email_state` |
-| services/lifecycle_email      | email_interview_completed       | email_composition         | candidate-facing | `lifecycle_email_state` |
-| services/lifecycle_email      | email_offer_extended            | email_composition         | candidate-facing | `lifecycle_email_state` |
-| services/lifecycle_email      | email_joined                    | email_composition         | candidate-facing | `lifecycle_email_state` |
-| services/lifecycle_email      | email_databank_invitation       | email_composition         | candidate-facing | `lifecycle_email_state` |
-| services/lifecycle_email      | email_question_bank_reminder    | email_composition         | internal         | `lifecycle_email_state` |
 
 Generators OUTSIDE this change, listed so the next reader does not think the
 sweep was complete: the live conversation (`services/interviewer`,
@@ -94,15 +79,6 @@ from difflib import SequenceMatcher
 from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import urlparse
 
-from app.models.email_log import (
-    EMAIL_TYPE_ASSESSMENT_INVITATION,
-    EMAIL_TYPE_ASSESSMENT_REMINDER,
-    EMAIL_TYPE_DATABANK_INVITATION,
-    EMAIL_TYPE_INTERVIEW_SCHEDULED,
-    EMAIL_TYPE_PROMPTS,
-    EMAIL_TYPE_QUESTION_BANK_REMINDER,
-    EMAIL_TYPE_SHORTLIST,
-)
 from app.services import agent_loop
 from app.services.agent_loop import Defect
 
@@ -119,7 +95,6 @@ __all__ = [
     "swot_input_state",
     "LEADERSHIP_DRAFT_GROUNDING",
     "leadership_draft_state",
-    "GENERIC_STRENGTHS_PLACEHOLDER",
     "META_COMMENTARY_PHRASES",
     "META_COMMENTARY_WORDS",
     "MIN_ATTRIBUTABLE_SOURCES",
@@ -133,11 +108,7 @@ __all__ = [
     "gap_probe_state",
     "jd_document_states",
     "jd_json_states",
-    "lifecycle_email_state",
     "meta_commentary_defects",
-    "outreach_evidence",
-    "outreach_state",
-    "OUTREACH_EVIDENCE_KEYS",
 ]
 
 
@@ -152,7 +123,6 @@ GATED_PROMPTS: tuple[str, ...] = (
     "jd_document",
     "jd_generation_system",
     "report_gap_probes",
-    "outreach_email_system",
     # Sutra (Vivekium release): the Skills draft and the hidden assessment
     # context. Internal surfaces, and exactly where a model with thin input
     # would otherwise narrate its own uncertainty into what Vaada reads.
@@ -162,7 +132,6 @@ GATED_PROMPTS: tuple[str, ...] = (
     # tags it writes reach a recruiter's screen, so a model narrating its own
     # uncertainty into a tag is exactly what this gate exists to stop.
     "yukti_matching_system",
-    "email_generation",
     # Phase 4 (Vivekium release): the executed coding question. Its statement
     # is candidate-facing, and a model narrating how thin the role summary was
     # would put that narration in front of every candidate on the job.
@@ -175,7 +144,7 @@ GATED_PROMPTS: tuple[str, ...] = (
     # reviews. Its text becomes the leader's own words once they save it, so a
     # model narrating how thin the company profile was must never reach it.
     "leadership_draft_system",
-) + tuple(sorted(EMAIL_TYPE_PROMPTS.values()))
+)
 
 #: The few-shot block every gated prompt carries, and the fence around the one
 #: part of it that is allowed to contain banned language.
@@ -321,19 +290,6 @@ EMPTY_STATE_COPY: dict[str, str] = {
     "gap_analysis.probes.no_recorded_answer": (
         "No answer was recorded for this item in the assessment."
     ),
-    # outreach and lifecycle email, candidate-facing
-    "outreach_email.no_recorded_evidence": (
-        "Sent from the standard wording for this stage."
-    ),
-    "lifecycle_email.no_recorded_strengths": (
-        "Sent from the standard wording for this stage."
-    ),
-    "lifecycle_email.no_link_available": (
-        "Sent from the standard wording for this stage."
-    ),
-    "lifecycle_email.no_scheduled_time": (
-        "Sent from the standard wording for this stage."
-    ),
 }
 
 
@@ -365,9 +321,9 @@ def empty_state_copy(key: str) -> str:
 #     "candidates should not infer", "this is unverified" -- quoted verbatim in
 #     `ai-upgrade-spec-doc.md` "case 2" as the observed company-research output.
 #   * "No specific evidence was recorded for this category." --
-#     `outreach_content._candidate_evidence`, which interpolated that sentence
-#     straight into a candidate's email through `_template_content`. Fixed in
-#     the same change; the phrase stays banned so it cannot come back.
+#     the retired candidate outreach composer (removed 2026-12-21), which put
+#     that sentence straight into a candidate's email. The phrase stays
+#     banned so it cannot come back.
 #   * "the content does not cover a section" and "return an empty string for a
 #     section the content genuinely cannot support" -- the instructions the old
 #     `company_research_system` prompt gave, which is where the model learned
@@ -946,119 +902,6 @@ def leadership_draft_state(sources: Iterable[str]) -> Sufficiency:
     return _ok()
 
 
-# ── Outreach and lifecycle email (candidate-facing) ──────────────────────────
-
-#: The sentence `api/emails._strengths_prose` returns when the ranking carries
-#: no comments, and the default `lifecycle_email` uses for the same field. It is
-#: not evidence, it is the ABSENCE of evidence wearing evidence's clothes, and a
-#: prompt that says "name TWO specific strengths drawn from the evidence above"
-#: given only this has been asked to invent two. Declared here so the gate, the
-#: default and the API all name the same string.
-GENERIC_STRENGTHS_PLACEHOLDER = "strong, relevant experience for this role"
-
-#: Which context key each email type needs a REAL value for before a model is
-#: asked to write the claim that key carries. An email type absent from this
-#: table makes no evidence-backed claim: a rejection, a receipt and a welcome
-#: are true from the transition alone, and there is nothing for a thin record to
-#: make the model invent.
-_EMAIL_REQUIRED_CONTEXT: dict[str, tuple[str, str]] = {
-    EMAIL_TYPE_SHORTLIST: ("strengths", "lifecycle_email.no_recorded_strengths"),
-    EMAIL_TYPE_ASSESSMENT_INVITATION: (
-        "assessment_link",
-        "lifecycle_email.no_link_available",
-    ),
-    EMAIL_TYPE_ASSESSMENT_REMINDER: (
-        "assessment_link",
-        "lifecycle_email.no_link_available",
-    ),
-    EMAIL_TYPE_DATABANK_INVITATION: (
-        "application_link",
-        "lifecycle_email.no_link_available",
-    ),
-    EMAIL_TYPE_QUESTION_BANK_REMINDER: (
-        "job_link",
-        "lifecycle_email.no_link_available",
-    ),
-    EMAIL_TYPE_INTERVIEW_SCHEDULED: (
-        "scheduled_at",
-        "lifecycle_email.no_scheduled_time",
-    ),
-}
-
-#: Values that are present in the context and still are not evidence. Every one
-#: is a default this product itself supplies so a prompt can render; feeding one
-#: to a model is feeding it a placeholder and calling it a fact.
-_EMAIL_PLACEHOLDER_VALUES: frozenset[str] = frozenset(
-    {
-        GENERIC_STRENGTHS_PLACEHOLDER.casefold(),
-        "a time the team will confirm",
-    }
-)
-
-
-def lifecycle_email_state(email_type: str, context: Mapping[str, Any]) -> Sufficiency:
-    """Whether this email's one evidence-backed claim has anything behind it.
-
-    Scoped per email TYPE, which is the per-field scope for this generator: an
-    email is one artifact and its claim is one field. Insufficient means the
-    deterministic template is sent instead, which makes no claim it cannot keep
-    and is the degradation path `lifecycle_email` already had for an outage.
-    """
-    required = _EMAIL_REQUIRED_CONTEXT.get(email_type)
-    if required is None:
-        return _ok()
-    key, empty_state = required
-    value = str((context or {}).get(key) or "").strip()
-    if value and value.casefold() not in _EMAIL_PLACEHOLDER_VALUES:
-        return _ok()
-    return _no(empty_state, f"{key} was empty or a placeholder")
-
-
-#: The ranking comments an outreach email personalises itself from.
-OUTREACH_EVIDENCE_KEYS: tuple[str, ...] = (
-    "skills_comment",
-    "experience_comment",
-    "role_comment",
-    "education_comment",
-)
-
-
-def outreach_state(candidate: Mapping[str, Any]) -> Sufficiency:
-    """Whether an outreach email has any recorded evidence to personalise from.
-
-    `next_round` outreach exists to tell a candidate WHY they are moving on. With
-    no comment on any of the four categories there is no why, and the previous
-    behaviour was to hand the model the sentence "No specific evidence was
-    recorded for this category." four times and ask it to highlight the
-    candidate's strengths from that. One of those emails is in the corpus this
-    module bans.
-    """
-    candidate = candidate or {}
-    if any(str(candidate.get(key) or "").strip() for key in OUTREACH_EVIDENCE_KEYS):
-        return _ok()
-    return _no(
-        "outreach_email.no_recorded_evidence",
-        "no ranking comment was recorded on any category",
-    )
-
-
-def outreach_evidence(candidate: Mapping[str, Any]) -> dict[str, str]:
-    """Only the categories that HAVE a comment, keyed as the prompt expects.
-
-    The absent ones are omitted rather than filled with a sentence saying they
-    are absent. A prompt that is told nothing about education writes nothing
-    about education; a prompt that is told "no evidence was recorded for
-    education" has been handed a sentence about the record and will sometimes
-    pass it on.
-    """
-    candidate = candidate or {}
-    return {
-        key: str(candidate.get(key)).strip()
-        for key in OUTREACH_EVIDENCE_KEYS
-        if str(candidate.get(key) or "").strip()
-    }
-
-
 # ── Self-checks that would otherwise be discovered in production ─────────────
 #
 # Module scope on purpose, and cheap: every one is a property of the constants
@@ -1074,4 +917,3 @@ assert all(len(phrase.split()) >= 3 for phrase in META_COMMENTARY_PHRASES), (
     "every banned phrase needs three words; agent_loop.banned_phrase_gate has a "
     "three-word floor and a shorter entry is dead weight"
 )
-assert all(key in EMPTY_STATE_COPY for _, key in _EMAIL_REQUIRED_CONTEXT.values())

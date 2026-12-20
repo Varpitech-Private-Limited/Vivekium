@@ -119,18 +119,15 @@ def test_the_invitation_carries_the_application_link_and_is_link_checked() -> No
     assert defects, "an invented address in this email must be a defect"
 
 
-def test_the_deterministic_invitation_never_claims_they_applied() -> None:
-    """The fallback body ships whenever the provider chain is down, so it is
-    the copy most likely to be sent on the worst day.
-
-    A person told they have applied will reasonably believe a decision is
+def test_the_invitation_never_claims_they_applied() -> None:
+    """A person told they have applied will reasonably believe a decision is
     already being made about them, and will wait for an answer that is never
     coming because there is no application.
     """
     from app.models.email_log import EMAIL_TYPE_DATABANK_INVITATION
     from app.services import lifecycle_email
 
-    subject, body = lifecycle_email.fallback_draft(
+    draft = lifecycle_email.draft(
         EMAIL_TYPE_DATABANK_INVITATION,
         {
             "candidate_name": "Asha",
@@ -139,6 +136,7 @@ def test_the_deterministic_invitation_never_claims_they_applied() -> None:
             "application_link": "https://app.vivekium.com/apply/abc",
         },
     )
+    subject, body = draft["subject"], draft["body"]
     lowered = f"{subject}\n{body}".lower()
     assert "https://app.vivekium.com/apply/abc" in body
     assert "you have not applied" in lowered
@@ -230,7 +228,7 @@ async def _invite(monkeypatch, job, pairs, link_ids=None):
     async def _fake_visible(session, user, job_id):
         return job
 
-    async def _fake_draft(email_type, context, session=None):
+    def _fake_draft(email_type, context):
         calls.setdefault("drafts", []).append((email_type, context))
         return {
             "subject": "An opening at Acme",

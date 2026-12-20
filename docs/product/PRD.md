@@ -16,7 +16,7 @@ Vivekium (Varpitech Private Limited, V-22; formerly ReadyPick) is a multi-tenant
 | Candidate | Applicants and sourced candidates | Reusable profile and resume, apply, take an invited assessment, track applications, message the company |
 | Business development | Vivekium BD users | Leads, AI-assisted reach, conversion of signed prospects into customers |
 
-The public site explains the evidence-led brief, who it serves and the three-step hiring flow, then shows pricing beside "Open a role". It also hosts registration, login, public job applications, outreach responses and employer pages.
+The public site explains the evidence-led brief, who it serves and the three-step hiring flow, then shows pricing beside "Open a role". It also hosts registration, login, public job applications and employer pages.
 
 ## 2. Principles
 
@@ -125,7 +125,7 @@ The **Tatva Assessment** is the process; the **V-HINT Analysis** is the document
 ## 11. Pipeline, communications and verification
 
 - **Stages** (server-validated): Sourced, Applied, Assessment Invited, Assessment In Progress, Assessment Completed, Shortlisted, Interview Scheduled, Interview Completed, Offer Extended, Joined, Rejected, Hold. Rejected and Joined are terminal; the system alone moves a candidate to In Progress and Completed. Every move writes append-only history and a candidate Update. Shortlisting is its own button on a completed assessment, not a "Move to" entry (client, 2026-07-28).
-- **Email.** One outbound writer and one configured provider (I-60), the company's connected mailbox for its own mail (W-45; recruiter-written mail is refused without one, automatic mail falls back to `contact@vivekium.com` under the company name, recorded as a fallback), idempotent per stage, claimed before sending. AI-drafted with a deterministic fallback, human-editable where composition is offered. All email goes through Amazon SES; security codes come from `noreply@vivekium.com` (I-20).
+- **Email.** One outbound writer and one configured provider (I-60), the company's connected mailbox for its own mail (W-45; recruiter-written mail is refused without one, automatic mail falls back to `contact@vivekium.com` under the company name, recorded as a fallback), idempotent per stage, claimed before sending. Fixed, reviewed templates (no model, no praise, no skill or evaluation content), human-editable where composition is offered. All email goes through Amazon SES; security codes come from `noreply@vivekium.com` (I-20).
 - **Background verification.** The candidate submits employers once, immutably; each hiring company runs its own verifications against that list. A request carries a reply address; a person reads the reply and marks Verified or Not verified; nothing infers a verdict. A candidate with declared employers cannot be moved to offer until each is verified; rejection is never blocked.
 - **Employer pages** list a company's in-window published jobs with a closed allowlist of fields.
 

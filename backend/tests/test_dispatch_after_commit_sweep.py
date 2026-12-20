@@ -59,7 +59,7 @@ LEGACY_CALL_SITES: dict[tuple[str, str], tuple[int, str]] = {
     # console (PLAN-p7 WP-B6) and support's `_notify` was converted in stage 3.
     # EMPTY since the stage 3 final sweeps (PLAN-p7 WP-B8): the four BGV
     # sends, the interview invitation, the staff and client invitations,
-    # outreach and the candidate's BGV inquiry all dispatch after commit.
+    # and the candidate's BGV inquiry all dispatch after commit.
 }
 
 #: (file relative to app/, the alias) -> proposed owner phase. The same

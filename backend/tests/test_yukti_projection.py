@@ -82,40 +82,6 @@ def test_malformed_tag_storage_reads_as_no_tags(stored) -> None:
     assert projection.evidence_tags(stored, NAMES) == []
 
 
-# ── Email strengths ──────────────────────────────────────────────────────────
-
-
-def test_an_email_prompt_receives_evidenced_skill_names_only() -> None:
-    tags = [
-        _skill(PYTHON),
-        _skill(KAFKA, "negative"),
-        {"kind": "role_fit", "text": "Payments platform owner", "polarity": "positive"},
-        _skill(SQL),
-        _skill(PYTHON),
-    ]
-    assert projection.strengths_for_prompt(tags, NAMES) == ["Python", "SQL"]
-
-
-def test_the_skill_list_reads_as_prose() -> None:
-    assert projection.skill_list_phrase([]) is None
-    assert projection.skill_list_phrase(["Python"]) == "Python"
-    assert projection.skill_list_phrase(["Python", "SQL"]) == "Python and SQL"
-    assert projection.skill_list_phrase(["Python", "SQL", "Kafka"]) == "Python, SQL and Kafka"
-
-
-def test_the_email_strengths_prose_names_skills_and_nothing_else() -> None:
-    from app.api import emails
-    from app.services import generation_sufficiency
-
-    link = SimpleNamespace(evidence_tags_json=[_skill(PYTHON), _skill(SQL)])
-    assert emails._strengths_prose(link, NAMES) == "- Evidenced on the resume: Python and SQL"
-    empty = SimpleNamespace(evidence_tags_json=[])
-    assert (
-        emails._strengths_prose(empty, NAMES)
-        == generation_sufficiency.GENERIC_STRENGTHS_PLACEHOLDER
-    )
-
-
 # ── Words ────────────────────────────────────────────────────────────────────
 
 

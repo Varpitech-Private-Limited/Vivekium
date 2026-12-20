@@ -2096,7 +2096,7 @@ async def _queue_databank_invitation(
     from app.models.email_log import EMAIL_TYPE_DATABANK_INVITATION  # noqa: PLC0415
     from app.services import email_outbox, lifecycle_email  # noqa: PLC0415
 
-    draft = await lifecycle_email.draft(
+    draft = lifecycle_email.draft(
         EMAIL_TYPE_DATABANK_INVITATION,
         {
             "candidate_name": candidate.full_name or "there",
@@ -2104,7 +2104,6 @@ async def _queue_databank_invitation(
             "company_name": company_name,
             "application_link": application_link,
         },
-        session=session,
     )
     log = await email_outbox.queue_candidate_email(
         session,

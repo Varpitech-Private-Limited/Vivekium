@@ -37,8 +37,8 @@ def send_assessment_invitation(link_id: str, actor_user_id: str | None = None):
     """Draft and queue the invitation email for one invited application.
 
     Dispatched AFTER the invitation commits (`services/assessment_invitations`),
-    so the conversation row this reads is always visible. Seconds of work: one
-    `email_composition` draft and one outbox row, so the mail queue. The commit
+    so the conversation row this reads is always visible. One fixed-template
+    draft and one outbox row, so the mail queue. The commit
     below is what dispatches the send (`email_outbox` uses
     `dispatch_after_commit`).
     """

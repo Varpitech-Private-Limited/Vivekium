@@ -792,7 +792,11 @@ async def schedule_interview(
                 "candidate_name": candidate.full_name or "there",
                 "job_title": job_title,
                 "company_name": tenant.name,
-                "scheduled_at": body.scheduled_at.isoformat(),
+                # Verbatim, never converted: a reformatted timezone is how
+                # somebody misses their interview.
+                "scheduled_at": body.scheduled_at.strftime(
+                    "%A %d %B %Y at %H:%M %Z"
+                ).strip(),
                 "notes": body.notes,
                 "ics_uid": ics_uid,
                 "interview_id": str(interview.id),

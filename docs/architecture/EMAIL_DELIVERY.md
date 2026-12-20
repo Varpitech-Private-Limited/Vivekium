@@ -44,7 +44,7 @@ Entry points:
 | `pickready.send_email` | staff and client invites, BGV, support, credits, outreach | `audit_log` |
 | `pickready.send_lifecycle_email` | candidate mail (confirmation, invitation, reminder, status) | `email_log` and `audit_log` |
 
-Templates: fixed security templates in `services/security_email`, tenant and default templates in `services/email_render`, AI drafts from `services/lifecycle_email` (prompts in `app/prompts/email_*.txt`).
+Templates: fixed security templates in `services/security_email`, tenant and default templates in `services/email_render`, the fixed candidate application templates in `services/lifecycle_email`, and one HTML layout (`email_render.text_to_html`). No model writes candidate email ([../spec/CANDIDATE_COMMUNICATIONS.md](../spec/CANDIDATE_COMMUNICATIONS.md) section 10).
 
 ## 4. Provider selection and configuration
 

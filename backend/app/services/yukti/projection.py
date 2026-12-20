@@ -41,9 +41,7 @@ __all__ = [
     "job_skills_view",
     "pre_grade_word",
     "provenance_words",
-    "skill_list_phrase",
     "status_word",
-    "strengths_for_prompt",
 ]
 
 # ── Words ────────────────────────────────────────────────────────────────────
@@ -216,30 +214,6 @@ def evidence_tags(tags_json: Any, names: Mapping[str, str]) -> list[dict[str, An
     for index, tag in enumerate(ordered):
         tag["shown_in_row"] = index < config.MAX_TAGS_SHOWN_IN_ROW
     return ordered
-
-
-def strengths_for_prompt(tags_json: Any, names: Mapping[str, str]) -> list[str]:
-    """The skills the resume EVIDENCED, by current name, for an email prompt.
-
-    Positive SKILL tags only: never a grade word, never a model-written tag,
-    never a number, so a candidate cannot reconstruct an internal rating from
-    the wording they receive.
-    """
-    if not isinstance(tags_json, list):
-        return []
-    found = (
-        names.get(str(tag.get("skill_id")))
-        for tag in tags_json
-        if isinstance(tag, Mapping)
-        and tag.get("kind") == config.TAG_KIND_SKILL
-        and tag.get("polarity") == config.POLARITY_POSITIVE
-    )
-    return _dedupe(name for name in found if name)
-
-
-def skill_list_phrase(names: Sequence[str]) -> str | None:
-    """"Python, SQL and Kafka", or None for no names."""
-    return _join(list(names)) or None
 
 
 # ── Provenance ───────────────────────────────────────────────────────────────

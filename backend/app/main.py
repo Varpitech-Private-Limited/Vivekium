@@ -39,7 +39,6 @@ from app.api import (
     job_status,
     jobs,
     matching,
-    outreach,
     pipeline,
     portal,
     proctoring,
@@ -202,7 +201,6 @@ app.include_router(jobs.router, prefix=f"{API_PREFIX}/jobs", tags=["jobs"])
 app.include_router(job_status.router, prefix=f"{API_PREFIX}/job-status", tags=["job-status"])
 app.include_router(candidates.router, prefix=f"{API_PREFIX}/candidates", tags=["candidates"])
 app.include_router(matching.router, prefix=f"{API_PREFIX}/matching", tags=["matching"])
-app.include_router(outreach.router, prefix=f"{API_PREFIX}/outreach", tags=["outreach"])
 app.include_router(dashboard.router, prefix=f"{API_PREFIX}/dashboard", tags=["dashboard"])
 app.include_router(portal.router, prefix=f"{API_PREFIX}/portal", tags=["portal"])
 app.include_router(telemetry.router, prefix=f"{API_PREFIX}/telemetry", tags=["telemetry"])

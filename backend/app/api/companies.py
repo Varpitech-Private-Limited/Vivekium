@@ -36,7 +36,7 @@ from app.api.deps import (
 )
 from app.core import cache
 from app.core.config import get_settings
-from app.models.company import Company, EmailTemplate, HiringManager
+from app.models.company import Company, HiringManager
 from app.models.compliance import (
     DOCUMENT_GROUPS,
     DOCUMENT_LABELS,
@@ -536,48 +536,6 @@ async def _latest_invites(
     return {row.user_id: row for row in rows}
 
 
-async def _ensure_invite_template(session: AsyncSession, tenant_id: uuid.UUID) -> None:
-    """Seed a minimal, tenant-EDITABLE `staff_invite` template on first use.
-
-    # ASSUMPTION: services/email_render.DEFAULT_TEMPLATES has no built-in
-    # `staff_invite` entry, so rendering would raise inside the worker and the
-    # invite email would never send. PRD §5 forbids *shipping fixed copy*, not
-    # having a starting point. This writes a bare v1 row and does nothing if
-    # one exists. (The company template editor that could change it was
-    # deleted in the Vivekium release, PLAN-p7 WP-B6: no screen called it.)
-    """
-    existing = (
-        await session.execute(
-            select(EmailTemplate.id).where(
-                EmailTemplate.tenant_id == tenant_id,
-                EmailTemplate.name == "staff_invite",
-            ).limit(1)
-        )
-    ).first()
-    if existing is not None:
-        return
-    session.add(
-        EmailTemplate(
-            tenant_id=tenant_id,
-            name="staff_invite",
-            subject="You've been invited to {{company_name}} on Vivekium",
-            body=(
-                "Hi {{full_name}},\n\n"
-                "{{invited_by}} has invited you to join {{company_name}} on "
-                "Vivekium as a {{role_label}}.\n\n"
-                "Accept your invitation here:\n\n{{invite_link}}\n\n"
-                "You'll sign in with Google or with an email and password, "
-                "Vivekium never asks you to set a separate password.\n\n"
-                "This link expires on {{expires_on}}.\n\n"
-                ", The {{company_name}} team"
-            ),
-            version=1,
-            is_active=True,
-        )
-    )
-    await session.flush()
-
-
 async def _issue_invite(
     session: AsyncSession,
     actor: CurrentUser,
@@ -615,7 +573,6 @@ async def _issue_invite(
     await session.flush()
 
     link = build_invite_link(get_settings().frontend_url, token)
-    await _ensure_invite_template(session, actor.tenant_id)
     # Rule 4: delivery is ALWAYS a dispatched task, never inline in the handler.
     # After the COMMIT: the link carries a token whose hash is written above,
     # and an invitation mailed for a rolled-back invite would open onto
