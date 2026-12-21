@@ -524,13 +524,13 @@ EMAIL_DISPATCH_QUEUED = "queued"
 async def _latest_invites(
     session: AsyncSession, tenant_id: uuid.UUID
 ) -> dict[uuid.UUID, StaffInvite]:
-    """Newest invite per staff user for this tenant (oldest-first scan means
-    the last write wins, i.e. the newest row survives)."""
+    """Newest invite per staff user for this tenant."""
     rows = (
         await session.execute(
             select(StaffInvite)
             .where(StaffInvite.tenant_id == tenant_id)
-            .order_by(StaffInvite.created_at)
+            .distinct(StaffInvite.user_id)
+            .order_by(StaffInvite.user_id, StaffInvite.created_at.desc())
         )
     ).scalars().all()
     return {row.user_id: row for row in rows}

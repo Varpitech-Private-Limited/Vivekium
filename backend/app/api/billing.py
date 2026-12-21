@@ -31,6 +31,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import (
     CurrentUser,
@@ -38,6 +39,7 @@ from app.api.deps import (
     get_tenant_db,
     require_capability,
 )
+from app.core import config
 from app.core.config import get_settings
 from app.core.db import get_session
 from app.models.billing import (
@@ -137,6 +139,13 @@ async def monthly_charges(
     ]
 
 
+async def _invoice_pdf(invoice: gst_invoice.Invoice) -> bytes:
+    """Rendered off the event loop, from values alone: no row reaches the thread.
+    The settings are read where they live, as the services read them."""
+    supplier = gst_invoice.supplier_from_settings(config.get_settings())
+    return await run_in_threadpool(gst_invoice.render_pdf, invoice, supplier)
+
+
 @router.get("/monthly/charges/{charge_id}/invoice")
 async def download_monthly_invoice(
     charge_id: uuid.UUID,
@@ -154,7 +163,7 @@ async def download_monthly_invoice(
     if charge is None:
         raise HTTPException(status_code=404, detail="No invoice for this charge")
     tenant = await _tenant_or_404(session, user.tenant_id)
-    pdf = monthly_plans.render_charge_invoice_pdf(charge, tenant)
+    pdf = await _invoice_pdf(monthly_plans.charge_invoice(charge, tenant))
     return Response(
         content=pdf,
         media_type="application/pdf",
@@ -641,8 +650,10 @@ async def download_credit_invoice(
     ):
         raise HTTPException(status_code=404, detail="No invoice for this purchase")
     tenant = await _tenant_or_404(session, user.tenant_id)
-    pdf = credit_packs.render_invoice_pdf(
-        purchase, tenant, await credit_packs.plan_name(session, purchase.pack_slug)
+    pdf = await _invoice_pdf(
+        credit_packs.purchase_invoice(
+            purchase, tenant, await credit_packs.plan_name(session, purchase.pack_slug)
+        )
     )
     filename = f"{purchase.invoice_number or purchase.id}.pdf"
     return Response(

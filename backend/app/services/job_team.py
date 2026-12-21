@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -128,8 +128,18 @@ def permission_list(
 
 async def colleague(session: AsyncSession, tenant_id: Any, user_id: Any) -> Colleague | None:
     """An active person of this company, or None."""
-    found = await _colleagues(session, tenant_id, "u.id = CAST(:uid AS uuid)", {"uid": str(user_id)})
+    found = await colleagues(session, tenant_id, [user_id])
     return found[0] if found else None
+
+
+async def colleagues(
+    session: AsyncSession, tenant_id: Any, user_ids: Sequence[Any]
+) -> list[Colleague]:
+    """Those of these people who are active in this company."""
+    return await _colleagues(
+        session, tenant_id, "u.id = ANY(CAST(:uids AS uuid[]))",
+        {"uids": [str(user_id) for user_id in user_ids]},
+    )
 
 
 async def who_might_hold(session: AsyncSession, job: Job, capability: str) -> list[Colleague]:

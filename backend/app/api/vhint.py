@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.api.assessment_reports import (
     _application_in_scope,
@@ -427,9 +428,9 @@ async def _download(
             )
         else:
             section = {"state": BGV_WITHHELD, "employers": []}
-        payload = pdf.render_analysis_pdf(report, section, **words)
+        payload = await run_in_threadpool(pdf.render_analysis_pdf, report, section, **words)
     else:
-        payload = pdf.render_qa_pdf(report, **words)
+        payload = await run_in_threadpool(pdf.render_qa_pdf, report, **words)
     # Written only once the bytes exist: a refused or failed render downloaded
     # nothing.
     await audit.record_action(

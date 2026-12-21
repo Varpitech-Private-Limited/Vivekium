@@ -419,14 +419,24 @@ def bill_to(tenant: Tenant) -> gst_invoice.BillTo:
 def render_invoice_pdf(
     purchase: CreditPurchase, tenant: Tenant, plan_name: str | None = None
 ) -> bytes:
+    """`purchase_invoice` as a PDF."""
+    from app.core.config import get_settings
+
+    return gst_invoice.render_pdf(
+        purchase_invoice(purchase, tenant, plan_name),
+        gst_invoice.supplier_from_settings(get_settings()),
+    )
+
+
+def purchase_invoice(
+    purchase: CreditPurchase, tenant: Tenant, plan_name: str | None = None
+) -> gst_invoice.Invoice:
     """The GST tax invoice for a settled purchase (§5.2, §7.3).
 
     Amounts and terms come from the STORED purchase row. Only the bill-to block
     is read live: a company that completes its billing details later gets them
     on the invoice it downloads.
     """
-    from app.core.config import get_settings
-
     if plan_name is not None:
         description = f"Vivekium reports: {plan_name}"
     elif purchase.pack_slug == LEGACY_STARTER_TOPUP_SLUG:
@@ -457,14 +467,11 @@ def render_invoice_pdf(
         if phrase is None
         else f"Unused reports are valid for {phrase} from the date of this invoice."
     ) + " Payment is due in full at purchase. This is a computer-generated invoice."
-    invoice = gst_invoice.build_invoice(
+    return gst_invoice.build_invoice(
         number=purchase.invoice_number or "",
         issued=gst_invoice.issue_date(purchase.paid_at or purchase.created_at),
         bill_to=bill_to(tenant),
         lines=lines,
         grand_total_inr=purchase.total_inr,
         terms=terms,
-    )
-    return gst_invoice.render_pdf(
-        invoice, gst_invoice.supplier_from_settings(get_settings())
     )

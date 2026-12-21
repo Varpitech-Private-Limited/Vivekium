@@ -41,14 +41,14 @@ async def dashboard_summary(
     # Every count below is computed over the jobs this person may see and
     # nothing else.
     scope = await job_access.scope(session, user, caps.VIEW_COMPANY_JOBS)
-    query = select(Job).where(
+    query = select(Job.id, Job.title).where(
         Job.tenant_id == user.tenant_id,
         Job.ratified_at.isnot(None),
         scope.clause(Job),
     )
     if job_id is not None:
         query = query.where(Job.id == job_id)
-    jobs = (await session.execute(query.order_by(Job.created_at.desc()))).scalars().all()
+    jobs = (await session.execute(query.order_by(Job.created_at.desc()))).all()
     if job_id is not None and not jobs:
         raise HTTPException(status_code=404, detail="Job not found")
 
