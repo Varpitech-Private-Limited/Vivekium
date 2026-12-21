@@ -16,6 +16,7 @@ Design authority: [../../DESIGN.md](../../DESIGN.md) and [../../PRODUCT.md](../.
 
 - Ask `can(...)` (`lib/permissions.ts`, `lib/use-permissions.ts`), never the role. Import `CAP.x`, not a string literal.
 - A resource-scoped answer from the server (`can_edit` on a payload) beats the capability list. A 403 refreshes the capability snapshot.
+- On a surface that belongs to one job, ask `useJobAccess(jobId).can(...)` (`lib/use-job-access.ts`), not the account's `can`: it reads `GET /jobs/{id}/access` and answers no until the server has. View, download, share and export are separate permissions. Team, role limits and approvals are drawn by `components/access/`, which takes a client (`lib/job-access-client.ts`, or the demo's) and may not import `lib/api`, except the share dialog.
 - A read-only sentence is rendered by `components/permission-notice.tsx` and nowhere else; it shows only when the user can view and genuinely cannot edit (`lib/read-only-messaging.test.ts`).
 
 ## Copy

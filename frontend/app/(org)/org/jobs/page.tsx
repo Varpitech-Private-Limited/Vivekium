@@ -1,9 +1,7 @@
 "use client";
 
-// Shared org jobs list (PRD v1.0, flat staff roles). Visible to every staff
-// member; all staff share one candidate pool. Creating a JD is gated by the
-// data-driven capability `create_job` (granted to every staff role), and a
-// created job is published directly, there is no approval chain to submit into.
+// The jobs this person may open: the ones they are on the team of, or every job
+// for somebody with company-wide access. The server decides which.
 
 import * as React from "react";
 import Link from "next/link";
@@ -38,6 +36,7 @@ export default function OrgJobsPage() {
   const { toast } = useToast();
   const { can } = usePermissions();
   const canCreate = can(CAP.createJob);
+  const canArchive = can(CAP.deleteJob);
 
   const [jobs, setJobs] = React.useState<Job[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -93,7 +92,7 @@ export default function OrgJobsPage() {
     </Button>
   ) : undefined;
 
-  const archiveButton = (job: Job) => (
+  const archiveButton = (job: Job) => canArchive ? (
     <Button
       variant="ghost"
       size="sm"
@@ -107,7 +106,7 @@ export default function OrgJobsPage() {
       )}
       {job.archived_at ? "Restore" : "Archive"}
     </Button>
-  );
+  ) : null;
 
   return (
     <div>
@@ -133,7 +132,7 @@ export default function OrgJobsPage() {
         <EmptyState
           icon={Briefcase}
           title="No jobs yet"
-          description="Every job you create appears here with its posting window and candidates."
+          description="Jobs appear here when you are added to the team."
           action={createButton}
         />
       ) : (
@@ -153,7 +152,7 @@ export default function OrgJobsPage() {
                   <TableHead>Role type</TableHead>
                   <TableHead>Posting</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  {canArchive ? <TableHead className="text-right">Actions</TableHead> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -185,9 +184,9 @@ export default function OrgJobsPage() {
                         <StatusBadge status={job.status} />
                       )}
                     </TableCell>
-                    <TableCell className="text-right">
-                      {archiveButton(job)}
-                    </TableCell>
+                    {canArchive ? (
+                      <TableCell className="text-right">{archiveButton(job)}</TableCell>
+                    ) : null}
                   </TableRow>
                 ))}
               </TableBody>

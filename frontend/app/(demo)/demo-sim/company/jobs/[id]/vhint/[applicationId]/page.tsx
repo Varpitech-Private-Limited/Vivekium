@@ -7,10 +7,12 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Download } from "lucide-react";
 
+import { JobApprovalsCard } from "@/components/access/job-approvals";
 import { EmptyState, InlineError, LoadingRows, Section } from "@/components/page-primitives";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { VHintReportView } from "@/components/vhint/report";
+import { demoJobApprovals } from "@/lib/demo-sim/access";
 import { findCandidate } from "@/lib/demo-sim/actions";
 import { day } from "@/lib/demo-sim/format";
 import { advanceForCompany, employersToAsk, NEXT_STEP, recordDecision, sendCheck } from "@/lib/demo-sim/hiring";
@@ -24,6 +26,7 @@ import { downloadText } from "../../../../../_components/use-candidate";
 import { useAction } from "../../../_parts/use-action";
 import { JobNotFound, useJob } from "../../../_parts/use-job";
 
+const DECISION = ["hiring_decision"] as const;
 const GROUPS = [
   { key: "said", title: "Said by the candidate", empty: "The candidate's own words are not held for this sample." },
   { key: "confirmed", title: "Confirmed by someone else", empty: "Nothing has been confirmed by anybody else yet." },
@@ -31,7 +34,8 @@ const GROUPS = [
 ] as const;
 
 export default function VHintReportPage() {
-  const { applicationId } = useParams<{ applicationId: string }>();
+  const { id, applicationId } = useParams<{ id: string; applicationId: string }>();
+  const approvals = React.useMemo(() => demoJobApprovals(id, applicationId), [id, applicationId]);
   const found = useJob();
   const loaded = useLoaded();
   const { busy, error, run } = useAction();
@@ -90,6 +94,7 @@ export default function VHintReportPage() {
           ))}
         </div>
       </Section>
+      <JobApprovalsCard key={me?.id} client={approvals} workflows={DECISION} can={(capability) => holds(me, capability)} />
       <ChecksCard application={application} candidate={candidate} mayAsk={holds(me, "manage_bgv")} />
     </div>
   );

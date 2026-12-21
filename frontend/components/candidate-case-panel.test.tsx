@@ -51,7 +51,7 @@ function openTab(name: string) {
 
 describe("CandidateCasePanel", () => {
   it("opens on the messages thread for the candidate it was given", () => {
-    render(<CandidateCasePanel candidateId="cand-1" candidateName="Asha" />);
+    render(<CandidateCasePanel can={() => true} candidateId="cand-1" candidateName="Asha" />);
     expect(screen.getByTestId("messages").textContent).toBe(
       "messages:cand-1:Asha"
     );
@@ -61,7 +61,7 @@ describe("CandidateCasePanel", () => {
   });
 
   it("hands the same candidate id to both verification panels", () => {
-    render(<CandidateCasePanel candidateId="cand-1" />);
+    render(<CandidateCasePanel can={() => true} candidateId="cand-1" />);
     openTab("Background verification");
     expect(screen.getByTestId("bgv-verification").textContent).toBe(
       "verification:cand-1"
@@ -71,18 +71,27 @@ describe("CandidateCasePanel", () => {
     );
   });
 
+  it("offers only the tabs this job allows, and opens on the first of them", () => {
+    render(<CandidateCasePanel candidateId="cand-1" can={(code) => code === "view_bgv"} />);
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Background verification"]);
+    expect(screen.getByTestId("bgv-verification")).toBeTruthy();
+    // Status is not findings, and neither opens the messages.
+    expect(screen.queryByTestId("bgv-results")).toBeNull();
+    expect(screen.queryByTestId("messages")).toBeNull();
+  });
+
   it("shows project evidence on its own tab", () => {
-    render(<CandidateCasePanel candidateId="cand-1" />);
+    render(<CandidateCasePanel can={() => true} candidateId="cand-1" />);
     openTab("Projects");
     expect(screen.getByTestId("projects").textContent).toBe("projects:cand-1");
   });
 
   it("returns to the requested tab when the candidate changes", () => {
-    const { rerender } = render(<CandidateCasePanel candidateId="cand-1" />);
+    const { rerender } = render(<CandidateCasePanel can={() => true} candidateId="cand-1" />);
     openTab("Background verification");
     expect(screen.getByTestId("bgv-verification")).toBeTruthy();
 
-    rerender(<CandidateCasePanel candidateId="cand-2" />);
+    rerender(<CandidateCasePanel can={() => true} candidateId="cand-2" />);
     expect(screen.queryByTestId("bgv-verification")).toBeNull();
     expect(screen.getByTestId("messages").textContent).toBe("messages:cand-2:");
   });

@@ -52,7 +52,7 @@ afterEach(() => {
 describe("AssessmentVideoSection", () => {
   it("names no mode for a session taken in the one mode there is", async () => {
     apiGet.mockResolvedValue(access());
-    render(<AssessmentVideoSection linkId="link-1" />);
+    render(<AssessmentVideoSection canDownload linkId="link-1" />);
     expect(await screen.findByText("Ready")).toBeTruthy();
     expect(screen.queryByText("Assessment mode")).toBeNull();
     expect(screen.queryByText("Conversational")).toBeNull();
@@ -63,7 +63,7 @@ describe("AssessmentVideoSection", () => {
     apiGet.mockResolvedValue(
       access({ assessment_mode: "video_interview", assessment_mode_label: "Video interview" })
     );
-    render(<AssessmentVideoSection linkId="link-1" />);
+    render(<AssessmentVideoSection canDownload linkId="link-1" />);
     expect(await screen.findByText(LEGACY_FORMAT_NOTE)).toBeTruthy();
     // The recording itself is still offered, exactly as before.
     expect(screen.getByRole("button", { name: /Preview video/i })).toBeTruthy();
@@ -83,7 +83,7 @@ describe("AssessmentVideoSection", () => {
         preview_available: false,
       })
     );
-    render(<AssessmentVideoSection linkId="link-1" />);
+    render(<AssessmentVideoSection canDownload linkId="link-1" />);
     expect(await screen.findByText("No video was recorded for this assessment.")).toBeTruthy();
     expect(screen.queryByText("Not started")).toBeNull();
   });
@@ -98,7 +98,7 @@ describe("AssessmentVideoSection", () => {
         duration_seconds: null,
       })
     );
-    render(<AssessmentVideoSection linkId="link-1" />);
+    render(<AssessmentVideoSection canDownload linkId="link-1" />);
     expect(await screen.findByText(/has not reported progress/)).toBeTruthy();
     expect(screen.getByText(/Last updated/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Retry processing/i })).toBeNull();
@@ -115,13 +115,13 @@ describe("AssessmentVideoSection", () => {
         can_retry: true,
       })
     );
-    render(<AssessmentVideoSection linkId="link-1" />);
+    render(<AssessmentVideoSection canDownload linkId="link-1" />);
     expect(await screen.findByRole("button", { name: /Retry processing/i })).toBeTruthy();
     cleanup();
     apiGet.mockResolvedValue(
       access({ download_available: false, download_blocked_reason: "view-only retention" })
     );
-    render(<AssessmentVideoSection linkId="link-1" />);
+    render(<AssessmentVideoSection canDownload linkId="link-1" />);
     expect(await screen.findByText("view-only retention")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Download video/i })).toBeNull();
   });
@@ -136,7 +136,7 @@ describe("AssessmentVideoSection", () => {
     const revokeObjectURL = vi.fn();
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
 
-    const { container, unmount } = render(<AssessmentVideoSection linkId="link-1" />);
+    const { container, unmount } = render(<AssessmentVideoSection canDownload linkId="link-1" />);
     fireEvent.click(await screen.findByRole("button", { name: /Preview video/i }));
 
     expect(await screen.findByText(/Loading the video/)).toBeTruthy();
@@ -158,7 +158,7 @@ describe("AssessmentVideoSection", () => {
     apiGet.mockResolvedValue(access());
     apiPost.mockResolvedValue({ url: "https://s3.example/v.mp4", expires_in_seconds: 60, disposition: "inline" });
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 403 })));
-    const { container } = render(<AssessmentVideoSection linkId="link-1" />);
+    const { container } = render(<AssessmentVideoSection canDownload linkId="link-1" />);
     fireEvent.click(await screen.findByRole("button", { name: /Preview video/i }));
     await waitFor(() =>
       expect(toastApi.toast).toHaveBeenCalledWith(

@@ -388,6 +388,10 @@ export function homePathForRole(role: Role): string {
     // interview_manager fell through to /login until 2026-09-29, which sent a
     // signed-in Interview Manager back to the sign-in page.
     case "interview_manager":
+    case "chro":
+    case "cxo":
+    case "coordinator":
+    case "bgv_officer":
       return "/org";
     // A leader signs in to write: their three fields are the one thing they do
     // here, and every other page is theirs to read (W-54).

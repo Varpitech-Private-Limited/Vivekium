@@ -14,6 +14,11 @@ export type Role =
   | "ceo"
   | "md"
   | "functional_head"
+  // Added 2026-12-21 (role-based permissions and job access).
+  | "chro"
+  | "cxo"
+  | "coordinator"
+  | "bgv_officer"
   | "candidate"
   // Business Development: ReadyPick's own sales staff. Platform staff, so
   // tenant_id is always null on this user.
@@ -202,7 +207,11 @@ export type StaffRole =
   | "interview_manager"
   | "ceo"
   | "md"
-  | "functional_head";
+  | "functional_head"
+  | "chro"
+  | "cxo"
+  | "coordinator"
+  | "bgv_officer";
 
 /** Row from GET /companies/departments (the leadership release, spec 13). */
 export interface Department {

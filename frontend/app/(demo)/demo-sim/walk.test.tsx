@@ -218,10 +218,10 @@ describe("the company and provider pages", () => {
   it("adds a person under the company's own role name", async () => {
     await open("./company/hiring-team/page.tsx");
     fireEvent.click(screen.getByRole("button", { name: "Add team member" }));
-    await screen.findByLabelText(/^Role/);
+    await screen.findByLabelText(/^Role(?! limits)/);
     // The form control behind the list: opening the list in a dialog never settles in jsdom.
     const role = document.querySelector("form select") as HTMLSelectElement;
-    expect([...role.options].map((option) => option.textContent).slice(-10)).toEqual(["Founder", "Chairman", "CEO", "MD", "Functional Head", "CFO", "CHRO", "CTO", "CXO", "Custom role"]);
+    expect([...role.options].map((option) => option.textContent).slice(-10)).toEqual(["Founder", "Chairman", "CEO", "MD", "CHRO", "CXO", "Functional Head", "CFO", "CTO", "Custom role"]);
     fireEvent.change(role, { target: { value: "custom" } });
     expect(await screen.findByLabelText(/^Works like/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));

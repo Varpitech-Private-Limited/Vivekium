@@ -51,8 +51,9 @@ afterEach(() => {
 });
 
 it("publishes a job with its description and skills saved, and no step for leaders", async () => {
+  update((draft) => void (draft.session.company = "p-manager"));
   await open(<JobPage />, FLEET);
-  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Job description", "Candidates"]);
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Job description", "Team", "Candidates"]);
   // The preview a candidate would read has the JD's own skills and never the internal lists.
   const preview = screen.getByRole("heading", { name: "Final Job Posting" }).closest("section, [class*=rounded]") as HTMLElement;
   expect(preview.textContent).toContain("System design");
@@ -79,6 +80,7 @@ it("a candidate cannot apply before the job is published, and is in the pipeline
   fireEvent.click(button("Submit application"));
   await waitFor(() => expect(getState().applications[0].jobId).toBe("job-fleet"));
 
+  update((draft) => void (draft.session.company = "p-recruiter"));
   await open(<JobPage />, FLEET, "tab=candidates");
   expect(screen.getByText("John Doe")).toBeTruthy();
   expect(getState().emails[0]).toMatchObject({ template: "candidate_applied", toName: "John Doe" });

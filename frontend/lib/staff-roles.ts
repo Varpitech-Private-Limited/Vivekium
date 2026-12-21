@@ -12,8 +12,9 @@
  * Two shapes, as on the server:
  *   - the operational CHAIN, where a role manages every role strictly below
  *     it (Company Owner, then Company Admin beside HR Head, then Recruiter,
- *     Hiring Manager, Interviewer);
- *   - the leadership LEAVES (CEO, MD, Functional Head), directly beneath the
+ *     Hiring Manager, Interviewer), with the Coordinator and BGV / Compliance
+ *     beside the Interviewer: they manage nobody;
+ *   - the leadership LEAVES (CEO, MD, CHRO, CXO, Functional Head), beneath the
  *     Company Owner, managed by the owner and nobody else, managing nobody.
  */
 import type { Role, StaffRole } from "@/lib/types";
@@ -30,6 +31,10 @@ export const COMPANY_ROLE_LABELS: Record<StaffRole | "client", string> = {
   ceo: "CEO",
   md: "MD",
   functional_head: "Functional Head",
+  chro: "CHRO",
+  cxo: "CXO",
+  coordinator: "HR / TA Coordinator",
+  bgv_officer: "BGV / Compliance",
 };
 
 /** Other names a company gives a leadership seat. The seat works exactly like
@@ -37,7 +42,7 @@ export const COMPANY_ROLE_LABELS: Record<StaffRole | "client", string> = {
  * rest for one department as a Functional Head does (W-54). */
 export const PRESET_TITLES: Partial<Record<StaffRole, readonly string[]>> = {
   ceo: ["Founder", "Chairman"],
-  functional_head: ["CFO", "CHRO", "CTO", "CXO"],
+  functional_head: ["CFO", "CTO"],
 };
 
 /** What a custom role can work like, where the role's own name would mislead. */
@@ -77,7 +82,7 @@ export function roleGroups(
   };
   return [
     group("Hiring team", CHAIN_ORDER),
-    group("Company leaders", ["ceo", "md"], true),
+    group("Company leaders", ["ceo", "md", "chro", "cxo"], true),
     group("Department heads", ["functional_head"]),
   ].filter((item) => item.seats.length > 0);
 }
@@ -89,18 +94,22 @@ const CHAIN_RANK: Partial<Record<Role, number>> = {
   hr_manager: 1,
   recruiter: 2,
   hiring_manager: 3,
+  coordinator: 4,
   interview_manager: 4,
+  bgv_officer: 4,
 };
 
 /** The leadership leaves, in the order the dropdown lists them. */
-export const LEADERSHIP_ROLES: readonly StaffRole[] = ["ceo", "md", "functional_head"];
+export const LEADERSHIP_ROLES: readonly StaffRole[] = ["ceo", "md", "chro", "cxo", "functional_head"];
 
 const CHAIN_ORDER: readonly StaffRole[] = [
   "recruitment_manager",
   "hr_manager",
   "recruiter",
+  "coordinator",
   "hiring_manager",
   "interview_manager",
+  "bgv_officer",
 ];
 
 /** Whether this role belongs to exactly one department (spec 13.2). The

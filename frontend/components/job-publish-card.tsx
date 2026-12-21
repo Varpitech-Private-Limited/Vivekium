@@ -40,8 +40,6 @@ import {
 
 import { apiGet, apiPost } from "@/lib/api";
 import type { Job } from "@/lib/types";
-import { CAP } from "@/lib/permissions";
-import { usePermissions } from "@/lib/use-permissions";
 import { cn } from "@/lib/utils";
 import { ReadOnlyNotice } from "@/components/permission-notice";
 import { ErrorState, InlineError, LoadingRows } from "@/components/page-primitives";
@@ -104,8 +102,11 @@ export function JobPublishCard({
   onPublished,
   onSetup,
   className,
+  canPublish,
 }: {
   jobId: string;
+  /** Whether this person may publish THIS job. */
+  canPublish: boolean;
   /** The job as the page last read it, for the public link and closure. */
   job?: Job | null;
   /** Bump to re-read the checklist after a JD or skills change. */
@@ -118,8 +119,6 @@ export function JobPublishCard({
   className?: string;
 }) {
   const { toast } = useToast();
-  const { can } = usePermissions();
-  const canPublish = can(CAP.publishJob);
 
   const [setup, setSetup] = React.useState<JobSetupStatus | null>(null);
   const [loading, setLoading] = React.useState(true);

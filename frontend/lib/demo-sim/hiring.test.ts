@@ -214,12 +214,13 @@ describe("people in the workspace", () => {
       return holds(workspace(s).me, capability);
     };
     expect(may("p-owner", "manage_departments")).toBe(true);
-    expect(may("p-hr", "publish_job")).toBe(false);
+    expect(may("p-manager", "publish_job")).toBe(false);
+    expect(may("p-hr", "publish_job")).toBe(true);
     expect(may("p-recruiter", "publish_job")).toBe(true);
     expect(may("p-hr", "manage_departments")).toBe(false);
     expect(may("p-interviewer", "edit_job_description")).toBe(false);
     expect(may("nobody", "edit_job_description")).toBe(false);
-    s.session.company = "p-manager";
+    s.session.company = "p-interviewer";
     expect(() => recordDecision(s, "app-jane-backend", "Hold", "Because")).toThrow("does not record the decision");
   });
 

@@ -43,6 +43,9 @@ vi.mock("@/components/export-xlsx-button", () => ({
   ),
 }));
 
+const account = vi.hoisted(() => ({ can: () => true }));
+vi.mock("@/lib/use-permissions", () => ({ usePermissions: () => account }));
+
 import { DashboardSummaryView, exportRows } from "./dashboard-summary";
 
 const ORDER = [
@@ -77,6 +80,9 @@ function route(path: string) {
       { id: "j2", title: "Data Analyst", department: "" },
     ]);
   }
+  if (path === "/jobs/j2/access") {
+    return Promise.resolve({ permissions: ["view_dashboard"], job_role: null, reach: "company" });
+  }
   if (path === "/dashboard/summary") return Promise.resolve(ALL);
   if (path === "/dashboard/summary?job_id=j2") return Promise.resolve(ONE);
   return Promise.reject(new Error(`unexpected ${path}`));
@@ -87,6 +93,18 @@ beforeEach(() => {
   api.apiGet.mockReset().mockImplementation(route);
   nav.replace.mockReset();
   nav.search = "";
+});
+
+describe("export", () => {
+  it("needs its own permission, asked of the chosen job", async () => {
+    render(<DashboardSummaryView />);
+    expect(await screen.findByRole("button", { name: "Export .xlsx" })).toBeTruthy();
+    cleanup();
+    nav.search = "job=j2";
+    render(<DashboardSummaryView />);
+    await screen.findByRole("table");
+    expect(screen.queryByRole("button", { name: "Export .xlsx" })).toBeNull();
+  });
 });
 
 describe("the dashboard", () => {

@@ -50,7 +50,8 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `bd.ts`), so
 
 - A change the server would refuse throws. `act` then saves nothing, and `useRun()` in `_components/workspace.tsx` shows the reason.
 - `holds(member, "view_staff")` answers a permission. `useWorkspace()` gives the current person, their company and `can(...)`. `<CompanyPage needs={[...]}>` explains a page to a role that may not open it.
-- `GRANTS` is the demo's only permission list, for hiring and management. It copies the table in [docs/ROLES.md](../../../docs/ROLES.md); a test compares the two.
+- `GRANTS` is the demo's only permission list, for hiring and management. It copies `_MATRIX` in the server's `services/capabilities.py`; a test compares it with the table in [docs/ROLES.md](../../../docs/ROLES.md).
+- `access.ts` answers the interfaces of `lib/job-access.ts` (job teams, role limits, approvals), so the demo draws the product's own `components/access/`. It does not hide a job from people outside its team.
 - `roleTitle` is the company's own name for a seat ("Founder", "CFO") and grants nothing. Show it with `titleOf(member)`.
 - A company's departments are `workspace.departments`, changed only by `addDepartment`, `renameDepartment` and `removeDepartment`. A job picks from them.
 - A company leader has their own leadership input; a department has one, whoever heads it. Read it with `leaderInput(state, leader)`. It is for ranking and the assessment, never for creating or publishing a job.

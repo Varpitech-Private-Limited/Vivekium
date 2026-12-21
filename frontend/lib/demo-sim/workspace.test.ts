@@ -6,12 +6,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { advance, agreeToAssessment, finishAssessment, moveStage } from "./actions";
 import { STATUS_LABEL } from "@/lib/intelligence";
 import { OVERVIEW, sampleMetric } from "./intelligence";
+import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
 import { createSeed } from "./seed";
 import { PLANS, addMonths } from "./seed-workspace";
 import { act, getState, resetDemo } from "./store";
 import type { DemoState } from "./types";
 import {
   CAPABILITIES,
+  ROLE_COLUMNS,
   acceptInvite,
   addDepartment,
   adjustReports,
@@ -63,7 +65,10 @@ const invite = (change = {}) => ({ name: "Zoya Sample", email: "zoya.sample@nort
 describe("permissions", () => {
   it("match the table in docs/ROLES.md, cell by cell", () => {
     const doc = readFileSync(resolve(__dirname, "../../../docs/ROLES.md"), "utf8");
-    const roles: CompanyRole[] = ["client", "recruitment_manager", "hr_manager", "recruiter", "hiring_manager", "interview_manager", "ceo", "md", "functional_head"];
+    // The column order is the document's own, by the names people read.
+    const head = doc.match(/^\| Permission \|(.+)\|\s*$/m)?.[1].split("|").map((name) => name.trim()) ?? [];
+    const roles = head.map((name) => ROLE_COLUMNS.find((role) => COMPANY_ROLE_LABELS[role] === name) as CompanyRole);
+    expect([...roles].sort()).toEqual([...ROLE_COLUMNS].sort());
     const rows = [...doc.matchAll(/^\| `(\w+)` \|(.+)\|\s*$/gm)].map(([, name, cells]) => ({ name, cells: cells.split("|").map((cell) => cell.trim()) })).filter((row) => row.cells.length === roles.length);
     expect(rows.length).toBeGreaterThan(40);
     // "yes*" is a grant the ceiling refuses, so the person does not have it.

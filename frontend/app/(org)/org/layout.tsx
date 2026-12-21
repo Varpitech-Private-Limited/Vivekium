@@ -8,6 +8,7 @@ import Link from "next/link";
 
 import {
   Briefcase,
+  CheckCheck,
   Compass,
   CreditCard,
   FileText,
@@ -21,6 +22,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 
+import { APPROVE_CAPABILITIES } from "@/lib/job-access";
 import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
 import { apiGet } from "@/lib/api";
@@ -143,6 +145,9 @@ export default function OrgLayout({
     // does not carry, so `hasCapability` cannot see it. The page asks the
     // server what this person may do and renders scoped or full.
     { href: "/org/candidates", label: "Candidates", icon: Users2, group: "Hiring" },
+    APPROVE_CAPABILITIES.some(hasCapability)
+      ? { href: "/org/approvals", label: "Approvals", icon: CheckCheck, group: "Hiring" }
+      : null,
     { href: "/org/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Insights" },
     hasCapability(CAP.viewIntelligenceDashboards)
       ? { href: "/org/intelligence", label: "Intelligence", icon: Gauge, group: "Insights" }

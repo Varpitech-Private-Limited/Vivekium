@@ -26,6 +26,21 @@ afterEach(() => {
 });
 
 describe("StatusActions", () => {
+  it("offers only the moves this person may make on this job", () => {
+    render(
+      <StatusActions
+        {...props}
+        status="assessment_completed"
+        options={options}
+        canMoveTo={(stage) => stage === "shortlisted"}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Shortlist" })).toBeTruthy();
+    cleanup();
+    render(<StatusActions {...props} status="assessment_completed" options={options} canMoveTo={() => false} />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("offers Shortlist after a completed assessment, the only way forward", async () => {
     render(<StatusActions {...props} status="assessment_completed" options={options} />);
     fireEvent.click(screen.getByRole("button", { name: "Shortlist" }));

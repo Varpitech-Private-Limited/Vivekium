@@ -148,6 +148,10 @@ const PORTAL_BY_ROLE: Record<string, string> = {
   ceo: "/org",
   md: "/org",
   functional_head: "/org",
+  chro: "/org",
+  cxo: "/org",
+  coordinator: "/org",
+  bgv_officer: "/org",
 };
 
 const PORTALS = ["/admin", "/bd", "/org", "/portal"];

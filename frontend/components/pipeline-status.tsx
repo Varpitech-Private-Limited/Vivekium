@@ -92,6 +92,7 @@ export function StatusActions({
   allowed,
   options,
   candidateName,
+  canMoveTo = () => true,
   onChanged,
 }: {
   linkId: string;
@@ -106,6 +107,8 @@ export function StatusActions({
    */
   options?: TransitionOption[];
   candidateName: string;
+  /** Which of the legal moves this person may make on this job. */
+  canMoveTo?: (stage: string) => boolean;
   onChanged?: () => void;
 }) {
   const { toast } = useToast();
@@ -161,22 +164,23 @@ export function StatusActions({
     );
   }
 
+  const permitted = menu.filter((option) => canMoveTo(option.status));
   return (
     <>
       {/* Shortlisting is its own action, not a "Move to" entry (client,
           2026-07-28). It is the only way on from a completed assessment to
           interview and offer. */}
-      {status === "assessment_completed" ? (
+      {status === "assessment_completed" && canMoveTo("shortlisted") ? (
         <Button size="sm" disabled={busy} onClick={() => void commit("shortlisted")}>
           Shortlist
         </Button>
       ) : null}
-      {status === "offer_extended" ? (
+      {status === "offer_extended" && permitted.length ? (
         <Button variant="outline" size="sm" disabled={busy} onClick={() => setOffer("accepted")}>
           Offer outcome
         </Button>
       ) : null}
-      <DropdownMenu>
+      {permitted.length ? <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="sm" className="gap-1" disabled={busy}>
             {busy ? (
@@ -188,7 +192,7 @@ export function StatusActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {menu.map((option) => (
+          {permitted.map((option) => (
             <DropdownMenuItem
               key={option.status}
               onSelect={() => {
@@ -202,7 +206,7 @@ export function StatusActions({
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
-      </DropdownMenu>
+      </DropdownMenu> : null}
 
       {offer ? (
         <OfferDialog
