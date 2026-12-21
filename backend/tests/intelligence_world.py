@@ -50,9 +50,24 @@ async def _in(tenant_id: uuid.UUID | None, work: Callable[[Any], Awaitable[Any]]
         await factory.kw["bind"].dispose()
 
 
+_MADE: list["Company"] = []
+
+
+def drop_companies() -> None:
+    """Remove every company a test made; the shared database outlives this module."""
+    while _MADE:
+        company = _MADE.pop()
+        for statement in (
+            "DELETE FROM approval_requests WHERE tenant_id = :t", "DELETE FROM job_assignments WHERE tenant_id = :t",
+            "DELETE FROM jobs WHERE tenant_id = :t", "DELETE FROM tenants WHERE id = :t",
+        ):
+            company.sql(statement)
+
+
 class Company:
     def __init__(self, role: Role = Role.client) -> None:
         self.id = uuid.uuid4()
+        _MADE.append(self)
         self.sql(
             "INSERT INTO tenants (id, name, domain, spf_dkim_status) VALUES (:t, :n, :d, 'pending')",
             n=f"Intelligence {self.id.hex[:8]}", d=f"{self.id.hex[:12]}.test",

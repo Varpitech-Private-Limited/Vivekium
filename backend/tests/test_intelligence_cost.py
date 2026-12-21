@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Iterator
 
 import pytest
 
@@ -10,7 +11,7 @@ from app.services import intelligence_config
 from app.services.intelligence_config import ConfigurationConflict, ConfigurationRefused
 from app.services.intelligence_cost import months
 from tests.dashboard_world import SKIP_REASON, schema_is_current
-from tests.intelligence_world import Company, at, run
+from tests.intelligence_world import Company, at, drop_companies, run
 
 pytestmark = pytest.mark.skipif(not run(schema_is_current()), reason=SKIP_REASON)
 
@@ -18,8 +19,9 @@ NOVEMBER = {"since": "2026-11-01", "until": "2026-11-30"}
 
 
 @pytest.fixture
-def co() -> Company:
-    return Company()
+def co() -> Iterator[Company]:
+    yield Company()
+    drop_companies()
 
 
 def _team(co: Company, *, amount: int = 100000, method: str = "requisition_count") -> None:

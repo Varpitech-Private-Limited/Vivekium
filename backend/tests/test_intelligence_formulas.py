@@ -5,6 +5,8 @@ in Asia/Kolkata (`intelligence_world.NOW`).
 """
 from __future__ import annotations
 
+from typing import Iterator
+
 import pytest
 from sqlalchemy import event
 
@@ -12,14 +14,15 @@ from app.models.enums import Role
 from app.services import intelligence_dictionary as dictionary
 from app.services.intelligence_dictionary import METRICS, SECTIONS
 from tests.dashboard_world import SKIP_REASON, schema_is_current
-from tests.intelligence_world import NOW, Company, at, run
+from tests.intelligence_world import NOW, Company, at, drop_companies, run
 
 pytestmark = pytest.mark.skipif(not run(schema_is_current()), reason=SKIP_REASON)
 
 
 @pytest.fixture
-def co() -> Company:
-    return Company()
+def co() -> Iterator[Company]:
+    yield Company()
+    drop_companies()
 
 
 # ── The dictionary ───────────────────────────────────────────────────────────
@@ -555,6 +558,7 @@ def test_every_measure_opens_its_panel(metric_id: str, world: Company) -> None:
 
 @pytest.fixture(scope="module")
 def world() -> Company:
+    drop_companies()
     company = Company()
     asha = company.person(Role.recruiter, "Asha")
     job = company.job(positions=4)

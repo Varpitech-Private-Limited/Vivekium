@@ -382,7 +382,7 @@ def test_company_wide_surfaces_are_refused(caller: Caller, world: World) -> None
         f"{V1}/billing/overview",
         f"{V1}/companies/me/staff",
         f"{V1}/companies/me/compliance-documents",
-        f"{V1}/intelligence/dashboards",
+        f"{V1}/intelligence/alerts",
     ):
         assert fh.get(path).status_code == 403, path
 

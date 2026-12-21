@@ -1,8 +1,8 @@
 """Lifecycle telemetry emission (Master Directive Part 2 section 5.1).
 
 Every candidate-job lifecycle milestone emits one `telemetry_events` row via
-`emit`. The rows feed the metric engines in services/metrics.py and, later,
-the dashboard tiers and nudge agents Part 2 sections 2 and 5.2 describe.
+`emit`. The Intelligence Dashboard does not read them: it reads the pipeline's
+own history and `services/intelligence_events`.
 
 WHAT IS WIRED TODAY, AND WHAT IS NOT
 ------------------------------------

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from typing import Iterator
 
 import pytest
 from sqlalchemy import text
@@ -18,7 +19,7 @@ from app.services import intelligence_requisitions as requisitions
 from tests.dashboard_world import (  # noqa: F401 -- fixtures
     SKIP_REASON, caller, no_permission_cache, schema_is_current, sessions,
 )
-from tests.intelligence_world import Company, _in, at, run
+from tests.intelligence_world import Company, _in, at, drop_companies, run
 
 pytestmark = pytest.mark.skipif(not run(schema_is_current()), reason=SKIP_REASON)
 
@@ -44,8 +45,9 @@ class Api:
 
 
 @pytest.fixture
-def co() -> Company:
-    return Company()
+def co() -> Iterator[Company]:
+    yield Company()
+    drop_companies()
 
 
 @pytest.fixture
@@ -150,6 +152,18 @@ def test_the_requisition_form_reads_names_only(api: Api, co: Company) -> None:
     co.configure("priority_values", names="P1, P2")
     assert api("GET", f"{INTEL}/requisition-options")["priorities"] == ["P1", "P2"]
     api.as_(co.person(Role.interview_manager, "Ivan"))("GET", f"{INTEL}/requisition-options", 403)
+
+
+def test_the_alerts_ladder_stays(api: Api, co: Company) -> None:
+    """18 hours nudges, 24 alerts, 48 escalates; the worst comes first."""
+    job = co.job()
+    for hours in (20, 30, 60):
+        link = co.application(job)
+        co.sql("UPDATE job_candidate_links SET created_at = now() - make_interval(hours => :h) WHERE id = :l",
+               h=hours, l=link)
+    alerts = {a["id"]: a["severity"] for a in api("GET", f"{INTEL}/alerts")["alerts"]}
+    assert {k: alerts[k] for k in ("hm-review-escalation", "hm-review-alert", "hm-review-nudge")} == {
+        "hm-review-escalation": "red", "hm-review-alert": "red", "hm-review-nudge": "amber"}
 
 
 # ── Configuration and expenses ───────────────────────────────────────────────
