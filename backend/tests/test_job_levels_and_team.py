@@ -60,7 +60,7 @@ CREATE_BODY = {
 def test_the_five_levels_in_order_everywhere() -> None:
     assert spec.JOB_GRADES == ("Entry Level", "Junior", "Managerial", "Leadership", "CXO")
     assert typing.get_args(job_schemas.JobLevel) == spec.JOB_GRADES
-    path = pathlib.Path(__file__).parents[1] / "alembic/versions/0155_jobs_levels_and_team.py"
+    path = pathlib.Path(__file__).parents[1] / "alembic/versions/0159_jobs_levels_and_team.py"
     module = importlib.util.module_from_spec(
         found := importlib.util.spec_from_file_location("m0155", path)
     )

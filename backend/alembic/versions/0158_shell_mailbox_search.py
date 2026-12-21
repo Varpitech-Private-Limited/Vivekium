@@ -21,8 +21,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0155_shell_mailbox_search"
-down_revision = "0154_leadership_three_fields"
+revision = "0158_shell_mailbox_search"
+down_revision = "0157_assess_preparation_no_hold"
 branch_labels = None
 depends_on = None
 

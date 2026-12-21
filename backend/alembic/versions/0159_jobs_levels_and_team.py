@@ -1,6 +1,6 @@
 """Job levels renamed, and the per-job hiring team.
 
-Revision ID: 0155_jobs_levels_and_team
+Revision ID: 0159_jobs_levels_and_team
 Revises: 0154_leadership_three_fields
 
 Owner walkthrough 2026-12-21.
@@ -27,8 +27,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "0155_jobs_levels_and_team"
-down_revision = "0154_leadership_three_fields"
+revision = "0159_jobs_levels_and_team"
+down_revision = "0158_shell_mailbox_search"
 branch_labels = None
 depends_on = None
 
