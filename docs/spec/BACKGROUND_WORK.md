@@ -56,7 +56,7 @@ An unreachable endpoint with no timeout does not fail, it hangs, which silently 
 
 | Queue | Holds | Consumed by |
 |---|---|---|
-| `waiting-person` | Work a person watches: security codes, project parsing, question writing, SWOT and skills drafts, leadership drafts, voice transcription | `worker` (120 s) |
+| `waiting-person` | Work a person watches: security codes, project parsing, question writing, skills drafts, leadership drafts, voice transcription | `worker` (120 s) |
 | `mail` | Every outbound message | `worker` (120 s) |
 | `scoring` | Assessment scoring, the proctoring report, coding submissions | `worker-long` (900 s) |
 | `bulk` | Matching, profile scoring, resume parsing, indexing, BGV replies, video processing | `worker-long` (900 s) |

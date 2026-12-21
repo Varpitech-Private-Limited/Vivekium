@@ -6,6 +6,8 @@
 **Classification:** Proprietary & Confidential — Internal + Controlled Client Disclosure
 **Document type:** Operating doctrine, decision engine specification, and delivery standard
 
+**Note (2026-12-21):** the owner removed the Role SWOT from the Vivekium platform (register W-57). Section 18, the SWOT parts of sections 19 and 20 and Appendix B are kept here as source text only; nothing in the product runs them. See [../history/removal-swot-2026-12-21.md](../history/removal-swot-2026-12-21.md).
+
 ---
 
 ## DOCUMENT CONTROL

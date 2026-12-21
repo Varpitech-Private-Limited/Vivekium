@@ -4,7 +4,7 @@ Owner spec 2026-09-29, sections 20 and 21.
 
 WHAT IT IS FOR (owner 2026-12-20, W-54). Ranking candidates, and writing and
 scoring their assessment. Never drafting, saving or publishing a job: Sutra's
-skills draft and the SWOT draft do not read it.
+skills draft does not read it.
 
 TWO READS, NEVER CONFUSED
 -------------------------

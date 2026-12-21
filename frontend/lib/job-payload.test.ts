@@ -36,7 +36,7 @@ const completeForm: JobFormValues = {
 
 describe("buildJobCreatePayload", () => {
   it("creates a draft and carries no way to publish from the create call", () => {
-    // Publishing is its own gated step (PUBLISH_JOB plus saved JD, SWOT and
+    // Publishing is its own gated step (PUBLISH_JOB plus saved JD and
     // skills). A create body that could still ask for it is how a job went
     // live with no skills and no index.
     const payload = buildJobCreatePayload(completeForm);

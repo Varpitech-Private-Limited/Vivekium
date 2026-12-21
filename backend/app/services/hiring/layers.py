@@ -9,7 +9,7 @@
              Owner: the client's HR Manager / CHRO. Captured once per client,
              reusable across every role that client posts.
                         | constrains
-    LAYER 3  ROLE SWOT INTELLIGENCE
+    LAYER 3  ROLE INTAKE INTELLIGENCE
              Owner: the Hiring Manager for that specific role. Captured once
              per job, before the JD goes live.
                         | produces

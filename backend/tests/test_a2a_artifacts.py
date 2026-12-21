@@ -98,7 +98,7 @@ def test_allowed_agents_defaults_to_the_declared_consumers_not_to_everyone() -> 
     artifact = _matrix()
     assert identity.VAADA in artifact.allowed_agents
     assert identity.MITI in artifact.allowed_agents
-    assert identity.BODHA not in artifact.allowed_agents
+    assert identity.YUKTI not in artifact.allowed_agents
 
 
 def test_provenance_is_derived_from_the_refs_not_asserted_by_the_producer() -> None:
@@ -206,7 +206,7 @@ def test_verification_returns_a_verdict_the_loop_can_consume() -> None:
     """A second accept/reject shape would mean the downstream check is the one
     verifier whose rejection cannot be fed back to a retry."""
     verdict = artifacts.verify_for_consumer(
-        _matrix(), identity.BODHA, tenant_id=TENANT
+        _matrix(), identity.SUTRA, tenant_id=TENANT
     )
     critique = verdict.to_critique()
     assert not critique.ok

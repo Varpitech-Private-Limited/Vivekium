@@ -14,7 +14,7 @@ snapshot. The questions record the digest of the contract they were written
 against, and the start compares it with the contract it locks, regenerating
 before the first answer when the two differ.
 
-It never reads the job description, the SWOT or anything carrying
+It never reads the job description or anything carrying
 compensation. The contract is what every candidate is assessed against;
 the job description is recruiter-edited text.
 

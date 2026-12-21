@@ -6,14 +6,6 @@ import type { Application, DemoEmail, Job } from "./types";
 export const JOB_GRADES = ["Non-Managerial", "Managerial", "Leadership", "CXO"] as const;
 export const BUCKETS = { must: "Must-have", nice: "Nice-to-have", behavioural: "Behavioural" } as const;
 export type Bucket = keyof typeof BUCKETS;
-export const SWOT = {
-  strengths: "Strengths",
-  weaknesses: "Weaknesses",
-  opportunities: "Opportunities",
-  threats: "Threats",
-} as const;
-export type SwotKey = keyof typeof SWOT;
-
 /** The job's V-HINT settings: reviewed by the hiring manager, then locked. */
 export interface AnalysisSettings {
   grade: string;
@@ -38,7 +30,6 @@ export interface JobSetup {
   linkAt: string | null;
   skills: Record<Bucket, string[]>;
   skillsSaved: boolean;
-  swot: Record<SwotKey, string>;
   analysis: AnalysisSettings;
 }
 
@@ -78,7 +69,6 @@ export const newSetup = (): JobSetup => ({
   linkAt: null,
   skills: { must: [], nice: [], behavioural: [] },
   skillsSaved: false,
-  swot: { strengths: "", weaknesses: "", opportunities: "", threats: "" },
   analysis: newAnalysis(),
 });
 
@@ -96,13 +86,6 @@ const FLEET: Job = {
 };
 
 export const hiringJobs = (ago: Ago): Job[] => [{ ...structuredClone(FLEET), postedAt: ago(3) }];
-
-const SWOT_SAMPLE: JobSetup["swot"] = {
-  strengths: "The role owns a service customers notice every day.\nA small team with room to decide how it works.",
-  weaknesses: "It asks for both system design and steady operations, which few people have done together.",
-  opportunities: "Engineers from payments and telecom have solved the same kind of problem.",
-  threats: "Long notice periods are common for people at this level.",
-};
 
 const OUTCOMES = [
   "Settlement runs without a manual step",
@@ -139,7 +122,6 @@ function fleetSetup(): JobSetup {
     reportingTo: "Head of Engineering",
     skills: { must: ["System design", "Team leadership", "Event queues"], nice: ["Device data"], behavioural: ["Clear writing", "Calm under pressure"] },
     skillsSaved: true,
-    swot: { ...SWOT_SAMPLE },
     analysis: { ...newAnalysis(), grade: "Leadership", workMode: "Hybrid", location: "Bengaluru" },
   };
 }
@@ -151,7 +133,6 @@ function backendSetup(job: Job): JobSetup {
     grade: "Non-Managerial",
     reportingTo: "Engineering Manager",
     skills: { must: ["Python", "PostgreSQL", "System design"], nice: ["Event queues"], behavioural: ["Ownership", "Clear writing"] },
-    swot: { ...SWOT_SAMPLE },
     analysis: {
       grade: "Senior", outcomes: [...OUTCOMES], payMin: "2400000", payMax: "3600000", joiningDays: "60", workMode: "Hybrid", location: "Bengaluru", joinStay: JOIN_STAY, locked: true,
     },

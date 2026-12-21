@@ -63,7 +63,7 @@ export default function NewJobPage() {
   };
 
   return (
-    <DemoPage title="Create a job" description="Draft the description, edit it and save the draft. The SWOT, the skills and publishing follow on the job page.">
+    <DemoPage title="Create a job" description="Draft the description, edit it and save the draft. The skills and publishing follow on the job page.">
       {holds(me, "create_job") ? (
         <form onSubmit={save} noValidate className="max-w-4xl space-y-6">
           <Section title="Position"><JobDetailsFields details={details} onChange={setDetails} checked={checked} /></Section>

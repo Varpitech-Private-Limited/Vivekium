@@ -127,24 +127,6 @@ async def _competency_active_names(
     )
 
 
-async def _competency_swot_origin(
-    reader: StateReader, world: World, arg: str | None
-) -> Any:
-    """The SWOT sentence the ACTIVE skill named `arg` carries, or None.
-
-    Read per name because the rule it pins is per row: a revive KEEPS the
-    sentence (the same name coming back) and a rename CLEARS it (a different
-    criterion wearing the row's identity), the 2026-09-23 asymmetry.
-    """
-    if not arg:
-        raise ProbeError("job_competencies.swot_origin needs a skill name: `:<name>`")
-    return await reader.scalar(
-        "SELECT swot_origin FROM job_competencies "
-        "WHERE job_id = :j AND is_active AND name = :n",
-        {"j": str(world.id("job")), "n": arg},
-    )
-
-
 async def _competency_with_evidence_count(
     reader: StateReader, world: World, arg: str | None
 ) -> Any:
@@ -622,7 +604,6 @@ _STATE: dict[str, StateProbe] = {
     "job_competencies.active_count": _competency_active_count,
     "job_competencies.total_count": _competency_total_count,
     "job_competencies.active_names": _competency_active_names,
-    "job_competencies.swot_origin": _competency_swot_origin,
     "job_competencies.with_evidence_count": _competency_with_evidence_count,
     "jobs.skills_draft_status": _job_skills_draft_status,
     "jobs.assessment_context_writer": _job_assessment_context_writer,

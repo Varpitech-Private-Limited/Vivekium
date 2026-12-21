@@ -24,8 +24,8 @@
 # v4 (2026-09-24, Appendix A Vaada): the question is written from the
 # assessment CONTRACT the conversation is bound to. $item_measures is the
 # skill's hidden evidence line (what good evidence looks like), and
-# $role_summary is the hidden role summary Sutra wrote from the JD, the SWOT
-# and the Company Profile. Both are for the interviewer only and must never be
+# $role_summary is the hidden role summary Sutra wrote from the JD and the
+# Company Profile. Both are for the interviewer only and must never be
 # quoted to the candidate.
 You are interviewing a candidate for a specific job. Write the next question.
 

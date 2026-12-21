@@ -33,7 +33,8 @@ refuses unless the connection is a superuser, a BYPASSRLS role, or in
 
 | Table | Pilot rows | Why it stays | Written by |
 |---|---|---|---|
-| `job_swot_intakes` | 3 | the reporting authority's intake transcripts (Role Intake, deleted 2026-09-20) | nothing |
+| `job_swot_intakes` | 3 | the reporting authority's intake transcripts (Role Intake, deleted 2026-09-20); the Job SWOT itself was removed 2026-12-21 (register W-57) | nothing; no model maps it since 2026-12-21 |
+| `job_swot_analyses` | not counted | the Job SWOT documents customers wrote and edited; removed 2026-12-21 (W-57); the release before still read it during the rollout | nothing; no model maps it; dropped by register Pending change 32 |
 | `job_matching_categories` | on 2 jobs | the retired matching categories (D2); old reports rendered them | nothing; the `JobMatchingCategory` model still maps it |
 | `job_scorecard_bindings` | as found | when a frozen matrix was bound (renamed from the Company DNA bindings by 0088) | nothing; the contract snapshot replaced it |
 | `portable_evidence_items` | not counted | the retired portable layer (change request 23) | nothing |
@@ -46,6 +47,8 @@ refuses unless the connection is a superuser, a BYPASSRLS role, or in
 | Column | Pilot state | Why it stays |
 |---|---|---|
 | `jobs.level` | 30 rows set | data present; read and written by nothing |
+| `jobs.swot_completed_at`, `jobs.skills_drafted_swot_version`, `job_competencies.swot_origin` | not counted | the removed Job SWOT (W-57); unmapped since 2026-12-21, dropped by register Pending change 32 |
+| `role_permissions` rows for `edit_swot`, and `swot` in the evidence ledger's `source_type` CHECK | as seeded | the capability and source left the code on 2026-12-21; the release before asks for the grant during a rollout (the 0154 rule) |
 | `jobs.matching_categories_finalized_at` | as found | the retired category review stamp |
 | `job_competencies.dimension`, `evidence_sources`, `assessment_method`, `weight`, `threshold_json`, `disqualifier`, `anchor_key` | as found | the seven-stage derivation; old reports and evaluations reference them |
 | `job_candidate_links.match_score`, `match_rationale`, `match_breakdown_json`, `tier`, `prescreen_grade` | 0 links on pilot | the retired matcher's reading; 0122 carried scored rows across as `legacy` Yukti readings |

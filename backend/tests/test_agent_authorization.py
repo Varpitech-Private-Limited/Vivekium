@@ -14,12 +14,12 @@ This tests the AUTHORIZATION of an agent action, through the same
 layer, not a parallel one).
 
 It is NOT a test of the Part A pipeline running. It cannot be, and saying so
-precisely matters: `services/agents/identity.py` maps all six named agents
-onto the OLD runtime surfaces (`AGENT_SWOT`, `AGENT_SKILLS`, `AGENT_RANKING`,
+precisely matters: `services/agents/identity.py` maps all five named agents
+onto the OLD runtime surfaces (`AGENT_SKILLS`, `AGENT_RANKING`,
 `AGENT_INTERVIEWER`, `AGENT_SCORING`, `AGENT_PPI_REPORT`), and no live path
 calls `services/hiring`, `services/miti` or `services/siddhi` yet. So what is
 proven here is that the authorization gate refuses an over-reaching agent
-action, for every one of the six names, whichever module eventually executes
+action, for every one of the five names, whichever module eventually executes
 behind it. Whoever activates Part A inherits the gate; they do not inherit a
 claim that Part A ran.
 """
@@ -128,14 +128,11 @@ def test_the_same_agent_under_a_hiring_manager_may_write_them() -> None:
         assert result.decision is rbac.Decision.ALLOW, capability
 
 
-# ── Every one of the six, against an attempt to exceed its principal ─────────
+# ── Every one of the five, against an attempt to exceed its principal ────────
 
 #: Each named agent, the principal it plausibly runs under, and one capability
 #: that principal does not hold. RBAC 34 requires the attempt to fail for each.
 OVERREACH_CASES: tuple[tuple[str, Role, str], tuple, ...] = (
-    # Bodha runs the SWOT session for a Hiring Manager. Under a Recruiter it
-    # must not write the SWOT, which is Hiring-Manager-controlled (10.4).
-    (permissions.AGENT_BODHA, Role.recruiter, caps.EDIT_SWOT),
     (permissions.AGENT_SUTRA, Role.recruiter, caps.EDIT_MUST_HAVE_SKILLS),
     # Yukti grades resumes. It holds no write capability at all, so every one
     # of these is refused at the declaration step, before the human's
@@ -217,7 +214,7 @@ def test_an_agent_cannot_cross_a_tenant_boundary(agent: str) -> None:
         user_id=HIRING_MANAGER, tenant_id=TENANT_A, role=Role.hiring_manager, agent=agent
     )
     result = rbac.authorize_agent_action(
-        principal, agent, caps.EDIT_SWOT, _job(tenant=TENANT_B), granted=True
+        principal, agent, caps.EDIT_MUST_HAVE_SKILLS, _job(tenant=TENANT_B), granted=True
     )
     assert result.decision is rbac.Decision.NOT_FOUND
 
@@ -225,16 +222,16 @@ def test_an_agent_cannot_cross_a_tenant_boundary(agent: str) -> None:
 def test_an_agent_is_bound_to_its_principals_assigned_job() -> None:
     """RBAC 34: "constrained to the Hiring Manager's tenant AND assigned job
     scope". A Hiring Manager's agent reaches the job they own and no other."""
-    principal = _principal(Role.hiring_manager, permissions.AGENT_BODHA)
+    principal = _principal(Role.hiring_manager, permissions.AGENT_SUTRA)
     mine = rbac.authorize_agent_action(
-        principal, permissions.AGENT_BODHA, caps.EDIT_SWOT, _job(), granted=True
+        principal, permissions.AGENT_SUTRA, caps.EDIT_MUST_HAVE_SKILLS, _job(), granted=True
     )
     assert mine.decision is rbac.Decision.ALLOW
 
     somebody_elses = rbac.authorize_agent_action(
         principal,
-        permissions.AGENT_BODHA,
-        caps.EDIT_SWOT,
+        permissions.AGENT_SUTRA,
+        caps.EDIT_MUST_HAVE_SKILLS,
         _job(job_id=OTHER_JOB, assignments=frozenset()),
         granted=True,
     )
@@ -277,7 +274,7 @@ def test_a_principal_cannot_be_built_for_an_agent_with_no_human() -> None:
     """
     with pytest.raises(ValueError, match="human principal"):
         rbac.Principal(
-            user_id=None, tenant_id=TENANT_A, role=Role.recruiter, agent="bodha"
+            user_id=None, tenant_id=TENANT_A, role=Role.recruiter, agent="sutra"
         )
 
 
@@ -288,7 +285,7 @@ def test_an_agent_action_must_name_the_agent_it_was_authorized_as() -> None:
     caller could borrow a permissive agent's principal for a restrictive
     agent's action.
     """
-    principal = _principal(Role.hiring_manager, permissions.AGENT_BODHA)
+    principal = _principal(Role.hiring_manager, permissions.AGENT_YUKTI)
     result = rbac.authorize_agent_action(
         principal, permissions.AGENT_SUTRA, caps.EDIT_MUST_HAVE_SKILLS, _job(), granted=True
     )
@@ -304,7 +301,7 @@ def test_a_human_request_is_not_run_through_the_agent_gate() -> None:
     )
     assert human.is_agent_action is False
     result = rbac.authorize_agent_action(
-        human, permissions.AGENT_BODHA, caps.EDIT_SWOT, _job(), granted=True
+        human, permissions.AGENT_SUTRA, caps.EDIT_MUST_HAVE_SKILLS, _job(), granted=True
     )
     assert result.decision is rbac.Decision.DENY
     assert result.reason == "agent_principal_mismatch"
@@ -318,7 +315,7 @@ def test_an_unregistered_agent_holds_nothing() -> None:
         agent="something_new",
     )
     result = rbac.authorize_agent_action(
-        principal, "something_new", caps.EDIT_SWOT, _job(), granted=True
+        principal, "something_new", caps.EDIT_MUST_HAVE_SKILLS, _job(), granted=True
     )
     assert result.decision is rbac.Decision.DENY
     assert result.reason == "agent_not_declared_for_capability"
@@ -340,7 +337,7 @@ def test_the_tool_grants_are_unchanged_and_still_enforced() -> None:
 
 
 def test_the_named_agents_map_onto_runtime_surfaces_that_exist() -> None:
-    """The six names are identity metadata over the runtime ids in
+    """The five names are identity metadata over the runtime ids in
     `AGENT_TOOLS`. This asserts the mapping is not dangling, which is what
     would otherwise make the tool boundary silently empty for a named agent.
     """

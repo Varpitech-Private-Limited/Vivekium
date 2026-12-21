@@ -242,7 +242,6 @@ PROTECTED_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("PATCH", "/jobs/{job_id}/nice-to-have", caps.EDIT_NICE_TO_HAVE_SKILLS),
     ("PATCH", "/jobs/{job_id}/behavioural", caps.EDIT_BEHAVIOURAL_COMPETENCIES),
     ("PATCH", "/jobs/{job_id}/philosophy", caps.EDIT_JOB_PHILOSOPHY),
-    ("PATCH", "/jobs/{job_id}/swot", caps.EDIT_SWOT),
     ("PATCH", "/jobs/{job_id}/rubrics", caps.EDIT_EVALUATION_RUBRICS),
     ("GET", "/jobs/{job_id}/candidates", caps.VIEW_REVIEW_SCREEN),
     ("GET", "/jobs/{job_id}/reports", caps.VIEW_CANDIDATE_REPORTS),
@@ -643,7 +642,8 @@ def test_hiring_manager_edits_criteria_until_the_lock_not_until_finalization(
     the contract, and they lock at the FIRST CANDIDATE START. Finalization and
     publication alone freeze nothing, so an unlocked job's criteria stay the
     Hiring Manager's to correct. The rule this replaces refused them from
-    FINALIZED on, which also refused every SWOT edit once skills were saved."""
+    FINALIZED on, which also refused every job-philosophy edit once skills
+    were saved."""
     client = _client(_jobs(state))
     for capability in sorted(caps.HIRING_MANAGER_CONTROLLED - {caps.FINALIZE_ROLE_DEFINITION}):
         method, path = ROUTE_FOR_CAPABILITY[capability]
@@ -651,8 +651,8 @@ def test_hiring_manager_edits_criteria_until_the_lock_not_until_finalization(
 
 
 def test_the_lock_refuses_the_contract_capabilities_and_nothing_else() -> None:
-    """A started assessment locks exactly what writes the contract. The SWOT
-    and the job philosophy stay editable: the contract is the immutable
+    """A started assessment locks exactly what writes the contract. The job
+    philosophy stays editable: the contract is the immutable
     snapshot, whatever happens to the documents it was drafted from."""
     client = _client(_jobs(JobLifecycleState.PUBLISHED.value, locked=True))
     for capability in sorted(caps.HIRING_MANAGER_CONTROLLED - {caps.FINALIZE_ROLE_DEFINITION}):
@@ -768,7 +768,6 @@ INTERVIEW_MANAGER_MUST_NOT: tuple[str, ...] = (
     caps.EDIT_NICE_TO_HAVE_SKILLS,
     caps.EDIT_BEHAVIOURAL_COMPETENCIES,
     caps.EDIT_JOB_PHILOSOPHY,
-    caps.EDIT_SWOT,
     caps.EDIT_EVALUATION_RUBRICS,
     caps.PUBLISH_JOB,
     caps.UPDATE_PIPELINE_STATUS,

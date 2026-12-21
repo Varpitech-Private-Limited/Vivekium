@@ -1,7 +1,7 @@
 """The job approval chain is gone. This keeps it gone.
 
 Vivekium release (PLAN-p1 3.9). A job goes live through ONE route,
-`POST /jobs/{id}/publish`, behind the JD, the saved SWOT and the saved skills.
+`POST /jobs/{id}/publish`, behind the JD and the saved skills.
 Deleted, all of it:
 
 * the routes: the hand-off to the Hiring Manager, `submit`, `approve`, the

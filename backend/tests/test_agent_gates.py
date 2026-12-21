@@ -17,48 +17,6 @@ from app.services.agents import escalation, gates, identity
 from app.services.safety import actions
 from app.services.verification import base as verification
 
-# ── Bodha ────────────────────────────────────────────────────────────────────
-
-GOOD_SWOT = {
-    "strengths": ["deep payments domain"],
-    "weaknesses": ["no platform team"],
-    "opportunities": ["new market"],
-    "threats": ["attrition in the squad"],
-    "context_covered": list(gates.REQUIRED_ROLE_CONTEXT),
-    "sources": ["reporting authority interview 2026-08-20"],
-    "contradictions": [{"id": "c1", "critical": True, "resolved": True}],
-}
-
-
-def test_a_complete_swot_passes() -> None:
-    assert gates.bodha_gate(GOOD_SWOT).passed
-
-
-def test_a_swot_with_no_sources_fails() -> None:
-    """A SWOT with no provenance is indistinguishable from one a model invented,
-    and the matrix built from it inherits the invention silently."""
-    swot = dict(GOOD_SWOT, sources=[])
-    verdict = gates.bodha_gate(swot)
-    assert not verdict.passed
-    assert "no_sources_recorded" in {f.issue for f in verdict.findings}
-
-
-def test_an_unresolved_critical_contradiction_fails() -> None:
-    """Two conflicting statements about what the role is for produce a matrix
-    that is wrong in a way no later stage can detect."""
-    swot = dict(GOOD_SWOT, contradictions=[{"id": "c1", "critical": True, "resolved": False}])
-    assert not gates.bodha_gate(swot).passed
-
-
-def test_uncovered_role_context_is_recorded() -> None:
-    """A quadrant full of adjectives about the team tells Sutra nothing about
-    what the person will be measured on."""
-    swot = dict(GOOD_SWOT, context_covered=["role_objectives"])
-    verdict = gates.bodha_gate(swot)
-    assert not verdict.passed
-    assert "role_context_not_covered" in {f.issue for f in verdict.findings}
-
-
 # ── Sutra ────────────────────────────────────────────────────────────────────
 
 
@@ -439,9 +397,9 @@ def test_an_unknown_escalation_reason_is_refused() -> None:
 def test_a_failed_gate_becomes_an_escalation_carrying_its_instructions() -> None:
     """The findings are already written as instructions, so a person reading one
     knows what to do."""
-    verdict = gates.bodha_gate(dict(GOOD_SWOT, sources=[]))
+    verdict = gates.sutra_gate(dict(GOOD_MATRIX, covered_requirements=[]))
     raised = escalation.from_verdict(
-        verdict, uncertainty="whether the role context is trustworthy"
+        verdict, uncertainty="whether the matrix covers the role"
     )
     assert raised is not None
     assert raised.human_must_resolve
@@ -452,7 +410,7 @@ def test_a_passing_gate_raises_nothing() -> None:
     """An escalation for a sound output trains a recruiter to ignore the queue."""
     assert (
         escalation.from_verdict(
-            gates.bodha_gate(GOOD_SWOT), uncertainty="whether the intake is sound"
+            gates.sutra_gate(GOOD_MATRIX), uncertainty="whether the matrix is sound"
         )
         is None
     )

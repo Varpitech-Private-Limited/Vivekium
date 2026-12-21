@@ -12,8 +12,7 @@ THREE PARTS, AND WHAT EACH ONE PROVES
    runs with the model doubled at the router boundary, over inputs seeded
    with a sentinel in every place compensation lives: `jobs.compensation_json`,
    the application's `validation_json` (current and expected CTC), the parsed
-   resume's `current_ctc`, a resume line, a job description line and a SWOT
-   sentence. Neither the sentinel token nor the amount may appear in anything
+   resume's `current_ctc`, a resume line and a job description line. Neither the sentinel token nor the amount may appear in anything
    sent. There is no `PENDING` state: a call that sends resume, JD or answer text
    needs a CANARY, and the five that were once pending (TEST-01) have one.
 3. THE GUARD ITSELF. `compensation_guard` unit cases, in both directions: pay
@@ -72,18 +71,12 @@ PROMPT_BUILDERS: dict[str, Builder] = {
     ),
     # ── Phase 2: Yukti, and what Phase 2 registers for others (C7) ──────────
     "app/services/yukti/judge.py::judge_batch": Builder(
-        "Phase 2 WP-A", "saved skills, saved SWOT needs, JD, anonymised resumes", CANARY
+        "Phase 2 WP-A", "saved skills, frozen leadership needs, JD, anonymised resumes", CANARY
     ),
     "app/services/resume_parsing.py::extract_structured_fields": Builder(
         "Phase 2 WP-B",
         "the resume text, through compensation_guard.redact_text",
         CANARY,
-    ),
-    "app/services/swot_analysis.py::draft": Builder(
-        "Phase 1 (orchestrator hunk, applied at the stage 2 integration)",
-        "job fields and the JD markdown, redacted",
-        CANARY,
-        "build_context strips compensation keys and redacts jd_document, benefits, about_company, work_life",
     ),
     "app/services/jd_generation.py::generate_job_description": Builder(
         "Phase 1",
@@ -97,9 +90,9 @@ PROMPT_BUILDERS: dict[str, Builder] = {
     # ── Phase 1: Sutra ──────────────────────────────────────────────────────
     "app/services/hiring/sutra.py::draft_skills._execute": Builder(
         "Phase 1 (orchestrator hunk, applied at the stage 2 integration)",
-        "JD markdown, SWOT and company profile, each redacted",
+        "JD markdown and company profile, each redacted",
         CANARY,
-        "sutra._payload redacts job_description, the SWOT sections and the company profile sections",
+        "sutra._payload redacts job_description and the company profile sections",
     ),
     "app/services/hiring/sutra.py::build_context._execute": Builder(
         "Phase 1 (orchestrator hunk, applied at the stage 2 integration)",
@@ -386,16 +379,6 @@ async def _seed_yukti_world() -> tuple[fx.World, uuid.UUID]:
                 )
                 await session.execute(
                     text(
-                        "UPDATE job_swot_analyses SET weaknesses = :we WHERE job_id = :j"
-                    ),
-                    {
-                        "we": fx.SWOT["weaknesses"]
-                        + f" The salary budget is capped at {AMOUNT} ({SENTINEL}).",
-                        "j": w.job,
-                    },
-                )
-                await session.execute(
-                    text(
                         "INSERT INTO candidates (id, tenant_id, full_name, email, consent_databank) "
                         "VALUES (:c, :t, 'Canary Candidate', :e, false)"
                     ),
@@ -426,8 +409,8 @@ async def _seed_yukti_world() -> tuple[fx.World, uuid.UUID]:
 
 
 async def test_the_yukti_prompt_carries_no_compensation(monkeypatch) -> None:
-    """The real path: `score_links` builds the job context from the contract,
-    the saved SWOT and the JD, anonymises and redacts the resume, and calls the
+    """The real path: `score_links` builds the job context from the contract
+    and the JD, anonymises and redacts the resume, and calls the
     router. Every compensation source is seeded with the sentinel."""
     from app.models import JobCandidateLink, Profile
     from app.models.job import Job
@@ -519,20 +502,6 @@ def _job_namespace() -> SimpleNamespace:
         work_life="Hybrid.",
         benefits="Health cover.",
     )
-
-
-async def test_the_swot_prompt_carries_no_compensation(monkeypatch) -> None:
-    from app.services import swot_analysis
-
-    router = CapturingRouter(
-        lambda task, messages: json.dumps(
-            {"strengths": "a", "weaknesses": "b", "opportunities": "c", "threats": "d"}
-        )
-    )
-    _install(monkeypatch, router)
-
-    await swot_analysis.draft(None, _job_namespace())
-    _assert_no_pay(router)
 
 
 def _leadership_context_with_pay():
@@ -634,7 +603,7 @@ def test_the_sutra_payload_carries_no_compensation() -> None:
     from app.services.hiring import sutra
 
     payload = sutra._payload(
-        _job_namespace(), dict(fx.SWOT), _leadership_context_with_pay().prompt_lines()
+        _job_namespace(), _leadership_context_with_pay().prompt_lines()
     )
     assert payload["leadership_context"], "the leadership canary reached no payload"
     router = CapturingRouter(lambda task, messages: "{}")

@@ -8,8 +8,7 @@ WHY IT IS DISPATCHED
 A draft gathers public pages and makes a reasoning call, which is minutes of
 worst case and not a request handler's work (rule 4). The two drafts answered
 in the request (job description, company profile) are a closed set, and the
-generative interactive tier is capped at two, so the draft is a background task like the
-Job SWOT: the route answers 202 with a task id, and the screen polls
+generative interactive tier is capped at two, so the draft is a background task: the route answers 202 with a task id, and the screen polls
 `GET /leadership/me/draft/{task_id}`, which reads the run-status record.
 
 WHY THE RESULT RIDES THE RUN-STATUS RECORD AND NOT A TABLE

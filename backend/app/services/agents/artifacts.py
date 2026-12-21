@@ -84,7 +84,6 @@ CLASSIFICATION_CANDIDATE = "candidate_visible"
 #: A consumer that only checked at publish would be trusting the version of the
 #: code that wrote the row, which is precisely the version it cannot see.
 REQUIRED_PAYLOAD_FIELDS: dict[str, tuple[str, ...]] = {
-    "swot_evidence": ("strengths", "weaknesses", "opportunities", "threats", "sources"),
     "tatva_matrix": ("must_have", "nice_to_have", "behavioural"),
     "ai_score": ("categories",),
     "answer_event": ("question_key", "answer"),

@@ -150,10 +150,10 @@ def strength(tier: str) -> float:
 # a fabricated claim look corroborated.
 
 #: Sources that are the EMPLOYER's account of the role rather than evidence
-#: about a candidate. A JD or a SWOT tells us what the job needs; it can never
+#: about a candidate. A JD tells us what the job needs; it can never
 #: corroborate a claim about the person, so it carries the weakest tier and
 #: contributes nothing to section 14.1's coverage test.
-_EMPLOYER_SOURCES: frozenset[str] = frozenset({ledger.SOURCE_JD, ledger.SOURCE_SWOT})
+_EMPLOYER_SOURCES: frozenset[str] = frozenset({ledger.SOURCE_JD})
 
 
 def tier_for(

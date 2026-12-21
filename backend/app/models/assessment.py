@@ -125,9 +125,6 @@ class JobCompetency(Base, UUIDPKMixin, CreatedAtMixin):
     disqualifier: Mapped[str | None] = mapped_column(Text)
     #: The Layer 1 / Layer 2 / Layer 3 terms and every clamp that fired.
     provenance_json: Mapped[dict | None] = mapped_column(JSONB)
-    #: The hiring manager's own sentence, quoted so the review screen can show
-    #: their words beside the criterion those words produced.
-    swot_origin: Mapped[str | None] = mapped_column(Text)
     #: The department-model competency stage 1 named this from, or NULL when the
     #: requirement is genuinely role-specific. NULL is an honest provenance.
     anchor_key: Mapped[str | None] = mapped_column(String(80))
@@ -140,11 +137,8 @@ class JobCompetency(Base, UUIDPKMixin, CreatedAtMixin):
     #: (`services/assessment_contract.ContractSkill.priority` is the reader).
     force_rank: Mapped[int | None] = mapped_column(Integer)
     #: Who wrote this entry: `sutra` (drafted by the model) or `human` (added
-    #: or renamed by the hiring team). The Tatva human authority rule
-    #: (2026-09-23) made the absence of `swot_origin` the signal for "the
-    #: human's entry"; this column states it outright, because a Sutra draft
-    #: may legitimately carry no SWOT quotation (a JD-sourced skill) and must
-    #: still not read as the team's own. Values in `AUTHORED_BY`, mirrored by
+    #: or renamed by the hiring team), stated outright rather than inferred
+    #: from any other column. Values in `AUTHORED_BY`, mirrored by
     #: `ck_job_competencies_authored_by`.
     authored_by: Mapped[str] = mapped_column(
         String(10), nullable=False,

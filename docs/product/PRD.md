@@ -41,7 +41,7 @@ Permissions are data in `role_permissions` plus a sparse per-user overlay; the m
 - **Candidate.** Owns one reusable profile and a main resume; applies through a public link; assessed only after an invitation.
 - **Business-development user.** `manage_bd_leads`, `view_bd_customers`, `use_ai_reach`; no access to customer hiring data.
 
-Who may do what in job preparation and publishing is **decided, pending** (J-10 to J-16): see section 6.
+Who may do what in job preparation and publishing is **decided, pending** (J-10 to J-15): see section 6.
 
 ## 4. End-to-end journey
 
@@ -72,15 +72,13 @@ Detail and the state tables: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.
 
 **Job inputs.** Title, one grade (Non-managerial, Managerial, Leadership, CXO), experience band (at most five years wide), reporting-to option, compensation, department (picked from the company's departments), the company-profile snapshots, and a canonical Markdown JD with seven stable sections (Description, Role, Responsibilities, Accountabilities, Education, Skills, Experience). `POST /jobs` always saves a draft; a template JD is labelled a template until edited.
 
-**Skills.** Sutra drafts Skills from the JD (and the saved SWOT and Company Profile when present). The team edits and saves them: Must-have, Nice-to-have and Behavioural, at most five per bucket. Nobody sees a matrix, a weight, a priority or a per-skill grade. Saving writes a hidden role summary and freezes nothing yet.
+**Skills.** Sutra drafts Skills from the JD (and the Company Profile when present). The team edits and saves them: Must-have, Nice-to-have and Behavioural, at most five per bucket. Nobody sees a matrix, a weight, a priority or a per-skill grade. Saving writes a hidden role summary and freezes nothing yet.
 
-**SWOT.** Internal hiring intelligence AI-drafted and human-owned. Never shown to a candidate. **Decided, pending (J-16):** it may be written and edited before or after publishing, a saved SWOT is mandatory before assessment, and it freezes when the first assessment starts.
+**Final Job Posting.** The JD, the grade and experience band in words and the company narrative are previewed before publish and are what candidates see, with the JD's own AI-written Skills section. The Must-have, Nice-to-have and Behavioural skill matrix is internal and is never on a candidate-facing or public page nor in this preview (W-56). No priorities, evidence lines or role summary.
 
-**Final Job Posting.** The JD, the grade and experience band in words and the company narrative are previewed before publish and are what candidates see, with the JD's own AI-written Skills section. The Must-have, Nice-to-have and Behavioural skill matrix is internal, like the SWOT, and is never on a candidate-facing or public page nor in this preview (W-56). No priorities, evidence lines or role summary.
+**Publish (decided, pending, J-10 to J-15).** Recruiter creates the job, prepares the JD and assigns a Hiring Manager; the Hiring Manager reviews the JD, prepares Skills, and submits; an HR or Recruitment Manager approves or returns it (to the Recruiter for JD problems, to the Hiring Manager for Skills problems, with a reason); the Recruiter publishes only an approved job. A material change after approval cancels it. Approval must come from someone who did not materially prepare that revision; the Super Admin may approve when no independent approver exists (audited). Publication uses the exact approved revision. Today's behaviour, until built: publish needs the JD and saved Skills.
 
-**Publish (decided, pending, J-10 to J-15).** Recruiter creates the job, prepares the JD and assigns a Hiring Manager; the Hiring Manager reviews the JD, prepares Skills and the SWOT, and submits; an HR or Recruitment Manager approves or returns it (to the Recruiter for JD problems, to the Hiring Manager for Skills problems, with a reason); the Recruiter publishes only an approved job. A material change after approval cancels it. Approval must come from someone who did not materially prepare that revision; the Super Admin may approve when no independent approver exists (audited). Publication uses the exact approved revision. Today's behaviour, until built: publish needs the JD and saved Skills.
-
-**Freeze.** The first genuine application freezes the JD, title, experience band, grade and Skills (409 with one dated sentence afterwards). The company narrative, proctoring policy, department, requirement period and the SWOT stay editable until their own freeze.
+**Freeze.** The first genuine application freezes the JD, title, experience band, grade and Skills (409 with one dated sentence afterwards). The company narrative, proctoring policy, department and requirement period stay editable.
 
 **Posting lifecycle.** Live for 30 days; five days grace in which an existing applicant may edit their application; then expired. Renewal after the window starts a new 30 days; earlier candidates remain "Old Profiles". Archive and restore never delete records. **Closing a job** stops new applications, withholds its assessment records at once and purges them 30 days later; there is no reopen; a retrieval path exists only for an open dispute and a holder of the capability.
 
@@ -161,4 +159,4 @@ Google or email and password through Firebase; the backend exchanges the verifie
 - Interview rounds are stored; feedback and round-completion tooling are thinner than scheduling.
 - Inbound reply email is inert on pilot; speech transcription is off until enabled.
 - AI fallbacks keep work moving; they do not replace human review of a hiring decision.
-- Decided but not built: the approval flow, SWOT timing, coding without a sandbox, the retrieval injection screen. Proposed: the Yukti five-part model. Unresolved: [../decisions/OPEN.md](../decisions/OPEN.md).
+- Decided but not built: the approval flow, coding without a sandbox, the retrieval injection screen. Proposed: the Yukti five-part model. Unresolved: [../decisions/OPEN.md](../decisions/OPEN.md).

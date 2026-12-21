@@ -274,9 +274,6 @@ class Job(Base, UUIDPKMixin, CreatedAtMixin):
     skills_draft_error: Mapped[str | None] = mapped_column(Text)
     skills_draft_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     skills_drafted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    #: The `job_swot_analyses.version` the current draft was written from, so a
-    #: later SWOT save can OFFER a redraft without ever performing one silently.
-    skills_drafted_swot_version: Mapped[int | None] = mapped_column(Integer)
 
     # ── Draft v4 job setup (migration 0048, 0049) ────────────────────────────
     # The total number of questions this job's candidates are asked, resolved
@@ -285,9 +282,6 @@ class Job(Base, UUIDPKMixin, CreatedAtMixin):
     # part of what makes two reports on one job comparable, exactly as the
     # matrix is, so it must not move when the matrix is edited later.
     question_target: Mapped[int | None] = mapped_column(Integer)
-    #: Stamped when the reporting authority finishes the SWOT intake. The PPI
-    #: matrix is generated from the JD AND this, so it waits behind the stamp.
-    swot_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     #: Stamped when the recruiter finalises the job's Matching category list.
     matching_categories_finalized_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
@@ -315,7 +309,7 @@ class Job(Base, UUIDPKMixin, CreatedAtMixin):
     )
     #: spec-doc6 4.1's one correlation id per flow, issued at job creation and
     #: never rewritten. Copied onto every audit row and artifact envelope from
-    #: Bodha through Siddhi, so the whole flow is one query rather than a
+    #: Sutra through Siddhi, so the whole flow is one query rather than a
     #: reconstruction from timestamps.
     correlation_id: Mapped[str | None] = mapped_column(String(64))
 

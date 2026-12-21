@@ -7,8 +7,8 @@ concept, CONTRACT v1). Three buckets, Must-have, Nice-to-have and Behavioural,
 at most five in each; saving needs at least one Must-have and one Behavioural.
 The team sees NAMES. Everything else on the row is internal: the priority
 (`force_rank`, 1 = highest, per bucket), the "what good evidence looks like"
-line (`observable_evidence`, mirrored into `description`), the SWOT quotation
-(`swot_origin`) and who wrote it (`authored_by`).
+line (`observable_evidence`, mirrored into `description`) and who wrote it
+(`authored_by`).
 
 THE FLOW (CONTRACT v10, 2026-09-28: JD, then Skills, then the posting)
 ---------------------------------------------------------------------
@@ -23,10 +23,6 @@ THE FLOW (CONTRACT v10, 2026-09-28: JD, then Skills, then the posting)
         row changes, then one transaction writes it all
     the first GENUINE APPLICATION freezes the JD and the skills
         (`assessment_contract.freeze_at_application`)
-
-The Job SWOT is internal hiring intelligence and OPTIONAL context for Sutra.
-A SWOT save never drafts skills (it did until v10); it can only make a
-re-draft AVAILABLE (`redraft_available`), which a person then asks for.
 
 THE RULES EVERY WRITE FOLLOWS, IN THIS ORDER
 --------------------------------------------
@@ -45,11 +41,10 @@ SEMANTICS CARRIED OVER, DELIBERATELY UNCHANGED
 * REVIVE, NEVER RE-INSERT (2026-09-21). Deletion is soft because an issued
   candidate question may reference the row, and `uq_job_competency_name` has no
   predicate, so a removed name still holds its slot. Adding it back revives the
-  row, keeping its `swot_origin` and its evidence line: the same name coming
-  back is the same skill.
-* A RENAME CLEARS `swot_origin` AND EVERYTHING DERIVED (2026-09-23). A renamed
-  row is a different skill wearing the old row's identity; carrying the SWOT
-  quotation across would be a fabricated citation. It also becomes the team's
+  row, keeping its evidence line: the same name coming back is the same skill.
+* A RENAME CLEARS EVERYTHING DERIVED (2026-09-23). A renamed row is a different
+  skill wearing the old row's identity; carrying its evidence line across would
+  describe a skill nobody named. It also becomes the team's
   (`authored_by = 'human'`).
 * A RENAME OR A MOVE ONTO AN OCCUPIED NAME IS A 409 NAMING IT, including an
   occupant that is only soft-deleted and therefore invisible. A MOVE onto a
@@ -81,14 +76,12 @@ from app.models.job import (
     SKILLS_DRAFT_NOT_STARTED,
     Job,
 )
-from app.models.job_setup import JobSwotAnalysis
 from app.services import (
     assessment_contract,
     generation_sufficiency,
     job_version,
     locks,
     ppi,
-    swot_analysis,
 )
 from app.services.assessment_contract import SkillsLocked
 from app.services.audit import record_action, record_agent_action
@@ -132,7 +125,6 @@ __all__ = [
     "draft_blocked_reason",
     "move",
     "record_thin_jd",
-    "redraft_available",
     "refresh_setup_status",
     "remove",
     "rename",
@@ -325,10 +317,8 @@ async def has_any_row(db: AsyncSession, job_id: uuid.UUID) -> bool:
 class SkillEntry:
     id: uuid.UUID
     name: str
-    #: `swot` | `jd` | `company` | `team`. `team` means the hiring team wrote it.
+    #: `jd` | `company` | `team`. `team` means the hiring team wrote it.
     source: str
-    #: The SWOT sentence this skill answers, verbatim, or None.
-    from_swot: str | None
 
 
 @dataclass(frozen=True)
@@ -338,8 +328,6 @@ class SkillsView:
     draft_error: str | None
     saved: bool
     locked: bool
-    swot_saved: bool
-    redraft_available: bool
     human_authored_names: tuple[str, ...]
     #: Why the current skills cannot be saved as they stand, or None.
     blocking_reason: str | None
@@ -354,17 +342,17 @@ class SkillsView:
 def _source(row: JobCompetency) -> str:
     """Where a skill came from, in the reviewer's words.
 
-    ASSUMPTION: a Sutra row written by the retired matrix compiler has no
-    `source` recorded. One carrying a SWOT quotation came from the SWOT; any
-    other came from the JD's own requirements or the department menu, and
-    `jd` is the nearer of the two sources this screen names.
+    ASSUMPTION: a Sutra row with no recognised `source` (the retired matrix
+    compiler recorded none, and a source since retired is no longer
+    named) came from the JD's own requirements, the nearer of the sources this
+    screen names.
     """
     if row.authored_by == AUTHORED_HUMAN:
         return "team"
     recorded = (row.provenance_json or {}).get("source")
     if recorded in sutra.DRAFT_SOURCES:
         return str(recorded)
-    return sutra.SOURCE_SWOT if row.swot_origin else sutra.SOURCE_JD
+    return sutra.SOURCE_JD
 
 
 def effective_draft_state(job: Job, *, now: datetime | None = None) -> tuple[str, str | None]:
@@ -390,28 +378,6 @@ def draft_blocked_reason(job: Job) -> str | None:
         return None
     assert verdict.empty_state_key is not None  # an insufficient verdict names its key
     return generation_sufficiency.empty_state_copy(verdict.empty_state_key)
-
-
-def redraft_available(
-    job: Job, swot: JobSwotAnalysis | None, *, locked: bool, any_row: bool
-) -> bool:
-    """Whether the team may be OFFERED a re-draft from the current SWOT.
-
-    Offered, never performed: the UI asks, and a redraft over the team's own
-    skills needs a second confirmation on top of that. This is the ONLY thing
-    a SWOT save does to the skills (CONTRACT v10). Only when the job is not
-    frozen, the SWOT is saved, a draft is not already running, some skill row
-    exists (otherwise the first draft is requested from the JD), and the saved
-    SWOT is newer than the one the current draft read (a draft that read no
-    SWOT records none, so any saved SWOT is newer).
-    """
-    if locked or not any_row or not swot_analysis.is_saved(swot):
-        return False
-    status, _error = effective_draft_state(job)
-    if status == SKILLS_DRAFT_DRAFTING:
-        return False
-    drafted_from = job.skills_drafted_swot_version
-    return drafted_from is None or (swot is not None and swot.version > drafted_from)
 
 
 def validate_for_save(rows: Sequence[JobCompetency]) -> list[str]:
@@ -463,7 +429,6 @@ async def view(db: AsyncSession, job: Job) -> SkillsView:
     active = [row for row in rows if row.is_active]
     frozen_reason = await assessment_contract.frozen_reason(db, job.id)
     locked = frozen_reason is not None
-    swot = await swot_analysis.get(db, job)
     status, error = effective_draft_state(job)
     problems = validate_for_save(active)
     return SkillsView(
@@ -474,8 +439,6 @@ async def view(db: AsyncSession, job: Job) -> SkillsView:
         locked=locked,
         frozen_reason=frozen_reason,
         draft_blocked_reason=None if locked else draft_blocked_reason(job),
-        swot_saved=swot_analysis.is_saved(swot),
-        redraft_available=redraft_available(job, swot, locked=locked, any_row=bool(rows)),
         human_authored_names=tuple(
             row.name for row in active if row.authored_by == AUTHORED_HUMAN
         ),
@@ -486,7 +449,6 @@ async def view(db: AsyncSession, job: Job) -> SkillsView:
                     id=row.id,
                     name=row.name,
                     source=_source(row),
-                    from_swot=row.swot_origin,
                 )
                 for row in active
                 if row.category == bucket
@@ -588,8 +550,7 @@ def _limit_detail(bucket: str, fits: int) -> str:
 
 
 def _revive(row: JobCompetency, *, ordinal: int) -> JobCompetency:
-    """Bring a soft-deleted row back. Its SWOT quotation and its evidence line
-    are KEPT: the same name coming back is the same skill (2026-09-21)."""
+    """Bring a soft-deleted row back. Its evidence line is KEPT: the same name coming back is the same skill (2026-09-21)."""
     row.is_active = True
     row.ordinal = ordinal
     row.updated_at = _now()
@@ -598,10 +559,9 @@ def _revive(row: JobCompetency, *, ordinal: int) -> JobCompetency:
 
 def _clear_derived(row: JobCompetency) -> None:
     """A renamed row is a different skill: nothing derived for the old name may
-    survive onto it. `swot_origin` above all (2026-09-23)."""
+    survive onto it (2026-09-23)."""
     row.observable_evidence = None
     row.description = None
-    row.swot_origin = None
     row.force_rank = None
     row.provenance_json = None
     row.dimension = None
@@ -829,23 +789,13 @@ async def save(
     if problems:
         raise SkillsInvalid(problems)
     before = _signature(rows)
-    swot = await swot_analysis.get(db, job)
     submitted = [(row.category, row.name) for row in rows]
     # Resolved ONCE, before the model call and outside the lock: the context
     # the writer reads and the `job_leadership_contexts` row written below are
     # this one value (spec 21). None when no leadership input applies.
     leadership = await leadership_context.resolve_for_job(db, job)
     try:
-        # Only a SWOT the team SAVED is context. A model draft nobody has read
-        # is not the team's analysis, and must not shape what every candidate
-        # is assessed against.
-        context = await sutra.build_context(
-            db,
-            job,
-            submitted,
-            swot.sections() if swot_analysis.is_saved(swot) else None,
-            leadership=leadership,
-        )
+        context = await sutra.build_context(db, job, submitted, leadership=leadership)
     except sutra.SutraUnavailable as exc:
         raise SkillsContextUnavailable() from exc
     except sutra.SutraRefused as exc:
@@ -1014,8 +964,7 @@ async def request_draft(
 
     * Frozen: `SkillsLocked`, carrying the frozen sentence.
     * A JD too thin to draft from: `DraftRefused` with the fixed sentence
-      (`generation_sufficiency.skills_draft_input_state`). A saved SWOT is NOT
-      required any more (CONTRACT v10): it is optional context.
+      (`generation_sufficiency.skills_draft_input_state`).
     * A redraft over the team's own active skills without confirmation:
       `HumanSkillsWouldBeReplaced`, naming them.
     * A draft already running and not stale: returned as it is, no second
@@ -1029,7 +978,6 @@ async def request_draft(
     blocked = draft_blocked_reason(job)
     if blocked is not None:
         raise DraftRefused(blocked)
-    swot = await swot_analysis.get(db, job)
     status = job.skills_draft_status or SKILLS_DRAFT_NOT_STARTED
     if status == SKILLS_DRAFT_DRAFTING:
         effective, _error = effective_draft_state(job)
@@ -1050,10 +998,6 @@ async def request_draft(
         DRAFT_TASK,
         args=[str(job.id)],
         kwargs={
-            # The saved SWOT the draft may read, or None: a draft needs none.
-            "requested_swot_version": (
-                swot.version if swot is not None and swot_analysis.is_saved(swot) else None
-            ),
             "mode": mode,
             "confirm_overwrite": bool(confirm_overwrite),
             "requested_by": str(requested_by) if requested_by else None,
@@ -1073,14 +1017,12 @@ async def draft(
     job: Job,
     *,
     mode: str,
-    requested_swot_version: int | None,
     confirm_overwrite: bool,
     requested_by: uuid.UUID | None,
 ) -> DraftOutcome:
     """The worker body of `pickready.draft_job_skills`. The caller commits.
 
-    Drafts from the JD (the gate is asked again here) with the SAVED SWOT as
-    optional context when one exists (CONTRACT v10).
+    Drafts from the JD (the gate is asked again here).
 
     Stands down (INFO, nothing written) when the job is no longer `drafting`.
     The model is called with NO lock held; the writes then happen under the
@@ -1116,21 +1058,8 @@ async def draft(
         await _record_failure(db, job, blocked)
         logger.info("skills.draft_refused job_id=%s reason=jd_too_thin", job.id)
         return DraftOutcome("failed")
-    # The SWOT is OPTIONAL context, and only a SWOT the team SAVED counts: a
-    # model draft nobody has read is not the team's analysis.
-    swot = await swot_analysis.get(db, job)
-    saved_swot = swot if swot is not None and swot_analysis.is_saved(swot) else None
-    swot_version = saved_swot.version if saved_swot is not None else None
-    if requested_swot_version is not None and swot_version != requested_swot_version:
-        logger.info(
-            "skills.draft_newer_swot job_id=%s requested=%s current=%s",
-            job.id, requested_swot_version, swot_version,
-        )
-
     try:
-        result = await sutra.draft_skills(
-            db, job, saved_swot.sections() if saved_swot is not None else None
-        )
+        result = await sutra.draft_skills(db, job)
     except sutra.SutraUnavailable:
         await _record_failure(db, job, DRAFT_FAILED_DETAIL)
         raise
@@ -1160,8 +1089,6 @@ async def draft(
         "generated_by": "sutra",
         "model_id": result.model_id,
         "prompt_version": result.prompt_version,
-        # None when the draft read no saved SWOT, which is a normal state now.
-        "swot_version": swot_version,
     }
     for skill in result.skills:
         found = _find(rows, skill.bucket, skill.name)
@@ -1181,7 +1108,6 @@ async def draft(
             db.add(target)
             rows.append(target)
         target.authored_by = AUTHORED_SUTRA
-        target.swot_origin = skill.swot_origin
         target.force_rank = skill.priority
         target.provenance_json = {**provenance, "source": skill.source}
         target.updated_at = now
@@ -1195,9 +1121,6 @@ async def draft(
         "pickready.remind_unsaved_skills",
         now + timedelta(hours=get_settings().skills_setup_reminder_hours),
     )
-    # None when no saved SWOT was read: a SWOT saved later is then newer than
-    # the draft, which is what offers a re-draft (`redraft_available`).
-    job.skills_drafted_swot_version = swot_version
     if job.framework_generated_at is None:
         job.framework_generated_at = now
     await db.flush()
@@ -1205,7 +1128,6 @@ async def draft(
     audit_metadata = {
         "mode": mode,
         "skills": len(result.skills),
-        "swot_version": swot_version,
         "model_id": result.model_id,
         "prompt_version": result.prompt_version,
     }
@@ -1245,8 +1167,8 @@ async def draft(
             metadata={**audit_metadata, "agent": "sutra", "requested_by": "reconcile_job_setup"},
         )
     logger.info(
-        "skills.drafted job_id=%s mode=%s skills=%d swot_version=%s",
-        job.id, mode, len(result.skills), swot_version,
+        "skills.drafted job_id=%s mode=%s skills=%d",
+        job.id, mode, len(result.skills),
     )
     return DraftOutcome("drafted", skills=len(result.skills))
 

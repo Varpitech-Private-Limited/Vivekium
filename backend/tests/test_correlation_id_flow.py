@@ -3,7 +3,7 @@
 WHY THIS TEST IS THE DELIVERABLE AND NOT A NICETY
 ---------------------------------------------------
 spec-doc6 4.1 names it: "A correlation ID issued at job creation must be
-traceable through Bodha, Sutra, Yukti, Vaada, Miti and Siddhi, and must appear
+traceable through [every named agent], and must appear
 in every audit row and log line for that flow. Write one test that follows a
 single correlation ID through the whole flow and asserts it appears at every
 stage."
@@ -59,24 +59,12 @@ PRINCIPAL = provenance.Principal(
     user_id=str(HUMAN), role="recruitment_manager", tenant_id=str(TENANT)
 )
 
-#: The six agent stages, in activation order, with the artifact each publishes
+#: The five agent stages, in activation order, with the artifact each publishes
 #: and a payload carrying exactly the fields that artifact type requires. The
 #: payloads are minimal on purpose: this test is about the envelope the work
 #: travels in, and a rich fixture would make a contract failure look like a
 #: content failure.
 FLOW: tuple[tuple[str, str, str, dict], ...] = (
-    (
-        provenance.STAGE_SWOT,
-        identity.BODHA,
-        "swot_evidence",
-        {
-            "strengths": ["ships without supervision"],
-            "weaknesses": ["no one owns data quality"],
-            "opportunities": ["new region launching"],
-            "threats": ["two competitors hiring the same profile"],
-            "sources": ["hiring_manager_session"],
-        },
-    ),
     (
         provenance.STAGE_MATRIX,
         identity.SUTRA,
@@ -180,7 +168,7 @@ def _record_stage(
 async def _run_whole_flow(
     ledger: provenance.Ledger,
 ) -> tuple[list[run_envelope.Envelope], list[a2a.Artifact]]:
-    """Bodha through Siddhi, every stage recorded against one ledger."""
+    """Sutra through Siddhi, every stage recorded against one ledger."""
     envelopes: list[run_envelope.Envelope] = []
     published: list[a2a.Artifact] = []
     for stage, agent_id, artifact_type, payload in FLOW:
@@ -215,13 +203,13 @@ def test_a_raw_job_id_is_not_a_correlation_id() -> None:
 
 
 @pytest.mark.asyncio
-async def test_one_correlation_id_reaches_all_six_agents() -> None:
+async def test_one_correlation_id_reaches_all_five_agents() -> None:
     correlation_id = provenance.correlation_for_job(JOB)
     ledger = provenance.Ledger(correlation_id)
 
     envelopes, published = await _run_whole_flow(ledger)
 
-    # The six agents, named. Asserted as a set against the identity table
+    # The five agents, named. Asserted as a set against the identity table
     # rather than against a literal list, so an agent added to the pipeline
     # without a stage here fails rather than being quietly untraced.
     assert {e.agent_id for e in envelopes} == set(identity.AGENTS)

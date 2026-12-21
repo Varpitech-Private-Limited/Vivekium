@@ -159,8 +159,8 @@ class AssessmentRetentionOut(BaseModel):
 #: The refusal a create call carrying `publish: true` gets. Server-authored so
 #: the screen renders it verbatim.
 PUBLISH_IS_SEPARATE_DETAIL = (
-    "Publishing is a separate step. Save the draft, finish the SWOT and "
-    "skills, then publish."
+    "Publishing is a separate step. Save the draft, save the skills, "
+    "then publish."
 )
 #: The refusal for a create call with no job description in it.
 JD_REQUIRED_DETAIL = (
@@ -184,7 +184,7 @@ class JobCreateIn(ExperienceBandMixin):
     """Create Job saves a DRAFT, always (Vivekium release).
 
     The job goes live only through `POST /jobs/{id}/publish`, which checks the
-    JD, the saved SWOT and the saved skills. Two inputs are GONE: the free-text
+    JD and the saved skills. Two inputs are GONE: the free-text
     `level` (the experience band and the grade replaced it on 2026-07-28, and
     nothing reads it now) and the per-section `jd` (the document is the one
     canonical JD; the sections are derived from it).
@@ -376,7 +376,7 @@ class PublicJobOut(BaseModel):
     work_life: str | None = None
     benefits: str | None = None
     #: No skill tiers here. Must-have, nice-to-have and behavioural skills are
-    #: the hiring team's own, like the SWOT (W-56).
+    #: the hiring team's own (W-56).
     created_at: datetime
 
     @computed_field  # type: ignore[prop-decorator]

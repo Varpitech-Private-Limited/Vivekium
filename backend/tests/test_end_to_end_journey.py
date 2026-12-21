@@ -1,7 +1,7 @@
 """One candidate's whole journey, once per situation type (spec-doc6 11.1).
 
     "End-to-end journey tests: client onboarding -> Company Profile -> job creation
-     -> SWOT -> matrix -> publish -> apply -> conversation -> scoring ->
+     -> matrix -> publish -> apply -> conversation -> scoring ->
      integrity flag -> human disposition -> report delivery -> dashboard
      render. At least one full journey per situation type."
 
@@ -92,10 +92,6 @@ SKILLS: tuple[tuple[str, str], ...] = (
 #: table the deleted activation module held, kept here because this file is now
 #: its only reader.
 STAGE_MODULES: dict[str, tuple[str, str]] = {
-    provenance.STAGE_SWOT: (
-        "app.services.swot_analysis",
-        "Bodha's Job SWOT document, drafted as dispatched work and owned by the team",
-    ),
     provenance.STAGE_MATRIX: (
         "app.services.hiring.scorecard",
         "the frozen scorecard's read half (gate G1), which the grading phase "
@@ -606,24 +602,7 @@ async def test_one_full_journey_per_situation_type(situation_key: str) -> None:
                 assert stored == journey.correlation_id
                 assert provenance.is_correlation_id(stored)
 
-                # 4. SWOT (Bodha, Layer 3), classified into this situation type
-                swot = await journey.stage(
-                    provenance.STAGE_SWOT,
-                    identity.BODHA,
-                    "swot_evidence",
-                    {
-                        "strengths": ["the team ships"],
-                        "weaknesses": ["nobody owns reliability"],
-                        "opportunities": ["a second region"],
-                        "threats": ["a competitor hiring the same profile"],
-                        "sources": ["hiring_manager_session"],
-                        "situation_type": situation_key,
-                    },
-                    (f"jobs:{journey.job_id}",),
-                )
-                assert swot.payload["situation_type"] == situation_key
-
-                # 5. MATRIX (Sutra), frozen. The freeze is a ROW, and it is
+                # 4. MATRIX (Sutra), frozen. The freeze is a ROW, and it is
                 #    what G1 reads. A stamp on the job would not be.
                 matrix = await journey.stage(
                     provenance.STAGE_MATRIX,
@@ -655,7 +634,7 @@ async def test_one_full_journey_per_situation_type(situation_key: str) -> None:
                 await session.flush()
                 assert await assessment_contract.skills_saved(session, journey.job_id)
 
-                # 6. PUBLISH
+                # 5. PUBLISH
                 await journey.publish_job(session)
                 await session.flush()
                 assert await _scalar(
@@ -664,7 +643,7 @@ async def test_one_full_journey_per_situation_type(situation_key: str) -> None:
                     journey.job_id,
                 ) == hiring_pipeline.JobLifecycleState.PUBLISHED.value
 
-                # 7. APPLY, then the INVITATION and the START. The start locks
+                # 6. APPLY, then the INVITATION and the START. The start locks
                 #    the skills into an immutable snapshot and binds this
                 #    conversation to it, so what this candidate is assessed
                 #    against is a ROW fixed at the start, and no later edit can
@@ -707,7 +686,7 @@ async def test_one_full_journey_per_situation_type(situation_key: str) -> None:
                 assert mine.digest == locked.digest
                 assert "renamed after the start" not in {s.name for s in mine.skills}
 
-                # 8. PRE-SCREEN (Yukti) and 9. CONVERSATION (Vaada)
+                # 7. PRE-SCREEN (Yukti) and 8. CONVERSATION (Vaada)
                 await journey.stage(
                     provenance.STAGE_PRESCREEN,
                     identity.YUKTI,
@@ -723,7 +702,7 @@ async def test_one_full_journey_per_situation_type(situation_key: str) -> None:
                     (f"job_candidate_links:{journey.link_id}",),
                 )
 
-                # 10. SCORING (Miti), with G2 and G3 fired and RECORDED. A
+                # 9. SCORING (Miti), with G2 and G3 fired and RECORDED. A
                 #     gate whose verdict went nowhere is indistinguishable
                 #     from a gate that never ran.
                 g2 = pipeline_gates.evidence_sufficiency_gate(
@@ -737,7 +716,7 @@ async def test_one_full_journey_per_situation_type(situation_key: str) -> None:
                     contradiction_severity="material",
                 )
                 journey.record_gate(provenance.STAGE_SCORING, identity.MITI, g3)
-                # 11. INTEGRITY FLAG. It fired, and it blocked nothing: a
+                # 10. INTEGRITY FLAG. It fired, and it blocked nothing: a
                 #     blocking integrity gate IS an auto-rejection.
                 assert not g3.passed
                 assert not g3.blocking
@@ -770,7 +749,7 @@ async def test_one_full_journey_per_situation_type(situation_key: str) -> None:
                     pipeline_gates.G3,
                 }
 
-                # 12. HUMAN DISPOSITION. G4 blocks until a person has decided,
+                # 11. HUMAN DISPOSITION. G4 blocks until a person has decided,
                 #     and it asks whether they DECIDED, not whether they
                 #     approved.
                 undecided = pipeline_gates.human_review_gate(
@@ -795,7 +774,7 @@ async def test_one_full_journey_per_situation_type(situation_key: str) -> None:
                 assert g4.passed
                 journey.record_gate(provenance.STAGE_DISPOSITION, identity.SIDDHI, g4)
 
-                # 13. REPORT DELIVERY (Siddhi)
+                # 12. REPORT DELIVERY (Siddhi)
                 report = await journey.stage(
                     provenance.STAGE_REPORT,
                     identity.SIDDHI,
@@ -812,7 +791,7 @@ async def test_one_full_journey_per_situation_type(situation_key: str) -> None:
                     r.artifact_id for r in journey.ledger.records
                 }
 
-                # 14. DASHBOARD RENDER, over the audit trail. RBAC 31 requires
+                # 13. DASHBOARD RENDER, over the audit trail. RBAC 31 requires
                 #     the trail to exist independently of anything rendering
                 #     it, so the rows are written first and read back second.
                 await journey.audit_every_stage(session)
@@ -859,7 +838,6 @@ async def test_one_full_journey_per_situation_type(situation_key: str) -> None:
                 # with an artifact behind each one.
                 assert journey.ledger.problems(
                     expected=(
-                        provenance.STAGE_SWOT,
                         provenance.STAGE_MATRIX,
                         provenance.STAGE_PRESCREEN,
                         provenance.STAGE_CONVERSATION,

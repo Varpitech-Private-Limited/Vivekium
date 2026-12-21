@@ -109,11 +109,10 @@ _GROUP_BY_SOURCE: dict[str, str] = {
     ledger.SOURCE_RESUME: GROUP_CANDIDATE,
     ledger.SOURCE_ANSWER: GROUP_CANDIDATE,
     ledger.SOURCE_VALIDATION: GROUP_CANDIDATE,
-    # The JD and the SWOT are the EMPLOYER's account of the role. They are not
-    # evidence about the candidate at all, and grouping them with the candidate
-    # would let a role description corroborate a candidate's claim.
+    # The JD is the EMPLOYER's account of the role. It is not evidence about
+    # the candidate at all, and grouping it with the candidate would let a
+    # role description corroborate a candidate's claim.
     ledger.SOURCE_JD: GROUP_EMPLOYER,
-    ledger.SOURCE_SWOT: GROUP_EMPLOYER,
     # Platform memory. Derived from things already counted, so it must never
     # form an independent group -- that would let the product corroborate a
     # claim with its own earlier reading of the same claim.

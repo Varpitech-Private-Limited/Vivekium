@@ -4,7 +4,7 @@ spec-doc5 §A.3 names situation misclassification as "the single most expensive
 error available at intake". That claim is worth unpacking, because it is what
 justifies the confirmation step below.
 
-Every other intake error is local. A weak SWOT weakness produces one thin
+Every other intake error is local. A weak intake answer produces one thin
 competency. A vague success criterion produces one loose rubric. Situation type
 is different because it re-weights the WHOLE matrix: a Turnaround role and a
 Greenfield role hiring for the same job title, in the same department, at the
@@ -14,7 +14,7 @@ every item is weighted for the wrong job, consistently, in a way that looks
 entirely coherent from the outside. Nothing downstream can detect it, because
 there is nothing inconsistent to detect.
 
-WHICH IS WHY BODHA STATES THE CLASSIFICATION BACK
+WHICH IS WHY THE CLASSIFICATION IS STATED BACK
 ---------------------------------------------------
 `confirmation_prompt` renders the classification, its consequences and the
 signals it was drawn from, and the Hiring Manager confirms it explicitly before
@@ -28,9 +28,9 @@ THE MODIFIERS ARE MULTIPLIERS ON A DIMENSION, NOT ON A COMPETENCY
 ------------------------------------------------------------------
 A situation says something about what KIND of evidence matters for this role,
 not about which specific competencies exist -- that is the department model's
-job at Layer 1 and the SWOT's job at Layer 3. So the modifiers below key on the
+job at Layer 1 and the role intake's job at Layer 3. So the modifiers below key on the
 five internal dimensions, and a competency inherits its situation modifier
-through its primary dimension. This keeps the two layers from fighting: the SWOT
+through its primary dimension. This keeps the two layers from fighting: the intake
 can say "this role needs deep systems design" and the situation can say "and
 proven impact matters more than potential here", and both survive.
 
@@ -209,7 +209,7 @@ class Situation:
     #: should reach for. Never enters the arithmetic.
     evidence_emphasis: str
     rationale: str
-    #: Phrases in a SWOT that point at this type. Used by `classify_signals` to
+    #: Phrases in role-intake text that point at this type. Used by `classify_signals` to
     #: propose, never to decide.
     signals: tuple[str, ...]
     #: What a hiring manager most often confuses this with. Named in the
@@ -412,7 +412,7 @@ def dimension_modifiers(key: str | None) -> dict[str, float]:
 
     A FLAT MAP RATHER THAN A RAISE for an unknown key, and this is the one place
     in this module where degrading is right. The situation type is confirmed by
-    a human at the end of the SWOT session, and a job whose intake predates this
+    a human at the end of the role intake, and a job whose intake predates this
     feature has none. Refusing to weight such a job would mean refusing to
     generate its matrix; weighting it neutrally means it is generated from
     Layers 1 and 2 alone, which is precisely what "no situation type expressed"
@@ -449,7 +449,7 @@ def evidence_emphasis(key: str | None) -> str:
 
 
 def classify_signals(texts: Iterable[str]) -> list[tuple[str, int, list[str]]]:
-    """Deterministic signal counting over SWOT text. PROPOSES, never decides.
+    """Deterministic signal counting over role-intake text. PROPOSES, never decides.
 
     Returns [(situation_key, hits, matched_phrases)], strongest first. It calls
     no model, which is the point: this runs before the model classification as a
@@ -471,7 +471,7 @@ def classify_signals(texts: Iterable[str]) -> list[tuple[str, int, list[str]]]:
 
 
 def confirmation_prompt(key: str, *, evidence: Iterable[str] = ()) -> str:
-    """What Bodha reads back to the Hiring Manager before closing the session.
+    """What is read back to the Hiring Manager before closing the session.
 
     Three parts, and each is load-bearing:
 

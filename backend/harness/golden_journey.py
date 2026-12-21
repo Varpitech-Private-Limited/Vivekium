@@ -85,16 +85,6 @@ JD_MARKDOWN = (
     "- Python\n- PostgreSQL\n- Payments reconciliation\n"
 )
 
-SWOT = {
-    "strengths": "The team ships settlement changes weekly with no data loss.",
-    "weaknesses": (
-        "Nobody on the team has reconciled a multi-bank settlement break alone. "
-        "Incident reviews stall for want of an owner."
-    ),
-    "opportunities": "Two new partner banks go live next quarter.",
-    "threats": "A regulator audit lands in six months.",
-}
-
 #: What the company's leaders saved before the job was created (Leadership
 #: Intelligence, W-54): three fields each, in the save route's own keys.
 #: Observable, job-related lines, so the compiler keeps them and they reach the
@@ -124,7 +114,7 @@ DEPARTMENT = "Settlements"
 #: The ordered gates. The pytest module judges state at every one of these,
 #: the harness records each as a trajectory stage. The leaders save first
 #: (2026-09-29); then CONTRACT v10's order: the JD, the skills drafted from it,
-#: the SWOT as separate intelligence (its save drafts nothing), Save Skills,
+#: Save Skills,
 #: the Final Job Posting preview, publish, and the first genuine application
 #: FREEZES the JD and skills; the start binds the snapshot the application took.
 GATES = (
@@ -132,7 +122,6 @@ GATES = (
     "job_created",
     "jd_saved",
     "skills_drafted",
-    "swot_saved",
     "skills_saved",
     "posting_previewed",
     "job_published",
@@ -665,7 +654,7 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
     gate("jd_saved", state)
 
     # Create asked Sutra for a draft from the JD, after its commit; the JD save
-    # found it already running and asked for nothing more. No SWOT exists yet.
+    # found it already running and asked for nothing more.
     _run_dispatched(state, "pickready.draft_job_skills")
     status, body = client.call("read_skills", "GET", f"{ASSESS}/jobs/{state.job}/skills")
     _expect("read_skills", status, body, 200)
@@ -673,21 +662,6 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
         raise JourneyError(f"the skills draft did not land: {body}")
     state.responses["skills_drafted"] = body
     gate("skills_drafted", state)
-
-    # The SWOT: separate internal intelligence, saved independently. Its save
-    # drafts nothing; it may only OFFER a re-draft, which nobody asks for here.
-    status, body = client.call("read_swot", "GET", f"{ASSESS}/jobs/{state.job}/swot-analysis")
-    _expect("read_swot", status, body, 200)
-    status, body = client.call(
-        "save_swot",
-        "PUT",
-        f"{ASSESS}/jobs/{state.job}/swot-analysis",
-        json={**SWOT, "expected_version": int(body.get("version") or 0)},
-    )
-    _expect("save_swot", status, body, 200)
-    if dispatch_mod.recorded_names().count("pickready.draft_job_skills") != 1:
-        raise JourneyError("a SWOT save asked for a skills draft")
-    gate("swot_saved", state)
 
     status, body = client.call("save_skills", "POST", f"{ASSESS}/jobs/{state.job}/skills/save")
     _expect("save_skills", status, body, 200)

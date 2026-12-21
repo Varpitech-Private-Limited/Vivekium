@@ -4,8 +4,7 @@ THE FLOW (CONTRACT v10, 2026-09-28): JD, then Skills, then the Final Job
 Posting, then Publish. Create Job saves a DRAFT, always, and asks Sutra for a
 skills draft from its JD after the commit. The JD has one edit path
 (`PATCH /jobs/{id}/jd`). The job goes live only through
-`POST /jobs/{id}/publish`, which needs the JD and saved skills; the SWOT is
-internal hiring intelligence and never a publication step. The FIRST GENUINE
+`POST /jobs/{id}/publish`, which needs the JD and saved skills. The FIRST GENUINE
 APPLICATION freezes the JD, the title, the experience band, the grade and the
 skills (`assessment_contract.freeze_at_application`); every edit of a frozen
 field answers 409 with the frozen sentence.
@@ -488,7 +487,7 @@ async def create_job(
         # also an unhelpful one for a job that was just created correctly.
         lifecycle_state=hiring_pipeline.JobLifecycleState.DRAFT.value,
         # spec-doc6 4.1: ONE correlation id, issued at job creation, traceable
-        # through Bodha, Sutra, Yukti, Vaada, Miti and Siddhi, and present on
+        # through Sutra, Yukti, Vaada, Miti and Siddhi, and present on
         # every audit row and log line for that flow. Issued here because this
         # is where the flow starts; nothing rewrites it afterwards.
         correlation_id=f"job-{_uuid4().hex}",
@@ -642,8 +641,7 @@ async def publish_job(
     naming the fix: an archived job, a job already live (re-stamping
     `posting_start_date` would quietly restart the fixed 30-day window), and a
     job missing any setup step: the JD and the saved skills
-    (`_publication_blocked` names every missing one, in order). The SWOT is
-    NOT a step (CONTRACT v10): it is internal hiring intelligence.
+    (`_publication_blocked` names every missing one, in order).
 
     Matching and the JD index are dispatched AFTER the commit, so a publish
     that rolls back starts nothing.
@@ -748,9 +746,7 @@ async def publish_job(
 
 
 #: The setup steps publication waits for, in the order the job page walks
-#: them. Each is the sentence the checklist and the 409 both render. The SWOT
-#: step is DELETED (CONTRACT v10): the SWOT is internal hiring intelligence,
-#: editable at any time and never a prerequisite of publication.
+#: them. Each is the sentence the checklist and the 409 both render.
 PUBLISH_STEP_JD = "write and save the job description"
 PUBLISH_STEP_SKILLS = "save the skills"
 

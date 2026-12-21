@@ -51,7 +51,6 @@ from app.services import conversation_guardrails, rating
 from app.services.verification import base as verification
 
 __all__ = [
-    "bodha_gate",
     "sutra_gate",
     "vaada_gate",
     "miti_gate",
@@ -60,18 +59,6 @@ __all__ = [
     "UNGATED",
     "run_gate",
 ]
-
-# ── Bodha ────────────────────────────────────────────────────────────────────
-#: The role context a SWOT intake has to have covered before a matrix can be
-#: built from it. A quadrant full of adjectives about the team tells Sutra
-#: nothing about what the person will be measured on.
-REQUIRED_ROLE_CONTEXT: tuple[str, ...] = (
-    "role_objectives",
-    "success_criteria",
-    "team_context",
-    "known_challenges",
-)
-_SWOT_QUADRANTS: tuple[str, ...] = ("strengths", "weaknesses", "opportunities", "threats")
 
 # ── Sutra ────────────────────────────────────────────────────────────────────
 #: At least five per category, per the standing PPI rule. Fewer is not a thin
@@ -111,77 +98,6 @@ def _names(items: Iterable[Any]) -> list[str]:
         else:
             out.append(str(item).strip())
     return out
-
-
-def bodha_gate(swot: Mapping[str, Any]) -> verification.Verdict:
-    """Bodha, the SWOT intake.
-
-    Expects: the four quadrants as lists, `context_covered`, `sources`, and
-    `contradictions` as records carrying `critical` and `resolved`.
-
-    A missing source is HIGH rather than MEDIUM because a SWOT with no
-    provenance is indistinguishable from one a model invented, and the matrix
-    built from it inherits the invention silently.
-    """
-    findings: list[verification.Finding] = []
-
-    for quadrant in _SWOT_QUADRANTS:
-        if quadrant not in swot:
-            findings.append(
-                verification.high(
-                    "missing_swot_quadrant",
-                    f"swot.{quadrant}",
-                    "the SWOT schema requires all four quadrants",
-                    f"Return a {quadrant} list, empty only if the manager stated none.",
-                )
-            )
-        elif not isinstance(swot.get(quadrant), (list, tuple)):
-            findings.append(
-                verification.high(
-                    "invalid_swot_schema",
-                    f"swot.{quadrant}",
-                    "the quadrant is not a list",
-                    f"Return {quadrant} as a list of separate points.",
-                )
-            )
-
-    covered = {str(item).strip() for item in _items(swot, "context_covered")}
-    for required in REQUIRED_ROLE_CONTEXT:
-        if required not in covered:
-            findings.append(
-                verification.medium(
-                    "role_context_not_covered",
-                    f"swot.context_covered.{required}",
-                    "the intake did not cover this part of the role context",
-                    f"Ask the Reporting Authority about {required.replace('_', ' ')}.",
-                )
-            )
-
-    if not _items(swot, "sources"):
-        findings.append(
-            verification.high(
-                "no_sources_recorded",
-                "swot.sources",
-                "the SWOT records no source for anything it states",
-                "Record who said each point and when it was captured.",
-            )
-        )
-
-    for contradiction in _items(swot, "contradictions"):
-        if not isinstance(contradiction, Mapping):
-            continue
-        if contradiction.get("critical") and not contradiction.get("resolved"):
-            findings.append(
-                verification.high(
-                    "unresolved_critical_contradiction",
-                    f"swot.contradictions.{contradiction.get('id', 'unknown')}",
-                    "a critical contradiction in the role context is still open",
-                    "Put the conflicting statements to the Reporting Authority and "
-                    "record which one holds.",
-                )
-            )
-
-    return verification.verdict("gate:bodha", findings)
 
 
 def sutra_gate(matrix: Mapping[str, Any]) -> verification.Verdict:
@@ -598,7 +514,6 @@ def siddhi_gate(report: Mapping[str, Any]) -> verification.Verdict:
 #: reason the tool grants are: an agent added without a gate should be visibly
 #: absent from a mapping, not silently unchecked.
 GATES = {
-    "bodha": bodha_gate,
     "sutra": sutra_gate,
     "vaada": vaada_gate,
     "miti": miti_gate,

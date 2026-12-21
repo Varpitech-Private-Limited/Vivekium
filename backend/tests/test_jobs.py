@@ -352,7 +352,8 @@ async def test_create_job_saves_a_draft_and_starts_nothing(monkeypatch) -> None:
     job = session.added[0]
     assert job.lifecycle_state == "DRAFT"
     # Nothing is dispatched at creation: matching starts at publication and the
-    # skills draft at the first SWOT save.
+    # skills draft is dispatched by `services/skills`, pinned by
+    # `test_job_publish_gate.py`.
     assert calls["dispatched"] == []
     assert calls["audit"]["action"] == "job_created"
     assert calls["audit"]["new_state"] == {"lifecycle_state": "DRAFT"}
@@ -730,7 +731,7 @@ def _stub_publish_deps(monkeypatch) -> dict:
     monkeypatch.setattr(jobs_api.rbac, "load_job_resource", _finalized)
     monkeypatch.setattr(jobs_api.rbac, "authorize", _allowed)
     # The skills half of the gate is a real-table question, pinned by
-    # `test_job_publish_gate.py` (the SWOT is no step since CONTRACT v10); here
+    # `test_job_publish_gate.py`; here
     # it answers "saved" so these tests stay about the JD half and the
     # response. The freeze and the draft request are real-table questions too,
     # pinned by `test_grade_lock.py` and `test_job_skills_draft.py`; here they

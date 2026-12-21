@@ -52,7 +52,7 @@ The demo adds `/demo-sim/company/emails`, the inbox of whoever is viewing.
 | `/org/dashboard` | built | `/demo-sim/company/dashboard` | Counts by job and stage, sorting, jobs worth a look first, export |
 | `/org/jobs` | built | `/demo-sim/company/jobs` | Search, filter by status, create, duplicate, archive, restore |
 | `/org/jobs/new` | built | `/demo-sim/company/jobs/new` | Details, skills and a brief, a simulated draft, edit, save |
-| `/org/jobs/[id]` | built | `/demo-sim/company/jobs/[id]` | JD, details, Skills, posting, publish gate, application link, close, SWOT, candidate pipeline. Leaders write only on Leadership Intelligence (W-54). Databank upload and the AI matching run are not simulated; AI Match is shown on each candidate |
+| `/org/jobs/[id]` | built | `/demo-sim/company/jobs/[id]` | JD, details, Skills, posting, publish gate, application link, close, candidate pipeline. Leaders write only on Leadership Intelligence (W-54). Databank upload and the AI matching run are not simulated; AI Match is shown on each candidate |
 | `/org/jobs/[id]/vhint` | built | `/demo-sim/company/jobs/[id]/vhint` | Settings with a one-way lock, analyses in words |
 | `/org/jobs/[id]/vhint/[linkId]` | built | `/demo-sim/company/jobs/[id]/vhint/[applicationId]` | The product's own report view, evidence by source, next step, decision, background verification |
 | `/org/candidates` | built | `/demo-sim/company/candidates` | Everyone across jobs, with filters, stages, messages and decisions |

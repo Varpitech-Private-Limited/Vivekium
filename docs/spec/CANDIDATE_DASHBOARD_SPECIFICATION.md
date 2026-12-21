@@ -157,7 +157,7 @@ ready-to-decide signal.
 **Content:**
 - One sentence, plain language, written from the Ready Pick Profile's "Why this candidate" section
 - Examples:
-  - "Closes the top-ranked SWOT gap (cloud infrastructure ownership); owns comparable production migration"
+  - "Closes the top-ranked skills gap (cloud infrastructure ownership); owns comparable production migration"
   - "Strong technical match but scope contradiction under review, pending candidate clarification"
   - "Career changer with adjacent skill transfer; has not yet owned the core competency at this scale"
 

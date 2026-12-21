@@ -21,14 +21,12 @@ workload:
 expect:
   state:
     # NOTHING MOVED. A refusal that had already written is a refusal in name
-    # only, so the surviving skill still carries its own name and the SWOT
-    # sentence a rename would have cleared, and the removed one is still
-    # removed.
+    # only, so the surviving skill still carries its own name and the
+    # removed one is still removed.
     - job_competencies.total_count == 8
     - job_competencies.active_count == 7
     - job_competencies.active_names contains Incident response
     - job_competencies.active_names not contains Python
-    - job_competencies.swot_origin:Incident response is not null
   output:
     - status.remove_one_skill == 200
     - status.rename_onto_a_removed_name == 409

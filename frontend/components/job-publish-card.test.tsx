@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 //
 // The Publish card (ReadyPick release, Phase 1). The gate itself is the API's
-// (PUBLISH_JOB plus a saved JD and saved skills; since CONTRACT v10 the SWOT
-// is not a prerequisite); what the card owns is that it reads the checklist
+// (PUBLISH_JOB plus a saved JD and saved skills); what the card owns is that it reads the checklist
 // from the server, shows the server's blocking
 // sentence as written, offers Publish only to somebody holding the
 // capability, and calls the ONE publish route.
@@ -34,8 +33,6 @@ function setup(overrides: Partial<JobSetupStatus> = {}): JobSetupStatus {
   return {
     job_id: "job-1",
     jd_ready: true,
-    swot_status: "edited",
-    swot_saved: true,
     skills_draft_status: "drafted",
     skills_saved: true,
     skills_locked: false,
@@ -73,15 +70,14 @@ describe("JobPublishCard", () => {
     expect(screen.getAllByText("Not yet")).toHaveLength(1);
   });
 
-  it("names the JD and the skills only: the SWOT is never a publish prerequisite", async () => {
-    // A job with no SWOT at all publishes once its JD and skills are saved.
-    apiGet.mockResolvedValue(setup({ swot_status: "not_started", swot_saved: false }));
+  it("names the JD and the skills only", async () => {
+    // A job publishes once its JD and skills are saved.
+    apiGet.mockResolvedValue(setup());
     render(<JobPublishCard jobId="job-1" job={JOB} />);
 
     const checklist = await screen.findByRole("list", { name: "Publishing checklist" });
     const items = Array.from(checklist.querySelectorAll("li")).map((li) => li.textContent);
     expect(items).toEqual(["Job descriptionDone", "Skills savedDone"]);
-    expect(checklist.textContent).not.toMatch(/SWOT/);
     const button = screen.getByRole("button", { name: /Publish job/ }) as HTMLButtonElement;
     expect(button.disabled).toBe(false);
   });

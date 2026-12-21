@@ -75,12 +75,12 @@ class EvidenceItemRow(Base, UUIDPKMixin, CreatedAtMixin):
     job_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
     )
-    #: NULL for evidence about the ROLE (a JD line, a SWOT statement), which
+    #: NULL for evidence about the ROLE (a JD line), which
     #: belongs to the job and to no candidate.
     link_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("job_candidate_links.id", ondelete="CASCADE")
     )
-    #: resume | answer | jd | swot | validation | memory
+    #: resume | answer | jd | validation | memory
     source_type: Mapped[str] = mapped_column(String(20), nullable=False)
     source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     #: WHERE the sentence lives, never what it says.

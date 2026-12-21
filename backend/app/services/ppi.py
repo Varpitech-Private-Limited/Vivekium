@@ -28,7 +28,7 @@ different question, and no overlap. Nothing outside PPI assesses skill depth.
 TWO THINGS THAT MUST NOT BE CONFUSED
 ------------------------------------
 1. **The matrix is per JOB.** Generated once from the JD and the reporting
-   authority's SWOT intake, reviewed and saved by the Hiring Manager, then
+   authority's role intake, reviewed and saved by the Hiring Manager, then
    FIXED. Every candidate applying to that job is graded against the same items
    -- that is the only reason two candidates' reports are comparable.
 2. **The questions are per CANDIDATE.** Once the matrix is saved, questions
@@ -183,8 +183,8 @@ def required_level_score(label: Any) -> int:
 # one pass, with `_fallback_framework` assembling a matrix out of the JD's own
 # noun phrases whenever the model was unavailable. Both are gone, along with
 # `_normalise`, `_ensure_every_aspect`, `_maximum_total`, `_valid_competency`,
-# `_jd_terms`, `_swot_terms`, `_captured_points`, `_consume_swot_evidence` and
-# `load_swot`. The prompt file went with them.
+# `_jd_terms`, the intake-term readers, `_captured_points` and
+# the intake loader. The prompt file went with them.
 #
 # TWO THINGS WERE WRONG WITH IT AND ONLY ONE WAS VISIBLE.
 #

@@ -601,13 +601,13 @@ def _state_rules(
     # and they stop being editable at the FIRST CANDIDATE START, not at
     # finalization. The rule this replaces refused every
     # Hiring-Manager-controlled capability from FINALIZED onward, which
-    # refused a SWOT edit the moment the skills were first saved, although a
-    # SWOT edit changes no contract, and refused a skills correction on a job
-    # nobody had yet been assessed on.
+    # refused a job-philosophy edit the moment the skills were first saved,
+    # although such an edit changes no contract, and refused a skills
+    # correction on a job nobody had yet been assessed on.
     #
     # Now the LOCK decides, and the lock is a ROW (`job_skill_snapshots`),
     # loaded into `skills_locked`. Only the capabilities that write the
-    # contract are refused; the SWOT and the job philosophy stay editable,
+    # contract are refused; the job philosophy stays editable,
     # because the snapshot is immutable whatever happens to the documents it
     # was drafted from. The Recruiter's NEVER cells refuse them earlier, at
     # the ceiling, whatever the lock says. Handlers re-check the lock inside
@@ -973,19 +973,8 @@ from app.services.tools import permissions
 #: confidence, and the enforcement is the absence of the capability, which is
 #: the same rule this codebase already applies to write tools.
 AGENT_CAPABILITIES: dict[str, frozenset[str]] = {
-    # Bodha runs the SWOT session, which
-    # feed Hiring-Manager-controlled fields. It may write them only when the
-    # human it acts for may: a Recruiter running a SWOT session gets a
-    # refusal, which is 34's worked example almost verbatim.
-    permissions.AGENT_BODHA: frozenset(
-        {
-            capabilities_mod.EDIT_SWOT,
-            capabilities_mod.EDIT_JOB_PHILOSOPHY,
-        }
-    ),
-    # Sutra compiles the matrix from the SWOT, which means
-    # writing the four criteria fields. Same rule: only under a principal who
-    # holds them.
+    # Sutra drafts the skills, which means writing the four criteria fields.
+    # It may write them only when the human it acts for may (RBAC 34).
     permissions.AGENT_SUTRA: frozenset(
         {
             capabilities_mod.EDIT_MUST_HAVE_SKILLS,
@@ -998,16 +987,8 @@ AGENT_CAPABILITIES: dict[str, frozenset[str]] = {
     permissions.AGENT_VAADA: frozenset(),
     permissions.AGENT_MITI: frozenset(),
     permissions.AGENT_SIDDHI: frozenset(),
-    # The runtime surfaces. Bodha and Sutra no longer share one: the single
-    # `job_setup` surface held the UNION of both agents' reach, so the SWOT
-    # writer could have written skills. Each now executes under its own id
-    # with exactly its own agent's reach (least privilege, Vivekium release).
-    permissions.AGENT_SWOT: frozenset(
-        {
-            capabilities_mod.EDIT_SWOT,
-            capabilities_mod.EDIT_JOB_PHILOSOPHY,
-        }
-    ),
+    # The runtime surfaces. Each executes under its own id with exactly its
+    # own agent's reach (least privilege, Vivekium release).
     permissions.AGENT_SKILLS: frozenset(
         {
             capabilities_mod.EDIT_MUST_HAVE_SKILLS,

@@ -170,7 +170,7 @@ def test_no_situation_leaves_the_baseline_exactly_where_it_was() -> None:
     assert (weighted, multiplier) == (2.0, 1.0)
 
 
-# ── Proposing a type from the SWOT text ──────────────────────────────────────
+# ── Proposing a type from intake text ────────────────────────────────────────
 
 
 def test_signals_propose_and_are_ordered_strongest_first() -> None:
@@ -184,7 +184,7 @@ def test_signals_propose_and_are_ordered_strongest_first() -> None:
     assert counts == sorted(counts, reverse=True)
 
 
-def test_swot_text_matching_nothing_proposes_nothing() -> None:
+def test_intake_text_matching_nothing_proposes_nothing() -> None:
     """No default type. Proposing one from silence is the misclassification
     this module says is the most expensive error at intake."""
     assert situations.classify_signals(["xyzzy plugh frobnicate"]) == []

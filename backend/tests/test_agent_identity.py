@@ -114,8 +114,8 @@ def _envelope() -> env.Envelope:
 
 
 def test_child_propagates_the_workflow_and_names_its_parent() -> None:
-    """Bodha through Siddhi is one workflow across six agents and several Celery
-    tasks; without a shared id, one candidate's assessment is six unrelated
+    """Sutra through Siddhi is one workflow across five agents and several Celery
+    tasks; without a shared id, one candidate's assessment is five unrelated
     trace queries."""
     parent = _envelope()
     child = parent.child(identity.MITI)
@@ -197,7 +197,7 @@ def test_an_expired_deadline_is_visible_without_a_clock_argument_being_wrong() -
 # `hiring/`, `miti/` and `siddhi/` was imported by no route and no worker.
 #
 # The consequence was not cosmetic. Every log line and every A2A artifact showed
-# Bodha, Sutra, Yukti, Vaada, Miti and Siddhi running and succeeding, so anybody
+# Sutra, Yukti, Vaada, Miti and Siddhi running and succeeding, so anybody
 # reading a trace would have concluded Part A was live. It was not. All four
 # pipeline gates were real, arithmetic, provider-free checks guarding nothing,
 # because their only caller was a module nothing imported.

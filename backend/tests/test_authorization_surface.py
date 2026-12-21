@@ -90,7 +90,7 @@ ROUTERS = {
     "company_onboarding": company_onboarding,
     "dashboard": dashboard,
     "emails": emails,
-    # The setup checklist, the Skills step and the SWOT routes (Vivekium
+    # The setup checklist, the posting preview and the Skills step (Vivekium
     # release), moved out of `assessments` and swept here for the same reason.
     "job_setup": job_setup,
     "jobs": jobs,

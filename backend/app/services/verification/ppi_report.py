@@ -47,7 +47,7 @@ def _remark_bounds() -> tuple[int, int]:
 
     It surfaced when the service layer began importing the agent runtime:
 
-      functional_assessment -> gap_analysis -> ppi -> swot_intake
+      functional_assessment -> gap_analysis -> ppi -> intake
         -> agents -> artifacts -> verification -> ppi_report
         -> functional_assessment (still initialising)
 
