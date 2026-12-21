@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import ast
 import collections
+import functools
 import pathlib
 
 import pytest
@@ -612,10 +613,20 @@ def _callers_of(relative: str, function: str) -> list[str]:
     not the question. The question is whether anything OUTSIDE it ever runs.
     """
     owning_dir = pathlib.Path(relative).parent.as_posix()
-    callers: list[str] = []
+    return [
+        f"{module}:{lineno}"
+        for module, path, lineno in _call_sites().get(function, ())
+        if not path.startswith(owning_dir)
+    ]
+
+
+@functools.lru_cache(maxsize=1)
+def _call_sites() -> dict[str, list[tuple[str, str, int]]]:
+    """Every call in `app/`, by called name: `(module, backend-relative path,
+    line)`. Parsed once per session, not once per parametrised target."""
+    sites: dict[str, list[tuple[str, str, int]]] = collections.defaultdict(list)
     for module, path in _source_files().items():
-        if path.relative_to(BACKEND).as_posix().startswith(owning_dir):
-            continue
+        relative = path.relative_to(BACKEND).as_posix()
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
@@ -628,9 +639,9 @@ def _callers_of(relative: str, function: str) -> list[str]:
                 if isinstance(func, ast.Attribute)
                 else None
             )
-            if name == function:
-                callers.append(f"{module}:{node.lineno}")
-    return callers
+            if name is not None:
+                sites[name].append((module, relative, node.lineno))
+    return dict(sites)
 
 
 def test_every_function_recorded_as_uncalled_still_has_no_caller() -> None:
