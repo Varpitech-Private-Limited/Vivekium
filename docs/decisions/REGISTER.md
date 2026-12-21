@@ -18,7 +18,7 @@ Precedence when two entries disagree: the later dated entry wins; an owner state
 
 ## Owner walkthrough of 2026-12-21 (product, website, emails)
 
-From the owner's walkthrough document and spoken notes of 2026-12-21. The document replaces every earlier decision it touches. Status: built on `feat/walkthrough-1`, not released (this line changes when the release record exists).
+From the owner's walkthrough document and spoken notes of 2026-12-21. The document replaces every earlier decision it touches. Released to production on 2026-12-21 ([record](../verification/WALKTHROUGH_RELEASE_2026-12-21.md)).
 
 | ID | Decision | Replaces | Where |
 |---|---|---|---|
