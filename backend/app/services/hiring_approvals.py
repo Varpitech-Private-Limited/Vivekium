@@ -16,8 +16,9 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.models.access import ApprovalRequest, TenantAccessPolicy
 from app.models.assessment import JobCompetency
@@ -150,17 +151,21 @@ async def offer_refusal(
     return None if approved else DECISION_REQUIRED
 
 
-async def can_approve(
-    session: AsyncSession, job: Job, workflow: str, user_id: uuid.UUID
-) -> bool:
-    """Whether this colleague is active, reaches the job, and may give this
-    approval on it."""
-    person = await job_team.colleague(session, job.tenant_id, user_id)
-    if person is None:
-        return False
-    theirs = await job_access.load(session, person)
+def _may_approve(theirs: job_access.Access, job: Job, workflow: str) -> bool:
     return theirs.reaches(job.id, job.department_id) and theirs.allows(
         _CAPABILITY[workflow][0], job.id
+    )
+
+
+async def all_can_approve(
+    session: AsyncSession, job: Job, workflow: str, user_ids: Sequence[uuid.UUID]
+) -> bool:
+    """Whether each of these colleagues is active, reaches the job, and may give
+    this approval on it."""
+    people = await job_team.colleagues(session, job.tenant_id, user_ids)
+    return len(people) == len(set(user_ids)) and all(
+        _may_approve(theirs, job, workflow)
+        for theirs in await job_access.load_many(session, job.tenant_id, people)
     )
 
 
@@ -177,11 +182,16 @@ async def approvers(
     checks every approver again."""
     await _require_may_ask(session, job, actor, workflow)
     may_self_approve = (await policy(session, job.tenant_id)).requester_may_approve
-    return [
+    people = [
         person
         for person in await job_team.who_might_hold(session, job, _CAPABILITY[workflow][0])
-        if (may_self_approve or person.user_id != actor.user_id)
-        and await can_approve(session, job, workflow, person.user_id)
+        if may_self_approve or person.user_id != actor.user_id
+    ]
+    answers = await job_access.load_many(session, job.tenant_id, people)
+    return [
+        person
+        for person, theirs in zip(people, answers, strict=True)
+        if _may_approve(theirs, job, workflow)
     ]
 
 
@@ -211,22 +221,18 @@ async def request(
     if access.user_id in approver_ids and not may_self_approve:
         raise job_team.TeamRefused(422, "You cannot approve your own request. Choose a colleague.")
 
-    for user_id in approver_ids:
-        if not await can_approve(session, job, workflow, user_id):
-            raise job_team.TeamRefused(
-                422, "Every approver must be able to give this approval on this job."
-            )
+    if not await all_can_approve(session, job, workflow, approver_ids):
+        raise job_team.TeamRefused(
+            422, "Every approver must be able to give this approval on this job."
+        )
     open_steps = [
         step for step in await _round(session, job.id, [workflow], link_id, lock=True)
         if step.status == PENDING
     ]
     if open_steps:
         # A round nobody can finish must not block the job for good.
-        if all(
-            [
-                await can_approve(session, job, workflow, step.approver_user_id)
-                for step in open_steps
-            ]
+        if await all_can_approve(
+            session, job, workflow, [step.approver_user_id for step in open_steps]
         ):
             raise job_team.TeamRefused(409, "This approval is already waiting for a decision.")
         await _cancel(session, open_steps)
@@ -272,27 +278,51 @@ async def _cancel(session: AsyncSession, steps: Sequence[ApprovalRequest]) -> No
         )
 
 
-async def can_decide(session: AsyncSession, actor: Any, step: ApprovalRequest) -> bool:
-    """Whether this step is theirs to decide now, its turn included."""
-    if step.status != PENDING or step.approver_user_id != actor.user_id:
-        return False
-    if await _refusal(session, actor, step) is not None:
-        return False
-    steps = await _round(session, step.job_id, [step.workflow_type], step.job_candidate_link_id)
-    return all(s.status == APPROVED for s in steps if s.sequence < step.sequence)
+async def decidable(
+    session: AsyncSession, actor: Any, steps: Sequence[ApprovalRequest]
+) -> set[uuid.UUID]:
+    """The steps that are theirs to decide now, their turn included."""
+    mine = [s for s in steps if s.status == PENDING and s.approver_user_id == actor.user_id]
+    if not mine:
+        return set()
+    access = await job_access.load(session, actor)
+    may_self_approve = (await policy(session, actor.tenant_id)).requester_may_approve
+    theirs = {s.id for s in mine if _refusal(access, s, may_self_approve) is None}
+    if not theirs:
+        return set()
+    # An earlier step of the newest round of the same thing that is not approved.
+    step, earlier, newest = ApprovalRequest, aliased(ApprovalRequest), aliased(ApprovalRequest)
+
+    def same(other: Any) -> tuple[ColumnElement[bool], ...]:
+        return (
+            other.job_id == step.job_id,
+            other.workflow_type == step.workflow_type,
+            other.job_candidate_link_id.is_not_distinct_from(step.job_candidate_link_id),
+        )
+
+    blocked = select(step.id).where(
+        step.id.in_(theirs),
+        exists().where(
+            *same(earlier),
+            earlier.sequence < step.sequence,
+            earlier.status != APPROVED,
+            earlier.requested_at
+            == select(func.max(newest.requested_at)).where(*same(newest)).scalar_subquery(),
+        ),
+    )
+    return theirs - set((await session.execute(blocked)).scalars())
 
 
-async def _refusal(session: AsyncSession, actor: Any, step: ApprovalRequest) -> str | None:
+def _refusal(
+    access: job_access.Access, step: ApprovalRequest, may_self_approve: bool
+) -> str | None:
     """Why this approver may not decide it, whatever its turn."""
-    if step.approver_user_id != actor.user_id:
+    if step.approver_user_id != access.user_id:
         return "This approval is waiting for somebody else."
     approving = _CAPABILITY[step.workflow_type][0]
-    if not await job_access.allows(session, actor, approving, step.job_id):
+    if not access.allows(approving, step.job_id):
         return f"Missing capability: {approving}"
-    if (
-        step.requested_by == actor.user_id
-        and not (await policy(session, step.tenant_id)).requester_may_approve
-    ):
+    if step.requested_by == access.user_id and not may_self_approve:
         return "You cannot approve your own request."
     return None
 
@@ -310,7 +340,11 @@ async def decide(
     await job_team.lock(session, step.job_id)
     if not await job_access.jobs_behind(session, actor, {"job_id": step.job_id}):
         raise job_team.TeamRefused(404, job_access.NOT_FOUND)
-    refusal = await _refusal(session, actor, step)
+    refusal = _refusal(
+        await job_access.load(session, actor),
+        step,
+        (await policy(session, step.tenant_id)).requester_may_approve,
+    )
     if refusal is not None:
         raise job_team.TeamRefused(403, refusal)
     steps = await _round(

@@ -184,11 +184,13 @@ async def get_team(
     job = await _job(session, job_id)
     actor = await job_access.load(session, user)
     fillable = job_team.fillable_roles(actor, job.id)
+    rows = await job_team.members(session, job.id)
+    # Read together, so `_member_out` finds each of them already answered.
+    await job_access.load_many(
+        session, job.tenant_id, [job_team.as_colleague(row) for row in rows]
+    )
     return TeamOut(
-        members=[
-            await _member_out(session, actor, job, row)
-            for row in await job_team.members(session, job.id)
-        ],
+        members=[await _member_out(session, actor, job, row) for row in rows],
         can_manage=bool(fillable),
         job_roles=[JobRoleOut(key=k, label=job_team.job_role_label(k)) for k in fillable],
     )
@@ -655,6 +657,7 @@ async def _approvals_out(
         )
     ).all()
     access = await job_access.load(session, user)
+    decidable = await hiring_approvals.decidable(session, user, [row[0] for row in rows])
 
     def name(person: User | None) -> str | None:
         return (person.full_name or person.email) if person is not None else None
@@ -681,7 +684,7 @@ async def _approvals_out(
                 reason=step.reason,
                 status=step.status,
                 sequence=step.sequence,
-                can_decide=await hiring_approvals.can_decide(session, user, step),
+                can_decide=step.id in decidable,
                 link_id=step.job_candidate_link_id,
                 mine=step.approver_user_id == user.user_id,
             )

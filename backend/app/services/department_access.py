@@ -46,6 +46,7 @@ __all__ = [
     "NO_DEPARTMENT",
     "department_scope",
     "in_scope",
+    "settle",
 ]
 
 #: The scope of a department-scoped principal whose department cannot be
@@ -83,15 +84,9 @@ async def department_scope(session: AsyncSession, user: _Principal) -> uuid.UUID
     """
     if user is None or getattr(user, "user_id", None) is None:
         return None
-    # The per-request cache rides the session's `info` dict. A session double
-    # without one simply reads every time; the answer is the same.
-    info = getattr(session, "info", None)
-    cache: dict[str, uuid.UUID | None] = (
-        info.setdefault(_CACHE_KEY, {}) if isinstance(info, dict) else {}
-    )
-    key = str(user.user_id)
-    if key in cache:
-        return cache[key]
+    cache = _cache(session)
+    if str(user.user_id) in cache:
+        return cache[str(user.user_id)]
     row = (
         await session.execute(
             text(
@@ -105,9 +100,26 @@ async def department_scope(session: AsyncSession, user: _Principal) -> uuid.UUID
             },
         )
     ).first()
+    return settle(session, user, row[0] if row is not None else None)
+
+
+def _cache(session: AsyncSession) -> dict[str, uuid.UUID | None]:
+    # The per-request cache rides the session's `info` dict. A session double
+    # without one simply reads every time; the answer is the same.
+    info = getattr(session, "info", None)
+    return info.setdefault(_CACHE_KEY, {}) if isinstance(info, dict) else {}
+
+
+def settle(session: AsyncSession, user: _Principal, stored: Any) -> uuid.UUID | None:
+    """The scope a stored `users.department_id` (None when it could not be read)
+    gives this principal. An answer already given in this request stands."""
+    cache = _cache(session)
+    key = str(user.user_id)
+    if key in cache:
+        return cache[key]
     scope: uuid.UUID | None
-    if row is not None and row[0] is not None:
-        scope = uuid.UUID(str(row[0]))
+    if stored is not None:
+        scope = uuid.UUID(str(stored))
     elif _role(getattr(user, "role", None)) in role_hierarchy.DEPARTMENT_SCOPED_ROLES:
         # The token says the principal is department-scoped and no department
         # can be read for them: confine them to nothing, never to everything.
