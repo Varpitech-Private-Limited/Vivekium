@@ -78,6 +78,7 @@ Delivery cannot wait behind an LLM chain because the two kinds of work do not sh
 
 - **The loop predicts.** Before attempt N+1 it asks whether that attempt could finish inside the remaining budget, using the longest attempt so far as the estimate and `context.get_remaining_time_in_millis()` as the budget. `elapsed >= deadline` sounds right and is not.
 - **The ceiling belongs to the platform** (the function timeout, the Fargate `stopTimeout`); the retry loop lives inside the invocation that gets killed, so a task that outran its budget is not retried.
+- **A model loop ends inside the function.** `agent_loop.run_loop` caps its deadline, and each attempt, to the invocation's remaining time (`agent_loop.platform_remaining`, set by `run_task`, which keeps a 5-second margin), so a loop never outlives the 120-second worker.
 - **A final failure is re-raised**, so the worker reports that message as failed and SQS retries and then dead-letters it.
 - Delivery keeps its operator knob: `max_attempts_setting="delivery_max_retries"` is resolved at run time.
 
@@ -178,15 +179,17 @@ A `queued` row is due 120 seconds after it was written (the fast path normally s
 
 ### 10.4 Duplicate execution
 
-SQS delivery is at-least-once, the sweep may re-drive a slow start, and SQS redelivers a failed message. `jobs.claim` is one conditional `UPDATE`: of any number of deliveries of one run id, exactly one becomes the worker. The rest are logged `taskrun.duplicate_skipped` and do nothing, and a finished run delivered again does nothing. The worker passes the SQS message id as the `RunTask` `clientToken`, so a redelivery of one message cannot start two media tasks, while a re-driven job (a new message) can start one. A ledger outage at claim time lets the task run untracked (logged `job.ledger_unavailable`), which removes the guard for that run only.
+SQS delivery is at-least-once, the sweep may re-drive a slow start, and SQS redelivers a failed message. `jobs.claim` is one conditional `UPDATE`: of any number of deliveries of one run id, exactly one becomes the worker. The rest are logged `taskrun.duplicate_skipped` and do nothing, and a finished run delivered again does nothing. The worker passes the SQS message id as the `RunTask` `clientToken`, so a redelivery of one message cannot start two media tasks, while a re-driven job (a new message) can start one. A ledger outage at claim time lets the task run without the duplicate guard (logged `job.ledger_unavailable`); it still heartbeats and records how it ended, so the sweep does not run finished work again.
 
 ### 10.5 The sweep
 
 `pickready.sweep_background_jobs`, hourly from 08:00 to 21:00 India time (section 7). It leases a row (pushes `next_retry_at` out two minutes), re-sends outside any lock with `dispatch.redrive` (a new SQS message to the task's queue), and records the outcome: `accepted`, or a `dispatch` failure with backoff when the send fails. Only due rows are selected (`jobs.due_clause`, the SQL form of `jobs.due`), 25 at a time, and it takes further batches until none is due or `SWEEP_BUDGET_SECONDS` (420) has passed, so one pass after an outage is not capped at 25 rows. A capacity refusal is recorded by the worker that tried to start the media task, not by the sweep.
 
+The sweep checks the row again just before it re-sends, and every write it makes (`accepted`, a backoff, `fail`) applies only if the row's state and `updated_at` are still what it leased. A row a worker claimed meanwhile is neither re-sent nor overwritten (`report.skipped`). Every writer of `background_jobs` stamps `updated_at`; one that did not would be invisible to this check.
+
 ### 10.6 Reading it
 
-- `GET /api/v1/job-status/resource/{resource_type}/{resource_id}`, `GET /api/v1/job-status/{job_id}`, `POST /api/v1/job-status/{job_id}/retry` (`api/job_status.py`). Rows are tenant rows under RLS; each names a `required_capability` checked through RBAC per request (none named means only the user who started it); every refusal is a 404. A candidate-owned job has no tenant and is not readable here: the domain endpoint that has authorised its own resource calls `jobs.latest` and `jobs.public_view`.
+- `GET /api/v1/job-status/resource/{resource_type}/{resource_id}`, `GET /api/v1/job-status/{job_id}`, `POST /api/v1/job-status/{job_id}/retry` (`api/job_status.py`). Rows are tenant rows under RLS; each names a `required_capability` checked through RBAC per request (none named means only the user who started it); every refusal is a 404. A candidate-owned or platform job carries the all-zero tenant (the bypass scope's), so it is no company's row and is not readable here: the domain endpoint that has authorised its own resource calls `jobs.latest` and `jobs.public_view`.
 - `percent` exists only when a task reported a measurable `done` and `total` through `ctx.stage(...)`. `estimate` exists only while running and only when at least 5 of the last 20 finished runs of the same kind support a middle-half range. Otherwise the screen says "Time estimate unavailable".
 - `frontend/components/job-status.tsx` (`JobStatus`, `useJobStatus`) renders it: stage, "Last updated", backoff polling from 3 s to 30 s, paused while the tab is hidden, stopped at a terminal state, and a Try again button only when the server says the job can be retried.
 - A `bind=True` task reports its stage with `ctx.stage("Reading the repository", done=2, total=5)`. It does nothing for an untracked run.
