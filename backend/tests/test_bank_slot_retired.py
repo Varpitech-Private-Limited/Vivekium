@@ -11,7 +11,9 @@ import re
 from app.models.compliance import DOCUMENT_LABELS, DOCUMENT_TYPES
 from tests.removal_sweep import BACKEND, REPO, sweep
 
-GONE = re.compile(r"bank_account_details|Bank Account Details|bank details", re.IGNORECASE)
+# Not plain "bank details": the GST invoice prints the supplier's own bank
+# details block, a different thing from the retired compliance slot.
+GONE = re.compile(r"bank_account_details|Bank Account Details", re.IGNORECASE)
 
 EXEMPT = (
     BACKEND / "tests" / "test_bank_slot_retired.py",

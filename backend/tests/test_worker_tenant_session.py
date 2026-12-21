@@ -60,6 +60,7 @@ from tests import comms_world
 CONVERTED = {
     "pickready.send_lifecycle_email",
     "pickready.sync_mailbox",
+    "pickready.research_company_profile",
     "pickready.send_credit_warning_email",
     "pickready.send_credit_invoice_email",
     # Proven by `test_vhint_core.py`, which runs both for real.
