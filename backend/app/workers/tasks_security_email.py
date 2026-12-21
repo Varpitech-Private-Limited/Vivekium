@@ -95,8 +95,11 @@ def send_security_email(to: str, template: str, envelope: str):
                 )
                 # An uncertain send may have arrived: do not tell the
                 # person their address failed.
-                if err.cause != "uncertain":
-                    await security_email.mark_undeliverable(to, template, context)
+                if err.cause == "uncertain":
+                    # Finished, not failed: a failed run may be delivered again
+                    # by the queue and would send a second code.
+                    return {"status": "uncertain"}
+                await security_email.mark_undeliverable(to, template, context)
             raise
         except security_email.SecurityEmailRefused:
             status = "refused"
