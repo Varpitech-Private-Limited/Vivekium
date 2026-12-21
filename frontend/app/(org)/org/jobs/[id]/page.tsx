@@ -940,7 +940,8 @@ export default function OrgJobDetailPage() {
       </Card>
 
       {/* The Skills step: what every candidate is assessed against and what
-          the posting lists by name. Drafted from the JD. Read-only for everybody once frozen. */}
+          the posting lists by name. Drafted from the JD. Read-only for
+          everybody once frozen. */}
       {job ? (
         <JobSkillsPanel
           jobId={job.id}
@@ -971,26 +972,31 @@ export default function OrgJobDetailPage() {
         />
       ) : null}
 
-      {/* The one monitoring setting. It stays editable after the freeze
-          (CONTRACT v10), so it sits after the posting chain, not inside it. */}
-      {job && canDecide ? (
-        <div className={cn("mb-6", tab !== "jd" && "hidden")}>
-          <HeldAssessmentsCard jobId={job.id} />
-        </div>
-      ) : null}
-
-      {/* Everything below is the Candidates screen. Hidden rather than
-          unmounted so switching tabs does not refetch the table or lose a
-          recruiter's tick-box selection. */}
-      <div className={cn(tab !== "candidates" && "hidden")}>
-
-      {/* ── Databank upload (up to 25 resumes at once) ──────────────────── */}
-      {canUploadDatabank ? (
-        <DatabankUpload
-          jobId={jobId}
-          onUploaded={() => setReloadKey((k) => k + 1)}
-          className="mb-6"
-        />
+      {/* ── Candidates: a per-job summary; the table lives on the
+          org-wide Candidates page, filtered to this job. ─────────────── */}
+      {job ? (
+        <section aria-labelledby="job-candidates-heading" className="mt-10 border-t border-border pt-8">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
+            <div className="space-y-1">
+              <h2 id="job-candidates-heading" className="text-heading">
+                Candidates
+              </h2>
+              <p className="text-sm">
+                Where this job's applicants are in the hiring pipeline. Review,
+                match and invite them on the Candidates page.
+              </p>
+            </div>
+            <Button asChild variant="outline">
+              <Link href={`/org/candidates?job=${jobId}`}>View candidates</Link>
+            </Button>
+          </div>
+          <PipelineFunnel jobId={jobId} reloadKey={reloadKey} />
+          <p className="mt-4 text-sm">
+            <Link className="font-medium underline" href={`/org/jobs/${jobId}/vhint`}>
+              V-HINT Analysis: job settings and candidates
+            </Link>
+          </p>
+        </section>
       ) : null}
     </div>
   );

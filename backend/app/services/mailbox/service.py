@@ -105,19 +105,20 @@ def _domain(email: str) -> str:
     return email.rsplit("@", 1)[-1].lower()
 
 
-#: Personal Google and Microsoft mailboxes. The owner's requirement names
-#: Gmail and Outlook accounts beside Workspace and Microsoft 365 (2026-12-21,
-#: W-64): the person signs in as themselves, so the mailbox is theirs.
-PERSONAL_DOMAINS: frozenset[str] = frozenset(
-    {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com"}
-)
+#: Personal Gmail mailboxes (owner, 2026-12-21, W-64: "Google Workspace and
+#: Gmail accounts"). Google only: Google verifies the address it returns, while
+#: a Microsoft work tenant can set any `mail` value, and the Microsoft path
+#: refuses consumer accounts outright.
+PERSONAL_GOOGLE_DOMAINS: frozenset[str] = frozenset({"gmail.com", "googlemail.com"})
 
 
-def _assert_company_domain(tenant: Tenant, email: str) -> None:
+def _assert_company_domain(tenant: Tenant, email: str, provider: str) -> None:
     """The mailbox must be on a domain the company registered with, or be the
     person's own Gmail or Outlook account. Without this, a company could
     connect any other organisation's work mailbox it can sign in to."""
-    allowed = {d.lower() for d in (tenant.domain, tenant.website_domain) if d} | PERSONAL_DOMAINS
+    allowed = {d.lower() for d in (tenant.domain, tenant.website_domain) if d}
+    if provider == "google":
+        allowed |= PERSONAL_GOOGLE_DOMAINS
     if _domain(email) not in allowed:
         raise MailboxRefused(
             "That mailbox is not on your company's domain. Use an address at "
@@ -203,7 +204,7 @@ async def complete_connect(
 
     # The address is the account the person signed in to; it is never typed,
     # so there is nothing for it to mismatch. It must still be the company's.
-    _assert_company_domain(tenant, identity.email)
+    _assert_company_domain(tenant, identity.email, provider)
 
     granted = _normalised_scopes(tokens)
     send_scope = next(s for s in impl.send_scopes if s.lower().endswith(("gmail.send", "mail.send")))

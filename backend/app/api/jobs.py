@@ -561,7 +561,7 @@ async def create_job(
     )
     session.add(job)
     await session.flush()
-    await _write_level_and_facts(session, job, user, body, gate=False)  # the creator, checked by the create route
+    await _write_level_and_facts(session, job, user, body, gate=False)  # owner W-61: the recruiter who creates the job states its pay and location; later edits are gated and the settings lock at the hiring manager's confirmation
 
     # Master Directive Part 2 section 5.1: EV_REQ_CREATED, emitted the moment
     # the requisition exists. Never allowed to fail the create (emit swallows).
@@ -1505,6 +1505,11 @@ async def list_job_candidates(
         default=None,
         description="Narrow to one AI Match grade word.",
     ),
+    search: str | None = Query(
+        default=None,
+        max_length=100,
+        description="Narrow to candidates whose name contains this text (the header search's link).",
+    ),
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> RankedCandidatesOut:
@@ -1545,6 +1550,7 @@ async def list_job_candidates(
         source_type_filter=source_type,
         status_filter=stage,
         grade_filter=ai_match,
+        name_filter=search,
     )
     return RankedCandidatesOut(
         job_id=job.id,

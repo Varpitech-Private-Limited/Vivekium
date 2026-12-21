@@ -228,6 +228,7 @@ async def ranked_candidates(
     source_type_filter: str | None = None,
     status_filter: str | None = None,
     grade_filter: str | None = None,
+    name_filter: str | None = None,
 ) -> RankedPage:
     """One page of the job's candidate table, in `yukti.ranking` order.
 
@@ -268,6 +269,12 @@ async def ranked_candidates(
 
     params: dict[str, Any] = {"job_id": str(job_id)}
     narrow = ""
+    name = (name_filter or "").strip()
+    if name:
+        # Bound, with the LIKE wildcards escaped: the text is the caller's.
+        narrow += " AND c.full_name ILIKE :name ESCAPE '\\'"
+        escaped = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        params["name"] = f"%{escaped}%"
     if source_type_filter in SOURCE_TYPES:
         narrow += " AND COALESCE(l.source_type, 'applied') = :source_type"
         params["source_type"] = source_type_filter

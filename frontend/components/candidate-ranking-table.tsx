@@ -84,6 +84,8 @@ export interface CandidateFilters {
   sourceType?: string;
   /** A pipeline stage. */
   status?: string;
+  /** Part of a candidate's name, from the header search's link. */
+  search?: string;
 }
 
 /**
@@ -306,6 +308,7 @@ export function CandidateRankingTable({
   const aiMatch = filters?.aiMatch ?? "";
   const sourceType = filters?.sourceType ?? "";
   const stageFilter = filters?.status ?? "";
+  const search = filters?.search ?? "";
   const [page, setPage] = React.useState(1);
   // Old Profiles vs New Profiles (spec §4.2). Only meaningful once a job has
   // been renewed; the tabs render regardless so the distinction is discoverable
@@ -338,6 +341,7 @@ export function CandidateRankingTable({
       if (aiMatch) query.set("ai_match", aiMatch);
       if (sourceType) query.set("source_type", sourceType);
       if (stageFilter) query.set("status", stageFilter);
+      if (search) query.set("search", search);
       const res = await apiGet<RankedCandidatesResponse>(
         `/jobs/${jobId}/candidates?${query.toString()}`
       );
@@ -350,7 +354,7 @@ export function CandidateRankingTable({
     } finally {
       setLoading(false);
     }
-  }, [jobId, page, profileAge, arrival, aiMatch, sourceType, stageFilter]);
+  }, [jobId, page, profileAge, arrival, aiMatch, sourceType, stageFilter, search]);
 
   React.useEffect(() => {
     void load();
@@ -360,12 +364,12 @@ export function CandidateRankingTable({
   // read would let a recruiter email people they never looked at.
   React.useEffect(
     () => setSelected(new Set()),
-    [jobId, page, profileAge, arrival, aiMatch, sourceType, stageFilter, reloadKey],
+    [jobId, page, profileAge, arrival, aiMatch, sourceType, stageFilter, search, reloadKey],
   );
   // Changing the job or a filter changes what page 1 even means, so go back.
   React.useEffect(
     () => setPage(1),
-    [jobId, profileAge, arrival, aiMatch, sourceType, stageFilter],
+    [jobId, profileAge, arrival, aiMatch, sourceType, stageFilter, search],
   );
 
   const rows = data?.results ?? [];
