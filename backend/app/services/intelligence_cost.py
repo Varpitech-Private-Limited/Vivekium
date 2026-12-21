@@ -181,7 +181,7 @@ async def ledger(ctx: engine.Context) -> Ledger:
     approved_on = "(r.approved_at AT TIME ZONE :tz)::date"
     rows = (
         await engine._run(ctx, f"""
-            SELECT j.id, j.title, COALESCE(j.department, 'No department') AS department, ({ctx.job_where}) IS TRUE AS selected,
+            SELECT j.id, j.title, {approved_on} AS approved_on, COALESCE(j.department, 'No department') AS department, ({ctx.job_where}) IS TRUE AS selected,
                    COALESCE({approved_on} <= CAST(:cost_to AS date) AND (CAST(:cost_from AS date) IS NULL
                      OR COALESCE(j.closed_at, j.archived_at) IS NULL
                      OR (COALESCE(j.closed_at, j.archived_at) AT TIME ZONE :tz)::date >= :cost_from), false) AS active,
@@ -287,10 +287,15 @@ async def ledger(ctx: engine.Context) -> Ledger:
         external = True
         each = float(charge.values["amount"]) / float(charge.values.get("units", 1))
         jobs[row["job_id"]].add(row["category"], each * row["n"], None)
-    for category, amount, item in _shared_items(ctx.config, since, until):
+    # With no start chosen, shared cost counts from the first approved requisition:
+    # what was spent before there was one to hire for belongs to none of them.
+    # shortcut: a pool is split over the whole period, not month by month; split
+    # by month if two short periods must add up to the long one exactly.
+    pool_from = since or min((row["approved_on"] for row in rows if row["approved_on"]), default=until)
+    for category, amount, item in _shared_items(ctx.config, pool_from, until):
         external = True
         unallocated += _share(everyone, category, amount, item.values["allocation_method"], item.values.get("channel"))
-    team, internal_missing, stated = _team_pools(ctx.config, since, until)
+    team, internal_missing, stated = _team_pools(ctx.config, pool_from, until)
     method = ctx.config.one("shared_cost_allocation", until)
     internal = stated and method is not None and team > 0
     if method is None:

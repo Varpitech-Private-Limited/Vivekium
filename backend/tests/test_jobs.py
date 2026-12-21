@@ -77,6 +77,19 @@ class _Result:
 
 
 @pytest.fixture(autouse=True)
+def _no_requisition_store(monkeypatch):
+    """The requisition record is SQL over tables this fake session does not have;
+    `test_intelligence_api` proves it on Postgres."""
+    from app.services import intelligence_requisitions
+
+    async def _nothing(*args, **kwargs):
+        return None
+
+    for name in ("approve", "record_changes", "stated"):
+        monkeypatch.setattr(intelligence_requisitions, name, _nothing)
+
+
+@pytest.fixture(autouse=True)
 def _funded_tenant(monkeypatch):
     """Every job-creation test here runs against a funded credit pool.
 

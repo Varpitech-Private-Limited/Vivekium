@@ -125,6 +125,13 @@ def test_rates_change_on_their_effective_date(co: Company) -> None:
     assert ended == date(2026, 11, 15)
 
 
+def test_with_no_start_shared_cost_begins_at_the_first_requisition(co: Company) -> None:
+    co.job(approved="2026-12-01")
+    _team(co)  # configured since 2020
+    # 1 to 21 December: 21 of 31 days of half of 100,000.
+    assert co.cards()["internal_recruitment_cost"]["value"] == round(50000 * 21 / 31, 2)
+
+
 def test_time_share_missing_for_a_team_is_partial(co: Company) -> None:
     co.job()
     _team(co)

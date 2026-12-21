@@ -197,7 +197,7 @@ _RELATIONS: dict[str, tuple[tuple[str, ...], str]] = {
         SELECT sj.*, s.number, s.status, s.joined_on, s.reason, s.job_candidate_link_id AS link_id,
                {_on('s.ended_at', 'ended_on')}
         FROM position_slots s JOIN sj ON sj.job_id = s.job_id WHERE sj.approved_on IS NOT NULL"""),
-    "reqs": ((), f"""
+    "reqs": ((), """
         SELECT sj.*, NULL::uuid AS link_id, COALESCE(o.open_slots, 0) AS open_slots,
                (b.facts ->> 'positions')::int AS original_positions,
                COALESCE((SELECT count(*) FROM jsonb_object_keys(b.facts) k

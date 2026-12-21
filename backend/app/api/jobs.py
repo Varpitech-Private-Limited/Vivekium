@@ -635,7 +635,8 @@ async def create_job(
     # serialiser never triggers a lazy load in the wrong greenlet.
     await session.refresh(job)
     out = _with_public_url(job)
-    out.requisition = await intelligence_requisitions.stated(session, job.id)
+    if body.requisition is not None:
+        out.requisition = await intelligence_requisitions.stated(session, job.id)
     return out
 
 

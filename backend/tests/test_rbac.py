@@ -106,6 +106,8 @@ def test_the_flat_model_diverges_only_where_24_says_so() -> None:
         # The staff change log (migration 0152, docs/ROLES.md) is read by the
         # Company Owner and the tier beneath, so not by the Recruiter.
         "view_staff_audit",
+        # HR's inputs to the Intelligence Dashboard (owner 2026-12-21).
+        "manage_intelligence_configuration",
         # (Drishti's authoring capability diverged here until 2026-09-29;
         # the capability left with Drishti's code, migration 0135.)
     }

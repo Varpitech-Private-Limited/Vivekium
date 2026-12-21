@@ -262,7 +262,10 @@ async def requisition_options(
 
 async def _requisition(session: AsyncSession, user: CurrentUser, job_id: uuid.UUID) -> dict[str, Any]:
     can_edit = await _may_edit_requisition(session, user, job_id)
-    return await intelligence_requisitions.read(session, job_id, can_edit=can_edit, show_pay=can_edit)
+    show_cost = can_edit or await rbac.has_capability(
+        session, user.tenant_id, user.role, caps.VIEW_INTELLIGENCE_DASHBOARDS, user.user_id
+    )
+    return await intelligence_requisitions.read(session, job_id, can_edit=can_edit, show_cost=show_cost)
 
 
 @router.get("/jobs/{job_id}/requisition")

@@ -285,6 +285,10 @@ def test_create_publish_and_change_a_requisition(api: Api, co: Company) -> None:
     assert (change["field_label"], change["from"], change["to"], change["reason"], change["material"],
             change["changed_by_name"]) == ("Approved positions", "2", "4", "Second team approved", True, "Olive Owner")
     assert api("GET", url) == grown  # PUT answers exactly what GET does
+    seen = api.as_(co.person(Role.interview_manager, "Ivan")).state.http.get(url)
+    assert seen.status_code == 200 and seen.json()["requisition"]["other_expense_amount"] is None
+    assert grown["requisition"]["other_expense_amount"] == 5000
+    api.as_(co.owner)
     shrunk = api("PUT", url, json={"positions": 1, "change_reason": "Budget cut"})
     assert [s["status"] for s in shrunk["slots"]] == ["open", "cancelled", "cancelled", "cancelled"]
     assert shrunk["slots"][3]["reason"] == "Budget cut"

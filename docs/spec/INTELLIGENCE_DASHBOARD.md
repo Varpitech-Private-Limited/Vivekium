@@ -38,6 +38,7 @@ Three sources, no others: Job Creation, Central HR Configuration, and events Viv
 - **Applications** leave out a profile the team added that never became an application.
 - **Days** are counted between dates in the reporting timezone, hours between moments. Business days are Monday to Friday; public holidays are counted, and the screen says so.
 - **Cost per hire** divides the period's cost of requisitions that had a joiner in the period by those joiners.
+- **Shared cost** is split over the whole selected period, not month by month, so two short periods need not add up to the long one. With no start chosen it counts from the first approved requisition.
 - **Recruiter time** as an allocation method means days a recruiter was assigned to each job. Vivekium records no timesheet.
 - **Assessment and verification charges** are priced from the configured charge for each one completed, unless an actual expense of that kind was recorded for the job.
 - **Status only, never calculated:** quality of hire, requirement feasibility, competitor movement (external data); diversity, candidate experience, interviewer calibration (not collected).

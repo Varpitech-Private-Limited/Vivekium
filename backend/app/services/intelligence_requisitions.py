@@ -565,8 +565,12 @@ def options(config: hr_config.Configuration) -> dict[str, Any]:
     }
 
 
-async def read(session: AsyncSession, job_id: uuid.UUID, *, can_edit: bool, show_pay: bool) -> dict[str, Any]:
-    """The requisition panel: facts, completeness, positions, owners and changes."""
+async def read(
+    session: AsyncSession, job_id: uuid.UUID, *, can_edit: bool, show_cost: bool
+) -> dict[str, Any]:
+    """The requisition panel: facts, completeness, positions, owners and changes.
+    Amounts and agency terms are for people who see recruitment cost; pay in the
+    change history is for people who may edit."""
     job = (
         await session.execute(
             text(
@@ -614,7 +618,7 @@ async def read(session: AsyncSession, job_id: uuid.UUID, *, can_edit: bool, show
     def _shown(change: Any, value: str | None) -> str | None:
         if change["field"] == "job_description" and value is not None:
             return "Edited"
-        if change["field"] == "compensation" and not show_pay:
+        if change["field"] == "compensation" and not can_edit:
             return None
         return value
 
@@ -624,7 +628,9 @@ async def read(session: AsyncSession, job_id: uuid.UUID, *, can_edit: bool, show
         "department": job["department"],
         "level": job["level"],
         "location": job["work_location"],
-        "requisition": _plain(job),
+        "requisition": _plain(job) | (
+            {} if show_cost else dict.fromkeys((*_MONEY, "agency_fee_terms", "other_expense_note"))
+        ),
         "approved_at": job["approved_at"],
         "approval_source": job["approval_source"],
         "approval_required": bool(job["approval_required"]),
