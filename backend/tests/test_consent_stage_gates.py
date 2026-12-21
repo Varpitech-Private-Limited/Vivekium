@@ -330,7 +330,7 @@ async def test_a_stage_b_key_is_refused_by_the_registration_route() -> None:
                         await portal_mod.save_profile_form(
                             portal_mod.ProfileFormIn(
                                 answers=dict(PARTIAL_ANSWERS),
-                                consent_keys=["hr_contact_dpdp"],
+                                consent_keys=["accuracy_declaration"],
                             ),
                             user=user, session=s,
                         )

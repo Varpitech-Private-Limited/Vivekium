@@ -981,7 +981,7 @@ def _open_the_assessment(app_client: Application, ctx: ScenarioContext) -> int:
     """
     app_client.as_candidate()
     link = ctx.world.id("link")
-    terms = app_client.request(
+    app_client.request(
         ctx,
         "read_the_assessment_consent",
         "GET",

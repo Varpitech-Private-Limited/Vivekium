@@ -227,4 +227,6 @@ OLD_TRIAL_TAGS = re.compile(r"One-time purchase|Once only")
 def test_the_trial_is_a_first_time_purchase_everywhere_it_is_labelled() -> None:
     # Positive control: the new label is in the source this sweep reads.
     assert sweep(re.compile(r"First Time Purchase"), exempt=(THIS_FILE,))
-    assert not sweep(OLD_TRIAL_TAGS, exempt=(THIS_FILE,))
+    # The site spec test lists the old tag to prove the page no longer shows it.
+    site_spec = THIS_FILE.parents[2] / "frontend" / "components" / "landing" / "website-spec.test.tsx"
+    assert not sweep(OLD_TRIAL_TAGS, exempt=(THIS_FILE, site_spec))
