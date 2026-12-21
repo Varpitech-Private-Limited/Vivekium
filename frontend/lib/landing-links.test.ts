@@ -187,7 +187,7 @@ describe("the landing page's links", () => {
     // The cover offers a demo and the V-HINT Analysis page (owner, 2026-12-21).
     expect(hero).toContain('href="/report"');
     const header = read(join(publicDir, "site-header.tsx"));
-    for (const target of ["/login", "/demo", "/why#how-it-works"]) {
+    for (const target of ["/login", "/demo"]) {
       expect(header, target).toContain(`"${target}"`);
     }
   });
@@ -213,9 +213,10 @@ describe("the landing page's links", () => {
 
   it("links every page from the footer and the section pages from the header", () => {
     const header = read(join(publicDir, "site-header.tsx"));
-    for (const path of PAGES) {
+    for (const path of ["/why", "/report", "/company", "/investment"]) {
       expect(header, path).toContain(`"${path}"`);
     }
+    // The pages the bar leaves out are one press away, in the footer of every page.
     const footer = read(join(publicDir, "site-footer.tsx"));
     for (const path of [...PAGES, "/login", "/privacy", "/terms"]) {
       expect(footer, path).toContain(`"${path}"`);

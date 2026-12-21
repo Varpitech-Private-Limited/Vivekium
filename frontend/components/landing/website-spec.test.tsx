@@ -254,41 +254,30 @@ describe("the Humalligence page", () => {
 });
 
 describe("the header", () => {
-  const menus = () => [...document.querySelectorAll<HTMLDetailsElement>("details[name='site-menu']")];
+  // Owner, 2026-12-22: the earlier flat bar, not the Home, Product, Company and Start menus.
+  const LINKS = [
+    ["Why", "/why"], ["V-HINT Analysis", "/report"], ["Company", "/company"], ["Plans & Pricing", "/investment"],
+  ];
+  const entries = (root: Element) =>
+    [...root.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
 
-  it("holds Home and the three menus the brief names, on a wide screen and on a phone", () => {
-    render(<SiteHeader />);
-    const [wide, phone] = screen.getAllByRole("navigation", { name: "Site sections", hidden: true });
-    const entries = (nav: HTMLElement) =>
-      [...nav.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
-    expect(entries(wide)).toEqual([
-      ["Home", "/"],
-      ["Why Vivekium", "/why"], ["How Vivekium Works", "/why#how-it-works"], ["V-HINT Analysis", "/report"],
-      ["Humalligence", "/humalligence"], ["Plans & Pricing", "/investment"],
-      ["Varpitech", "/company"], ["Insights", "/insights"], ["Clients", "/clients"],
-      ["Book Demo", "/demo"], ["Login", "/login"],
-    ]);
-    expect(entries(phone)).toEqual(entries(wide));
-    expect(menus().map((m) => m.querySelector("summary")!.textContent)).toEqual(["Product", "Company", "Start"]);
+  it("holds four links in one row, then Log in and Book Demo", () => {
+    const { container } = render(<SiteHeader />);
+    expect(entries(screen.getByRole("navigation", { name: "Site sections" }))).toEqual(LINKS);
+    expect(entries(container).slice(-2)).toEqual([["Log in", "/login"], ["Book Demo", "/demo"]]);
+    expect(container.querySelector("details")).toBeNull();
   });
 
-  it("closes a menu on Escape, with focus back on its button, on a press outside and on a choice", () => {
-    render(<SiteHeader />);
-    const [product] = menus();
-    const first = product.querySelector("a")!;
-    product.open = true;
-    first.focus();
-    fireEvent.keyDown(first, { key: "Escape" });
-    expect(product.open).toBe(false);
-    expect(document.activeElement).toBe(product.querySelector("summary"));
-    product.open = true;
-    fireEvent.pointerDown(first);
-    expect(product.open).toBe(true);
-    fireEvent.pointerDown(document.body);
-    expect(product.open).toBe(false);
-    product.open = true;
-    fireEvent.click(first);
-    expect(product.open).toBe(false);
+  it("opens the same links from the button on a phone", () => {
+    const { container } = render(<SiteHeader />);
+    const button = screen.getByRole("button", { name: "Open menu" });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    const phone = container.querySelector("#site-nav-mobile")!;
+    expect(entries(phone)).toEqual([...LINKS, ["Log in", "/login"], ["Book Demo", "/demo"]]);
+    fireEvent.click(phone.querySelector("a")!);
+    expect(container.querySelector("#site-nav-mobile")).toBeNull();
   });
 });
 
@@ -390,7 +379,7 @@ describe("the public source", () => {
       "components/landing/home-summary.tsx", "components/landing/why-wheel.tsx",
       "components/landing/company-vivekium.tsx", "components/landing/trust-section.tsx",
       "public/landing", "app/(public)/about", "app/(public)/pricing", "components/landing/showcase-screens.tsx",
-      "components/landing/demo-form.tsx", "components/ui/motion-navigation-menu.tsx",
+      "components/landing/demo-form.tsx",
     ]) {
       expect(existsSync(join(frontend, gone)), gone).toBe(false);
     }

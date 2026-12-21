@@ -1,20 +1,11 @@
 {
   "shell": [
-    ["button", "Menu"],
-    ["a", "Home"],
-    ["summary", "Product"],
-    ["a", "Why Vivekium"],
-    ["a", "How Vivekium Works"],
+    ["a", "Why"],
     ["a", "V-HINT Analysis"],
-    ["a", "Humalligence"],
+    ["a", "Company"],
     ["a", "Plans & Pricing"],
-    ["summary", "Company"],
-    ["a", "Varpitech"],
-    ["a", "Insights"],
-    ["a", "Clients"],
-    ["summary", "Start"],
+    ["a", "Log in"],
     ["a", "Book Demo"],
-    ["a", "Login"],
     ["div", "Please enable JavaScript to use the page navigation in this preview."]
   ],
   "home": [
@@ -223,7 +214,7 @@
   "company": [
     ["div", "The company behind Vivekium"],
     ["h1", "Varpitech Private Limited"],
-    ["p", "A Hyderabad company that builds products to help businesses see their people as Human Intelligence. Every business runs on what its people know, can do and are willing to learn. We use Applied AI to help an organisation understand its Human Intelligence, acquire the right Human Intelligence for what the business needs next, and use it well."],
+    ["p", "A company that builds products to help businesses see their people as Human Intelligence. Every business runs on what its people know, can do and are willing to learn. We use Applied AI to help an organisation understand its Human Intelligence, acquire the right Human Intelligence for what the business needs next, and use it well."],
     ["h2", "Varpitech Private Limited"],
     ["p", "Varpitech is a technology company focused on creating intelligent solutions for complex organisational and business challenges. Its focus is on applying emerging technologies, particularly Artificial Intelligence, to problems where deeper understanding, contextual intelligence and better decisions can create meaningful value."],
     ["h2", "Vivekium"],
