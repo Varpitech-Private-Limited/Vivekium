@@ -8,7 +8,9 @@
 // the payment; the password step opens the workspace, and an address that
 // already has a sign-in finishes with its existing password.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
+
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const http = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn() }));
@@ -154,6 +156,38 @@ describe("register your company", () => {
     // The server settles it (its webhook); the next state read moves on.
     stage = { stage: "set_password", email: "founder@circa.com", company_name: "Circa Corp" };
     await screen.findByText("Set your password", {}, { timeout: 5000 });
+  });
+
+  it("keeps asking for the payment after Strict Mode's second mount, and stops with the page", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      stage = { stage: "choose_pack", email: "founder@circa.com", company_name: "Circa Corp" };
+      serve({
+        "/company-onboarding/purchase/verify": () => {
+          throw new Error("gateway timeout");
+        },
+      });
+      checkout.openOrderCheckout.mockImplementation(async (options) => {
+        options.onSuccess({ razorpay_order_id: "order_1", razorpay_payment_id: "pay_1", razorpay_signature: "sig" });
+        return true;
+      });
+      const stateReads = () => http.apiGet.mock.calls.filter(([path]) => path === "/company-onboarding/state").length;
+      const view = render(<CompanyRegisterFlow />, { wrapper: StrictMode });
+      fireEvent.click((await screen.findAllByRole("button", { name: /^Buy / }))[0]);
+      await screen.findByText(/Do not pay again/);
+      const before = stateReads();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(stateReads()).toBeGreaterThan(before);
+
+      view.unmount();
+      const after = stateReads();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(stateReads()).toBe(after);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sets the password and opens the workspace", async () => {

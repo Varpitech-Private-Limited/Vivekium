@@ -150,6 +150,25 @@ describe("Company Profile", () => {
     );
   });
 
+  it("still finishes the research after Strict Mode's second mount, and stops with the page", async () => {
+    routeGets([READY]);
+    const view = render(<CompanyProfilePage />, { wrapper: React.StrictMode });
+    fireEvent.click(await screen.findByRole("button", { name: /Research company/ }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_MS);
+    });
+    await waitFor(() =>
+      expect((screen.getByLabelText("About the company") as HTMLTextAreaElement).value).toBe(READY.about_company)
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Research company/ }));
+    await act(async () => {});
+    const reads = api.apiGet.mock.calls.length;
+    view.unmount();
+    await vi.advanceTimersByTimeAsync(POLL_MS * 3);
+    expect(api.apiGet).toHaveBeenCalledTimes(reads);
+  });
+
   it("says plainly when the research produced nothing", async () => {
     routeGets([
       {

@@ -98,6 +98,9 @@ export function useAiActivity(operationId: string): AiActivityView {
   const pendingRef = React.useRef<AiActivityLine | null>(null);
   const shownAtRef = React.useRef(0);
   const firstSeenAtRef = React.useRef(0);
+  // What `line` holds, readable outside render: deciding inside a state updater
+  // would run the timers and refs below twice under Strict Mode.
+  const lineRef = React.useRef<AiActivityLine | null>(null);
   const timerRef = React.useRef<number | null>(null);
   const appearTimerRef = React.useRef<number | null>(null);
 
@@ -121,6 +124,7 @@ export function useAiActivity(operationId: string): AiActivityView {
     pendingRef.current = null;
     shownAtRef.current = 0;
     firstSeenAtRef.current = 0;
+    lineRef.current = null;
     setState("idle");
     setLine(null);
     setLabel("");
@@ -131,6 +135,7 @@ export function useAiActivity(operationId: string): AiActivityView {
   const show = React.useCallback((next: AiActivityLine) => {
     pendingRef.current = null;
     shownAtRef.current = Date.now();
+    lineRef.current = next;
     setLine(next);
   }, []);
 
@@ -158,38 +163,35 @@ export function useAiActivity(operationId: string): AiActivityView {
       const candidate = payload?.line ?? null;
       if (!candidate) return;
 
-      setLine((current) => {
-        if (!isNewerLine(candidate, current)) return current;
+      const current = lineRef.current;
+      if (!isNewerLine(candidate, current)) return;
 
-        const terminal =
-          candidate.terminal ||
-          nextState === "error" ||
-          nextState === "cancelled";
-        const waited = Date.now() - shownAtRef.current;
-        if (terminal || current === null || waited >= MIN_LINE_MS) {
-          pendingRef.current = null;
-          shownAtRef.current = Date.now();
-          if (timerRef.current !== null) {
-            window.clearTimeout(timerRef.current);
-            timerRef.current = null;
-          }
-          return candidate;
+      const terminal =
+        candidate.terminal ||
+        nextState === "error" ||
+        nextState === "cancelled";
+      const waited = Date.now() - shownAtRef.current;
+      if (terminal || current === null || waited >= MIN_LINE_MS) {
+        if (timerRef.current !== null) {
+          window.clearTimeout(timerRef.current);
+          timerRef.current = null;
         }
+        show(candidate);
+        return;
+      }
 
-        // Hold the newest line and show it when the current one has had its
-        // turn. Only ever ONE pending line: an intermediate milestone that was
-        // overtaken is dropped rather than queued, because a queue would play
-        // back a run's history at its own pace long after the run had ended.
-        pendingRef.current = candidate;
-        if (timerRef.current === null) {
-          timerRef.current = window.setTimeout(() => {
-            timerRef.current = null;
-            const queued = pendingRef.current;
-            if (queued) show(queued);
-          }, MIN_LINE_MS - waited);
-        }
-        return current;
-      });
+      // Hold the newest line and show it when the current one has had its
+      // turn. Only ever ONE pending line: an intermediate milestone that was
+      // overtaken is dropped rather than queued, because a queue would play
+      // back a run's history at its own pace long after the run had ended.
+      pendingRef.current = candidate;
+      if (timerRef.current === null) {
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
+          const queued = pendingRef.current;
+          if (queued) show(queued);
+        }, MIN_LINE_MS - waited);
+      }
     },
     [operationId, show]
   );

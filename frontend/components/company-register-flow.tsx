@@ -94,7 +94,10 @@ export function CompanyRegisterFlow() {
   // purchase until the server says the first one settled.
   const [paymentPending, setPaymentPending] = React.useState(false);
   const alive = React.useRef(true);
-  React.useEffect(() => () => void (alive.current = false), []);
+  React.useEffect(() => {
+    alive.current = true; // React Strict Mode mounts, cleans up and mounts again.
+    return () => void (alive.current = false);
+  }, []);
   const [resuming, setResuming] = React.useState(false);
   const [details, setDetails] = React.useState<Details>(EMPTY_DETAILS);
   const [pendingEmail, setPendingEmail] = React.useState("");
