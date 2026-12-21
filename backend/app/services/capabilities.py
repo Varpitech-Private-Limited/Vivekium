@@ -206,10 +206,8 @@ SKILL_CAPABILITIES: frozenset[str] = frozenset(
     }
 )
 
-# Talent Intelligence dashboards (add-features spec 2026-09-05, sections 2-5).
-# One capability for the whole 18-dashboard suite: the dashboards read the
-# SAME operational aggregates at four altitudes, and splitting the grant per
-# tier would imply the data differs when only the framing does. Granted to the
+# Read the Intelligence Dashboard (owner 2026-12-21), limited to the jobs the
+# reader may see. One capability for its seven sections. Granted to the
 # four org roles that run hiring (client, recruitment manager, HR manager,
 # recruiter, hiring manager); the Interview Manager reads candidates, not
 # operations, so it is withheld there. Seeded by migration 0082, because a
@@ -1090,3 +1088,20 @@ ALL_CAPABILITIES.append(CONNECT_OWN_MAILBOX)
 for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
     if _role is not Role.bd:
         _grants[CONNECT_OWN_MAILBOX] = True
+
+
+# ── Intelligence configuration (migration 0164, owner 2026-12-21) ────────────
+#
+# Write the Intelligence Dashboard's Central HR Configuration, recruitment
+# expenses, approved requisitions and post-joining outcomes. HR only: there is
+# no Finance or department data entry.
+MANAGE_INTELLIGENCE_CONFIGURATION = "manage_intelligence_configuration"
+
+# Appended, never interleaved (see the notes above).
+ALL_CAPABILITIES.append(MANAGE_INTELLIGENCE_CONFIGURATION)
+
+for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
+    if _role is not Role.bd:
+        _grants[MANAGE_INTELLIGENCE_CONFIGURATION] = _role in (
+            Role.client, Role.recruitment_manager, Role.hr_manager
+        )
