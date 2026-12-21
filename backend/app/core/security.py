@@ -75,6 +75,10 @@ _ORG_ROLES = frozenset(
         "ceo",
         "md",
         "functional_head",
+        "chro",
+        "cxo",
+        "coordinator",
+        "bgv_officer",
     }
 )
 

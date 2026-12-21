@@ -73,8 +73,7 @@ from app.schemas.assessments import (
     SkillsDraftIn,
     SkillsOut,
 )
-from app.services import department_access
-from app.services import assessment_contract, rbac, skills
+from app.services import assessment_contract, hiring_approvals, job_access, rbac, skills
 from app.services import capabilities as caps
 from app.services.hiring import pipeline_halt
 
@@ -90,9 +89,7 @@ async def _staff_job(session: AsyncSession, user: CurrentUser, job_id: uuid.UUID
     job = await session.get(Job, job_id)
     if job is None or job.tenant_id != user.tenant_id:
         raise HTTPException(status_code=404, detail="Job not found")
-    # The department boundary (spec 2.11): every setup read and write on a
-    # job outside a Functional Head's department answers like a missing job.
-    await department_access.require_job_in_scope(session, user, job.id)
+    await job_access.require_job(session, user, job.id)
     return job
 
 
@@ -505,6 +502,9 @@ async def save_skills(
     await _require(session, user, caps.FINALIZE_ROLE_DEFINITION, resource)
     for capability in caps.SKILL_BUCKET_CAPABILITY.values():
         await _require(session, user, capability, resource)
+    refusal = await hiring_approvals.framework_refusal(session, job, saving_skills=True)
+    if refusal is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=refusal)
     try:
         await skills.save(
             session, job, actor_user_id=user.user_id, actor_role=user.role.value

@@ -29,6 +29,7 @@ directions.
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +44,7 @@ from app.models.bgv_verification import (
     VERIFICATION_VERIFIED,
 )
 from app.models.employment import BACKGROUND_EXPERIENCED
+from app.services.audit import record_action
 
 # ── Audit actions ────────────────────────────────────────────────────────────
 #
@@ -226,3 +228,49 @@ async def offer_blocked(
             session, tenant_id=tenant_id, candidate_id=candidate_id, link_id=link_id
         )
     )
+
+
+#: Somebody read what an employer answered.
+AUDIT_FINDINGS_READ = "bgv.findings_read"
+
+#: A screen refreshes itself; one sitting is one read.
+_ONE_READ_MINUTES = 15
+
+
+async def record_findings_read(
+    session: AsyncSession,
+    user: Any,
+    *,
+    candidate_id: uuid.UUID | str,
+    job_id: uuid.UUID | str | None = None,
+) -> None:
+    """Record that this person read this candidate's verification findings."""
+    recent = (
+        await session.execute(
+            text(
+                "SELECT 1 FROM audit_log WHERE tenant_id = CAST(:tid AS uuid) "
+                "AND actor_user_id = CAST(:uid AS uuid) AND action = :action "
+                "AND candidate_id = CAST(:cid AS uuid) "
+                "AND at > now() - make_interval(mins => :minutes) LIMIT 1"
+            ),
+            {
+                "tid": str(user.tenant_id),
+                "uid": str(user.user_id),
+                "action": AUDIT_FINDINGS_READ,
+                "cid": str(candidate_id),
+                "minutes": _ONE_READ_MINUTES,
+            },
+        )
+    ).first()
+    if recent is None:
+        await record_action(
+            session,
+            action=AUDIT_FINDINGS_READ,
+            actor_user_id=user.user_id,
+            actor_role=getattr(user.role, "value", user.role),
+            tenant_id=user.tenant_id,
+            resource_type="candidate",
+            resource_id=candidate_id,
+            candidate_id=candidate_id,
+            job_id=job_id,
+        )

@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, get_current_user, get_tenant_db
 from app.models.background_job import BackgroundJob
-from app.services import rbac
+from app.services import job_access
 from app.services.audit import audit
 from app.workers import jobs
 from app.workers.dispatch import requeue_after_commit
@@ -43,6 +43,13 @@ router = APIRouter()
 
 ACTION_JOB_RETRIED = "background_job_retried"
 NOT_FOUND = "No such job."
+
+_JOB_BOUND_RESOURCES = {
+    "job": "job_id",
+    "job_candidate_link": "link_id",
+    "candidate": "candidate_id",
+    "profile": "profile_id",
+}
 
 
 class JobEstimateOut(BaseModel):
@@ -77,9 +84,17 @@ async def _visible(session: AsyncSession, user: CurrentUser, row: BackgroundJob 
     if row is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND)
     if row.required_capability:
-        allowed = await rbac.has_capability(
-            session, user.tenant_id, user.role, row.required_capability, user.user_id
-        )
+        # Work about a job or an application is readable where the capability
+        # is held on THAT job. A resource of any other kind names no job.
+        param = _JOB_BOUND_RESOURCES.get(row.resource_type or "")
+        try:
+            await job_access.require_route(
+                session, user, row.required_capability, {param: row.resource_id} if param else {}
+            )
+            allowed = True
+        except HTTPException:
+            # Its 403 would say the work exists: every refusal here is a 404.
+            allowed = False
     else:
         allowed = row.owner_user_id is not None and row.owner_user_id == user.user_id
     if not allowed:

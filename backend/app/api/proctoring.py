@@ -53,7 +53,6 @@ from app.schemas.proctoring import (
 )
 from app.services import candidate_identity, job_assessment_retention
 from app.services import capabilities as caps
-from app.services import department_access
 from app.services.proctoring import gate as proctoring_gate
 from app.services.proctoring import ingestion, phrasing
 from app.services.proctoring import report as proctoring_report
@@ -276,17 +275,13 @@ async def acknowledge_warning(
 async def _staff_link(
     session: AsyncSession, user: CurrentUser, link_id: uuid.UUID, *, not_found: str
 ) -> tuple[JobCandidateLink, Job]:
-    """The application in this tenant and the caller's department scope, or a
-    404 that does not confirm the row exists."""
+    """The application in this tenant, or a 404 that does not confirm the row
+    exists. The route's gate has already checked the job."""
     link = await session.get(JobCandidateLink, link_id)
     if link is None or link.tenant_id != user.tenant_id:
         raise HTTPException(status_code=404, detail=not_found)
     job = await session.get(Job, link.job_id)
-    if job is None or not department_access.in_scope(
-        # The department boundary (spec 2.11), before any other gate.
-        await department_access.department_scope(session, user),
-        job.department_id,
-    ):
+    if job is None:
         raise HTTPException(status_code=404, detail=not_found)
     return link, job
 
@@ -296,7 +291,7 @@ async def _staff_link(
 @router.get("/links/{link_id}/report", response_model=ProctoringReportOut)
 async def get_proctoring_report(
     link_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> ProctoringReportOut:
     """The report on its own. It is also joined onto the V-HINT Analysis by

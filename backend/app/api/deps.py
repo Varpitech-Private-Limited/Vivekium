@@ -30,7 +30,7 @@ from app.core.security import (
     decode_token,
 )
 from app.models.enums import Role
-from app.services import auth_sessions, department_access, rbac
+from app.services import auth_sessions, department_access, job_access, rbac
 from app.services.audit import audit
 
 # The refresh cookie is scoped to the auth router so it is never sent to (and
@@ -341,8 +341,11 @@ async def get_candidate_db(
 # ── Capability gate (RBAC) ───────────────────────────────────────────────────
 
 def require_capability(capability: str):
-    """Dependency factory: 403 unless the caller grants the capability per the
-    permission data (user overlay > tenant override > global template > deny).
+    """Dependency factory: 403 unless the caller holds the capability.
+
+    Where the route's path names a job, an application, a candidate, a profile,
+    a conversation, a verification or a recording, it is held ON THAT JOB, and a
+    job outside the caller's reach is a 404 (`services/job_access`).
 
     Resolved on EVERY privileged request, not cached from login: an HR Head who
     revokes someone's access expects it to take effect now, not whenever that
@@ -350,16 +353,11 @@ def require_capability(capability: str):
     """
 
     async def dependency(
+        request: Request,
         user: CurrentUser = Depends(get_current_user),
         session: AsyncSession = Depends(get_tenant_db),
     ) -> CurrentUser:
-        if not await rbac.has_capability(
-            session, user.tenant_id, user.role, capability, user.user_id
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Missing capability: {capability}",
-            )
+        await job_access.require_route(session, user, capability, request.path_params)
         return user
 
     return dependency

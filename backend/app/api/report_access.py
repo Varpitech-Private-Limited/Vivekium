@@ -1,8 +1,8 @@
 """The access panel and the BGV section of a V-HINT Analysis, and the
 candidate's side of the download consent (V-12, V-13; Phase 4 steps 5 and 6).
 
-Employer routes need `view_review_screen`, the capability that reads and
-downloads the report, and answer 404 across tenants and departments. The
+Employer routes read with `view_candidate_reports`, ask for a download with
+`download_reports`, and answer 404 for a job the caller does not reach. The
 panel shows no report content, only the choice, the dates and the words, so
 it stays readable while a closed job's download window runs (V-21).
 
@@ -29,8 +29,9 @@ from app.models.job import Job
 from app.services import (
     audit,
     bgv_runs,
+    bgv_workflow,
     candidate_identity,
-    department_access,
+    job_access,
     job_assessment_retention,
     report_access,
 )
@@ -60,7 +61,7 @@ async def _employer_link(
     link = await session.get(JobCandidateLink, link_id)
     if link is None or link.tenant_id != user.tenant_id:
         raise HTTPException(status_code=404, detail="Application not found")
-    await department_access.require_link_in_scope(
+    await job_access.require_link(
         session, user, link.id, detail="Application not found"
     )
     return link
@@ -82,6 +83,21 @@ async def _panel(session: AsyncSession, link_id: uuid.UUID) -> dict:
     return report_access.panel(facts, datetime.now(timezone.utc))
 
 
+async def _bgv_section(
+    session: AsyncSession, user: CurrentUser, link: JobCandidateLink
+) -> dict | None:
+    """The findings, the state alone, or nothing: three separate permissions."""
+    access = await job_access.load(session, user)
+    if access.allows(caps.VIEW_BGV_FINDINGS, link.job_id):
+        await bgv_workflow.record_findings_read(
+            session, user, candidate_id=link.candidate_id, job_id=link.job_id
+        )
+        return await bgv_runs.section(session, link.id)
+    if access.allows(caps.VIEW_BGV, link.job_id):
+        return await bgv_runs.section(session, link.id) | {"employers": []}
+    return None
+
+
 async def _employer_view(
     session: AsyncSession, user: CurrentUser, link: JobCandidateLink
 ) -> dict:
@@ -90,7 +106,7 @@ async def _employer_view(
     job = await session.get(Job, link.job_id)
     try:
         await job_assessment_retention.require_readable(session, user, job)
-        section = await bgv_runs.section(session, link.id)
+        section = await _bgv_section(session, user, link)
     except HTTPException as refused:
         if refused.status_code != 410:
             raise
@@ -101,7 +117,7 @@ async def _employer_view(
 @router.get("/links/{link_id}")
 async def access_panel(
     link_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> dict:
     """The access panel and the BGV section, in words and dates."""
@@ -113,7 +129,7 @@ async def access_panel(
 async def request_download(
     link_id: uuid.UUID,
     body: AccessRequestIn,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> dict:
     """Ask a candidate who did not consent, or withdrew, to allow download,
