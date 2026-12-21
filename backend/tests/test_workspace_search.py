@@ -105,21 +105,25 @@ async def test_a_recruiter_finds_only_candidates_on_jobs_assigned_to_them(worlds
     mine, _ = worlds
     client, act_as = http
     act_as(Role.recruiter)
-    assert client.get("/api/v1/search", params={"q": "Karthik"}).json()["candidates"] == []
 
+    def found() -> tuple[list[str], list[str]]:
+        people = client.get("/api/v1/search", params={"q": "Karthik"}).json()["candidates"]
+        jobs = client.get("/api/v1/search", params={"q": "Backend"}).json()["jobs"]
+        return [c["candidate_id"] for c in people], [j["id"] for j in jobs]
+
+    assert found() == ([str(mine.candidate)], [str(mine.job)])
     sessions = comms_world.factory()
     async with sessions() as session:
         async with session.begin():
             await comms_world.bypass(session)
             await session.execute(
                 sa.text(
-                    "INSERT INTO job_assignments (tenant_id, job_id, user_id, assignment_role, active) "
-                    "VALUES (:t, :j, :u, 'recruiter', true)"
+                    "UPDATE job_assignments SET active = false, revoked_at = now() "
+                    "WHERE user_id = :u"
                 ),
-                {"t": str(mine.tenant), "j": str(mine.job), "u": str(mine.recruiter)},
+                {"u": str(mine.recruiter)},
             )
-    found = client.get("/api/v1/search", params={"q": "Karthik"}).json()["candidates"]
-    assert [c["candidate_id"] for c in found] == [str(mine.candidate)]
+    assert found() == ([], [])
 
 
 def test_wildcards_are_letters_not_patterns(worlds, http) -> None:
