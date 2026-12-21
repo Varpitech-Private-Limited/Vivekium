@@ -347,9 +347,9 @@ async def on_job_stopped(
 async def record_offer_event(
     session: AsyncSession, *, tenant_id: uuid.UUID, link_id: uuid.UUID, event: str, on: date,
     reason: str | None, actor_user_id: uuid.UUID,
-) -> None:
+) -> Any:
     """Accepted, declined, withdrawn or joined. Joined is the pipeline's own move,
-    dated with the day the person started."""
+    dated with the day the person started; its result is returned."""
     from app.services import hiring_pipeline  # noqa: PLC0415 -- it calls this module
 
     config = await hr_config.load(session, tenant_id)
@@ -368,11 +368,10 @@ async def record_offer_event(
     if on < config.conventions.day(offer["sent_at"]):
         raise OfferRefused("The date is before the offer was sent.")
     if event == "joined":
-        await hiring_pipeline.apply_transition(
+        return await hiring_pipeline.apply_transition(
             session, link_id=link_id, tenant_id=tenant_id, target=hiring_pipeline.JOINED,
             actor_user_id=actor_user_id, remarks=reason, effective_on=on,
         )
-        return
     # A person may accept after declining, and may withdraw after accepting: the
     # last ending is the one in force, and the audit log keeps every step.
     columns = {
@@ -387,6 +386,24 @@ async def record_offer_event(
         ),
         {"on": on, "reason": reason, "uid": str(actor_user_id), "id": str(offer["id"])},
     )
+    return None
+
+
+async def offer(session: AsyncSession, link_id: uuid.UUID) -> dict[str, Any]:
+    """What is recorded about one application's offer and what followed."""
+    row = (
+        await session.execute(
+            text(
+                "SELECT o.sent_at, o.accepted_on, o.declined_on, o.withdrawn_on, o.joined_on, o.reason, "
+                "p.exited_on, p.observed_on FROM application_offers o "
+                "LEFT JOIN LATERAL (SELECT exited_on, observed_on FROM post_joining_outcomes "
+                "WHERE job_candidate_link_id = o.job_candidate_link_id ORDER BY created_at DESC, id LIMIT 1) p ON true "
+                "WHERE o.job_candidate_link_id = :lid"
+            ),
+            {"lid": str(link_id)},
+        )
+    ).mappings().one()
+    return {"link_id": link_id, **row}
 
 
 async def record_outcome(

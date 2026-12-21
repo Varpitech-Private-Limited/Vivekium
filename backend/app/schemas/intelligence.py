@@ -1,84 +1,187 @@
-"""Response schemas for the Talent Intelligence dashboards (2026-09-05 spec).
+"""Shapes of the Intelligence Dashboard API.
 
-Every figure here is an OPERATIONAL metric: a latency, a ratio, a count, a
-compliance percentage. No per-candidate assessment score, numeric grade or
-match percentage may ever travel through these models; candidate quality
-reaches a client only as the four grade words, elsewhere.
+No field carries a per-candidate score: V-HINT results are counts of the
+engine's own words.
 """
 from __future__ import annotations
 
-from datetime import datetime
+import uuid
+from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
-HealthWord = Literal["green", "amber", "red", "no_data"]
+Status = Literal[
+    "available", "partial", "waiting", "needs_hr_input", "needs_external_data", "not_measurable", "not_applicable",
+]
 
 
-class MetricOut(BaseModel):
-    """One computed widget: value, health WORD, and the definition's copy."""
+class PeriodOut(BaseModel):
+    since: date | None
+    until: date | None
 
-    metric_id: str
+
+class MetricCardOut(BaseModel):
+    id: str
     title: str
+    unit: Literal["count", "percent", "days", "hours", "money", "words"]
+    status: Status
+    #: Null unless the status is available or partial.
+    value: float | int | str | None
+    display: str
+    average: float | None
+    median: float | None
+    numerator: float | None
+    denominator: float | None
+    sample_size: int
+    status_reason: str | None
+    missing_inputs: list[str]
+    period: PeriodOut
+    last_updated: datetime
+    section: str
+
+
+class SectionOut(BaseModel):
+    key: str
+    number: int
+    title: str
+    question: str
+    metrics: list[MetricCardOut]
+
+
+class ConventionsOut(BaseModel):
+    day_basis: Literal["calendar", "business"]
+    currency: str
+    timezone: str
+    tax_basis: Literal["exclusive", "inclusive"]
+    #: The month the financial year starts in, 1 to 12.
+    financial_year_start: int
+    #: False while the standard conventions are used because HR has set none.
+    configured: bool
+
+
+class OverviewOut(BaseModel):
+    sections: list[SectionOut]
+    filters_applied: dict[str, Any]
+    conventions: ConventionsOut
+    computed_at: datetime
+
+
+class RequiredInputOut(BaseModel):
+    label: str
+    source: str
+    entered_by: str
+    present: bool
+
+
+class EvidenceOut(BaseModel):
+    numerator: float | None
+    denominator: float | None
+    sample_size: int
+
+
+class SegmentOut(BaseModel):
+    label: str
+    value: float | int | str | None
+    display: str
+    numerator: float | None
+    denominator: float | None
+    sample_size: int
+
+
+class RecordOut(BaseModel):
+    job_id: uuid.UUID
+    job_title: str
+    label: str
+    detail: str
+    at: datetime | date | None
+
+
+class TargetOut(BaseModel):
+    value: float
+    source: str
+    effective_from: date
+
+
+class OptionOut(BaseModel):
+    value: str
+    label: str
+
+
+class MetricDetailOut(MetricCardOut):
+    definition: str
+    purpose: str
     formula: str
-    unit: str
-    thresholds: str
-    proxy_note: str | None = None
-    value: float | None = None
-    status: HealthWord
-    #: Set exactly when status is no_data: the plain-language reason there is
-    #: nothing to show, rendered instead of a fabricated zero.
-    status_reason: str | None = None
-    #: The formula's own input counts (profiles reviewed, offers extended...).
-    inputs: dict[str, Any] = {}
-    #: Sub-readings for deconstructed metrics, when present.
-    segments: dict[str, float | None] | None = None
-
-
-class DashboardSummaryOut(BaseModel):
-    key: str
-    title: str
-    tier: Literal["A", "B", "C", "D"]
-    tier_title: str
-    audience: str
-    description: str
-    metric_ids: list[str]
-    #: How many of this dashboard's widgets the product can measure today
-    #: (registry-level; a measurable widget can still be no_data for a tenant
-    #: with no rows yet).
-    metrics_measurable: int
-    metrics_total: int
-
-
-class DashboardTierOut(BaseModel):
-    tier: Literal["A", "B", "C", "D"]
-    title: str
-    dashboards: list[DashboardSummaryOut]
-
-
-class DashboardIndexOut(BaseModel):
-    tiers: list[DashboardTierOut]
-
-
-class DashboardDetailOut(BaseModel):
-    key: str
-    title: str
-    tier: Literal["A", "B", "C", "D"]
-    tier_title: str
-    audience: str
-    description: str
-    widgets: list[MetricOut]
+    required_inputs: list[RequiredInputOut]
+    calculation_rules: list[str]
+    evidence: EvidenceOut
+    segments: list[SegmentOut]
+    segment_by: str
+    segment_options: list[OptionOut]
+    records: list[RecordOut]
+    records_total: int
+    target: TargetOut | None
+    calculation_version: str
+    conventions: ConventionsOut
+    filters_applied: dict[str, Any]
 
 
 class AlertOut(BaseModel):
     id: str
-    severity: Literal["red", "amber"]
+    severity: str
     title: str
     detail: str
-    #: Relative path inside the portal, same rule as the candidate feed.
     link_path: str | None = None
 
 
 class AlertsOut(BaseModel):
     alerts: list[AlertOut]
     computed_at: datetime
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class ConfigurationIn(_In):
+    kind: str = Field(max_length=40)
+    values: dict[str, Any]
+    effective_from: date
+    effective_to: date | None = None
+
+
+class EndIn(_In):
+    effective_to: date
+
+
+class ReasonIn(_In):
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class ExpenseIn(_In):
+    kind: Literal["planned", "approved", "committed", "actual"]
+    category: Literal["agency_fee", "job_portal", "advertising", "assessment", "bgv", "referral", "other"]
+    amount: float = Field(gt=0, le=999999999999)
+    spent_on: date
+    job_id: uuid.UUID | None = None
+    link_id: uuid.UUID | None = None
+    channel: Literal[
+        "careers_board", "apply_link", "databank", "recruiter_sourced", "agency", "referral"
+    ] | None = None
+    allocation_method: Literal["actual_usage", "recruiter_time", "requisition_count", "joiner_count"] | None = None
+    vendor: str | None = Field(default=None, max_length=255)
+    description: str | None = Field(default=None, max_length=1000)
+    evidence_reference: str | None = Field(default=None, max_length=255)
+
+
+class OfferEventIn(_In):
+    event: Literal["accepted", "declined", "withdrawn", "joined"]
+    on: date
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class OutcomeIn(_In):
+    exited_on: date | None = None
+    #: Where HR confirmed it, for example the payroll system.
+    source: str = Field(min_length=1, max_length=255)
+    note: str | None = Field(default=None, max_length=1000)
