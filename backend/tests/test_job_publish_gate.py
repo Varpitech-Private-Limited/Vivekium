@@ -19,7 +19,7 @@ from a SECOND connection after the request committed or rolled back:
 * Matching and the JD index are dispatched AFTER the commit: a publish that
   rolls back starts nothing.
 
-MUTATION CHECKS, recorded: dropping `rbac.assign_creator` from `create_job`
+MUTATION CHECKS, recorded: dropping `job_team.assign_creator` from `create_job`
 makes `test_the_recruiter_who_created_a_job_can_publish_it` fail (403);
 replacing `dispatch_after_commit` with the in-request `dispatch` in
 `publish_job` makes `test_a_publish_that_rolls_back_dispatches_nothing` fail.

@@ -320,9 +320,9 @@ def test_the_finance_candidates_are_refused(caller: Caller, world: World) -> Non
     assert (
         fh.get(f"{V1}/candidates/{world.fin_candidate}/profile").status_code == 404
     )
-    assert (
-        fh.get(f"{V1}/candidates/{world.eng_candidate}/profile").status_code == 200
-    )
+    # Past the boundary: this applicant exists and has sent no resume.
+    theirs = fh.get(f"{V1}/candidates/{world.eng_candidate}/profile")
+    assert theirs.json()["detail"] == "No profile for this candidate"
 
 
 def test_the_finance_report_is_refused(caller: Caller, world: World) -> None:
@@ -761,26 +761,19 @@ async def _seed_shared_candidate(w: World) -> tuple[uuid.UUID, uuid.UUID, uuid.U
 
 
 def test_a_shared_candidate_shows_the_functional_head_only_their_departments_resume(
-    caller: Caller, world: World, monkeypatch
+    caller: Caller, world: World
 ) -> None:
     """The default profile read picks the newest resume sent to a job in the
-    caller's department, never the newest overall (which is Finance's). The
-    outreach grant is doubled open so the SCOPE is what is under test."""
-    from app.api import candidates as candidates_api
-
-    async def _granted(session, user):  # noqa: ANN001
-        return None
-
-    monkeypatch.setattr(candidates_api, "_require_full_profile_access", _granted)
+    caller's department, never the newest overall (which is Finance's)."""
     candidate, eng_profile, fin_profile = _run(_seed_shared_candidate(world))
 
     fh = _fh(caller).get(f"{V1}/candidates/{candidate}/profile")
     assert fh.status_code == 200, fh.text
     assert fh.json()["id"] == str(eng_profile)
 
-    ceo = caller.as_("ceo", Role.ceo).get(f"{V1}/candidates/{candidate}/profile")
-    assert ceo.status_code == 200, ceo.text
-    assert ceo.json()["id"] == str(fin_profile)
+    owner = caller.as_("client", Role.client).get(f"{V1}/candidates/{candidate}/profile")
+    assert owner.status_code == 200, owner.text
+    assert owner.json()["id"] == str(fin_profile)
 
     explicit = _fh(caller).get(
         f"{V1}/candidates/{candidate}/profile?profile_id={fin_profile}"

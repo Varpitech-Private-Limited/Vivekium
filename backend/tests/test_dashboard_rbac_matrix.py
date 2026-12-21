@@ -49,7 +49,7 @@ from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
 from app.services import capabilities as caps
-from app.services import rbac
+from app.services import job_access
 from app.services.capabilities import Invariant
 
 BASE = "/api/v1/dashboard"
@@ -82,13 +82,11 @@ CONTROLS: dict[str, tuple[str, str]] = {
 
 SCOPES = ("assigned", "unassigned", "other_tenant")
 
-#: Which per-job assignment each scoped role needs (RBAC §23). Mirrors
-#: `rbac._ASSIGNMENT_FOR_ROLE`, read from it so the fixture cannot seed the
-#: wrong assignment type and then pass.
+#: The seat each role holds on the assigned job (RBAC §23), read from the
+#: service so the fixture cannot seed the wrong one and then pass. The Company
+#: Owner needs none.
 ASSIGNMENT_FOR_ROLE = {
-    Role.recruiter: rbac.ASSIGNMENT_RECRUITER,
-    Role.hiring_manager: rbac.ASSIGNMENT_HIRING_MANAGER,
-    Role.interview_manager: "interview_manager",
+    role: job_access.NATURAL_JOB_ROLE[role] for role in MATRIX_ROLES if role is not Role.client
 }
 
 
@@ -416,7 +414,7 @@ def _expected(control: str, role: Role, scope: str) -> int:
     matrix instead of freezing a snapshot of it.
     """
     capability = dashboard_router.DASHBOARD_CONTROLS[control]
-    cell = caps.invariant_for(role, capability)
+    grants = caps.DEFAULT_PERMISSION_MATRIX[role]
 
     # RBAC §4 and §33: a cross-tenant hit is answered like a resource that was
     # never there. 404, never 403 -- a 403 would confirm the row exists, which
@@ -424,21 +422,14 @@ def _expected(control: str, role: Role, scope: str) -> int:
     if scope == "other_tenant":
         return 404
 
-    if cell in (Invariant.DENY, Invariant.DENY_CONSERVATIVE, Invariant.NEVER):
+    # An unassigned job does not exist for somebody without company-wide reach
+    # (owner 2026-12-21).
+    if scope == "unassigned" and not grants[caps.VIEW_ALL_JOBS]:
+        return 404
+    if not grants[capability]:
         return 403
-    if cell is Invariant.SCOPED and scope == "unassigned":
+    if caps.invariant_for(role, capability) is Invariant.SCOPED and scope == "unassigned":
         return 403
-
-    # THE ONE DELIBERATE NARROWING. §24 marks the Recruiter and the Hiring
-    # Manager YES* on "Add Team Review remarks" with no scope marker, while
-    # marking "View candidates" and "View candidate ratings" scoped for the
-    # same two roles. Remarking on a candidate you may not see is incoherent,
-    # so the write route requires both, and an unassigned job is 404 -- the
-    # answer the VIEW capability gives, since that is the check that failed.
-    if control == "team_review" and scope == "unassigned":
-        if caps.invariant_for(role, caps.VIEW_CANDIDATE_RATINGS) is Invariant.SCOPED:
-            return 404
-
     return 200
 
 

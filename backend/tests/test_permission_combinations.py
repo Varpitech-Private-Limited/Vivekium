@@ -155,9 +155,12 @@ def test_absent_everywhere_denies() -> None:
 # ── The decision layer still narrows a grant that the ceiling refuses ───────
 
 
-def _principal(role: Role, tenant_id, user_id=None) -> rbac.Principal:
+def _principal(
+    role: Role, tenant_id, user_id=None, *, company_wide: bool = False
+) -> rbac.Principal:
     return rbac.Principal(
-        user_id=user_id or uuid.uuid4(), tenant_id=tenant_id, role=role
+        user_id=user_id or uuid.uuid4(), tenant_id=tenant_id, role=role,
+        company_wide=company_wide,
     )
 
 
@@ -167,7 +170,7 @@ def test_a_grant_cannot_open_a_cell_the_ceiling_marks_never() -> None:
     tenant row granting it changes the grant and not the answer."""
     tenant = uuid.uuid4()
     decision = rbac.decide(
-        _principal(Role.recruiter, tenant),
+        _principal(Role.recruiter, tenant, company_wide=True),
         caps.EDIT_JOB_PHILOSOPHY,
         rbac.Resource(kind="job", tenant_id=tenant, job_id=uuid.uuid4()),
         granted=True,
@@ -190,6 +193,14 @@ def test_a_scoped_role_holding_the_grant_still_needs_the_assignment() -> None:
     )
     assert unassigned.allowed is False
     assert unassigned.reason == "not_assigned"
+    # Seeing every job is not being on this one (the specification's L).
+    everywhere = rbac.decide(
+        _principal(Role.hiring_manager, tenant, user, company_wide=True),
+        caps.EDIT_JOB_PHILOSOPHY,
+        rbac.Resource(kind="job", tenant_id=tenant, job_id=job, lifecycle_state="draft"),
+        granted=True,
+    )
+    assert (everywhere.decision, everywhere.reason) == (rbac.Decision.DENY, "not_assigned")
 
     assigned = rbac.decide(
         _principal(Role.hiring_manager, tenant, user),
@@ -209,7 +220,7 @@ def test_a_scoped_role_holding_the_grant_still_needs_the_assignment() -> None:
 def test_an_organisation_wide_role_reaches_every_job_in_its_own_tenant() -> None:
     tenant = uuid.uuid4()
     decision = rbac.decide(
-        _principal(Role.hr_manager, tenant),
+        _principal(Role.hr_manager, tenant, company_wide=True),
         caps.EDIT_JOB_PHILOSOPHY,
         rbac.Resource(kind="job", tenant_id=tenant, job_id=uuid.uuid4(), lifecycle_state="draft"),
         granted=True,

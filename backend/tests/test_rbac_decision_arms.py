@@ -18,6 +18,7 @@ so none of this needs a database.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 
 import pytest
 
@@ -92,10 +93,12 @@ def test_a_cross_tenant_resource_is_404_before_anything_else_is_considered() -> 
 
 
 def test_a_capability_the_engine_denies_is_403_with_a_named_reason() -> None:
-    resource = rbac.Resource(kind="job", tenant_id=TENANT, job_id=uuid.uuid4())
-    result = rbac.decide(
-        _principal(), caps.VIEW_CANDIDATE_RATINGS, resource, granted=False
+    principal = _principal()
+    resource = rbac.Resource(
+        kind="job", tenant_id=TENANT, job_id=uuid.uuid4(),
+        assignments=frozenset({("recruiter", str(principal.user_id))}),
     )
+    result = rbac.decide(principal, caps.VIEW_CANDIDATE_RATINGS, resource, granted=False)
     assert result.decision is rbac.Decision.DENY
     assert result.reason == "capability_not_granted"
 
@@ -116,10 +119,19 @@ def test_an_org_wide_role_is_not_narrowed_by_the_scope_rule() -> None:
     """The HR Manager holds the same capability unscoped, so the arm above must
     not fire for them."""
     resource = rbac.Resource(kind="job", tenant_id=TENANT, job_id=uuid.uuid4())
-    result = rbac.decide(
-        _principal(Role.hr_manager), caps.VIEW_CANDIDATE_RATINGS, resource, granted=True
-    )
+    principal = replace(_principal(Role.hr_manager), company_wide=True)
+    result = rbac.decide(principal, caps.VIEW_CANDIDATE_RATINGS, resource, granted=True)
     assert result.allowed is True
+
+
+def test_an_unassigned_job_is_404_whatever_was_granted() -> None:
+    """Out of reach answers like missing, before the grant is considered."""
+    resource = rbac.Resource(kind="job", tenant_id=TENANT, job_id=uuid.uuid4())
+    for granted in (True, False):
+        result = rbac.decide(
+            _principal(), caps.VIEW_CANDIDATE_RATINGS, resource, granted=granted
+        )
+        assert (result.http_status, result.reason) == (404, "not_assigned")
 
 
 # ── The permission cache ─────────────────────────────────────────────────────

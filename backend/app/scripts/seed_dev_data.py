@@ -239,8 +239,10 @@ async def _seed_candidates(session: AsyncSession, tenant_id: uuid.UUID) -> None:
 
 
 async def _seed_jobs(
-    session: AsyncSession, tenant_id: uuid.UUID, created_by: uuid.UUID
+    session: AsyncSession, tenant_id: uuid.UUID, team: dict[str, uuid.UUID]
 ) -> None:
+    """Two jobs, created by the Hiring Manager, with the people on their team
+    (`job role -> user`): a Recruiter sees only the jobs they are on."""
     specs = [
         (
             "Senior Backend Engineer",
@@ -288,12 +290,21 @@ async def _seed_jobs(
                 # NULL is refused every state-gated edit, for every role.
                 lifecycle_state="PUBLISHED" if status == JobStatus.ratified else "DRAFT",
                 requirement_period="Q3 2026",
-                created_by=created_by,
+                created_by=team["hiring_manager"],
                 ratified_at=(
                     datetime.now(timezone.utc) if status == JobStatus.ratified else None
                 ),
             )
             session.add(job)
+            await session.flush()
+            for job_role, user_id in team.items():
+                await session.execute(
+                    text(
+                        "INSERT INTO job_assignments (tenant_id, job_id, user_id, "
+                        " assignment_role, active) VALUES (:t, :j, :u, :r, true)"
+                    ),
+                    {"t": tenant_id, "j": job.id, "u": user_id, "r": job_role},
+                )
             print(f"  + job '{title}' ({status.value})")
 
 
@@ -352,7 +363,7 @@ async def seed() -> None:
                 session, "hr1@acme.example.com", Role.hr_manager, tenant.id,
                 "HR One", phone="9000000002",
             )
-            await _get_or_create_user(
+            recruiter = await _get_or_create_user(
                 session, "rec1@acme.example.com", Role.recruiter, tenant.id,
                 "Recruiter One", phone="9000000003",
             )
@@ -390,7 +401,9 @@ async def seed() -> None:
             # idempotent, fails soft). Source dir resolved via SEED_RESUMES_DIR
             # or /resumes (see seed_resumes.py).
             await seed_resume_corpus(session, tenant.id)
-            await _seed_jobs(session, tenant.id, hm1.id)
+            await _seed_jobs(
+                session, tenant.id, {"hiring_manager": hm1.id, "recruiter": recruiter.id}
+            )
 
             # Multi-context identifier, part 1: the same person is a Recruiter
             # at Acme. Part 2 (hiring_manager at TechStart) is seeded below.
