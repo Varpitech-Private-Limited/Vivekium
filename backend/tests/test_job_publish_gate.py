@@ -264,14 +264,21 @@ async def test_the_recruiter_who_created_a_job_can_publish_it(world) -> None:
 
         api.acting_as("other_recruiter", Role.recruiter)
         other = await api.http.post(f"{http.JOBS}/{job_id}/publish")
-        api.acting_as("hr_manager", Role.hr_manager)
-        hr = await api.http.post(f"{http.JOBS}/{job_id}/publish")
         api.acting_as("recruiter", Role.recruiter)
         own = await api.http.post(f"{http.JOBS}/{job_id}/publish")
-    assert other.status_code == 403, other.text
-    assert hr.status_code == 403, hr.text
+    # A colleague who is not on the job is told it does not exist.
+    assert other.status_code == 404, other.text
     assert own.status_code == 200, own.text
     assert (await _job(job_id))["lifecycle_state"] == "PUBLISHED"
+
+
+async def test_hr_publishes_a_job_somebody_else_created(world) -> None:
+    """The owner's matrix of 2026-12-21; RBAC 9.6 had kept it to the Recruiter."""
+    w = await world(skills=SAVED_SKILLS, saved=True, lifecycle_state="FINALIZED")
+    async with http.api(w) as api:
+        api.acting_as("hr_manager", Role.hr_manager)
+        response = await api.http.post(f"{http.JOBS}/{w.job}/publish")
+    assert response.status_code == 200, response.text
 
 
 async def test_a_refusal_by_scope_is_not_told_the_setup_steps(world) -> None:
@@ -281,7 +288,7 @@ async def test_a_refusal_by_scope_is_not_told_the_setup_steps(world) -> None:
     async with http.api(w) as api:
         api.acting_as("other_recruiter", Role.recruiter)
         response = await api.http.post(f"{http.JOBS}/{w.job}/publish")
-    assert response.status_code == 403, response.text
+    assert response.status_code == 404, response.text
     assert "save the skills" not in response.text
 
 

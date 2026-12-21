@@ -112,7 +112,9 @@ def test_no_registered_route_is_part_of_the_chain() -> None:
         for path, operations in app.openapi()["paths"].items()
         if "/jobs/" in path
         for method in operations
-        if path.endswith(("/submit", "/approve", "/approvals", "/send-to-hiring-manager"))
+        # `/approvals` is a route again since the owner's specification of
+        # 2026-12-21: an approval the company may ask for, not the old chain.
+        if path.endswith(("/submit", "/approve", "/send-to-hiring-manager"))
         or (path.endswith("/{job_id}/jd") and method == "put")
     )
     assert not offending, offending

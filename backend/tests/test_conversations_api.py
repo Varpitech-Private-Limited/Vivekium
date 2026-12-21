@@ -145,6 +145,16 @@ def world() -> Iterator[World]:
                             ),
                             {"id": str(jid), "tid": str(tid)},
                         )
+                        # Each recruiter works on the job their candidate applied to.
+                        await session.execute(
+                            sa.text(
+                                "INSERT INTO job_assignments (tenant_id, job_id, user_id, "
+                                " assignment_role, active) "
+                                "SELECT :tid, :jid, id, 'recruiter', true FROM users "
+                                "WHERE tenant_id = :tid"
+                            ),
+                            {"jid": str(jid), "tid": str(tid)},
+                        )
                     for cid, jid, tid in (
                         (w.candidate_a, w.job_a, w.tenant_a),
                         (w.candidate_b, w.job_b, w.tenant_b),
@@ -465,9 +475,8 @@ def test_a_bgv_thread_refuses_a_chat_send(client: Caller, world: World) -> None:
     assert refused.status_code == 409
     assert "background verification panel" in refused.json()["detail"]
 
-    # Reading it is still allowed: the refusal is on SENDING, so a recruiter can
-    # follow the employer exchange from the same screen.
-    assert client.http.get(f"{CONV}/{conversation_id}/messages").status_code == 200
+    # Reading it is findings (owner 2026-12-21), which a Recruiter does not hold.
+    assert client.http.get(f"{CONV}/{conversation_id}/messages").status_code == 403
 
 
 # ── Unread ───────────────────────────────────────────────────────────────────

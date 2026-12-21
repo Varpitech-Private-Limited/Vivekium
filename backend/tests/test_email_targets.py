@@ -27,6 +27,7 @@ import uuid
 
 import pytest
 from sqlalchemy import event
+from tests.job_access_doubles import reach_every_job
 
 
 async def _factory_or_skip():
@@ -193,7 +194,8 @@ def _user(fx: _Fx):
 
 
 @pytest.fixture
-async def world():
+async def world(monkeypatch):
+    reach_every_job(monkeypatch)
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:

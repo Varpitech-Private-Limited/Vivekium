@@ -102,6 +102,16 @@ async def seed(
                 ),
                 {"id": str(world.job), "tid": str(world.tenant)},
             )
+            await session.execute(
+                sa.text(
+                    "INSERT INTO job_assignments (tenant_id, job_id, user_id, "
+                    " assignment_role, active) VALUES (:tid, :jid, :uid, 'recruiter', true)"
+                ),
+                {
+                    "tid": str(world.tenant), "jid": str(world.job),
+                    "uid": str(world.recruiter),
+                },
+            )
             if world.owns_candidate:
                 await session.execute(
                     sa.text(

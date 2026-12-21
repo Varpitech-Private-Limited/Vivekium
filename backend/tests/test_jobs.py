@@ -29,6 +29,8 @@ from app.schemas.jobs import (
 )
 from pydantic import ValidationError
 
+from tests.job_access_doubles import reach_every_job
+
 
 def _user(role: Role = Role.recruiter) -> CurrentUser:
     return CurrentUser(
@@ -188,21 +190,6 @@ def test_with_public_url_only_when_published(monkeypatch) -> None:
 
 
 # ── create → published directly ──────────────────────────────────────────────
-
-def _reach_every_job(monkeypatch) -> None:
-    """The Company Owner's access. Who reaches which job is a real-table
-    question, pinned by `test_job_access.py`."""
-
-    async def _owner(session, user):
-        return jobs_api.job_access.Access(user_id=user.user_id, role=Role.client)
-
-    async def _found(session, user, job_id, *, detail="Job not found"):
-        return None
-
-    monkeypatch.setattr(jobs_api.job_access, "load", _owner)
-    monkeypatch.setattr(jobs_api.job_access, "require_job", _found)
-    monkeypatch.setattr(jobs_api, "_can_see_pre_ratified", lambda access: True)
-
 
 def _stub_create_deps(monkeypatch) -> dict:
     calls: dict = {"dispatched": []}
@@ -758,7 +745,7 @@ def _stub_publish_deps(monkeypatch) -> dict:
     monkeypatch.setattr(jobs_api, "audit", _fake_audit)
     monkeypatch.setattr(jobs_api, "record_action", _fake_record)
     monkeypatch.setattr(jobs_api.fsm, "apply_direct_publish", _fake_publish)
-    _reach_every_job(monkeypatch)
+    reach_every_job(monkeypatch)
     monkeypatch.setattr(jobs_api.rbac, "load_job_resource", _finalized)
     monkeypatch.setattr(jobs_api.rbac, "authorize", _allowed)
     # The skills half of the gate is a real-table question, pinned by
@@ -937,7 +924,7 @@ def _stub_databank_deps(monkeypatch) -> dict:
         lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
     )
 
-    _reach_every_job(monkeypatch)
+    reach_every_job(monkeypatch)
     return calls
 
 

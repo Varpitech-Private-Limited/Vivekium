@@ -254,20 +254,26 @@ def _notify_candidate_after_commit(
     )
 
 
-async def _load_conversation(
+async def _conversation(
     session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID
 ) -> dict:
-    """The conversation, for somebody who may read this KIND of it. A thread
-    with a previous employer is verification findings, not candidate
-    communication, so it takes `view_bgv_findings` and the read is recorded."""
     try:
-        conversation = await conversations.authorize_participant(
+        return await conversations.authorize_participant(
             session, conversation_id=conversation_id, tenant_id=user.tenant_id
         )
     except conversations.ConversationNotFound:
         # 404, never 403: distinguishing them would confirm that another
         # customer holds this id to somebody who cannot read it.
         raise HTTPException(status_code=404, detail="Conversation not found") from None
+
+
+async def _load_conversation(
+    session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID
+) -> dict:
+    """The conversation, for somebody who may read this KIND of it. A thread
+    with a previous employer is verification findings, not candidate
+    communication, so it takes `view_bgv_findings` and the read is recorded."""
+    conversation = await _conversation(session, user, conversation_id)
     findings = conversation["kind"] == KIND_BGV
     await job_access.require_route(
         session,
@@ -489,7 +495,7 @@ async def send_message(
     session: AsyncSession = Depends(get_tenant_db),
 ) -> MessageOut:
     """Post one message. Other screens see it on their next poll."""
-    conversation = await _load_conversation(session, user, conversation_id)
+    conversation = await _conversation(session, user, conversation_id)
     if conversation["kind"] == KIND_BGV:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

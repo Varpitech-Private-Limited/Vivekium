@@ -581,7 +581,7 @@ async def put_policy(
 # ── Approvals ────────────────────────────────────────────────────────────────
 
 
-class ApprovalOut(BaseModel):
+class ApprovalStepOut(BaseModel):
     id: uuid.UUID
     workflow_type: str
     workflow_label: str
@@ -609,7 +609,7 @@ class ApproverOut(BaseModel):
 
 
 class ApprovalsOut(BaseModel):
-    items: list[ApprovalOut]
+    items: list[ApprovalStepOut]
 
 
 Workflow = Literal["requisition", "framework", "hiring_decision", "offer"]
@@ -661,7 +661,7 @@ async def _approvals_out(
 
     return ApprovalsOut(
         items=[
-            ApprovalOut(
+            ApprovalStepOut(
                 id=step.id,
                 workflow_type=step.workflow_type,
                 workflow_label=hiring_approvals.WORKFLOW_LABELS[step.workflow_type],
@@ -749,13 +749,13 @@ async def request_approval(
     )
 
 
-@router.post("/approvals/{approval_id}/decide", response_model=ApprovalOut)
+@router.post("/approvals/{approval_id}/decide", response_model=ApprovalStepOut)
 async def decide_approval(
     approval_id: uuid.UUID,
     body: ApprovalDecisionIn,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
     session: AsyncSession = Depends(get_tenant_db),
-) -> ApprovalOut:
+) -> ApprovalStepOut:
     try:
         step = await hiring_approvals.decide(
             session, user, approval_id, body.decision, (body.reason or "").strip() or None

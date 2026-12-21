@@ -22,11 +22,11 @@ Effective permission for (person, capability, job):
 
 1. **Ceiling.** `RBAC_INVARIANTS` for the account role, then `tenant_role_ceilings` for the account role AND for the job role. A refusal here is final.
 2. **Reach.** An active `job_assignments` row on the job, or the capability `view_all_jobs` (company-wide scope). Neither: the job does not exist for this person (404, same body as a missing id). A Functional Head keeps the department boundary as well.
-3. **Decision, assigned.** An explicit entry in the assignment's `permissions_json` wins (true or false). Otherwise: held by the account AND in the job role's default template.
-4. **Decision, not assigned but company-wide.** The account's own resolution.
+3. **Decision, assigned.** An explicit entry in the assignment's `permissions_json` wins (true or false). Otherwise: held by the account AND in the job role's default template. Somebody serving in their own role needs no template: their account is it, so a permission given to the person counts on their jobs.
+4. **Decision, not assigned but company-wide.** The account's own resolution, except a `SCOPED` cell (an L of the owner's matrix the role could already do), which always asks for an assignment.
 5. Resource state rules in `rbac.decide`, unchanged.
 
-Missing or ambiguous means deny. One active assignment per person per job, so two job roles never combine on one job. Nobody grants what they do not hold on that job, nor above a ceiling. The Company Owner always reaches every job.
+Missing or ambiguous means deny. One active assignment per person per job, so two job roles never combine on one job. Nobody grants what they do not hold on that job, nor above a ceiling. The Company Owner always reaches every job and is under no company ceiling. Nobody adds, edits or removes themselves, nor edits somebody senior.
 
 `services/job_access.py` is the one implementation. `require_capability` and `require_authorized` consult it whenever the route names a job, application, candidate or profile; list queries add its SQL predicate through the `department_access` seam. A route never re-implements it.
 
@@ -50,10 +50,14 @@ A requisition is approved at `approval_requests.decided_at` of its last approved
 | `DELETE /jobs/{id}/team/{assignment_id}` | 204; the row stays as history |
 | `GET /jobs/{id}/access` | the caller's own effective codes on this job: `{permissions:[code], job_role, reach:"assigned"\|"company"}` |
 | `GET, PUT /companies/me/access/ceilings` | `{roles:[{role,label,capabilities:[{code,label,group,allowed_by_product,denied}]}]}`; PUT `{role, denied:[code]}` |
-| `GET, PUT /companies/me/access/policy` | the four booleans of `tenant_access_policies` |
-| `GET /approvals?mine=true` | pending first: `{items:[{id,workflow_type,workflow_label,job_id,job_title,candidate_name,requested_by_name,requested_at,due_at,status,sequence,can_decide}]}` |
+| `GET, PUT /companies/me/access/policy` | the four booleans of `tenant_access_policies`; anybody who sees jobs may read them |
+| `GET /approvals?mine=true` | pending first: `{items:[{id,workflow_type,workflow_label,job_id,job_title,candidate_name,requested_by_name,requested_at,due_at,status,sequence,can_decide,link_id,mine}]}`, on jobs the caller reaches; `mine` marks the caller's own step |
+| `GET /jobs/{id}/approvers?workflow_type=` | `[{user_id,name,title}]` who can give this approval on this job; the same permission as asking |
 | `POST /jobs/{id}/approvals` | `{workflow_type, approver_user_ids:[...], link_id?}`; sequence follows the list |
 | `POST /approvals/{id}/decide` | `{decision:"approved"\|"returned", reason?}`; reason required to return; 409 when already decided or an earlier step is open |
+| `POST /applications/{link_id}/share` | `{item:"profile"\|"report", user_id}`; 204; the colleague must already be allowed to see it |
+
+`scope` is stored for a later release and every non-empty value is refused (422): narrowing a person to some candidates or report sections would have to hold in every list, count, report and PDF, and a scope that is stored and not enforced is worse than none. Sections that matter are permissions of their own: findings, detailed analysis, downloads, communication.
 
 ## 3. Intelligence layer
 

@@ -542,8 +542,11 @@ def test_capability_gates_every_intelligence_route(caller) -> None:
         assert "view_intelligence_dashboards" in response.json()["detail"]
 
 
-def test_dashboard_reads_for_a_granted_role(caller) -> None:
+def test_dashboard_reads_for_a_granted_role(caller, monkeypatch) -> None:
     from app.models.enums import Role
+    from tests.job_access_doubles import reach_every_job
+
+    reach_every_job(monkeypatch)
 
     caller.as_role(Role.client)
 

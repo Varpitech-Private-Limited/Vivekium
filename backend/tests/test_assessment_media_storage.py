@@ -394,7 +394,9 @@ def test_every_media_route_is_behind_the_review_capability() -> None:
     assert len(routes) >= 3, [r.name for r in routes]
     for route in routes:
         text = ast.unparse(route.args)
-        assert "require_capability(caps.VIEW_REVIEW_SCREEN)" in text, route.name
+        # Keeping a copy is a permission of its own (owner 2026-12-21).
+        wanted = "DOWNLOAD_REPORTS" if "download" in route.name else "VIEW_DETAILED_ANALYSIS"
+        assert f"require_capability(caps.{wanted})" in text, route.name
         assert "get_tenant_db" in text, route.name
 
 
