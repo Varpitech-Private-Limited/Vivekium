@@ -18,7 +18,7 @@ Precedence when two entries disagree: the later dated entry wins; an owner state
 
 ## Owner statements of 2026-12-21, after the walkthrough (demo booking, theme, loaders, legal card)
 
-Built in code; not released yet.
+Released to production on 2026-12-21 ([record](../verification/DEMO_BOOKINGS_RELEASE_2026-12-21.md)).
 
 | ID | Decision | Replaces | Where |
 |---|---|---|---|
