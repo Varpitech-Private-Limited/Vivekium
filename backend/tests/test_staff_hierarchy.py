@@ -610,3 +610,32 @@ def test_a_recruiter_picks_a_department_and_cannot_invent_one(world: World) -> N
     # The Company Owner, who may add one, still names it on the job.
     world.act_as(Role.client)
     assert _new_job(world, department="Sales").status_code == 201
+
+
+@pytest.mark.parametrize("title", ["CHRO", "CXO"])
+def test_a_functional_head_named_chro_or_cxo_keeps_their_seat(world: World, title: str) -> None:
+    """CHRO and CXO became roles on 2026-12-21. Somebody who was already a
+    Functional Head by that name can still be edited, keeps their department and
+    their own Leadership Intelligence, and nobody NEW takes the name of a role."""
+    head = world.people[Role.functional_head]
+    _run(_sql("UPDATE users SET role_title = :t WHERE id = :id", t=title, id=head))
+    world.act_as(Role.client)
+    saved = world.put(
+        head, Role.functional_head, role_title=title, department_id=str(world.department),
+        full_name="New Name",
+    )
+    assert saved.status_code == 200, saved.text
+    after = _person(head)
+    assert (after["role"], after["role_title"], after["department_id"], after["full_name"]) == (
+        "functional_head", title, world.department, "New Name",
+    )
+    world.act_as(Role.functional_head)
+    written = world.http.request(
+        "PUT", "/api/v1/leadership/me",
+        json={"goals": "Grow the team", "requirements": "Clear writing", "ideal_person": "Curious"},
+    )
+    assert written.status_code == 200, written.text
+    assert world.http.request("GET", "/api/v1/jobs").status_code == 200
+    world.act_as(Role.client)
+    taken = world.put(world.target, Role.interview_manager, role_title=title)
+    assert taken.status_code == 422

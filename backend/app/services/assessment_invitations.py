@@ -59,6 +59,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
+from app.models.enums import Role
 from app.services import entitlements
 from app.services import hiring_pipeline as pipeline
 from app.services.audit import audit
@@ -375,7 +376,7 @@ async def invite_by_stage_move(
     job_id: uuid.UUID,
     link_id: uuid.UUID,
     actor_user_id: uuid.UUID,
-    actor_role: object,
+    actor_role: Role | str,
     remarks: str | None = None,
 ) -> pipeline.TransitionResult:
     """A hand "move to Assessment invitation sent" IS an invitation.
@@ -395,11 +396,10 @@ async def invite_by_stage_move(
     `InvitationRefused` raised before the first write.
     """
     from app.services import capabilities as caps  # noqa: PLC0415
-    from app.services import rbac  # noqa: PLC0415 -- rbac reaches the tool layer
+    from app.services import job_access, rbac  # noqa: PLC0415 -- rbac reaches the tool layer
 
-    if not await rbac.has_capability(
-        session, tenant_id, actor_role, caps.SEND_OUTREACH, actor_user_id
-    ):
+    actor = rbac.Principal(user_id=actor_user_id, tenant_id=tenant_id, role=Role(actor_role))
+    if not await job_access.allows(session, actor, caps.SEND_OUTREACH, job_id):
         raise InvitationRefused(403, f"Missing capability: {caps.SEND_OUTREACH}")
     invited = await invite_batch(
         session,

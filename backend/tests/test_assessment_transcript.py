@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import text
+from tests.job_access_doubles import reach_every_job
 
 
 def _http_request(path: str = "/api/v2/assessments/reports", method: str = "GET"):
@@ -124,6 +125,11 @@ async def _cleanup(factory, fx: _Fx) -> None:
                                 {"t": str(fx.tenant_id)})
                 await s.execute(text("DELETE FROM candidates WHERE id = :c"),
                                 {"c": str(fx.cand_id)})
+
+
+@pytest.fixture(autouse=True)
+def _reaches_the_job(monkeypatch) -> None:
+    reach_every_job(monkeypatch)
 
 
 def _user(fx: _Fx):

@@ -109,7 +109,7 @@ async def _download_consented(session: AsyncSession, link: JobCandidateLink) -> 
 @router.get("/links/{link_id}", response_model=VideoAccessOut)
 async def video_metadata(
     link_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> VideoAccessOut:
     """The video facts for one application: mode, status word, duration,
@@ -193,7 +193,7 @@ async def _servable_recording_or_409(
 @router.post("/links/{link_id}/preview", response_model=VideoDeliveryOut)
 async def request_video_preview(
     link_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> VideoDeliveryOut:
     """Authorize, audit, and mint a short-lived streaming URL for the in-modal
@@ -230,7 +230,7 @@ async def request_video_preview(
 @router.post("/links/{link_id}/download", response_model=VideoDeliveryOut)
 async def request_video_download(
     link_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> VideoDeliveryOut:
     """Authorize, check the candidate's retention consent, audit, and mint a

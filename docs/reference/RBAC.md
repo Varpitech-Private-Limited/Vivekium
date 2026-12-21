@@ -1,19 +1,17 @@
 # RBAC as implemented
 
-**Status:** current. The implemented model, mapped cell by cell to
-`docs/spec/RBAC_SPECIFICATION.md` (precedence rank 1 for authorization, tenant
-isolation, role ownership, job lifecycle and audit). **Reviewed:** 2026-10-14
-(the Publish and Send JD rows were re-checked against `services/capabilities.py`;
-the other rows were carried over from the 2026-08-29 mapping and its conformance
-test; the approval chain's capabilities and states were deleted on 2026-09-25 and
-are not listed).
-**Decided 2026-10-14, not built:** an HR approval step before publish, Recruiter-only
-publishing and independent approval (register J-10 to J-15); they add
-capabilities and lifecycle states that this table does not have yet, and amend the
-specification's Publish cell and section 17 lifecycle. See
-[../decisions/REGISTER.md](../decisions/REGISTER.md).
+**Status:** current. The implemented model: `docs/spec/RBAC_SPECIFICATION.md`
+(precedence rank 1 for authorization, tenant isolation, role ownership, job
+lifecycle and audit) as amended by the owner's role and job access specification
+of 2026-12-21, whose design is
+[../architecture/JOB_ACCESS_AND_INTELLIGENCE.md](../architecture/JOB_ACCESS_AND_INTELLIGENCE.md)
+section 2. **Reviewed:** 2026-12-21 (sections 1 to 4, 7 and 10).
+**Decided 2026-10-14, not built:** the lifecycle states of the HR approval step
+(register J-10 to J-15). An approval itself exists now (section 10), off by
+default. See [../decisions/REGISTER.md](../decisions/REGISTER.md).
 **Written:** 2026-08-29, spec-doc6 Phase 9.
 **Enforced by:** `backend/tests/test_rbac_conformance.py`,
+`test_job_access.py`, `test_job_team.py`, `test_hiring_approvals.py`,
 `test_agent_authorization.py`, `test_audit_invariants.py`,
 `test_stage_enum_separation.py`, `test_rbac_cardinality.py` (the last needs a
 live Postgres, because a constraint you have not seen refuse an INSERT is a
@@ -32,17 +30,25 @@ stored in `users.role`, quoted in `role_permissions`, and carried in every JWT
 already issued, so a rename would cost every signed-in user their session and
 buy nothing anybody sees. This table is the translation.
 
-| RBAC spec role | Repo identifier | Defined at | Notes |
+| RBAC spec role | 2026-12-21 specification | Repo identifier (`models/enums.Role`) | Shown as |
 |---|---|---|---|
-| Client Super Admin | `Role.client` | `backend/app/models/enums.py:9` | **Not** `Role.super_admin`. See below. |
-| HR Manager | `Role.hr_manager` | `backend/app/models/enums.py:14` | |
-| Recruiter | `Role.recruiter` | `backend/app/models/enums.py:15` | |
-| Hiring Manager | `Role.hiring_manager` | `backend/app/models/enums.py:16` | |
-| Interview Manager | `Role.interview_manager` | `backend/app/models/enums.py:17` | **Added 2026-08-29.** Did not exist. |
-| (not in the spec) | `Role.recruitment_manager` | `backend/app/models/enums.py:13` | This product's own tier, from the 2026-08-14 hierarchy release. Ranks beside HR Manager. |
-| (not a client role) | `Role.super_admin` | `backend/app/models/enums.py:6` | ReadyPick's **platform** owner. `tenant_id` IS NULL. |
-| (not a client role) | `Role.bd` | `backend/app/models/enums.py:22` | ReadyPick's own sales staff. `tenant_id` IS NULL. |
-| Candidate | `Role.candidate` | `backend/app/models/enums.py:18` | Outside this hierarchy (RBAC 14). |
+| Client Super Admin | the client administrator | `client`, **not** `super_admin`; see below | Company Owner |
+| (not in the spec) | HR Manager | `recruitment_manager` | Company Admin |
+| HR Manager | Head HR | `hr_manager` | HR Head |
+| Recruiter | Recruiter / TA | `recruiter` | Recruiter |
+| Hiring Manager | Hiring Manager | `hiring_manager` | Hiring Manager |
+| Interview Manager | Interviewer / Panel Member | `interview_manager` | Interviewer |
+| (not in the spec) | CEO, MD | `ceo`, `md` | CEO, MD |
+| (not in the spec) | (not named) | `functional_head` | Functional Head |
+| (not in the spec) | CHRO, CXO | `chro`, `cxo` | CHRO, CXO |
+| (not in the spec) | HR / TA Coordinator | `coordinator` | HR / TA Coordinator |
+| (not in the spec) | BGV / Compliance User | `bgv_officer` | BGV / Compliance |
+| (not a client role) | | `super_admin`, `bd` | Vivekium's own staff; `tenant_id` IS NULL |
+| Candidate | | `candidate` | Outside this hierarchy (RBAC 14) |
+
+Read the job role keys with care: a JOB role `hr_manager` is the specification's
+HR Manager, whose account role is `recruitment_manager`; `capabilities.JOB_ROLES`
+holds the pairs.
 
 ### `Role.super_admin` is NOT the specification's Super Admin
 
@@ -72,43 +78,35 @@ The platform owner is a separate, audited surface and is out of scope for this
 document, which is what RBAC 2 means by "users belonging to a client/company
 organization".
 
-### Five roles, not four
-
-RBAC 5 says "four internal role categories" and then lists five. spec-doc6 C4
-records this as an editorial defect in the source document. Five is correct.
-`capabilities.CLIENT_ROLES` holds five and
-`test_five_roles_not_four` asserts it.
-
 ---
 
-## 2. Two layers: the grant, and the ceiling
+## 2. The decision
 
-Authorization resolves through two tables, and the split matters.
+One implementation, `services/job_access.py`. For a person, a capability and a job:
 
-**`DEFAULT_PERMISSION_MATRIX`** (`services/capabilities.py`) is the
-tenant-configurable grant layer. Resolution is unchanged: user overlay
-(`users.permissions_json`) -> tenant row (`role_permissions`) -> global
-template -> deny.
+1. **Ceiling.** `capabilities.RBAC_INVARIANTS` for the account role, then what the
+   company switched off (`tenant_role_ceilings`) for the account role and for the
+   job role. Final. The Company Owner is under the product ceiling only.
+2. **Reach.** An active `job_assignments` row, or `view_all_jobs`. Neither: 404,
+   with the body of a missing id. A Functional Head stays inside their department.
+3. **Assigned.** An entry in the assignment's `permissions_json` wins, true or
+   false. Otherwise the account must hold it AND the job role's template must have
+   it. Somebody serving in their own role needs no template, so a permission given
+   to the person counts on their jobs.
+4. **Not assigned, company-wide.** The account's own answer, except a `SCOPED`
+   cell, which always asks for an assignment.
 
-**`RBAC_INVARIANTS`** (`services/capabilities.py`) is RBAC 24 transcribed cell
-by cell, and it is a **ceiling**. `rbac.decide` computes
+The account's own answer is the person's setting, then the company's row, then the
+default row, then no (`rbac.has_capability`).
 
-```
-effective = grant_engine_says_yes AND invariant_allows
-```
+`deps.require_capability` runs this for every route whose path names a job, an
+application, a candidate, a profile, a conversation, a verification or a recording
+(`job_access.JOB_BOUND_PARAMS`), and lists add `JobScope.clause` or `.sql`.
+`rbac.require_authorized` and `rbac.authorize` add the lifecycle rules of section 6.
+`test_job_access.py` sweeps the mounted routes for one that asks nobody.
 
-so it can only ever narrow. RBAC 39 calls its rules "architectural
-invariants", and RBAC 26 says the Recruiter must not be able to alter
-finalized criteria "through normal Recruiter permissions" -- a rule a tenant
-row could switch off is not that. This is the same two-layer shape
-`services/hiring/layers.py` already uses: BOUNDS may tune, INVARIANTS may not
-be suspended.
-
-`rbac.has_capability` applies the same ceiling (`rbac.apply_invariant_ceiling`)
-before it reads a grant, so a route gated by `require_capability` alone refuses
-what `decide` refuses. The same function trims the list `/auth/me` returns:
-what is advertised is what is enforced. Until 2026-12-19 `has_capability` read
-the grant alone and such a route accepted the grants listed in section 3.
+`capabilities._MATRIX` states the ceiling and the default of every cell in one
+table, so a default can never sit above its ceiling.
 
 ### The asterisks are encoded, not flattened
 
@@ -117,12 +115,11 @@ RBAC 24 carries three footnotes and each means something different at runtime.
 | Cell | `Invariant` member | Runtime meaning |
 |---|---|---|
 | YES | `ALLOW` | Unconditional. |
-| Scoped | `SCOPED` | Only for a job this user is assigned to (9.2, 10.2, 13.1, 23). |
+| Scoped; the 2026-12-21 L | `SCOPED` | Only for a job this person is assigned to, whatever wider reach they have. |
 | YES\* | `ALLOW_AUDITED_EXCEPTION` | Allowed, recorded as a deviation (7.5, spec-doc6 C13). |
 | YES\*\* | `ALLOW_NON_CANONICAL` | Allowed, off the canonical Recruiter-generates flow. |
 | YES\*\*\* | `ALLOW_DRAFT_SCOPE` | Allowed in `DRAFT`, refused from `FINALIZED` (26). The intermediate hand-off and review states were deleted on 2026-09-25. |
 | NO | `DENY` | Refused. |
-| NO\* | `DENY_CONSERVATIVE` | Refused, and the asterisk is preserved so a future product decision can find every cell that was conservative by choice. |
 | (not in 24) | `NEVER` | Refused, and unreachable by any grant, tenant row or user overlay. |
 
 `NEVER` is used for two things RBAC states as non-goals (36): a Recruiter
@@ -131,45 +128,19 @@ JD.
 
 ---
 
-## 3. The permission matrix, cell by cell
+## 3. The permission matrix
 
-Column order matches RBAC 24. `SA` = Client Super Admin (`Role.client`).
+The defaults, per role, are generated into [../ROLES.md](../ROLES.md); the ceilings
+are `capabilities._MATRIX`, which also states how each mark of the owner's matrix
+(tick, L, A, dash) is read.
 
-| RBAC 24 capability | Repo capability | SA | HR | Rec | HM | IM |
-|---|---|---|---|---|---|---|
-| Manage staff | `manage_staff` | ALLOW | ALLOW (amended) | DENY | DENY | DENY |
-| Assign roles | `assign_roles` | ALLOW | ALLOW (amended) | DENY | DENY | DENY |
-| View all company jobs | `view_company_jobs` | ALLOW | ALLOW | SCOPED | SCOPED | SCOPED |
-| Create initial JD | `create_job` | ALLOW | ALLOW | ALLOW | ALLOW\*\* | DENY |
-| Generate initial JD | `create_job` | ALLOW | ALLOW | ALLOW | ALLOW\*\* | DENY |
-| Edit JD | `edit_job_description` | ALLOW | ALLOW | ALLOW\*\*\* | SCOPED | DENY |
-| Edit Must-Have skills | `edit_must_have_skills` | ALLOW | ALLOW | **NEVER** | SCOPED | DENY |
-| Edit Nice-to-Have skills | `edit_nice_to_have_skills` | ALLOW | ALLOW | **NEVER** | SCOPED | DENY |
-| Edit behavioural competencies | `edit_behavioural_competencies` | ALLOW | ALLOW | **NEVER** | SCOPED | DENY |
-| Edit job philosophy | `edit_job_philosophy` | ALLOW | ALLOW | **NEVER** | SCOPED | DENY |
-| Edit evaluation rubrics | `edit_evaluation_rubrics` | ALLOW | ALLOW | **NEVER** | SCOPED | DENY |
-| Finalize role definition | `finalize_role_definition` | ALLOW | ALLOW | **NEVER** | SCOPED | DENY |
-| Reject JD | `reject_jd` | ALLOW | ALLOW | DENY | **NEVER** | DENY |
-| Publish job | `publish_job` | ALLOW\* | **DENY\*** | SCOPED | DENY | DENY |
-| View candidates | `view_review_screen` | ALLOW | ALLOW | SCOPED | SCOPED | SCOPED |
-| Shortlist candidates | `decide_profile` | ALLOW | ALLOW | SCOPED | DENY\* | DENY |
-| Reject candidates | `decide_profile` | ALLOW | ALLOW | SCOPED | DENY\* | DENY |
-| Move candidates through stages | `update_pipeline_status` | ALLOW | ALLOW | SCOPED | DENY\* | DENY |
-| View candidate reports | `view_candidate_reports` | ALLOW | ALLOW | SCOPED | SCOPED | SCOPED |
-| View candidate ratings | `view_candidate_ratings` | ALLOW | ALLOW | SCOPED | SCOPED | SCOPED |
-| Add Team Review remarks | `add_team_review_remark` | ALLOW | ALLOW | ALLOW\* | ALLOW\* | SCOPED |
-| (spec-doc6 C7) | `integrity_disposition` | ALLOW\* | ALLOW | DENY | DENY | DENY |
+Two cells keep RBAC's rule against the 2026-12-21 matrix, because they protect the
+assessment contract: a Recruiter never edits the skills and outcomes (26; the
+matrix marks L), and a Hiring Manager never rejects a JD (11).
 
-Where two RBAC rows map onto one repo capability ("Create"/"Generate initial
-JD", "Shortlist"/"Reject candidates"), the two rows carry identical values in
-RBAC 24, so nothing is lost by collapsing them.
-
-### Two cells the owner amended: HR Manager, staff and roles
-
-RBAC 24 marked Manage staff and Assign roles NO\* for the HR Manager. The owner's
-statement of 2026-12-19 (register W-53) makes them YES for the HR Manager and the
-Recruitment Manager, strictly beneath their own rank
-(`role_hierarchy.can_manage`). [../ROLES.md](../ROLES.md) states the rules.
+Section 24 is superseded where the two differ: HR publishes, a Hiring Manager
+shortlists and rejects, Head HR does not contact candidates, and a CEO or an MD sees
+no candidate until somebody grants it on a job.
 
 ### Team Review is an opinion, not a decision
 
@@ -178,55 +149,7 @@ dashboard's `PUT .../team-review`) follow `team_review.require_reviewer`:
 `add_team_review_remark`, plus `view_candidate_ratings` on that job, so a per-job
 role must be assigned to it.
 
-### The one cell that departs from RBAC 24: HR Manager publish
-
-RBAC 24 marks the HR Manager's Publish job cell YES\*. It is **withheld**.
-
-RBAC 9.6 states the rule and names exactly one exception: "Recruiter publishes
-the job. Period. The Super Admin is an administrative exception because the
-Super Admin has ultimate authority and can override role restrictions." The HR
-Manager is not in that sentence. RBAC 24's own footnote says the asterisked
-entries "are intentionally conservative and may require an explicit future
-product decision", so the cell is not an affirmative grant, it is a placeholder
-for a decision nobody has taken.
-
-spec-doc6 C13 restates this as "HR Manager and Super Admin publish only as an
-audited exception". That restatement is wider than 9.6, which is the text it
-cites, so it does not carry.
-
-**This is overrulable and awaits an owner decision.** It is recorded here, in
-`RBAC_INVARIANTS`, and in `KNOWN_GRANTS_ABOVE_THE_CEILING` rather than settled
-quietly. The distinction that governed it is worth keeping: spec-doc6 20's
-"restrict more when unsure" applies where the higher authority is SILENT. It
-never licenses overriding an affirmative grant, which is why `reject_jd` is
-NOT deleted even though 11 forbids it to the Hiring Manager: 24 affirmatively
-grants it to the Super Admin and the HR Manager.
-
-`Role.recruitment_manager` is not in RBAC 24. It holds the HR Manager's cells,
-which is what its rank in `role_hierarchy.HIERARCHY` already meant.
-
-Capabilities with no RBAC 24 row, all data in `role_permissions`: `manage_departments` (add, rename and remove the company's departments; the Company Owner by default and nobody else, W-55), and the leadership pair `author_leadership_intelligence` (CEO, MD, Functional Head) and `view_leadership_intelligence` (W-54). The three per-job leader capabilities of 2026-12-19 (`invite_job_leaders`, `view_job_leader_inputs`, `confirm_role_brief`) were removed with their routes by migration 0154. A seat's title (`users.role_title`) grants nothing.
-
-### Grants that exceed the ceiling
-
-Six grants predate the specification and sit above its ceiling. All come from
-the flat staff model. All are inert: `rbac.has_capability` and `rbac.decide`
-refuse them from the default template, a tenant row or a per-user overlay alike,
-and they are not advertised. They are enumerated in
-`KNOWN_GRANTS_ABOVE_THE_CEILING` (`tests/test_rbac_conformance.py`) with
-per-row tests proving the refusal.
-
-| Role | Capability | RBAC 24 says |
-|---|---|---|
-| HR Manager, Recruitment Manager | `publish_job` | YES\*, withheld against 9.6 |
-| Recruiter | `manage_staff` | NO |
-| Hiring Manager | `publish_job` | NO |
-| Hiring Manager | `decide_profile` | NO\* |
-| Hiring Manager | `update_pipeline_status` | NO\* |
-
-Narrowing the underlying `role_permissions` rows is a live-data change with a
-support consequence and is left for a product decision. A new divergence fails
-a test.
+Company capabilities RBAC 24 does not name: `manage_departments` (add, rename and remove the company's departments; the Company Owner by default and nobody else, W-55), and the leadership pair `author_leadership_intelligence` (CEO, MD, Functional Head) and `view_leadership_intelligence` (W-54). The three per-job leader capabilities of 2026-12-19 (`invite_job_leaders`, `view_job_leader_inputs`, `confirm_role_brief`) were removed with their routes by migration 0154. A seat's title (`users.role_title`) grants nothing.
 
 ---
 
@@ -244,18 +167,23 @@ Migration `0061_rbac_cardinality_and_audit` adds `job_assignments`:
 | `tenant_id` | RLS policy, like every tenant-scoped table. |
 | `job_id` | `ON DELETE CASCADE`. |
 | `user_id` | `ON DELETE RESTRICT`. An assignment whose person was erased asserts that somebody owns this job while being unable to say who. |
-| `assignment_role` | CHECK: `recruiter` / `hiring_manager` / `interview_manager`. |
+| `assignment_role` | CHECK: the eleven job roles of `capabilities.JOB_ROLES` (0162). |
+| `permissions_json` | This person's exceptions on this job; an untouched permission follows its template. |
 | `active`, `revoked_at` | CHECK: exactly one of them is set, so a revoked row cannot look live. |
 
-`rbac.decide` requires an active assignment for every `SCOPED` cell.
-Assignment roles are **never** inferred from `users.role`: holding the
-Recruiter role is not being the Recruiter for a job (9.2), and 10.2 says the
-same again for the Hiring Manager.
+Assignment roles are **never** inferred from `users.role`: holding the Recruiter
+role is not being the Recruiter for a job (9.2, 10.2).
 
-**The table is created empty and nothing is backfilled.** Deriving an assignee
-from `created_by` would invent an ownership record that grants access, which
-is the opposite of the restrictive direction. Until a job is assigned, every
-scoped role is refused it and the org-wide roles are unaffected.
+`services/job_team.py` is the one writer. `add` holds the rules for a new member:
+the seat's own permission (`assign_recruiter`, `assign_hiring_manager`,
+`schedule_interviews` for an Interviewer, `manage_job_team` for the rest), never
+yourself, never somebody of another department, one row per person per job. A job's
+creator joins in their own role; colleagues named on the job form and interviewers
+booked for a round join through `add`. Nobody edits somebody senior, and nobody
+grants what they do not hold on that job.
+
+Migration 0163 staffed the jobs that existed from their hiring team, creator and
+interviewers.
 
 ---
 
@@ -400,9 +328,8 @@ uuids, which is inference.
 - Cross-tenant resource -> `Decision.NOT_FOUND` -> 404.
 - Nonexistent id -> 404, byte-identical.
 - Unparseable id -> 404, so the shape of an id is not itself an oracle.
-- **In-tenant but unassigned -> 403.** The resource belongs to the caller's own
-  company, so the distinction is not a leak, and spec-doc6 8.2 expects the
-  dashboard to render a disabled control rather than nothing.
+- **In-tenant but out of reach -> 404**, the same body (owner 2026-12-21). On the job
+  but not permitted -> 403, which names the permission.
 
 This holds for every client role including the Client Super Admin. It also
 holds for agents: `authorize_agent_action` checks tenant before anything about
@@ -499,20 +426,19 @@ RBAC 31's closing sentence as a test.
 
 ---
 
-## 10. Not yet wired
+## 10. Approvals
 
-Honest scope. These exist as a decision layer and a conformance suite; they
-are not attached to the production handlers, which are owned by other work in
-this phase.
+`services/hiring_approvals.py`, tables `tenant_access_policies` and
+`approval_requests`. Off by default. Where the company asks for it: publishing needs
+an approved requisition, saving the skills or locking the V-HINT settings needs the
+skills and outcomes approved (a skill changed afterwards needs a new approval), and an
+offer needs an approved hiring decision (checked in `apply_transition`, which every
+stage control reaches). Steps are decided in order, by the named approver, while they
+hold the approval on that job; nobody approves their own request unless the policy
+allows it.
 
-| Piece | State |
-|---|---|
-| `rbac.require_authorized` on `api/jobs.py`, `api/pipeline.py`, `api/candidates.py` | **Not wired.** Those routers still gate on `require_capability` alone, so tenant is enforced by RLS and scope/state are not enforced at all. `test_rbac_conformance.py` mounts RBAC 32's route surface with the real dependency and is what the wiring must satisfy. |
-| `jobs.lifecycle_state` writers | Column added and backfilled; no handler transitions it yet. |
-| `job_assignments` writers | Table added; no route assigns anybody yet. **This is load-bearing for more than scope now:** every SCOPED cell in the matrix resolves to `not_assigned` in production, so the three scoped roles hold no scoped capability in practice. |
-| Client Super Admin activity view | The reader (`audit.activity`) and the Provider-side route exist. The client-facing route belongs in `api/companies.py`, which this work did not own. |
-| RBAC 35 per-application criteria version | `jobs.criteria_version` exists as a counter. Referencing it from each application's evaluation context is not built. |
-| RBAC 12/22 post-finalization revision workflow | Does not exist, so post-finalization criteria edits are REFUSED rather than allowed-and-versioned. That is the restrictive reading and it is deliberate. |
+RBAC 12/22's post-finalization revision workflow does not exist, so an edit after the
+skills freeze is refused rather than allowed and versioned.
 
 ---
 
@@ -566,9 +492,9 @@ rather than a person's sign-in.
 | Rule | Enforced by |
 |---|---|
 | Permissions are data | `role_permissions` + `users.permissions_json`, `require_capability` |
-| RBAC 24 ceiling | `capabilities.RBAC_INVARIANTS`, applied in `rbac.decide` and `rbac.has_capability` |
+| Product and company ceilings | `capabilities.RBAC_INVARIANTS`, `tenant_role_ceilings`, applied in `job_access.Access`, `rbac.decide` and `rbac.has_capability` |
 | Tenant isolation | Postgres RLS (real boundary) + `rbac.decide` cross-tenant branch (defence in depth) |
-| Per-job scope | `job_assignments` + `rbac.decide` |
+| Per-job access | `job_assignments` + `services/job_access` |
 | Cardinality | Partial unique indexes (migration 0061), proven to fire in `test_rbac_cardinality.py` |
 | Hiring Manager cannot reject a JD | `Invariant.NEVER` + grant `False` + no route |
 | Agent cannot exceed its principal | `rbac.authorize_agent_action` -> `rbac.decide` |

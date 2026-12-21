@@ -79,6 +79,10 @@ SCORING = "functional_assessment.scoring"
 #: One change to a company's staff ranks or owner seat at a time, per TENANT:
 #: two concurrent edits could otherwise each pass the rank checks.
 STAFF_HIERARCHY = "staff.hierarchy"
+
+#: Changing one job's team, or opening an approval on it: one at a time per job
+#: (`services/job_team`, `services/hiring_approvals`).
+JOB_TEAM = "job_team.writes"
 #: One matching run per JOB. Same reasoning as SCORING one level up: five UI
 #: and pipeline call sites dispatch `pickready.run_matching`, each message gets
 #: its own worker instance, and two staff members clicking "Run AI matching"

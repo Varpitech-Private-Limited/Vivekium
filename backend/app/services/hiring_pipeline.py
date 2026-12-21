@@ -194,6 +194,16 @@ TRANSITION_EMAIL: dict[str, str | None] = {
 }
 
 
+def transition_capability(target: str | None) -> str:
+    """What moving a candidate to `target` takes. Shortlisting, holding and
+    rejecting are the decision on a profile; every other move is the pipeline's."""
+    from app.services import capabilities as caps  # noqa: PLC0415
+
+    if normalize(target) in {SHORTLISTED, HOLD, REJECTED}:
+        return caps.DECIDE_PROFILE
+    return caps.UPDATE_PIPELINE_STATUS
+
+
 class InvalidTransition(ValueError):
     """Raised when a status change would break the pipeline's promises."""
 
@@ -399,6 +409,14 @@ async def apply_transition(
                     link_id=link_id,
                 ),
             )
+        # The company may also ask for an approved hiring decision first.
+        from app.services import hiring_approvals  # noqa: PLC0415 -- reaches rbac
+
+        refusal = await hiring_approvals.offer_refusal(
+            session, tenant_id=tenant_id, job_id=row["job_id"], link_id=link_id
+        )
+        if refusal is not None:
+            raise InvalidTransition(refusal)
     label = STAGE_LABELS.get(status, status.replace("_", " ").title())
 
     await session.execute(

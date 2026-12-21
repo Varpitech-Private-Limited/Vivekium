@@ -1,8 +1,8 @@
 """The Company Workspace role hierarchy (spec §29; docs/ROLES.md).
 
     Company Owner -> Company Admin / HR Head -> Recruiter -> Hiring Manager
-        -> Interviewer, with CEO, MD and Functional Head as leaves directly
-        beneath the Company Owner.
+        -> Interviewer, with CEO, MD, Functional Head, CHRO and CXO as leaves
+        directly beneath the Company Owner.
 
 Each higher role decides the permissions of the role beneath it.
 
@@ -58,6 +58,7 @@ __all__ = [
     "ROLE_RANK",
     "can_manage",
     "grantable_capabilities",
+    "outranks",
     "rank",
     "subordinate_roles",
 ]
@@ -88,7 +89,10 @@ HIERARCHY: tuple[tuple[Role, ...], ...] = (
     # 2026-12-19) gives staff management to the Company Owner, the Company
     # Admin and the HR Head and denies it to everybody else. `rbac.has_capability` enforces
     # that ceiling, so the chain can only ever be narrower than 24.
-    (Role.interview_manager,),
+    #
+    # The Coordinator and the BGV officer (owner 2026-12-21) share the tier:
+    # each works on jobs somebody assigned them, and manages nobody.
+    (Role.interview_manager, Role.coordinator, Role.bgv_officer),
 )
 
 ROLE_RANK: dict[Role, int] = {
@@ -108,7 +112,9 @@ ROLE_RANK: dict[Role, int] = {
 #: their own Leadership Intelligence; they run nobody's seat. So the leaves are
 #: kept out of the rank arithmetic entirely and `can_manage` answers them by
 #: the one rule that holds: only the Super Admin.
-LEAF_ROLES: tuple[Role, ...] = (Role.ceo, Role.md, Role.functional_head)
+LEAF_ROLES: tuple[Role, ...] = (
+    Role.ceo, Role.md, Role.functional_head, Role.chro, Role.cxo
+)
 
 #: Roles whose holder belongs to exactly one department and reads only that
 #: department (spec 2.11, 13.2). DATA, read by the staff validation (the
@@ -129,6 +135,10 @@ ROLE_LABELS: dict[Role, str] = {
     Role.ceo: "CEO",
     Role.md: "MD",
     Role.functional_head: "Functional Head",
+    Role.chro: "CHRO",
+    Role.cxo: "CXO",
+    Role.coordinator: "HR / TA Coordinator",
+    Role.bgv_officer: "BGV / Compliance",
 }
 
 #: Roles a customer's own team can create. `client` is excluded: the Super
@@ -142,6 +152,8 @@ MANAGEABLE_ROLES: frozenset[Role] = frozenset(
         Role.recruiter,
         Role.hiring_manager,
         Role.interview_manager,
+        Role.coordinator,
+        Role.bgv_officer,
         *LEAF_ROLES,
     }
 )
@@ -212,6 +224,20 @@ def can_manage(actor_role: Role | str | None, target_role: Role | str | None) ->
     if actor >= _UNRANKED or target >= _UNRANKED:
         return False
     return actor < target
+
+
+def outranks(target_role: Role | str | None, actor_role: Role | str | None) -> bool:
+    """Whether `target_role` is senior to `actor_role` on a JOB's team.
+
+    Not `can_manage`: a job team is staffed across the company, so an HR Head
+    may put the CEO on a job and set what they see there. What nobody may do is
+    change a senior colleague's access from below. The leaves sit beside the
+    Company Admin and the HR Head.
+    """
+    senior = {role: 1 for role in LEAF_ROLES} | ROLE_RANK
+    return senior.get(_as_role(target_role), _UNRANKED) < senior.get(  # type: ignore[arg-type]
+        _as_role(actor_role), _UNRANKED  # type: ignore[arg-type]
+    )
 
 
 def _as_role(role: Role | str | None) -> Role | None:

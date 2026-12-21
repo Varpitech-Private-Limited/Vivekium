@@ -141,11 +141,11 @@ async def has_capability(
     user_id: uuid.UUID | str | None = None,
 ) -> bool:
     """Resolve one capability through the user -> tenant -> global chain, under
-    the RBAC 24 ceiling.
+    the product ceiling and the company's own.
 
-    A cell the ceiling refuses for this role is refused whatever the rows or the
-    overlay say, so a gate enforces exactly what `/auth/me` advertises. A SCOPED
-    cell is granted here; the per-job half is `authorize`.
+    A cell either ceiling refuses for this role is refused whatever the rows or
+    the overlay say. This is the ACCOUNT's answer; what somebody may do on one
+    job is `services/job_access`.
 
     `user_id` is optional so every existing caller keeps working unchanged; when
     it is supplied (as `require_capability` now does), that person's own
@@ -155,6 +155,8 @@ async def has_capability(
     if not apply_invariant_ceiling(role, [capability]):
         return False
     tid = uuid.UUID(str(tenant_id)) if tenant_id else None
+    if capability in (await company_refusals(session, tid)).get(role, ()):
+        return False
     overrides = await _user_overrides(session, user_id)
 
     rows = await _permission_rows(session, tid, role)
@@ -162,6 +164,36 @@ async def has_capability(
     tenant_rows = {r[1]: r[2] for r in rows if r[0] is not None}
     global_rows = {r[1]: r[2] for r in rows if r[0] is None}
     return resolve_permission(tenant_rows, global_rows, capability, overrides)
+
+
+REFUSALS_KEY = "rbac.company_refusals"
+
+
+async def company_refusals(
+    session: AsyncSession, tenant_id: uuid.UUID | str | None
+) -> dict[Role, frozenset[str]]:
+    """What this company switched off, per account role (`tenant_role_ceilings`,
+    where a row REFUSES). Nothing for the Company Owner, who sets it and must
+    not be locked out by it. Read once per request."""
+    if tenant_id is None:
+        return {}
+    info = getattr(session, "info", None)
+    cache = info.setdefault(REFUSALS_KEY, {}) if isinstance(info, dict) else {}
+    if str(tenant_id) not in cache:
+        found: dict[Role, set[str]] = {}
+        for role, capability in (
+            await session.execute(
+                text(
+                    "SELECT role, capability FROM tenant_role_ceilings "
+                    "WHERE tenant_id = CAST(:tid AS uuid) AND role <> 'client'"
+                ),
+                {"tid": str(tenant_id)},
+            )
+        ).all():
+            found.setdefault(Role(role), set()).add(capability)
+        cache[str(tenant_id)] = {role: frozenset(held) for role, held in found.items()}
+    refusals: dict[Role, frozenset[str]] = cache[str(tenant_id)]
+    return refusals
 
 
 # ── Bulk resolution (contract rev 2: capabilities in login/me responses) ─────
@@ -205,7 +237,8 @@ async def resolve_role_capabilities(
     resolved = resolve_capability_set(
         tenant_rows, global_rows, user_overrides=overrides
     )
-    return apply_invariant_ceiling(role, resolved)
+    refused = (await company_refusals(session, tid)).get(role, frozenset())
+    return [c for c in apply_invariant_ceiling(role, resolved) if c not in refused]
 
 
 def apply_invariant_ceiling(role: Role | str, resolved: list[str]) -> list[str]:
@@ -245,6 +278,10 @@ async def capabilities_for_user(
     select-context). Owner gets the wildcard; candidates use the portal
     endpoints (separate audience) and carry no org capabilities.
 
+    A permission somebody holds only on SOME job is listed too: the gate of a
+    route that names no job admits them (`job_access.Access.holds`), and what
+    they may do on one particular job is `GET /jobs/{id}/access`.
+
     NOTE: the role checks here are auth plumbing (which permission universe
     applies), not business-logic branching — org roles always resolve through
     the data-driven engine (claude.md rule 3)."""
@@ -253,7 +290,14 @@ async def capabilities_for_user(
         return ["*"]
     if role == Role.candidate:
         return []
-    return await resolve_role_capabilities(session, tenant_id, role, user_id)
+    if user_id is None or tenant_id is None:
+        return await resolve_role_capabilities(session, tenant_id, role, user_id)
+    from app.services import job_access  # noqa: PLC0415 -- job_access imports this module
+
+    access = await job_access.load(
+        session, Principal(user_id=user_id, tenant_id=tenant_id, role=role)
+    )
+    return [c for c in ALL_CAPABILITIES if access.holds(c)]
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -282,15 +326,14 @@ async def capabilities_for_user(
 # `require_authorized` calls it for requests. A second implementation would
 # drift, and the half that drifted would be the one nobody was testing.
 #
-# 404, NOT 403, ACROSS A TENANT BOUNDARY
-# --------------------------------------
+# 404, NOT 403, WHERE THE RESOURCE MUST NOT BE CONFIRMED
+# ------------------------------------------------------
 # 33: knowing an id must not be sufficient, and obscurity is not authorization.
 # A 403 on a cross-tenant id answers "that job exists" to anybody who can
 # enumerate uuids, so the cross-tenant answer is NOT_FOUND, identical to the
-# answer for an id that was never real. Within one tenant the distinction is
-# not a leak -- the resource belongs to the caller's own company -- so an
-# unassigned job is a 403, which is also what spec-doc6 8.2 expects the
-# dashboard to render.
+# answer for an id that was never real. An unassigned job inside the tenant is
+# the same 404 (owner 2026-12-21); a job somebody is on, and may not act on, is
+# a 403.
 
 from dataclasses import dataclass, field
 from enum import Enum
@@ -315,28 +358,10 @@ class Decision(str, Enum):
     NOT_FOUND = "not_found"
 
 
-#: The three per-job assignment roles of RBAC 23. Stored in `job_assignments`
-#: (migration 0061) and NEVER inferred from `users.role`: holding the
-#: Recruiter role is not being THE Recruiter for a job (9.2), and the same
-#: sentence appears again for the Hiring Manager (10.2).
+#: The two per-job seats of RBAC 23 with exactly one holder (5, 39). Stored in
+#: `job_assignments` and never inferred from `users.role`.
 ASSIGNMENT_RECRUITER = "recruiter"
 ASSIGNMENT_HIRING_MANAGER = "hiring_manager"
-ASSIGNMENT_INTERVIEW_MANAGER = "interview_manager"
-
-ASSIGNMENT_ROLES: tuple[str, ...] = (
-    ASSIGNMENT_RECRUITER,
-    ASSIGNMENT_HIRING_MANAGER,
-    ASSIGNMENT_INTERVIEW_MANAGER,
-)
-
-#: Which assignment a SCOPED cell requires, per org role. A role absent from
-#: this map is never scoped by assignment, which is why the Super Admin and
-#: the HR Manager reach every job in their own tenant (7.4, 8.2).
-_ASSIGNMENT_FOR_ROLE: dict[Role, str] = {
-    Role.recruiter: ASSIGNMENT_RECRUITER,
-    Role.hiring_manager: ASSIGNMENT_HIRING_MANAGER,
-    Role.interview_manager: ASSIGNMENT_INTERVIEW_MANAGER,
-}
 
 
 # ── Job lifecycle (RBAC 17), as the decision layer needs to read it ──────────
@@ -380,6 +405,9 @@ class Principal:
     #: (`department_access.department_scope`), so a caller cannot widen it by
     #: leaving it out; a caller of the pure `decide` states it.
     department_id: uuid.UUID | str | None = None
+    #: Whether they reach jobs they are not assigned to (`view_all_jobs`, or
+    #: the Company Owner). `authorize` fills it from `services/job_access`.
+    company_wide: bool = False
 
     def __post_init__(self) -> None:
         if self.agent is not None and self.user_id is None:
@@ -509,7 +537,20 @@ def decide(
     ):
         return Authorization(Decision.NOT_FOUND, "cross_department", invariant)
 
-    # 2. The 24 ceiling. NEVER is refused before the grant is even consulted,
+    # 1c. Reach. An unassigned job does not exist for somebody whose authority
+    #     is not company-wide, and answers like a missing one (owner 2026-12-21).
+    assigned = resource is not None and any(
+        user_id == str(principal.user_id) for _role, user_id in resource.assignments
+    )
+    if (
+        resource is not None
+        and resource.job_id is not None
+        and not assigned
+        and not principal.company_wide
+    ):
+        return Authorization(Decision.NOT_FOUND, "not_assigned", invariant)
+
+    # 2. The ceiling. NEVER is refused before the grant is even consulted,
     #    because a NEVER cell is precisely the one a grant must not be able to
     #    open (26, 36).
     if invariant is Invariant.NEVER:
@@ -521,17 +562,13 @@ def decide(
     if not granted:
         return Authorization(Decision.DENY, "capability_not_granted", invariant)
 
-    # 4. Resource scope. 9.2 and 23: holding a role is not owning a job.
+    # 4. Resource scope. A SCOPED cell asks for an assignment on THIS job, even
+    #    of somebody who reaches every job (the specification's L).
     if invariant is Invariant.SCOPED and resource is not None:
-        required = _ASSIGNMENT_FOR_ROLE.get(principal.role)
-        if required is not None:
-            if resource.job_id is None:
-                return Authorization(
-                    Decision.DENY, "scoped_capability_needs_a_job", invariant
-                )
-            held = (required, str(principal.user_id))
-            if held not in resource.assignments:
-                return Authorization(Decision.DENY, "not_assigned", invariant)
+        if resource.job_id is None:
+            return Authorization(Decision.DENY, "scoped_capability_needs_a_job", invariant)
+        if not assigned:
+            return Authorization(Decision.DENY, "not_assigned", invariant)
 
     # 5. Resource state.
     state_refusal = _state_rules(principal, capability, resource, invariant)
@@ -725,89 +762,29 @@ async def load_assignments(
     return frozenset((str(r[0]), str(r[1])) for r in rows)
 
 
-def assignment_role_for(role: Role) -> str | None:
-    """The per-job assignment a SCOPED cell requires of `role`, or None.
-
-    None means the role is never scoped by assignment (the Super Admin and the
-    HR Manager reach every job in their own tenant). Data, read from the one
-    map `decide` itself reads, so "whom does a creator become" and "whom does
-    the scope check look for" can never disagree.
-    """
-    return _ASSIGNMENT_FOR_ROLE.get(role)
-
-
-async def assign_creator(
-    session: AsyncSession,
-    job: Any,
-    user_id: uuid.UUID,
-    role: Role,
-) -> bool:
-    """Make a job's creator its assigned holder of their own role. True when a
-    row was written.
-
-    SCOPED cells (RBAC 24) read `job_assignments` and, until this release,
-    nothing in the product wrote it, so the Recruiter who created a job could
-    not publish it and the Hiring Manager who created one could not edit its
-    skills. Migration 0118 backfilled existing jobs with the same rule; this
-    is the same rule at creation: only the creator, only in the assignment
-    their own role maps to, and never beside an active holder (the partial
-    unique indexes from 0061 would refuse a second one anyway, so the NOT
-    EXISTS turns that refusal into a no-op rather than a 500).
-    """
-    assignment = assignment_role_for(role)
-    if assignment is None:
-        return False
-    # Every parameter is CAST: each one appears both in the SELECT list, where
-    # Postgres infers `text`, and in the WHERE, where it infers the column's
-    # type, and asyncpg refuses a parameter with two deduced types
-    # (AmbiguousParameterError). Found by the first test to run this
-    # statement over a real database rather than a stub.
-    written = await session.execute(
-        text(
-            "INSERT INTO job_assignments "
-            "(tenant_id, job_id, user_id, assignment_role, active) "
-            "SELECT CAST(:tid AS uuid), CAST(:jid AS uuid), CAST(:uid AS uuid), "
-            "CAST(:arole AS varchar), true "
-            "WHERE NOT EXISTS (SELECT 1 FROM job_assignments "
-            "WHERE job_id = CAST(:jid AS uuid) "
-            "AND assignment_role = CAST(:arole AS varchar) AND active) "
-            "RETURNING 1"
-        ),
-        {
-            "tid": str(job.tenant_id),
-            "jid": str(job.id),
-            "uid": str(user_id),
-            "arole": assignment,
-        },
-    )
-    return written.scalar_one_or_none() is not None
-
-
 async def authorize(
     session: AsyncSession,
     principal: Principal,
     capability: str,
     resource: Resource | None = None,
 ) -> Authorization:
-    """Resolve the grant and the department scope, then run `decide`.
+    """Resolve the grant and the reach, then run `decide`.
 
-    The department is READ here, never taken from the caller: a Principal
-    built without one must not be a way round the boundary.
+    Both are READ here (`services/job_access`), never taken from the caller: a
+    Principal built without a department must not be a way round the boundary.
     """
     from dataclasses import replace
 
-    from app.services import department_access
+    from app.services import job_access
 
+    access = await job_access.load(session, principal)
     principal = replace(
-        principal,
-        department_id=await department_access.department_scope(session, principal),
+        principal, department_id=access.department_id, company_wide=access.company_wide
     )
-    granted = await has_capability(
-        session,
-        principal.tenant_id,
-        principal.role,
-        capability,
-        principal.user_id,
+    granted = (
+        access.allows(capability, uuid.UUID(str(resource.job_id)))
+        if resource is not None and resource.job_id is not None
+        else access.holds(capability)
     )
     return decide(principal, capability, resource, granted=granted)
 

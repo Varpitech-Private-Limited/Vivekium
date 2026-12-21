@@ -125,6 +125,10 @@ PORTAL_ROLES = {
         Role.ceo,
         Role.md,
         Role.functional_head,
+        Role.chro,
+        Role.cxo,
+        Role.coordinator,
+        Role.bgv_officer,
     },
     "staff": {Role.super_admin, Role.bd},
     #: The public demo's staff seat: it has no Provider (`demo_access`).

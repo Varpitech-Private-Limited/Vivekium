@@ -4,6 +4,8 @@ This is the seed data for the RBAC engine — Super Admin can vary it per
 tenant via `role_permissions`. Never branch on role in business logic;
 use `require_capability(...)` (claude.md rule 3).
 """
+from enum import Enum as _Enum
+
 from app.models.enums import Role
 
 # Capability constants — use these everywhere, never string literals inline.
@@ -279,152 +281,131 @@ ALL_CAPABILITIES = [
     OPEN_SUPPORT_THREADS,
 ]
 
-# Flattened staff model (PRD v1.0 §4, FINAL — 2026-07-24). HR Manager,
-# Recruiter, and Hiring Manager are EQUAL: all three create+publish jobs and
-# share one candidate pool. There is no multi-level approval: jobs publish
-# directly (api/jobs.py and approval_fsm.plan_direct_publish), and the chain
-# itself was deleted in the Vivekium release. The three roles must
-# end up FUNCTIONALLY IDENTICAL, so they get the same operational grant set.
-# This stays data (require_capability), never a role branch (claude.md rule 3).
-_STAFF_OPERATIONAL: dict[str, bool] = {
-    CREATE_JOB: True,               # create → published directly (no approval chain)
-    PUBLISH_JOB: True,
-    EDIT_COMPANY_PROFILE: True,
-    EDIT_JOB_DESCRIPTION: True,
-    ADD_COMPENSATION: True,
-    VIEW_DATABANK: True,
-    UPLOAD_RESUMES: True,
-    TRIGGER_MATCHING: True,
-    SEND_OUTREACH: True,
-    VIEW_REVIEW_SCREEN: True,
-    DECIDE_PROFILE: True,
-    SCHEDULE_INTERVIEWS: True,
-    UPDATE_PIPELINE_STATUS: True,
-    VIEW_DASHBOARD: True,
-    # Read-only. A recruiter whose invitations stop sending must be able to see
-    # that the credit pool is in deficit; they still cannot change the plan.
-    VIEW_BILLING: True,
-    # Raising a support ticket. See the constant for why every customer
-    # role holds it.
-    OPEN_SUPPORT_THREADS: True,
-    # Background verification and conversations. Seeded by migration 0095;
-    # a capability constant is only half a change.
-    VIEW_BGV: True,
-    MANAGE_BGV: True,
-    USE_CONVERSATIONS: True,
-}
+# ── Constants added by later releases ────────────────────────────────────────
 
-# The customer-side grant set, shared by all four customer roles.
-#
-# Migration 0031 seeds exactly this list globally, for exactly these four roles,
-# and this dict must agree with it: `_seed_permissions` (api/admin.py) copies
-# THIS dict into TENANT-SCOPED rows whenever the Owner console creates a
-# customer, and a tenant row BEATS the global template in
-# rbac.resolve_permission. When the two disagree, every console-created customer
-# silently gets the smaller of the two sets.
-#
-# The product decision behind it (PRD v1.0 §4): recruiters, hiring managers, HR
-# managers and the client company owner all run the customer's hiring and are
-# FUNCTIONALLY IDENTICAL, including billing. What separates them is not a
-# capability list; it is who the account belongs to.
-_CUSTOMER_FULL_ACCESS: dict[str, bool] = {
-    **_STAFF_OPERATIONAL,
-    MANAGE_STAFF: True,
-    MANAGE_COMPLIANCE_DOCUMENTS: True,
-    MANAGE_BILLING: True,
-}
+#: Reopening a CLOSED job's withheld assessment records for a dispute (change
+#: request 22, migration 0112). Not `view_review_screen`: that one reads a live
+#: candidate, this one reopens a record the candidate was told was out of use.
+RETRIEVE_DISPUTED_ASSESSMENT = "retrieve_disputed_assessment"
 
-# Default template. {role: {capability: allowed}} — capabilities not listed
-# default to False for that role.
+# The VIEW twin of a MANAGE capability (migration 0133), so a read-only seat
+# can be stated. A route never asks "view OR manage": one capability per gate.
+VIEW_STAFF = "view_staff"
+VIEW_COMPLIANCE_DOCUMENTS = "view_compliance_documents"
+
+#: Write my own leadership input, and read the company's (spec 2.13, 26).
+AUTHOR_LEADERSHIP_INTELLIGENCE = "author_leadership_intelligence"
+VIEW_LEADERSHIP_INTELLIGENCE = "view_leadership_intelligence"
+
+#: Tell the developers whether the V-HINT Analysis was right (W-41, 0150).
+GIVE_AI_FEEDBACK = "give_ai_feedback"
+
+#: Read the staff change log (0152).
+VIEW_STAFF_AUDIT = "view_staff_audit"
+
+#: Departments exist before the jobs and Functional Heads in them (W-55, 0154).
+MANAGE_DEPARTMENTS = "manage_departments"
+
+#: Connect, reconnect and disconnect YOUR OWN mailbox (W-70, 0155).
+CONNECT_OWN_MAILBOX = "connect_own_mailbox"
+
+ALL_CAPABILITIES.extend(
+    [
+        RETRIEVE_DISPUTED_ASSESSMENT,
+        VIEW_STAFF,
+        VIEW_COMPLIANCE_DOCUMENTS,
+        AUTHOR_LEADERSHIP_INTELLIGENCE,
+        VIEW_LEADERSHIP_INTELLIGENCE,
+        GIVE_AI_FEEDBACK,
+        TRANSFER_OWNERSHIP,
+        VIEW_STAFF_AUDIT,
+        MANAGE_DEPARTMENTS,
+        CONNECT_OWN_MAILBOX,
+    ]
+)
+
+# ── Job access (owner specification 2026-12-21) ──────────────────────────────
 #
-# EDIT_ROLE_PERMISSIONS is never here: it rewrites the matrix itself, so
-# granting it to a customer role removes the boundary rather than widening it.
-# The three MANAGE_BD_* / USE_AI_REACH grants stay with the `bd` role, which is
-# Vivekium's own sales console and has no tenant. Same two exclusions, and the
-# same reasoning, as migration 0031.
-DEFAULT_PERMISSION_MATRIX: dict[Role, dict[str, bool]] = {
-    Role.recruitment_manager: dict(_CUSTOMER_FULL_ACCESS),
-    Role.hr_manager: dict(_CUSTOMER_FULL_ACCESS),
-    Role.recruiter: dict(_CUSTOMER_FULL_ACCESS),
-    # Bottom of the hierarchy: there is no subordinate role to manage.
-    Role.hiring_manager: {**_CUSTOMER_FULL_ACCESS, MANAGE_STAFF: False},
-    # Company Admin: the same functional access, on the account they own.
-    Role.client: dict(_CUSTOMER_FULL_ACCESS),
-    # Business Development. Deliberately NOT given any recruitment capability:
-    # a BD rep sells the platform, they do not run a customer's hiring. The set
-    # here must match migration 0023's seeded rows exactly, or the engine (which
-    # reads the rows, not this dict) and this template will disagree.
-    Role.bd: {
-        MANAGE_BD_LEADS: True,
-        VIEW_BD_CUSTOMERS: True,
-        USE_AI_REACH: True,
-    },
-    # EDIT_ROLE_PERMISSIONS stays Owner-only (granted to no role here).
-    # super_admin bypasses require_capability via its dedicated audit-logged
-    # path; candidates use the portal endpoints (separate JWT audience).
-}
+# VIEW, DOWNLOAD, FORWARD and EXPORT are separate permissions, and so are the
+# four approvals and creating, publishing and closing a job. One constant per
+# atomic action the product did not have.
+VIEW_ALL_JOBS = "view_all_jobs"                      # every job, assigned or not
+MANAGE_JOB_TEAM = "manage_job_team"
+ASSIGN_RECRUITER = "assign_recruiter"
+ASSIGN_HIRING_MANAGER = "assign_hiring_manager"
+CLOSE_JOB = "close_job"                              # close, or extend the posting
+DELETE_JOB = "delete_job"                            # archive and restore
+DELETE_PROFILE = "delete_profile"                    # archive and restore an application
+DOWNLOAD_PROFILES = "download_profiles"
+SHARE_PROFILES = "share_profiles"
+VIEW_DETAILED_ANALYSIS = "view_detailed_analysis"    # evidence, citations, transcript
+DOWNLOAD_REPORTS = "download_reports"
+SHARE_REPORTS = "share_reports"
+EXPORT_RECORDS = "export_records"
+SUBMIT_HIRING_RECOMMENDATION = "submit_hiring_recommendation"
+APPROVE_REQUISITION = "approve_requisition"
+APPROVE_FRAMEWORK = "approve_framework"
+APPROVE_DECISION = "approve_decision"
+VIEW_BGV_FINDINGS = "view_bgv_findings"
+DOWNLOAD_BGV_DOCUMENTS = "download_bgv_documents"
+VIEW_CANDIDATE_COMMUNICATION = "view_candidate_communication"
+MANAGE_INTELLIGENCE_CONFIGURATION = "manage_intelligence_configuration"
+
+# Appended, never interleaved: resolve_capability_set returns capabilities in
+# ALL_CAPABILITIES order and an existing response's field order must not
+# shuffle.
+ALL_CAPABILITIES.extend(
+    [
+        VIEW_ALL_JOBS, MANAGE_JOB_TEAM, ASSIGN_RECRUITER, ASSIGN_HIRING_MANAGER,
+        CLOSE_JOB, DELETE_JOB, DELETE_PROFILE, DOWNLOAD_PROFILES, SHARE_PROFILES,
+        VIEW_DETAILED_ANALYSIS, DOWNLOAD_REPORTS, SHARE_REPORTS, EXPORT_RECORDS,
+        SUBMIT_HIRING_RECOMMENDATION, APPROVE_REQUISITION, APPROVE_FRAMEWORK,
+        APPROVE_DECISION, VIEW_BGV_FINDINGS, DOWNLOAD_BGV_DOCUMENTS,
+        VIEW_CANDIDATE_COMMUNICATION, MANAGE_INTELLIGENCE_CONFIGURATION,
+    ]
+)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# RBAC_SPECIFICATION.md 24 as data: the CEILING, not the grant
+# The permission matrix as data: the CEILING and the DEFAULT of every cell
 # ═══════════════════════════════════════════════════════════════════════════
 #
-# WHY THIS IS A SECOND TABLE AND NOT AN EDIT TO THE FIRST ONE
-# -----------------------------------------------------------
-# `DEFAULT_PERMISSION_MATRIX` above is the TENANT-CONFIGURABLE grant layer: a
-# customer's Super Admin may widen or narrow it per tenant, and a per-user
-# overlay may pin one person. That is the right shape for an operational
-# permission and the wrong shape for an architectural invariant. RBAC 39 calls
-# its rules "architectural invariants", and 26 says the Recruiter MUST NOT be
-# able to alter finalized criteria "through normal Recruiter permissions" -- a
-# rule a tenant row could switch off is not that.
+# Two different questions, one table, because the two answers must never
+# contradict each other:
 #
-# So this table is a CEILING applied on top of the grant engine, never a
-# second grant engine. `rbac.decide` computes
+#   * the CEILING (`RBAC_INVARIANTS`): may this role hold this at all? No
+#     tenant row, personal setting or job grant reaches past it.
+#   * the DEFAULT (`DEFAULT_PERMISSION_MATRIX`): does it hold it before anybody
+#     changes anything? This is what the migrations seed as rows.
 #
-#     effective = grant_engine_says_yes AND invariant_allows
-#
-# which can only ever narrow. Same two-layer shape `services/hiring/layers.py`
-# already uses: BOUNDS may tune, INVARIANTS may not be suspended.
-#
-# THE ASTERISKS ARE PRESERVED, NOT FLATTENED
-# ------------------------------------------
-# RBAC 24 carries three footnotes and each means something different at
-# runtime. Collapsing them to YES/NO would throw away exactly the information
-# a reader of the audit trail needs.
-
-from enum import Enum as _Enum
+# The company's own ceiling (`tenant_role_ceilings`) and the job assignment
+# narrow it further, in `services/job_access`.
 
 
 class Invariant(str, _Enum):
-    """One cell of the RBAC 24 matrix.
+    """The ceiling of one (role, capability) cell.
 
-    NEVER is stronger than DENY: a DENY cell describes the baseline and a
-    tenant may in principle be granted an exception by a future product
-    decision, while a NEVER cell is a rule the specification states as a
-    non-goal (36) and no configuration path may reach. `reject_jd` for a
-    Hiring Manager is the canonical NEVER, and 11 is unusually emphatic.
+    NEVER is stronger than DENY: a DENY cell describes the baseline, while a
+    NEVER cell is a rule the RBAC specification states as a non-goal (36) and
+    no configuration path may reach. `reject_jd` for a Hiring Manager is the
+    canonical NEVER, and 11 is unusually emphatic.
     """
 
-    #: Unconditional YES for this role.
+    #: Unconditional YES for this role, on every job it can reach.
     ALLOW = "allow"
-    #: YES, but only for a job this user is assigned to (9.2, 10.2, 13.1, 23).
+    #: YES, but only for a job this person is ASSIGNED to, whatever wider reach
+    #: they have. The specification's L: "limited to assigned scope".
     SCOPED = "scoped"
-    #: YES*. The matrix marks it deliberately conservative and it stays
-    #: allowed, but the action is recorded as an audited exception so the
-    #: future product decision has evidence to work from (spec-doc6 C13).
+    #: YES, recorded as an audited exception (spec-doc6 C13).
     ALLOW_AUDITED_EXCEPTION = "allow_audited_exception"
-    #: YES**. Allowed, but off the canonical flow: the canonical initial JD
-    #: comes from the Recruiter. Recorded so the deviation stays visible.
+    #: YES, but off the canonical flow: the canonical initial JD comes from the
+    #: Recruiter. Recorded so the deviation stays visible.
     ALLOW_NON_CANONICAL = "allow_non_canonical"
-    #: YES***. Allowed only while the job is still in drafting scope, and
-    #: refused from FINALIZED onward (26).
+    #: YES only while the job is still in drafting scope, refused from
+    #: FINALIZED onward (26).
     ALLOW_DRAFT_SCOPE = "allow_draft_scope"
-    #: NO. The baseline refuses it.
+    #: NO.
     DENY = "deny"
-    #: NO*. Refused, and the asterisk is carried so a future decision can find
-    #: every cell that was conservative by choice rather than by principle.
-    DENY_CONSERVATIVE = "deny_conservative"
     #: NO, and unreachable by any grant, tenant row or user overlay.
     NEVER = "never"
 
@@ -452,232 +433,173 @@ def permits(cell: "Invariant") -> bool:
     return cell in _PERMITTING
 
 
-#: The five internal client roles of RBAC 5, in authority order. `client` is
-#: this product's identifier for the Client Super Admin; docs/reference/RBAC.md carries
-#: the full name mapping and why the identifiers were not renamed.
-#:
-#: RBAC 5 says "four internal role categories" and then lists five. spec-doc6
-#: C4 settles it: five is correct and the count is an editorial defect in the
-#: source document. Do not implement four.
-#:
-#: EXTENDED 2026-09-29 (the leadership release). Two kinds of addition:
-#:
-#: * `recruitment_manager`, which was MISSING. It predates RBAC 5's list (the
-#:   hierarchy release, 2026-08-14) and ranks beside the HR Manager by rule,
-#:   but it was never added here, so `invariant_for` DENIED it every
-#:   capability that has a row below: a Recruitment Manager could not open a
-#:   job's candidates, read a report, create a JD or edit skills through any
-#:   route that runs `rbac.authorize`, and `/auth/me` withheld all of those
-#:   from their screen. It now carries the HR Manager's cells, exactly.
-#: * The three leadership roles (spec 2.4, 12, 26): CEO and MD read the whole
-#:   organisation and the Functional Head reads one department; none of them
-#:   holds any write cell of this matrix. The department boundary is NOT a
-#:   cell (it binds every capability a Functional Head holds, not one row):
-#:   `rbac.decide` applies it from `Principal.department_id`.
+#: The internal roles of a company, in the column order of `_MATRIX`.
 CLIENT_ROLES: tuple[Role, ...] = (
-    Role.client,               # Client Super Admin
-    Role.recruitment_manager,  # Recruitment Manager (beside the HR Manager)
-    Role.hr_manager,           # HR Manager
-    Role.recruiter,            # Recruiter
-    Role.hiring_manager,       # Hiring Manager
-    Role.interview_manager,    # Interview Manager
-    Role.ceo,                  # CEO (organisation-wide read)
-    Role.md,                   # MD (organisation-wide read)
-    Role.functional_head,      # Functional Head (one department, read)
+    Role.client,               # OW  Company Owner
+    Role.recruitment_manager,  # CA  Company Admin; the specification's HR Manager
+    Role.hr_manager,           # HH  HR Head; the specification's Head HR
+    Role.recruiter,            # RE
+    Role.hiring_manager,       # HM
+    Role.interview_manager,    # IN  Interviewer
+    Role.ceo,                  # CE
+    Role.md,                   # MD
+    Role.functional_head,      # FH  one department, read
+    Role.chro,                 # CH
+    Role.cxo,                  # CX
+    Role.coordinator,          # CO  HR / TA Coordinator
+    Role.bgv_officer,          # BG  BGV / Compliance
 )
 
-_A = Invariant.ALLOW
-_S = Invariant.SCOPED
-_AX = Invariant.ALLOW_AUDITED_EXCEPTION
-_AN = Invariant.ALLOW_NON_CANONICAL
-_AD = Invariant.ALLOW_DRAFT_SCOPE
-_D = Invariant.DENY
-_DC = Invariant.DENY_CONSERVATIVE
-_N = Invariant.NEVER
+#: symbol -> (ceiling, default). Capital letters are on by default.
+_CELLS: dict[str, tuple[Invariant, bool]] = {
+    "A": (Invariant.ALLOW, True),
+    "o": (Invariant.ALLOW, False),
+    "S": (Invariant.SCOPED, True),
+    "s": (Invariant.SCOPED, False),
+    "X": (Invariant.ALLOW_AUDITED_EXCEPTION, True),
+    "C": (Invariant.ALLOW_NON_CANONICAL, True),
+    "D": (Invariant.ALLOW_DRAFT_SCOPE, True),
+    "-": (Invariant.DENY, False),
+    "!": (Invariant.NEVER, False),
+}
 
-#: RBAC 24, transcribed row by row. Column order is Super Admin, HR Manager,
-#: Recruiter, Hiring Manager, Interview Manager, matching CLIENT_ROLES.
+# HOW THE OWNER'S MATRIX (specification section 5) IS READ
+# --------------------------------------------------------
+#   tick  on: A, or S for a role that reaches jobs only by assignment
+#   A     an approval capability, on (it does something only where the company
+#         policy asks for that approval)
+#   dash  "-"
+#   L     "limited to assigned scope / configurable". Where the role could already
+#         do it, S: on, and only for jobs the person is assigned to, so no
+#         workflow breaks. Where it could not, s or o: off until granted.
+#         Sensitive data is off until granted whatever came before: download,
+#         share, export, verification findings and documents, and (section 5.5)
+#         candidate data for the CEO, the MD and a CXO.
+#
+# Cells that depart from the owner's matrix, kept because they protect the
+# assessment contract: the Recruiter never edits the evaluation framework (26),
+# and the Hiring Manager never rejects a JD (11).
+#
+#                                       OW CA HH RE HM IN CE MD FH CH CX CO BG
+_MATRIX: dict[str, str] = {
+    # Company administration
+    MANAGE_STAFF:                      "A  A  A  -  -  -  -  -  -  -  -  -  -",
+    ASSIGN_ROLES:                      "A  A  A  -  -  -  -  -  -  -  -  -  -",
+    TRANSFER_OWNERSHIP:                "A  -  -  -  -  -  -  -  -  -  -  -  -",
+    VIEW_STAFF:                        "A  A  A  A  o  o  A  A  o  A  o  o  o",
+    VIEW_STAFF_AUDIT:                  "A  A  A  o  o  o  o  o  o  o  o  o  o",
+    MANAGE_DEPARTMENTS:                "A  o  o  o  o  o  o  o  o  o  o  o  o",
+    EDIT_COMPANY_PROFILE:              "A  A  A  A  A  o  o  o  o  o  o  o  o",
+    MANAGE_COMPLIANCE_DOCUMENTS:       "A  A  A  A  A  o  o  o  o  o  o  o  o",
+    VIEW_COMPLIANCE_DOCUMENTS:         "A  A  A  A  A  o  A  A  o  o  o  o  o",
+    MANAGE_BILLING:                    "A  A  A  A  A  o  o  o  o  o  o  o  o",
+    VIEW_BILLING:                      "A  A  A  A  A  o  A  A  o  o  o  o  o",
+    OPEN_SUPPORT_THREADS:              "A  A  A  A  A  A  o  o  o  A  A  A  A",
+    CONNECT_OWN_MAILBOX:               "A  A  A  A  A  A  A  A  A  A  A  A  A",
+    # A leader writes their own Leadership Intelligence; the owner reads it.
+    AUTHOR_LEADERSHIP_INTELLIGENCE:    "o  o  o  o  o  o  A  A  A  o  o  o  o",
+    VIEW_LEADERSHIP_INTELLIGENCE:      "A  o  o  o  o  o  A  A  o  o  o  o  o",
+    # 5.1 Jobs and requisitions
+    CREATE_JOB:                        "A  A  A  A  C  -  -  -  -  A  o  -  -",
+    # Seeing a job is bounded by REACH (assigned, or VIEW_ALL_JOBS), so the cell
+    # itself is not scoped: a Recruiter given VIEW_ALL_JOBS sees every job.
+    VIEW_COMPANY_JOBS:                 "A  A  A  A  A  A  A  A  A  A  A  A  A",
+    VIEW_ALL_JOBS:                     "A  A  A  o  o  -  o  o  A  A  o  o  o",
+    EDIT_JOB_DESCRIPTION:              "A  A  A  D  S  -  -  -  -  A  s  -  -",
+    ADD_COMPENSATION:                  "A  A  A  A  A  o  o  o  o  A  o  o  o",
+    DELETE_JOB:                        "A  S  A  S  -  -  -  -  -  A  -  -  -",
+    ASSIGN_RECRUITER:                  "A  A  A  -  -  -  -  -  -  A  -  -  -",
+    ASSIGN_HIRING_MANAGER:             "A  A  A  S  -  -  -  -  -  A  -  -  -",
+    MANAGE_JOB_TEAM:                   "A  A  A  s  s  -  -  -  -  A  -  -  -",
+    APPROVE_REQUISITION:               "A  A  A  -  S  -  S  S  -  A  S  -  -",
+    PUBLISH_JOB:                       "X  A  A  S  -  -  -  -  -  A  -  -  -",
+    CLOSE_JOB:                         "A  A  A  S  s  -  -  -  -  A  -  -  -",
+    # Reject JD: 11 and 36 both refuse the Hiring Manager a terminal rejection,
+    # because they edit until the definition is right.
+    REJECT_JD:                         "A  A  A  -  !  -  -  -  -  A  -  -  -",
+    # 5.2 Candidates and profiles
+    VIEW_DATABANK:                     "A  A  A  A  A  o  o  o  o  A  o  o  o",
+    TRIGGER_MATCHING:                  "A  A  A  A  A  o  o  o  o  o  o  o  o",
+    UPLOAD_RESUMES:                    "A  A  S  S  S  -  -  -  -  s  -  -  -",
+    VIEW_REVIEW_SCREEN:                "A  A  A  S  S  S  s  s  A  A  s  S  S",
+    DELETE_PROFILE:                    "A  S  A  S  -  -  -  -  -  A  -  -  -",
+    DECIDE_PROFILE:                    "A  A  S  S  S  -  -  -  -  s  s  -  -",
+    UPDATE_PIPELINE_STATUS:            "A  A  S  S  s  -  -  -  -  s  -  s  -",
+    DOWNLOAD_PROFILES:                 "A  A  s  S  s  -  -  -  -  s  -  -  -",
+    SHARE_PROFILES:                    "A  s  s  s  s  -  -  -  -  s  -  -  -",
+    VIEW_CANDIDATE_COMMUNICATION:      "A  A  S  S  S  -  -  -  -  s  -  S  -",
+    USE_CONVERSATIONS:                 "A  A  -  S  S  -  -  -  -  -  -  S  -",
+    SEND_OUTREACH:                     "A  A  -  S  S  -  -  -  -  -  -  s  -",
+    # 5.3 V-HINT Analysis and evaluation. The criteria rows are NEVER for the
+    # Recruiter, not DENY: 9.4 and 26 state it as an invariant.
+    VIEW_CANDIDATE_REPORTS:            "A  A  A  S  S  S  s  s  A  A  s  s  s",
+    VIEW_CANDIDATE_RATINGS:            "A  A  A  S  S  S  s  s  A  A  s  s  s",
+    VIEW_DETAILED_ANALYSIS:            "A  S  A  S  S  S  s  s  A  A  s  -  -",
+    DOWNLOAD_REPORTS:                  "A  s  s  S  s  -  -  -  -  A  -  -  -",
+    SHARE_REPORTS:                     "A  s  s  s  s  -  -  -  -  s  -  -  -",
+    ADD_TEAM_REVIEW_REMARK:            "A  S  S  X  X  S  -  -  -  s  S  -  -",
+    SUBMIT_HIRING_RECOMMENDATION:      "A  A  A  S  S  -  -  -  -  A  S  -  -",
+    EDIT_MUST_HAVE_SKILLS:             "A  S  A  !  S  -  -  -  -  A  -  -  -",
+    EDIT_NICE_TO_HAVE_SKILLS:          "A  S  A  !  S  -  -  -  -  A  -  -  -",
+    EDIT_BEHAVIOURAL_COMPETENCIES:     "A  S  A  !  S  -  -  -  -  A  -  -  -",
+    EDIT_JOB_PHILOSOPHY:               "A  S  A  !  S  -  -  -  -  A  -  -  -",
+    EDIT_EVALUATION_RUBRICS:           "A  S  A  !  S  -  -  -  -  A  -  -  -",
+    FINALIZE_ROLE_DEFINITION:          "A  S  A  !  S  -  -  -  -  A  -  -  -",
+    APPROVE_FRAMEWORK:                 "A  A  A  -  S  -  -  -  -  A  S  -  -",
+    APPROVE_DECISION:                  "A  A  A  -  S  -  S  S  -  A  S  -  -",
+    # spec-doc6 C7: a human disposes of an integrity finding, the HR roles by
+    # right and the owner as an audited override. No flag ever auto-rejects.
+    INTEGRITY_DISPOSITION:             "X  A  A  -  -  -  -  -  -  -  -  -  -",
+    # Reopening a closed job's records for a dispute is a contractual act.
+    RETRIEVE_DISPUTED_ASSESSMENT:      "A  o  o  o  o  o  o  o  o  o  o  o  o",
+    # Everybody who reads the Analysis, except the read-only leaders (W-54).
+    GIVE_AI_FEEDBACK:                  "A  A  A  A  A  A  o  o  o  A  o  o  o",
+    # 5.4 Interviews and background verification
+    SCHEDULE_INTERVIEWS:               "A  A  S  S  S  -  -  -  -  -  -  S  -",
+    MANAGE_BGV:                        "A  A  A  S  -  -  -  -  -  A  -  -  S",
+    VIEW_BGV:                          "A  A  A  S  S  -  -  -  -  A  -  -  S",
+    VIEW_BGV_FINDINGS:                 "A  s  s  -  -  -  -  -  -  A  -  -  S",
+    DOWNLOAD_BGV_DOCUMENTS:            "A  s  s  -  -  -  -  -  -  s  -  -  S",
+    # 5.5 Dashboards and reports
+    VIEW_DASHBOARD:                    "A  A  A  A  A  A  A  A  A  A  A  A  A",
+    VIEW_INTELLIGENCE_DASHBOARDS:      "A  A  A  A  A  o  A  A  o  A  A  o  o",
+    EXPORT_RECORDS:                    "A  o  A  o  -  -  o  o  -  A  o  -  -",
+    MANAGE_INTELLIGENCE_CONFIGURATION: "A  A  A  -  -  -  -  -  -  o  -  -  -",
+}
+
 RBAC_INVARIANTS: dict[str, dict[Role, Invariant]] = {
-    # | Manage staff | YES | NO* | NO | NO | NO |
-    # | Assign roles | YES | NO* | NO | NO | NO |
-    # Both HR Manager cells AMENDED to YES by the owner's statement of
-    # 2026-12-19 (register W-53): the tier beneath the owner runs the team.
-    # `role_hierarchy` keeps it strictly beneath their own rank.
-    MANAGE_STAFF: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _D,
-        Role.hiring_manager: _D, Role.interview_manager: _D,
-    },
-    ASSIGN_ROLES: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _D,
-        Role.hiring_manager: _D, Role.interview_manager: _D,
-    },
-    # Not a 24 row. 7.1 and 7.3 give the seat's transfer to the Super Admin, so
-    # no row or overlay can hand it to anybody else.
-    TRANSFER_OWNERSHIP: {
-        Role.client: _A, Role.hr_manager: _D, Role.recruiter: _D,
-        Role.hiring_manager: _D, Role.interview_manager: _D,
-    },
-    # | View all company jobs | YES | YES | Scoped | Scoped | Scoped |
-    VIEW_COMPANY_JOBS: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _S,
-        Role.hiring_manager: _S, Role.interview_manager: _S,
-    },
-    # | Create initial JD  | YES | YES | YES | YES** | NO |
-    # | Generate initial JD| YES | YES | YES | YES** | NO |
-    # One capability in this codebase: CREATE_JOB covers both the manual and
-    # the generated draft, and the two rows carry identical values.
-    CREATE_JOB: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _A,
-        Role.hiring_manager: _AN, Role.interview_manager: _D,
-    },
-    # | Edit JD | YES | YES | YES*** | YES | NO |
-    EDIT_JOB_DESCRIPTION: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _AD,
-        Role.hiring_manager: _S, Role.interview_manager: _D,
-    },
-    # The six Hiring-Manager-controlled criteria rows, all identical in 24:
-    # | ... | YES | YES | NO | YES | NO |
-    # NEVER for the Recruiter, not DENY: 26 is a list of things the Recruiter
-    # must not be able to do to a finalized definition, and 9.4 says the
-    # restriction is enforced at the UI, the API and the database mutation
-    # path. A cell a tenant row could switch on would satisfy none of that.
-    EDIT_MUST_HAVE_SKILLS: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _N,
-        Role.hiring_manager: _S, Role.interview_manager: _D,
-    },
-    EDIT_NICE_TO_HAVE_SKILLS: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _N,
-        Role.hiring_manager: _S, Role.interview_manager: _D,
-    },
-    EDIT_BEHAVIOURAL_COMPETENCIES: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _N,
-        Role.hiring_manager: _S, Role.interview_manager: _D,
-    },
-    EDIT_JOB_PHILOSOPHY: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _N,
-        Role.hiring_manager: _S, Role.interview_manager: _D,
-    },
-    EDIT_EVALUATION_RUBRICS: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _N,
-        Role.hiring_manager: _S, Role.interview_manager: _D,
-    },
-    # | Finalize role definition | YES | YES | NO | YES | NO |
-    FINALIZE_ROLE_DEFINITION: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _N,
-        Role.hiring_manager: _S, Role.interview_manager: _D,
-    },
-    # | Reject JD | YES | YES | NO | NO | NO |
-    # NEVER for the Hiring Manager. 11 and 36 both state it, and 11 gives the
-    # reason: the Hiring Manager edits until the definition is right, so a
-    # terminal rejection is a workflow that must not exist for them.
-    REJECT_JD: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _D,
-        Role.hiring_manager: _N, Role.interview_manager: _D,
-    },
-    # | Publish job | YES | YES* | YES | NO | NO |
-    #
-    # THE HR MANAGER IS WITHHELD, AND THIS IS THE ONE CELL THAT DEPARTS FROM 24
-    # ------------------------------------------------------------------------
-    # 9.6 states the rule twice and names exactly one exception: "Recruiter
-    # publishes the job. Period. The Super Admin is an administrative exception
-    # because the Super Admin has ultimate authority and can override role
-    # restrictions." The HR Manager is not in that sentence.
-    #
-    # 24 nonetheless marks the HR Manager YES*, and its own footnote says the
-    # asterisked entries "are intentionally conservative and may require an
-    # explicit future product decision". A cell whose footnote says the
-    # decision has not been made is not an affirmative grant, so 9.6's prose
-    # governs and this is withheld rather than granted on a disclaimer
-    # (docs/DECISIONS.md F-15).
-    #
-    # spec-doc6 C13 reads this as "HR Manager and Super Admin publish only as
-    # an audited exception". That restatement is wider than 9.6, which is the
-    # text it cites, so it does not carry.
-    #
-    # The Super Admin's cell IS an audited exception: 7.5 grants the override
-    # and then requires it to be recorded.
-    PUBLISH_JOB: {
-        Role.client: _AX, Role.hr_manager: _DC, Role.recruiter: _S,
-        Role.hiring_manager: _D, Role.interview_manager: _D,
-    },
-    # | View candidates | YES | YES | YES (scoped) x3 |
-    VIEW_REVIEW_SCREEN: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _S,
-        Role.hiring_manager: _S, Role.interview_manager: _S,
-    },
-    # | Shortlist candidates | YES | YES | YES | NO* | NO |
-    # | Reject candidates    | YES | YES | YES | NO* | NO |
-    # DECIDE_PROFILE is this codebase's one capability for shortlist / reject
-    # / hold, so the two rows collapse onto it with identical values.
-    DECIDE_PROFILE: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _S,
-        Role.hiring_manager: _DC, Role.interview_manager: _D,
-    },
-    # | Move candidates through stages | YES | YES | YES | NO* | NO |
-    UPDATE_PIPELINE_STATUS: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _S,
-        Role.hiring_manager: _DC, Role.interview_manager: _D,
-    },
-    # | View candidate reports | YES | YES | YES (scoped) x3 |
-    VIEW_CANDIDATE_REPORTS: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _S,
-        Role.hiring_manager: _S, Role.interview_manager: _S,
-    },
-    # | View candidate ratings | YES | YES | YES (scoped) x3 |
-    VIEW_CANDIDATE_RATINGS: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _S,
-        Role.hiring_manager: _S, Role.interview_manager: _S,
-    },
-    # | Add Team Review remarks | YES | YES | YES* | YES* | YES |
-    # The Interview Manager is the PRIMARY participant (13.4, spec-doc6 C6);
-    # the two asterisked cells are conservative allowances, kept allowed.
-    ADD_TEAM_REVIEW_REMARK: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _AX,
-        Role.hiring_manager: _AX, Role.interview_manager: _S,
-    },
-    # Not a 24 row. spec-doc6 C7: HR Manager by right, Super Admin by audited
-    # override, nobody else. Recorded here so the resolution is enforced
-    # rather than remembered.
-    INTEGRITY_DISPOSITION: {
-        Role.client: _AX, Role.hr_manager: _A, Role.recruiter: _D,
-        Role.hiring_manager: _D, Role.interview_manager: _D,
-    },
+    capability: {
+        role: _CELLS[symbol][0]
+        for role, symbol in zip(CLIENT_ROLES, row.split(), strict=True)
+    }
+    for capability, row in _MATRIX.items()
+}
+
+#: The default template, seeded as rows by the migrations and copied into each
+#: new company (`api/admin._seed_permissions`). The engine reads the rows.
+#:
+#: EDIT_ROLE_PERMISSIONS is in no customer row: it rewrites the matrix itself.
+#: The `bd` role is Vivekium's own sales console, has no tenant, and holds no
+#: recruitment capability.
+DEFAULT_PERMISSION_MATRIX: dict[Role, dict[str, bool]] = {
+    role: {
+        capability: _CELLS[row.split()[column]][1] for capability, row in _MATRIX.items()
+    }
+    for column, role in enumerate(CLIENT_ROLES)
+}
+DEFAULT_PERMISSION_MATRIX[Role.bd] = {
+    MANAGE_BD_LEADS: True,
+    VIEW_BD_CUSTOMERS: True,
+    USE_AI_REACH: True,
 }
 
 
-#: RBAC 24 read rows a leadership role holds, unscoped by assignment. Every
-#: other row is a write, or a staff or integrity act, and is DENY: "their only
-#: product write authority is their own Leadership Intelligence input unless a
-#: future specification explicitly grants another write capability" (spec
-#: 2.12). DENY rather than NEVER for exactly that reason: the specification
-#: names the future grant as possible.
-_LEADERSHIP_READ_ROWS: frozenset[str] = frozenset(
-    {
-        VIEW_COMPANY_JOBS,
-        VIEW_REVIEW_SCREEN,
-        VIEW_CANDIDATE_REPORTS,
-        VIEW_CANDIDATE_RATINGS,
-    }
-)
-
-for _capability, _row in RBAC_INVARIANTS.items():
-    # The Recruitment Manager ranks beside the HR Manager, cell for cell.
-    _row[Role.recruitment_manager] = _row[Role.hr_manager]
-    for _leader in (Role.ceo, Role.md, Role.functional_head):
-        _row[_leader] = _A if _capability in _LEADERSHIP_READ_ROWS else _D
-
-
 def invariant_for(role: Role | str, capability: str) -> Invariant:
-    """The RBAC 24 cell for one (role, capability), denying by default.
+    """The ceiling of one (role, capability), denying by default.
 
-    A capability with no row here is NOT constrained by the matrix and the
-    grant engine decides it alone. That is deliberate: this table covers the
-    specification's rows, and the product has capabilities (billing,
-    compliance, business development) the specification does not speak to.
-
-    A ROLE missing from a row that DOES exist is denied, because the matrix
-    enumerates every client role, so an absent role is one the specification
-    never authorised for that capability.
+    A capability with no row is a platform one the matrix does not speak to,
+    and the grant engine decides it alone. A ROLE missing from a row that DOES
+    exist is denied: the matrix enumerates every company role.
     """
     row = RBAC_INVARIANTS.get(capability)
     if row is None:
@@ -689,404 +611,106 @@ def invariant_for(role: Role | str, capability: str) -> Invariant:
     return row.get(parsed, Invariant.DENY)
 
 
-# ── The Interview Manager's grant set ────────────────────────────────────────
-#
-# Read, plus Team Review. Every entry is something 13.3 or 13.4 names, and
-# nothing else: 13.5 lists eleven things they must not do, and the cheapest
-# way to honour all eleven is to grant none of them.
-_INTERVIEW_MANAGER_ACCESS: dict[str, bool] = {
-    VIEW_REVIEW_SCREEN: True,
-    VIEW_CANDIDATE_REPORTS: True,
-    VIEW_CANDIDATE_RATINGS: True,
-    ADD_TEAM_REVIEW_REMARK: True,
-    VIEW_DASHBOARD: True,
+# ── Job roles and the permission catalogue ───────────────────────────────────
+
+#: `job_assignments.assignment_role` -> its name, and the account role whose
+#: defaults are its permission template. The KEYS are stored (CHECK of 0162).
+#: Read the middle two carefully: the job role `hr_manager` is the
+#: specification's HR Manager, whose account role is `recruitment_manager`.
+JOB_ROLES: dict[str, tuple[str, Role]] = {
+    "recruiter": ("Recruiter", Role.recruiter),
+    "hiring_manager": ("Hiring Manager", Role.hiring_manager),
+    "interview_manager": ("Interviewer", Role.interview_manager),
+    "coordinator": ("HR / TA Coordinator", Role.coordinator),
+    "hr_manager": ("HR Manager", Role.recruitment_manager),
+    "head_hr": ("Head HR", Role.hr_manager),
+    "chro": ("CHRO", Role.chro),
+    "cxo": ("CXO", Role.cxo),
+    "ceo": ("CEO", Role.ceo),
+    "md": ("MD", Role.md),
+    "bgv_officer": ("BGV / Compliance", Role.bgv_officer),
 }
 
-# ── The 24 capabilities, distributed onto the grant layer ────────────────────
-#
-# Written to agree with RBAC_INVARIANTS cell for cell, so the two layers are
-# consistent at rest and the ceiling only has work to do once a tenant row or
-# a user overlay has been edited. `test_rbac_conformance` asserts the
-# agreement rather than trusting this comment.
-_SPEC_GRANTS_ORG_WIDE: dict[str, bool] = {
-    VIEW_COMPANY_JOBS: True,
-    EDIT_MUST_HAVE_SKILLS: True,
-    EDIT_NICE_TO_HAVE_SKILLS: True,
-    EDIT_BEHAVIOURAL_COMPETENCIES: True,
-    EDIT_JOB_PHILOSOPHY: True,
-    EDIT_EVALUATION_RUBRICS: True,
-    FINALIZE_ROLE_DEFINITION: True,
-    REJECT_JD: True,
-    ADD_TEAM_REVIEW_REMARK: True,
-    VIEW_CANDIDATE_REPORTS: True,
-    VIEW_CANDIDATE_RATINGS: True,
-    ASSIGN_ROLES: True,
-    INTEGRITY_DISPOSITION: True,
+_JOBS, _CANDIDATES, _EVALUATION = "Job", "Candidates", "V-HINT Analysis and evaluation"
+_INTERVIEWS, _BGV = "Interviews and communication", "Background verification"
+
+#: The permissions one person can hold on one job: code -> (label, group), in
+#: the order the Team and Permissions screen lists them.
+JOB_PERMISSIONS: dict[str, tuple[str, str]] = {
+    VIEW_COMPANY_JOBS: ("View the job", _JOBS),
+    EDIT_JOB_DESCRIPTION: ("Edit job details", _JOBS),
+    ADD_COMPENSATION: ("Edit compensation", _JOBS),
+    MANAGE_JOB_TEAM: ("Add and remove team members", _JOBS),
+    ASSIGN_RECRUITER: ("Assign the Recruiter", _JOBS),
+    ASSIGN_HIRING_MANAGER: ("Assign the Hiring Manager", _JOBS),
+    APPROVE_REQUISITION: ("Approve the requisition", _JOBS),
+    PUBLISH_JOB: ("Publish the job", _JOBS),
+    CLOSE_JOB: ("Close, hold or reopen the job", _JOBS),
+    DELETE_JOB: ("Archive or restore the job", _JOBS),
+    UPLOAD_RESUMES: ("Add candidate profiles", _CANDIDATES),
+    TRIGGER_MATCHING: ("Run AI Matching", _CANDIDATES),
+    VIEW_REVIEW_SCREEN: ("View candidate profiles", _CANDIDATES),
+    DECIDE_PROFILE: ("Shortlist or reject candidates", _CANDIDATES),
+    UPDATE_PIPELINE_STATUS: ("Move candidates between stages", _CANDIDATES),
+    DELETE_PROFILE: ("Archive or restore candidates", _CANDIDATES),
+    DOWNLOAD_PROFILES: ("Download candidate profiles", _CANDIDATES),
+    SHARE_PROFILES: ("Share candidate profiles", _CANDIDATES),
+    VIEW_CANDIDATE_REPORTS: ("View the V-HINT Analysis", _EVALUATION),
+    VIEW_CANDIDATE_RATINGS: ("View candidate grades", _EVALUATION),
+    VIEW_DETAILED_ANALYSIS: ("View detailed analysis and answers", _EVALUATION),
+    DOWNLOAD_REPORTS: ("Download the V-HINT Analysis", _EVALUATION),
+    SHARE_REPORTS: ("Share the V-HINT Analysis", _EVALUATION),
+    ADD_TEAM_REVIEW_REMARK: ("Submit evaluation feedback", _EVALUATION),
+    SUBMIT_HIRING_RECOMMENDATION: ("Submit a hiring recommendation", _EVALUATION),
+    EDIT_MUST_HAVE_SKILLS: ("Edit Must-have skills", _EVALUATION),
+    EDIT_NICE_TO_HAVE_SKILLS: ("Edit Nice-to-have skills", _EVALUATION),
+    EDIT_BEHAVIOURAL_COMPETENCIES: ("Edit Behavioural skills", _EVALUATION),
+    EDIT_JOB_PHILOSOPHY: ("Edit V-HINT settings", _EVALUATION),
+    EDIT_EVALUATION_RUBRICS: ("Edit evaluation rubrics", _EVALUATION),
+    FINALIZE_ROLE_DEFINITION: ("Save the skills and outcomes", _EVALUATION),
+    APPROVE_FRAMEWORK: ("Approve the skills and outcomes", _EVALUATION),
+    APPROVE_DECISION: ("Approve the final hiring decision", _EVALUATION),
+    INTEGRITY_DISPOSITION: ("Decide integrity findings", _EVALUATION),
+    SCHEDULE_INTERVIEWS: ("Schedule interviews and assign interviewers", _INTERVIEWS),
+    SEND_OUTREACH: ("Contact and invite candidates", _INTERVIEWS),
+    VIEW_CANDIDATE_COMMUNICATION: ("View candidate communication", _INTERVIEWS),
+    USE_CONVERSATIONS: ("Write to candidates", _INTERVIEWS),
+    VIEW_BGV: ("View verification status", _BGV),
+    MANAGE_BGV: ("Start and manage verification", _BGV),
+    VIEW_BGV_FINDINGS: ("View verification findings", _BGV),
+    DOWNLOAD_BGV_DOCUMENTS: ("Download verification documents", _BGV),
 }
 
-_SPEC_GRANTS_RECRUITER: dict[str, bool] = {
-    # True for a scoped role too: the SCOPED cell in RBAC_INVARIANTS is
-    # what narrows it to assigned jobs, and denying the grant outright
-    # would leave a Recruiter unable to see the job they own.
-    VIEW_COMPANY_JOBS: True,
-    EDIT_MUST_HAVE_SKILLS: False,
-    EDIT_NICE_TO_HAVE_SKILLS: False,
-    EDIT_BEHAVIOURAL_COMPETENCIES: False,
-    EDIT_JOB_PHILOSOPHY: False,
-    EDIT_EVALUATION_RUBRICS: False,
-    FINALIZE_ROLE_DEFINITION: False,
-    REJECT_JD: False,
-    ADD_TEAM_REVIEW_REMARK: True,
-    VIEW_CANDIDATE_REPORTS: True,
-    VIEW_CANDIDATE_RATINGS: True,
-    ASSIGN_ROLES: False,
-    INTEGRITY_DISPOSITION: False,
+_COMPANY, _INSIGHT = "Company", "Dashboards and reports"
+
+#: Everything a company can switch off for a role: the job permissions, then
+#: the ones that are about the company rather than one job.
+PERMISSION_CATALOGUE: dict[str, tuple[str, str]] = {
+    CREATE_JOB: ("Create jobs", _JOBS),
+    VIEW_ALL_JOBS: ("View every job in the company", _JOBS),
+    **JOB_PERMISSIONS,
+    REJECT_JD: ("Reject a job description", _JOBS),
+    VIEW_DATABANK: ("View the databank", _CANDIDATES),
+    RETRIEVE_DISPUTED_ASSESSMENT: ("Reopen records for a dispute", _EVALUATION),
+    GIVE_AI_FEEDBACK: ("Give feedback on the V-HINT Analysis", _EVALUATION),
+    VIEW_DASHBOARD: ("View the dashboard", _INSIGHT),
+    VIEW_INTELLIGENCE_DASHBOARDS: ("View the Intelligence Dashboard", _INSIGHT),
+    MANAGE_INTELLIGENCE_CONFIGURATION: ("Manage HR configuration", _INSIGHT),
+    EXPORT_RECORDS: ("Export records in bulk", _INSIGHT),
+    AUTHOR_LEADERSHIP_INTELLIGENCE: ("Write leadership input", _INSIGHT),
+    VIEW_LEADERSHIP_INTELLIGENCE: ("View leadership input", _INSIGHT),
+    MANAGE_STAFF: ("Manage staff", _COMPANY),
+    ASSIGN_ROLES: ("Assign roles and access rules", _COMPANY),
+    TRANSFER_OWNERSHIP: ("Transfer ownership", _COMPANY),
+    VIEW_STAFF: ("View staff", _COMPANY),
+    VIEW_STAFF_AUDIT: ("View the staff change log", _COMPANY),
+    MANAGE_DEPARTMENTS: ("Manage departments", _COMPANY),
+    EDIT_COMPANY_PROFILE: ("Edit the company profile", _COMPANY),
+    MANAGE_COMPLIANCE_DOCUMENTS: ("Manage compliance documents", _COMPANY),
+    VIEW_COMPLIANCE_DOCUMENTS: ("View compliance documents", _COMPANY),
+    MANAGE_BILLING: ("Manage billing", _COMPANY),
+    VIEW_BILLING: ("View billing", _COMPANY),
+    OPEN_SUPPORT_THREADS: ("Contact support", _COMPANY),
+    CONNECT_OWN_MAILBOX: ("Connect their own mailbox", _COMPANY),
 }
-
-_SPEC_GRANTS_HIRING_MANAGER: dict[str, bool] = {
-    VIEW_COMPANY_JOBS: True,
-    EDIT_MUST_HAVE_SKILLS: True,
-    EDIT_NICE_TO_HAVE_SKILLS: True,
-    EDIT_BEHAVIOURAL_COMPETENCIES: True,
-    EDIT_JOB_PHILOSOPHY: True,
-    EDIT_EVALUATION_RUBRICS: True,
-    FINALIZE_ROLE_DEFINITION: True,
-    REJECT_JD: False,
-    ADD_TEAM_REVIEW_REMARK: True,
-    VIEW_CANDIDATE_REPORTS: True,
-    VIEW_CANDIDATE_RATINGS: True,
-    ASSIGN_ROLES: False,
-    INTEGRITY_DISPOSITION: False,
-}
-
-_SPEC_GRANTS_INTERVIEW_MANAGER: dict[str, bool] = {
-    VIEW_COMPANY_JOBS: True,
-    EDIT_MUST_HAVE_SKILLS: False,
-    EDIT_NICE_TO_HAVE_SKILLS: False,
-    EDIT_BEHAVIOURAL_COMPETENCIES: False,
-    EDIT_JOB_PHILOSOPHY: False,
-    EDIT_EVALUATION_RUBRICS: False,
-    FINALIZE_ROLE_DEFINITION: False,
-    REJECT_JD: False,
-    ADD_TEAM_REVIEW_REMARK: True,
-    VIEW_CANDIDATE_REPORTS: True,
-    VIEW_CANDIDATE_RATINGS: True,
-    ASSIGN_ROLES: False,
-    INTEGRITY_DISPOSITION: False,
-}
-
-# Merged in place. The pre-existing entries are untouched: the flat
-# operational model is a shipped product decision recorded in CLAUDE.md, and
-# narrowing it lives in the ceiling above, where a reader can see WHICH rule
-# did the narrowing and why.
-DEFAULT_PERMISSION_MATRIX[Role.client].update(_SPEC_GRANTS_ORG_WIDE)
-DEFAULT_PERMISSION_MATRIX[Role.hr_manager].update(_SPEC_GRANTS_ORG_WIDE)
-DEFAULT_PERMISSION_MATRIX[Role.recruitment_manager].update(_SPEC_GRANTS_ORG_WIDE)
-DEFAULT_PERMISSION_MATRIX[Role.recruiter].update(_SPEC_GRANTS_RECRUITER)
-DEFAULT_PERMISSION_MATRIX[Role.hiring_manager].update(_SPEC_GRANTS_HIRING_MANAGER)
-DEFAULT_PERMISSION_MATRIX[Role.interview_manager] = {
-    **_INTERVIEW_MANAGER_ACCESS,
-    **_SPEC_GRANTS_INTERVIEW_MANAGER,
-    # Support (2026-09-10, migration 0093). Stated HERE as well as in the
-    # migration, because `seed_dev_data._seed_permission_template` RECONCILES
-    # existing global rows to this matrix: a grant that lived only in the
-    # migration was flipped back to False the first time the dev seed ran,
-    # which is precisely the dev/migrated divergence 0075's docstring warns
-    # about, and it was caught by the full suite ordering rather than by a
-    # targeted run. The narrowest role in the product still gets to say a
-    # screen is broken.
-    OPEN_SUPPORT_THREADS: True,
-}
-
-# ── Email senders are retired (owner 2026-12-21, register W-70) ─────────────
-#
-# `manage_email_senders`, `authorize_email_senders` and `view_email_senders`
-# made connecting the company mailbox a Super Admin decision. Every company
-# user now connects their OWN mailbox (`CONNECT_OWN_MAILBOX`, at the end of
-# this module). Their global rows stay in the database for the release that is
-# still running during a rollout; nothing in this code asks for them.
-
-# ── Talent Intelligence dashboards (2026-09-05 spec, sections 2-5) ──────────
-#
-# The grant layer for VIEW_INTELLIGENCE_DASHBOARDS, mirrored row for row by
-# migration 0082's SEED_ROWS and compared against the migrated database by
-# tests/test_capability_seed_parity. The four hiring-side org roles read the
-# operational dashboards; the Interview Manager reads candidates, not
-# operations, and gets an explicit False so the template state is observable.
-DEFAULT_PERMISSION_MATRIX[Role.client].update({VIEW_INTELLIGENCE_DASHBOARDS: True})
-DEFAULT_PERMISSION_MATRIX[Role.recruitment_manager].update(
-    {VIEW_INTELLIGENCE_DASHBOARDS: True}
-)
-DEFAULT_PERMISSION_MATRIX[Role.hr_manager].update({VIEW_INTELLIGENCE_DASHBOARDS: True})
-DEFAULT_PERMISSION_MATRIX[Role.recruiter].update({VIEW_INTELLIGENCE_DASHBOARDS: True})
-DEFAULT_PERMISSION_MATRIX[Role.hiring_manager].update(
-    {VIEW_INTELLIGENCE_DASHBOARDS: True}
-)
-DEFAULT_PERMISSION_MATRIX[Role.interview_manager].update(
-    {VIEW_INTELLIGENCE_DASHBOARDS: False}
-)
-
-
-# ── Drishti's capability is DELETED (Leadership Intelligence, 2026-09-29) ────
-#
-# Drishti's authoring capability left with its page and its routes, in
-# one change with its seeding (migration 0135 deletes every role_permissions
-# row, global and per tenant, and every per-user overlay key). The leaders who
-# write what the company wants from hires hold `author_leadership_intelligence`
-# below; `tests/test_drishti_removed.py` keeps the old name gone.
-
-
-# ── The assessment dispute path (change request 22, owner ruling 2026-09-22) ─
-#
-# WHY A JOB CLOSURE NEEDED A CAPABILITY AT ALL
-# ----------------------------------------------
-# Closing a job now WITHHOLDS its assessment records from everybody rather
-# than deleting them on the spot (see `services/job_assessment_retention` for
-# the reversal and its reason). Withholding them from everybody is only
-# defensible if there is one narrow, named, audited way back in for the thirty
-# days they are retained, and "narrow" is a claim a capability can make and a
-# role branch cannot.
-#
-# WHY IT IS NOT `VIEW_REVIEW_SCREEN`
-# ------------------------------------
-# Every customer-side role holds that one, including the Hiring Manager and
-# the Interview Manager. Reusing it would mean closure withheld the data from
-# nobody, which is the whole feature. The two capabilities also answer
-# different questions: `view_review_screen` asks may this person read a live
-# candidate, and this asks may this person reopen a record the candidate was
-# told had been taken out of use.
-#
-# WHY ONLY THE CLIENT SUPER ADMIN BY DEFAULT
-# --------------------------------------------
-# A dispute is a contractual matter between the customer and Vivekium, not a
-# pipeline act, and the Client Super Admin is the one customer-side role that
-# already carries the tenant's contractual decisions (billing, compliance
-# documents). The three operational roles are refused with an explicit
-# allowed=false row rather than an absent one: both deny, and only the
-# explicit row makes the refusal observable in the template instead of looking
-# like an omission somebody later "fixes". Where a specific person genuinely
-# runs disputes, the per-user overlay (`users.permissions_json`) pins that ONE
-# person, which is the mechanism this module already documents for exactly
-# this case.
-#
-# It is deliberately absent from RBAC_INVARIANTS: `invariant_for` returns
-# ALLOW for a capability the specification does not speak to, and RBAC 24 has
-# no row for a dispute retrieval. The grant engine decides it alone.
-#
-# Seeded by migration 0112 (a capability constant is only half a change), and
-# compared against the migrated database by tests/test_capability_seed_parity.
-RETRIEVE_DISPUTED_ASSESSMENT = "retrieve_disputed_assessment"
-
-# Appended, never interleaved: resolve_capability_set returns capabilities in
-# ALL_CAPABILITIES order and an existing response's field order must not
-# shuffle. It must be in this list for the second reason too: /auth/me returns
-# exactly this list and the job page asks `hasCapability` for it, so a name
-# missing from here is a control the client is told does not exist.
-ALL_CAPABILITIES.append(RETRIEVE_DISPUTED_ASSESSMENT)
-
-DEFAULT_PERMISSION_MATRIX[Role.client].update({RETRIEVE_DISPUTED_ASSESSMENT: True})
-# hr_manager receives the SAME grant as recruitment_manager, the standing rule
-# above: the legacy role ranks beside Recruitment Manager, and tests/test_rbac
-# pins the two organisation-wide roles as identical grant-for-grant.
-for _role in (Role.recruitment_manager, Role.hr_manager):
-    DEFAULT_PERMISSION_MATRIX[_role].update({RETRIEVE_DISPUTED_ASSESSMENT: False})
-for _role in (Role.recruiter, Role.hiring_manager, Role.interview_manager):
-    DEFAULT_PERMISSION_MATRIX[_role].update({RETRIEVE_DISPUTED_ASSESSMENT: False})
-
-
-# ── The view / manage splits (the leadership release, 2026-09-29, spec 15) ───
-#
-# Three surfaces combined read and write under one capability, which made a
-# read-only seat unstatable: a CEO who may READ the compliance documents had
-# to be given the capability that deletes them. Each gains a VIEW capability
-# and the MANAGE capability keeps every write route. The company profile and
-# billing were already split (the profile GET is open to every org session;
-# billing has VIEW_BILLING beside MANAGE_BILLING).
-#
-# MANAGE IMPLIES VIEW THROUGH THE GRANTS, NOT THROUGH CODE. Every role that
-# holds a MANAGE grant in this template holds the VIEW grant too (below), and
-# migration 0133 mirrored every existing tenant row and per-user overlay of a
-# MANAGE capability onto its VIEW twin, so no seat lost a screen it could read
-# the day before. A route never asks "view OR manage": one capability per gate.
-VIEW_STAFF = "view_staff"
-VIEW_COMPLIANCE_DOCUMENTS = "view_compliance_documents"
-
-#: The VIEW twin of each split MANAGE capability. Read by migration 0133's
-#: mirror (as literals) and by the tests that pin the mirror.
-VIEW_FOR_MANAGE: dict[str, str] = {
-    MANAGE_STAFF: VIEW_STAFF,
-    MANAGE_COMPLIANCE_DOCUMENTS: VIEW_COMPLIANCE_DOCUMENTS,
-}
-
-# ── Leadership Intelligence (the leadership release, 2026-09-29, spec 2.13) ──
-#
-# AUTHOR is "write my own leadership input": the CEO's, the MD's, or the
-# Functional Head's for their one department. VIEW is reading the tenant's
-# leadership artifacts without authoring them (the Super Admin's "admin
-# visibility", spec 26). The routes that read these arrive with the
-# Leadership Intelligence package; the grants and their seeding land here,
-# with the roles they belong to, because a capability constant is only half a
-# change and a role without its grants is a role nobody can use.
-AUTHOR_LEADERSHIP_INTELLIGENCE = "author_leadership_intelligence"
-VIEW_LEADERSHIP_INTELLIGENCE = "view_leadership_intelligence"
-
-# Appended, never interleaved: resolve_capability_set returns capabilities in
-# ALL_CAPABILITIES order and an existing response's field order must not
-# shuffle.
-ALL_CAPABILITIES.extend(
-    [
-        VIEW_STAFF,
-        VIEW_COMPLIANCE_DOCUMENTS,
-        AUTHOR_LEADERSHIP_INTELLIGENCE,
-        VIEW_LEADERSHIP_INTELLIGENCE,
-    ]
-)
-
-# Existing roles: each VIEW grant equals that role's MANAGE grant, so the
-# split changes nothing any existing seat can read ("existing-role behavior
-# should not be changed unnecessarily", spec 26). An explicit False where the
-# MANAGE grant is absent, so the template states the refusal.
-for _role in (
-    Role.client,
-    Role.recruitment_manager,
-    Role.hr_manager,
-    Role.recruiter,
-    Role.hiring_manager,
-    Role.interview_manager,
-):
-    _grants = DEFAULT_PERMISSION_MATRIX[_role]
-    for _manage, _view in VIEW_FOR_MANAGE.items():
-        _grants[_view] = bool(_grants.get(_manage, False))
-    # The Super Admin sees every leadership artifact and authors none of them:
-    # the input is the leader's own (spec 26, "Admin visibility").
-    _grants[VIEW_LEADERSHIP_INTELLIGENCE] = _role is Role.client
-    _grants[AUTHOR_LEADERSHIP_INTELLIGENCE] = False
-
-# The leadership roles: READ ONLY, plus their own Leadership Intelligence.
-#
-# Every capability this module knows is written for them, the ungranted ones
-# as an explicit False, so the template states each refusal: a CEO with no
-# `manage_billing` row reads as an omission, an allowed=false row reads as a
-# decision. None of them holds OPEN_SUPPORT_THREADS: raising a ticket is a
-# write, and the specification grants them none.
-_LEADERSHIP_READS: frozenset[str] = frozenset(
-    {
-        VIEW_DASHBOARD,
-        VIEW_COMPANY_JOBS,
-        VIEW_REVIEW_SCREEN,
-        VIEW_CANDIDATE_REPORTS,
-        VIEW_CANDIDATE_RATINGS,
-    }
-)
-
-#: CEO and MD: organisation-wide read (spec 2.12, 15, 26).
-CEO_MD_GRANTS: frozenset[str] = _LEADERSHIP_READS | frozenset(
-    {
-        VIEW_INTELLIGENCE_DASHBOARDS,
-        VIEW_BILLING,
-        VIEW_COMPLIANCE_DOCUMENTS,
-        VIEW_STAFF,
-        # Read-only background verification status. MANAGE_BGV stays refused.
-        VIEW_BGV,
-        AUTHOR_LEADERSHIP_INTELLIGENCE,
-        VIEW_LEADERSHIP_INTELLIGENCE,
-    }
-)
-
-#: Functional Head: one department's hiring, read (spec 2.11, 27.2). No
-#: billing, staff, compliance or intelligence dashboards: each
-#: of those is tenant-wide and cannot be narrowed to one department.
-FUNCTIONAL_HEAD_GRANTS: frozenset[str] = _LEADERSHIP_READS | frozenset(
-    {AUTHOR_LEADERSHIP_INTELLIGENCE}
-)
-
-#: Capabilities no customer role's template lists at all, true or false:
-#: EDIT_ROLE_PERMISSIONS rewrites the matrix itself and stays the Owner's,
-#: and the three Business Development grants belong to the platform `bd`
-#: role (see DEFAULT_PERMISSION_MATRIX's own note).
-_NEVER_IN_A_CUSTOMER_TEMPLATE: frozenset[str] = frozenset(
-    {EDIT_ROLE_PERMISSIONS, MANAGE_BD_LEADS, VIEW_BD_CUSTOMERS, USE_AI_REACH}
-)
-
-for _role, _granted in (
-    (Role.ceo, CEO_MD_GRANTS),
-    (Role.md, CEO_MD_GRANTS),
-    (Role.functional_head, FUNCTIONAL_HEAD_GRANTS),
-):
-    DEFAULT_PERMISSION_MATRIX[_role] = {
-        capability: capability in _granted
-        for capability in ALL_CAPABILITIES
-        if capability not in _NEVER_IN_A_CUSTOMER_TEMPLATE
-    }
-
-
-# ── AI feedback (owner 2026-12-16, register W-41) ────────────────────────────
-#
-# Company users tell the developers whether the V-HINT Analysis was right: a
-# verdict in words and an optional note, stored per company. Granted to exactly
-# the roles that read the Analysis (`view_review_screen`, the capability its
-# page is gated by), so anyone who can see it can say whether it was accurate.
-# Not an RBAC 24 row, so the grant engine decides it alone. Seeded by migration
-# 0150 (a capability constant is only half a change).
-GIVE_AI_FEEDBACK = "give_ai_feedback"
-
-# Appended, never interleaved (see the notes above).
-ALL_CAPABILITIES.append(GIVE_AI_FEEDBACK)
-
-for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
-    if _role is not Role.bd:
-        # Not a leader: their own Leadership Intelligence is the one thing they
-        # write (owner 2026-12-20, W-54; migration 0154).
-        _grants[GIVE_AI_FEEDBACK] = bool(
-            _grants.get(VIEW_REVIEW_SCREEN, False)
-        ) and not _grants.get(AUTHOR_LEADERSHIP_INTELLIGENCE, False)
-
-
-# ── The staff hierarchy (migration 0152, docs/ROLES.md) ──────────────────────
-#
-# TRANSFER_OWNERSHIP is the owner's alone (see its constant). VIEW_STAFF_AUDIT
-# reads the staff change log: the owner and the tier beneath, whose two roles
-# hold identical grants by rule.
-VIEW_STAFF_AUDIT = "view_staff_audit"
-
-# Appended, never interleaved (see the notes above).
-ALL_CAPABILITIES.extend([TRANSFER_OWNERSHIP, VIEW_STAFF_AUDIT])
-
-for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
-    if _role is not Role.bd:
-        _grants[TRANSFER_OWNERSHIP] = _role is Role.client
-        _grants[VIEW_STAFF_AUDIT] = _role in (
-            Role.client, Role.recruitment_manager, Role.hr_manager
-        )
-
-
-# ── Departments (migration 0154, owner 2026-12-20, register W-55) ────────────
-#
-# A company's departments exist BEFORE its jobs and its Functional Heads, and
-# the Super Admin creates them on the Hiring Team page. Anybody who
-# may create a job still picks from the list; nobody else adds to it.
-MANAGE_DEPARTMENTS = "manage_departments"
-
-# Appended, never interleaved (see the notes above).
-ALL_CAPABILITIES.append(MANAGE_DEPARTMENTS)
-
-for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
-    if _role is not Role.bd:
-        _grants[MANAGE_DEPARTMENTS] = _role is Role.client
-
-
-# ── Own mailbox (owner 2026-12-21, register W-70) ────────────────────────────
-#
-# Connect, reconnect and disconnect YOUR OWN Google or Microsoft mailbox. The
-# connection belongs to the person who signed in to the provider, inside their
-# company; nobody connects or removes somebody else's. Every company role holds
-# it, the read-only leaders included: the mailbox is theirs, not the company's
-# record. Seeded by migration 0155.
-CONNECT_OWN_MAILBOX = "connect_own_mailbox"
-
-# Appended, never interleaved (see the notes above).
-ALL_CAPABILITIES.append(CONNECT_OWN_MAILBOX)
-
-for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
-    if _role is not Role.bd:
-        _grants[CONNECT_OWN_MAILBOX] = True
+assert set(PERMISSION_CATALOGUE) == set(_MATRIX)

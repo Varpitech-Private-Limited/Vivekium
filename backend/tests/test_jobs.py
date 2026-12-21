@@ -29,6 +29,8 @@ from app.schemas.jobs import (
 )
 from pydantic import ValidationError
 
+from tests.job_access_doubles import reach_every_job
+
 
 def _user(role: Role = Role.recruiter) -> CurrentUser:
     return CurrentUser(
@@ -195,12 +197,12 @@ def _stub_create_deps(monkeypatch) -> dict:
     async def _fake_record(session, **kwargs):
         calls["audit"] = kwargs
 
-    async def _fake_assign(session, job, user_id, role):
-        calls["assigned"] = (job.id, user_id, role)
-        return True
+    async def _fake_assign(session, job, user):
+        calls["assigned"] = (job.id, user.user_id, user.role)
 
     monkeypatch.setattr(jobs_api, "record_action", _fake_record)
-    monkeypatch.setattr(jobs_api.rbac, "assign_creator", _fake_assign)
+    monkeypatch.setattr(jobs_api.job_team, "assign_creator", _fake_assign)
+    monkeypatch.setattr(jobs_api.job_team, "sync_named", _fake_assign)
     # Create dispatches NOTHING any more; any attempt is recorded and asserted.
     # `dispatch_after_commit` is the only dispatcher the jobs router imports.
     monkeypatch.setattr(
@@ -713,8 +715,10 @@ def _stub_publish_deps(monkeypatch) -> dict:
         job.status = JobStatus.ratified
         job.ratified_at = datetime.now(timezone.utc)
 
-    async def _can_see(session, user):
-        return True
+    async def _no_approval(session, job):
+        return None
+
+    monkeypatch.setattr(jobs_api.hiring_approvals, "publication_refusal", _no_approval)
 
     async def _fake_record(session, **kwargs):
         calls["audit"] = kwargs
@@ -741,7 +745,7 @@ def _stub_publish_deps(monkeypatch) -> dict:
     monkeypatch.setattr(jobs_api, "audit", _fake_audit)
     monkeypatch.setattr(jobs_api, "record_action", _fake_record)
     monkeypatch.setattr(jobs_api.fsm, "apply_direct_publish", _fake_publish)
-    monkeypatch.setattr(jobs_api, "_can_see_pre_ratified", _can_see)
+    reach_every_job(monkeypatch)
     monkeypatch.setattr(jobs_api.rbac, "load_job_resource", _finalized)
     monkeypatch.setattr(jobs_api.rbac, "authorize", _allowed)
     # The skills half of the gate is a real-table question, pinned by
@@ -920,10 +924,7 @@ def _stub_databank_deps(monkeypatch) -> dict:
         lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
     )
 
-    async def _can_see(session, user):
-        return True
-
-    monkeypatch.setattr(jobs_api, "_can_see_pre_ratified", _can_see)
+    reach_every_job(monkeypatch)
     return calls
 
 

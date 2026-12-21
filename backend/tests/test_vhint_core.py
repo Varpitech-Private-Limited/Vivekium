@@ -253,6 +253,7 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
     link = await _application(w)
     async with http.api(w) as api:
         # The Recruiter may not set the grade or lock (HM-controlled).
+        await http.assign(w, "recruiter", "recruiter")
         api.acting_as("recruiter", Role.recruiter)
         assert (await api.http.put(_settings_url(w), json={"job_grade": "Junior"})).status_code == 403
         api.acting_as("client", Role.client)

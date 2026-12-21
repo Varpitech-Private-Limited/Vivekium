@@ -6,7 +6,8 @@
 |---|---|---|
 | An API route | `backend/app/api/<section>.py` | `require_capability(...)`, never a role branch; declare every response field; `tests/test_route_callers.py` if no screen calls it |
 | Demo bookings (Cal.com) | `api/cal_events.py`, `services/demo_bookings.py` (`ANSWER_SLUGS`), `components/landing/demo-booking.tsx`, `/admin/bookings` | The question identifiers `Company-Name` and `Consent` are set in Cal.com and are case sensitive; a renamed question is stored as not answered. Cal.com sends the emails |
-| A capability | `services/capabilities.py` | A seeding migration too; `tests/test_capability_seed_parity.py`; a removal deletes its `role_permissions` rows in the same change |
+| A capability | `services/capabilities.py` (`_MATRIX`, one row; `PERMISSION_CATALOGUE`, its label) | A seeding migration too; `tests/test_capability_seed_parity.py`; a removal deletes its `role_permissions` rows in the same change |
+| Who may do what on a job | `services/job_access.py` (the decision), `services/job_team.py` (the one writer of `job_assignments`), `services/hiring_approvals.py` | Never re-decide in a route. A new path parameter behind a job joins `JOB_BOUND_PARAMS`; a list adds `JobScope`; `tests/test_job_access.py` sweeps the routes |
 | A table | `backend/app/models/`, `backend/alembic/versions/` | RLS policy and grant; revoke UPDATE if insert-only; export from `models/__init__.py` |
 | A background task | `workers/tasks.py` or `workers/tasks_*.py` | `@task(name, route, rls)`; dispatch with `dispatch_after_commit`; a real-Postgres test for `rls="tenant"` |
 | A scheduled sweep | `SCHEDULE` in `workers/schedule.py` and the `nightly` list in `infra/modules/schedules`; work due at a known moment uses `schedule_once_after_commit` | `tests/test_schedule_parity.py` compares both and refuses any rule more frequent than nightly |

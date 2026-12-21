@@ -38,6 +38,13 @@ class Role(str, enum.Enum):
     ceo = "ceo"
     md = "md"
     functional_head = "functional_head"
+    # Owner specification 2026-12-21. CHRO and CXO are company-wide leaf seats
+    # with no department; a Coordinator and a BGV officer work on the jobs they
+    # are assigned to (`services/job_access`).
+    chro = "chro"
+    cxo = "cxo"
+    coordinator = "coordinator"
+    bgv_officer = "bgv_officer"
     candidate = "candidate"
     # Business Development. Vivekium's own staff, not a customer's: a bd user
     # has tenant_id NULL and works the sales pipeline in `bd_leads`. Sits in

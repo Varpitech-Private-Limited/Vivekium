@@ -80,6 +80,11 @@ def test_staff_roles_are_exactly_the_manageable_ones() -> None:
         Role.ceo,
         Role.md,
         Role.functional_head,
+        # Owner specification 2026-12-21.
+        Role.chro,
+        Role.cxo,
+        Role.coordinator,
+        Role.bgv_officer,
     }
     assert Role.client not in STAFF_ROLES
 
@@ -185,9 +190,10 @@ def test_subordinate_roles_are_offered_in_hierarchy_order() -> None:
     assert offered[0] in (Role.recruitment_manager, Role.hr_manager)
     # The leadership leaves follow the chain (2026-09-29): they sit directly
     # beneath the Super Admin and outside the chain, so the chain's order is
-    # what is asserted, and Interview Manager is still its last tier.
+    # what is asserted, and Interview Manager is still its last tier, shared
+    # since 2026-12-21 with the Coordinator and the BGV officer.
     chain = [role for role in offered if role not in role_hierarchy.LEAF_ROLES]
-    assert chain[-1] == Role.interview_manager
+    assert chain[-3:] == [Role.interview_manager, Role.coordinator, Role.bgv_officer]
     assert offered[len(chain):] == list(role_hierarchy.LEAF_ROLES)
     assert offered.index(Role.recruiter) < offered.index(Role.hiring_manager)
     assert offered.index(Role.hiring_manager) < offered.index(Role.interview_manager)
@@ -196,7 +202,7 @@ def test_subordinate_roles_are_offered_in_hierarchy_order() -> None:
     assert role_hierarchy.subordinate_roles(Role.interview_manager) == []
     # A Hiring Manager may create only the tier beneath them.
     assert role_hierarchy.subordinate_roles(Role.hiring_manager) == [
-        Role.interview_manager
+        Role.interview_manager, Role.coordinator, Role.bgv_officer
     ]
 
 

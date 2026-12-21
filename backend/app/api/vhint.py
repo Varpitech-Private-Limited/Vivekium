@@ -1,10 +1,11 @@
 """V-HINT Analysis routes: job settings and lock, the candidate list, the
 report and the hiring manager's decision (docs/spec/V_HINT_ANALYSIS.md).
 
-No new capability: settings and the lock are the hiring manager's
-`edit_job_philosophy` (HM-controlled, never a Recruiter's, and not part of the
-skills freeze), the report reads are `view_review_screen` like the report they
-are written from, and the decision is `decide_profile`.
+Settings and the lock are the hiring manager's `edit_job_philosophy`
+(HM-controlled, never a Recruiter's, and not part of the skills freeze). Reading
+the analysis (`view_candidate_reports`), downloading it (`download_reports`),
+its background verification section (`view_bgv_findings`) and the hiring
+recommendation (`submit_hiring_recommendation`) are separate permissions.
 
 Every response is words. Pay amounts appear only as the employer's own
 requirement (to people who may set it) and the candidate's own stated facts.
@@ -37,7 +38,10 @@ from app.services import capabilities as caps
 from app.services import (
     audit,
     bgv_runs,
+    bgv_workflow,
     direct_uploads,
+    hiring_approvals,
+    job_access,
     job_assessment_retention,
     rating,
     report_access,
@@ -54,6 +58,8 @@ HELD_MESSAGE = (
     "A person with integrity review authority must record a decision on this "
     "candidate before this download is available."
 )
+
+BGV_WITHHELD = "Verification findings are not included in this copy."
 
 #: The decision each recommendation agrees with; any other needs a reason.
 _AGREES = {
@@ -151,6 +157,9 @@ async def lock_settings(
     session: AsyncSession = Depends(get_tenant_db),
 ) -> dict[str, Any]:
     job = await _editable_job(session, user, job_id)
+    refusal = await hiring_approvals.framework_refusal(session, job, saving_skills=False)
+    if refusal is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=refusal)
     try:
         await job_settings.lock(session, job=job, user_id=user.user_id)
     except job_settings.SettingsRefused as exc:
@@ -227,7 +236,7 @@ async def suggest_join_stay(
 @router.get("/jobs/{job_id}/analyses")
 async def list_analyses(
     job_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> list[dict[str, Any]]:
     """The candidate list: the Overall phrase and four grade words, best
@@ -300,14 +309,17 @@ async def _report_out(
         )
     ).scalars().first()
     can_decide = (
-        await _decide(session, user, caps.DECIDE_PROFILE, await _resource(session, job))
+        await _decide(session, user, caps.SUBMIT_HIRING_RECOMMENDATION, await _resource(session, job))
     ).allowed
     content = dict(analysis.content_json)
+    findings = await job_access.allows(session, user, caps.VIEW_BGV_FINDINGS, link.job_id)
     if content.get(join_stay.SECTION_KEY) is not None:
         # Tenure tags are resolved now: the analysis row is insert-only and a
         # BGV confirmation can arrive later (build decision 7).
         content[join_stay.SECTION_KEY] = join_stay.resolve_tenure_sources(
-            content[join_stay.SECTION_KEY], await bgv_runs.section(session, link.id)
+            content[join_stay.SECTION_KEY],
+            # "Confirmed by employer" is a verification finding.
+            await bgv_runs.section(session, link.id) if findings else None,
         )
     return content | {
         "job_id": str(link.job_id),
@@ -325,7 +337,7 @@ async def _report_out(
 @router.get("/links/{link_id}")
 async def get_analysis(
     link_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> dict[str, Any]:
     link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
@@ -368,7 +380,13 @@ async def _download(
         "generated_at": datetime.now(timezone.utc),
     }
     if document == "analysis":
-        section = await bgv_runs.section(session, link.id)
+        if await job_access.allows(session, user, caps.VIEW_BGV_FINDINGS, link.job_id):
+            section = await bgv_runs.section(session, link.id)
+            await bgv_workflow.record_findings_read(
+                session, user, candidate_id=link.candidate_id, job_id=link.job_id
+            )
+        else:
+            section = {"state": BGV_WITHHELD, "employers": []}
         payload = pdf.render_analysis_pdf(report, section, **words)
     else:
         payload = pdf.render_qa_pdf(report, **words)
@@ -406,10 +424,10 @@ async def _download(
 async def download_analysis_pdf(
     link_id: uuid.UUID,
     request: Request,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> Response:
-    """The Analysis with its BGV section."""
+    """The Analysis, with its BGV section for those who may read findings."""
     return await _download(session, user, request, link_id, document="analysis")
 
 
@@ -417,7 +435,7 @@ async def download_analysis_pdf(
 async def download_qa_pdf(
     link_id: uuid.UUID,
     request: Request,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> Response:
     """The Q and A report: each answer with its V-HINT remark."""
@@ -428,14 +446,14 @@ async def download_qa_pdf(
 async def record_decision(
     link_id: uuid.UUID,
     body: DecisionIn,
-    user: CurrentUser = Depends(require_capability(caps.DECIDE_PROFILE)),
+    user: CurrentUser = Depends(require_capability(caps.SUBMIT_HIRING_RECOMMENDATION)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> dict[str, Any]:
     """The hiring manager's own decision, appended to the log. It never
     changes the analysis (spec section 10)."""
     link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
     job = await session.get(Job, link.job_id)
-    await _require(session, user, caps.DECIDE_PROFILE, await _resource(session, job))
+    await _require(session, user, caps.SUBMIT_HIRING_RECOMMENDATION, await _resource(session, job))
     analysis = await _latest(session, link)
     if body.decision not in spec.DECISIONS:
         raise HTTPException(status_code=422, detail="Choose one of the listed decisions.")
