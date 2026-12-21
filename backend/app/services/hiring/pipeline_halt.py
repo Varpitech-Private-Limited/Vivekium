@@ -49,7 +49,6 @@ __all__ = [
     "ENV_VAR",
     "HALT_ALL",
     "STAGES",
-    "STAGE_BODHA_SWOT",
     "STAGE_SUTRA_MATRIX",
     "STAGE_SCORECARD_FREEZE",
     "STAGE_JOB_PUBLICATION",
@@ -80,7 +79,6 @@ HALT_ALL = "all"
 # unrecognised stage name is therefore an error at configuration read time, not
 # a no-op.
 
-STAGE_BODHA_SWOT = "bodha_swot"
 STAGE_SUTRA_MATRIX = "sutra_matrix"
 STAGE_SCORECARD_FREEZE = "scorecard_freeze"
 STAGE_JOB_PUBLICATION = "job_publication"
@@ -93,7 +91,6 @@ STAGE_SIDDHI_REPORT = "siddhi_report"
 #: because D1 asks for ONE implementation of the switch and a second module
 #: adding its own stage names later is how one implementation becomes two.
 STAGES: tuple[str, ...] = (
-    STAGE_BODHA_SWOT,
     STAGE_SUTRA_MATRIX,
     STAGE_SCORECARD_FREEZE,
     STAGE_JOB_PUBLICATION,

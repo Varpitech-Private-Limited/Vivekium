@@ -1,7 +1,7 @@
 """The words a reader sees name the product's own concepts, and only those.
 
 CONTRACT v4 item 5 (the Vivekium release): recruiter-visible copy uses JD,
-SWOT, Skills, AI Match, Tatva Assessment, V-HINT Analysis and Proctoring Report.
+Skills, AI Match, Tatva Assessment, V-HINT Analysis and Proctoring Report.
 It does not say PPI (the retired name of the Tatva Assessment), matrix,
 framework or matching categories (the internal shapes behind Skills), the AI
 Score (the pre-assessment check is the AI Match), and it no longer explains a
@@ -176,6 +176,5 @@ def test_the_sweep_catches_what_it_claims_to() -> None:
         "Tatva Assessment",
         "AI Match",
         "Proctoring Report",
-        "SWOT",
     ):
         assert not _hits(good), good

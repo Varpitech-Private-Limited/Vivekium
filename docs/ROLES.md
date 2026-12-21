@@ -83,7 +83,6 @@ A "yes" that depends on a job (viewing its candidates, publishing it) still need
 | `edit_nice_to_have_skills` | yes | yes | yes | no | yes | no | no | no | no |
 | `edit_behavioural_competencies` | yes | yes | yes | no | yes | no | no | no | no |
 | `edit_job_philosophy` | yes | yes | yes | no | yes | no | no | no | no |
-| `edit_swot` | yes | yes | yes | no | yes | no | no | no | no |
 | `edit_evaluation_rubrics` | yes | yes | yes | no | yes | no | no | no | no |
 | `finalize_role_definition` | yes | yes | yes | no | yes | no | no | no | no |
 | `reject_jd` | yes | yes | yes | no | no | no | no | no | no |

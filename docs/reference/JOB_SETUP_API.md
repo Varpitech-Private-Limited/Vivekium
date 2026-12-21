@@ -1,8 +1,8 @@
 # Job setup API: the shapes the frontend builds against
 
-**Status:** implementation reference for the API as built (CONTRACT v10, 2026-09-28). **Reviewed:** 2026-10-14. The approval states, the approval and return routes and the SWOT freeze decided on 2026-10-14 ([../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md) section 7) are **not in this contract yet**; the `publish` route and `publish_blocked_reason` below describe today's rule (JD and saved Skills only) and will change with them. (Formerly `docs/release/2026-09-vivekium/s4-api-shapes.md`; frontend comments still cite that path.)
+**Status:** implementation reference for the API as built (CONTRACT v10, 2026-09-28). **Reviewed:** 2026-10-14. The approval states, the approval and return routes decided on 2026-10-14 ([../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md) section 7) are **not in this contract yet**; the `publish` route and `publish_blocked_reason` below describe today's rule (JD and saved Skills only) and will change with them. (Formerly `docs/release/2026-09-vivekium/s4-api-shapes.md`; frontend comments still cite that path.)
 
-Order today: JD, then Skills, then the Final Job Posting, then Publish. The SWOT is separate internal hiring intelligence. The first genuine application freezes the JD and the Skills.
+Order today: JD, then Skills, then the Final Job Posting, then Publish. The first genuine application freezes the JD and the Skills.
 
 Every field below is served by the backend; the frontend decides nothing it describes. Sentences marked "verbatim" are the server's own words and are rendered exactly as they arrive.
 
@@ -10,8 +10,7 @@ Every field below is served by the backend; the frontend decides nothing it desc
 
 ```
 POST /api/v1/jobs                    create a DRAFT with a JD
-    -> Sutra's skills draft is dispatched after the commit (JD only; the
-       SWOT is optional context when one is saved)
+    -> Sutra's skills draft is dispatched after the commit (from the JD)
 PATCH /api/v1/jobs/{id}/jd           edit the JD; when the job has NO skill
                                      row of any kind, the draft is dispatched
 POST  .../skills/draft               the explicit "Draft skills" action
@@ -20,21 +19,17 @@ POST  .../skills/save                Save Skills, unchanged
 GET   .../posting-preview            the Final Job Posting preview (NEW)
 POST /api/v1/jobs/{id}/publish       needs the JD and saved skills ONLY
 candidate applies (portal or /apply) FREEZES the JD and the skills
-SWOT                                 editable at any time, never a gate,
-                                     never drafts skills
 ```
 
 ## 2. `GET /api/v2/assessments/jobs/{id}/setup` (`JobSetupOut`)
 
-Additive. Every existing field keeps its name and meaning, except that
-`publish_blocked_reason` no longer names the SWOT.
+Every field keeps its name and meaning. `swot_status` and `swot_saved` were
+removed with the Job SWOT (owner 2026-12-21, register W-57).
 
 ```jsonc
 {
   "job_id": "uuid",
   "jd_ready": true,
-  "swot_status": "not_generated | generating | generated | edited | failed",
-  "swot_saved": false,                 // informational ONLY; never blocks publish
   "skills_draft_status": "not_started | drafting | drafted | failed",
   "skills_saved": true,
   "skills_locked": true,               // == frozen (kept for existing readers)
@@ -55,7 +50,7 @@ whose first application predated saved skills, from the first assessment
 start). Frozen means: the JD document, the title, the experience band, the
 grade and the skills are read-only. The company narrative sections (About,
 Work Life, Benefits), department and
-requirement period, the compensation and the SWOT stay editable.
+requirement period and the compensation stay editable.
 
 ## 3. `GET /api/v2/assessments/jobs/{id}/posting-preview` (NEW, `PostingPreviewOut`)
 
@@ -89,7 +84,7 @@ an evidence line, a priority or the role summary.
 
 ## 4. The skill matrix is not in the posting
 
-Since 2026-12-20 (owner statement, register W-56; the 2026-11-02 statement J-02 first took it off the public pages) the Must-have, Nice-to-have and Behavioural skills are internal, like the SWOT. No `skill_buckets` field and no skill name is carried by the posting preview above, `GET /api/v1/jobs/public/{id}` (`PublicJobOut`), `GET /api/v1/portal/jobs` or `.../{id}` (`PortalJobOut`), or the `open_roles[]` of `GET /api/v1/employers/{slug}` (`EmployerOpenRoleOut`), and no public page renders one (`tests/test_posting_preview.py`). The public JD keeps its own AI-written Skills section.
+Since 2026-12-20 (owner statement, register W-56; the 2026-11-02 statement J-02 first took it off the public pages) the Must-have, Nice-to-have and Behavioural skills are internal. No `skill_buckets` field and no skill name is carried by the posting preview above, `GET /api/v1/jobs/public/{id}` (`PublicJobOut`), `GET /api/v1/portal/jobs` or `.../{id}` (`PortalJobOut`), or the `open_roles[]` of `GET /api/v1/employers/{slug}` (`EmployerOpenRoleOut`), and no public page renders one (`tests/test_posting_preview.py`). The public JD keeps its own AI-written Skills section.
 
 ## 5. Refusals, each rendered verbatim (`detail`)
 
@@ -127,13 +122,6 @@ Additive:
 A failed draft that never started because the JD was too thin reads
 `draft_status: "failed"` with `draft_error` carrying the thin-JD sentence
 above.
-
-## 7. The SWOT (`/swot-analysis`)
-
-Unchanged shapes. A SWOT save or restore NEVER drafts skills now; while the
-job is not frozen it can only make `skills_redraft_available` true (an offer:
-the team presses Draft skills and confirms). After the freeze the SWOT stays
-editable and `skills_redraft_available` is false.
 
 ## 8. The apply response
 

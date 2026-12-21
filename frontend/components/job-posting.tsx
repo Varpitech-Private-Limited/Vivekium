@@ -14,7 +14,7 @@
  * THE SKILL MATRIX IS NOT HERE
  * ----------------------------
  * Must-have, Nice-to-have and Behavioural are the hiring team's own working,
- * like the SWOT: they grade the assessment and no candidate reads them (owner
+ * they grade the assessment and no candidate reads them (owner
  * 2026-12-20, W-56). What a candidate reads about skills is what the JD says.
  */
 

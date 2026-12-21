@@ -139,8 +139,8 @@ def profile_age(link_created_at, posting_start) -> str:
 
 #: Display labels for a job grade. The ranked table no longer shows a "Level"
 #: column (a grade belongs to the job, not to a candidate), but the label is
-#: still how a prompt or a job summary names the grade, and four modules read
-#: it from here (`hiring/sutra`, `swot_analysis`, `job_relevance`,
+#: still how a prompt or a job summary names the grade, and three modules read
+#: it from here (`hiring/sutra`, `job_relevance`,
 #: `yukti/inputs`), so it stays in this one place.
 GRADE_LABELS: dict[str, str] = {
     "non_managerial": "Non-managerial",

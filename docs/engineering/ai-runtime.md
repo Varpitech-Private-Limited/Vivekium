@@ -9,7 +9,6 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 
 | Agent | Job | Hard limit |
 |---|---|---|
-| Bodha | Drafts the Job SWOT (dispatched; human edits win) | Never overwrites human-edited content unconfirmed; a failure is a state |
 | Sutra | Drafts Skills from the JD; writes the hidden context at Save Skills | One call at save; an outage names no skill; never renames a skill |
 | Yukti | Reads resumes against the saved Skills; one rank key | Model returns words and quotes; code decides worth; failure is "not assessed" |
 | Vaada | Writes each candidate's questions and rubric together | Reads the bound snapshot; persists only what is shown |

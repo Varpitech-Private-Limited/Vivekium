@@ -11,7 +11,7 @@ specification names before it has happened.
     stage produced, not the moment it finished: a record with no artifact id is
     a record of nothing, and `Ledger.problems` says so.
   * A trace that looks complete because each agent recorded itself under its own
-    id. Bodha through Siddhi is one flow across six agents and several background
+    id. Sutra through Siddhi is one flow across five agents and several background
     tasks; without one id shared by all of them, "what happened to this
     candidate" is six unrelated queries whose answers cannot be joined.
   * An AI-initiated mutation attributable to nobody. RBAC 34 requires BOTH the
@@ -80,7 +80,6 @@ __all__ = [
     "STAGE_PRESCREEN",
     "STAGE_REPORT",
     "STAGE_SCORING",
-    "STAGE_SWOT",
     "StageRecord",
     "correlation_for_job",
     "is_correlation_id",
@@ -198,12 +197,11 @@ class Principal:
 # ── The stages one flow passes through ───────────────────────────────────────
 #
 # Named after what HAPPENED, not after the agent that did it. Two agents run in
-# parallel at matrix time and one agent (Bodha) has two mandates, so a stage
-# list keyed on agent names could not express either. The journey test walks
+# parallel at matrix time, so a stage list keyed on agent names could not
+# express that. The journey test walks
 # this tuple.
 
 STAGE_JOB_CREATED = "job_created"
-STAGE_SWOT = "swot_intake"
 STAGE_MATRIX = "tatva_matrix"
 STAGE_PRESCREEN = "prescreen"
 STAGE_APPLICATION = "application"
@@ -215,7 +213,6 @@ STAGE_DELIVERY = "delivery"
 
 STAGES: tuple[str, ...] = (
     STAGE_JOB_CREATED,
-    STAGE_SWOT,
     STAGE_MATRIX,
     STAGE_PRESCREEN,
     STAGE_APPLICATION,
@@ -368,7 +365,6 @@ class Ledger:
 #: are legitimately artifact-free; every stage an AGENT performs is not.
 ARTIFACT_BEARING_STAGES: frozenset[str] = frozenset(
     {
-        STAGE_SWOT,
         STAGE_MATRIX,
         STAGE_PRESCREEN,
         STAGE_CONVERSATION,

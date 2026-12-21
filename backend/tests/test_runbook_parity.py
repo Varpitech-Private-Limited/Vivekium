@@ -355,7 +355,7 @@ def number_renderings(value: float) -> List[str]:
 # ----------------------------------------------------------------- the tests
 def test_every_data_file_loads() -> None:
     names = runbook_data.all_names()
-    assert len(names) == 8, names
+    assert len(names) == 7, names
     for name in names:
         data = runbook_data.load(name)
         assert isinstance(data, dict) and data, name
@@ -557,25 +557,6 @@ def test_the_six_situation_types_match_the_runbook(runbook: Runbook) -> None:
         assert normalise(entry["evidence_emphasis"]) == row[3], row[0]
 
 
-def test_the_force_ranking_default_weights_match_the_runbook(
-        runbook: Runbook) -> None:
-    stored = runbook_data.swot_instrument()["scorecard"]["force_ranking"][
-        "default_weights"]
-    _hdr, rows = runbook.table("20.3")
-    # Compared against each other rather than against a literal count. The
-    # assertion's job is "the data says what the Runbook says", and pinning the
-    # number of rows made it fail when §20.3 grew rows for counts of one, two
-    # and three -- reporting a Runbook edit as a parity failure, which is the
-    # opposite of what it exists to detect.
-    assert len(rows) == len(stored), (len(rows), len(stored))
-    assert rows, "§20.3 has no default-weight table"
-    for row in rows:
-        weights = [float(w) for w in row[1].split("/")]
-        assert [float(w) for w in stored[int(row[0])]] == weights, row
-        assert abs(sum(weights) - 1.0) < 1e-9, row
-        assert len(weights) == int(row[0]), row
-
-
 def test_the_confidence_coefficients_match_the_runbook(
         runbook: Runbook) -> None:
     confidence = runbook_data.bands()["confidence"]
@@ -624,27 +605,6 @@ def test_the_five_dimensions_and_their_anchors_match_the_runbook(
             assert normalise(anchor["meaning"]) == row[1], (key, anchor)
         head = normalise(runbook.lines[runbook.sections[section][0]])
         assert normalise(entry["name"]) in head, (key, head)
-
-
-def test_the_seven_swot_probes_are_verbatim(runbook: Runbook) -> None:
-    probes = runbook_data.swot_instrument()["high_value_probes"]["probes"]
-    assert len(probes) == 7, len(probes)
-    text = runbook.text("18.3")
-    for n, probe in enumerate(probes, 1):
-        assert probe["number"] == n, probe
-        assert normalise(probe["name"]) in text, probe["name"]
-        assert normalise(probe["probe"]) in text, probe["probe"]
-        assert normalise(probe["purpose"]) in text, probe["purpose"]
-
-
-def test_the_swot_rejection_rules_match_the_runbook(runbook: Runbook) -> None:
-    rules = runbook_data.swot_instrument()["rejection_rules"]["conditions"]
-    a, b = runbook.sections["18.5"]
-    from_runbook = [normalise(line.strip()[2:])
-                    for line in runbook.lines[a:b]
-                    if line.strip().startswith("- ")]
-    assert len(from_runbook) == 6, from_runbook
-    assert [normalise(r) for r in rules] == from_runbook
 
 
 def test_the_precedence_rules_match_the_runbook(runbook: Runbook) -> None:

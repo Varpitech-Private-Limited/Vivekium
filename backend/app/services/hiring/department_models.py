@@ -20,7 +20,7 @@ WHAT A DEPARTMENT MODEL IS FOR
 -------------------------------
 Two things, and they are different:
 
-  1. It NAMES competencies. Sutra's transformation pipeline stage 1 turns a SWOT
+  1. It NAMES competencies. Sutra's transformation pipeline stage 1 turns a role-intake
      input into a competency "named from the department model", so that two
      hiring managers who describe the same need in different words land on the
      same competency and their jobs stay comparable. Without it, one job has
@@ -64,7 +64,7 @@ TWO THINGS PART VI DOES NOT SUPPLY, AND BOTH ARE MARKED BELOW
    manager's force-ranking at Layer 3: "Rank the required competencies 1..n
    (max 6). No ties." Part VI reinforces it -- "the competency list in each
    model is the menu ... the scorecard for a given role selects at most six from
-   it, weighted by SWOT force-ranking. No role uses the whole menu." So
+   it, weighted by [role-intake] force-ranking. No role uses the whole menu." So
    `BaselineCompetency.baseline_weight` has no Runbook source, and the honest
    reading is that Layer 1 should supply a menu and a dimension vector while
    Layer 3 supplies the ranking. Settled in RPN-PHIL-001 v1.3's Part VI preamble rather
@@ -204,7 +204,7 @@ class BaselineCompetency:
     key: str
     name: str
     #: What we would SEE if this were true. Stage 2 of Sutra's pipeline turns a
-    #: SWOT phrase into one of these, and this is the quality bar it is held to:
+    #: role-intake phrase into one of these, and this is the quality bar it is held to:
     #: a behaviour somebody could have watched happen, never an adjective.
     observable_evidence: str
     #: SOURCE: RPN-PHIL-001 Part VI preamble (v1.3): Baseline importance, before
@@ -212,7 +212,7 @@ class BaselineCompetency:
     #: weights the five DIMENSIONS and §20.3 puts competency importance in the
     #: hiring manager's force-ranking at Layer 3 ("Rank the required
     #: competencies 1..n (max 6). No ties."), which Part VI restates as "the
-    #: competency list in each model is the menu ... weighted by SWOT
+    #: competency list in each model is the menu ... weighted by [role-intake]
     #: force-ranking". Kept, because `match_competency` and the matrix have
     #: nothing else to order by and the Runbook offers no replacement, and
     #: escalated rather than re-derived: changing it moves every weight in the

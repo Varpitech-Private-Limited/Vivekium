@@ -4,7 +4,7 @@ WHAT IS LEFT HERE, AND WHY IT IS ONLY THE READ HALF
 ---------------------------------------------------
 Until the Vivekium release this module BUILT the matrix (`compile_matrix`,
 Sutra's seven stages over the department menu, the situation layer and the
-SWOT), ENRICHED a reviewed one and FROZE it. All of that is DELETED (owner decision D1): Sutra drafts skills and
+intake), ENRICHED a reviewed one and FROZE it. All of that is DELETED (owner decision D1): Sutra drafts skills and
 writes a hidden assessment context (`services/hiring/sutra`, `services/skills`),
 and what every candidate is assessed against is the skills CONTRACT
 (`services/assessment_contract`), locked and snapshotted at the first start.
@@ -123,8 +123,6 @@ class MatrixItem:
     #: Which Layer 1 / Layer 2 / Layer 3 input produced the weight, and the
     #: multiplier each contributed. The acceptance criterion of spec-doc6 §4.3.
     provenance: Mapping[str, Any]
-    #: The hiring manager's own sentence, when a Layer 3 input produced this.
-    swot_origin: str | None
     #: The Layer 1 competency stage 1 named this from, or None.
     anchor_key: str | None
     #: §20.3's position in the force-ranking, 1..n within the scored aspects.
@@ -212,7 +210,6 @@ def item_from_row(row: JobCompetency) -> MatrixItem | None:
         threshold=dict(row.threshold_json or {}),
         disqualifier=row.disqualifier,
         provenance=dict(row.provenance_json or {}),
-        swot_origin=row.swot_origin,
         anchor_key=row.anchor_key,
         force_rank=row.force_rank,
         required_level=ppi.requirement_word(row.required_level),
@@ -368,30 +365,6 @@ def plain_provenance(item: MatrixItem) -> list[str]:
             f"You confirmed this role is "
             f"{situations.SITUATIONS[key].label}, which counts this kind of "
             f"evidence {situation} than it otherwise would."
-        )
-
-    role = _direction(terms.get("role_layer3"))
-    if item.swot_origin and (item.provenance or {}).get("swot_source") == "job_analysis":
-        lines.append(
-            f'The Job SWOT Analysis states: "{item.swot_origin}" This informs '
-            "the emphasis of this criterion."
-        )
-    elif role and item.swot_origin:
-        lines.append(
-            f'You said: "{item.swot_origin}" That moved this criterion '
-            f"{role} on the scorecard."
-        )
-    elif item.swot_origin:
-        lines.append(f'This came from what you said: "{item.swot_origin}"')
-    elif not item.swot_origin and (item.provenance or {}).get("swot_source") == "job_analysis":
-        lines.append(
-            "The Job SWOT Analysis did not name this competency, so it carries "
-            "the department model's own emphasis."
-        )
-    elif not item.swot_origin:
-        lines.append(
-            "Nothing in your SWOT session spoke to this one, so it carries the "
-            "department model's own emphasis and nothing more."
         )
 
     unreachable = list((item.provenance or {}).get("unreachable_sources") or [])

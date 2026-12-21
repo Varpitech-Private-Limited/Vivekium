@@ -1,7 +1,6 @@
-"""Job setup: the setup checklist, the Job SWOT Analysis and the Skills step.
+"""Job setup: the setup checklist, the posting preview and the Skills step.
 
-Mounted under `/api/v2/assessments`, the prefix these URLs always had, so the
-SWOT routes moved here from `api/assessments.py` with every URL unchanged.
+Mounted under `/api/v2/assessments`, the prefix these URLs always had.
 The Tatva matrix editor (`/framework` and its six siblings) and the Matching
 category editor are DELETED (Vivekium release, owner decision D1); the Skills
 step replaces both, over `services/skills`, and what a candidate is assessed
@@ -25,8 +24,9 @@ the lifecycle rules, including `skills_locked`.
 * draft: all three bucket capabilities, because a draft writes all three.
 * save: `finalize_role_definition` AND all three bucket capabilities.
 
-The read routes use `require_capability(VIEW_COMPANY_JOBS)`, the reasoning the
-SWOT read has always carried (below), and resolve `can_edit` / `can_save` for
+The read routes use `require_capability(VIEW_COMPANY_JOBS)`, the flat question
+every sibling read of a job asks (tenant boundary by RLS and `_staff_job`), and
+resolve `can_edit` / `can_save` for
 THIS person on THIS job with the same `_decide` calls the writes enforce with,
 so the screen and the API cannot disagree.
 
@@ -46,8 +46,8 @@ THE FINAL JOB POSTING
 ---------------------
 `GET /jobs/{id}/posting-preview` is what the candidate-facing posting says,
 for the recruiter before publishing: the JD and the company narrative. Never
-the Must-have, Nice-to-have and Behavioural skills: like the SWOT they are the
-hiring team's own working (owner 2026-12-20, W-56), and what a candidate reads
+the Must-have, Nice-to-have and Behavioural skills: they are the hiring team's own
+working (owner 2026-12-20, W-56), and what a candidate reads
 about skills is what the JD says.
 """
 from __future__ import annotations
@@ -61,8 +61,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import CurrentUser, get_tenant_db, require_capability
 from app.models.assessment import JobCompetency
 from app.models.job import Job
-from app.models.job_setup import SWOT_ANALYSIS_SECTIONS, JobSwotAnalysis
-from app.models.user import User
 from app.schemas.assessments import (
     JobSetupOut,
     PostingPreviewOut,
@@ -74,14 +72,10 @@ from app.schemas.assessments import (
     SkillPatchIn,
     SkillsDraftIn,
     SkillsOut,
-    SwotAnalysisGenerateIn,
-    SwotAnalysisOut,
-    SwotAnalysisSectionsIn,
 )
 from app.services import department_access
-from app.services import assessment_contract, rbac, skills, swot_analysis
+from app.services import assessment_contract, rbac, skills
 from app.services import capabilities as caps
-from app.services.audit import record_action
 from app.services.hiring import pipeline_halt
 
 logger = logging.getLogger(__name__)
@@ -197,7 +191,6 @@ async def _skills_out(session: AsyncSession, user: CurrentUser, job: Job) -> Ski
         saved=view.saved,
         locked=view.locked,
         max_per_bucket=view.max_per_bucket,
-        redraft_available=view.redraft_available,
         human_authored_names=list(view.human_authored_names),
         blocking_reason=view.blocking_reason,
         buckets=SkillBucketsOut(
@@ -207,7 +200,6 @@ async def _skills_out(session: AsyncSession, user: CurrentUser, job: Job) -> Ski
                         id=entry.id,
                         name=entry.name,
                         source=entry.source,
-                        from_swot=entry.from_swot,
                     )
                     for entry in view.buckets.get(bucket, ())
                 ]
@@ -243,8 +235,8 @@ async def get_job_setup(
     """Where a job stands on its way to publication and to candidates.
 
     READS ONLY. The retired setup GET dispatched a matrix compile from a read,
-    before the commit; nothing here writes or dispatches. A lost SWOT
-    generation or skills draft READS as failed (derived, never written), and
+    before the commit; nothing here writes or dispatches. A lost skills
+    draft READS as failed (derived, never written), and
     `pickready.reconcile_job_setup` is what repairs a lost draft.
     """
     # Imported here: `api.jobs` owns the publish gate and imports nothing from
@@ -253,10 +245,6 @@ async def get_job_setup(
     from app.api.jobs import _publication_blocked, has_publishable_jd  # noqa: PLC0415
 
     job = await _staff_job(session, user, job_id)
-    swot = await swot_analysis.get(session, job)
-    swot_status = (
-        swot_analysis.effective_status(swot)[0] if swot is not None else "not_generated"
-    )
     draft_status, _draft_error = skills.effective_draft_state(job)
     frozen_at = await assessment_contract.frozen_since(session, job.id)
     frozen = frozen_at is not None
@@ -264,8 +252,6 @@ async def get_job_setup(
     return JobSetupOut(
         job_id=job.id,
         jd_ready=has_publishable_jd(job),
-        swot_status=swot_status,
-        swot_saved=swot_analysis.is_saved(swot),
         skills_draft_status=draft_status,
         skills_saved=await assessment_contract.skills_saved(session, job.id),
         skills_locked=frozen,
@@ -479,8 +465,7 @@ async def draft_skills(
     model runs in `pickready.draft_job_skills`, dispatched after the commit;
     the answer is 202 with the skills in the `drafting` state.
 
-    Drafted from the JD, with the saved SWOT as optional context (CONTRACT
-    v10); a JD too thin to draft from is a 409 with the fixed sentence. A
+    Drafted from the JD (CONTRACT v10); a JD too thin to draft from is a 409 with the fixed sentence. A
     redraft over skills the team wrote is a 409 naming them unless
     `confirm_overwrite` is sent: the UI asks, and nothing is ever re-drafted
     silently. A frozen job is a 409 with the frozen sentence.
@@ -529,208 +514,3 @@ async def save_skills(
     await _after_skills_write(job)
     return await _skills_out(session, user, job)
 
-
-# ── The AI-assisted Job SWOT Analysis (2026-09-13 spec, sections 23 to 33) ──
-#
-# Moved here from `api/assessments.py` with every URL unchanged.
-#
-# FOUR ROUTES, ONE AUTHORIZATION MODEL, NO NEW PERMISSION SYSTEM (section 27)
-# ---------------------------------------------------------------------------
-# Reading takes `view_company_jobs`, which is what every other read of a job
-# already takes. Writing takes `edit_swot`, through `rbac.require_authorized`,
-# so the whole RBAC 3 chain runs on every write: tenant, then the 24 ceiling,
-# then the grant, then assignment scope, then lifecycle state. There is
-# deliberately no SWOT-only authorization anywhere in this block.
-#
-# A SWOT EDIT IS NOT REFUSED BY THE FREEZE. The SWOT is internal hiring
-# intelligence (CONTRACT v10): editable at any time, never a publication step,
-# never shown to a candidate. The contract a candidate is assessed against is
-# the immutable snapshot, so editing the document changes nothing frozen. A
-# SWOT save NEVER drafts skills: while the job is not frozen the response only
-# OFFERS a re-draft (`skills_redraft_available`), which a person asks for.
-#
-# WHY THE READ USES `require_capability` AND THE WRITES USE `require_authorized`
-# ------------------------------------------------------------------------------
-# `require_authorized` adds resource SCOPE to the capability question, and for
-# three of the five client roles RBAC 24 marks `view_company_jobs` SCOPED. A
-# job's creator is now assigned to it (`rbac.assign_creator`), but a Recruiter
-# reading a job somebody else created would still be refused the SWOT of a job
-# whose JD is on the same page, which is a stricter answer than the job itself
-# gives. So the read asks the flat question every sibling read asks, with the
-# tenant boundary enforced by RLS and by `_staff_job`.
-
-
-async def _swot_analysis_out(
-    session: AsyncSession,
-    user: CurrentUser,
-    job: Job,
-    row: JobSwotAnalysis,
-) -> SwotAnalysisOut:
-    """Serialize one analysis, resolving `can_edit` on this job for this user.
-
-    The answer is computed with the SAME call the write routes enforce with
-    (`rbac.authorize` over `edit_swot` and this job's resource facts), which is
-    what stops the interface and the API disagreeing.
-    """
-    editor_name = None
-    if row.last_modified_by is not None:
-        editor = await session.get(User, row.last_modified_by)
-        editor_name = editor.full_name if editor is not None else None
-
-    decision = await _decide(session, user, caps.EDIT_SWOT, await _resource(session, job))
-
-    previous = dict(row.previous_json or {})
-    # A generation that outlived its window READS as failed, derived and never
-    # written, so the tab can never spin for ever on a lost dispatch.
-    swot_status, generation_error = swot_analysis.effective_status(row)
-    return SwotAnalysisOut(
-        job_id=job.id,
-        status=swot_status,
-        strengths=row.strengths,
-        weaknesses=row.weaknesses,
-        opportunities=row.opportunities,
-        threats=row.threats,
-        generated_by=row.generated_by,
-        last_generated_at=row.last_generated_at,
-        generation_error=generation_error,
-        human_edited=row.human_edited,
-        last_modified_at=row.last_modified_at,
-        last_modified_by_name=editor_name,
-        version=row.version,
-        can_restore_previous=any(
-            str(previous.get(name) or "").strip()
-            for name in SWOT_ANALYSIS_SECTIONS
-        ),
-        can_edit=decision.allowed,
-        skills_redraft_available=skills.redraft_available(
-            job,
-            row,
-            locked=await assessment_contract.is_locked(session, job.id),
-            any_row=await skills.has_any_row(session, job.id),
-        ),
-    )
-
-
-@router.get("/jobs/{job_id}/swot-analysis", response_model=SwotAnalysisOut)
-async def get_swot_analysis(
-    job_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> SwotAnalysisOut:
-    """The SWOT document, in whatever state it is in.
-
-    An empty document is the `not_generated` STATE and not a 404: the tab
-    exists for every job, and a reader who may see the job must see the empty
-    state rather than an error that reads as "this job is broken".
-    """
-    job = await _staff_job(session, user, job_id)
-    row = await swot_analysis.get_or_create(session, job)
-    return await _swot_analysis_out(session, user, job, row)
-
-
-@router.post(
-    "/jobs/{job_id}/swot-analysis/generate",
-    response_model=SwotAnalysisOut,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-async def generate_swot_analysis(
-    job_id: uuid.UUID,
-    body: SwotAnalysisGenerateIn,
-    user: CurrentUser = Depends(rbac.require_authorized(caps.EDIT_SWOT)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> SwotAnalysisOut:
-    """ASK for a SWOT draft. The model runs in `pickready.generate_job_swot`.
-
-    Section 28: generation is the same authority as editing, because both
-    decide what the document says. Answers 202 with the document in the
-    `generating` state; the client re-reads it until the worker has written
-    `generated` or `failed`. Refusals happen BEFORE anything is written: 409
-    over the team's edits without confirmation (the client resolves it by
-    confirming), and 409 with fixed copy when the JD is too thin to draft from.
-    The audit row is written by the worker in one insert, naming Bodha and the
-    person who asked (RBAC 34).
-    """
-    job = await _staff_job(session, user, job_id)
-    try:
-        row, _handle = await swot_analysis.request_generation(
-            session,
-            job,
-            confirm_overwrite=body.confirm_overwrite,
-            requested_by=user.user_id,
-        )
-    except swot_analysis.HumanEditsWouldBeLost as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except swot_analysis.SwotInputInsufficient as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return await _swot_analysis_out(session, user, job, row)
-
-
-@router.put("/jobs/{job_id}/swot-analysis", response_model=SwotAnalysisOut)
-async def save_swot_analysis(
-    job_id: uuid.UUID,
-    body: SwotAnalysisSectionsIn,
-    user: CurrentUser = Depends(rbac.require_authorized(caps.EDIT_SWOT)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> SwotAnalysisOut:
-    """Persist the team's edits. This is the write the whole feature exists for."""
-    job = await _staff_job(session, user, job_id)
-    try:
-        row = await swot_analysis.save(
-            session,
-            job,
-            {
-                "strengths": body.strengths,
-                "weaknesses": body.weaknesses,
-                "opportunities": body.opportunities,
-                "threats": body.threats,
-            },
-            editor_id=user.user_id,
-            expected_version=body.expected_version,
-        )
-    except swot_analysis.VersionConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    # One INSERT carrying every audit column: a post-flush mutation of the
-    # audit row is an UPDATE the application role cannot run (2026-09-20).
-    await record_action(
-        session,
-        action="job_swot_analysis_edited",
-        actor_user_id=user.user_id,
-        actor_role=user.role.value,
-        tenant_id=user.tenant_id,
-        resource_type="job",
-        resource_id=job.id,
-        job_id=job.id,
-        correlation_id=job.correlation_id,
-        metadata={"version": row.version},
-    )
-    # CONTRACT v10: a SWOT save never drafts skills. The response OFFERS a
-    # re-draft (`skills_redraft_available`); the skills never change silently.
-    return await _swot_analysis_out(session, user, job, row)
-
-
-@router.post("/jobs/{job_id}/swot-analysis/restore", response_model=SwotAnalysisOut)
-async def restore_swot_analysis(
-    job_id: uuid.UUID,
-    user: CurrentUser = Depends(rbac.require_authorized(caps.EDIT_SWOT)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> SwotAnalysisOut:
-    """Undo the one destructive action in this feature (section 32)."""
-    job = await _staff_job(session, user, job_id)
-    try:
-        row = await swot_analysis.restore_previous(session, job)
-    except swot_analysis.SwotAnalysisError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    await record_action(
-        session,
-        action="job_swot_analysis_restored",
-        actor_user_id=user.user_id,
-        actor_role=user.role.value,
-        tenant_id=user.tenant_id,
-        resource_type="job",
-        resource_id=job.id,
-        job_id=job.id,
-        correlation_id=job.correlation_id,
-        metadata={"version": row.version},
-    )
-    return await _swot_analysis_out(session, user, job, row)

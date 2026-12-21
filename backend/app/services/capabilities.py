@@ -114,12 +114,12 @@ VIEW_COMPANY_JOBS = "view_company_jobs"
 # Migration 0119 deletes its `role_permissions` rows: a capability and its
 # seeding are one change, and so is its removal.
 
-# The six Hiring-Manager-controlled fields (10.4).
+# The five Hiring-Manager-controlled fields (10.4; a sixth field was
+# removed by the owner on 2026-12-21, migration 0155).
 EDIT_MUST_HAVE_SKILLS = "edit_must_have_skills"
 EDIT_NICE_TO_HAVE_SKILLS = "edit_nice_to_have_skills"
 EDIT_BEHAVIOURAL_COMPETENCIES = "edit_behavioural_competencies"
 EDIT_JOB_PHILOSOPHY = "edit_job_philosophy"
-EDIT_SWOT = "edit_swot"
 EDIT_EVALUATION_RUBRICS = "edit_evaluation_rubrics"
 
 #: 12 / 20: the explicit transition from role definition to publication
@@ -166,7 +166,6 @@ HIRING_MANAGER_CONTROLLED: frozenset[str] = frozenset(
         EDIT_NICE_TO_HAVE_SKILLS,
         EDIT_BEHAVIOURAL_COMPETENCIES,
         EDIT_JOB_PHILOSOPHY,
-        EDIT_SWOT,
         EDIT_EVALUATION_RUBRICS,
         FINALIZE_ROLE_DEFINITION,
     }
@@ -188,9 +187,9 @@ SKILL_BUCKET_CAPABILITY: dict[str, str] = {
 #: What the skills LOCK refuses (D5): the three bucket capabilities, the
 #: rubric capability and Save Skills itself. Once a candidate has started the
 #: assessment these are the contract every candidate on the job is assessed
-#: against. The SWOT and the job philosophy are deliberately NOT here: editing
-#: them after the lock changes no contract, because the contract is the
-#: immutable snapshot, not the documents it was drafted from.
+#: against. The job philosophy is deliberately NOT here: editing it after
+#: the lock changes no contract, because the contract is the immutable
+#: snapshot, not the documents it was drafted from.
 SKILL_CAPABILITIES: frozenset[str] = frozenset(
     {
         EDIT_MUST_HAVE_SKILLS,
@@ -259,7 +258,7 @@ ALL_CAPABILITIES = [
     # order and an existing response's field order should not shuffle.
     VIEW_COMPANY_JOBS,
     EDIT_MUST_HAVE_SKILLS, EDIT_NICE_TO_HAVE_SKILLS,
-    EDIT_BEHAVIOURAL_COMPETENCIES, EDIT_JOB_PHILOSOPHY, EDIT_SWOT,
+    EDIT_BEHAVIOURAL_COMPETENCIES, EDIT_JOB_PHILOSOPHY,
     EDIT_EVALUATION_RUBRICS, FINALIZE_ROLE_DEFINITION, REJECT_JD,
     ADD_TEAM_REVIEW_REMARK, VIEW_CANDIDATE_REPORTS, VIEW_CANDIDATE_RATINGS,
     ASSIGN_ROLES, INTEGRITY_DISPOSITION,
@@ -552,10 +551,6 @@ RBAC_INVARIANTS: dict[str, dict[Role, Invariant]] = {
         Role.client: _A, Role.hr_manager: _A, Role.recruiter: _N,
         Role.hiring_manager: _S, Role.interview_manager: _D,
     },
-    EDIT_SWOT: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _N,
-        Role.hiring_manager: _S, Role.interview_manager: _D,
-    },
     EDIT_EVALUATION_RUBRICS: {
         Role.client: _A, Role.hr_manager: _A, Role.recruiter: _N,
         Role.hiring_manager: _S, Role.interview_manager: _D,
@@ -713,7 +708,6 @@ _SPEC_GRANTS_ORG_WIDE: dict[str, bool] = {
     EDIT_NICE_TO_HAVE_SKILLS: True,
     EDIT_BEHAVIOURAL_COMPETENCIES: True,
     EDIT_JOB_PHILOSOPHY: True,
-    EDIT_SWOT: True,
     EDIT_EVALUATION_RUBRICS: True,
     FINALIZE_ROLE_DEFINITION: True,
     REJECT_JD: True,
@@ -733,7 +727,6 @@ _SPEC_GRANTS_RECRUITER: dict[str, bool] = {
     EDIT_NICE_TO_HAVE_SKILLS: False,
     EDIT_BEHAVIOURAL_COMPETENCIES: False,
     EDIT_JOB_PHILOSOPHY: False,
-    EDIT_SWOT: False,
     EDIT_EVALUATION_RUBRICS: False,
     FINALIZE_ROLE_DEFINITION: False,
     REJECT_JD: False,
@@ -750,7 +743,6 @@ _SPEC_GRANTS_HIRING_MANAGER: dict[str, bool] = {
     EDIT_NICE_TO_HAVE_SKILLS: True,
     EDIT_BEHAVIOURAL_COMPETENCIES: True,
     EDIT_JOB_PHILOSOPHY: True,
-    EDIT_SWOT: True,
     EDIT_EVALUATION_RUBRICS: True,
     FINALIZE_ROLE_DEFINITION: True,
     REJECT_JD: False,
@@ -767,7 +759,6 @@ _SPEC_GRANTS_INTERVIEW_MANAGER: dict[str, bool] = {
     EDIT_NICE_TO_HAVE_SKILLS: False,
     EDIT_BEHAVIOURAL_COMPETENCIES: False,
     EDIT_JOB_PHILOSOPHY: False,
-    EDIT_SWOT: False,
     EDIT_EVALUATION_RUBRICS: False,
     FINALIZE_ROLE_DEFINITION: False,
     REJECT_JD: False,

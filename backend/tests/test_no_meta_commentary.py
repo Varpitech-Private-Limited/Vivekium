@@ -107,9 +107,8 @@ def _rendered(name: str) -> str:
 def test_the_inventory_is_not_empty_and_every_prompt_exists() -> None:
     """The guard on the guard. A sweep over an empty list passes forever, and
     `test_platform_audit` spent its entire life doing exactly that once."""
-    # NINETEEN since 2026-09-20, down from twenty. `swot_intake_question` and
-    # `swot_intake_capture` went with `services/swot_intake` when the Role
-    # Intake conversation was retired. The floor exists to catch a sweep that
+    # NINETEEN since 2026-09-20, down from twenty. The two Role Intake prompts
+    # went with their service when the Role Intake conversation was retired. The floor exists to catch a sweep that
     # has quietly become vacuous, so it moves only with a deleted prompt and
     # the reason written beside it, never to make a failure go away.
     #

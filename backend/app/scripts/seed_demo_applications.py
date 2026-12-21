@@ -43,10 +43,8 @@ So this script closes the gaps in dependency order:
     2. Create the applications.
 
 A demo job with NO skills is reported and left alone. Skills are drafted by
-Sutra from a SWOT the team SAVED (`skills.request_draft` refuses otherwise),
-and a seed script has no team to save a SWOT for it. Drafting skills here
-without one would be exactly the criteria-nobody-derived shape the product
-exists to refuse.
+Sutra from the job's JD and reviewed by the hiring team; a seed script has no
+team to review them, so it never drafts any itself.
 
 WHY SAVING IS SAFE HERE, AND ONLY HERE
 --------------------------------------
@@ -307,8 +305,8 @@ async def _save_demo_skills(session, job: Job, dry_run: bool) -> str:
     rows = await ppi.load_framework(session, job.id)
     if not rows:
         return (
-            "NO SKILLS: save the SWOT for this job and let Sutra draft the "
-            "skills. A seed script has no hiring team to save a SWOT for it."
+            "NO SKILLS: let Sutra draft the skills from the JD and have the "
+            "hiring team review them. A seed script has no hiring team."
         )
     problems = skills.validate_for_save(list(rows))
     if problems:

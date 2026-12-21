@@ -6,7 +6,7 @@ that guard JOB SETUP and had no enforcement before:
     Gate 1  Company Hiring Requirements exist before a job can be created
     Gate 2  the experience band spans at most five years
 
-Gates 3 and 4 (the Hiring Manager's SWOT and the finalised matrix, before
+Gates 3 and 4 (the saved skills and the finalised matrix, before
 publication) are already covered by `test_assessment_setup_gate.py` and by
 `api/jobs._publication_blocked`; Gate 5 lives in `test_databank_onboarding.py`,
 Gate 8 in `test_job_closure.py`.

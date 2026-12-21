@@ -113,7 +113,7 @@ def _emit_all() -> None:
         prompt_version="1",
         prompt_digest="c41d0e2b",
         tenant_id=TENANT_ID,
-        agent="bodha",
+        agent="sutra",
         route="ecs",
     ) as span:
         span.record_usage(input_tokens=8100, output_tokens=2048)

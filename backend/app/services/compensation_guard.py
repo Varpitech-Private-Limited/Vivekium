@@ -13,7 +13,7 @@ different roads, and the first half alone never covered the second.
 2. FREE TEXT: `redact_text` drops the LINES of prose that state pay. Key
    stripping cannot see prose, and prose is where pay actually travels: a
    resume carries "Current CTC: 18 LPA", a pasted job description carries a
-   "Compensation" section, a SWOT names a salary budget. Before this module
+   "Compensation" section. Before this module
    every one of those reached Yukti's prompt verbatim (PLAN-p2 NF-4).
 
 WHY WHOLE LINES, AND NEVER A WORD IN THE MIDDLE

@@ -61,9 +61,9 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `bd.ts`), so
 
 ## Hiring
 
-`state.hiring` holds what candidates never see: each job's setup by job id (grade, skills, SWOT, analysis settings), the hiring manager's decisions, and employer checks.
+`state.hiring` holds what candidates never see: each job's setup by job id (grade, skills, analysis settings), the hiring manager's decisions, and employer checks.
 
-- `setup.skills` (Must-have, Nice-to-have, Behavioural) is internal, like the SWOT. A candidate reads only `job.jd.skills`, and no candidate page names those lists.
+- `setup.skills` (Must-have, Nice-to-have, Behavioural) is internal. A candidate reads only `job.jd.skills`, and no candidate page names those lists.
 - `hiring.ts`: every action. Who may do one is `holds(me, "publish_job")` from `workspace.ts`, with the permission the real route asks for. A refused action throws the sentence to show. `publishJob` needs a description and saved skills, nothing else.
 - `hiring-report.ts`: the analysis in the shape `components/vhint/report.tsx` draws.
 - `seed-hiring.ts`: types and sample data. It imports no actions, or the store would load before its seed.

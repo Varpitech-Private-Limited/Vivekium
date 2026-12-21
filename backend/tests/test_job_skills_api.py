@@ -41,7 +41,7 @@ from tests import skills_fixtures as fx
 MUST, NICE, BEHAV = "must_have", "nice_to_have", "behavioural"
 
 DRAFTED = [
-    (MUST, "Python", True, "sutra", "Nobody on the team has run streaming pipelines in production.", "Shipped Python."),
+    (MUST, "Python", True, "sutra", None, "Shipped Python."),
     (MUST, "Kafka", False, "sutra", None, None),
     (NICE, "Terraform", True, "human", None, None),
     (BEHAV, "Ownership", True, "sutra", None, None),
@@ -78,7 +78,6 @@ def test_every_bucket_has_exactly_one_capability() -> None:
     assert set(caps.SKILL_BUCKET_CAPABILITY.values()) <= caps.SKILL_CAPABILITIES
     assert caps.FINALIZE_ROLE_DEFINITION in caps.SKILL_CAPABILITIES
     # The documents the contract is drafted FROM stay editable after the lock.
-    assert caps.EDIT_SWOT not in caps.SKILL_CAPABILITIES
     assert caps.EDIT_JOB_PHILOSOPHY not in caps.SKILL_CAPABILITIES
 
 
@@ -95,8 +94,7 @@ async def test_the_skills_read_carries_names_and_states_only(world) -> None:
         {
             "id": str(w.skills["Python"]),
             "name": "Python",
-            "source": "swot",
-            "from_swot": "Nobody on the team has run streaming pipelines in production.",
+            "source": "jd",
         }
     ]
     assert [s["source"] for s in body["buckets"]["nice_to_have"]] == ["team"]
@@ -145,8 +143,8 @@ async def test_add_paste_rename_move_remove_round_trip(world) -> None:
     assert fx.active(rows, NICE) == ["Helm"]
     assert fx.active(rows, BEHAV) == []
     renamed_row = next(row for row in rows if row["id"] == w.skills["Python"])
-    # A rename is a different skill: the SWOT quotation must not follow it.
-    assert renamed_row["swot_origin"] is None
+    # A rename is a different skill: its evidence line must not follow it.
+    assert renamed_row["observable_evidence"] is None
     assert renamed_row["authored_by"] == "human"
 
 
@@ -180,7 +178,7 @@ async def test_a_move_onto_a_removed_occupant_revives_it_and_never_500s(world) -
     w = await world(
         skills=[
             (MUST, "Kafka", True, "sutra", None, None),
-            (NICE, "Kafka", False, "sutra", "They asked for streaming.", "Ran Kafka."),
+            (NICE, "Kafka", False, "sutra", None, "Ran Kafka."),
         ]
     )
     # Two rows share the name, so the ACTIVE one is read back by bucket rather
@@ -394,7 +392,7 @@ async def test_a_halted_stage_is_a_503_naming_the_stage(world, monkeypatch) -> N
 
 
 async def test_a_redraft_over_the_teams_skills_needs_confirmation(world) -> None:
-    w = await world(skills=DRAFTED, draft_status="drafted", drafted_swot_version=1)
+    w = await world(skills=DRAFTED, draft_status="drafted")
     async with http.api(w) as api:
         refused = await api.http.post(api.skills_url("/draft"), json={})
         assert http.recorded(skills.DRAFT_TASK) == []

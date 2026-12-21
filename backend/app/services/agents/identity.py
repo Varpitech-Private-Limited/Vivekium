@@ -1,13 +1,16 @@
-"""The six named agents that execute the Tatva Assessment.
+"""The five named agents that execute the Tatva Assessment.
+
+The sixth was removed with the job-setup analysis it wrote by the
+owner on 2026-12-21.
 
 WHAT THIS MODULE IS, AND WHAT IT DELIBERATELY IS NOT
 ----------------------------------------------------
 This is an IDENTITY table, not a seventh execution framework. Every one of
-these six agents already existed and already ran inside
+these agents already existed and already ran inside
 `agent_loop.run_loop`, already reached data through `tools.execute`, and
 already had its reach pinned in `tools.permissions.AGENT_TOOLS`. What was
-missing was that none of it had a NAME, so the product spoke about "Bodha" and
-"Sutra" and the code spoke about `job_setup`, and there was no single place
+missing was that none of it had a NAME, so the product spoke about "Sutra" and
+"Yukti" and the code spoke about `job_setup`, and there was no single place
 where the two met.
 
 Adding a parallel dispatcher keyed on the new names would have produced two
@@ -21,7 +24,7 @@ change that affects nothing operational.
 
 WHY THE ACTIVATION ORDER IS DATA
 --------------------------------
-Because two of the six run in PARALLEL and that is a product decision, not an
+Because two of the five run in PARALLEL and that is a product decision, not an
 implementation detail. Sutra and Yukti both consume the finalised JD and neither
 consumes the other's output, so serialising them would add a whole matrix
 generation to the wall clock before the first AI Score appears. `sequence()`
@@ -38,7 +41,7 @@ grepping `app/api` and `app/workers` for any of those package names returned
 nothing at all.
 
 The consequence was not cosmetic. Every log line and every A2A artifact showed
-Bodha, Sutra, Yukti, Vaada, Miti and Siddhi running and succeeding, and anyone
+the named agents running and succeeding, and anyone
 reading a trace would have concluded Part A was live. It was not. A naming table
 that points at unreachable code is worse than no naming table, because it is
 evidence of the wrong thing.
@@ -53,7 +56,7 @@ nothing reaches, and cannot lag behind an activation that has already happened.
 
 MITI IS NOT MERELY A RENAME
 ---------------------------
-Five of these six map onto an existing runtime id. Miti did not: scoring lived
+Four of these five map onto an existing runtime id. Miti did not: scoring lived
 inside `functional_assessment` and had no separate identity, no separate tool
 grant, and therefore no way to say "the scorer may read the transcript and the
 matrix, and may not touch the JD". It gets its own id here and its own row in
@@ -122,7 +125,6 @@ class Agent:
     consumes: tuple[str, ...] = ()
 
 
-BODHA = "bodha"
 SUTRA = "sutra"
 YUKTI = "yukti"
 VAADA = "vaada"
@@ -131,34 +133,13 @@ SIDDHI = "siddhi"
 
 
 AGENTS: dict[str, Agent] = {
-    BODHA: Agent(
-        name="Bodha",
-        meaning="Understanding / insight",
-        role="Hiring Manager Job SWOT Agent",
-        # Its OWN runtime surface: it shared `job_setup` with Sutra, whose
-        # union reach let the SWOT writer hold the skills capabilities.
-        runtime_id=permissions.AGENT_SWOT,
-        trigger="Immediately after the recruiter saves the finalised job description.",
-        portal=PORTAL_CUSTOMER,
-        skills=("collect_swot", "summarize_role_context", "validate_swot_completeness"),
-        # The Role Intake conversation was retired (2026-09-20) and the Job
-        # SWOT Analysis document replaced it, so the live implementation is
-        # `swot_analysis`. `swot_intake` stayed named here after its last
-        # caller went, which is exactly what the reachability test caught: an
-        # identity map that names unreachable code claims an agent is running
-        # something nothing can invoke.
-        implemented_by=("app.services.swot_analysis",),
-        activates_to=("app.services.swot_analysis",),
-        produces=("swot_evidence",),
-        consumes=("job_description",),
-    ),
     SUTRA: Agent(
         name="Sutra",
         meaning="Thread / framework",
         role="Skills Agent",
         runtime_id=permissions.AGENT_SKILLS,
         trigger=(
-            "After Bodha completes the SWOT intake. Runs in parallel with Yukti."
+            "After the recruiter saves the job description. Runs in parallel with Yukti."
         ),
         portal=PORTAL_CUSTOMER,
         # Vivekium release: Sutra drafts the three skill buckets and, at Save
@@ -174,7 +155,7 @@ AGENTS: dict[str, Agent] = {
             "app.services.skills",
         ),
         produces=("tatva_matrix",),
-        consumes=("job_description", "swot_evidence"),
+        consumes=("job_description",),
     ),
     YUKTI: Agent(
         name="Yukti",
@@ -285,7 +266,6 @@ AGENTS: dict[str, Agent] = {
 #: the finalised JD and neither consumes the other) rather than a scheduling
 #: convenience.
 ACTIVATION: tuple[tuple[str, ...], ...] = (
-    (BODHA,),
     (SUTRA, YUKTI),
     (VAADA, MITI),
     (SIDDHI,),
@@ -293,7 +273,7 @@ ACTIVATION: tuple[tuple[str, ...], ...] = (
 
 
 class UnknownAgent(KeyError):
-    """Never guessed at. A name that is not one of the six is a programming
+    """Never guessed at. A name that is not one of the five is a programming
     error, and defaulting to some agent would give it that agent's tool grant."""
 
 
@@ -442,6 +422,6 @@ def validate_identities() -> list[str]:
 
     ordered = [name for step in ACTIVATION for name in step]
     if sorted(ordered) != sorted(AGENTS):
-        problems.append("ACTIVATION does not cover exactly the six agents")
+        problems.append("ACTIVATION does not cover exactly the five agents")
 
     return problems

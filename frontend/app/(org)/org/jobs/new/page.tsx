@@ -11,9 +11,9 @@
 //     API still stores are derived from that document.
 //   * This screen SAVES A DRAFT and nothing else (ReadyPick release, Phase 1).
 //     It used to publish inside the create call, which skipped the real
-//     publish gate: the `publish_job` capability plus a saved JD, a saved SWOT
-//     and saved skills. The recruiter now lands on the job page, where the
-//     SWOT, the skills and the Publish card walk them through the rest.
+//     publish gate: the `publish_job` capability plus a saved JD and saved
+//     skills. The recruiter now lands on the job page, where the skills and
+//     the Publish card walk them through the rest.
 //   * An AI draft and a TEMPLATE draft are told apart. When the model was
 //     unavailable the server returns a template with `generated_by_ai: false`,
 //     and this page says so in a persistent notice rather than toasting
@@ -375,7 +375,7 @@ export default function CreateJobPage() {
 
   /**
    * Save the job as a DRAFT and open its page. Publishing happens there, once
-   * the SWOT and the skills are saved; this call cannot publish.
+   * the skills are saved; this call cannot publish.
    */
   const saveDraft = async () => {
     if (!form.title.trim()) {
@@ -451,7 +451,7 @@ export default function CreateJobPage() {
       const id = (res as CreatedJob)?.id ?? job.id;
       toast({
         title: "Draft saved",
-        description: "Next, the SWOT and the skills. Publish from the job page once both are saved.",
+        description: "Next, the skills. Publish from the job page once they are saved.",
       });
       router.push(id ? `/org/jobs/${id}` : "/org/jobs");
     } catch (err) {

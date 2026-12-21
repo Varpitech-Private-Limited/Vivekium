@@ -41,17 +41,17 @@ describe("ReadOnlyNotice", () => {
     const { rerender, container } = render(
       <ReadOnlyNotice
         canEdit={false}
-        resource="this SWOT analysis"
-        message="You can read this SWOT but not change it."
+        resource="this job description"
+        message="You can read this job description but not change it."
       />
     );
-    expect(screen.getByText("You can read this SWOT but not change it.")).toBeTruthy();
+    expect(screen.getByText("You can read this job description but not change it.")).toBeTruthy();
 
     rerender(
       <ReadOnlyNotice
         canEdit
-        resource="this SWOT analysis"
-        message="You can read this SWOT but not change it."
+        resource="this job description"
+        message="You can read this job description but not change it."
       />
     );
     expect(container.innerHTML).toBe("");

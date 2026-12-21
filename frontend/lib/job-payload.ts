@@ -75,7 +75,7 @@ export const skillsToArray = (value: string): string[] =>
  * This helper used to take `publish = true` from the Create Job screen, and
  * the server published the job inside the create call under `create_job`
  * alone. That skipped the real gate: `POST /jobs/{id}/publish` requires the
- * `publish_job` capability and a saved JD, a saved SWOT and saved skills, and
+ * `publish_job` capability, a saved JD and saved skills, and
  * it is the only path that dispatches the JD indexing. A job went live with no
  * skills, a DRAFT lifecycle state and no index. Publishing is now a separate
  * step on the job page (`components/job-publish-card.tsx`), and the server

@@ -293,9 +293,8 @@ app.include_router(uploads.router, prefix=f"{API_PREFIX}/uploads", tags=["upload
 app.include_router(
     assessment_reports.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
 )
-# Job setup (Vivekium release): the setup checklist, the Skills step and the
-# Job SWOT routes, moved out of `assessments` under the same prefix so every
-# URL is unchanged.
+# Job setup (Vivekium release): the setup checklist, the posting preview and
+# the Skills step, under the `assessments` prefix those URLs always had.
 app.include_router(job_setup.router, prefix="/api/v2/assessments", tags=["assessments-v2"])
 app.include_router(vhint.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
 # AI feedback (W-41): the company side beside the Analysis, the developers'

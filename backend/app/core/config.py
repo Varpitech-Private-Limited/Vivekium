@@ -173,10 +173,6 @@ class Settings(BaseSettings):
     #: the old name described the technical question bank deleted on
     #: 2026-08-06.
     skills_setup_reminder_hours: int = 48
-    #: Minutes a Job SWOT generation may stay `generating` before a reader
-    #: treats it as failed. Derived at read time, never written: a worker that
-    #: never reported back must not leave a spinner on the SWOT tab for ever.
-    swot_generation_stale_minutes: int = 5
 
     # -- Consent renewal and the inactivity rule (feature 8) ------------------
     #

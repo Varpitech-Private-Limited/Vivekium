@@ -81,7 +81,7 @@ def _uuid_hex() -> str:
 def new_workflow_id() -> str:
     """One id for a whole pipeline run, minted by whoever starts it.
 
-    Bodha through Siddhi is one workflow even though it is six agents and
+    Sutra through Siddhi is one workflow even though it is five agents and
     several background tasks. Without a shared id, "what happened to this
     candidate's assessment" is six unrelated trace queries.
     """
@@ -170,7 +170,7 @@ class Envelope:
     #:
     #: It is optional here only because the legacy publishers in `ppi` and
     #: `matching` build envelopes today and are being deleted rather than
-    #: migrated. `swot_intake` was the third and was deleted on 2026-09-20. `tests/test_no_silent_degradation.py` ratchets that
+    #: migrated. A third was deleted on 2026-09-20. `tests/test_no_silent_degradation.py` ratchets that
     #: set so it can shrink and cannot grow.
     principal: provenance.Principal | None = None
 
@@ -301,7 +301,7 @@ class Envelope:
             raise MissingCorrelationId(
                 f"agent {self.agent_id!r} has no usable correlation id "
                 f"({self.correlation_id!r}). One id is issued at job creation "
-                "and carried through Bodha, Sutra, Yukti, Vaada, Miti and "
+                "and carried through Sutra, Yukti, Vaada, Miti and "
                 "Siddhi; a stage that mints its own opens a second flow."
             )
         return self.correlation_id  # type: ignore[return-value]

@@ -194,7 +194,6 @@ export const GRANTS: Record<string, readonly CompanyRole[]> = {
   edit_nice_to_have_skills: SKILLS,
   edit_behavioural_competencies: SKILLS,
   edit_job_philosophy: SKILLS,
-  edit_swot: SKILLS,
   edit_evaluation_rubrics: SKILLS,
   finalize_role_definition: SKILLS,
   reject_jd: HEADS,
@@ -220,7 +219,7 @@ export const GRANTS: Record<string, readonly CompanyRole[]> = {
 /** No setting can give these to a role that lacks them by default (RBAC specification, section 24). */
 const FIXED = new Set([
   "manage_staff", "assign_roles", "transfer_ownership", "view_company_jobs", "create_job", "edit_job_description",
-  "edit_must_have_skills", "edit_nice_to_have_skills", "edit_behavioural_competencies", "edit_job_philosophy", "edit_swot",
+  "edit_must_have_skills", "edit_nice_to_have_skills", "edit_behavioural_competencies", "edit_job_philosophy",
   "edit_evaluation_rubrics", "finalize_role_definition", "reject_jd", "publish_job", "view_review_screen", "decide_profile",
   "update_pipeline_status", "view_candidate_reports", "view_candidate_ratings", "add_team_review_remark", "integrity_disposition",
 ]);
@@ -228,7 +227,7 @@ const FIXED = new Set([
 export const CAPABILITIES = Object.keys(GRANTS);
 
 export function capabilityLabel(name: string): string {
-  const words = name.replaceAll("_", " ").replace("swot", "SWOT").replace(/\bjd\b/, "JD").replace("bgv", "background verification").replace(/\bai\b/, "AI");
+  const words = name.replaceAll("_", " ").replace(/\bjd\b/, "JD").replace("bgv", "background verification").replace(/\bai\b/, "AI");
   return words[0].toUpperCase() + words.slice(1);
 }
 

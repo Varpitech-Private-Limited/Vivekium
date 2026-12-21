@@ -7,7 +7,7 @@ SECOND connection after the writer committed:
 
 * the soft delete under a hard unique constraint (2026-09-21): a removed name
   comes back by REVIVING its row, never by an INSERT onto a live key;
-* the rename and revive asymmetry on `swot_origin` (2026-09-23);
+* the rename and revive asymmetry on the evidence line (2026-09-23);
 * the move that 500'd (audit #17): a move onto a removed occupant revives it;
 * the per-bucket limit of five (D1), refused whole with nothing written;
 * the lock (D5): once a candidate has started, every write is refused and
@@ -62,8 +62,8 @@ async def _saved_and_ready(w: fx.World) -> None:
 # ── Add and paste ────────────────────────────────────────────────────────────
 
 
-async def test_a_removed_name_comes_back_by_revival_keeping_its_swot_quote(world) -> None:
-    w = await world(skills=[(MUST, "Kafka", False, "sutra", "Nobody has run streaming.", "Ran Kafka.")])
+async def test_a_removed_name_comes_back_by_revival_keeping_its_evidence_line(world) -> None:
+    w = await world(skills=[(MUST, "Kafka", False, "sutra", None, "Ran Kafka.")])
 
     await fx.run_as(w, lambda s, j: skills.add(s, j, MUST, "Kafka", actor_user_id=w.client))
 
@@ -71,8 +71,7 @@ async def test_a_removed_name_comes_back_by_revival_keeping_its_swot_quote(world
     assert len(rows) == 1, "revived, never re-inserted"
     assert rows[0]["is_active"] is True
     assert rows[0]["id"] == w.skills["Kafka"]
-    # The same name coming back is the same skill: its quotation still refers to it.
-    assert rows[0]["swot_origin"] == "Nobody has run streaming."
+    # The same name coming back is the same skill: its evidence line still refers to it.
     assert rows[0]["observable_evidence"] == "Ran Kafka."
 
 
@@ -144,7 +143,7 @@ async def test_culture_is_refused_into_behavioural_by_every_door(world, action) 
 
 async def test_a_rename_clears_everything_derived_and_becomes_the_teams(world) -> None:
     w = await world(skills=[(MUST, "Kubernetes operations", True, "sutra",
-                             "Nobody has run the cluster.", "Ran a cluster upgrade.")])
+                             None, "Ran a cluster upgrade.")])
 
     await fx.run_as(
         w,
@@ -155,9 +154,8 @@ async def test_a_rename_clears_everything_derived_and_becomes_the_teams(world) -
 
     (row,) = await fx.committed_skills(w)
     assert row["name"] == "Incident command"
-    # A quotation about Kubernetes attributed to "Incident command" would be a
-    # fabricated citation (2026-09-23).
-    assert row["swot_origin"] is None
+    # An evidence line about Kubernetes attributed to "Incident command" would
+    # describe a skill nobody named (2026-09-23).
     assert row["observable_evidence"] is None and row["description"] is None
     assert row["force_rank"] is None
     assert row["authored_by"] == "human"
@@ -214,8 +212,9 @@ async def test_a_move_onto_a_removed_occupant_revives_it_and_never_500s(world) -
                 await session.execute(
                     text(
                         "INSERT INTO job_competencies (id, tenant_id, job_id, category, name, "
-                        "required_level, ordinal, is_active, authored_by, swot_origin) VALUES "
-                        "(:i, :t, :j, 'nice_to_have', 'Airflow', 82, 1, false, 'sutra', 'Quoted.')"
+                        "required_level, ordinal, is_active, authored_by, observable_evidence) "
+                        "VALUES (:i, :t, :j, 'nice_to_have', 'Airflow', 82, 1, false, 'sutra', "
+                        "'Ran Airflow.')"
                     ),
                     {"i": removed, "t": w.tenant, "j": w.job},
                 )
@@ -226,7 +225,7 @@ async def test_a_move_onto_a_removed_occupant_revives_it_and_never_500s(world) -
 
     rows = {row["id"]: row for row in await fx.committed_skills(w)}
     assert rows[removed]["is_active"] is True, "the occupant was revived in the target"
-    assert rows[removed]["swot_origin"] == "Quoted.", "with its own provenance"
+    assert rows[removed]["observable_evidence"] == "Ran Airflow.", "with its own evidence line"
     assert rows[w.skills["Airflow"]]["is_active"] is False
 
 
@@ -341,7 +340,7 @@ async def test_every_write_after_a_start_is_refused_and_changes_nothing(world, a
 
 async def test_the_view_is_names_and_states_only(world) -> None:
     w = await world(skills=[
-        (MUST, "Kafka stream processing", True, "sutra", SWOT_QUOTE := fx.SWOT["weaknesses"], "x"),
+        (MUST, "Kafka stream processing", True, "sutra", None, "x"),
         (MUST, "Typed by the team", True, "human", None, None),
         (NICE, "Removed", False, "sutra", None, None),
     ])
@@ -350,8 +349,8 @@ async def test_the_view_is_names_and_states_only(world) -> None:
 
     assert [entry.name for entry in view.buckets[MUST]] == ["Kafka stream processing", "Typed by the team"]
     assert view.buckets[NICE] == ()
-    assert view.buckets[MUST][0].from_swot == SWOT_QUOTE
-    assert view.buckets[MUST][0].source == "swot"
+    # A Sutra row with no recorded source reads as drawn from the JD.
+    assert view.buckets[MUST][0].source == "jd"
     assert view.buckets[MUST][1].source == "team"
     assert view.human_authored_names == ("Typed by the team",)
     assert view.blocking_reason == "Add at least one Behavioural skill before saving."

@@ -354,21 +354,11 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
         "transcript with nothing related in it and records nothing."
     ),
     # Vivekium release, job setup. Each of these is the only door to a state
-    # the product depends on: without a caller the SWOT stays `generating`,
-    # the skills are never drafted, and a lost draft is never repaired, and
+    # the product depends on: without a caller the skills are never drafted, and a lost draft is never repaired, and
     # every one of those failures is silent because nothing raises.
-    ("app/services/swot_analysis.py", "request_generation"): (
-        "app/api/job_setup.py, POST .../swot-analysis/generate. The only way "
-        "a SWOT generation is asked for and handed off after the commit."
-    ),
-    ("app/services/swot_analysis.py", "run_generation"): (
-        "app/workers/tasks.py, pickready.generate_job_swot. The only writer of "
-        "a generated SWOT draft."
-    ),
     ("app/services/skills.py", "after_jd_saved"): (
         "app/api/jobs.py, Create Job and the JD document save (CONTRACT v10). "
-        "A JD on a job with no skill row is what starts the skills draft; a "
-        "SWOT save no longer does."
+        "A JD on a job with no skill row is what starts the skills draft."
     ),
     ("app/services/skills.py", "request_draft"): (
         "app/workers/tasks.py, pickready.reconcile_job_setup. The repair path "

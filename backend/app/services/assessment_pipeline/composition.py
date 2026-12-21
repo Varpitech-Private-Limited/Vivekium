@@ -161,7 +161,7 @@ def _confidence_sources(
     if evidence_by_item.get(name):
         kinds.add(evidence_confidence.SOURCE_ANSWER)
     if row.get("required_level") is not None:
-        kinds.add(evidence_confidence.SOURCE_SWOT)
+        kinds.add(evidence_confidence.SOURCE_REQUIREMENT)
     return kinds
 
 

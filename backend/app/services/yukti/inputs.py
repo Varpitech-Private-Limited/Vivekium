@@ -12,11 +12,10 @@ Yukti ranks against the same skills Vaada asks about and Miti grades, and a
 stored result records WHICH contract it was computed against (staleness is
 derived from that digest, never from a timestamp).
 
-Company needs come from the SAVED Job SWOT only (`swot_analysis.is_saved`): the
-Weaknesses, Opportunities and Threats sentences, each a NAMED need the model
-must cite resume evidence against. A model draft nobody saved is not the
-team's statement of what the company needs, which is the rule Sutra's skills
-draft already follows.
+Company needs come from the contract's FROZEN leadership context only: each
+leader line is a NAMED need the model must cite resume evidence against. A job
+with no leadership input has no named needs, and the company-need part is
+excluded rather than scored.
 
 NEVER READ: `jobs.compensation_json`, `jobs.level`, `jd_json.reportees`, any
 customer's past hires. The job description is compensation-redacted line by
@@ -46,7 +45,6 @@ from app.services import (
     assessment_contract,
     compensation_guard,
     conversation_guardrails,
-    swot_analysis,
 )
 from app.services.assessment_contract import ContractSkill
 from app.services.yukti import anonymise, config
@@ -62,7 +60,6 @@ __all__ = [
     "experience_band",
     "jd_text",
     "job_context",
-    "needs_from_swot",
     "prepare_resume",
 ]
 
@@ -88,7 +85,7 @@ _JD_JSON_KEYS: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class NamedNeed:
-    """One sentence of the saved SWOT the model may cite evidence against."""
+    """One frozen leadership line the model may cite evidence against."""
 
     ref: str      # "n1".. opaque to the model, stable within one run
     source: str   # one of `config.NEED_SOURCES`
@@ -251,10 +248,6 @@ def prepare_resume(
     )
 
 
-_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
-_BULLET = re.compile(r"^\s*(?:[-*\u2022\u25cf\u00b7]+|\d+[.)])\s*")
-
-
 def _need_text(sentence: str) -> str | None:
     """A sentence usable as a need, or None (too short, too long, or pay)."""
     clean = " ".join(sentence.split())
@@ -265,13 +258,14 @@ def _need_text(sentence: str) -> str | None:
     return clean
 
 
-def needs_from_leadership(leadership: Any) -> tuple[tuple[str, str], ...]:
-    """(source, text) needs from a contract's FROZEN leadership context. Pure.
+def needs_from_leadership(leadership: Any) -> tuple[NamedNeed, ...]:
+    """Named needs from a contract's FROZEN leadership context. Pure.
 
     Never the live leadership input: a candidate is read against what the
     contract froze (spec 21). At most `MAX_LEADERSHIP_NEEDS`, in the context's
-    own order (one line from each leader in turn, the department's head first), with the
-    same length, pay and duplicate rules as a SWOT need.
+    own order (one line from each leader in turn, the department's head first).
+    A line under three words, over `MAX_NEED_CHARS` (dropped WHOLE rather than
+    cut) or stating pay is not a need; duplicates are dropped case-insensitively.
     """
     if leadership is None:
         return ()
@@ -287,57 +281,9 @@ def needs_from_leadership(leadership: Any) -> tuple[tuple[str, str], ...]:
         out.append((line.source, text))
         if len(out) >= config.MAX_LEADERSHIP_NEEDS:
             break
-    return tuple(out)
-
-
-def combined_needs(
-    swot: tuple[NamedNeed, ...], leadership: tuple[tuple[str, str], ...]
-) -> tuple[NamedNeed, ...]:
-    """The SWOT's needs, then the leadership needs, renumbered, within
-    `MAX_NEEDS`. Leadership keeps its reserved share; the SWOT the rest."""
-    room = config.MAX_NEEDS - len(leadership)
-    kept: list[tuple[str, str]] = [(need.source, need.text) for need in swot[:room]]
-    seen = {text.casefold() for _, text in kept}
-    for source, text in leadership:
-        if text.casefold() not in seen:
-            seen.add(text.casefold())
-            kept.append((source, text))
     return tuple(
-        NamedNeed(f"n{index}", source, text) for index, (source, text) in enumerate(kept, 1)
+        NamedNeed(f"n{index}", source, text) for index, (source, text) in enumerate(out, 1)
     )
-
-
-def needs_from_swot(
-    weaknesses: str | None, opportunities: str | None, threats: str | None
-) -> tuple[NamedNeed, ...]:
-    """The saved SWOT's W, O and T sentences as named needs. Pure.
-
-    Weaknesses first, because a gap the team names is the clearest statement
-    of what a new hire must bring; then Opportunities, then Threats. Split on
-    lines and sentence ends; a bullet marker is removed; a fragment under
-    three words is not a need; a sentence over `MAX_NEED_CHARS` is dropped
-    WHOLE rather than cut; a sentence stating pay is dropped (a SWOT can name a
-    salary budget). At most `MAX_NEEDS`, deduplicated case-insensitively.
-    Strengths are never a need: they describe what the team already has.
-    """
-    needs: list[NamedNeed] = []
-    seen: set[str] = set()
-    for source, body in zip(config.SWOT_NEED_SOURCES, (weaknesses, opportunities, threats)):
-        for line in str(body or "").splitlines():
-            for sentence in _SENTENCE_BREAK.split(_BULLET.sub("", line)):
-                clean = " ".join(sentence.split())
-                if len(clean.split()) < 3 or len(clean) > config.MAX_NEED_CHARS:
-                    continue
-                if compensation_guard.mentions_compensation(clean):
-                    continue
-                key = clean.casefold()
-                if key in seen:
-                    continue
-                seen.add(key)
-                needs.append(NamedNeed(f"n{len(needs) + 1}", source, clean))
-                if len(needs) >= config.MAX_NEEDS:
-                    return tuple(needs)
-    return tuple(needs)
 
 
 def _clean_jd_value(value: Any) -> Any:
@@ -391,17 +337,9 @@ def jd_text(job: Any) -> str:
 async def job_context(db: AsyncSession, job: Any) -> JobContext:
     """The job, as the Yukti prompt reads it. Read once per run."""
     contract = await assessment_contract.load_contract(db, job.id)
-    swot_row = await swot_analysis.get(db, job)
-    needs: tuple[NamedNeed, ...] = ()
-    if swot_analysis.is_saved(swot_row):
-        needs = needs_from_swot(
-            swot_row.weaknesses, swot_row.opportunities, swot_row.threats
-        )
-    # Leadership needs come from the CONTRACT, which `scoring.score_links` has
-    # just brought up to date (`leadership/context.refresh`).
-    leadership_needs = needs_from_leadership(contract.leadership)
-    if leadership_needs:
-        needs = combined_needs(needs, leadership_needs)
+    # Needs come from the CONTRACT, which `scoring.score_links` has just
+    # brought up to date (`leadership/context.refresh`).
+    needs = needs_from_leadership(contract.leadership)
     markdown = str(getattr(job, "jd_markdown", None) or "").strip()
     source = markdown or jd_text(job)
     redaction = compensation_guard.redact(source)

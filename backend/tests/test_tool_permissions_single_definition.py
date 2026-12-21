@@ -1,6 +1,6 @@
 """Each agent constant is defined exactly once in the module that enforces reach.
 
-RPN-AI-UP-001 section 2.3 found `AGENT_BODHA` through `NAMED_AGENTS` declared
+RPN-AI-UP-001 section 2.3 found the named-agent constants through `NAMED_AGENTS` declared
 TWICE in `services/tools/permissions.py`, at roughly lines 161 to 173 and again
 at 206 to 218. The duplication was real and is removed; this file is what stops
 it coming back.
@@ -38,11 +38,10 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 PERMISSIONS = BACKEND / "app" / "services" / "tools" / "permissions.py"
 
 #: Every module-level name in this file that must be assigned exactly once.
-#: The six named agents plus the tuple over them, and the tool-grant table
+#: The five named agents plus the tuple over them, and the tool-grant table
 #: itself -- a second `AGENT_TOOLS` would be the same defect with teeth, since
 #: the losing copy's grants would simply vanish.
 SINGLY_DEFINED: tuple[str, ...] = (
-    "AGENT_BODHA",
     "AGENT_SUTRA",
     "AGENT_YUKTI",
     "AGENT_VAADA",
@@ -93,7 +92,6 @@ def test_named_agents_lists_every_agent_constant_and_nothing_else() -> None:
     from app.services.tools import permissions
 
     expected = {
-        permissions.AGENT_BODHA,
         permissions.AGENT_SUTRA,
         permissions.AGENT_YUKTI,
         permissions.AGENT_VAADA,

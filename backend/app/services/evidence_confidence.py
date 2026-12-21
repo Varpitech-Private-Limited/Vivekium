@@ -91,7 +91,7 @@ __all__ = [
     "SOURCE_ANSWER",
     "SOURCE_VALIDATION",
     "SOURCE_MEMORY",
-    "SOURCE_SWOT",
+    "SOURCE_REQUIREMENT",
     "SOURCE_JD",
     "SOURCE_REGISTRY",
     "EvidenceSource",
@@ -158,7 +158,8 @@ SOURCE_RESUME = "resume"
 SOURCE_ANSWER = "answer"
 SOURCE_VALIDATION = "validation"
 SOURCE_MEMORY = "memory"
-SOURCE_SWOT = "swot"
+#: The requirement the hiring team set on the skill: the BAR, never proof.
+SOURCE_REQUIREMENT = "requirement"
 SOURCE_JD = "jd"
 
 _GROUP_CANDIDATE = "candidate"
@@ -170,8 +171,8 @@ class EvidenceSource:
     """One kind of thing that can stand behind a rated line.
 
     `evidences_candidate` is the field that stops a role description from
-    corroborating a person. The JD and the Job SWOT Analysis are the hiring
-    side's account of the ROLE: they contribute the bar, not the proof, and a
+    corroborating a person. The JD and the requirement the hiring team set
+    are the hiring side's account of the ROLE: they contribute the bar, not the proof, and a
     derivation that counted them as originators would raise confidence every
     time a hiring manager wrote a requirement down.
 
@@ -235,7 +236,7 @@ SOURCE_REGISTRY: tuple[EvidenceSource, ...] = (
         evidences_candidate=True,
     ),
     EvidenceSource(
-        key=SOURCE_SWOT,
+        key=SOURCE_REQUIREMENT,
         label="Hiring manager defined requirement",
         originator=_GROUP_EMPLOYER,
         evidences_candidate=False,

@@ -529,8 +529,9 @@ IMMEDIATE_INTERACTIVE_TASKS = (
 #: list rather than a raised global cap, so a future task cannot join it by
 #: accident.
 #:
-#: VIVEKIUM RELEASE: `swot_analysis` LEFT this tier (the SWOT is dispatched work
-#: now, `pickready.generate_job_swot`) and `assessment_context` took its place:
+#: VIVEKIUM RELEASE: a document-drafting task LEFT this tier (it became
+#: dispatched work, then was removed on 2026-12-21) and `assessment_context`
+#: took its place:
 #: Save Skills waits on the hidden context because it must land in the same
 #: transaction as the human's save. Still two members, still capped.
 GENERATIVE_INTERACTIVE_TASKS = ("jd_generation", "assessment_context")

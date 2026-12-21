@@ -325,71 +325,6 @@ async def _seed_job(
     return job
 
 
-#: The saved SWOT a skills world stands on, one short sentence per section.
-#: SAVED because the Skills step reads nothing else: Sutra drafts from the
-#: saved SWOT, the draft sweep selects only jobs whose SWOT is saved, and the
-#: publish gate asks for it. A world with skills and no saved SWOT would be a
-#: state the product never produces, and the sweep scenario would pass for the
-#: wrong reason (the sweep skips an unsaved SWOT before it ever reads a row).
-_SWOT_SECTIONS: dict[str, str] = {
-    "strengths": "The team ships the settlement platform every week and owns its on-call.",
-    "weaknesses": "Nobody on the team has run a PostgreSQL major version upgrade.",
-    "opportunities": "Two banks are asking for same-day settlement reporting.",
-    "threats": "A regulator audit of how incidents were handled is due next quarter.",
-}
-
-#: The SWOT sentence each seeded skill was drafted from, when it was drafted
-#: from one. VERBATIM from `_SWOT_SECTIONS`, because Sutra keeps a quote only
-#: when it is a verbatim substring of the saved SWOT (`sutra._verbatim`); a
-#: world carrying a quote the SWOT does not contain would be a citation the
-#: product could never have written.
-_SWOT_ORIGIN: dict[str, str] = {
-    "PostgreSQL": _SWOT_SECTIONS["weaknesses"],
-    "Incident response": _SWOT_SECTIONS["threats"],
-}
-
-
-async def _seed_saved_swot(
-    session: AsyncSession,
-    world: World,
-    *,
-    tenant: uuid.UUID,
-    job: uuid.UUID,
-    author: uuid.UUID,
-) -> None:
-    """A Job SWOT Analysis the team SAVED (`swot_analysis.is_saved` is True).
-
-    `edited` with `human_edited` set, which is the plain saved case, at version
-    one. The draft stamp on the job's skills names the same version, so a
-    world never reads as "the SWOT moved on since the skills were drafted" and
-    the redraft offer stays off unless a scenario moves it.
-    """
-    row = uuid.uuid4()
-    await session.execute(
-        sa.text(
-            "INSERT INTO job_swot_analyses (id, tenant_id, job_id, status, "
-            " strengths, weaknesses, opportunities, threats, generated_by, "
-            " last_generated_at, human_edited, last_modified_by, "
-            " last_modified_at, version) "
-            "VALUES (:id, :tid, :job, 'edited', :s, :w, :o, :t, 'ai', :gen, "
-            " TRUE, :by, :at, 1)"
-        ),
-        {
-            "id": str(row),
-            "tid": str(tenant),
-            "job": str(job),
-            "s": _SWOT_SECTIONS["strengths"],
-            "w": _SWOT_SECTIONS["weaknesses"],
-            "o": _SWOT_SECTIONS["opportunities"],
-            "t": _SWOT_SECTIONS["threats"],
-            "gen": ANCHOR - timedelta(hours=8),
-            "by": str(author),
-            "at": ANCHOR - timedelta(hours=7),
-        },
-    )
-    world.ids["swot"] = row
-
-
 async def _seed_skills(
     session: AsyncSession,
     world: World,
@@ -406,7 +341,7 @@ async def _seed_skills(
 
     THE COLUMNS ARE THE ONES THE PRODUCT WRITES NOW, and no others. A skill is
     a name in a bucket with an author and an ordinal; Sutra's draft adds its
-    provenance and, where it had one, the SWOT sentence it came from. The
+    provenance. The
     seven-stage columns the retired Tatva compiler filled (`dimension`,
     `weight`, `threshold_json`, `evidence_sources`, `assessment_method`) are
     deliberately NOT seeded: nothing on the Skills path writes them, so a
@@ -422,7 +357,6 @@ async def _seed_skills(
     for ordinal, name in enumerate(names, start=1):
         row = uuid.uuid4()
         drafted = authored_by == "sutra"
-        origin = _SWOT_ORIGIN.get(name) if drafted else None
         evidence = (
             f"Has shipped production work that depended on {name} and explained "
             "the decisions made along the way."
@@ -433,10 +367,9 @@ async def _seed_skills(
             sa.text(
                 "INSERT INTO job_competencies (id, tenant_id, job_id, category, "
                 " name, description, required_level, ordinal, is_active, "
-                " authored_by, swot_origin, observable_evidence, force_rank, "
-                " provenance_json) "
+                " authored_by, observable_evidence, force_rank, provenance_json) "
                 "VALUES (:id, :tid, :job, :cat, :name, :eve, :level, :ord, TRUE, "
-                " :author, :origin, :eve, :rank, CAST(:provenance AS jsonb))"
+                " :author, :eve, :rank, CAST(:provenance AS jsonb))"
             ),
             {
                 "id": str(row),
@@ -451,19 +384,12 @@ async def _seed_skills(
                 "level": DEFAULT_REQUIRED_LEVEL,
                 "ord": ordinal,
                 "author": authored_by,
-                "origin": origin,
                 "rank": ordinal if saved else None,
                 # What `skills.draft` records on a row it wrote, less the
                 # model id and prompt version: no model ran for a world, and
                 # naming one would claim a call that never happened.
                 "provenance": (
-                    json.dumps(
-                        {
-                            "generated_by": "sutra",
-                            "source": "swot" if origin else "jd",
-                            "swot_version": 1,
-                        }
-                    )
+                    json.dumps({"generated_by": "sutra", "source": "jd"})
                     if drafted
                     else None
                 ),
@@ -749,36 +675,31 @@ async def _set_draft_state(
 ) -> None:
     """The job's skills draft state, as `skills.draft` leaves it.
 
-    `drafted` carries the drafted stamp and the SWOT version it was drafted
-    from; `not_started` carries neither, which is what a job whose skills the
+    `drafted` carries the drafted stamp; `not_started` does not, which is what a job whose skills the
     team typed before any draft was asked for looks like.
     """
     drafted = status == "drafted"
     await session.execute(
         sa.text(
             "UPDATE jobs SET skills_draft_status = :status, "
-            " skills_drafted_at = :at, skills_drafted_swot_version = :version "
-            "WHERE id = :id"
+            " skills_drafted_at = :at WHERE id = :id"
         ),
         {
             "status": status,
             "at": ANCHOR - timedelta(hours=6) if drafted else None,
-            "version": 1 if drafted else None,
             "id": str(job),
         },
     )
 
 
-async def _unpublished_job_with_saved_swot(
+async def _unpublished_job(
     session: AsyncSession, world: World, overrides: Mapping[str, Any]
 ) -> None:
-    """A funded customer's job in DRAFT, with the SWOT the team saved.
+    """A funded customer's job in DRAFT.
 
     NOT published, because under the publish gate (the JD and saved skills,
     CONTRACT v10) a job cannot go live before its skills are saved, and the
-    skills worlds built on this are the state before that save. The SWOT is
-    saved because it is a state the product reaches; since v10 it is optional
-    context for the draft and never a publication step.
+    skills worlds built on this are the state before that save.
     """
     await _funded_tenant(session, world, overrides)
     await _seed_job(
@@ -793,26 +714,17 @@ async def _unpublished_job_with_saved_swot(
             _override(overrides, "job.assessment_status", "questions_pending_review")
         ),
     )
-    await _seed_saved_swot(
-        session,
-        world,
-        tenant=world.id("tenant"),
-        job=world.id("job"),
-        author=world.id("staff"),
-    )
 
 
 async def _job_with_drafted_skills(
     session: AsyncSession, world: World, overrides: Mapping[str, Any]
 ) -> None:
-    """Sutra drafted the skills from the JD, with the saved SWOT as context;
-    nobody has saved them.
+    """Sutra drafted the skills from the JD; nobody has saved them.
 
     The state every Skills-step scenario starts from: rows authored by Sutra,
-    two of them carrying the SWOT sentence they came from, the draft stamped
-    `drafted` against SWOT version one, no evidence lines and no saved stamp.
+    the draft stamped `drafted`, no evidence lines and no saved stamp.
     """
-    await _unpublished_job_with_saved_swot(session, world, overrides)
+    await _unpublished_job(session, world, overrides)
     await _seed_skill_set(session, world, overrides, authored_by="sutra", saved=False)
     await _set_draft_state(session, world.id("job"), status="drafted")
 
@@ -824,15 +736,14 @@ async def _job_with_team_written_skills(
 
     Reachable, and the precise state audit number 8 lives in: skills added by
     hand before any draft was asked for, then the JD saved
-    (`skills.after_jd_saved` finds rows and asks for no draft; a SWOT save
-    never asks, CONTRACT v10), so the draft state is still `not_started` while
+    (`skills.after_jd_saved` finds rows and asks for no draft), so the draft state is still `not_started` while
     rows exist.
     Once the team removes every one of them, the only thing that tells "the
     team emptied this" from "a draft never landed" is that soft-deleted rows
     are still in the table. The old sweep asked for ACTIVE rows and could not
     tell them apart.
     """
-    await _unpublished_job_with_saved_swot(session, world, overrides)
+    await _unpublished_job(session, world, overrides)
     await _seed_skill_set(session, world, overrides, authored_by="human", saved=False)
     await _set_draft_state(session, world.id("job"), status="not_started")
 
@@ -850,13 +761,6 @@ async def _job_with_saved_skills(
     had would be template output presented as generation.
     """
     await _published_job(session, world, overrides)
-    await _seed_saved_swot(
-        session,
-        world,
-        tenant=world.id("tenant"),
-        job=world.id("job"),
-        author=world.id("staff"),
-    )
     await _seed_skill_set(session, world, overrides, authored_by="sutra", saved=True)
     await _set_draft_state(session, world.id("job"), status="drafted")
     await session.execute(
@@ -947,8 +851,7 @@ async def _golden_journey_ready(
     holding a main resume (the one assessed, and a rival who only applies),
     and NOTHING else.
 
-    The golden journey (`harness.golden_journey`) creates the job, the SWOT,
-    the skills, the application and the assessment through the routes, so a
+    The golden journey (`harness.golden_journey`) creates the job, the skills, the application and the assessment through the routes, so a
     row seeded here for any of them would be a row the product never wrote.
     What is seeded is what onboarding (a Provider act) and a candidate's own
     earlier resume upload leave behind.
@@ -1402,10 +1305,9 @@ _CORE = (
     "role_permissions",
 )
 _JOB = _CORE + ("jobs", "job_competencies")
-#: The Skills step reads the saved SWOT (drafting, the sweep, the publish gate)
-#: and asks the snapshot table whether the skills are locked on every read and
-#: every write, so a skills world declares both.
-_SKILLS = _JOB + ("job_swot_analyses", "job_skill_snapshots")
+#: The Skills step asks the snapshot table whether the skills are locked on
+#: every read and every write, so a skills world declares it.
+_SKILLS = _JOB + ("job_skill_snapshots",)
 _APPLIED = _SKILLS + ("candidates", "profiles", "job_candidate_links")
 
 #: Walked by any workload that reaches the credit gate or charges a credit.
@@ -1436,14 +1338,14 @@ _BUILDERS: dict[str, Builder] = {
         "job_with_drafted_skills",
         _SKILLS + ("audit_log",),
         _job_with_drafted_skills,
-        "a draft job with a saved SWOT and the skills Sutra drafted from it, "
+        "a draft job with the skills Sutra drafted from its JD, "
         "not yet saved: four Must-have, two Nice-to-have, two Behavioural",
     ),
     "job_with_team_written_skills": Builder(
         "job_with_team_written_skills",
         _SKILLS,
         _job_with_team_written_skills,
-        "a draft job with a saved SWOT and skills the team typed before any "
+        "a draft job with skills the team typed before any "
         "draft was asked for, so the draft state is still not started",
     ),
     "job_with_saved_skills": Builder(
@@ -1471,7 +1373,6 @@ _BUILDERS: dict[str, Builder] = {
         # a stack missing one is `unavailable` before anything runs.
         _APPLIED
         + (
-            "job_swot_analyses",
             "job_skill_snapshots",
             "assessment_conversations",
             "assessment_consents",

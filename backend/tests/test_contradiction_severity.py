@@ -150,16 +150,23 @@ def test_a_draft_that_grades_differently_from_the_scoring_state_is_critical() ->
     assert "regenerate" in found[0].recommendation
 
 
+def _minor(term: str) -> cd.Contradiction:
+    return cd.Contradiction(
+        axis=cd.AXIS_RESUME_VS_ANSWERS,
+        severity=cd.MINOR,
+        location=f"skills.{term}",
+        detail=f"{term} is worded differently in two sources",
+        recommendation="treat it as one skill, not a discrepancy",
+        actions=cd.actions_for(cd.MINOR, phase=cd.PHASE_POST_CONVERSATION),
+    )
+
+
 def test_minor_records_and_does_not_send_anything_back_for_retrieval() -> None:
-    """MINOR exists precisely so the detector stays affordable. A hiring
-    manager naming something the JD does not is normal and is most of the value
-    of the intake; charging a retrieval pass for it would make the whole
+    """MINOR exists precisely so the detector stays affordable: charging a
+    retrieval pass for a rounding-level disagreement would make the whole
     mechanism something an operator turns off.
     """
-    report = cd.detect(
-        jd_requirements=["kafka", "postgres"],
-        swot_requirements=["stakeholder management"],
-    )
+    report = cd.ContradictionReport(contradictions=(_minor("kafka"),))
     assert report.severity == cd.MINOR
     assert report.actions == (cd.ACTION_RECORD,)
     assert not report.requires_reevaluation
@@ -171,26 +178,12 @@ def test_minor_records_and_does_not_send_anything_back_for_retrieval() -> None:
 def test_minor_findings_never_add_up_into_a_material_one() -> None:
     """Three rounding-level disagreements are not one real one. A detector that
     summed them would escalate on exactly the noise it was tuned to tolerate."""
-    report = cd.detect(
-        jd_requirements=["kafka"],
-        swot_requirements=["mentoring", "stakeholder management", "budgeting"],
+    report = cd.ContradictionReport(
+        contradictions=tuple(_minor(term) for term in ("mentoring", "budgeting", "sql"))
     )
     assert len(report.contradictions) == 3
     assert report.severity == cd.MINOR
     assert not report.requires_reevaluation
-
-
-def test_a_dismissed_jd_requirement_is_material_and_an_added_one_is_not() -> None:
-    """The asymmetry is the point: the matrix every candidate on this job is
-    graded against is built downstream of both sources."""
-    report = cd.detect(
-        jd_requirements=["kafka", "postgres"],
-        swot_dismissed=["kafka"],
-        swot_requirements=["mentoring"],
-    )
-    by_severity = {item.severity for item in report.by_axis(cd.AXIS_JD_VS_SWOT)}
-    assert by_severity == {cd.MATERIAL, cd.MINOR}
-    assert report.severity == cd.MATERIAL
 
 
 # ── the conversational branch (spec 32) ──────────────────────────────────────

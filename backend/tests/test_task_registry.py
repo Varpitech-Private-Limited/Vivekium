@@ -213,7 +213,6 @@ EXPECTED_QUEUE = {
     "pickready.send_security_email": Queue.WAITING_PERSON,
     "pickready.process_candidate_project": Queue.WAITING_PERSON,
     "pickready.generate_candidate_questions": Queue.WAITING_PERSON,
-    "pickready.generate_job_swot": Queue.WAITING_PERSON,
     "pickready.draft_job_skills": Queue.WAITING_PERSON,
     "pickready.draft_leadership": Queue.WAITING_PERSON,
     "pickready.research_company_profile": Queue.WAITING_PERSON,

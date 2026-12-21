@@ -8,16 +8,13 @@
  * The old criteria editor and the resume-ranking category editor are gone.
  * What a recruiter reviews now is one list of skills in three buckets,
  * Must-have, Nice-to-have and Behavioural, at most five each. Sutra drafts it
- * from the JD and the Company Profile, with the saved SWOT as optional extra
- * context (CONTRACT v10: "Draft skills" works with no SWOT at all); the team
+ * from the JD and the Company Profile; the team
  * adds, pastes, renames, moves and removes; Save Skills writes the hidden
  * assessment context and makes the job publishable and invitable.
  *
  * SKILLS SIT BETWEEN THE JD AND THE FINAL JOB POSTING (CONTRACT v10)
  * ------------------------------------------------------------------
- * A SWOT save never drafts skills. While the job is unfrozen a newer saved
- * SWOT only makes a re-draft AVAILABLE, and the call to action for it exists
- * only while unfrozen. `onLoaded` hands every view to the page, which
+ * `onLoaded` hands every view to the page, which
  * re-reads the Final Job Posting preview whenever the names or the saved
  * state move (a draft landing by poll calls no `onChanged`). Every sentence
  * about the freeze and about a draft that cannot run yet is the server's
@@ -60,7 +57,6 @@ import {
   Lock,
   Pencil,
   Plus,
-  RotateCcw,
   Save,
   Sparkles,
   X,
@@ -136,7 +132,6 @@ const BUCKET_CAPABILITY: Record<SkillBucket, string> = {
 /** Where a skill came from, as a word. Provenance is read, not decoded. */
 const SOURCE_LABEL: Record<SkillSource, string> = {
   jd: "From the JD",
-  swot: "From the SWOT",
   company: "From the Company Profile",
   // Only on skills drafted before 2026-12-20. Leadership input shapes ranking
   // and the assessment now, never the draft of a job (W-54).
@@ -147,7 +142,6 @@ const SOURCE_LABEL: Record<SkillSource, string> = {
 };
 
 export type SkillSource =
-  | "swot"
   | "jd"
   | "company"
   | "leadership_ceo"
@@ -159,8 +153,6 @@ export interface SkillOut {
   id: string;
   name: string;
   source: SkillSource;
-  /** The reporting authority's own SWOT sentence, verbatim, or null. */
-  from_swot: string | null;
 }
 
 export type SkillsDraftStatus = "not_started" | "drafting" | "drafted" | "failed";
@@ -173,7 +165,6 @@ export interface SkillsOut {
   saved: boolean;
   locked: boolean;
   max_per_bucket: number;
-  redraft_available: boolean;
   /** Active skills the team added or renamed, which a re-draft replaces. */
   human_authored_names: string[];
   /** Why the skills cannot be saved yet, in the server's words. */
@@ -202,7 +193,7 @@ const DRAFT_POLL_LIMIT = 300;
 const FROZEN_STATE = "Frozen. These skills can no longer change.";
 
 const DRAFTING_SENTENCE =
-  "Drafting the skills from the JD and the Company Profile, and from the saved SWOT when there is one.";
+  "Drafting the skills from the JD and the Company Profile.";
 
 const NUMBER_WORDS = [
   "None",
@@ -389,12 +380,7 @@ function SkillChip({
         <div className="min-w-0">
           <p className="break-words text-sm font-medium">{skill.name}</p>
           {provenance ? (
-            <p
-              className="text-xs"
-              title={skill.from_swot ? `You said: "${skill.from_swot}"` : undefined}
-            >
-              {provenance}
-            </p>
+            <p className="text-xs">{provenance}</p>
           ) : null}
         </div>
         {canEdit ? (
@@ -577,18 +563,13 @@ function AddSkills({
 export function JobSkillsPanel({
   jobId,
   reloadKey = 0,
-  redraftSignal = 0,
   onChanged,
   onLoaded,
   className,
 }: {
   jobId: string;
-  /** Bump to re-read the skills, e.g. after a SWOT save made a re-draft
-   *  available. */
+  /** Bump to re-read the skills, e.g. after a JD save started a draft. */
   reloadKey?: number;
-  /** Bump to open the re-draft confirmation, e.g. from the SWOT panel's
-   *  "Re-draft skills from the updated SWOT". Never acts without a click. */
-  redraftSignal?: number;
   /** Told after every successful write, so the publish checklist re-reads. */
   onChanged?: () => void;
   /** Every view the server answered, so the page's Final Job Posting preview
@@ -608,7 +589,6 @@ export function JobSkillsPanel({
   const [confirmRedraft, setConfirmRedraft] = React.useState(false);
   const [pollExhausted, setPollExhausted] = React.useState(false);
   const polls = React.useRef(0);
-  const panelRef = React.useRef<HTMLDivElement>(null);
 
   const onLoadedRef = React.useRef(onLoaded);
   onLoadedRef.current = onLoaded;
@@ -656,16 +636,6 @@ export function JobSkillsPanel({
     DRAFT_POLL_MS,
     drafting && !pollExhausted && !loadError,
   );
-
-  // The SWOT panel's re-draft call to action lands here. It opens the
-  // confirmation and nothing more: a re-draft is never silent.
-  const lastSignal = React.useRef(redraftSignal);
-  React.useEffect(() => {
-    if (redraftSignal === lastSignal.current) return;
-    lastSignal.current = redraftSignal;
-    panelRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
-    setConfirmRedraft(true);
-  }, [redraftSignal]);
 
   const bucketEditable = (bucket: SkillBucket): boolean =>
     !view?.locked &&
@@ -774,8 +744,7 @@ export function JobSkillsPanel({
   const frozenSentence = view?.frozen_reason?.trim() || FROZEN_STATE;
   // Why a draft cannot be asked for now (a JD too thin), in the server's words.
   const draftBlocked = view?.draft_blocked_reason?.trim() || null;
-  // The first draft, offered on an empty list whether or not a SWOT exists,
-  // and never when the server has said a draft cannot run yet. A failed
+  // The first draft, offered on an empty list, and never when the server has said a draft cannot run yet. A failed
   // draft has its own "Draft again" in the alert below.
   const offerFirstDraft =
     !!view &&
@@ -794,7 +763,7 @@ export function JobSkillsPanel({
     else if (view.draft_status === "not_started" && total === 0)
       stateSentence =
         draftBlocked ??
-        "No skills yet. Draft them from the JD, or add them yourself. A SWOT is optional.";
+        "No skills yet. Draft them from the JD, or add them yourself.";
     else if (view.blocking_reason) stateSentence = view.blocking_reason;
     else stateSentence = "Not saved yet. Candidates cannot be invited until the skills are saved.";
   }
@@ -802,7 +771,6 @@ export function JobSkillsPanel({
   return (
     <Card
       id="job-skills"
-      ref={panelRef}
       className={cn("mb-6 scroll-mt-6", className)}
     >
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4 space-y-0">
@@ -829,19 +797,6 @@ export function JobSkillsPanel({
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             Draft skills
-          </Button>
-        ) : view && canRedraft && view.redraft_available && !drafting ? (
-          // `canRedraft` is false once frozen, so this call to action exists
-          // only while the skills can still change (CONTRACT v10).
-          <Button
-            size="sm"
-            variant="outline"
-            className="gap-1.5"
-            disabled={controlsBusy}
-            onClick={() => setConfirmRedraft(true)}
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            Re-draft skills from the updated SWOT
           </Button>
         ) : null}
       </CardHeader>
@@ -1030,8 +985,7 @@ export function JobSkillsPanel({
             <DialogTitle>Re-draft the skills?</DialogTitle>
             <DialogDescription>
               This replaces the current skills with a fresh draft from the JD
-              and the Company Profile, and from the saved SWOT when there is
-              one. The new draft has to be saved again before candidates can
+              and the Company Profile. The new draft has to be saved again before candidates can
               be invited.
             </DialogDescription>
           </DialogHeader>

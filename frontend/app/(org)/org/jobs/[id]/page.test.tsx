@@ -3,13 +3,11 @@
 // The job page's setup, as the owner ruled it (CONTRACT v10, 2026-09-28):
 //
 //     JD -> Skills -> Final Job Posting -> Publish
-//     SWOT: separate internal hiring intelligence, editable independently
 //     First genuine application -> FREEZE JD + Skills
 //
 // What the PAGE owns, and therefore what is pinned here: the order of the
-// setup, the SWOT living in its own internal section outside that chain, and
-// the frozen state (a banner with the server's sentence and date, the JD and
-// the title, band and grade read-only, the SWOT still editable, and a details
+// setup and the frozen state (a banner with the server's sentence and date,
+// the JD and the title, band and grade read-only, and a details
 // save that sends none of the frozen fields). The panels themselves are
 // tested in their own files, so they are stubbed here down to the props the
 // page hands them.
@@ -42,7 +40,6 @@ const api = vi.hoisted(() => ({
 const fixtures = vi.hoisted(() => ({
   setup: null as unknown as JobSetupStatus,
   skills: null as unknown as SkillsOut,
-  swotProps: [] as { canRedraftSkills?: boolean }[],
   skillsProps: [] as { reloadKey?: number }[],
   preview: null as unknown as PostingPreview,
 }));
@@ -103,12 +100,6 @@ vi.mock("@/components/job-skills", () => ({
     return <section aria-label="Skills stub" />;
   },
 }));
-vi.mock("@/components/job-swot-analysis", () => ({
-  JobSwotAnalysisPanel: (props: { canRedraftSkills?: boolean }) => {
-    fixtures.swotProps.push(props);
-    return <section aria-label="SWOT stub" />;
-  },
-}));
 
 import OrgJobDetailPage from "./page";
 
@@ -141,8 +132,6 @@ function setup(overrides: Partial<JobSetupStatus> = {}): JobSetupStatus {
   return {
     job_id: "job-1",
     jd_ready: true,
-    swot_status: "not_started",
-    swot_saved: false,
     skills_draft_status: "drafted",
     skills_saved: true,
     skills_locked: false,
@@ -162,14 +151,13 @@ function skills(overrides: Partial<SkillsOut> = {}): SkillsOut {
     saved: true,
     locked: false,
     max_per_bucket: 5,
-    redraft_available: false,
     human_authored_names: [],
     blocking_reason: null,
     buckets: {
-      must_have: [{ id: "s1", name: "Python", source: "jd", from_swot: null }],
-      nice_to_have: [{ id: "s2", name: "Terraform", source: "team", from_swot: null }],
+      must_have: [{ id: "s1", name: "Python", source: "jd" }],
+      nice_to_have: [{ id: "s2", name: "Terraform", source: "team" }],
       behavioural: [
-        { id: "s3", name: "Owns incidents to closure", source: "jd", from_swot: null },
+        { id: "s3", name: "Owns incidents to closure", source: "jd" },
       ],
     },
     can_edit: { must_have: true, nice_to_have: true, behavioural: true },
@@ -192,7 +180,6 @@ beforeEach(() => {
   fixtures.setup = setup();
   fixtures.skills = skills();
   fixtures.preview = preview();
-  fixtures.swotProps = [];
   fixtures.skillsProps = [];
 });
 
@@ -268,26 +255,17 @@ describe("the job's sections", () => {
 });
 
 describe("the setup chain (unfrozen)", () => {
-  it("runs JD, Skills, Final Job Posting, Publish, with the SWOT outside it", async () => {
+  it("runs JD, Skills, Final Job Posting, Publish", async () => {
     await renderPage();
 
     const jd = screen.getByRole("heading", { level: 3, name: "Job description" });
     const skillsPanel = screen.getByRole("region", { name: "Skills stub" });
     const preview = screen.getByRole("heading", { level: 3, name: "Final job posting" });
     const publish = screen.getByRole("region", { name: "Publish stub" });
-    const internal = screen.getByRole("region", { name: "Hiring intelligence (internal)" });
 
     expect(before(jd, skillsPanel)).toBe(true);
     expect(before(skillsPanel, preview)).toBe(true);
     expect(before(preview, publish)).toBe(true);
-    expect(before(publish, internal)).toBe(true);
-    // The SWOT sits inside the internal section and nowhere in the chain.
-    expect(within(internal).getByRole("region", { name: "SWOT stub" })).toBeTruthy();
-    expect(
-      within(internal).getByText(
-        "Candidates never see this section, and it can be edited at any time, including after the job is frozen."
-      )
-    ).toBeTruthy();
   });
 
   it("previews the server's posting and shows no frozen banner", async () => {
@@ -297,8 +275,6 @@ describe("the setup chain (unfrozen)", () => {
     expect(within(posting).getByText("Acrm Corp · Platform")).toBeTruthy();
     expect(screen.queryByText("This job is frozen")).toBeNull();
     expect(screen.getByRole("button", { name: /Edit description/ })).toBeTruthy();
-    // Unfrozen, the SWOT may offer a skills re-draft.
-    expect(fixtures.swotProps.at(-1)?.canRedraftSkills).toBe(true);
   });
 
   it("re-reads the skills and the preview after a JD save (a draft may start)", async () => {
@@ -414,15 +390,6 @@ describe("a frozen job", () => {
     ]) {
       expect(body).not.toHaveProperty(frozenField);
     }
-  });
-
-  it("keeps the SWOT editable in its internal section, and withholds the re-draft offer", async () => {
-    await renderPage();
-    await screen.findByText("This job is frozen");
-
-    const internal = screen.getByRole("region", { name: "Hiring intelligence (internal)" });
-    expect(within(internal).getByRole("region", { name: "SWOT stub" })).toBeTruthy();
-    expect(fixtures.swotProps.at(-1)?.canRedraftSkills).toBe(false);
   });
 });
 

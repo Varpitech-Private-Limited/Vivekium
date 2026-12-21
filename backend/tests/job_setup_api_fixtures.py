@@ -1,6 +1,6 @@
 """An HTTP client over the REAL job-setup and job routes, for the API suites.
 
-`skills_fixtures` builds the world (tenant, users, job, SWOT, skills) and reads
+`skills_fixtures` builds the world (tenant, users, job, skills) and reads
 it back from a second connection. This adds the one thing those service-level
 suites do not need: requests through the real routers and the real
 authorization chain, as a chosen person.

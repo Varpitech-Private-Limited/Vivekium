@@ -20,7 +20,7 @@ creates), each with its own concurrency cap and dead-letter queue, so bulk work
 cannot use up the capacity a person is waiting on:
 
   waiting-person  a person watches the screen: a security code, a project
-                  parse, question writing, a SWOT or skills draft.
+                  parse, question writing, a skills draft.
   scoring         assessment scoring and the proctoring report.
   bulk            matching, resume parsing, indexing: many items, nobody waits.
   mail            every outbound message; short, capped at the send rate.
@@ -37,9 +37,9 @@ RETRIES LIVE HERE, IN ONE PLACE
 `max_attempts` and `backoff_seconds` replace Celery's `autoretry_for` /
 `retry_backoff` / `max_retries`. They are declared per task because the right
 answer differs per task and always did: delivery is worth retrying because SES
-fails transiently, and a SWOT generation is not, because a failed draft is a
-state the team retries from the tab and a second model call would only repeat
-it.
+fails transiently, and a model draft whose output was refused is not, because
+a failed draft is a state the team retries from the screen and a second model
+call would only repeat it.
 
 The retry loop runs INSIDE the invocation (see `runtime.run_task`). A message
 whose run fails is redelivered by SQS, but a tracked run is then refused by the

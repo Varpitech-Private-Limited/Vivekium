@@ -34,10 +34,8 @@ AGENT_PPI_REPORT = "ppi_report"    # services/functional_assessment + ppi
 AGENT_EMAIL = "email"              # services/lifecycle_email
 AGENT_PROBE = "probe"              # services/gap_analysis
 AGENT_INTERVIEWER = "interviewer"  # services/interviewer + ppi_interview
-# Job setup is TWO surfaces, one per agent (Vivekium release). A single
-# `job_setup` surface ran both Bodha and Sutra and therefore held the union of
-# their reach; least privilege is one runtime id per agent.
-AGENT_SWOT = "swot"                # services/swot_analysis (Bodha)
+# Job setup is one surface, Sutra's (the owner removed the second job-setup
+# agent on 2026-12-21); least privilege is one runtime id per agent.
 AGENT_SKILLS = "skills"            # services/hiring/sutra + services/skills (Sutra)
 # Miti, the Tatva Scoring Agent. Split out on 2026-08-23 and NOT merely renamed:
 # scoring previously ran inside the report agent's grant, which meant the scorer
@@ -53,7 +51,6 @@ AGENTS: tuple[str, ...] = (
     AGENT_EMAIL,
     AGENT_PROBE,
     AGENT_INTERVIEWER,
-    AGENT_SWOT,
     AGENT_SKILLS,
     AGENT_SCORING,
 )
@@ -94,11 +91,9 @@ AGENT_TOOLS: dict[str, frozenset[str]] = {
             "validate_output",
         }
     ),
-    # Bodha drafts the SWOT from the JD. Sutra drafts the skills from the JD
-    # and the SAVED SWOT, which it is handed directly rather than retrieving,
-    # so neither holds `retrieve_context`: the old shared grant carried it for
-    # a matrix compiler that no longer exists.
-    AGENT_SWOT: frozenset({"extract_jd", "validate_output"}),
+    # Sutra drafts the skills from the JD, which it is handed directly rather
+    # than retrieving, so it holds no `retrieve_context`: the old shared grant
+    # carried it for a matrix compiler that no longer exists.
     AGENT_SKILLS: frozenset({"extract_jd", "validate_output"}),
     # NO `extract_jd`. Miti scores an answer against the LOCKED matrix and its
     # rubric; the JD is what Sutra used to BUILD that matrix, and a scorer that
@@ -201,8 +196,6 @@ def agents_holding(tool: str) -> frozenset[str]:
 # agent may CAUSE is an authorization question and lives with the other
 # authorization questions.
 
-#: Bodha, the per-job SWOT intake agent.
-AGENT_BODHA = "bodha"
 #: Sutra, the skills drafter and assessment-context writer.
 AGENT_SUTRA = "sutra"
 #: Yukti, resume-stage pre-screen grading.
@@ -215,7 +208,6 @@ AGENT_MITI = "miti"
 AGENT_SIDDHI = "siddhi"
 
 NAMED_AGENTS: tuple[str, ...] = (
-    AGENT_BODHA,
     AGENT_SUTRA,
     AGENT_YUKTI,
     AGENT_VAADA,

@@ -65,22 +65,16 @@ function skills(overrides: Partial<SkillsOut> = {}): SkillsOut {
     saved: false,
     locked: false,
     max_per_bucket: 5,
-    redraft_available: false,
     human_authored_names: [],
     blocking_reason: null,
     buckets: {
       must_have: [
-        { id: "s1", name: "Python", source: "jd", from_swot: null },
-        {
-          id: "s2",
-          name: "Kafka operations",
-          source: "swot",
-          from_swot: "Nobody on the team can run Kafka.",
-        },
+        { id: "s1", name: "Python", source: "jd" },
+        { id: "s2", name: "Kafka operations", source: "company" },
       ],
-      nice_to_have: [{ id: "s3", name: "Terraform", source: "team", from_swot: null }],
+      nice_to_have: [{ id: "s3", name: "Terraform", source: "team" }],
       behavioural: [
-        { id: "s4", name: "Owns incidents to closure", source: "swot", from_swot: null },
+        { id: "s4", name: "Owns incidents to closure", source: "jd" },
       ],
     },
     can_edit: { must_have: true, nice_to_have: true, behavioural: true },
@@ -151,10 +145,8 @@ describe("a user who may edit every bucket", () => {
     expect(within(bucket("Must-have")).getByText("Two of five")).toBeTruthy();
     expect(within(bucket("Nice-to-have")).getByText("One of five")).toBeTruthy();
     expect(within(bucket("Behavioural")).getByText("One of five")).toBeTruthy();
-    // Provenance is a word; the SWOT quote is the reporting authority's own.
-    expect(screen.getAllByText("From the SWOT")[0].getAttribute("title")).toBe(
-      'You said: "Nobody on the team can run Kafka."'
-    );
+    // Provenance is a word.
+    expect(screen.getByText("From the Company Profile")).toBeTruthy();
     // No priority, no weight, no grade, no count as a digit.
     expect(container.textContent ?? "").not.toMatch(/\d/);
     expect(screen.queryByText(READ_ONLY_TITLE)).toBeNull();
@@ -239,7 +231,6 @@ describe("a user who may edit every bucket", () => {
       id: `n${i}`,
       name,
       source: "team" as const,
-      from_swot: null,
     }));
     apiGet.mockResolvedValue(
       skills({ buckets: { ...skills().buckets, nice_to_have: five } })
@@ -355,54 +346,34 @@ describe("the freeze", () => {
     expect(screen.getByText("Frozen. These skills can no longer change.")).toBeTruthy();
   });
 
-  it("withholds the re-draft call to action and every draft control once frozen", async () => {
-    // A stale redraft_available must not reopen a frozen contract (v10).
-    apiGet.mockResolvedValue(
-      skills({ locked: true, saved: true, redraft_available: true })
-    );
-    render(<JobSkillsPanel jobId="job-1" redraftSignal={0} />);
+  it("withholds every draft control once frozen", async () => {
+    apiGet.mockResolvedValue(skills({ locked: true, saved: true }));
+    render(<JobSkillsPanel jobId="job-1" />);
     await screen.findByText("Python");
 
     expect(screen.getByText("Frozen")).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: /Re-draft skills from the updated SWOT/ })
-    ).toBeNull();
     expect(screen.queryByRole("button", { name: /Draft skills/ })).toBeNull();
-  });
-
-  it("does not draft even when the SWOT panel signals after the freeze", async () => {
-    apiGet.mockResolvedValue(skills({ locked: true, redraft_available: true }));
-    const { rerender } = render(<JobSkillsPanel jobId="job-1" redraftSignal={0} />);
-    await screen.findByText("Python");
-
-    rerender(<JobSkillsPanel jobId="job-1" redraftSignal={1} />);
-    const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog).queryByRole("button", { name: "Replace with a new draft" })
-    ).toBeNull();
-    expect(apiPost).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Draft again" })).toBeNull();
   });
 });
 
-describe("drafting without a SWOT (CONTRACT v10)", () => {
+describe("the first draft", () => {
   const empty = () =>
     skills({
       draft_status: "not_started",
       buckets: { must_have: [], nice_to_have: [], behavioural: [] },
     });
 
-  it("offers Draft skills on an empty list and says the SWOT is optional", async () => {
+  it("offers Draft skills on an empty list", async () => {
     apiGet.mockResolvedValue(empty());
     render(<JobSkillsPanel jobId="job-1" />);
 
     expect(
       await screen.findByText(
-        "No skills yet. Draft them from the JD, or add them yourself. A SWOT is optional."
+        "No skills yet. Draft them from the JD, or add them yourself."
       )
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Draft skills" })).toBeTruthy();
-    // Nothing on the list is a SWOT prerequisite.
-    expect(screen.queryByText(/Save the SWOT/)).toBeNull();
   });
 
   it("drafts on the click, with no confirmation, because nothing would be replaced", async () => {
@@ -419,7 +390,7 @@ describe("drafting without a SWOT (CONTRACT v10)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(
       await screen.findByText(
-        "Drafting the skills from the JD and the Company Profile, and from the saved SWOT when there is one."
+        "Drafting the skills from the JD and the Company Profile."
       )
     ).toBeTruthy();
   });
@@ -437,7 +408,7 @@ describe("drafting without a SWOT (CONTRACT v10)", () => {
     });
     render(<JobSkillsPanel jobId="job-1" />);
     await screen.findByText(
-      "No skills yet. Draft them from the JD, or add them yourself. A SWOT is optional."
+      "No skills yet. Draft them from the JD, or add them yourself."
     );
     expect(screen.queryByRole("button", { name: "Draft skills" })).toBeNull();
   });
@@ -516,17 +487,20 @@ describe("a user who may view but not edit", () => {
 });
 
 describe("re-drafting", () => {
+  const failedWithTeamSkills = () =>
+    skills({
+      draft_status: "failed",
+      draft_error: "The skills writer could not be reached. Draft again in a moment.",
+      buckets: { must_have: [], nice_to_have: [], behavioural: [] },
+      human_authored_names: ["Terraform"],
+    });
+
   it("asks first, names the team's own skills, and only then confirms the overwrite", async () => {
-    apiGet.mockResolvedValue(
-      skills({ redraft_available: true, human_authored_names: ["Terraform"] })
-    );
+    apiGet.mockResolvedValue(failedWithTeamSkills());
     apiPost.mockResolvedValue(skills({ draft_status: "drafting" }));
     render(<JobSkillsPanel jobId="job-1" />);
-    await screen.findByText("Python");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /Re-draft skills from the updated SWOT/ })
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Draft again" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Terraform")).toBeTruthy();
     expect(apiPost).not.toHaveBeenCalled();
@@ -540,37 +514,14 @@ describe("re-drafting", () => {
   });
 
   it("keeping the current skills sends nothing", async () => {
-    apiGet.mockResolvedValue(skills({ redraft_available: true }));
+    apiGet.mockResolvedValue(failedWithTeamSkills());
     render(<JobSkillsPanel jobId="job-1" />);
-    await screen.findByText("Python");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /Re-draft skills from the updated SWOT/ })
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Draft again" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Keep the current skills" })
     );
     expect(apiPost).not.toHaveBeenCalled();
-  });
-
-  it("opens the same confirmation when the SWOT panel asks, and never drafts on its own", async () => {
-    apiGet.mockResolvedValue(skills({ redraft_available: true }));
-    const { rerender } = render(<JobSkillsPanel jobId="job-1" redraftSignal={0} />);
-    await screen.findByText("Python");
-    expect(screen.queryByRole("dialog")).toBeNull();
-
-    rerender(<JobSkillsPanel jobId="job-1" redraftSignal={1} />);
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Re-draft the skills?")).toBeTruthy();
-    expect(apiPost).not.toHaveBeenCalled();
-
-    apiPost.mockResolvedValue(skills({ draft_status: "drafting" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Replace with a new draft" }));
-    await waitFor(() =>
-      expect(apiPost).toHaveBeenCalledWith(`${MOUNT}/job-1/skills/draft`, {
-        confirm_overwrite: false,
-      })
-    );
   });
 
   it("renders a failed draft as the server's sentence, never as template skills", async () => {
@@ -606,7 +557,7 @@ describe("a draft in progress", () => {
 
     expect(
       await screen.findByText(
-        "Drafting the skills from the JD and the Company Profile, and from the saved SWOT when there is one."
+        "Drafting the skills from the JD and the Company Profile."
       )
     ).toBeTruthy();
     expect(screen.queryByLabelText(/Add a/)).toBeNull();

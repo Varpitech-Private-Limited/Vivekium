@@ -1,7 +1,7 @@
 // The words a reader sees name the product's own concepts, and only those.
 //
 // CONTRACT v4 item 5 (the ReadyPick release): recruiter-visible copy uses JD,
-// SWOT, Skills, AI Match, Tatva Assessment, V-HINT Analysis and Proctoring Report.
+// Skills, AI Match, Tatva Assessment, V-HINT Analysis and Proctoring Report.
 // It does not say PPI (the retired name of the Tatva Assessment), matrix,
 // framework or matching categories (the internal shapes behind Skills), AI
 // Score (the pre-assessment check is the AI Match), and it does not explain a
@@ -184,7 +184,6 @@ describe("user-facing copy names only the product's concepts", () => {
       "AI Match",
       "Save the skills on this job",
       "Proctoring Report",
-      "SWOT",
       "JD",
     ]) {
       expect(hits(good), good).toEqual([]);

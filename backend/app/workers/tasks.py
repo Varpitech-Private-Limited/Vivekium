@@ -863,92 +863,6 @@ def run_matching(ctx: TaskContext, job_id: str):
 
 
 @task(
-    name="pickready.generate_job_swot",
-    queue=Queue.WAITING_PERSON,
-    rls="bypass",
-    rls_reason=(
-        "one tenant's work, not yet proven under tenant_worker_session (PLAN-p7 3.3 "
-        "converts only with a real-Postgres read-back test)"
-    ),
-)
-def generate_job_swot(
-    job_id: str,
-    confirm_overwrite: bool = False,
-    requested_by: str = "",
-    requested_version: int = 0,
-):
-    """Bodha: draft one job's SWOT document, dispatched after the request commits.
-
-    The request (`swot_analysis.request_generation`) has already refused over
-    the team's edits and over a JD too thin to draft from, and left the row
-    `generating`. This body calls the model with no lock held, then writes only
-    if the row is still the one that was asked about: a human save meanwhile
-    wins, and the generation stands down at INFO.
-
-    ONE attempt. A failed generation is a STATE the team retries from the tab;
-    retrying here would spend a second model call on a row the failure already
-    moved to `failed`. The failure is committed, then re-raised, so the
-    function's error metric moves. A lost invoke needs no sweep: a
-    `generating` row past `swot_generation_stale_minutes` reads as failed.
-
-    RLS: registered `rls="bypass"` until a real-Postgres read-back test proves
-    it under `tenant_worker_session`; it reads and writes one tenant's job and
-    SWOT row, so it is the next candidate for conversion.
-    """
-    from app.models.job import Job
-    from app.services import swot_analysis
-    from app.services.audit import record_agent_action
-
-    async def _task():
-        async with _worker_session() as session:
-            job = await session.get(Job, uuid.UUID(str(job_id)))
-            if job is None:
-                logger.info("job_setup.swot_job_gone job_id=%s", job_id)
-                return
-            try:
-                row = await swot_analysis.run_generation(
-                    session,
-                    job,
-                    confirm_overwrite=bool(confirm_overwrite),
-                    requested_version=int(requested_version),
-                )
-            except swot_analysis.SwotAnalysisError:
-                await session.commit()
-                raise
-            if row is None:
-                await session.commit()
-                return
-            if requested_by:
-                from app.models.user import User
-
-                principal = await session.get(User, uuid.UUID(str(requested_by)))
-                # RBAC 34: an AI-initiated mutation names BOTH the human who
-                # asked for it and the agent that did it, in ONE insert.
-                await record_agent_action(
-                    session,
-                    action="job_swot_analysis_generated",
-                    agent_name="bodha",
-                    principal_user_id=uuid.UUID(str(requested_by)),
-                    principal_role=(
-                        None if principal is None
-                        else getattr(principal.role, "value", principal.role)
-                    ),
-                    tenant_id=job.tenant_id,
-                    resource_type="job",
-                    resource_id=job.id,
-                    job_id=job.id,
-                    correlation_id=job.correlation_id,
-                    metadata={
-                        "version": row.version,
-                        "replaced_human_edits": bool(confirm_overwrite and row.human_edited),
-                    },
-                )
-            await session.commit()
-            logger.info("job_setup.swot_generated job_id=%s version=%d", job_id, row.version)
-    _run(_task())
-
-
-@task(
     name="pickready.draft_job_skills",
     queue=Queue.WAITING_PERSON,
     rls="bypass",
@@ -961,19 +875,16 @@ def generate_job_swot(
 )
 def draft_job_skills(
     job_id: str,
-    requested_swot_version: int | None = None,
     mode: str = "initial",
     confirm_overwrite: bool = False,
     requested_by: str | None = None,
 ):
-    """Sutra: draft a job's skills from its JD, with the saved SWOT as
-    optional context (CONTRACT v10).
+    """Sutra: draft a job's skills from its JD (CONTRACT v10).
 
     Dispatched after the commit by `skills.request_draft`: a job created with
     a JD, a JD saved while the job has no skill rows of any kind, the "Draft
     skills" action (or a re-draft the team confirmed), or
-    `pickready.reconcile_job_setup` repairing a lost one. A SWOT save never
-    dispatches it.
+    `pickready.reconcile_job_setup` repairing a lost one.
 
     ONE model call, no lock held across it, then the writes under the skills
     lock after re-checking everything the call may have raced (a candidate
@@ -984,8 +895,8 @@ def draft_job_skills(
     and the commit; a second attempt after a recorded failure stands down,
     because the state is no longer `drafting`.
 
-    RLS: bypass, like every task today; it reads and writes one tenant's job,
-    SWOT and skills.
+    RLS: bypass, like every task today; it reads and writes one tenant's job
+    and skills.
     """
     from app.models.job import Job
     from app.services import skills
@@ -1002,7 +913,6 @@ def draft_job_skills(
                     session,
                     job,
                     mode=mode,
-                    requested_swot_version=requested_swot_version,
                     confirm_overwrite=bool(confirm_overwrite),
                     requested_by=uuid.UUID(str(requested_by)) if requested_by else None,
                 )
@@ -1037,8 +947,7 @@ def reconcile_job_setup():
     neither is the ABSENCE of rows, because deletion here is soft.
 
     It selects a job only when it HAS A JD (CONTRACT v10: the skills are
-    drafted from the JD, and the SWOT is optional context, so a saved SWOT is
-    no longer asked for) and either
+    drafted from the JD) and either
 
       * no draft was ever asked for (`skills_draft_status = 'not_started'`) and
         it has ZERO `job_competencies` rows of ANY kind, active or not; or

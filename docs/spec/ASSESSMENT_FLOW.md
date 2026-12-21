@@ -1,6 +1,6 @@
 # Assessment flow: invitation to V-HINT Analysis
 
-**Status:** current for the Tatva Assessment as built (the Vivekium simplification release, 2026-09-25). **Reviewed:** 2026-10-14. Two owner decisions of 2026-10-14 change it and are **decided, pending**, marked "Decided" below: coding without a sandbox (S-20) and the SWOT requirement and freeze (J-16). The rules and their reasons are in [../engineering/ai-runtime.md](../engineering/ai-runtime.md) and [../decisions/REGISTER.md](../decisions/REGISTER.md); this document is the sequence, the settings and the interfaces the stages call. Proctoring is [PROCTORING.md](PROCTORING.md), coding is [CODING_ASSESSMENT.md](CODING_ASSESSMENT.md), question formats are [ASSESSMENT_QUESTION_FORMATS.md](ASSESSMENT_QUESTION_FORMATS.md), job setup (the skills a candidate is assessed against) is [JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md).
+**Status:** current for the Tatva Assessment as built (the Vivekium simplification release, 2026-09-25). **Reviewed:** 2026-10-14. One owner decision of 2026-10-14 changes it and is **decided, pending**, marked "Decided" below: coding without a sandbox (S-20). The rules and their reasons are in [../engineering/ai-runtime.md](../engineering/ai-runtime.md) and [../decisions/REGISTER.md](../decisions/REGISTER.md); this document is the sequence, the settings and the interfaces the stages call. Proctoring is [PROCTORING.md](PROCTORING.md), coding is [CODING_ASSESSMENT.md](CODING_ASSESSMENT.md), question formats are [ASSESSMENT_QUESTION_FORMATS.md](ASSESSMENT_QUESTION_FORMATS.md), job setup (the skills a candidate is assessed against) is [JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md).
 
 ## 1. The sequence
 
@@ -77,8 +77,6 @@ questions in a fresh transaction at the end. A composition failure confined to
 at most a fifth of the set (at least one item) is repaired per item by
 `composition.fall_back` after the first pass instead of re-running every pass,
 and is recorded in the composition record (`unanchored`, `degraded`).
-
-**Decided (J-16, J-19, J-20), not built:** the SWOT must be complete before assessment invitations are sent, and it freezes when the first assessment begins. Invitations are therefore refused with one server sentence when no SWOT is saved.
 
 **Project gate (S-30).** On a technical job the assessment does not start, and its questions are not written, until the candidate's projects are parsed ([PROJECT_EVIDENCE_INTELLIGENCE.md](PROJECT_EVIDENCE_INTELLIGENCE.md)).
 

@@ -6,16 +6,13 @@
  * THE ONE PLACE A JOB GOES LIVE
  * -----------------------------
  * Create Job used to publish inside the create call under `create_job` alone,
- * so a job went live with no SWOT, no skills, a DRAFT lifecycle state and no
+ * so a job went live with no skills, a DRAFT lifecycle state and no
  * JD index. Publishing is now `POST /jobs/{id}/publish`, which requires the
  * `publish_job` capability, a saved JD and saved skills, sets the lifecycle
  * state and dispatches the indexing after the commit.
  *
- * THE SWOT IS NOT ON THIS LIST (CONTRACT v10, owner ruling 2026-09-28)
- * --------------------------------------------------------------------
  *     JD -> Skills -> Final Job Posting -> Publish
- * The SWOT is internal hiring intelligence, edited on its own and never a
- * publish prerequisite, so the checklist names the JD and the skills only.
+ * The checklist names the JD and the skills only.
  * The recruiter reads the Final Job Posting preview directly above this card
  * before the one Publish click.
  *
@@ -67,8 +64,6 @@ const BASE = "/api/v2/assessments/jobs";
 export interface JobSetupStatus {
   job_id: string;
   jd_ready: boolean;
-  swot_status: string;
-  swot_saved: boolean;
   skills_draft_status: string;
   skills_saved: boolean;
   skills_locked: boolean;
@@ -89,7 +84,7 @@ export interface JobSetupStatus {
   frozen_reason?: string | null;
 }
 
-/** JD and Skills only: the SWOT is never a publish prerequisite (v10). */
+/** JD and Skills only. */
 const CHECKLIST: { key: "jd_ready" | "skills_saved"; label: string }[] = [
   { key: "jd_ready", label: "Job description" },
   { key: "skills_saved", label: "Skills saved" },
@@ -113,7 +108,7 @@ export function JobPublishCard({
   jobId: string;
   /** The job as the page last read it, for the public link and closure. */
   job?: Job | null;
-  /** Bump to re-read the checklist after a JD, SWOT or skills change. */
+  /** Bump to re-read the checklist after a JD or skills change. */
   reloadKey?: number;
   /** The publish response, so the page shows the job's new state at once. */
   onPublished?: (job: Job) => void;

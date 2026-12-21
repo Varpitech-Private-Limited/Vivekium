@@ -10,7 +10,7 @@ Over a real database with only the model doubled at the router boundary:
 * input saved AFTER Save Skills reaches the ranking and the contract the first
   application freezes; input saved after that moves nothing;
 * ranking, the question writer and the scorer read the CONTRACT's lines,
-  redacted of pay; the SWOT draft never does (the skills draft's half is in
+  redacted of pay; the skills draft never does (that half is in
   `test_job_skills_draft.py`).
 """
 from __future__ import annotations
@@ -240,11 +240,10 @@ async def test_yukti_reads_leadership_needs_from_the_contract(world, monkeypatch
     await fx.run_as(w, _save(w))
 
     ctx = await fx.run_as(w, lambda s, j: yukti_inputs.job_context(s, j), commit=False)
-    leadership_needs = [n for n in ctx.needs if n.source in yukti_config.LEADERSHIP_NEED_SOURCES]
-    assert {n.text for n in leadership_needs} == {lf.CEO_LINE, lf.FH_LINE}
-    # The SWOT's own needs are still there, and the whole stays within the cap.
-    assert [n for n in ctx.needs if n.source in yukti_config.SWOT_NEED_SOURCES]
-    assert len(ctx.needs) <= yukti_config.MAX_NEEDS
+    # Leadership lines are the only source of named needs, within the cap.
+    assert all(n.source in yukti_config.LEADERSHIP_NEED_SOURCES for n in ctx.needs)
+    assert {n.text for n in ctx.needs} == {lf.CEO_LINE, lf.FH_LINE}
+    assert len(ctx.needs) <= yukti_config.MAX_LEADERSHIP_NEEDS
     assert [n.ref for n in ctx.needs] == [f"n{i}" for i in range(1, len(ctx.needs) + 1)]
     provenance = yukti_scoring._base_provenance(ctx, model_id="m", prompt_version="p")
     contract = await _contract(w)
@@ -341,18 +340,6 @@ async def test_without_leadership_input_neither_request_has_a_key(world, monkeyp
     await fx.run_as(w, _save(w))
     assert "leadership_context" not in await _question_request(w, monkeypatch)
     assert "what_this_company_needs" not in await _scoring_request(await _contract(w))
-
-
-async def test_the_swot_draft_never_reads_the_leaders(world, monkeypatch) -> None:
-    from app.services import swot_analysis
-
-    w = await world()
-    await _with_leadership(w)
-    context = await fx.run_as(w, lambda s, j: swot_analysis.build_context(s, j), commit=False)
-    request = swot_analysis._user_message(context)
-    assert "Senior Data Engineer" in request
-    assert lf.CEO_LINE not in request and lf.FH_LINE not in request
-    assert "leader" not in json.dumps(context).lower()
 
 
 async def test_two_company_leaders_both_reach_the_job_after_its_head(world) -> None:

@@ -70,7 +70,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 SOURCE_RESUME = "resume"
 SOURCE_ANSWER = "answer"
 SOURCE_JD = "jd"
-SOURCE_SWOT = "swot"
 SOURCE_VALIDATION = "validation"
 SOURCE_MEMORY = "memory"
 
@@ -79,7 +78,6 @@ SOURCE_TYPES: frozenset[str] = frozenset(
         SOURCE_RESUME,
         SOURCE_ANSWER,
         SOURCE_JD,
-        SOURCE_SWOT,
         SOURCE_VALIDATION,
         SOURCE_MEMORY,
     }

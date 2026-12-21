@@ -8,8 +8,8 @@ row afterwards emits `UPDATE audit_log`, a statement the application role
 migration 0001, binding since the 2026-09-11 credential split. Depending on
 when the doomed UPDATE flushes, the request either 500s in-handler or, worse,
 answers 200 and then rolls the WHOLE transaction back at commit, after the
-response has left. That second shape caused the SWOT false-409 fixed on
-2026-09-20 (`test_swot_analysis_api.py` is the model for these tests).
+response has left. That second shape caused a false 409 on a document save,
+fixed on 2026-09-20.
 
 Three more sites carried the same pattern and were converted on the same day:
 the framework finalize route, the Hiring Manager hand-off route (both DELETED
@@ -226,8 +226,8 @@ def _audit_row(action: str, job_id: uuid.UUID) -> dict | None:
 
 
 def _save_setup(world: World) -> None:
-    """The role confirmed, the SWOT and the skills saved, so the
-    publish gate has nothing to refuse."""
+    """The role confirmed and the skills saved, so the publish gate has
+    nothing to refuse."""
 
     async def _insert() -> None:
         sessions = _sessions()
@@ -243,16 +243,6 @@ def _save_setup(world: World) -> None:
                             "id": str(world.job),
                             "ctx": '{"role_summary": "", "generated_by": "sutra"}',
                         },
-                    )
-                    await session.execute(
-                        sa.text(
-                            "INSERT INTO job_swot_analyses (id, tenant_id, job_id, status, "
-                            "strengths, weaknesses, opportunities, threats, human_edited, "
-                            "version, last_modified_at) VALUES (:i, :t, :j, 'edited', "
-                            "'Strong warehouse.', 'No streaming.', 'Growth.', 'Hiring race.', "
-                            "true, 2, now())"
-                        ),
-                        {"i": str(uuid.uuid4()), "t": str(world.tenant), "j": str(world.job)},
                     )
 
     _run(_insert())
@@ -335,7 +325,7 @@ def test_a_halt_with_a_principal_keeps_the_agent_column(world: World) -> None:
     """Beside a human principal the agent stays in the RBAC 34 column."""
     _seed_job(world, lifecycle_state="DRAFT", jd_markdown=JD)
     halt = pipeline_halt.PipelineHalted(
-        pipeline_halt.STAGE_BODHA_SWOT, pipeline_halt.STAGE_BODHA_SWOT
+        pipeline_halt.STAGE_SUTRA_MATRIX, pipeline_halt.STAGE_SUTRA_MATRIX
     )
     correlation = f"halt-{uuid.uuid4().hex[:12]}"
 
@@ -346,7 +336,7 @@ def test_a_halt_with_a_principal_keeps_the_agent_column(world: World) -> None:
             actor_user_id=world.user,
             job_id=world.job,
             correlation_id=correlation,
-            agent="bodha",
+            agent="sutra",
         )
         from app.core.db import get_engine  # noqa: PLC0415
 
@@ -362,5 +352,5 @@ def test_a_halt_with_a_principal_keeps_the_agent_column(world: World) -> None:
     )
     assert row is not None, "the halt was never recorded"
     assert str(row["actor_user_id"]) == str(world.user)
-    assert row["agent_name"] == "bodha"
-    assert row["metadata_json"]["agent"] == "bodha"
+    assert row["agent_name"] == "sutra"
+    assert row["metadata_json"]["agent"] == "sutra"

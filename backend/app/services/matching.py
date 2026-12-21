@@ -643,7 +643,7 @@ async def score_profile(session: AsyncSession, profile_id: uuid.UUID | str) -> i
     read when it carries THIS profile, is not archived, and its job is
     published, not closed, not archived and has saved skills; anything else is
     left for the run that opens it. Per job, because the job context (skills,
-    SWOT needs, JD) is built once per job. Commits once; returns the number of
+    leadership needs, JD) is built once per job. Commits once; returns the number of
     links scored.
     """
     profile_id = uuid.UUID(str(profile_id))

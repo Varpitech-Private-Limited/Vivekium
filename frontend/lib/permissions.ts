@@ -43,10 +43,10 @@
  *
  * RESOURCE-SCOPED ANSWERS COME FROM THE SERVER, NOT FROM HERE
  * -----------------------------------------------------------
- * A capability list can say "this person may edit SWOTs". It cannot say "on
+ * A capability list can say "this person may edit job descriptions". It cannot say "on
  * THIS job", because assignment scope and lifecycle state are properties of
  * the job. Endpoints that carry that answer return it on the resource (the
- * SWOT analysis payload's `can_edit`, for instance) and a component prefers
+ * resource payload's `can_edit`, for instance) and a component prefers
  * that answer where it exists. `resolvePermission` below is how the two are
  * combined without either one being forgotten.
  */
@@ -64,7 +64,6 @@ import type { Capability } from "@/lib/types";
 export const CAP = {
   editCompanyProfile: "edit_company_profile",
   editJobDescription: "edit_job_description",
-  editSwot: "edit_swot",
   createJob: "create_job",
   publishJob: "publish_job",
   viewCompanyJobs: "view_company_jobs",

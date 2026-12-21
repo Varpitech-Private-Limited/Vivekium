@@ -12,11 +12,6 @@
 //   [ Final Job Posting: the posting exactly as candidates will read it    ]
 //   [ Publish: the checklist (JD + Skills) and the one publish action      ]
 //   [ Assessment monitoring                                                ]
-//   [ Hiring intelligence (internal): the SWOT, outside the setup chain    ]
-//
-// THE SWOT IS NOT A SETUP STEP ANY MORE. It is internal hiring intelligence:
-// candidates never see it, publishing never waits on it, and it stays
-// editable after the freeze, when an edit changes nothing frozen.
 //
 // FROZEN (v10 point 4). The first genuine application snapshots the skills,
 // and from then on the JD document, the title, the experience band, the grade
@@ -83,7 +78,6 @@ import {
 import { PipelineFunnel } from "@/components/pipeline-status";
 import { PostingWindowBanner } from "@/components/posting-window";
 import { AssessmentRetentionPanel } from "@/components/assessment-retention-panel";
-import { JobSwotAnalysisPanel } from "@/components/job-swot-analysis";
 import { JobSkillsPanel, type SkillsOut } from "@/components/job-skills";
 import { FinalJobPostingPreview } from "@/components/job-posting";
 import {
@@ -266,12 +260,6 @@ export default function OrgJobDetailPage() {
   const canEditJd = hasCapability(CAP.editJobDescription);
   const canDecide = hasCapability(CAP.decideProfile);
   const canRenew = hasCapability(CAP.publishJob);
-  // The capability half of "may re-draft the skills": all three buckets. The
-  // Skills panel re-checks with the server's per-job answer.
-  const canRedraftSkills =
-    hasCapability(CAP.editMustHaveSkills) &&
-    hasCapability(CAP.editNiceToHaveSkills) &&
-    hasCapability(CAP.editBehaviouralCompetencies);
 
   const [job, setJob] = React.useState<Job | null>(null);
   // Distinguishes "the job has not arrived yet" from "the job could not be
@@ -300,12 +288,10 @@ export default function OrgJobDetailPage() {
   const gradeLocked = frozen || Boolean(setup?.grade_locked);
   /** The server's sentence for every frozen control, verbatim. */
   const frozenReason = setup?.frozen_reason?.trim() || undefined;
-  // Bumped when a SWOT save may have made a skills re-draft available.
+  // Bumped when a JD save may have started a skills draft.
   const [skillsReloadKey, setSkillsReloadKey] = React.useState(0);
   // Bumped whenever anything the publish checklist reads may have changed.
   const [checklistReloadKey, setChecklistReloadKey] = React.useState(0);
-  // Bumped by the SWOT panel's "Re-draft skills from the updated SWOT".
-  const [redraftSignal, setRedraftSignal] = React.useState(0);
   const refreshChecklist = React.useCallback(
     () => setChecklistReloadKey((key) => key + 1),
     []
@@ -954,13 +940,11 @@ export default function OrgJobDetailPage() {
       </Card>
 
       {/* The Skills step: what every candidate is assessed against and what
-          the posting lists by name. Drafted from the JD; a SWOT is optional
-          context. Read-only for everybody once frozen. */}
+          the posting lists by name. Drafted from the JD. Read-only for everybody once frozen. */}
       {job ? (
         <JobSkillsPanel
           jobId={job.id}
           reloadKey={skillsReloadKey}
-          redraftSignal={redraftSignal}
           onChanged={refreshChecklist}
           onLoaded={setSkillsView}
         />
@@ -987,62 +971,26 @@ export default function OrgJobDetailPage() {
         />
       ) : null}
 
-      {/* Hiring intelligence (internal): the SWOT, outside the setup chain.
-          It renders its own permission-aware states, so there is no
-          capability check here. A save never drafts skills; while unfrozen
-          it may OFFER a re-draft, which opens the Skills panel's own
-          confirmation, and once frozen the offer is withheld. */}
-      {job ? (
-        <section
-          aria-labelledby="hiring-intelligence-heading"
-          className="mt-10 border-t border-border pt-8"
-        >
-          <div className="mb-4 space-y-1">
-            <h2 id="hiring-intelligence-heading" className="text-heading">
-              Hiring intelligence (internal)
-            </h2>
-            <p className="max-w-prose text-sm">
-              Candidates never see this section, and it can be edited at any
-              time, including after the job is frozen.
-            </p>
-          </div>
-          <JobSwotAnalysisPanel
-            jobId={job.id}
-            onSaved={() => {
-              setSkillsReloadKey((key) => key + 1);
-              refreshChecklist();
-            }}
-            canRedraftSkills={canRedraftSkills && !frozen}
-            onRequestSkillsRedraft={() => setRedraftSignal((n) => n + 1)}
-          />
-        </section>
+      {/* The one monitoring setting. It stays editable after the freeze
+          (CONTRACT v10), so it sits after the posting chain, not inside it. */}
+      {job && canDecide ? (
+        <div className={cn("mb-6", tab !== "jd" && "hidden")}>
+          <HeldAssessmentsCard jobId={job.id} />
+        </div>
       ) : null}
 
-      {/* ── Candidates: a per-job summary; the table lives on the
-          org-wide Candidates page, filtered to this job. ─────────────── */}
-      {job ? (
-        <section aria-labelledby="job-candidates-heading" className="mt-10 border-t border-border pt-8">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
-            <div className="space-y-1">
-              <h2 id="job-candidates-heading" className="text-heading">
-                Candidates
-              </h2>
-              <p className="text-sm">
-                Where this job's applicants are in the hiring pipeline. Review,
-                match and invite them on the Candidates page.
-              </p>
-            </div>
-            <Button asChild variant="outline">
-              <Link href={`/org/candidates?job=${jobId}`}>View candidates</Link>
-            </Button>
-          </div>
-          <PipelineFunnel jobId={jobId} reloadKey={reloadKey} />
-          <p className="mt-4 text-sm">
-            <Link className="font-medium underline" href={`/org/jobs/${jobId}/vhint`}>
-              V-HINT Analysis: job settings and candidates
-            </Link>
-          </p>
-        </section>
+      {/* Everything below is the Candidates screen. Hidden rather than
+          unmounted so switching tabs does not refetch the table or lose a
+          recruiter's tick-box selection. */}
+      <div className={cn(tab !== "candidates" && "hidden")}>
+
+      {/* ── Databank upload (up to 25 resumes at once) ──────────────────── */}
+      {canUploadDatabank ? (
+        <DatabankUpload
+          jobId={jobId}
+          onUploaded={() => setReloadKey((k) => k + 1)}
+          className="mb-6"
+        />
       ) : null}
     </div>
   );

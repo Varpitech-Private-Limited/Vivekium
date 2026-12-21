@@ -41,7 +41,7 @@ Permissions are data in `role_permissions` plus a sparse per-user overlay; the m
 - **Candidate.** Owns one reusable profile and a main resume; applies through a public link; assessed only after an invitation.
 - **Business-development user.** `manage_bd_leads`, `view_bd_customers`, `use_ai_reach`; no access to customer hiring data.
 
-Who may do what in job preparation and publishing is **decided, pending** (J-10 to J-16): see section 6.
+Who may do what in job preparation and publishing is **decided, pending** (J-10 to J-15): see section 6.
 
 ## 4. End-to-end journey
 
@@ -72,9 +72,9 @@ Detail and the state tables: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.
 
 **Job inputs.** Title, one job level (Entry Level, Junior, Managerial, Leadership, CXO; the assessment budget grade is derived from it), experience band (at most five years wide), reporting-to option, annual pay range, work mode and location (shown on the public JD), the hiring team (Recruiter, Hiring Manager, HR Head and Functional Head, each a name and an email, internal only and never on a public or candidate payload), department (picked from the company's departments), the company-profile snapshots, and a canonical Markdown JD with seven stable sections (Description, Role, Responsibilities, Accountabilities, Education, Skills, Experience). `POST /jobs` always saves a draft; a template JD is labelled a template until edited.
 
-**Skills.** Sutra drafts Skills from the JD (and the saved SWOT and Company Profile when present). The team edits and saves them: Must-have, Nice-to-have and Behavioural, at most five per bucket. Nobody sees a matrix, a weight, a priority or a per-skill grade. Saving writes a hidden role summary and freezes nothing yet.
+**Skills.** Sutra drafts Skills from the JD (and the Company Profile when present). The team edits and saves them: Must-have, Nice-to-have and Behavioural, at most five per bucket. Nobody sees a matrix, a weight, a priority or a per-skill grade. Saving writes a hidden role summary and freezes nothing yet.
 
-**SWOT.** Internal hiring intelligence AI-drafted and human-owned. Never shown to a candidate. **Decided, pending (J-16):** it may be written and edited before or after publishing, a saved SWOT is mandatory before assessment, and it freezes when the first assessment starts.
+**Final Job Posting.** The JD, the grade and experience band in words and the company narrative are previewed before publish and are what candidates see, with the JD's own AI-written Skills section. The Must-have, Nice-to-have and Behavioural skill matrix is internal and is never on a candidate-facing or public page nor in this preview (W-56). No priorities, evidence lines or role summary.
 
 **Final Job Posting.** The JD, a facts row (job level, pay range, work mode and location, experience band) and the company narrative are previewed before publish and are what candidates see, with the JD's own AI-written Skills section. The Must-have, Nice-to-have and Behavioural skill matrix is internal, like the SWOT, and is never on a candidate-facing or public page nor in this preview (W-56). No priorities, evidence lines or role summary.
 
@@ -162,4 +162,4 @@ Google or email and password through Firebase; the backend exchanges the verifie
 - Interview rounds are stored; feedback and round-completion tooling are thinner than scheduling.
 - Inbound reply email is inert on pilot; speech transcription is off until enabled.
 - AI fallbacks keep work moving; they do not replace human review of a hiring decision.
-- Decided but not built: the approval flow, SWOT timing, coding without a sandbox, the retrieval injection screen. Proposed: the Yukti five-part model. Unresolved: [../decisions/OPEN.md](../decisions/OPEN.md).
+- Decided but not built: the approval flow, coding without a sandbox, the retrieval injection screen. Proposed: the Yukti five-part model. Unresolved: [../decisions/OPEN.md](../decisions/OPEN.md).

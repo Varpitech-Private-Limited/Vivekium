@@ -216,11 +216,6 @@ STANDARD_BENIGN_EXPLANATIONS: dict[str, tuple[str, ...]] = {
         "The conclusion draws on several pieces jointly, none of which carries "
         "it alone.",
     ),
-    detector.AXIS_JD_VS_SWOT: (
-        "The JD was drafted before the SWOT session and the session refined it.",
-        "The hiring manager and the recruiter are describing the same need in "
-        "different vocabulary.",
-    ),
     detector.AXIS_DRAFT_VS_STATE: (
         "The draft was generated from an earlier snapshot of the state.",
         "The phrasing differs while the substance does not.",

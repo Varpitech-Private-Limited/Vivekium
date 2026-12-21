@@ -3,7 +3,7 @@
 WHAT THESE TWO ANSWER
 -----------------------
 `is_observable` answers "is this a statement of something somebody could have
-watched happen", which is Runbook 18.5 rule 3's bar for a SWOT requirement and
+watched happen", which is Runbook 18.5 rule 3's bar for a role-intake requirement and
 the same bar Sutra holds a generated competency statement to. `prohibited_in`
 answers "does this rest on a protected attribute", which is Runbook 12.3.
 

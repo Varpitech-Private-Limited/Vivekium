@@ -136,7 +136,7 @@
       "risk": "read"
     },
     {
-      "digest": "743317c812d791d9b07f139bb2da39725a5574712e058ac09d8f7623cab96419",
+      "digest": "3afc3c8fe6410c8230dedffa4650dbb10b14d9a0f973810d64e555be86f03752",
       "granted_to": [
         "interviewer",
         "ppi_report",
@@ -245,15 +245,14 @@
       "risk": "read"
     },
     {
-      "digest": "928b5ae01943e8108e99c1ce7dcdc11329b78b958d4050f1b7fbf422ded9224d",
+      "digest": "c6bb991c10c7e7a4082154b4a024432345443e20caf3cef7807d5b303f44edc7",
       "granted_to": [
         "email",
         "interviewer",
         "ppi_report",
         "probe",
         "ranking",
-        "skills",
-        "swot"
+        "skills"
       ],
       "input_schema": {
         "additionalProperties": false,
@@ -692,7 +691,7 @@
       "risk": "read"
     },
     {
-      "digest": "883a220907acbd9e0ad050366b4133cdd1d589183eb87b0bd1d14dc7efb67f12",
+      "digest": "1ec5fd9d69293346bade0a5bbfd4d77c04f27a564c70f95d27be9648e2541201",
       "granted_to": [
         "email",
         "interviewer",
@@ -700,8 +699,7 @@
         "probe",
         "ranking",
         "scoring",
-        "skills",
-        "swot"
+        "skills"
       ],
       "input_schema": {
         "additionalProperties": false,
@@ -763,5 +761,5 @@
       "risk": "read"
     }
   ],
-  "tools_digest": "57a607591ea0fcd70366da15982884bb9196afbf55e12fb33ffee96b3c60a6f5"
+  "tools_digest": "784460825061b29d8cdba0876de136159516d3bd766d5e6e06892aaf4aa20761"
 }

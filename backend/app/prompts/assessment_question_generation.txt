@@ -6,7 +6,7 @@
 # Renamed from ppi_candidate_questions_system on 2026-09-25 (version 1 there),
 # when generation moved onto the skills contract: the input is now the
 # contract's skills with their hidden evidence lines and the role summary,
-# never the job description, the SWOT or anything carrying compensation.
+# never the job description or anything carrying compensation.
 #
 # Loaded through app/prompts/registry.py. This prompt takes NO placeholders:
 # everything that varies arrives in the user message as JSON, so the text below
