@@ -706,7 +706,7 @@ async def _records(ctx: Context, metric: Metric) -> tuple[list[dict[str, Any]], 
         where += f" AND {metric.num}"
     elif metric.shape == "ratio":
         where += f" AND {metric.den} > 0"
-    value = _value_sql(ctx, metric)
+    value = _value_sql(ctx, metric) if metric.shape in ("ratio", "duration", "sum") else ""
     relation = metric.relation
     label = {
         "slots": "'Position ' || x.number", "reqs": "x.job_title", "recruiters": "x.recruiter_name",
@@ -730,13 +730,7 @@ async def _records(ctx: Context, metric: Metric) -> tuple[list[dict[str, Any]], 
             f"{due} AS due_at, {ended} AS ended_at, {at} AS at, count(*) OVER () AS total "
             f"FROM {relation} x LEFT JOIN job_candidate_links l ON l.id = x.link_id "
             f"LEFT JOIN candidates c ON c.id = l.candidate_id "
-            f"WHERE {where} ORDER BY {at} DESC NULLS LAST, x.job_id, 3 LIMIT {RECORDS_LIMIT}"
-            if relation != "parameters" else
-            f"{_with(ctx, {relation})} SELECT x.job_id, x.job_title, {label} AS label, {state} AS state, "
-            f"NULL::float8 AS value, NULL::float8 AS den, NULL AS due_at, NULL AS ended_at, {at} AS at, "
-            f"count(*) OVER () AS total FROM {relation} x LEFT JOIN job_candidate_links l ON l.id = x.link_id "
-            f"LEFT JOIN candidates c ON c.id = l.candidate_id WHERE {where} "
-            f"ORDER BY {at} DESC NULLS LAST, x.job_id, 3, 4 LIMIT {RECORDS_LIMIT}",
+            f"WHERE {where} ORDER BY {at} DESC NULLS LAST, x.job_id, 3, 4 LIMIT {RECORDS_LIMIT}",
         )
     ).mappings().all()
     return (

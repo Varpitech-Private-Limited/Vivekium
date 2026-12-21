@@ -311,7 +311,7 @@ def _number(label: str, value: Any, *, whole: bool = False) -> float | int:
 
 def _text(label: str, value: Any) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise ConfigurationRefused(f"{label} is missing.")
+        raise ConfigurationRefused(f"Fill in: {label}.")
     cleaned = " ".join(value.split()).replace(EM_DASH, "-")
     if len(cleaned) > 1000:
         raise ConfigurationRefused(f"{label} is too long.")
@@ -362,7 +362,7 @@ def clean_values(kind: Kind, values: dict[str, Any], currency: str) -> dict[str,
         value = values.get(item.key)
         if value is None or value == "" or value == []:
             if item.required:
-                raise ConfigurationRefused(f"{item.label} is missing.")
+                raise ConfigurationRefused(f"Fill in: {item.label}.")
             continue
         cleaned[item.key] = _clean_field(item, value)
     if kind.is_money:

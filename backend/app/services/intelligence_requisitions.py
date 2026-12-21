@@ -556,6 +556,14 @@ async def _change_positions(
 # ── Reading ──────────────────────────────────────────────────────────────────
 
 
+def options(config: hr_config.Configuration) -> dict[str, Any]:
+    """The names a requisition form offers."""
+    return {
+        "priorities": config.priorities(config.conventions.today()),
+        "channels": [{"value": key, "label": label} for key, label in hr_config.CHANNELS.items()],
+    }
+
+
 async def read(session: AsyncSession, job_id: uuid.UUID, *, can_edit: bool, show_pay: bool) -> dict[str, Any]:
     """The requisition panel: facts, completeness, positions, owners and changes."""
     job = (
@@ -609,7 +617,6 @@ async def read(session: AsyncSession, job_id: uuid.UUID, *, can_edit: bool, show
             return None
         return value
 
-    today = config.conventions.today()
     return {
         "job_id": job_id,
         "job_title": job["title"],
@@ -641,8 +648,7 @@ async def read(session: AsyncSession, job_id: uuid.UUID, *, can_edit: bool, show
             }
             for c in changes
         ],
-        "priorities": config.priorities(today),
-        "channels": [{"value": key, "label": label} for key, label in hr_config.CHANNELS.items()],
+        **options(config),
         "currency": config.conventions.currency,
         "can_edit": can_edit,
     }

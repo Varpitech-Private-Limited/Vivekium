@@ -544,8 +544,8 @@ FIELDS: tuple[hr_config.Field, ...] = (
     hr_config.Field("spent_on", "Date", "date"),
     hr_config.Field("job_id", "Job", "select", required=False, options=(),
                     hint="Leave empty only for another recruitment expense shared by several jobs."),
-    hr_config.Field("link_id", "Application", required=False,
-                    hint="The person an agency fee or referral payout is for."),
+    hr_config.Field("link_id", "Person hired", "select", required=False, options=(),
+                    hint="Who an agency fee or referral payout is for."),
     hr_config.Field("channel", "Sourcing channel", "select", required=False, options=tuple(CHANNELS.items())),
     hr_config.Field("allocation_method", "How is it shared between jobs?", "select", required=False,
                     options=tuple(hr_config.ALLOCATION_METHODS.items()), hint="Only when no job is chosen."),
@@ -617,6 +617,22 @@ async def void(
     return done.first() is not None
 
 
+async def _hired(ctx: engine.Context) -> list[dict[str, str]]:
+    """People with an accepted offer or a joining, on the jobs this reader may see."""
+    rows = (
+        await engine._run(
+            ctx,
+            "SELECT o.job_candidate_link_id AS id, COALESCE(c.full_name, 'Candidate') AS name, j.title "
+            f"{intelligence_requisitions.JOB_FROM} JOIN application_offers o ON o.job_id = j.id "
+            "JOIN job_candidate_links l ON l.id = o.job_candidate_link_id "
+            "LEFT JOIN candidates c ON c.id = l.candidate_id "
+            f"WHERE {ctx.job_where} AND (o.accepted_on IS NOT NULL OR o.joined_on IS NOT NULL) "
+            "ORDER BY o.joined_on DESC NULLS FIRST, 2, 1 LIMIT 500",
+        )
+    ).mappings().all()
+    return [{"value": str(row["id"]), "label": f"{row['name']}, {row['title']}"} for row in rows]
+
+
 async def listing(session: AsyncSession, user: Any, *, can_edit: bool) -> dict[str, Any]:
     """Expenses on the jobs this reader may see; shared ones only for an editor."""
     ctx = await engine.context(session, user, engine.Filters())
@@ -634,11 +650,12 @@ async def listing(session: AsyncSession, user: Any, *, can_edit: bool) -> dict[s
             "ORDER BY e.spent_on DESC, e.created_at DESC, e.id LIMIT 500",
         )
     ).mappings().all()
-    jobs = (await engine.filter_choices(session, user))["jobs"]
-    fields = [f.out() for f in FIELDS]
-    next(f for f in fields if f["key"] == "job_id")["options"] = jobs
+    fields = {f.key: f.out() for f in FIELDS} if can_edit else {}
+    if can_edit:
+        fields["job_id"]["options"] = (await engine.filter_choices(session, user))["jobs"]
+        fields["link_id"]["options"] = await _hired(ctx)
     return {
-        "fields": fields,
+        "fields": list(fields.values()),
         "items": [
             dict(row) | {
                 "amount": float(row["amount"]),

@@ -15,7 +15,9 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, get_tenant_db, require_capability, require_organisation_wide
+from app.api.deps import (
+    CurrentUser, get_current_user, get_tenant_db, require_capability, require_organisation_wide,
+)
 from app.api.jobs import (
     REQUISITION_REFUSAL, _get_visible_job, _may_edit_requisition, _save_requisition,
 )
@@ -245,6 +247,17 @@ async def void_expense(
 
 
 # ── A job's requisition ──────────────────────────────────────────────────────
+
+
+@router.get("/requisition-options")
+async def requisition_options(
+    user: CurrentUser = Depends(get_current_user), session: AsyncSession = Depends(get_tenant_db)
+) -> dict[str, Any]:
+    """The names the Create Job form offers. For whoever may write a job; no amounts."""
+    for capability in (caps.CREATE_JOB, caps.EDIT_JOB_DESCRIPTION):
+        if await rbac.has_capability(session, user.tenant_id, user.role, capability, user.user_id):
+            return intelligence_requisitions.options(await intelligence_config.load(session, user.tenant_id))
+    raise HTTPException(status_code=403, detail=f"Not permitted: {caps.CREATE_JOB}")
 
 
 async def _requisition(session: AsyncSession, user: CurrentUser, job_id: uuid.UUID) -> dict[str, Any]:
