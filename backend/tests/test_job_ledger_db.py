@@ -540,3 +540,37 @@ async def test_a_worker_heard_from_after_the_lease_is_not_failed_as_lost(factory
     report = await sweep_with(factory, redrive)
     assert (await bypass_read(factory, slow)).state == "running"
     assert (report.failed, report.lost, report.skipped) == (0, 0, [str(slow)])
+
+
+@pytest.mark.parametrize("breaks", [False, True])
+async def test_a_run_whose_claim_failed_still_records_how_it_ended(
+    factory, monkeypatch, breaks
+) -> None:
+    """The ledger was unreachable for the claim only. Left `queued`, the row
+    would be re-driven by the sweep and the finished work done twice."""
+    from app.workers import runtime
+    from app.workers.registry import task
+
+    name = f"pickready.test_ledger_outage_{breaks}"
+
+    def body():
+        if breaks:
+            raise runtime.PermanentTaskFailure("wrong input")
+
+    task(name=name, queue=dispatch.Queue.DATA_DUTIES, rls="bypass", rls_reason="test probe")(body)
+    job_id = await seed(factory, kind=name, route="lambda")
+
+    async def claim(session, run_id):
+        raise ConnectionError("ledger unreachable")
+
+    monkeypatch.setattr(jobs, "claim", claim)
+    message = {"task": name, "run_id": str(job_id), "args": [], "kwargs": {}}
+    if breaks:
+        with pytest.raises(runtime.PermanentTaskFailure):
+            await asyncio.to_thread(runtime.run_task, message)
+    else:
+        await asyncio.to_thread(runtime.run_task, message)
+    row = await bypass_read(factory, job_id)
+    assert (row.state, row.failure_class) == (
+        ("failed", "permanent") if breaks else ("succeeded", None)
+    )

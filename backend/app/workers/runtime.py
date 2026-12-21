@@ -393,7 +393,8 @@ def _ledger(fn, *args, **kwargs):
     A ledger outage is logged and reported as None, never raised: the ledger
     describes the work and must not be able to fail it. The cost of that choice
     is stated where it bites: a claim that could not be made lets the task run
-    UNTRACKED, so duplicate-delivery protection is absent for that run only.
+    WITHOUT the duplicate-delivery guard. Its outcome is still recorded, so the
+    sweep does not run finished work again.
     """
 
     async def _go():
@@ -464,10 +465,12 @@ def run_task(
     if verdict == jobs.DUPLICATE:
         logger.warning("taskrun.duplicate_skipped task=%s run_id=%s", name, run_id)
         return None
-    tracked = verdict == jobs.CLAIMED
+    # None is a claim the ledger could not answer: the row may well exist, so the
+    # run still heartbeats and records its end. UNTRACKED has no row to write.
+    tracked = bool(run_id) and verdict != jobs.UNTRACKED
     # W-34: a company's paid AI work over its daily or simultaneous-jobs cap
     # goes back to the ledger with a retry time, before anything is paid for.
-    if tracked and name in ai_caps.CAPPED_KINDS:
+    if verdict == jobs.CLAIMED and name in ai_caps.CAPPED_KINDS:
         if _ledger(ai_caps.admit, run_id, name) not in (None, ai_caps.ADMITTED):
             return None
     heartbeat = _Heartbeat(run_id) if tracked else None
