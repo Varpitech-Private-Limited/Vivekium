@@ -160,3 +160,27 @@ async def test_a_job_with_no_company_is_never_capped(world) -> None:
                     await s.execute(
                         text("DELETE FROM background_jobs WHERE id = :i"), {"i": str(run_id)}
                     )
+
+
+async def test_candidate_uploads_never_share_one_company_limit(world) -> None:
+    """`superadmin_scope` pins the all-zero tenant and `tenant_id` defaults to
+    that setting, so every candidate's own upload carries the same non-company."""
+    factory, _ = world
+    now = datetime.now(timezone.utc)
+    ids = []
+    try:
+        for state in ("succeeded", "succeeded", "running", "running"):
+            run_id = await _job(factory, None, state=state, started_at=now)
+            ids.append(run_id)
+        # The value a candidate route really stores, not NULL.
+        assert (await _row(factory, ids[-1])).tenant_id == uuid.UUID(int=0)
+        assert await _admit(factory, ids[-1]) == ai_caps.ADMITTED
+        assert (await _row(factory, ids[-1])).state == "running"
+    finally:
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    await s.execute(
+                        text("DELETE FROM background_jobs WHERE id = ANY(:ids)"),
+                        {"ids": [str(i) for i in ids]},
+                    )

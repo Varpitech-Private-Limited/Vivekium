@@ -41,6 +41,7 @@ from app.models.bgv_verification import (
     VERIFICATION_VERIFIED,
 )
 from app.models.email_log import EMAIL_TYPE_BGV_NOTICE, EMAIL_TYPE_BGV_VERIFICATION
+from app.services import locks
 
 logger = logging.getLogger(__name__)
 
@@ -359,7 +360,7 @@ async def _hiring_manager(session: AsyncSession, run_id: Any) -> dict | None:
 
 
 async def _send_notice(
-    session: AsyncSession, run_id: Any, *, subject: str, lines: list[str], dedupe_key: str | None
+    session: AsyncSession, run_id: Any, *, subject: str, lines: list[str], dedupe_key: str
 ) -> bool:
     from app.services import email_outbox
 
@@ -460,7 +461,12 @@ async def sweep(session: AsyncSession, *, now: datetime | None = None) -> dict[s
 
     The session must be in a bypass scope (one run reads every tenant's
     runs). Does not commit; the task does, once, so a failure sends nothing.
+
+    One sweep at a time, held to the caller's commit. A second one WAITS and
+    then reads the first one's stamps: the nightly run and the one-time runs
+    overlap, and returning instead would lose the notice this run came for.
     """
+    await locks.advisory_xact_lock(session, SWEEP_TASK, "all")
     moment = now or datetime.now(timezone.utc)
     counts = {"stopped": 0, "requests": 0, "notices": 0, "summaries": 0}
 
@@ -544,7 +550,8 @@ async def sweep(session: AsyncSession, *, now: datetime | None = None) -> dict[s
             run_id,
             subject="Background verification: a previous employer replied",
             lines=[_employer_line(row, stopped=False, day0=day0) for row in rows],
-            dedupe_key=None,
+            # The oldest reply names the notice: a reply is in one notice only.
+            dedupe_key=f"bgv_notice:{run_id}:{rows[0]['id']}",
         )
         await session.execute(
             text("UPDATE bgv_verifications SET notice_sent_at = :now WHERE id = ANY(:ids)"),

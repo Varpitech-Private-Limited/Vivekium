@@ -31,6 +31,7 @@ need limiting on their own.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import datetime, time, timedelta, timezone
 
 from sqlalchemy import text
@@ -91,7 +92,9 @@ async def admit(session: AsyncSession, run_id: str, kind: str) -> str:
             {"id": str(run_id)},
         )
     ).scalar_one_or_none()
-    if tenant_id is None:
+    # `superadmin_scope` pins the all-zero tenant and the column defaults to that
+    # setting, so a candidate's own upload is stored under it, not as NULL.
+    if tenant_id is None or tenant_id == uuid.UUID(int=0):
         return ADMITTED
 
     await locks.advisory_xact_lock(session, _LOCK, tenant_id)
