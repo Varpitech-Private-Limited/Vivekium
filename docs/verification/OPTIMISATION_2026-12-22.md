@@ -4,6 +4,8 @@
 
 These figures compare the code before and after on one machine. They are not the production targets of [../architecture/RELIABILITY_PERFORMANCE.md](../architecture/RELIABILITY_PERFORMANCE.md) section 2, which remain unmeasured, and they include no cold start.
 
+**Library versions.** The workstation's virtual environment holds FastAPI 0.139.2 and Starlette 1.3.1, older than the lock (`backend/requirements.txt`: 0.168.1 and 1.10.0) that CI and the images install. The local suites ran on the older pair; CI ran the same commits on the locked pair. The commit-order defect and its fix were shown on both: a bare ASGI probe on 0.168.1 prints the dependency exit after the last response byte by default, and before the first with `scope="function"`.
+
 ## Defects fixed, each with a test that fails on the old code
 
 | Area | Defect | Test |
