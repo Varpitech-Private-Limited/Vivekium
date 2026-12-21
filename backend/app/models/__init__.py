@@ -1,5 +1,6 @@
 """All SQLAlchemy models, mirroring ESD §4. Import from here so Base.metadata
 sees every table (Alembic autogenerate, tests)."""
+from app.models.access import ApprovalRequest, TenantAccessPolicy, TenantRoleCeiling
 from app.models.base import Base
 from app.models.assessment import (
     AssessmentAnswer,
@@ -200,6 +201,9 @@ __all__ = [
     "COMMERCIAL_DOCUMENT_TYPES",
     "Company",
     "CompanyRegistration",
+    "ApprovalRequest",
+    "TenantAccessPolicy",
+    "TenantRoleCeiling",
     "DemoBooking",
     "ComplianceDocument",
     "DOCUMENT_GROUPS",
