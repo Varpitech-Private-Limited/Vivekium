@@ -16,6 +16,7 @@ from app.main import app
 from app.models.enums import Role
 from app.services import capabilities as caps
 from app.services import job_access
+from app.services.vhint import spec
 from tests.dashboard_world import caller, no_permission_cache  # noqa: F401
 from tests.direct_upload_fixtures import FakeUploads
 from tests.job_access_world import API, V2, World, add, sql, team, world  # noqa: F401
@@ -466,6 +467,22 @@ def test_a_recommendation_does_not_answer_with_the_report(world: World) -> None:
     assert given.status_code == 200, given.text
     assert set(given.json()) == {"job_id", "decision", "can_decide"}
     assert given.json()["decision"]["choice"] == "Hold"
+    # Whatever they choose, the refusal is the same: it must not say which word agrees.
+    said = {
+        (answer.status_code, answer.text)
+        for answer in (
+            world.call("cxo", "POST", f"{path}/manager-decision", json={"decision": word}) for word in spec.DECISIONS
+        )
+    }
+    assert len(said) == 1 and said.pop()[0] == 422
+
+
+def test_downloading_the_analysis_takes_the_right_to_read_it(world: World) -> None:
+    world.analysis()
+    world.assign("recruiter", "recruiter", view_candidate_reports=False)
+    for document in ("pdf", "qa-pdf"):
+        refused = world.call("recruiter", "GET", f"{V2}/vhint/links/{world.link}/{document}")
+        assert refused.status_code == 403 and "view_candidate_reports" in refused.json()["detail"]
 
 
 def test_the_candidate_table_shows_no_grade_and_no_order_by_grade(world: World) -> None:

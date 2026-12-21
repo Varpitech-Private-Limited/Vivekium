@@ -469,6 +469,9 @@ async def download_analysis_pdf(
 ) -> Response:
     """The Analysis, holding what this reader sees on the page: the detail and
     the BGV section each only for those who may read them."""
+    await job_access.require_route(
+        session, user, caps.VIEW_CANDIDATE_REPORTS, {"link_id": link_id}
+    )
     return await _download(session, user, request, link_id, document="analysis")
 
 
@@ -481,9 +484,8 @@ async def download_qa_pdf(
 ) -> Response:
     """The Q and A report: each answer with its V-HINT remark. The answers are
     the detailed analysis, so a copy of them needs both permissions."""
-    await job_access.require_route(
-        session, user, caps.VIEW_DETAILED_ANALYSIS, {"link_id": link_id}
-    )
+    for needed in (caps.VIEW_CANDIDATE_REPORTS, caps.VIEW_DETAILED_ANALYSIS):
+        await job_access.require_route(session, user, needed, {"link_id": link_id})
     return await _download(session, user, request, link_id, document="qa")
 
 
@@ -503,6 +505,12 @@ async def record_decision(
     if body.decision not in spec.DECISIONS:
         raise HTTPException(status_code=422, detail="Choose one of the listed decisions.")
     reason = (body.reason or "").strip() or None
+    if reason is None and not await job_access.allows(
+        session, user, caps.VIEW_CANDIDATE_REPORTS, link.job_id
+    ):
+        # Asked every time: asking only on a difference would tell somebody who
+        # may not read the Analysis what it recommends.
+        raise HTTPException(status_code=422, detail="Give a short reason for your decision.")
     if reason is None and _AGREES[analysis.recommendation] != body.decision:
         raise HTTPException(
             status_code=422,
