@@ -56,7 +56,7 @@ def test_every_session_dependency_ends_before_the_response() -> None:
         for dependant in _tree(route.dependant):
             if _yields_a_session(dependant.call):
                 checked += 1
-                if dependant.computed_scope != "function":
+                if dependant.scope != "function":
                     late.append(f"{path}: {dependant.call.__name__}")
     assert checked > 300, "the sweep no longer finds the session dependencies"
     assert late == []
