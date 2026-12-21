@@ -238,7 +238,7 @@ def test_research_saves_the_facts_dispatches_and_is_polled_by_its_owner(
     draft = ready.json()
     assert draft["status"] == "ready" and not draft["degraded"]
     assert draft["about_company"].startswith("Profile Alpha Labs builds")
-    assert "https://alpha-labs.example/" in draft["sources"]
+    assert draft["sources"].count("https://alpha-labs.example/") == 1
     # The draft is never applied by the research.
     assert rows("SELECT about_company FROM companies WHERE tenant_id = :t", t=world.tenant) in ([], [{"about_company": None}])
     # Another company polling the same id is told nothing exists.

@@ -291,7 +291,7 @@ def _create_job(app_client: Application, ctx: ScenarioContext) -> None:
         f"{V1}/jobs",
         json={
             "title": "Staff Platform Engineer",
-            "grade": "non_managerial",
+            "grade": "Entry Level",
             # The JD DOCUMENT is the one input; the per-section `jd` went with
             # the Vivekium release and `publish` is a separate route behind
             # the three-step gate, so neither is sent.
@@ -987,17 +987,13 @@ def _open_the_assessment(app_client: Application, ctx: ScenarioContext) -> int:
         "GET",
         f"{V2}/assessments/conversations/links/{link}/consent",
     )
-    items = (
-        terms.body.get("consent", {}).get("items", [])
-        if isinstance(terms.body, Mapping)
-        else []
-    )
     app_client.request(
         ctx,
         "accept_the_assessment_consent",
         "POST",
         f"{V2}/assessments/conversations/links/{link}/consent",
-        json={"consent_keys": [str(item.get("key")) for item in items]},
+        # One agreement to the Terms and the Privacy Policy (W-60).
+        json={"agreed": True},
     )
     opened = app_client.request(
         ctx,

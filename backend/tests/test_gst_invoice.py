@@ -16,7 +16,7 @@ from app.models.billing import CreditPurchase
 from app.models.tenant import Tenant
 from app.services import credit_packs, gst_invoice
 from app.services.gst_invoice import (
-    BillTo, InvoiceConfigError, LineInput, amount_in_words, build_invoice, money,
+    BillTo, LineInput, amount_in_words, build_invoice, money,
 )
 
 #: price excluding GST, grand total: the five C-11 plans.
@@ -124,10 +124,10 @@ def _settings(environment: str, **values) -> Settings:
     )
 
 
-def test_production_refuses_to_print_an_invoice_without_the_supplier_identifiers() -> None:
-    with pytest.raises(InvoiceConfigError) as refused:
-        gst_invoice.supplier_from_settings(_settings("production", readypick_gstin="x"))
-    assert "INVOICE_SAC_CODE" in str(refused.value) and "READYPICK_GSTIN" not in str(refused.value)
+def test_production_without_the_supplier_identifiers_still_prints_and_logs_the_gap(caplog) -> None:
+    supplier = gst_invoice.supplier_from_settings(_settings("production", readypick_gstin="x"))
+    assert (supplier.gstin, supplier.sac) == ("x", "")
+    assert "INVOICE_SAC_CODE" in caplog.text and "READYPICK_GSTIN" not in caplog.text
     assert gst_invoice.supplier_from_settings(_settings("production", **FULL)).gstin == FULL["readypick_gstin"]
 
 

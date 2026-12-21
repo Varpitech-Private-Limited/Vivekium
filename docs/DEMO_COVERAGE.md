@@ -25,6 +25,7 @@ This table lists every real page and the demo page that stands in for it. `node 
 | `/portal/updates` | built | `/demo-sim/candidate/updates` | Notifications, read and unread |
 | `/portal/profile` | built | `/demo-sim/candidate/profile` | Resume, every profile section, background verification. Account, theme, retention and deletion are in `/demo-sim/candidate/settings`; consents and the data copy are in `/demo-sim/candidate/privacy` (Privacy Consent) |
 | `/apply/[job_uuid]` | built | `/demo-sim/candidate/jobs/[id]` | JD, company, resume step, confirm and submit |
+| `/portal/apply/[job_uuid]` | built | `/demo-sim/candidate/jobs/[id]` | Profile-first apply: complete the profile (autofill from the resume), then apply |
 | `/assessments/invite/[token]` | built | `/demo-sim/candidate/assessment/[id]` | The link in the Action needed email opens the assessment |
 | `/keep-profile/[token]` | built | `/demo-sim/candidate/settings` | Keep my profile, and confirm again today |
 
@@ -60,6 +61,7 @@ The demo adds `/demo-sim/company/emails`, the inbox of whoever is viewing.
 | `/org/intelligence/[key]` | built | `/demo-sim/company/intelligence/[key]` | One dashboard: sample readings, formula and bands, or why there is no data |
 | `/org/leadership` | built | `/demo-sim/company/leadership` | A leader's three fields (goals, requirements, the ideal person) for the company or one department, sample draft, versions, lines not used, every leader's latest |
 | `/org/hiring-team` | built | `/demo-sim/company/hiring-team` | Hiring Team: departments (add, rename, remove, refused while somebody heads one), team and audit log. Invite with a role and a title in the company's own words, accept, edit, role, permissions, deactivate, reactivate, transfer ownership. A role without the permission sees why |
+| `/org/staff` | built | `/demo-sim/company/hiring-team` | Redirects to the Hiring Team page (renamed 2026-12-21) |
 | `/org/profile` | built | `/demo-sim/company/profile` | Company details, JD sections, research with an invented draft, branding |
 | `/org/billing` | built | `/demo-sim/company/billing` | Balance, three month rollover, five plans with a simulated purchase, Trial once, usage statement, invoice view, a control that lets a month pass |
 | `/org/compliance` | built | `/demo-sim/company/compliance` | Six document slots. Any chosen file becomes a sample page |
@@ -94,4 +96,5 @@ The demo adds `/demo-sim/company/emails`, the inbox of whoever is viewing.
 | `/portal/privacy` | built | `/demo-sim/candidate/privacy` | Privacy Consent: Accept or Reject per consent, and a PDF copy of the candidate's data |
 | `/report` | public | | Reading only |
 | `/terms` | public | | Legal text that applies to the real service only |
+| `/privacy` | public | | Legal text that applies to the real service only |
 | `/why` | public | | Reading only |

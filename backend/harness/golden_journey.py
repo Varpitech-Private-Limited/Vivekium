@@ -651,7 +651,7 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
         f"{V1}/jobs",
         json={
             "title": "Settlement Platform Engineer",
-            "grade": "non_managerial",
+            "grade": "Entry Level",
             "jd_markdown": JD_MARKDOWN,
             "experience_min_years": 4,
             "experience_max_years": 8,
@@ -748,12 +748,12 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
         "read_consent", "GET", f"{ASSESS}/conversations/links/{state.link}/consent"
     )
     _expect("read_consent", status, body, 200)
-    keys = [str(item["key"]) for item in body["consent"]["items"]]
+    # One agreement to the Terms and the Privacy Policy (owner, 2026-12-21, W-60).
     status, body = client.call(
         "accept_consent",
         "POST",
         f"{ASSESS}/conversations/links/{state.link}/consent",
-        json={"consent_keys": keys},
+        json={"agreed": True},
     )
     _expect("accept_consent", status, body, 200)
     gate("proctoring_opened", state)
