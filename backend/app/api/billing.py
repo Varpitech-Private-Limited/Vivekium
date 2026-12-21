@@ -39,6 +39,7 @@ from app.api.deps import (
     get_tenant_db,
     require_capability,
 )
+from app.core import config
 from app.core.config import get_settings
 from app.core.db import get_session
 from app.models.billing import (
@@ -139,10 +140,10 @@ async def monthly_charges(
 
 
 async def _invoice_pdf(invoice: gst_invoice.Invoice) -> bytes:
-    """Rendered off the event loop, from values alone: no row reaches the thread."""
-    return await run_in_threadpool(
-        gst_invoice.render_pdf, invoice, gst_invoice.supplier_from_settings(get_settings())
-    )
+    """Rendered off the event loop, from values alone: no row reaches the thread.
+    The settings are read where they live, as the services read them."""
+    supplier = gst_invoice.supplier_from_settings(config.get_settings())
+    return await run_in_threadpool(gst_invoice.render_pdf, invoice, supplier)
 
 
 @router.get("/monthly/charges/{charge_id}/invoice")
