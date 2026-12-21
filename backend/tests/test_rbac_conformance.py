@@ -45,7 +45,7 @@ from app.api import deps
 from app.core.security import AUDIENCE_ORG, create_access_token
 from app.models.enums import Role
 from app.services import capabilities as caps
-from app.services import rbac
+from app.services import job_access, rbac
 from app.services.capabilities import Invariant
 from app.services.hiring_pipeline import JobLifecycleState
 
@@ -69,6 +69,11 @@ USERS: dict[Role, uuid.UUID] = {
     Role.ceo: uuid.UUID("00000000-0000-4000-8000-000000000007"),
     Role.md: uuid.UUID("00000000-0000-4000-8000-000000000008"),
     Role.functional_head: uuid.UUID("00000000-0000-4000-8000-000000000009"),
+    # Owner specification 2026-12-21.
+    Role.chro: uuid.UUID("00000000-0000-4000-8000-000000000010"),
+    Role.cxo: uuid.UUID("00000000-0000-4000-8000-000000000011"),
+    Role.coordinator: uuid.UUID("00000000-0000-4000-8000-000000000012"),
+    Role.bgv_officer: uuid.UUID("00000000-0000-4000-8000-000000000013"),
 }
 
 #: The Functional Head's department. Every fixture job sits in it, so each
@@ -98,13 +103,17 @@ JOB_NONEXISTENT = uuid.UUID("33333333-0000-4000-8000-000000000009")
 
 ASSIGNMENTS_ON_ASSIGNED_JOB: frozenset[tuple[str, str]] = frozenset(
     {
-        (rbac.ASSIGNMENT_RECRUITER, str(USERS[Role.recruiter])),
-        (rbac.ASSIGNMENT_HIRING_MANAGER, str(USERS[Role.hiring_manager])),
-        (rbac.ASSIGNMENT_INTERVIEW_MANAGER, str(USERS[Role.interview_manager])),
+        # Everybody serves in their own role. The Company Owner and the
+        # Functional Head have no job role: they reach the job without a row.
+        *(
+            (job_access.NATURAL_JOB_ROLE[role], str(user_id))
+            for role, user_id in USERS.items()
+            if role in job_access.NATURAL_JOB_ROLE
+        ),
         # 13.1: a job MAY have several Interview Managers, so a second one is
         # in the fixture. If a singular constraint ever leaked onto this
         # assignment type, this row is what would break.
-        (rbac.ASSIGNMENT_INTERVIEW_MANAGER, str(uuid.uuid4())),
+        ("interview_manager", str(uuid.uuid4())),
     }
 )
 
@@ -148,6 +157,8 @@ class _Result:
 
     def scalar_one_or_none(self):
         return self._rows[0] if self._rows else None
+
+    scalar = scalar_one_or_none
 
 
 class _FakeSession:
@@ -198,6 +209,24 @@ class _FakeSession:
             if str(params.get("uid")) in functional_heads:
                 return _Result([(DEPT_A,)])
             return _Result([(None,)])
+        if sql.startswith("SELECT status <> 'disabled' FROM users"):
+            return _Result([True])
+        if sql.startswith("SELECT role, capability FROM tenant_role_ceilings"):
+            return _Result([])
+        if sql.startswith("SELECT id, job_id, assignment_role, permissions_json"):
+            return _Result(
+                [
+                    {
+                        "id": uuid.uuid4(),
+                        "job_id": uuid.UUID(job_id),
+                        "assignment_role": job_role,
+                        "permissions_json": {},
+                    }
+                    for job_id, row in self.jobs.items()
+                    for job_role, user_id in row.assignments
+                    if user_id == str(params["uid"])
+                ]
+            )
         if "FROM users" in sql or "permissions_json" in sql:
             # The per-user overlay. Empty: every case here is about the role's
             # own grant, and an overlay would mask which layer decided.
@@ -316,11 +345,15 @@ def _call(
 
 # ── 1. Every cell of the 24 matrix, at the HTTP layer ────────────────────────
 
-def _expected_status(cell: Invariant, *, assigned: bool) -> int:
+def _expected_status(role: Role, capability: str, *, assigned: bool) -> int:
     """What the matrix cell means as an HTTP status on an in-tenant job."""
-    if cell in (Invariant.DENY, Invariant.DENY_CONSERVATIVE, Invariant.NEVER):
+    grants = caps.DEFAULT_PERMISSION_MATRIX[role]
+    if not assigned and role is not Role.client and not grants[caps.VIEW_ALL_JOBS]:
+        # Out of reach: the job does not exist for them (owner 2026-12-21).
+        return 404
+    if not grants[capability]:
         return 403
-    if cell is Invariant.SCOPED and not assigned:
+    if caps.invariant_for(role, capability) is Invariant.SCOPED and not assigned:
         return 403
     return 200
 
@@ -368,7 +401,7 @@ def test_permission_matrix_cell(
 
     job = JOB_ASSIGNED if relationship == "assigned" else JOB_UNASSIGNED
     cell = caps.invariant_for(role, capability)
-    expected = _expected_status(cell, assigned=(relationship == "assigned"))
+    expected = _expected_status(role, capability, assigned=(relationship == "assigned"))
     assert _call(client, method, path, role, job) == expected, (
         f"{case_id}: matrix cell {cell.value} expected {expected}"
     )
@@ -388,29 +421,16 @@ def test_every_matrix_row_names_every_client_role() -> None:
         assert not missing, f"{capability} does not name {missing}"
 
 
-def test_five_roles_not_four() -> None:
-    """spec-doc6 C4. RBAC 5 says "four" and then lists five; five is correct.
-
-    AMENDED 2026-09-29 (the leadership release): RBAC 5's five are all still
-    here, joined by the Recruitment Manager (ranked beside the HR Manager,
-    and missing from this tuple until now, which denied it every matrix row)
-    and the three leadership roles. Nine, asserted as a set so the next role
-    is a visible edit here rather than a silent DENY everywhere."""
-    rbac_section_5 = {
-        Role.client,
-        Role.hr_manager,
-        Role.recruiter,
-        Role.hiring_manager,
-        Role.interview_manager,
+def test_the_company_roles() -> None:
+    """Asserted as a set, so the next role is a visible edit here rather than a
+    silent DENY everywhere. Thirteen since the owner's specification of
+    2026-12-21."""
+    assert set(caps.CLIENT_ROLES) == {
+        Role.client, Role.recruitment_manager, Role.hr_manager, Role.recruiter,
+        Role.hiring_manager, Role.interview_manager, Role.ceo, Role.md, Role.functional_head,
+        Role.chro, Role.cxo, Role.coordinator, Role.bgv_officer,
     }
-    assert rbac_section_5 <= set(caps.CLIENT_ROLES)
-    assert set(caps.CLIENT_ROLES) == rbac_section_5 | {
-        Role.recruitment_manager,
-        Role.ceo,
-        Role.md,
-        Role.functional_head,
-    }
-    assert len(caps.CLIENT_ROLES) == 9
+    assert len(caps.CLIENT_ROLES) == 13
 
 
 def test_the_tier_beneath_the_owner_runs_the_team_and_nobody_else_does() -> None:
@@ -431,32 +451,8 @@ def test_the_tier_beneath_the_owner_runs_the_team_and_nobody_else_does() -> None
     assert owners == {Role.client}
 
 
-def test_conservative_cells_are_distinguishable_from_plain_ones() -> None:
-    """RBAC 24's `*` marks a decision that may be revisited.
-
-    Flattening it to NO would lose the only record of which refusals were a
-    choice. These are the exact cells the matrix asterisks, less the two the
-    owner has since decided (below).
-    """
-    assert (
-        caps.invariant_for(Role.hiring_manager, caps.DECIDE_PROFILE)
-        is Invariant.DENY_CONSERVATIVE
-    )
-    assert (
-        caps.invariant_for(Role.hiring_manager, caps.UPDATE_PIPELINE_STATUS)
-        is Invariant.DENY_CONSERVATIVE
-    )
-    # 24 marks the HR Manager publish YES*, and the asterisk is the reason it
-    # is WITHHELD rather than granted: 9.6 names only the Super Admin as the
-    # administrative exception, and 24's own footnote says the asterisked
-    # entries "may require an explicit future product decision". A cell whose
-    # footnote says the decision has not been made is not an affirmative grant.
-    assert (
-        caps.invariant_for(Role.hr_manager, caps.PUBLISH_JOB)
-        is Invariant.DENY_CONSERVATIVE
-    )
-    # The Super Admin's IS an audited exception: 7.5 grants the override and
-    # then requires it to be recorded.
+def test_the_owners_publish_and_a_recruiters_remark_are_recorded_exceptions() -> None:
+    """7.5 grants the override and then requires it to be recorded."""
     assert (
         caps.invariant_for(Role.client, caps.PUBLISH_JOB)
         is Invariant.ALLOW_AUDITED_EXCEPTION
@@ -732,7 +728,9 @@ def test_scoped_roles_do_not_reach_an_unassigned_job(role: Role) -> None:
     """RBAC 9.2, 10.2, 13.1 and 23: holding the role is not owning the job."""
     client = _client()
     assert _call(client, "GET", "/jobs/{job_id}/candidates", role, JOB_ASSIGNED) == 200
-    assert _call(client, "GET", "/jobs/{job_id}/candidates", role, JOB_UNASSIGNED) == 403
+    # 404 since the owner's specification of 2026-12-21: an unassigned job is
+    # not confirmed to exist.
+    assert _call(client, "GET", "/jobs/{job_id}/candidates", role, JOB_UNASSIGNED) == 404
 
 
 @pytest.mark.parametrize(
@@ -749,10 +747,10 @@ def test_a_job_may_hold_several_interview_managers() -> None:
     interview_managers = [
         user
         for assignment, user in ASSIGNMENTS_ON_ASSIGNED_JOB
-        if assignment == rbac.ASSIGNMENT_INTERVIEW_MANAGER
+        if assignment == "interview_manager"
     ]
     assert len(interview_managers) >= 2
-    assert not rbac.assignment_is_singular(rbac.ASSIGNMENT_INTERVIEW_MANAGER)
+    assert not rbac.assignment_is_singular("interview_manager")
     assert rbac.assignment_is_singular(rbac.ASSIGNMENT_RECRUITER)
     assert rbac.assignment_is_singular(rbac.ASSIGNMENT_HIRING_MANAGER)
 
@@ -799,121 +797,36 @@ def test_interview_manager_can_do_the_two_things_13_grants() -> None:
 
 # ── 8. The two layers agree at rest ──────────────────────────────────────────
 
-#: Grants that predate RBAC_SPECIFICATION.md and sit ABOVE its 24 ceiling.
-#: Every one comes from the flat staff model CLAUDE.md records as a client
-#: decision ("HR Manager, Recruiter and Hiring Manager are EQUAL"), and every
-#: one is refused at runtime by the ceiling. They are enumerated rather than
-#: silently tolerated so that narrowing them is a visible edit to this list
-#: and adding another is a test failure.
-#:
-#: The right long-term fix is to narrow `DEFAULT_PERMISSION_MATRIX` and the
-#: `role_permissions` rows migration 0031 seeded. That is a live-data change,
-#: so it is reported for a product decision rather than taken unilaterally.
-#: What is NOT deferred is the effect: `apply_invariant_ceiling` removes each
-#: of these from what `/auth/me` returns AND from what `has_capability` allows.
-KNOWN_GRANTS_ABOVE_THE_CEILING: frozenset[tuple[Role, str]] = frozenset(
-    {
-        # Withheld on 2026-08-29 against 9.6; see the note in
-        # test_conservative_cells_are_distinguishable_from_plain_ones.
-        (Role.hr_manager, caps.PUBLISH_JOB),
-        (Role.recruiter, caps.MANAGE_STAFF),
-        # The Recruitment Manager carries the HR Manager's cells since the
-        # leadership release (2026-09-29), and so the HR Manager's divergence.
-        (Role.recruitment_manager, caps.PUBLISH_JOB),
-        (Role.hiring_manager, caps.PUBLISH_JOB),
-        (Role.hiring_manager, caps.DECIDE_PROFILE),
-        (Role.hiring_manager, caps.UPDATE_PIPELINE_STATUS),
+def test_no_default_exceeds_the_ceiling() -> None:
+    """One table states both layers (`capabilities._MATRIX`), so a default above
+    its own ceiling cannot be written; this fails if they are ever separated."""
+    above = {
+        (role.value, capability)
+        for role in caps.CLIENT_ROLES
+        for capability, allowed in caps.DEFAULT_PERMISSION_MATRIX[role].items()
+        if allowed and not caps.permits(caps.invariant_for(role, capability))
     }
-)
-
-
-def _grants_above_the_ceiling() -> set[tuple[Role, str]]:
-    found: set[tuple[Role, str]] = set()
-    for role in caps.CLIENT_ROLES:
-        for capability, allowed in caps.DEFAULT_PERMISSION_MATRIX[role].items():
-            if not allowed or capability not in caps.RBAC_INVARIANTS:
-                continue
-            if not caps.permits(caps.invariant_for(role, capability)):
-                found.add((role, capability))
-    return found
-
-
-def test_no_new_grant_exceeds_the_ceiling() -> None:
-    """The ceiling can only narrow, so a grant above it is dead configuration.
-
-    Dead configuration is worse than a wrong grant: it reads as authority
-    somebody has and does not. Six such grants predate this specification and
-    are listed above; a seventh fails here.
-    """
-    unexpected = _grants_above_the_ceiling() - KNOWN_GRANTS_ABOVE_THE_CEILING
-    assert not unexpected, (
-        "new grants exceed the RBAC 24 ceiling and would be silently "
-        f"refused: {sorted((r.value, c) for r, c in unexpected)}"
-    )
-
-
-def test_the_known_divergences_are_still_real() -> None:
-    """A stale exception list is an exception list that stopped meaning
-    anything. If somebody narrows one of these grants, this fails and the
-    entry gets removed rather than lingering as folklore."""
-    stale = KNOWN_GRANTS_ABOVE_THE_CEILING - _grants_above_the_ceiling()
-    assert not stale, (
-        "these grants no longer exceed the ceiling; remove them from "
-        f"KNOWN_GRANTS_ABOVE_THE_CEILING: {sorted((r.value, c) for r, c in stale)}"
-    )
-
-
-@pytest.mark.parametrize(
-    "role,capability",
-    sorted(KNOWN_GRANTS_ABOVE_THE_CEILING, key=lambda pair: (pair[0].value, pair[1])),
-    ids=[
-        f"{role.value}|{capability}"
-        for role, capability in sorted(
-            KNOWN_GRANTS_ABOVE_THE_CEILING, key=lambda pair: (pair[0].value, pair[1])
-        )
-    ],
-)
-def test_a_grant_above_the_ceiling_is_refused_at_the_http_layer(
-    role: Role, capability: str
-) -> None:
-    """The divergence is documented AND harmless, proven per row.
-
-    This is the assertion that makes the exception list acceptable. Each of
-    the six is granted by the permission data and answers 403 anyway, so the
-    ceiling is what decides and the grant row is inert.
-    """
-    if capability not in ROUTE_FOR_CAPABILITY:
-        # Not a skip. There is no job-scoped route for this capability, so there
-        # is no HTTP call that could exercise the ceiling -- and that absence is
-        # itself what makes the grant inert at this layer, which is the thing
-        # the row exists to state. A skip would report the row as unproven while
-        # the summary line said SKIPPED, one word from PASSED; the assertion
-        # says what is true and fails if a job-scoped route ever appears without
-        # somebody coming back here.
-        assert capability not in {
-            route_capability for _, _, route_capability in PROTECTED_ROUTES
-        }, (
-            f"{capability} now has a job-scoped route, so the ceiling CAN be "
-            "exercised over HTTP. Add it to ROUTE_FOR_CAPABILITY's source and "
-            "delete this branch."
-        )
-        return
-    method, path = ROUTE_FOR_CAPABILITY[capability]
-    client = _client(_jobs(JobLifecycleState.FINALIZED.value))
-    assert _call(client, method, path, role, JOB_ASSIGNED) == 403
+    assert not above
 
 
 @pytest.mark.parametrize("source", ["default", "tenant_row", "overlay"])
 @pytest.mark.parametrize(
     "role,capability",
-    sorted(KNOWN_GRANTS_ABOVE_THE_CEILING, key=lambda pair: (pair[0].value, pair[1])),
+    [
+        (Role.recruiter, caps.MANAGE_STAFF),
+        (Role.recruiter, caps.VIEW_BGV_FINDINGS),
+        (Role.hiring_manager, caps.PUBLISH_JOB),
+        (Role.hr_manager, caps.SEND_OUTREACH),
+        (Role.ceo, caps.VIEW_BGV),
+        (Role.coordinator, caps.DOWNLOAD_PROFILES),
+    ],
 )
 async def test_has_capability_refuses_a_grant_above_the_ceiling(
     monkeypatch, role: Role, capability: str, source: str
 ) -> None:
-    """The half `decide` does not cover: `require_capability` gates a route on
-    `has_capability` alone, so the ceiling has to hold there too, wherever the
-    grant comes from. The Super Admin, granted the same way, is the control."""
+    """The ceiling holds wherever the grant comes from: a hand-written row, a
+    company row, or a personal setting. The Super Admin, granted the same way,
+    is the control."""
     tenant = uuid.uuid4()
 
     async def rows(session, tenant_id, asked):  # noqa: ANN001
@@ -927,8 +840,9 @@ async def test_has_capability_refuses_a_grant_above_the_ceiling(
     monkeypatch.setattr(rbac, "_permission_rows", rows)
     monkeypatch.setattr(rbac, "_user_overrides", overlay)
     user = uuid.uuid4()
-    assert await rbac.has_capability(None, tenant, Role.client, capability, user) is True
-    assert await rbac.has_capability(None, tenant, role, capability, user) is False
+    session = _FakeSession({}, {})
+    assert await rbac.has_capability(session, tenant, Role.client, capability, user) is True
+    assert await rbac.has_capability(session, tenant, role, capability, user) is False
 
 
 @pytest.mark.parametrize("role", caps.CLIENT_ROLES)
@@ -960,16 +874,13 @@ def test_the_advertised_capability_set_matches_what_the_api_will_allow(
             assert caps.permits(caps.invariant_for(role, capability)), (
                 f"{role.value} is still advertised {capability}"
             )
-        for role_pair in KNOWN_GRANTS_ABOVE_THE_CEILING:
-            if role_pair[0] is role:
-                assert role_pair[1] not in advertised, role_pair
 
 
-def test_a_capability_the_specification_does_not_mention_is_unconstrained() -> None:
-    """Billing, compliance and business development are outside the RBAC
-    document's scope (2), so the ceiling must not silently deny them."""
-    assert caps.MANAGE_BILLING not in caps.RBAC_INVARIANTS
-    assert caps.invariant_for(Role.client, caps.MANAGE_BILLING) is Invariant.ALLOW
+def test_a_platform_capability_is_not_constrained_by_the_company_matrix() -> None:
+    """Business development is Vivekium's own console, so the company ceiling
+    must not silently deny it."""
+    assert caps.MANAGE_BD_LEADS not in caps.RBAC_INVARIANTS
+    assert caps.invariant_for(Role.bd, caps.MANAGE_BD_LEADS) is Invariant.ALLOW
 
 
 def test_an_unauthenticated_request_is_refused_before_anything_is_read() -> None:
@@ -1069,6 +980,7 @@ def test_the_interview_manager_holds_only_what_section_13_grants() -> None:
     assert granted == {
         caps.VIEW_REVIEW_SCREEN,       # 13.3 "relevant candidate information"
         caps.VIEW_CANDIDATE_REPORTS,   # 13.3 "candidate reports"
+        caps.VIEW_DETAILED_ANALYSIS,   # the evidence behind that report (0163)
         caps.VIEW_CANDIDATE_RATINGS,   # 13.3 "candidate ratings"
         caps.ADD_TEAM_REVIEW_REMARK,   # 13.4 "add remarks"
         caps.VIEW_COMPANY_JOBS,        # 24 "View all company jobs: Scoped"
@@ -1122,13 +1034,16 @@ def test_reject_jd_exists_and_all_five_cells_are_pinned() -> None:
     assert caps.DEFAULT_PERMISSION_MATRIX[Role.hr_manager][caps.REJECT_JD] is True
 
 
-def test_only_the_recruiter_and_the_super_admin_may_publish() -> None:
-    """RBAC 9.6: "Recruiter publishes the job. Period." with exactly one named
-    administrative exception, the Super Admin (7.5)."""
+def test_who_may_publish() -> None:
+    """The owner's matrix of 2026-12-21 (5.1) gives HR publishing, which RBAC
+    9.6 had kept to the Recruiter and the Super Admin."""
     client = _client(_jobs(JobLifecycleState.FINALIZED.value))
     expected = {
         Role.client: 200,        # 7.5 override, recorded as an exception
-        Role.hr_manager: 403,    # 24 YES*, withheld pending a product decision
+        Role.hr_manager: 200,
+        Role.recruitment_manager: 200,
+        Role.chro: 200,
+        Role.cxo: 403,
         Role.recruiter: 200,     # the operational publisher
         Role.hiring_manager: 403,
         Role.interview_manager: 403,
@@ -1270,41 +1185,38 @@ def test_a_functional_head_reaches_no_job_outside_their_department(
 
 
 def test_organisation_wide_roles_are_not_bounded_by_department() -> None:
-    """Spec 14.2: the CEO and MD read every department, and the operational
-    roles are untouched by the boundary (spec 26, "Existing")."""
+    """The operational roles are untouched by the boundary (spec 26)."""
     client = _client(_jobs_in(DEPT_OTHER))
-    for role in (Role.ceo, Role.md, Role.client, Role.hr_manager):
+    for role in (Role.client, Role.hr_manager, Role.recruitment_manager, Role.chro):
         assert _call(client, "GET", "/jobs/{job_id}", role, JOB_UNASSIGNED) == 200, role
 
 
-def test_the_leadership_roles_write_nothing_in_the_matrix() -> None:
-    """Spec 2.12 and 12: their only product write is their own Leadership
-    Intelligence, which is not an RBAC 24 row. Every write row refuses them,
-    and the refusal is DENY (a future specification may grant one), never a
-    silent absence."""
-    reads = {
-        caps.VIEW_COMPANY_JOBS,
-        caps.VIEW_REVIEW_SCREEN,
-        caps.VIEW_CANDIDATE_REPORTS,
-        caps.VIEW_CANDIDATE_RATINGS,
-    }
-    for role in (Role.ceo, Role.md, Role.functional_head):
-        for capability, row in caps.RBAC_INVARIANTS.items():
-            expected = Invariant.ALLOW if capability in reads else Invariant.DENY
-            assert row[role] is expected, (role.value, capability)
+def test_a_leader_sees_a_candidate_only_where_somebody_granted_it() -> None:
+    """Owner 2026-12-21: a CEO or an MD does not automatically see candidate
+    data. Being on the job shows them the job and lets them approve; the
+    profile, the report and the grades are off until granted, and no grant
+    opens verification to them."""
+    client = _client()
+    for role in (Role.ceo, Role.md, Role.cxo):
+        assert _call(client, "GET", "/jobs/{job_id}", role, JOB_ASSIGNED) == 200
+        assert _call(client, "GET", "/jobs/{job_id}", role, JOB_UNASSIGNED) == 404
+        for path in ("candidates", "reports", "ratings"):
+            assert _call(client, "GET", "/jobs/{job_id}/" + path, role, JOB_ASSIGNED) == 403
+        for capability in (caps.VIEW_REVIEW_SCREEN, caps.VIEW_CANDIDATE_REPORTS):
+            assert caps.permits(caps.invariant_for(role, capability)), (role, capability)
+        for capability in (caps.VIEW_BGV, caps.VIEW_BGV_FINDINGS, caps.DOWNLOAD_BGV_DOCUMENTS):
+            assert not caps.permits(caps.invariant_for(role, capability)), (role, capability)
 
 
-def test_a_leaders_only_write_is_their_own_leadership_input() -> None:
-    """Owner 2026-12-20 (W-54), over the whole grant matrix: everything else a
-    leader holds is a `view_` capability, except their own mailbox (W-70,
-    2026-12-21), which writes nothing of the company's."""
-    for role in (Role.ceo, Role.md, Role.functional_head):
+def test_a_leaders_only_writes_are_their_leadership_input_and_their_approvals() -> None:
+    """Owner 2026-12-20 (W-54) and 2026-12-21, over the whole grant matrix:
+    everything else a leader holds is a `view_` capability, except their own
+    mailbox (W-70), which writes nothing of the company's. A CEO and an MD
+    approve what they are asked to; a Functional Head does not."""
+    own = {caps.AUTHOR_LEADERSHIP_INTELLIGENCE, caps.CONNECT_OWN_MAILBOX}
+    approvals = {caps.APPROVE_REQUISITION, caps.APPROVE_DECISION}
+    for role, expected in (
+        (Role.ceo, own | approvals), (Role.md, own | approvals), (Role.functional_head, own),
+    ):
         held = {cap for cap, allowed in caps.DEFAULT_PERMISSION_MATRIX[role].items() if allowed}
-        writes = {capability for capability in held if not capability.startswith("view_")}
-        assert writes == {caps.AUTHOR_LEADERSHIP_INTELLIGENCE, caps.CONNECT_OWN_MAILBOX}, role.value
-
-
-def test_the_recruitment_manager_carries_the_hr_managers_cells() -> None:
-    """It ranks beside the HR Manager (spec v4), cell for cell."""
-    for capability, row in caps.RBAC_INVARIANTS.items():
-        assert row[Role.recruitment_manager] is row[Role.hr_manager], capability
+        assert {c for c in held if not c.startswith("view_")} == expected, role.value

@@ -22,6 +22,14 @@
 > Manager (shown as HR Head and Company Admin), strictly beneath their own level and
 > granting only what they hold. Section 6 is read with the strict hierarchy in
 > `docs/ROLES.md`. Section 7.1 (exactly one Super Admin) is unchanged.
+>
+> **Amended by the owner on 2026-12-21 (role and job access specification):** sections 5
+> and 6 gain CHRO, CXO, Coordinator and BGV officer; section 23's assignment takes eleven
+> job roles and per-job permissions; the section 24 matrix is superseded by that
+> specification's section 5 (HR may publish; view, download, forward and export are
+> separate); section 33's refusal for an unassigned job in one's own company is a 404.
+> Sections 9.4, 11, 22 and 26 (who may change the evaluation criteria, and when) stand.
+> As built: `docs/reference/RBAC.md`.
 
 ## 1. Purpose
 

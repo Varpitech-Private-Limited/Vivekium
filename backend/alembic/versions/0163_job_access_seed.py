@@ -15,9 +15,6 @@ and it reads `job_assignments` as it did.
 3. `job_assignments`: people named on a job's hiring team, its creator, and its
    interviewers are on its team, where they are not already. Without this they
    would no longer see jobs they work on.
-4. What an assigned person could do on those jobs yesterday, and the new
-   defaults leave off, is granted on those jobs. New jobs start from the new
-   defaults.
 """
 from __future__ import annotations
 
@@ -71,19 +68,19 @@ TEMPLATE = {
     "view_all_jobs": "1110000011000",
     "edit_job_description": "1111100001000",
     "add_compensation": "1111100001000",
-    "delete_job": "1010000001000",
+    "delete_job": "1111000001000",
     "assign_recruiter": "1110000001000",
     "assign_hiring_manager": "1111000001000",
     "manage_job_team": "1110000001000",
     "approve_requisition": "1110101101100",
     "publish_job": "1111000001000",
-    "close_job": "1110000001000",
+    "close_job": "1111000001000",
     "reject_jd": "1110000001000",
     "view_databank": "1111100001000",
     "trigger_matching": "1111100000000",
     "upload_resumes": "1111100000000",
     "view_review_screen": "1111110011011",
-    "delete_profile": "1010000001000",
+    "delete_profile": "1111000001000",
     "decide_profile": "1111100000000",
     "update_pipeline_status": "1111000000000",
     "download_profiles": "1101000000000",
@@ -159,17 +156,6 @@ SPLIT = {
     "create_job": ("delete_job",),
     "update_pipeline_status": ("delete_profile",),
     "decide_profile": ("submit_hiring_recommendation",),
-}
-
-#: account role -> what it did on its jobs yesterday that is now off by default
-#: and that its ceiling still allows.
-KEPT = {
-    "recruiter": ("close_job", "delete_job", "delete_profile"),
-    "hiring_manager": ("download_profiles", "download_reports"),
-    "recruitment_manager": (
-        "delete_job", "delete_profile", "download_reports", "view_bgv_findings",
-    ),
-    "hr_manager": ("download_profiles", "download_reports", "view_bgv_findings"),
 }
 
 #: `jobs.hiring_team_json` role -> job role. A Functional Head reaches the job
@@ -273,23 +259,6 @@ def _staff_jobs() -> None:
     )
 
 
-def _keep_yesterday() -> None:
-    source = {new: old for old, twins in SPLIT.items() for new in twins}
-    for account_role, capabilities in KEPT.items():
-        for capability in capabilities:
-            grant = json.dumps({capability: True})
-            op.execute(
-                f"""
-                UPDATE job_assignments a
-                SET permissions_json = '{grant}'::jsonb || a.permissions_json
-                FROM users u
-                WHERE u.id = a.user_id AND a.active AND u.role = '{account_role}'
-                  AND COALESCE(u.permissions_json->>'{source[capability]}', 'true') <> 'false'
-                  AND NOT jsonb_exists(a.permissions_json, '{capability}')
-                """
-            )
-
-
 def upgrade() -> None:
     op.execute("SELECT set_config('app.bypass_rls', 'on', true)")
     _seed_template()
@@ -301,7 +270,6 @@ def upgrade() -> None:
             f"WHERE permissions_json->>'{old}' = 'false'"
         )
     _staff_jobs()
-    _keep_yesterday()
 
 
 def downgrade() -> None:

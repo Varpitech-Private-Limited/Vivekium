@@ -859,10 +859,16 @@ async def update_staff(
     department = await _department_for_role(
         session, user.tenant_id, role, body.department_id, held=staff_user.department_id
     )
-    # Omitted leaves the name as it is, unless the role it named has changed.
+    # Omitted, or sent back unchanged, leaves the name as it is, unless the role
+    # it named has changed. A Functional Head called CHRO keeps that name though
+    # CHRO has since become a role of its own.
     role_title = (
         staff_user.role_title
-        if "role_title" not in body.model_fields_set and role == staff_user.role
+        if role == staff_user.role
+        and (
+            "role_title" not in body.model_fields_set
+            or body.role_title == staff_user.role_title
+        )
         else _role_title(role, body.role_title)
     )
 

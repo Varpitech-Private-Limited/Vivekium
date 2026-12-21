@@ -476,30 +476,26 @@ async def ensure_interviewer(
 
 
 async def sync_named(session: AsyncSession, job: Job, actor: Any) -> None:
-    """Put the colleagues named on the job form on the team.
+    """Put the colleagues named on the job form on the team, through `add`, the
+    one function that holds the rules for a new member.
 
     Only an active colleague, only into an empty seat, only with the job role's
-    defaults, and only where the actor may fill that seat. A name that matches
-    nobody stays a name: the form accepts people who have no account.
+    defaults. Whoever `add` refuses (yourself, somebody of another department, a
+    seat you may not fill) stays a name, as does an address that matches nobody:
+    the form accepts people who have no account.
     """
-    await lock(session, job.id)
-    access = await job_access.load(session, actor)
-    rows = await members(session, job.id)
-    held = {row["assignment_role"] for row in rows}
-    on_job = {row["id"] for row in rows}
-    for member in job.hiring_team_json or []:
+    # A copy: `add` rewrites the seat it fills in `hiring_team_json`.
+    for member in list(job.hiring_team_json or []):
         job_role = _DISPLAY_SEATS.get(member["role"])
-        if job_role is None or job_role in held or not may_fill(access, job.id, job_role):
+        if job_role is None or any(
+            row["assignment_role"] == job_role for row in await members(session, job.id)
+        ):
             continue
-        found = await _colleagues(
+        for person in await _colleagues(
             session, job.tenant_id, "lower(u.email) = lower(:email)", {"email": member["email"]}
-        )
-        person = next((p for p in found if p.user_id not in on_job), None)
-        if person is None:
-            continue
-        assignment_id = await _open(session, job, person.user_id, job_role, {}, access.user_id)
-        on_job.add(person.user_id)
-        await _record(
-            session, job, access, ACTION_ADDED, assignment_id,
-            after=_state(person.user_id, job_role, {}),
-        )
+        ):
+            try:
+                await add(session, job, actor, person.user_id, job_role, {})
+            except TeamRefused:
+                continue
+            break

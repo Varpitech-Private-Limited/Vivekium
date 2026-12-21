@@ -88,7 +88,7 @@ SCOPES = ("assigned", "unassigned", "other_tenant")
 ASSIGNMENT_FOR_ROLE = {
     Role.recruiter: rbac.ASSIGNMENT_RECRUITER,
     Role.hiring_manager: rbac.ASSIGNMENT_HIRING_MANAGER,
-    Role.interview_manager: rbac.ASSIGNMENT_INTERVIEW_MANAGER,
+    Role.interview_manager: "interview_manager",
 }
 
 

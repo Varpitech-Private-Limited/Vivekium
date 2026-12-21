@@ -37,7 +37,7 @@ REQUISITION, FRAMEWORK, HIRING_DECISION, OFFER = (
 
 WORKFLOW_LABELS: dict[str, str] = {
     REQUISITION: "Requisition",
-    FRAMEWORK: "Evaluation framework",
+    FRAMEWORK: "Skills and outcomes",
     HIRING_DECISION: "Final hiring decision",
     OFFER: "Offer",
 }
@@ -53,7 +53,7 @@ _PER_APPLICATION = frozenset({HIRING_DECISION, OFFER})
 
 REQUISITION_REQUIRED = "This job needs an approved requisition before it can be published."
 FRAMEWORK_REQUIRED = (
-    "Your company asks for the evaluation framework to be approved before it is saved. "
+    "Your company asks for the skills and outcomes to be approved before they are saved. "
     "Ask for that approval, or ask again if the skills changed since it was given."
 )
 DECISION_REQUIRED = "This candidate needs an approved hiring decision before an offer."

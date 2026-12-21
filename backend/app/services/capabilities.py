@@ -469,11 +469,12 @@ _CELLS: dict[str, tuple[Invariant, bool]] = {
 #   A     an approval capability, on (it does something only where the company
 #         policy asks for that approval)
 #   dash  "-"
-#   L     "limited to assigned scope, configurable". Where the role already did
-#         this in the product and the capability is an old one, S: it stays on,
-#         and only for jobs the person is assigned to, so no workflow breaks.
-#         Where the action is newly separated (download, share, delete, close,
-#         team, all jobs, BGV findings), s or o: off until somebody grants it.
+#   L     "limited to assigned scope / configurable". Where the role could already
+#         do it, S: on, and only for jobs the person is assigned to, so no
+#         workflow breaks. Where it could not, s or o: off until granted.
+#         Sensitive data is off until granted whatever came before: download,
+#         share, export, verification findings and documents, and (section 5.5)
+#         candidate data for the CEO, the MD and a CXO.
 #
 # Cells that depart from the owner's matrix, kept because they protect the
 # assessment contract: the Recruiter never edits the evaluation framework (26),
@@ -504,13 +505,13 @@ _MATRIX: dict[str, str] = {
     VIEW_ALL_JOBS:                     "A  A  A  o  o  -  o  o  A  A  o  o  o",
     EDIT_JOB_DESCRIPTION:              "A  A  A  D  S  -  -  -  -  A  s  -  -",
     ADD_COMPENSATION:                  "A  A  A  A  A  o  o  o  o  A  o  o  o",
-    DELETE_JOB:                        "A  s  A  s  -  -  -  -  -  A  -  -  -",
+    DELETE_JOB:                        "A  S  A  S  -  -  -  -  -  A  -  -  -",
     ASSIGN_RECRUITER:                  "A  A  A  -  -  -  -  -  -  A  -  -  -",
     ASSIGN_HIRING_MANAGER:             "A  A  A  S  -  -  -  -  -  A  -  -  -",
     MANAGE_JOB_TEAM:                   "A  A  A  s  s  -  -  -  -  A  -  -  -",
     APPROVE_REQUISITION:               "A  A  A  -  S  -  S  S  -  A  S  -  -",
     PUBLISH_JOB:                       "X  A  A  S  -  -  -  -  -  A  -  -  -",
-    CLOSE_JOB:                         "A  A  A  s  s  -  -  -  -  A  -  -  -",
+    CLOSE_JOB:                         "A  A  A  S  s  -  -  -  -  A  -  -  -",
     # Reject JD: 11 and 36 both refuse the Hiring Manager a terminal rejection,
     # because they edit until the definition is right.
     REJECT_JD:                         "A  A  A  -  !  -  -  -  -  A  -  -  -",
@@ -519,7 +520,7 @@ _MATRIX: dict[str, str] = {
     TRIGGER_MATCHING:                  "A  A  A  A  A  o  o  o  o  o  o  o  o",
     UPLOAD_RESUMES:                    "A  A  S  S  S  -  -  -  -  s  -  -  -",
     VIEW_REVIEW_SCREEN:                "A  A  A  S  S  S  s  s  A  A  s  S  S",
-    DELETE_PROFILE:                    "A  s  A  s  -  -  -  -  -  A  -  -  -",
+    DELETE_PROFILE:                    "A  S  A  S  -  -  -  -  -  A  -  -  -",
     DECIDE_PROFILE:                    "A  A  S  S  S  -  -  -  -  s  s  -  -",
     UPDATE_PIPELINE_STATUS:            "A  A  S  S  s  -  -  -  -  s  -  s  -",
     DOWNLOAD_PROFILES:                 "A  A  s  S  s  -  -  -  -  s  -  -  -",
@@ -664,8 +665,8 @@ JOB_PERMISSIONS: dict[str, tuple[str, str]] = {
     EDIT_BEHAVIOURAL_COMPETENCIES: ("Edit Behavioural skills", _EVALUATION),
     EDIT_JOB_PHILOSOPHY: ("Edit V-HINT settings", _EVALUATION),
     EDIT_EVALUATION_RUBRICS: ("Edit evaluation rubrics", _EVALUATION),
-    FINALIZE_ROLE_DEFINITION: ("Save the evaluation framework", _EVALUATION),
-    APPROVE_FRAMEWORK: ("Approve the evaluation framework", _EVALUATION),
+    FINALIZE_ROLE_DEFINITION: ("Save the skills and outcomes", _EVALUATION),
+    APPROVE_FRAMEWORK: ("Approve the skills and outcomes", _EVALUATION),
     APPROVE_DECISION: ("Approve the final hiring decision", _EVALUATION),
     INTEGRITY_DISPOSITION: ("Decide integrity findings", _EVALUATION),
     SCHEDULE_INTERVIEWS: ("Schedule interviews and assign interviewers", _INTERVIEWS),
