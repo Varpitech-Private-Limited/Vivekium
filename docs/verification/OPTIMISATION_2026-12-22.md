@@ -1,6 +1,6 @@
 # Optimisation run, 2026-12-22 (local synthetic measurements)
 
-**Status:** measurement. **Environment:** local only: the Windows workstation, the Docker test stack (`docker-compose.test.yml`, PostgreSQL 17), synthetic tenants built by `harness/world.py`. No production data, no live vendor, no load on any deployed environment. Starting point `881fba15` (`main`). Changes on branch `perf/optimisation-spec`.
+**Status:** measurement. **Environment:** local only: the Windows workstation, the Docker test stack (`docker-compose.test.yml`, PostgreSQL 17), synthetic tenants built by `harness/world.py`. No production data, no live vendor, no load on any deployed environment. Starting point `881fba15` (`main`). Changes on branch `perf/optimisation-spec`, merged as pull request #185 and released on 2026-12-22 (section Release).
 
 These figures compare the code before and after on one machine. They are not the production targets of [../architecture/RELIABILITY_PERFORMANCE.md](../architecture/RELIABILITY_PERFORMANCE.md) section 2, which remain unmeasured, and they include no cold start.
 
@@ -99,3 +99,18 @@ The performance tier and `check_query_budget.py` were not run: the tier has no a
 ## Not measured
 
 The section 2 targets under 100 users and 25 assessments, the surge, a cold start, retrieval quality on real documents (OPEN Q-32), and production index volume.
+
+## Release
+
+| Fact | Value |
+|---|---|
+| Pull request | #185, every required check green (`CI passed`, CodeQL; Trivy skipped by its path filter), merged as `ba791ccb` |
+| Release run | GitHub Actions run 50918135026, `release.yml`, conclusion success |
+| Images | python `sha256:19b00e37061ba435df2e0ca169b76c69cdd536fc3a6279b78d6f02cf5d697e6a`, node `sha256:44008cf5989ec897ef298db2e92210b12e2a21c404acb00c9ea1e55afefc1a3a`, attestations verified |
+| Plan | 2 to add, 7 to change, 1 to destroy: the functions and the webhook receiver take the new images, the media task definition is replaced, the worker-long policy is re-rendered (every release does these), and `module.edge.aws_sns_topic_subscription.edge_email` is created. The last is the alert email subscription the configuration already declares, absent from the previous release's plan; this change touches nothing in `infra/` |
+| Database | no new migration (head `0164_intelligence_layer`); the migrate step ran and succeeded |
+| Steps | direct smoke test of the new versions, move live, purge cached pages, smoke test of the site and the served digest: all success; undo skipped |
+| Served | `GET https://app.vivekium.com/api/health` answered `{"status":"ok","image_digest":"sha256:19b00e37..."}`, the released python digest; `https://vivekium.com` 200 |
+| Release record | `release-20261221-ba791ccbc403` |
+
+Not checked: CloudWatch error and alarm state after the release. The workstation's AWS credentials were refused (`InvalidClientTokenId`), so no log or metric was read.
