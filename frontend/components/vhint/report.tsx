@@ -224,10 +224,12 @@ export function VHintReportView({
             <List items={overall.focus} />
           </div>
         ) : null}
-        <div>
-          <h3 className="text-sm font-semibold">First questions</h3>
-          <List items={overall.first_questions} />
-        </div>
+        {overall.first_questions.length ? (
+          <div>
+            <h3 className="text-sm font-semibold">First questions</h3>
+            <List items={overall.first_questions} />
+          </div>
+        ) : null}
       </Section>
 
       {KEYS.map((key) => {
@@ -251,10 +253,12 @@ export function VHintReportView({
               </div>
             ))}
             {parameter.outcomes ? <OutcomeTiles outcomes={parameter.outcomes} /> : null}
-            <div>
-              <h3 className="text-sm font-semibold">Questions you may ask</h3>
-              <List items={parameter.probes} />
-            </div>
+            {parameter.probes.length ? (
+              <div>
+                <h3 className="text-sm font-semibold">Questions you may ask</h3>
+                <List items={parameter.probes} />
+              </div>
+            ) : null}
             {answers.length ? (
               <details>
                 <summary className="cursor-pointer text-sm font-semibold">Questions and answers</summary>

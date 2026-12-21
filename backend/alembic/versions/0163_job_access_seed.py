@@ -10,8 +10,9 @@ and it reads `job_assignments` as it did.
 1. `role_permissions`: the global template for every company role, in parity
    with `services/capabilities`. The cells whose answer CHANGED are also
    changed in each company's own rows, which are copies of the old template.
-2. Somebody pinned off reading something is pinned off its newly separated
-   twin too: a refusal must not reopen because a permission was split.
+2. Whoever was refused something, a person by their own settings or a role by
+   the company's row, is refused its newly separated twin too: a refusal must
+   not reopen because a permission was split.
 3. `job_assignments`: people named on a job's hiring team, its creator, and its
    interviewers are on its team, where they are not already. Without this they
    would no longer see jobs they work on.
@@ -216,6 +217,35 @@ def _switch(allowed: str, where: str) -> None:
     )
 
 
+def _copy_company_refusals() -> None:
+    """A company row that refuses the old capability refuses its twins.
+
+    BEFORE `_switch`, which turns off the cells in SWITCHED_OFF itself: for
+    those the twin is written whatever the company's row said, so a second run
+    cannot mistake our own change for the company's refusal.
+    """
+    values = ", ".join(
+        f"('{role}', '{old}', '{twin}', {'true' if TEMPLATE[twin][i] == '1' else 'false'})"
+        for old, twins in SPLIT.items()
+        for twin in twins
+        for i, role in enumerate(ROLES)
+    )
+    cells = ", ".join(f"('{role}', '{capability}')" for role, capability in SWITCHED_OFF)
+    op.execute(
+        f"""
+        INSERT INTO role_permissions (id, tenant_id, role, capability, allowed)
+        SELECT gen_random_uuid(), m.tenant_id, m.role, v.twin, m.allowed AND v.by_default
+        FROM role_permissions m
+        JOIN (VALUES {values}) AS v(role, old, twin, by_default)
+          ON v.role = m.role AND v.old = m.capability
+        WHERE m.tenant_id IS NOT NULL
+          AND (NOT m.allowed OR (m.role, m.capability) IN ({cells}))
+          AND NOT EXISTS (SELECT 1 FROM role_permissions x WHERE x.tenant_id = m.tenant_id
+                          AND x.role = m.role AND x.capability = v.twin)
+        """
+    )
+
+
 def _staff_jobs() -> None:
     for seat, job_role in NAMED.items():
         op.execute(
@@ -262,6 +292,7 @@ def _staff_jobs() -> None:
 def upgrade() -> None:
     op.execute("SELECT set_config('app.bypass_rls', 'on', true)")
     _seed_template()
+    _copy_company_refusals()
     _switch("false", "tenant_id IS NOT NULL")
     for old, twins in SPLIT.items():
         pins = json.dumps({twin: False for twin in twins})

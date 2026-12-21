@@ -126,6 +126,21 @@ RBAC 24 carries three footnotes and each means something different at runtime.
 touching Hiring-Manager-controlled criteria, and a Hiring Manager rejecting a
 JD.
 
+### What a view delivers
+
+Viewing a resume delivers it: the browser shows the file itself, so somebody who may
+view a profile can keep what their screen received. `download_profiles` governs the
+product's own download (the attachment) and the audit row it writes. Turn off
+`view_review_screen` for somebody who must not have the file.
+
+A list withholds what its reader may not see: without `view_candidate_ratings` the job's
+candidate table carries no grade, tag or provenance, refuses the grade filter and is in
+order of arrival; without `view_bgv` it carries no verification word. The V-HINT Analysis
+without `view_detailed_analysis` keeps grades, summaries and facts, and leaves out answers,
+evidence, sub-parameters and the questions written from them, on the page and in its PDF.
+The Q and A PDF, the assessment report PDF and a recording's download need
+`download_reports` and `view_detailed_analysis`.
+
 ---
 
 ## 3. The permission matrix

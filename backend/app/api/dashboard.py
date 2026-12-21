@@ -170,7 +170,7 @@ from app.services.hiring import gates as hiring_gates
 #: the test cannot drift from the routes by restating a mapping.
 DASHBOARD_CONTROLS: dict[str, str] = {
     "list": caps.VIEW_CANDIDATE_RATINGS,
-    "profile": caps.VIEW_CANDIDATE_REPORTS,
+    "profile": caps.VIEW_DETAILED_ANALYSIS,
     "team_review": caps.ADD_TEAM_REVIEW_REMARK,
     "stage_move": caps.UPDATE_PIPELINE_STATUS,
     "integrity_disposition": caps.INTEGRITY_DISPOSITION,
@@ -439,7 +439,7 @@ async def ready_pick_profile(
     job_id: uuid.UUID,
     link_id: uuid.UUID,
     user: CurrentUser = Depends(
-        rbac.require_authorized(caps.VIEW_CANDIDATE_REPORTS, job_id_param="job_id")
+        rbac.require_authorized(caps.VIEW_DETAILED_ANALYSIS, job_id_param="job_id")
     ),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> ReadyPickProfileOut:

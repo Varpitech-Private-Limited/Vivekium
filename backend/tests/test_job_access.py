@@ -424,6 +424,81 @@ def test_writing_in_a_thread_is_decided_on_the_job(world: World, monkeypatch) ->
     assert after[0] == before[0] + [world.people["recruiter"]] * 2 and after[2] == 2
 
 
+# ── What a list or a page may carry ──────────────────────────────────────────
+
+
+def test_the_analysis_without_detail_carries_no_answer_and_no_evidence(world: World) -> None:
+    world.analysis()
+    world.assign("hiring_manager", "hiring_manager", view_detailed_analysis=False)
+    world.assign("recruiter", "recruiter", view_detailed_analysis=False)
+    world.assign("interviewer", "interview_manager")
+    path = f"{V2}/vhint/links/{world.link}"
+    full = world.call("interviewer", "GET", path)
+    assert full.status_code == 200 and "PRIVATE a" in full.text
+    short = world.call("hiring_manager", "GET", path)
+    assert short.status_code == 200 and "PRIVATE" not in short.text
+    body = short.json()
+    # What the page reads is still there.
+    assert {k: v["grade"] for k, v in body["parameters"].items()} == dict.fromkeys("ABCD", "High")
+    assert body["overall"]["phrase"] == "Matching" and body["facts"]["current_pay"] == "x"
+    assert body["join_stay"]["stay"]["tenure"] == body["parameters"]["A"]["probes"] == []
+    # The Recruiter may download, and these files ARE the detail.
+    for path in (
+        f"{V2}/vhint/links/{world.link}/qa-pdf",
+        f"{V2}/assessments/reports/links/{world.link}/pdf",
+        f"{V2}/assessments/reports/links/{world.link}",
+        f"{V2}/assessments/transcripts/links/{world.link}",
+        f"{API}/dashboard/jobs/{world.job}/candidates/{world.link}/profile",
+    ):
+        assert world.status("recruiter", "GET", path) == 403, path
+    assert world.status("recruiter", "POST", f"{API}/videos/links/{world.link}/download") == 403
+
+
+def test_a_recommendation_does_not_answer_with_the_report(world: World) -> None:
+    """A CXO recommends by default and reads no report until granted."""
+    world.analysis()
+    world.assign("cxo", "cxo")
+    path = f"{V2}/vhint/links/{world.link}"
+    assert world.status("cxo", "GET", path) == 403
+    given = world.call(
+        "cxo", "POST", f"{path}/manager-decision", json={"decision": "Hold", "reason": "Budget"}
+    )
+    assert given.status_code == 200, given.text
+    assert set(given.json()) == {"job_id", "decision", "can_decide"}
+    assert given.json()["decision"]["choice"] == "Hold"
+
+
+def test_the_candidate_table_shows_no_grade_and_no_order_by_grade(world: World) -> None:
+    """The best grade applied last. Without the grades on this job the table is
+    in order of arrival, says "Not shown", and answers no question about them."""
+    stronger = world.another_applicant()
+    for link, score in ((world.link, 20), (stronger, 95)):
+        sql(
+            "UPDATE job_candidate_links SET yukti_status = 'scored', yukti_pre_score = :s "
+            "WHERE id = :l", s=score, l=link,
+        )
+    world.assign("recruiter", "recruiter")
+    world.assign("hiring_manager", "hiring_manager", view_candidate_ratings=False, view_bgv=False)
+    path = f"{API}/jobs/{world.job}/candidates"
+
+    seen = world.call("recruiter", "GET", path).json()
+    assert [row["link_id"] for row in seen["results"]] == [str(stronger), str(world.link)]
+    assert all(row["ai_match_label"] and row["bgv_status"] for row in seen["results"])
+    word = seen["results"][0]["ai_match_label"]
+    assert world.status("recruiter", "GET", f"{path}?ai_match={word}") == 200
+
+    hidden = world.call("hiring_manager", "GET", path).json()
+    assert [row["link_id"] for row in hidden["results"]] == [str(world.link), str(stronger)]
+    for row in hidden["results"]:
+        assert row["ai_match_label"] is None and row["ai_match_status"] == "withheld"
+        assert row["evidence_tags"] == row["provenance"] == []
+        assert row["bgv_status"] is None
+        assert row["ai_match_status_word"] == row["bgv_status_label"] == "Not shown"
+    assert "Grades are not shown" in hidden["ranking_header"]
+    assert world.status("hiring_manager", "GET", f"{path}?ai_match={word}") == 403
+    assert world.call("hiring_manager", "GET", f"{API}/dashboard/candidates").json()["rows"] == []
+
+
 # ── 11. Revocation ───────────────────────────────────────────────────────────
 
 

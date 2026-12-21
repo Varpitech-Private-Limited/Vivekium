@@ -646,7 +646,7 @@ export interface EvidenceTag {
 
 /** What the resume check holds for a row. `legacy` is a grade carried over
  *  from the retired matcher until AI Matching runs again. */
-export type AiMatchStatus = "pending" | "scored" | "not_assessed" | "legacy";
+export type AiMatchStatus = "pending" | "scored" | "not_assessed" | "legacy" | "withheld";
 
 /** One row of the job page's inline candidate table. Carries no numbers:
  *  mirrors `schemas/ranking.RankedCandidateOut`, which forbids extra keys. */
@@ -746,7 +746,7 @@ export interface RankedCandidate {
    *  the candidate is silent about education. */
   education_match_label?: string | null;
   /** Raw derived BGV status ('verified' | 'pending' | ...), for logic. */
-  bgv_status?: string;
+  bgv_status?: string | null;
   /** "Done" / "Pending" / "Not Started" / "Not Required" / "Not Confirmed",
    *  server-worded; detail lives inside the candidate's profile only. */
   bgv_status_label?: string;

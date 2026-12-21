@@ -168,6 +168,10 @@ async def download_report_pdf(
     """
     from app.services.siddhi import delivery  # noqa: PLC0415
 
+    # This document IS the detailed analysis: a copy needs both permissions.
+    await job_access.require_route(
+        session, user, caps.VIEW_DETAILED_ANALYSIS, {"link_id": link_id}
+    )
     link = await _application_in_scope(session, user, link_id, not_found="Report not found")
     # V-13 and V-21: an application with the download tick follows its own
     # window, which stays open for the 30 days after closure. One without it

@@ -179,7 +179,7 @@ async def approvers(
     may_self_approve = (await policy(session, job.tenant_id)).requester_may_approve
     return [
         person
-        for person in await job_team.active_colleagues(session, job.tenant_id)
+        for person in await job_team.who_might_hold(session, job, _CAPABILITY[workflow][0])
         if (may_self_approve or person.user_id != actor.user_id)
         and await can_approve(session, job, workflow, person.user_id)
     ]
@@ -300,12 +300,14 @@ async def _refusal(session: AsyncSession, actor: Any, step: ApprovalRequest) -> 
 async def decide(
     session: AsyncSession, actor: Any, approval_id: uuid.UUID, decision: str, reason: str | None
 ) -> ApprovalRequest:
-    """Record one decision. The whole round is locked, in step order, so two
-    decisions at once are taken one after the other and the second one sees the
-    first."""
+    """Record one decision. The job's lock is taken first and the approver's
+    authority read after it, so somebody being taken off the job at this moment
+    is off it before they decide or after, never during. The round is locked in
+    step order, so the second of two decisions sees the first."""
     step = await session.get(ApprovalRequest, approval_id)
     if step is None or step.tenant_id != actor.tenant_id:
         raise job_team.TeamRefused(404, job_access.NOT_FOUND)
+    await job_team.lock(session, step.job_id)
     if not await job_access.jobs_behind(session, actor, {"job_id": step.job_id}):
         raise job_team.TeamRefused(404, job_access.NOT_FOUND)
     refusal = await _refusal(session, actor, step)

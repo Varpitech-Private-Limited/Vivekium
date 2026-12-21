@@ -11,7 +11,6 @@ import pathlib
 import sqlalchemy as sa
 
 from app.core.db import superadmin_scope
-from app.models.enums import Role
 from app.services import capabilities as caps
 from app.services import job_access
 from tests.dashboard_world import caller, no_permission_cache, sessions  # noqa: F401
@@ -130,17 +129,47 @@ def test_a_refusal_survives_the_split_and_a_choice_is_kept(world: World, monkeyp
     assert pins[world.people["admin"]] is None
 
 
-def test_a_companys_own_copy_of_the_template_moves_with_it(world: World, monkeypatch) -> None:
+def _company_rows(world: World) -> dict[tuple[str, str], bool]:
+    return {
+        (row["role"], row["capability"]): row["allowed"]
+        for row in sql(
+            "SELECT role, capability, allowed FROM role_permissions WHERE tenant_id = :t",
+            t=world.tenant,
+        )
+    }
+
+
+def test_a_companys_rows_move_with_the_template_and_its_refusals_reach_the_twins(
+    world: World, monkeypatch
+) -> None:
     """Each company holds a copy of the old template (`admin._seed_permissions`),
     and a company row beats the global one."""
-    for role, capability in ((Role.ceo, "view_review_screen"), (Role.recruiter, "send_outreach")):
+    for role, capability, allowed in (
+        ("recruiter", "view_review_screen", False),  # the company's own refusal
+        ("recruiter", "send_outreach", True),
+        ("hr_manager", "use_conversations", True),   # switched off by the new template
+        ("hiring_manager", "use_conversations", False),
+    ):
         sql(
             "INSERT INTO role_permissions (id, tenant_id, role, capability, allowed) "
-            "VALUES (gen_random_uuid(), :t, :r, :c, true)",
-            t=world.tenant, r=role.value, c=capability,
+            "VALUES (gen_random_uuid(), :t, :r, :c, :a)",
+            t=world.tenant, r=role, c=capability, a=allowed,
         )
-    _upgrade(monkeypatch)
-    rows = sql("SELECT capability, allowed FROM role_permissions WHERE tenant_id = :t", t=world.tenant)
-    assert {r["capability"]: r["allowed"] for r in rows} == {
-        "view_review_screen": False, "send_outreach": True,
+    twins = ("view_candidate_reports", "view_detailed_analysis", "download_profiles",
+             "download_reports")
+    expected = {
+        ("recruiter", "view_review_screen"): False,
+        ("recruiter", "send_outreach"): True,
+        **{("recruiter", twin): False for twin in twins},
+        ("hr_manager", "use_conversations"): False,
+        # Reading stays on: the company refused nothing, the template did.
+        ("hr_manager", "view_candidate_communication"): True,
+        ("hiring_manager", "use_conversations"): False,
+        ("hiring_manager", "view_candidate_communication"): False,
     }
+    for _ in range(2):
+        _upgrade(monkeypatch)
+        assert _company_rows(world) == expected
+    # What the rows mean, over a real route.
+    world.assign("recruiter", "recruiter")
+    assert world.status("recruiter", "GET", f"/api/v2/vhint/links/{world.link}") == 403

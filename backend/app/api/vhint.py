@@ -301,6 +301,33 @@ async def _latest(session: AsyncSession, link: JobCandidateLink) -> VHintAnalysi
     return analysis
 
 
+def _without_detail(content: dict[str, Any]) -> dict[str, Any]:
+    """The Analysis for somebody who may read the report and not the detailed
+    analysis: the grades, the summaries and the facts. The candidate's answers,
+    the evidence, the sub-parameters, the outcomes and the questions written
+    from them are `view_detailed_analysis`, as on `api/assessment_reports`."""
+    kept = {
+        key: {
+            "label": block["label"], "grade": block["grade"], "emphasis": block["emphasis"],
+            "summary": block["summary"], "probes": [],
+        }
+        for key, block in content["parameters"].items()
+    }
+    out = content | {
+        "overall": content["overall"] | {"first_questions": []},
+        "parameters": kept,
+        "qa": {},
+        "proof": {"attached": bool(content["proof"].get("attached")), "note": None},
+    }
+    section = content.get(join_stay.SECTION_KEY)
+    if section is not None:
+        out[join_stay.SECTION_KEY] = section | {
+            "stay": section["stay"]
+            | {"own_words": None, "drivers": [], "tenure": [], "next_round_questions": []}
+        }
+    return out
+
+
 async def _report_out(
     session: AsyncSession, user: CurrentUser, link: JobCandidateLink, analysis: VHintAnalysis
 ) -> dict[str, Any]:
@@ -316,7 +343,19 @@ async def _report_out(
     can_decide = (
         await _decide(session, user, caps.SUBMIT_HIRING_RECOMMENDATION, await _resource(session, job))
     ).allowed
+    recorded = None if decision is None else {
+        "choice": decision.decision,
+        "reason": decision.reason,
+        "at": decision.created_at.isoformat(),
+    }
+    access = await job_access.load(session, user)
+    if not access.allows(caps.VIEW_CANDIDATE_REPORTS, link.job_id):
+        # Somebody who may give a recommendation and not read the Analysis gets
+        # back what they recorded, and nothing of the report.
+        return {"job_id": str(link.job_id), "decision": recorded, "can_decide": can_decide}
     content = dict(analysis.content_json)
+    if not access.allows(caps.VIEW_DETAILED_ANALYSIS, link.job_id):
+        content = _without_detail(content)
     findings = await job_access.allows(session, user, caps.VIEW_BGV_FINDINGS, link.job_id)
     if content.get(join_stay.SECTION_KEY) is not None:
         # Tenure tags are resolved now: the analysis row is insert-only and a
@@ -330,11 +369,7 @@ async def _report_out(
         "job_id": str(link.job_id),
         "lock_status": spec.LOCKED,
         "date": analysis.created_at.date().isoformat(),
-        "decision": None if decision is None else {
-            "choice": decision.decision,
-            "reason": decision.reason,
-            "at": decision.created_at.isoformat(),
-        },
+        "decision": recorded,
         "can_decide": can_decide,
     }
 
@@ -432,7 +467,8 @@ async def download_analysis_pdf(
     user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> Response:
-    """The Analysis, with its BGV section for those who may read findings."""
+    """The Analysis, holding what this reader sees on the page: the detail and
+    the BGV section each only for those who may read them."""
     return await _download(session, user, request, link_id, document="analysis")
 
 
@@ -443,7 +479,11 @@ async def download_qa_pdf(
     user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> Response:
-    """The Q and A report: each answer with its V-HINT remark."""
+    """The Q and A report: each answer with its V-HINT remark. The answers are
+    the detailed analysis, so a copy of them needs both permissions."""
+    await job_access.require_route(
+        session, user, caps.VIEW_DETAILED_ANALYSIS, {"link_id": link_id}
+    )
     return await _download(session, user, request, link_id, document="qa")
 
 

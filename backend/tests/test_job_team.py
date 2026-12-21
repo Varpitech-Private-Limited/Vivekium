@@ -278,6 +278,18 @@ def test_an_interviewer_booked_for_a_round_can_open_the_candidate(world: World) 
     assert active(world) == {("recruiter", "recruiter"), ("interviewer", "interview_manager")}
 
 
+def test_seating_somebody_passes_on_reach_and_nothing_their_account_lacks(world: World) -> None:
+    """A Coordinator may not read a report, and books an interviewer whose own
+    account may not either. The seat's template says yes; the account decides."""
+    world.analysis()
+    world.pin("interviewer", view_candidate_reports=False)
+    world.assign("coordinator", "coordinator")
+    assert _book(world, "coordinator", "interviewer").status_code == 201
+    assert ("interviewer", "interview_manager") in active(world)
+    assert world.status("interviewer", "GET", f"{API}/candidates/{world.candidate}/profile") == 200
+    assert world.status("interviewer", "GET", f"/api/v2/vhint/links/{world.link}") == 403
+
+
 def test_booking_yourself_as_the_interviewer_seats_nobody(world: World) -> None:
     """A Company Admin reaches the job without a seat, and gets none this way."""
     assert _book(world, "admin", "admin").status_code == 201
