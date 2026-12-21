@@ -5,6 +5,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 import {
   Briefcase,
@@ -26,6 +27,7 @@ import { APPROVE_CAPABILITIES } from "@/lib/job-access";
 import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
 import { apiGet } from "@/lib/api";
+import { billingOverview } from "@/lib/shell-events";
 import type { BillingOverview } from "@/lib/types";
 import { AppShell, type NavItem } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
@@ -44,16 +46,28 @@ function CreditStatusAlert() {
   const canPurchase = can(CAP.manageBilling);
   const [credits, setCredits] = React.useState<BillingOverview["credits"] | null>(null);
   const [acknowledged, setAcknowledged] = React.useState(false);
+  // The Billing page reads the same overview and announces it, also after a
+  // purchase, so this asks only where no page has answered.
+  const onBillingPage = usePathname() === "/org/billing";
+  const known = React.useRef(false);
+  const adopt = React.useCallback((result: BillingOverview) => {
+    known.current = true;
+    if (result.credits.unlimited) {
+      setCredits(null);
+      return;
+    }
+    setCredits(result.credits);
+    const key = `pickready-credit-alert:${result.credits.balance_subunits}`;
+    setAcknowledged(window.sessionStorage.getItem(key) === "acknowledged");
+  }, []);
+  React.useEffect(() => billingOverview.listen(adopt), [adopt]);
 
   React.useEffect(() => {
-    if (!canView) return;
+    if (!canView || onBillingPage || known.current) return;
     let active = true;
     apiGet<BillingOverview>("/billing/overview")
       .then((result) => {
-        if (!active || result.credits.unlimited) return;
-        setCredits(result.credits);
-        const key = `pickready-credit-alert:${result.credits.balance_subunits}`;
-        setAcknowledged(window.sessionStorage.getItem(key) === "acknowledged");
+        if (active) adopt(result);
       })
       .catch(() => {
         // The billing page remains the explicit diagnostic surface. A failed
@@ -62,7 +76,7 @@ function CreditStatusAlert() {
     return () => {
       active = false;
     };
-  }, [canView]);
+  }, [canView, onBillingPage, adopt]);
 
   if (!credits || (!credits.low_balance && !credits.exhausted)) return null;
   const acknowledge = () => {
