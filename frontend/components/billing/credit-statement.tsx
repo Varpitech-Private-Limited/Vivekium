@@ -129,7 +129,7 @@ export function CreditStatement({ refreshToken }: { refreshToken: string }) {
         description={error}
         action={
           <Button variant="outline" onClick={() => void load(pageIndex)}>
-            Retry
+            Try again
           </Button>
         }
       />

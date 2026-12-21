@@ -28,6 +28,7 @@ import type {
   SupportThreadStatus,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { InlineError, LoadingRows, LoadingText } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -197,18 +198,17 @@ export function SupportProviderQueue() {
           </CardHeader>
           <CardContent>
             {loadError ? (
-              <div className="space-y-3">
-                <p className="text-sm text-ink">{loadError}</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void loadQueue()}
-                >
-                  Try again
-                </Button>
-              </div>
+              <InlineError
+                action={
+                  <Button variant="outline" size="sm" onClick={() => void loadQueue()}>
+                    Try again
+                  </Button>
+                }
+              >
+                {loadError}
+              </InlineError>
             ) : page === null ? (
-              <p className="text-sm text-ink">Loading.</p>
+              <LoadingRows label="Loading the queue" />
             ) : threads.length === 0 ? (
               <p className="text-sm text-ink">Nothing in this view.</p>
             ) : (
@@ -301,13 +301,15 @@ export function SupportProviderQueue() {
                 </form>
               </CardContent>
             </>
+          ) : selectedId ? (
+            <CardContent className="min-h-[18rem] pt-6">
+              <LoadingText lines={6} label="Loading this conversation" />
+            </CardContent>
           ) : (
             <CardContent className="flex min-h-[18rem] flex-col items-center justify-center gap-3 text-center">
               <Inbox className="h-8 w-8 text-navy-600" aria-hidden="true" />
-              <p className="text-sm text-ink" role="status">
-                {selectedId
-                  ? "Loading this conversation"
-                  : "Choose a conversation to read and answer it."}
+              <p className="text-sm text-ink">
+                Choose a conversation to read and answer it.
               </p>
             </CardContent>
           )}

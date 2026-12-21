@@ -150,6 +150,7 @@ export default function CustomersPage() {
 
   const [detailId, setDetailId] = React.useState<string | null>(null);
   const [detail, setDetail] = React.useState<CustomerDetail | null>(null);
+  const [detailError, setDetailError] = React.useState<string | null>(null);
   const [detailLoading, setDetailLoading] = React.useState(false);
   const [editing, setEditing] = React.useState<Customer | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -200,22 +201,20 @@ export default function CustomersPage() {
   const openDetail = React.useCallback(async (customerId: string) => {
     setDetailId(customerId);
     setDetail(null);
+    setDetailError(null);
     setDetailLoading(true);
     try {
       setDetail(
         await apiGet<CustomerDetail>(`/provider/customers/${customerId}`)
       );
     } catch (error) {
-      toast({
-        title: "Could not load customer",
-        description: error instanceof Error ? error.message : undefined,
-        variant: "destructive",
-      });
-      setDetailId(null);
+      setDetailError(
+        error instanceof Error ? error.message : "The request did not complete."
+      );
     } finally {
       setDetailLoading(false);
     }
-  }, [toast]);
+  }, []);
 
   const onboard = async () => {
     const errors = validateOnboard(createForm);
@@ -655,6 +654,8 @@ export default function CustomersPage() {
         <CustomerDetailPanel
           customer={detail}
           loading={detailLoading}
+          error={detailError}
+          onRetry={() => void openDetail(detailId)}
           archiving={archivingId === detailId}
           onClose={() => {
             setDetailId(null);

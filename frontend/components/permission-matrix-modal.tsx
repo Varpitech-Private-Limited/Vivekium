@@ -20,6 +20,7 @@ import { Loader2, Save } from "lucide-react";
 import { apiGet, apiPatch } from "@/lib/api";
 import type { StaffPermissions } from "@/lib/types";
 import { useAuth } from "@/lib/auth-context";
+import { ErrorState, LoadingRows } from "@/components/page-primitives";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -80,12 +81,18 @@ export function PermissionMatrixModal({
   const [data, setData] = React.useState<StaffPermissions | null>(null);
   const [overrides, setOverrides] = React.useState<Record<string, boolean>>({});
   const [loading, setLoading] = React.useState(false);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
   const [saving, setSaving] = React.useState(false);
 
   React.useEffect(() => {
     if (!open || !userId) return;
     let cancelled = false;
     setLoading(true);
+    setLoadError(null);
+    // Never one person's permissions under another's name.
+    setData(null);
+    setOverrides({});
     apiGet<StaffPermissions>(`/companies/me/staff/${userId}/permissions`)
       .then((res) => {
         if (cancelled) return;
@@ -94,11 +101,9 @@ export function PermissionMatrixModal({
       })
       .catch((e) => {
         if (cancelled) return;
-        toast({
-          title: "Couldn't load permissions",
-          description: e instanceof Error ? e.message : undefined,
-          variant: "destructive",
-        });
+        setLoadError(
+          e instanceof Error ? e.message : "The request did not complete."
+        );
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -106,7 +111,7 @@ export function PermissionMatrixModal({
     return () => {
       cancelled = true;
     };
-  }, [open, userId, toast]);
+  }, [open, userId, attempt]);
 
   const setState = (capability: string, next: State) =>
     setOverrides((prev) => {
@@ -176,9 +181,17 @@ export function PermissionMatrixModal({
         </DialogHeader>
 
         {loading ? (
-          <div className="flex justify-center py-12">
-            <Loader2 className="h-5 w-5 animate-spin" />
-          </div>
+          <LoadingRows rows={6} label="Loading permissions" />
+        ) : loadError ? (
+          <ErrorState
+            title="Couldn't load permissions"
+            description={loadError}
+            action={
+              <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+                Try again
+              </Button>
+            }
+          />
         ) : data ? (
           <ul className="divide-y">
             {data.all_capabilities.map((capability) => {
@@ -244,7 +257,7 @@ export function PermissionMatrixModal({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={saving || loading} onClick={() => void save()} className="gap-1.5">
+          <Button disabled={saving || loading || !data} onClick={() => void save()} className="gap-1.5">
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {saving ? "Saving" : "Save permissions"}
           </Button>

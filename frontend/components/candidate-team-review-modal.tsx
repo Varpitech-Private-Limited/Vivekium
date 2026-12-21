@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Loader2, MessageSquareText, Sparkles } from "lucide-react";
 
+import { ErrorState, LoadingRows } from "@/components/page-primitives";
 import { VivekiumAiMark } from "@/components/brand";
 import { apiGet, apiPost, apiPut } from "@/lib/api";
 import type {
@@ -77,6 +78,7 @@ export function CandidateTeamReviewModal({
   // Defaults to the abstention, never to an endorsement. A panel that opens
   // pre-set to "Pass" records a decision the reviewer has not made yet, and
   // the whole value of Team Review is that it is an INDEPENDENT judgment.
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [rating, setRating] = React.useState<TeamRating>("hold");
   const [remarks, setRemarks] = React.useState("");
   const [rewritten, setRewritten] = React.useState("");
@@ -84,6 +86,7 @@ export function CandidateTeamReviewModal({
   const load = React.useCallback(async () => {
     if (!linkId) return;
     setLoading(true);
+    setLoadError(null);
     try {
       const next = await apiGet<CandidateTeamReviews>(
         `/candidates/links/${linkId}/team-reviews`
@@ -100,15 +103,13 @@ export function CandidateTeamReviewModal({
         setRewritten("");
       }
     } catch (error) {
-      toast({
-        variant: "destructive",
-        title: "Could not load team reviews",
-        description: error instanceof Error ? error.message : undefined,
-      });
+      setLoadError(
+        error instanceof Error ? error.message : "The request did not complete."
+      );
     } finally {
       setLoading(false);
     }
-  }, [linkId, toast]);
+  }, [linkId]);
 
   React.useEffect(() => {
     if (open) void load();
@@ -174,9 +175,17 @@ export function CandidateTeamReviewModal({
         </DialogHeader>
 
         {loading ? (
-          <div className="flex items-center gap-2 py-10 text-sm">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading reviews
-          </div>
+          <LoadingRows label="Loading reviews" />
+        ) : loadError ? (
+          <ErrorState
+            title="Could not load team reviews"
+            description={loadError}
+            action={
+              <Button variant="outline" onClick={() => void load()}>
+                Try again
+              </Button>
+            }
+          />
         ) : (
           <div className="space-y-6">
             <section className="rounded-2xl border border-brand-600/25 bg-brand-100/45 p-5">

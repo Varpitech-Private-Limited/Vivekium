@@ -11,12 +11,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
+const session = vi.hoisted(() => ({
+  user: { full_name: "Asha Rao", email: "asha@acme.example", workspace_name: "Acme" } as object | null,
+  loading: false,
+}));
 vi.mock("@/lib/auth-context", () => ({
-  useAuth: () => ({
-    user: { full_name: "Asha Rao", email: "asha@acme.example", workspace_name: "Acme" },
-    loading: false,
-    logout: vi.fn(),
-  }),
+  useAuth: () => ({ ...session, logout: vi.fn() }),
 }));
 vi.mock("@/components/workspace-switcher", () => ({ WorkspaceSwitcher: () => null }));
 vi.mock("@/components/workspace-boundary", () => ({
@@ -49,6 +49,17 @@ describe("AppShell", () => {
     expect(screen.getByRole("combobox", { name: "Search pages, jobs and candidates" })).toBeTruthy();
     expect(screen.queryByText(/Ctrl K|Search pages$/)).toBeNull();
     expect(screen.getByText("asha@acme.example")).toBeTruthy();
+  });
+});
+
+describe("AppShell while the session is checked", () => {
+  it("shows the brand loader in place of the page", () => {
+    const signedIn = { ...session };
+    Object.assign(session, { user: null, loading: true });
+    render(<AppShell title="Company Workspace" nav={NAV}><p>content</p></AppShell>);
+    expect(screen.getByRole("status", { name: "Loading" }).querySelector(".vk-loader-mark")).toBeTruthy();
+    expect(screen.queryByText("content")).toBeNull();
+    Object.assign(session, signedIn);
   });
 });
 

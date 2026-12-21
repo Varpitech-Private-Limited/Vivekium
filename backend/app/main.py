@@ -18,6 +18,7 @@ from app.api import health as health_api
 from app.api import leadership as leadership_api
 from app.api import (
     bgv,
+    cal_events,
     assessment_coding,
     assessment_conversation,
     assessment_recording,
@@ -209,6 +210,8 @@ app.include_router(emails.router, prefix=f"{API_PREFIX}/emails", tags=["emails"]
 # sender-feature prefix because the SNS subscription posts to it; the sender
 # feature itself was removed on 2026-12-16 (W-45).
 app.include_router(ses_events.router, prefix=API_PREFIX, tags=["ses-events"])
+# Product demo bookings, signed by Cal.com.
+app.include_router(cal_events.router, prefix=API_PREFIX, tags=["cal-events"])
 # Company mailboxes: OAuth to Google Workspace / Microsoft 365 (I-20, 2026-12-14).
 app.include_router(mailboxes.router, prefix=f"{API_PREFIX}/mailboxes", tags=["mailboxes"])
 # The company workspace header search (W-71).

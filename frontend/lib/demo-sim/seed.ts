@@ -4,6 +4,7 @@
 import { PROGRESS_FLAGS, type BDLead, type BDSocialSource } from "@/lib/bd-types";
 import { mustHaveEvidence, withMustHaves } from "./assessment";
 import resume from "./resume.json";
+import { bookingsSeed } from "./bookings";
 import { WORKSPACE_PERSONAS, createWorkspaceSeed } from "./seed-workspace";
 import { hiringEmails, hiringJobs, hiringSeed, withAnswers } from "./seed-hiring";
 import {
@@ -333,6 +334,7 @@ export function createSeed(now: Date = new Date()): DemoState {
     ],
     jobs: [...jobs, ...hiringJobs(daysAgo)],
     hiring,
+    bookings: bookingsSeed(now),
     candidates,
     applications: graded(withAnswers([
       application("app-john-backend", "job-backend", JOHN, "Action needed", 4),

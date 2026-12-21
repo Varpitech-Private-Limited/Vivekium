@@ -34,7 +34,7 @@ import { useVisibleInterval } from "@/lib/visible-poll";
 import Link from "next/link";
 import { ArrowLeft, ArrowUp, CheckCircle2, Loader2, Trash2 } from "lucide-react";
 
-import { VivekiumAiThinking } from "@/components/brand";
+import { BrandLoader, VivekiumAiThinking } from "@/components/brand";
 import { PageHeader } from "@/components/app-shell";
 import { AssessmentProgress } from "@/components/assessment-progress";
 import { AutosaveIndicator } from "@/components/assessment/autosave-indicator";
@@ -544,10 +544,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
             ) : null}
 
             {loading ? (
-              <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Opening your assessment
-              </p>
+              <BrandLoader label="Opening your assessment" />
             ) : null}
 
             {loadError ? (

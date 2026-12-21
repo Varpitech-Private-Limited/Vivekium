@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The one consent screen: a single tick on the server's sentence, with the
-// Terms of Service and the Privacy Policy linked (owner, 2026-12-21). No
+// Terms of Service and the Privacy Policy opening over the page (owner, 2026-12-21). No
 // per-item list, no optional download tick, no mode. Declining records
 // nothing: it is a way back to the applications.
 
@@ -45,15 +45,20 @@ const acceptButton = () => screen.getByRole("button", { name: CONSENT_ACTION }) 
 afterEach(cleanup);
 
 describe("assessment consent screen", () => {
-  it("is one checkbox on the server's sentence, with both documents linked", () => {
+  it("is one checkbox on the server's sentence, with both documents a click away", () => {
     mount();
     expect(screen.getByText(CONSENT_TITLE)).toBeTruthy();
     expect(screen.getAllByRole("checkbox")).toHaveLength(1);
     expect(screen.getByRole("checkbox").closest("label")?.textContent).toBe(AGREEMENT);
-    expect(screen.getByRole("link", { name: "Terms of Service" }).getAttribute("href")).toBe("/terms");
-    expect(screen.getByRole("link", { name: "Privacy Policy" }).getAttribute("href")).toBe("/privacy");
     expect(screen.getByText(CONSENT_NEXT)).toBeTruthy();
     expect(screen.queryByText(/optional/i)).toBeNull();
+  });
+
+  it.each(["Terms of Service", "Privacy Policy"])("opens the %s without touching the tick", (name) => {
+    mount();
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(screen.getByRole("dialog", { name })).toBeTruthy();
+    expect((screen.getByRole("checkbox", { hidden: true }) as HTMLInputElement).checked).toBe(false);
   });
 
   it("waits for the tick, and un-ticking withdraws it again", () => {

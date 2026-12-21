@@ -21,10 +21,11 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { CheckCircle2, Clock, Loader2, LogIn, ShieldAlert } from "lucide-react";
+import { CheckCircle2, Clock, LogIn, ShieldAlert } from "lucide-react";
 
 import { apiGet } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { BrandLoader } from "@/components/brand";
 import { AuthShell } from "@/components/auth-shell";
 import { InlineError } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
@@ -120,14 +121,7 @@ export default function AssessmentInvitePage() {
   // Resolving, or forwarding. Either way the honest thing to show is that
   // something is happening, not an empty page.
   if (!result) {
-    return (
-      <AuthShell title="Opening your assessment">
-        <p className="flex items-center justify-center gap-2 text-sm">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          One moment.
-        </p>
-      </AuthShell>
-    );
+    return <BrandLoader label="Opening your assessment" className="min-h-screen" />;
   }
 
   const forWhat = result.job_title

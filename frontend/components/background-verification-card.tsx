@@ -12,7 +12,7 @@
 
 import * as React from "react";
 import { MailCheck, ShieldQuestion } from "lucide-react";
-import { EmptyState } from "@/components/page-primitives";
+import { EmptyState, InlineError, LoadingRows } from "@/components/page-primitives";
 
 import { apiGet, apiPost, apiPut } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
@@ -195,13 +195,9 @@ export function BackgroundVerificationCard() {
       </CardHeader>
       <CardContent className="space-y-5">
         {loading ? (
-          <p role="status" className="text-sm">
-            Checking your verifications
-          </p>
+          <LoadingRows rows={2} label="Checking your verifications" />
         ) : loadError ? (
-          <p role="alert" className="text-sm font-medium text-destructive">
-            {loadError}
-          </p>
+          <InlineError>{loadError}</InlineError>
         ) : data ? (
           <>
             {data.inquiries.map((inquiry) => (

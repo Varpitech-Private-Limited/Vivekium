@@ -18,11 +18,11 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Loader2 } from "lucide-react";
 
 import { AssessmentConsentScreen } from "@/components/assessment/assessment-consent-screen";
 import { AssessmentConversation } from "@/components/assessment/assessment-conversation";
 import { JoinStayStep, type JoinStay } from "@/components/assessment/join-stay-step";
+import { BrandLoader } from "@/components/brand";
 import { ProctoringShell } from "@/components/proctoring/proctoring-shell";
 import { ErrorState } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
@@ -105,12 +105,7 @@ export default function AssessmentPage() {
   }, [step, linkId]);
 
   if (step === "loading" || step === "join_check") {
-    return (
-      <div className="mx-auto flex max-w-2xl items-center gap-3 py-16 text-sm">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-        Loading your assessment...
-      </div>
-    );
+    return <BrandLoader label="Loading your assessment" />;
   }
 
   if (step === "load_failed") {

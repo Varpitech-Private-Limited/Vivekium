@@ -62,6 +62,15 @@ describe("Privacy Consent", () => {
     }
   });
 
+  it.each(["Privacy Policy", "Terms of Service"])("opens the %s to read, saving nothing", async (name) => {
+    load();
+    render(<PrivacyConsentPage />);
+    await screen.findByText(ITEM.text);
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(screen.getByRole("dialog", { name })).toBeTruthy();
+    expect(http.apiPut).not.toHaveBeenCalled();
+  });
+
   it("rejects a catalogue consent at once and shows the saved answer", async () => {
     load();
     http.apiPut.mockResolvedValue({

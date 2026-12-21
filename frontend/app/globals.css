@@ -478,6 +478,28 @@
    Interface layer, 2026-11-26 (owner UI and UX overhaul)
    =========================================================================== */
 
+/* --- The page loader: a quarter turn of the mark, then a rest ------------- */
+@layer components {
+  /* The delay hides it on a navigation that is already there. */
+  .vk-loader {
+    animation: vk-loader-in 200ms ease-out 250ms both;
+  }
+  @keyframes vk-loader-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .vk-loader-mark {
+    animation: vk-loader-turn 1.6s cubic-bezier(0.65, 0, 0.35, 1) 250ms infinite;
+  }
+  @keyframes vk-loader-turn {
+    55%,
+    100% {
+      transform: rotate(90deg);
+    }
+  }
+}
+
 /* --- Vivekium AI: the mark turns in 3D while the AI works ---------------- */
 @layer components {
   .vk-ai-mark {
@@ -657,7 +679,8 @@ button.shadow-brand:enabled:hover {
 
 @media (prefers-reduced-motion: reduce) {
   .vk-ai-mark[data-thinking="true"] .vk-ai-solid,
-  .vk-ai-ball {
+  .vk-ai-ball,
+  .vk-loader-mark {
     animation: none;
   }
   .vk-shimmer {

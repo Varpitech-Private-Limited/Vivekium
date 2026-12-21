@@ -21,6 +21,8 @@
 import * as React from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
+import { InlineError, LoadingText } from "@/components/page-primitives";
+
 export interface CitationEvidence {
   /** What kind of evidence this is, in words ("The candidate's answer"). */
   kind: string;
@@ -156,14 +158,14 @@ function CitationPanel({
   item: string;
 }) {
   if (state.status === "idle" || state.status === "loading") {
-    return <p className="text-sm">Loading the evidence.</p>;
+    return <LoadingText lines={3} label="Loading the evidence" />;
   }
   if (state.status === "error") {
     return (
-      <p className="text-sm" role="alert">
+      <InlineError>
         {EVIDENCE_LOAD_FAILED}
         {state.message !== EVIDENCE_LOAD_FAILED ? ` ${state.message}` : null}
-      </p>
+      </InlineError>
     );
   }
   const { citations } = state;

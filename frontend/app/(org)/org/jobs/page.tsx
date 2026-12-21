@@ -41,26 +41,25 @@ export default function OrgJobsPage() {
 
   const [jobs, setJobs] = React.useState<Job[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [failed, setFailed] = React.useState(false);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [workingId, setWorkingId] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
-    setFailed(false);
+    setLoadError(null);
     try {
       const res = await apiGet<Job[] | { jobs: Job[] }>("/jobs?include_archived=true");
       setJobs(Array.isArray(res) ? res : res.jobs ?? []);
     } catch (e) {
-      setFailed(true);
-      toast({
-        title: "Failed to load jobs",
-        description: e instanceof Error ? e.message : undefined,
-        variant: "destructive",
-      });
+      setLoadError(
+        e instanceof Error
+          ? e.message
+          : "The request did not complete. Try again in a moment."
+      );
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, []);
 
   React.useEffect(() => {
     void load();
@@ -120,13 +119,13 @@ export default function OrgJobsPage() {
 
       {loading ? (
         <LoadingRows rows={5} label="Loading jobs" />
-      ) : failed ? (
+      ) : loadError ? (
         <ErrorState
           title="Could not load your jobs"
-          description="The request did not complete. Try again in a moment."
+          description={loadError}
           action={
             <Button variant="outline" onClick={() => void load()}>
-              Retry
+              Try again
             </Button>
           }
         />

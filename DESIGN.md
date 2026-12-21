@@ -147,6 +147,38 @@ Evidence surfaces use the high, matching and moderate fills from the reference
 palette. Each state also carries text or an icon. Destructive and warning
 states use their semantic ramps and never masquerade as evidence grades.
 
+### Waiting and failure
+
+A whole-page wait (a route, the session check, an entry step) shows the
+Vivekium mark turning a quarter and resting (`BrandLoader`, W-74). It appears
+after a short delay and never inside a panel. Panels, lists and forms load as
+skeletons shaped like their content. An error uses `ErrorState`, `InlineError`,
+`RouteError` or the destructive toast: a neutral surface, a small
+destructive-coloured icon, what failed, the server's own sentence, and Try again
+where the step can be repeated. Red fills and borders belong only to destructive
+buttons and status words. The public marketing pages have no loader: their HTML
+is served complete.
+
+### Theme choice
+
+Settings in every portal and the public footer offer System, Light and Dark
+(W-73). Settings use `ThemePicker`: the heading "Theme" and nothing else, beside
+three 120 by 90 miniature windows, the selected one with a 3px teal outline. The
+miniatures keep fixed colours in either theme. System follows the device live;
+with nothing stored the product is light. The choice never sits in a navigation
+bar.
+
+### Legal card
+
+Terms, privacy and consent content in the portals uses
+`components/legal/legal-card.tsx` (W-75; adapted from Uiverse.io, Admin12121,
+MIT): at most 500px by 400px, a document icon and title, a scrolling body the
+keyboard can reach, and a ruled footer under a 50px fade. The accent is navy,
+white in dark mode. Its 16px radius and deeper shadow are an owner-approved
+exception to section 5. A read-only document has Close and no footer; Accept or
+Decline appears only where the answer is recorded. Below 600px a consent card
+takes its natural height. The text comes only from `lib/legal/documents.ts`.
+
 ## 7. Layout and responsive behaviour
 
 - Public pages use a maximum readable content width and generous section gaps.
@@ -168,9 +200,9 @@ states use their semantic ramps and never masquerade as evidence grades.
 
 Motion explains state change. Use short opacity, colour and small positional
 transitions. Nothing enters on load or on scroll (U-01); the public site's
-kite chart is drawn in its final state (V-37). One owner-approved exception
-loops: the Vivekium AI mark while it works (U-07). It stops under reduced
-motion. The home page's cover drawing and its pointer shift are withdrawn
+kite chart is drawn in its final state (V-37). Two owner-approved exceptions
+loop: the Vivekium AI mark while it works (U-07) and the page loader (W-74).
+Both stop under reduced motion. The home page's cover drawing and its pointer shift are withdrawn
 (owner, 2026-12-21, replacing U-11). On the public site, motion is limited to
 expanding a panel, switching a tab and hover. Otherwise avoid decorative
 looping motion, spring overshoot, parallax and large transforms. Respect

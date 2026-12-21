@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 
+import { BrandLoader } from "@/components/brand";
 import { RegisterFlow } from "@/components/register-flow";
 
 // A sign-up form is not content. `index: false` keeps it out of results;
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
 // Candidate self sign-up (register first, log in later). Public route.
 export default function RegisterPage() {
   return (
-    <Suspense>
+    <Suspense fallback={<BrandLoader className="min-h-screen" />}>
       <RegisterFlow />
     </Suspense>
   );

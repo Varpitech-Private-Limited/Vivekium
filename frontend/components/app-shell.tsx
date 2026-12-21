@@ -14,13 +14,12 @@ import {
 
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
-import { Logo } from "@/components/brand";
+import { BrandLoader, Logo } from "@/components/brand";
 import { MAIN_CONTENT_ID, SkipToContent } from "@/components/page-primitives";
 import { WorkspaceContentBoundary } from "@/components/workspace-boundary";
 import { WorkspaceSwitcher } from "@/components/workspace-switcher";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet,
   SheetContent,
@@ -474,26 +473,10 @@ export function AppShell({
           className="mx-auto w-full max-w-[1400px] flex-1 px-6 py-6 outline-none md:px-10 md:py-8"
         >
           <WorkspaceContentBoundary user={user}>
-            {loading && !user ? <ShellSkeleton /> : children}
+            {loading && !user ? <BrandLoader /> : children}
           </WorkspaceContentBoundary>
         </main>
       </div>
-    </div>
-  );
-}
-
-function ShellSkeleton() {
-  return (
-    <div role="status" aria-busy="true" aria-label="Loading" className="space-y-6">
-      <Skeleton className="h-9 w-56 rounded-lg" />
-      <Skeleton className="h-4 w-80 rounded" />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Skeleton className="h-28 rounded-xl" />
-        <Skeleton className="h-28 rounded-xl" />
-        <Skeleton className="h-28 rounded-xl" />
-      </div>
-      <Skeleton className="h-64 w-full rounded-xl" />
-      <span className="sr-only">Loading</span>
     </div>
   );
 }

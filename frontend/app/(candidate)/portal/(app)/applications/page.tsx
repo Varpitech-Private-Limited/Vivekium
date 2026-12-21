@@ -31,7 +31,6 @@ import {
   CalendarClock,
   FileText,
   ListChecks,
-  Loader2,
   PencilLine,
 } from "lucide-react";
 
@@ -60,6 +59,7 @@ import {
   ErrorState,
   InlineError,
   LoadingRows,
+  LoadingText,
 } from "@/components/page-primitives";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -487,13 +487,7 @@ function ApplicationsView() {
             <DialogTitle>{jobDialog?.title}</DialogTitle>
           </DialogHeader>
           {jobDialog?.kind === "loading" ? (
-            <p
-              role="status"
-              className="flex items-center justify-center gap-2 py-8 text-sm"
-            >
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              Loading the job description
-            </p>
+            <LoadingText lines={8} label="Loading the job description" />
           ) : jobDialog?.kind === "ready" ? (
             <div className="space-y-4">
               <JobDescriptionSummary jd={pickJd(jobDialog.job)} />

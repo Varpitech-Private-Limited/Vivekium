@@ -35,8 +35,9 @@ import {
 import { homePathForRole, useAuth } from "@/lib/auth-context";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import type { AuthSession, StaffRole } from "@/lib/types";
+import { BrandLoader } from "@/components/brand";
 import { AuthShell } from "@/components/auth-shell";
-import { InlineError, LoadingRows } from "@/components/page-primitives";
+import { InlineError } from "@/components/page-primitives";
 import {
   PasswordRules,
   isPasswordValid,
@@ -213,11 +214,7 @@ export function JoinFlow({ token }: { token: string }) {
   };
 
   if (loading) {
-    return (
-      <AuthShell title="Checking your invitation">
-        <LoadingRows rows={3} label="Checking invitation" />
-      </AuthShell>
-    );
+    return <BrandLoader label="Checking your invitation" className="min-h-screen" />;
   }
 
   if (loadError || !invite) {

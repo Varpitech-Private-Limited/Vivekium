@@ -1,20 +1,20 @@
 import Link from "next/link";
 
 import { Band, BandHeading } from "./band";
-import { DemoForm } from "./demo-form";
+import { DemoBooking } from "./demo-booking";
 
-/** Book Demo (/demo): what the demo is, then the request form. */
+/** Book Demo (/demo): what the demo is, then the booking calendar. */
 export function DemoSection() {
   return (
     <Band id="demo" tone="canvas" labelledBy="demo-title">
       <BandHeading as="h1" id="demo-title" title="Book a product demo with the Vivekium team">
         <p>
-          Tell us a little about you and your company, and the Vivekium team will walk you through the product on a
-          role you want to fill.
+          Pick a time that suits you, and the Vivekium team will walk you through the product. The demo is a 60 minute
+          Google Meet video call.
         </p>
       </BandHeading>
-      <div className="mt-10 rounded-xl border border-border bg-surface p-5 sm:p-8">
-        <DemoForm />
+      <div className="mt-10">
+        <DemoBooking />
       </div>
     </Band>
   );

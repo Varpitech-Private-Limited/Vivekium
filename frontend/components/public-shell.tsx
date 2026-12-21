@@ -77,7 +77,7 @@ export function PublicNotice({
   action,
 }: {
   icon?: React.ReactNode;
-  /** `success` tints the icon tile green, `error` red, `neutral` brand. */
+  /** `success` tints the icon tile, `error` colours the icon alone. */
   tone?: "neutral" | "success" | "error";
   title: string;
   description?: React.ReactNode;
@@ -87,7 +87,7 @@ export function PublicNotice({
     tone === "success"
       ? "bg-rating-1-bg text-rating-1"
       : tone === "error"
-        ? "bg-destructive/10 text-destructive"
+        ? "bg-muted text-destructive"
         : "bg-brand-100 text-accent-foreground";
 
   return (

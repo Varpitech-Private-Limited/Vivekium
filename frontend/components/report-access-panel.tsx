@@ -5,6 +5,7 @@
 
 import * as React from "react";
 
+import { InlineError } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
 import { useCan } from "@/lib/use-permissions";
@@ -109,7 +110,7 @@ export function ReportAccessPanel({
   };
 
   if (error && !data) {
-    return <p role="alert" className="text-sm">{error}</p>;
+    return <InlineError>{error}</InlineError>;
   }
   if (!data) return null;
   const { consent, access, bgv } = data;

@@ -16,6 +16,17 @@ Precedence when two entries disagree: the later dated entry wins; an owner state
 
 ---
 
+## Owner statements of 2026-12-21, after the walkthrough (demo booking, theme, loaders, legal card)
+
+Built in code; not released yet.
+
+| ID | Decision | Replaces | Where |
+|---|---|---|---|
+| W-72 | **Book Demo books a real slot on Cal.com (owner, 2026-12-21).** `/demo` shows the free slots, then the Cal.com form in a plain iframe (owner, same day: not Cal.com's embed package, whose licence asks for a paid subscription); Cal.com sends every email; its signed webhook stores the booking, and the Provider Portal lists it under Bookings, where the owner marks Held or No-show. No Cal.com API key and no email sending in this repository. | L-02 and pending item 27 where they say the request goes to the team by email | `api/cal_events.py`, [../product/LANDING_PAGE.md](../product/LANDING_PAGE.md) |
+| W-73 | **Theme is a choice of System, Light or Dark**, shown as preview cards under the heading "Theme" and nothing else. | The light and dark switch under "Appearance" | [../../DESIGN.md](../../DESIGN.md) |
+| W-74 | **The Vivekium icon is the loader for every page in every portal;** content inside a page loads as skeletons, and errors use one calm error design, never a red box or a red pop-up. | | [../../DESIGN.md](../../DESIGN.md) |
+| W-75 | **Terms, privacy and similar content in the portals use one card design** the owner supplied (Uiverse, MIT, credited in the component). | | [../../DESIGN.md](../../DESIGN.md) |
+
 ## Owner walkthrough of 2026-12-21 (product, website, emails)
 
 From the owner's walkthrough document and spoken notes of 2026-12-21. The document replaces every earlier decision it touches. Released to production on 2026-12-21 ([record](../verification/WALKTHROUGH_RELEASE_2026-12-21.md)).
@@ -420,7 +431,7 @@ Code, configuration or deployment work the owner has decided and nobody has done
 | 23 | Consent tick before the assessment, withdrawal, access panel, download on day 8 or at closure, request-and-undertaking flow. Ruled by V-20, V-21, V-33 and V-34 | V-13, V-20, V-21 | candidate flow, `consent_catalog.py`, access panel, export, tests |
 | 24 | BGV section service: requests on days 0, 3 and 6, combined notices, window ends day 7, summary on day 8, stop at closure, late replies. Gate status ruled (V-27) | V-12, V-27 | BGV services, scheduler, notifications, tests |
 | 25 | Removal at closure after the download window; removal log without personal content; one deletion rule. Ruled by V-21 and V-30 | V-13, V-21, V-30, J-07, R-01 | `services/job_assessment_retention.py`, `workers/`, tests |
-| 27 | Landing page rebuilt to the 7 December rule book; Book Demo request to the team; log-in wording; demo request back end after T-03. Palette, motion and photographs ruled (V-35 to V-37, V-41); the forms wait for T-03 | L-01, L-02, V-15 | `frontend/app/(public)/`, `components/landing/`, `frontend/lib/site.ts`, request endpoint, tests |
+| 27 | Landing page rebuilt to the 7 December rule book; Book Demo request to the team; log-in wording; demo request built as a Cal.com booking (W-72). Palette, motion and photographs ruled (V-35 to V-37, V-41); the remaining forms wait for T-03 | L-01, L-02, V-15 | `frontend/app/(public)/`, `components/landing/`, `frontend/lib/site.ts`, request endpoint, tests |
 | 29 | Legal pages: publish the agreed set (V-22 to V-27, V-32 to V-34) once the placeholders in LEGAL_PAGES.md are filled and the lawyer's checks are recorded; correct the website set's contact addresses; use "V-HINT Analysis" in the drafts (V-16) | U-09, V-22 to V-27, V-32 to V-34 | `frontend/app/(public)/privacy/`, `frontend/app/(public)/terms/`, refund page, [../product/LEGAL_PAGES.md](../product/LEGAL_PAGES.md) |
 | 31 | Drop the unused `jobs` column for the old per-job warning setting (added by `0076`, no longer read since `0142`). Destructive, so it waits for the owner's yes | P-33 | a new migration |
 | 32 | Contract migration for the removed Job SWOT, in a release AFTER the one that stopped reading it: drop `job_swot_analyses`, `job_swot_intakes`, `jobs.swot_completed_at`, `jobs.skills_drafted_swot_version`, `job_competencies.swot_origin`, the `edit_swot` grant rows and `swot` from the evidence ledger's `source_type` CHECK. Counts first and raises, reads outside RLS, recreates on downgrade, carries `# contract-after: release-...` naming the release that shipped W-57 | W-57 | `backend/alembic/versions/`, [../operations/LEGACY_TABLES.md](../operations/LEGACY_TABLES.md) |

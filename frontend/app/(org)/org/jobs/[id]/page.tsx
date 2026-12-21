@@ -379,13 +379,8 @@ export default function OrgJobDetailPage() {
       setJobError(
         e instanceof Error ? e.message : "This job could not be loaded."
       );
-      toast({
-        title: "Failed to load job",
-        description: e instanceof Error ? e.message : undefined,
-        variant: "destructive",
-      });
     }
-  }, [jobId, toast, acceptJob]);
+  }, [jobId, acceptJob]);
 
   React.useEffect(() => {
     void loadJob();

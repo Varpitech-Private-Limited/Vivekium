@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 
+import { BrandLoader } from "@/components/brand";
 import { LoginPageFlow } from "@/components/login-flow";
 
 // A sign-in form is not content. `index: false` keeps it out of results;
@@ -15,7 +16,7 @@ export const metadata: Metadata = {
 // Suspense guards the search-param read in the flow.
 export default function LoginPage() {
   return (
-    <Suspense>
+    <Suspense fallback={<BrandLoader className="min-h-screen" />}>
       <LoginPageFlow />
     </Suspense>
   );

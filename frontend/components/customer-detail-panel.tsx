@@ -9,7 +9,7 @@
 
 import * as React from "react";
 import { Building2, Mail, Phone, PhoneCall, User as UserIcon, Users } from "lucide-react";
-import { EmptyState } from "@/components/page-primitives";
+import { EmptyState, ErrorState, LoadingFields } from "@/components/page-primitives";
 
 import { API_BASE } from "@/lib/api";
 import type { CustomerDetail } from "@/lib/types";
@@ -51,6 +51,8 @@ function Stat({ label, value }: { label: string; value: number }) {
 export function CustomerDetailPanel({
   customer,
   loading,
+  error,
+  onRetry,
   onClose,
   onEdit,
   onToggleArchive,
@@ -58,6 +60,9 @@ export function CustomerDetailPanel({
 }: {
   customer: CustomerDetail | null;
   loading: boolean;
+  /** The read failed: said in the dialog, where the reader is looking. */
+  error: string | null;
+  onRetry: () => void;
   onClose: () => void;
   onEdit: () => void;
   onToggleArchive: () => void;
@@ -80,10 +85,18 @@ export function CustomerDetailPanel({
           </DialogDescription>
         </DialogHeader>
 
-        {loading || !customer ? (
-          <p role="status" className="py-10 text-center text-sm">
-            Loading customer
-          </p>
+        {error ? (
+          <ErrorState
+            title="Could not load customer"
+            description={error}
+            action={
+              <Button variant="outline" onClick={onRetry}>
+                Try again
+              </Button>
+            }
+          />
+        ) : loading || !customer ? (
+          <LoadingFields fields={5} label="Loading customer" />
         ) : (
           <div className="space-y-6">
             <section>

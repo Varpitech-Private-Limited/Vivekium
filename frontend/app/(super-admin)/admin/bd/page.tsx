@@ -47,7 +47,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { EmptyState, LoadingRows, RowCard } from "@/components/page-primitives";
+import { EmptyState, ErrorState, LoadingRows, RowCard } from "@/components/page-primitives";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -303,15 +303,15 @@ export default function BusinessDevelopmentPage() {
       />
 
       {loadError ? (
-        <div className="rounded-md border p-4" role="alert">
-          <p className="text-sm font-medium">
-            The Business Development team could not be loaded.
-          </p>
-          <p className="mt-1 text-sm">{loadError}</p>
-          <Button className="mt-3" size="sm" onClick={() => void load()}>
-            Try again
-          </Button>
-        </div>
+        <ErrorState
+          title="The Business Development team could not be loaded"
+          description={loadError}
+          action={
+            <Button variant="outline" onClick={() => void load()}>
+              Try again
+            </Button>
+          }
+        />
       ) : loading ? (
         // The skeleton stands OUTSIDE the table rather than as a colSpan cell:
         // a table row is not a valid place for a block of skeletons, and the

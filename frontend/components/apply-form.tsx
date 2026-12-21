@@ -26,7 +26,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 
 import { ApiError, apiGet, apiUpload } from "@/lib/api";
 import { uploadDirect } from "@/lib/direct-upload";
@@ -42,7 +42,7 @@ import {
   type ResumeMode,
   type StoredResume,
 } from "@/components/resume-file-input";
-import { InlineError } from "@/components/page-primitives";
+import { InlineError, LoadingFields } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 
 /** Where the applicant clicked. Provenance for display only; the server maps
@@ -131,12 +131,7 @@ export function ApplyForm({
   }, [jobId, attempt]);
 
   if (state.kind === "loading") {
-    return (
-      <p role="status" className="flex items-center gap-2 text-sm">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        Checking your application details
-      </p>
-    );
+    return <LoadingFields label="Checking your application details" />;
   }
 
   if (state.kind === "error") {

@@ -12,6 +12,7 @@ import * as React from "react";
 import { AlertTriangle, Download, FileText } from "lucide-react";
 
 import { API_BASE, apiFetch } from "@/lib/api";
+import { LoadingText } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -351,14 +352,11 @@ export function ResumeViewer({
     body = (
       <div className="relative h-full w-full bg-muted">
         {!documentPreviewUrl ? (
-          <div
-            className="absolute inset-0 flex items-center justify-center bg-background"
-            role="status"
-          >
-            <p className="text-sm">
-              Preparing Word document
-            </p>
-          </div>
+          <LoadingText
+            lines={12}
+            className="absolute inset-0 bg-background p-8"
+            label="Preparing Word document"
+          />
         ) : (
           <iframe
             src={documentPreviewUrl}
@@ -417,12 +415,11 @@ export function ResumeViewer({
     body = (
       <div className="relative h-full w-full bg-muted">
         {frameState === "loading" ? (
-          <div
-            className="absolute inset-0 flex items-center justify-center bg-background"
-            role="status"
-          >
-            <p role="status" className="text-sm">Loading document</p>
-          </div>
+          <LoadingText
+            lines={12}
+            className="absolute inset-0 bg-background p-8"
+            label="Loading document"
+          />
         ) : null}
         {documentPreviewUrl ? (
           <iframe

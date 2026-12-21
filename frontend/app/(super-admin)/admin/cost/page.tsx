@@ -193,7 +193,7 @@ export default function ProviderCostPage() {
           description={loadError}
           action={
             <Button variant="outline" onClick={() => void load()}>
-              Retry
+              Try again
             </Button>
           }
         />
@@ -207,7 +207,7 @@ export default function ProviderCostPage() {
           {summary.alert.exceeded === true ? (
             <div
               role="status"
-              className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-5"
+              className="flex items-start gap-3 rounded-xl border border-border bg-surface p-5"
             >
               <AlertTriangle
                 className="mt-0.5 h-5 w-5 shrink-0 text-destructive"

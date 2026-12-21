@@ -30,6 +30,7 @@ import { TriangleAlert } from "lucide-react";
 import { api, apiGet } from "@/lib/api";
 import { firebaseAuth } from "@/lib/firebase";
 import { apiErrorMessage } from "@/lib/validation-errors";
+import { InlineError, LoadingText } from "@/components/page-primitives";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -130,7 +131,7 @@ export function DeleteProfileCard() {
   };
 
   return (
-    <Card className="border-destructive">
+    <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <TriangleAlert className="h-5 w-5 text-destructive" aria-hidden />
@@ -143,13 +144,9 @@ export function DeleteProfileCard() {
       </CardHeader>
       <CardContent>
         {loadError ? (
-          <p role="alert" className="text-sm font-medium text-destructive">
-            {loadError}
-          </p>
+          <InlineError>{loadError}</InlineError>
         ) : !notice ? (
-          <p role="status" className="text-sm">
-            Loading what deletion would mean
-          </p>
+          <LoadingText lines={2} label="Loading what deletion would mean" />
         ) : (
           <Button
             variant="destructive"

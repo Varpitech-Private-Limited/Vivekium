@@ -25,7 +25,7 @@
 import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
 import * as React from "react";
 import { ChevronDown, ChevronRight, History } from "lucide-react";
-import { EmptyState } from "@/components/page-primitives";
+import { EmptyState, InlineError, LoadingRows } from "@/components/page-primitives";
 
 import { ApiError, apiGet } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
@@ -230,17 +230,15 @@ export function CustomerActivitySection({ customerId }: { customerId: string }) 
       {open ? (
         <div className="ml-6 mt-3">
           {error ? (
-            <div className="rounded-md border p-3">
-              <p className="text-sm">{error}</p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-2"
-                onClick={() => void load(0)}
-              >
-                Try again
-              </Button>
-            </div>
+            <InlineError
+              action={
+                <Button variant="outline" size="sm" onClick={() => void load(0)}>
+                  Try again
+                </Button>
+              }
+            >
+              {error}
+            </InlineError>
           ) : null}
 
           {rows !== null && rows.length === 0 && !error ? (
@@ -260,7 +258,9 @@ export function CustomerActivitySection({ customerId }: { customerId: string }) 
             </ul>
           ) : null}
 
-          {loading ? <p className="mt-2 text-sm">Loading</p> : null}
+          {loading ? (
+            <LoadingRows rows={3} className="mt-2" label="Loading activity" />
+          ) : null}
 
           {rows && rows.length > 0 && rows.length % PAGE_SIZE === 0 && !loading ? (
             <Button

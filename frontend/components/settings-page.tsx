@@ -1,7 +1,7 @@
 "use client";
 
-// Shared Settings/Profile page. This is the ONLY place the theme toggle
-// lives (claude.md rule 10 / PRD §8 Theming).
+// Shared Settings/Profile page. Settings holds the signed-in theme choice
+// (ThemePicker), never a navigation bar (claude.md rule 10 / PRD §8 Theming).
 //
 // Profile CRUD contract:
 //   GET   /portal/me  -> { id, full_name, email, phone, role }
@@ -10,12 +10,11 @@
 // never offers to change it. Role is read-only too (RBAC is server-side).
 
 import * as React from "react";
-import { Moon, Pencil, Sun } from "lucide-react";
+import { Pencil } from "lucide-react";
 
 import { apiGet, apiPatch } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { useAuth } from "@/lib/auth-context";
-import { useTheme } from "@/lib/theme-provider";
 import { PageHeader } from "@/components/app-shell";
 import { ChangePasswordCard } from "@/components/change-password";
 import { useToast } from "@/components/ui/toast";
@@ -23,8 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form";
 import { InlineError, Section } from "@/components/page-primitives";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { ThemePicker } from "@/components/theme-picker";
 import { Separator } from "@/components/ui/separator";
 
 interface MeProfile {
@@ -55,11 +53,10 @@ export function SettingsPage({
   description?: string;
   /** Candidates have exactly one role, so showing it is noise (2026-07-27). */
   showRole?: boolean;
-  /** Extra cards rendered between the account card and Appearance. */
+  /** Extra cards rendered between the account card and the theme choice. */
   children?: React.ReactNode;
 } = {}) {
   const { user, refresh } = useAuth();
-  const { theme, setTheme } = useTheme();
   const { toast } = useToast();
 
   const [profile, setProfile] = React.useState<MeProfile | null>(null);
@@ -262,30 +259,8 @@ export function SettingsPage({
 
         {children}
 
-        <Section
-          title="Appearance"
-          description="Switch between the light and dark theme."
-        >
-          <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-secondary px-4 py-3">
-            <Label
-              htmlFor="theme-toggle"
-              className="flex items-center gap-2 text-sm font-medium"
-            >
-              {theme === "dark" ? (
-                <Moon className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Sun className="h-4 w-4" aria-hidden="true" />
-              )}
-              Dark mode
-            </Label>
-            <Switch
-              id="theme-toggle"
-              checked={theme === "dark"}
-              onCheckedChange={(checked) =>
-                setTheme(checked ? "dark" : "light")
-              }
-            />
-          </div>
+        <Section>
+          <ThemePicker />
         </Section>
       </div>
     </div>

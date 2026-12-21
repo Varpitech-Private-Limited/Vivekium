@@ -5,6 +5,7 @@
 import * as React from "react";
 import Link from "next/link";
 
+import { InlineError, LoadingFields } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -50,11 +51,21 @@ function SettingsCard({ jobId }: { jobId: string }) {
     setSettings(next);
     setDraft(form(next));
   }, [url]);
-  React.useEffect(() => {
+  const start = React.useCallback(() => {
+    setMessage(null);
     load().catch((cause: Error) => setMessage(cause.message));
   }, [load]);
+  React.useEffect(start, [start]);
 
-  if (!settings || !draft) return <p className="text-sm">{message ?? "Loading settings."}</p>;
+  if (!settings || !draft) {
+    return message ? (
+      <InlineError action={<Button size="sm" variant="outline" onClick={start}>Try again</Button>}>
+        {message}
+      </InlineError>
+    ) : (
+      <LoadingFields fields={5} label="Loading settings" />
+    );
+  }
   const locked = settings.lock_status === "Locked";
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const amount = (value: string) => (value.trim() === "" ? null : Number(value));

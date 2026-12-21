@@ -26,6 +26,7 @@
 import {
   Building2,
   Briefcase,
+  CalendarDays,
   Coins,
   CreditCard,
   LifeBuoy,
@@ -60,6 +61,10 @@ export default function AdminLayout({
         // design; the customer's portal shows a read-only badge and nothing
         // else.
         { href: "/admin/classification", label: "Classification", icon: Tags },
+        // Bookings: the demos visitors booked on the website, and whether each
+        // meeting was held. Written through PATCH /provider/bookings/{id}/outcome,
+        // which the server judges.
+        { href: "/admin/bookings", label: "Bookings", icon: CalendarDays },
         // Support (2026-09-10). The queue of customer conversations across
         // every tenant, which replaced a third-party sync deleted by owner
         // decision. It belongs in this nav for the same reason Billing does:

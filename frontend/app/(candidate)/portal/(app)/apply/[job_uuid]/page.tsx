@@ -10,11 +10,11 @@
 
 import * as React from "react";
 import { useParams } from "next/navigation";
-import { Loader2 } from "lucide-react";
 
 import { apiGet } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { PageHeader } from "@/components/app-shell";
+import { BrandLoader } from "@/components/brand";
 import { ApplyForm } from "@/components/apply-form";
 import { CandidateProfileForm, type ProfileFormPayload } from "@/components/candidate-profile-form";
 import { ErrorState, Section } from "@/components/page-primitives";
@@ -55,12 +55,7 @@ export default function ApplyFromLinkPage() {
     return <ErrorState title="We could not open this application" description={error} />;
   }
   if (!job || complete === null) {
-    return (
-      <p role="status" className="flex items-center gap-2 text-sm">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        Opening your application
-      </p>
-    );
+    return <BrandLoader label="Opening your application" />;
   }
 
   const where = [job.company_name, job.department].filter(Boolean).join(" · ");

@@ -4,7 +4,7 @@ import { FileCheck2, FileText, RotateCcw, UploadCloud } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form";
-import { InlineError } from "@/components/page-primitives";
+import { InlineError, LoadingRows } from "@/components/page-primitives";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ACCEPTED = ["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
@@ -79,7 +79,7 @@ export function ResumeFileInput({
                 onClick={onRetry}
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                Retry
+                Try again
               </button>
             ) : null}
           </span>
@@ -133,9 +133,7 @@ export function ResumeChoice({
   return (
     <div className="space-y-3">
       {storedLoading ? (
-        <p role="status" className="text-sm">
-        Checking for a resume on your record
-      </p>
+        <LoadingRows rows={1} label="Checking for a resume on your record" />
       ) : canReuse ? (
         <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Resume option">
           <Button

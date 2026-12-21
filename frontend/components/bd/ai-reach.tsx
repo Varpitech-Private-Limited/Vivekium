@@ -18,6 +18,7 @@
 import * as React from "react";
 import { ExternalLink, Globe, Search, Users } from "lucide-react";
 
+import { InlineError } from "@/components/page-primitives";
 import { VivekiumAiMark } from "@/components/brand";
 import { apiPost } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
@@ -235,10 +236,10 @@ export function AIReachPage() {
       </form>
 
       {failure ? (
-        <div className="mt-6 rounded-md border p-4" role="alert">
-          <p className="text-sm font-medium">The search could not be run.</p>
-          <p className="mt-1 text-sm">{failure}</p>
-        </div>
+        <InlineError className="mt-6">
+          <p className="font-medium">The search could not be run.</p>
+          <p className="mt-1">{failure}</p>
+        </InlineError>
       ) : null}
 
       {searching ? (

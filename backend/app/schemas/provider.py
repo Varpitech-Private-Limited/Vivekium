@@ -323,3 +323,27 @@ class ClassificationSplitRow(BaseModel):
     non_stem_jobs: int
     stem_credits_consumed: float
     non_stem_credits_consumed: float
+
+
+class DemoBookingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    email: str
+    company: str | None
+    #: None means the question was not answered.
+    consent: bool | None
+    start_time: datetime
+    end_time: datetime
+    status: Literal["booked", "rescheduled", "cancelled", "ended", "held", "no_show"]
+    meeting_url: str | None
+
+
+class DemoBookingListOut(BaseModel):
+    items: list[DemoBookingOut]
+    total: int
+
+
+class DemoBookingOutcomeIn(BaseModel):
+    outcome: Literal["held", "no_show"]

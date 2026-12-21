@@ -39,7 +39,7 @@ export default function ProviderBillingPage() {
     >
       <div className="space-y-8">
         {stopped.length ? (
-          <div role="status" className="flex items-start gap-3 rounded-xl border border-destructive/50 bg-destructive/5 p-4 text-sm">
+          <div role="status" className="flex items-start gap-3 rounded-xl border border-border bg-surface p-4 text-sm">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <p>
               <span className="block font-semibold">{stopped.length === 1 ? "One customer is out of reports" : `${stopped.length} customers are out of reports`}</span>

@@ -54,7 +54,7 @@ import {
 import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
-import { InlineError } from "@/components/page-primitives";
+import { InlineError, LoadingRows } from "@/components/page-primitives";
 
 type Background = "fresher" | "experienced";
 
@@ -181,7 +181,7 @@ export function EmploymentHistoryCard() {
           <CardTitle>Employment history</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-sm">Loading.</p>
+          <LoadingRows rows={2} label="Loading your employment history" />
         </CardContent>
       </Card>
     );
@@ -703,12 +703,12 @@ function HrEmailCorrection({
 
   return (
     <form
-      className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3"
+      className="space-y-2 rounded-md border border-border bg-surface p-3"
       onSubmit={submit}
       noValidate
     >
       <p className="flex items-start gap-2 text-sm font-medium">
-        <MailWarning className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <MailWarning className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
         We could not deliver the verification request to this HR address.
       </p>
       <p className="text-xs">

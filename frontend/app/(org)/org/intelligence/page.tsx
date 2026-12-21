@@ -11,7 +11,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowRight } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowRight } from "lucide-react";
 
 import { apiGet } from "@/lib/api";
 import type {
@@ -22,16 +22,17 @@ import type {
 } from "@/lib/types";
 import { PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
-import { ErrorState, LoadingCards } from "@/components/page-primitives";
+import { ErrorState, InlineError, LoadingCards, LoadingRows } from "@/components/page-primitives";
 
 function AlertRow({ alert }: { alert: IntelligenceAlert }) {
-  const tone =
-    alert.severity === "red"
-      ? "border-red-600 bg-red-50 text-red-950 dark:bg-red-950/40 dark:text-red-50"
-      : "border-amber-600 bg-amber-50 text-amber-950 dark:bg-amber-950/40 dark:text-amber-50";
+  const red = alert.severity === "red";
+  const Icon = red ? AlertCircle : AlertTriangle;
   const body = (
-    <div className={`flex items-start gap-3 rounded-lg border p-3 ${tone}`}>
-      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+    <div className="flex items-start gap-3 rounded-lg border border-border bg-surface p-3">
+      <Icon
+        className={`mt-0.5 h-4 w-4 shrink-0 ${red ? "text-destructive" : "text-warning"}`}
+        aria-hidden="true"
+      />
       <div className="min-w-0">
         <p className="text-sm font-semibold">{alert.title}</p>
         <p className="text-sm">{alert.detail}</p>
@@ -73,17 +74,18 @@ function AlertsPanel() {
         Alerts
       </h2>
       {failed ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3">
-          <p className="text-sm">
-            Alerts could not be loaded, so this is not a sign of a healthy
-            pipeline.
-          </p>
-          <Button variant="outline" size="sm" onClick={() => setAttempt((n) => n + 1)}>
-            Retry
-          </Button>
-        </div>
+        <InlineError
+          action={
+            <Button variant="outline" size="sm" onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </Button>
+          }
+        >
+          Alerts could not be loaded, so this is not a sign of a healthy
+          pipeline.
+        </InlineError>
       ) : alerts === null ? (
-        <p className="text-sm">Checking thresholds...</p>
+        <LoadingRows rows={1} label="Checking thresholds" />
       ) : alerts.length === 0 ? (
         <p className="rounded-lg border border-border p-3 text-sm">
           No thresholds are breaching right now.
@@ -164,7 +166,7 @@ export default function IntelligenceIndexPage() {
           description={error}
           action={
             <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
-              Retry
+              Try again
             </Button>
           }
         />

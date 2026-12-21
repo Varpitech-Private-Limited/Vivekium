@@ -577,10 +577,11 @@ export function CompanyRegisterFlow() {
               ))}
           </div>
         ) : plansError ? (
-          <div role="alert">
-            <p className="text-sm">The current prices could not be loaded.</p>
-            <Button variant="outline" className="mt-3" onClick={() => void reloadPlans()}>Try again</Button>
-          </div>
+          <InlineError
+            action={<Button variant="outline" onClick={() => void reloadPlans()}>Try again</Button>}
+          >
+            The current prices could not be loaded.
+          </InlineError>
         ) : (
           <LoadingRows rows={2} label="Loading plans" />
         )}

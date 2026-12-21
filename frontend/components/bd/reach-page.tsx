@@ -46,6 +46,7 @@ import {
   type BDLeadFormValues,
   type BDLeadListResponse,
 } from "@/lib/bd-types";
+import { ErrorState } from "@/components/page-primitives";
 import { PageHeader } from "@/components/app-shell";
 import { ExportXlsxButton } from "@/components/export-xlsx-button";
 import { useToast } from "@/components/ui/toast";
@@ -547,13 +548,15 @@ export function ReachPage({
         </div>
 
         {loadError ? (
-          <div className="rounded-md border p-4" role="alert">
-            <p className="text-sm font-medium">Leads could not be loaded.</p>
-            <p className="mt-1 text-sm">{loadError}</p>
-            <Button className="mt-3" size="sm" onClick={() => void load()}>
-              Try again
-            </Button>
-          </div>
+          <ErrorState
+            title="Leads could not be loaded"
+            description={loadError}
+            action={
+              <Button variant="outline" onClick={() => void load()}>
+                Try again
+              </Button>
+            }
+          />
         ) : loading ? (
           <LeadsSkeleton />
         ) : leads.length === 0 ? (

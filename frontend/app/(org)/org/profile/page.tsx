@@ -264,7 +264,7 @@ export default function CompanyProfilePage() {
           description={loadError}
           action={
             <Button variant="outline" onClick={() => void load()}>
-              Retry
+              Try again
             </Button>
           }
         />

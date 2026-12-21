@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { WithLegalLinks } from "@/components/legal/legal-document-link";
 import { Section } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -26,7 +27,10 @@ export default function PrivacyPage() {
   return (
     <DemoPage title="Privacy Consent">
       <div className="mx-auto max-w-4xl space-y-6">
-        <Section title="Your consents">
+        <Section
+          title="Your consents"
+          description={<WithLegalLinks text="Read the Privacy Policy and the Terms of Service." fullPage={false} />}
+        >
           <ul className="divide-y divide-border">
             {state.consents.map((consent) => (
               <ConsentRow key={consent.key} consent={consent} />

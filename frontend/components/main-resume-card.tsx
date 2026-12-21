@@ -9,7 +9,7 @@
 
 import * as React from "react";
 import { FileText, FileUp, Upload } from "lucide-react";
-import { EmptyState } from "@/components/page-primitives";
+import { EmptyState, InlineError, LoadingRows } from "@/components/page-primitives";
 
 import { api, apiGet } from "@/lib/api";
 import { uploadDirect } from "@/lib/direct-upload";
@@ -37,18 +37,25 @@ export function MainResumeCard({
   const { toast } = useToast();
   const [stored, setStored] = React.useState<StoredResume | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [file, setFile] = React.useState<File | null>(null);
   const [uploading, setUploading] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
   const [error, setError] = React.useState<string | null>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
 
-  React.useEffect(() => {
-    apiGet<StoredResume>("/portal/me/resume")
+  const load = React.useCallback(() => {
+    setLoading(true);
+    setLoadError(null);
+    return apiGet<StoredResume>("/portal/me/resume")
       .then(setStored)
-      .catch(() => setStored({ has_resume: false }))
+      .catch((failure) => setLoadError(apiErrorMessage(failure)))
       .finally(() => setLoading(false));
   }, []);
+
+  React.useEffect(() => {
+    void load();
+  }, [load]);
 
   const upload = async () => {
     if (!file) return;
@@ -100,9 +107,17 @@ export function MainResumeCard({
       </CardHeader>
       <CardContent className="space-y-4">
         {loading ? (
-          <p role="status" className="text-sm">
-        Checking your record
-      </p>
+          <LoadingRows rows={1} label="Checking your record" />
+        ) : loadError ? (
+          <InlineError
+            action={
+              <Button size="sm" variant="outline" onClick={() => void load()}>
+                Try again
+              </Button>
+            }
+          >
+            Your main resume could not be loaded. {loadError}
+          </InlineError>
         ) : stored?.has_resume ? (
           <div className="rounded-md border p-3 text-sm">
             <div className="flex items-center gap-2 font-medium">

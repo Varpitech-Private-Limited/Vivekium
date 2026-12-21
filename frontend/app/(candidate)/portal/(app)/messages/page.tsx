@@ -70,7 +70,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/app-shell";
-import { InlineError, LoadingRows } from "@/components/page-primitives";
+import { InlineError, LoadingRows, LoadingText } from "@/components/page-primitives";
 
 const PARTY_LABEL: Record<string, string> = {
   recruiter: "Recruitment team",
@@ -400,13 +400,13 @@ function MessagesView() {
                     </Button>
                   </div>
                 ) : null}
-                {messages.length === 0 ? (
+                {messages.length > 0 ? null : opening ? (
+                  <LoadingText label="Loading this conversation" />
+                ) : (
                   <p className="text-sm" role="status">
-                    {opening
-                      ? "Loading this conversation"
-                      : "No messages in this conversation yet."}
+                    No messages in this conversation yet.
                   </p>
-                ) : null}
+                )}
                 {messages.map((message) => (
                   <article key={message.id} className="space-y-1">
                     <p className="text-xs font-medium">
