@@ -1,6 +1,6 @@
 # AI design
 
-**Status:** decided, pending (register A-29 to A-32 and I-43; the voice-to-text part is A-33). **Reviewed:** 2026-12-08. Nothing here is built and no model was called for this document. Today's runtime is [AI_RUNTIME.md](AI_RUNTIME.md).
+**Status:** decided, pending (register A-29 to A-32 and I-43; the voice-to-text part is A-33). **Reviewed:** 2026-12-22. Section 1 is built (I-55 records the live check of both model ids). The rest is not, except where [the project evidence specification](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md) and [the AI rules](../engineering/ai-runtime.md) say so. Today's runtime is [AI_RUNTIME.md](AI_RUNTIME.md).
 ## 1. Models and vendors (A-32)
 
 Owner decision, 2026-12-08, final: models and embeddings are called directly from OpenAI and Voyage. No Anthropic model is used.
@@ -15,7 +15,7 @@ Owner decision, 2026-12-08, final: models and embeddings are called directly fro
 Open on this section:
 
 - **Task split.** Which tasks run on `gpt-6.1-terra` and which on `gpt-6-luna` is V-43: terra judges and writes; luna extracts and classifies; grading uses a model other than the one that extracted the answer. The rule in `.env.example` that the extraction model must not evaluate is kept.
-- **Naming.** The models are `gpt-6.1-terra` and `gpt-6-luna` (V-52). The code and `.env.example` use the same names. The Bedrock identifiers are withdrawn with A-32.
+- **Naming.** The models are `gpt-6.1-terra` and `gpt-6-luna` (V-52, corrected by I-55). The code and `.env.example` use the same names. The Bedrock identifiers are withdrawn with A-32.
 - **Where data is processed.** OpenAI and Voyage are outside India. Candidate text sent to them leaves India; the privacy text says so (V-44).
 
 Evaluation judges are a separate panel at an outside service (Groq), used only for evaluation and never on a candidate's answer (see [AI_RUNTIME.md](AI_RUNTIME.md)).

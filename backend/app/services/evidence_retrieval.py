@@ -51,16 +51,12 @@ embedding outage (`RetrievedPiece.retrievers`), and "we found this by keyword"
 is a weaker statement than "we found this by meaning" that a caller may want
 to say out loud.
 
-WHO CALLS WHAT (the wiring the assessment and grading phases add)
------------------------------------------------------------------
-Nothing on the live path calls this module yet, and
-`tests/test_ai_reachability.py` records it as NOT_LIVE until something does:
-
+WHO CALLS WHAT
+--------------
   * Vaada, in the DISPATCHED question-generation step
     (`assessment_questions/generate.py`, never per interactive turn):
     `resume_passages_for_skill` for each contract skill, and
-    `project_evidence_for_candidate` once, replacing the direct
-    `projects.context.candidate_project_context` import.
+    `project_evidence_for_candidate` once.
   * Miti, in `items.evaluate_skill`, BEFORE the model call, for Behavioural and
     Must-have skills: `transcript_passages_for_skill` with the skill's own
     answer message ids in `exclude_message_ids`.

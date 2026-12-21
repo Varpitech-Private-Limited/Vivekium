@@ -1,12 +1,12 @@
 # Testing and verification rules
 
-**Status:** current. **Reviewed:** 2026-12-21. Loaded on demand by `.claude/rules/testing.md`.
+**Status:** current. **Reviewed:** 2026-12-22. Loaded on demand by `.claude/rules/testing.md`.
 How to run things: [../../CONTRIBUTING.md](../../CONTRIBUTING.md). The harness contract: [../spec/HARNESS.md](../spec/HARNESS.md).
 
 ## Running
 
 - Canonical: `./scripts/test.sh` (fresh database, flushed cache; needs Docker). Local while developing: one module, then the relevant suite. The full backend suite takes minutes; run it before finishing, not after every edit.
-- **Never run two `scripts/test.sh` or harness runs against one database** (it drops and recreates `readypick_test`; the failures look like 17 real ones). Parallel worktrees use `TEST_SLOT=1..15`: each slot gets its own database (`readypick_test_s<N>`), Redis index, bucket and DynamoDB table on the shared stack, and never stops the stack. A run WITHOUT a slot recreates DynamoDB Local, which wipes every slot's table mid-run (the symptom is `ResourceNotFoundException` and `503: Session store unavailable` in tests that passed a minute ago). **Never run the authoritative suite beside a container build** or the graphify rebuild a commit hook launches: CPU contention reads as a hang.
+- **Never run two `scripts/test.sh` or harness runs against one database** (it drops and recreates `readypick_test`; the failures look like 17 real ones). Parallel worktrees use `TEST_SLOT=1..15`: each slot gets its own database (`readypick_test_s<N>`), Redis index, bucket and DynamoDB table on the shared stack, and never stops the stack. Start parallel slots one at a time, each after the previous one printed `Backend suite`: a migration grants a role that belongs to the whole server, so two at once fail on its lock. A run WITHOUT a slot recreates DynamoDB Local, which wipes every slot's table mid-run (the symptom is `ResourceNotFoundException` and `503: Session store unavailable` in tests that passed a minute ago). **Never run the authoritative suite beside a container build** or the graphify rebuild a commit hook launches: CPU contention reads as a hang.
 - Strictness is configured in `backend/pytest.ini`, not remembered: `--strict-markers --strict-config` (a misspelt marker or ini key is an error), `xfail_strict` (an xfail that passes fails), a 120-second per-test `timeout` (pytest-timeout; raise one test with `@pytest.mark.timeout(n)`; on Windows it ends the process with every stack dumped, on Linux it fails the test), and warnings as errors for a test that returns a value, an unknown mark, a collection problem and any coroutine that was never awaited. Third-party `DeprecationWarning` stays ignored.
 - A quiet run is a hang, not a pass. `py-spy dump --pid <pid>` names it from outside. For `test_import_graph.py`, ask about the child process (`Get-CimInstance Win32_Process -Filter "ParentProcessId=<pid>"`): a live child is slow, no child is the real hang.
 - Every test checks something: `tests/test_suite_hygiene.py` fails on a test function with no `assert`, no `raise`, no `pytest.raises`/`warns` and no call to a checking helper (`assert_*`, `check_*`, `expect_*`, `verify_*`, `require_*`). A test whose whole claim is "this does not raise" is declared in its `MAY_ONLY_NOT_RAISE`; the list only shrinks.
@@ -19,7 +19,7 @@ How to run things: [../../CONTRIBUTING.md](../../CONTRIBUTING.md). The harness c
 ## What a test must do
 
 - A green pipeline means the service answers HTTP. Verify against what a user touches: a row count, a real API response, a grep of the deployed image.
-- Assert committed state from a **second connection** after the response. A 200 that rolled back at commit is invisible to a response assertion.
+- Assert committed state from a **second connection** after the response. A request commits before its response starts (`tests/test_commit_before_response.py`), but a body describes the session, not the table.
 - Candidate-route tests use a real session (`tests/candidate_session.py`). No dependency override for identity.
 - A statement that has only met a stub has not been tested: new SQL is exercised against real Postgres.
 - A test whose only assertion is that a mock was called is not a test. Mutation-check a new guard (revert the fix; the test must fail).
