@@ -19,10 +19,10 @@ describe("CSP and the Cal.com booking page", () => {
     const csp = rules
       .find((rule) => rule.source === "/:path*" && !rule.has)!
       .headers.find((header) => header.key === "Content-Security-Policy")!.value;
-    const naming = csp.split("; ").filter((directive) => directive.includes("cal.com"));
-    expect(naming.map((directive) => directive.split(" ")[0])).toEqual(["frame-src"]);
-    for (const directive of naming) {
-      expect(directive.split(" ")).toEqual(expect.arrayContaining(["https://app.cal.com", "https://cal.com"]));
-    }
+    const origins = ["https://app.cal.com", "https://cal.com"];
+    const sources = csp.split("; ").map((directive) => directive.split(" "));
+    const naming = sources.filter((words) => words.some((word) => origins.includes(word)));
+    expect(naming.map(([name]) => name)).toEqual(["frame-src"]);
+    expect(naming[0]).toEqual(expect.arrayContaining(origins));
   });
 });
