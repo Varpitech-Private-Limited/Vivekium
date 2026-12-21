@@ -53,6 +53,7 @@ from app.schemas.candidates import (
     TeamReviewsOut,
     UploadResumeOut,
     )
+from app.services import consent_catalog
 from app.services import candidate_identity, hiring_pipeline
 from app.services import capabilities as caps
 from app.services import department_access
@@ -326,7 +327,9 @@ async def candidate_photo(
     """The candidate's photo for the hiring team (owner 2026-12-21).
 
     Bounded exactly as the profile is: the candidate must be in the caller's
-    department scope and linked to a job in THIS tenant, or the answer is 404.
+    department scope and linked to a job in THIS tenant, and their consent to
+    hiring teams accessing their photos and records must stand, or the answer
+    is 404.
     """
     from app.api.portal import photo_response  # noqa: PLC0415 -- one reader of the object
 
@@ -344,6 +347,12 @@ async def candidate_photo(
     )
     if linked.first() is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
+    # The photo is shown to hiring teams only while the candidate's consent to
+    # their photos and records being accessed stands.
+    if not await consent_catalog.stands(
+        session, candidate_id, consent_catalog.MEDIA_AND_RECORDS_KEY
+    ):
+        raise HTTPException(status_code=404, detail="No photo")
     return await photo_response(candidate)
 
 

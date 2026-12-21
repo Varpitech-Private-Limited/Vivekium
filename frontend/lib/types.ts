@@ -587,7 +587,7 @@ export interface ValidationAnswer {
    *  because "never asked" and "did not answer" look identical when a row is
    *  simply missing and only one of them is the candidate's doing. */
   answer: string | null;
-  /** "Application" for the six mandatory fields, or the profile form's own
+  /** "Application" for the application snapshot fields, or the profile form's own
    *  section title (e.g. "Work Experience") for the 38 profile items. Used
    *  only to group the modal into readable sections. */
   group?: string;

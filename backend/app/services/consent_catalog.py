@@ -454,6 +454,33 @@ async def history_for(
     ]
 
 
+async def stands(
+    session: AsyncSession, candidate_id: uuid.UUID, key: str
+) -> bool:
+    """Whether the candidate's consent to `key` stands right now. A rejected
+    consent has no standing row (`reject_item`), so it reads False here, which
+    is what every reader acting on that purpose asks."""
+    if key not in ITEMS_BY_KEY:
+        raise ValueError(f"unknown consent item key: {key!r}")
+    return (
+        await session.execute(
+            text(
+                "SELECT 1 FROM candidate_consents "
+                "WHERE candidate_id = :cid AND item_key = :key"
+            ),
+            {"cid": str(candidate_id), "key": key},
+        )
+    ).first() is not None
+
+
+#: The consent that lets hiring teams see the candidate's photos, videos and
+#: verification records, and the one that lets the platform contact previous
+#: employers' HR teams. Named once for their readers.
+MEDIA_AND_RECORDS_KEY = "media_and_records_access"
+HR_CONTACT_KEY = "hr_contact_dpdp"
+PROFILE_RETENTION_KEY = "profile_retention"
+
+
 async def stage_a_missing(
     session: AsyncSession, candidate_id: uuid.UUID
 ) -> list[str]:

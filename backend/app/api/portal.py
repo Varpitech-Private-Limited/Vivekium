@@ -926,6 +926,11 @@ async def decide_my_consent(
             session, candidate_id=candidate.id, key=item_key,
             source=consent_catalog.SOURCE_PORTAL,
         )
+        if item_key == consent_catalog.PROFILE_RETENTION_KEY:
+            # The databank reads this flag, not the catalogue: rejecting
+            # profile retention takes the profile out of it at once.
+            candidate.consent_databank = False
+            await session.flush()
     await audit(
         session,
         tenant_id=None,
@@ -2688,6 +2693,20 @@ def _refuse_fresher(candidate: Candidate) -> None:
         )
 
 
+async def _require_hr_contact_consent(session: AsyncSession, candidate: Candidate) -> None:
+    """No inquiry is recorded or sent while the candidate's consent to contact
+    previous employers' HR teams does not stand (rejected on Privacy Consent,
+    or never given)."""
+    if not await consent_catalog.stands(session, candidate.id, consent_catalog.HR_CONTACT_KEY):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Accept the consent to contact your previous employers' HR teams "
+                "on Privacy Consent before sending a verification inquiry"
+            ),
+        )
+
+
 @router.get("/me/bgv", response_model=BGVListOut)
 async def list_bgv_inquiries(
     user: CurrentUser = Depends(get_current_candidate),
@@ -2760,6 +2779,7 @@ async def create_bgv_inquiry(
             status_code=409,
             detail="An inquiry to that mailbox is already recorded",
         )
+    await _require_hr_contact_consent(session, candidate)
     inquiry = BGVInquiry(
         id=uuid.uuid4(),
         candidate_id=candidate.id,
@@ -2821,6 +2841,7 @@ async def dispatch_bgv_inquiry(
         raise HTTPException(
             status_code=409, detail="This inquiry has already been sent"
         )
+    await _require_hr_contact_consent(session, candidate)
     dispatch_after_commit(
         session, "pickready.send_bgv_inquiry", args=[str(inquiry.id)]
     )

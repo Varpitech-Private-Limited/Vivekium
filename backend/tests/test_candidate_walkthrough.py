@@ -224,6 +224,10 @@ async def test_a_fresher_can_use_no_previous_employer_route(world) -> None:
 async def test_a_consent_is_accepted_and_rejected_with_every_act_kept(world) -> None:
     factory, _employer, candidate = world
     key = "profile_retention"
+    await scalar(
+        factory, "UPDATE candidates SET consent_databank = true WHERE id = :c RETURNING id",
+        c=str(candidate.candidate_id),
+    )
     with _http(candidate) as http:
         accepted = http.put(
             f"/api/v1/portal/me/consents/{key}", json={"decision": "accepted"},
@@ -251,6 +255,47 @@ async def test_a_consent_is_accepted_and_rejected_with_every_act_kept(world) -> 
         c=str(candidate.candidate_id), k=key,
     )
     assert decisions == ["accepted", "rejected"]
+    # The databank reads its own flag; rejecting profile retention clears it.
+    assert await scalar(
+        factory, "SELECT consent_databank FROM candidates WHERE id = :c",
+        c=str(candidate.candidate_id),
+    ) is False
+
+
+async def test_no_inquiry_is_recorded_or_sent_without_the_hr_contact_consent(world) -> None:
+    factory, _employer, candidate = world
+    await scalar(
+        factory, "UPDATE candidates SET employment_background = 'experienced' "
+        "WHERE id = :c RETURNING id",
+        c=str(candidate.candidate_id),
+    )
+    body = {"employer_name": "Acme Software", "departmental_email": "hr@acmesoftware.example"}
+    with _http(candidate) as http:
+        refused = http.post(
+            "/api/v1/portal/me/bgv", json=body, headers=candidate.headers(activity=True)
+        )
+        assert refused.status_code == 409
+        assert "Privacy Consent" in refused.json()["detail"]
+        assert http.put(
+            "/api/v1/portal/me/consents/hr_contact_dpdp", json={"decision": "accepted"},
+            headers=candidate.headers(activity=True),
+        ).status_code == 200
+        created = http.post(
+            "/api/v1/portal/me/bgv", json=body, headers=candidate.headers(activity=True)
+        )
+        assert created.status_code == 201, created.text
+        inquiry_id = created.json()["inquiries"][0]["id"]
+        assert http.put(
+            "/api/v1/portal/me/consents/hr_contact_dpdp", json={"decision": "rejected"},
+            headers=candidate.headers(activity=True),
+        ).status_code == 200
+        dispatched = http.post(
+            f"/api/v1/portal/me/bgv/{inquiry_id}/dispatch", headers=candidate.headers(activity=True)
+        )
+    assert dispatched.status_code == 409
+    assert await scalar(
+        factory, "SELECT status FROM bgv_inquiries WHERE id = :i", i=inquiry_id
+    ) == "collected"
 
 
 async def test_the_data_copy_is_a_pdf_of_the_callers_data_only(world) -> None:
@@ -326,6 +371,16 @@ async def test_a_photo_is_read_by_its_owner_and_a_linked_hiring_team_only(world,
         after = http.get(url)
     assert after.status_code == 200 and after.content == store["candidate-photos/one"]
     assert after.headers["content-type"] == "image/png"
+
+    # Rejecting the consent to photos and records being accessed hides it.
+    with _http(candidate) as http:
+        assert http.put(
+            "/api/v1/portal/me/consents/media_and_records_access",
+            json={"decision": "rejected"}, headers=candidate.headers(activity=True),
+        ).status_code == 200
+    with TestClient(app, cookies={ACCESS_COOKIE: access}) as http:
+        withdrawn = http.get(url)
+    assert withdrawn.status_code == 404
     stored = await row(
         factory, "SELECT photo_key FROM candidates WHERE id = :c", c=str(candidate.candidate_id)
     )

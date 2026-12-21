@@ -11,7 +11,7 @@
 //
 // Applying is one form, shared with the public /apply page
 // (`components/apply-form.tsx`): read the JD and the company, choose the main
-// resume or upload a new one, answer the six validation fields, submit. It
+// resume or upload a new one, answer the question for this role, submit. It
 // does NOT lead into an assessment: the hiring team invites candidates to the
 // assessment one by one, and the application is followed on Applied Jobs.
 //

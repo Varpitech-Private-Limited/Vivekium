@@ -1667,7 +1667,7 @@ def technical_dimensions(
 
 
 def build_validation(form: dict[str, Any], candidate_name: str) -> dict[str, Any]:
-    """The report's Validation section: the six mandatory application fields.
+    """The report's Validation section: the application snapshot fields.
 
     Captured, never scored (spec §7). The shape mirrors what
     `functional_assessment.validation_node` produces from a real application, so
