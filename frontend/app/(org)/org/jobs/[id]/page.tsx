@@ -91,20 +91,6 @@ import {
   type JobSetupStatus,
 } from "@/components/job-publish-card";
 import { RequisitionPanel } from "@/components/intelligence/requisition-panel";
-import { PPIReportModal } from "@/components/ppi-report-modal";
-import {
-  MatchingReasoning,
-  type MatchingProgress,
-} from "@/components/matching-reasoning";
-import {
-  AiActivityIndicator,
-  useAiActivity,
-} from "@/components/ai-activity";
-import type {
-  AiTransportState,
-  CarriesAiActivity,
-} from "@/lib/ai-activity";
-import { AssessmentTranscriptModal } from "@/components/assessment-transcript";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -145,8 +131,7 @@ import { JobPeople } from "./job-people";
 
 /** What about the skills the preview shows: the names per bucket and whether
  *  they are saved. Nothing numeric, only a change detector. */
-function skillsSignature(view: SkillsOut | null): string {
-  if (!view) return "";
+function skillsSignature(view: SkillsOut): string {
   const names = (["must_have", "nice_to_have", "behavioural"] as const)
     .map((bucket) => (view.buckets[bucket] ?? []).map((skill) => skill.name).join("|"))
     .join("/");
@@ -269,6 +254,8 @@ export default function OrgJobDetailPage() {
   const canEditJd = access.can(CAP.editJobDescription);
   const canClose = access.can(CAP.closeJob);
 
+  // A fresh job read touches no draft: each editor takes its draft from the job
+  // when it opens, so saving one never discards what is typed in the other.
   const [job, setJob] = React.useState<Job | null>(null);
   // Distinguishes "the job has not arrived yet" from "the job could not be
   // read". Without it a failed load left `job` null forever and the card below
@@ -290,8 +277,18 @@ export default function OrgJobDetailPage() {
   // The setup answer the Publish card reads, shared so the grade field locks
   // from the same server answer the checklist shows.
   const [setup, setSetup] = React.useState<JobSetupStatus | null>(null);
-  // The Skills panel's latest view, for the Final Job Posting preview.
-  const [skillsView, setSkillsView] = React.useState<SkillsOut | null>(null);
+  // Bumped when the Skills panel's names or saved state MOVE, for the Final Job
+  // Posting preview. The panel's first answer moves nothing: the preview reads
+  // the same moment for itself.
+  const [skillsChanges, setSkillsChanges] = React.useState(0);
+  const lastSkills = React.useRef<string | null>(null);
+  const noteSkills = React.useCallback((view: SkillsOut) => {
+    const next = skillsSignature(view);
+    if (lastSkills.current !== null && lastSkills.current !== next) {
+      setSkillsChanges((count) => count + 1);
+    }
+    lastSkills.current = next;
+  }, []);
   // One server answer drives every frozen control: the snapshot exists.
   const frozen = Boolean(setup?.frozen ?? setup?.skills_locked);
   const gradeLocked = frozen || Boolean(setup?.grade_locked);
@@ -313,13 +310,6 @@ export default function OrgJobDetailPage() {
   const [closeOpen, setCloseOpen] = React.useState(false);
   const [closeReason, setCloseReason] = React.useState("");
 
-  /** Take a fresh job read as the page's truth, and reset both editors to it. */
-  const acceptJob = React.useCallback((next: Job) => {
-    setJob(next);
-    setDocDraft(next.jd_markdown ?? "");
-    setDetails(detailsFromJob(next));
-  }, []);
-
   /**
    * Re-open an expired posting for another fixed 30-day window.
    *
@@ -331,7 +321,7 @@ export default function OrgJobDetailPage() {
     setRenewing(true);
     try {
       const updated = await apiPost<Job>(`/jobs/${jobId}/renew`);
-      acceptJob(updated);
+      setJob(updated);
       setReloadKey((key) => key + 1);
       toast({
         title: "Posting renewed",
@@ -346,7 +336,7 @@ export default function OrgJobDetailPage() {
     } finally {
       setRenewing(false);
     }
-  }, [jobId, toast, acceptJob]);
+  }, [jobId, toast]);
 
   /**
    * Close the posting because the requirement is met (workflow Gate 8).
@@ -363,7 +353,7 @@ export default function OrgJobDetailPage() {
       const updated = await apiPost<Job>(`/jobs/${jobId}/close`, {
         reason: closeReason.trim() || null,
       });
-      acceptJob(updated);
+      setJob(updated);
       setCloseOpen(false);
       setCloseReason("");
       refreshChecklist();
@@ -377,14 +367,14 @@ export default function OrgJobDetailPage() {
     } finally {
       setClosing(false);
     }
-  }, [jobId, closeReason, toast, acceptJob, refreshChecklist]);
+  }, [jobId, closeReason, toast, refreshChecklist]);
 
   const loadJob = React.useCallback(async () => {
     setJobError(null);
     setNotFound(false);
     try {
       const res = await apiGet<Job>(`/jobs/${jobId}`);
-      acceptJob(res);
+      setJob(res);
     } catch (e) {
       if (errorStatus(e) === 404) {
         setNotFound(true);
@@ -394,7 +384,7 @@ export default function OrgJobDetailPage() {
         e instanceof Error ? e.message : "This job could not be loaded."
       );
     }
-  }, [jobId, acceptJob]);
+  }, [jobId]);
 
   React.useEffect(() => {
     void loadJob();
@@ -408,7 +398,7 @@ export default function OrgJobDetailPage() {
       const updated = await apiPatch<Job>(`/jobs/${jobId}/jd`, {
         jd_markdown: docDraft,
       });
-      acceptJob(updated);
+      setJob(updated);
       setEditingDoc(false);
       refreshChecklist();
       // A JD save on a job with no skill row of any kind dispatches Sutra's
@@ -465,7 +455,7 @@ export default function OrgJobDetailPage() {
         work_life: details.work_life.trim() || null,
         benefits: details.benefits.trim() || null,
       });
-      acceptJob(updated);
+      setJob(updated);
       setEditingDetails(false);
       refreshChecklist();
       toast({ title: "Job details updated" });
@@ -505,7 +495,7 @@ export default function OrgJobDetailPage() {
   // The preview re-reads whenever the checklist would, and whenever the
   // Skills panel's names or saved state move (a draft landing by poll calls
   // no onChanged).
-  const previewKey = `${checklistReloadKey}:${skillsSignature(skillsView)}`;
+  const previewKey = `${checklistReloadKey}:${skillsChanges}`;
 
   return (
     <div>
@@ -989,7 +979,7 @@ export default function OrgJobDetailPage() {
           jobId={job.id}
           reloadKey={skillsReloadKey}
           onChanged={refreshChecklist}
-          onLoaded={setSkillsView}
+          onLoaded={noteSkills}
         />
       ) : null}
 

@@ -209,6 +209,33 @@ describe("the filters", () => {
     expect(nav.query).toBe("since=2020-01-01&until=2020-01-01");
   });
 
+  it("asks for a custom date once it is whole, not for every year on the way to it", async () => {
+    nav.query = "since=2026-10-01&until=2026-12-31";
+    show();
+    await screen.findByText("33.3%");
+    const from = screen.getByLabelText("From") as HTMLInputElement;
+    const reads = source.overview.mock.calls.length;
+    for (const typed of ["0002-10-01", "0020-10-01", "0202-10-01"]) {
+      fireEvent.change(from, { target: { value: typed } });
+      expect(from.value).toBe(typed);
+    }
+    expect(go).not.toHaveBeenCalled();
+    expect(source.overview).toHaveBeenCalledTimes(reads);
+    fireEvent.change(from, { target: { value: "2025-10-01" } });
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(nav.query).toBe("since=2025-10-01&until=2026-12-31");
+
+    // Left half typed, it goes back to the date that is applied.
+    fireEvent.change(from, { target: { value: "0002-10-01" } });
+    fireEvent.blur(from);
+    expect(from.value).toBe("2025-10-01");
+    // Emptied, it clears when the person leaves it.
+    fireEvent.change(from, { target: { value: "" } });
+    expect(go).toHaveBeenCalledTimes(1);
+    fireEvent.blur(from);
+    expect(nav.query).toBe("until=2026-12-31");
+  });
+
   it("ignores a slow answer for filters that have moved on", async () => {
     let late: (value: IntelligenceOverview) => void = () => {};
     source.overview.mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));

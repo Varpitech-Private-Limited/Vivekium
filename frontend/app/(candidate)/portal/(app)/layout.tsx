@@ -12,6 +12,7 @@ import {
 
 import { apiGet } from "@/lib/api";
 import { UNREAD_CHANGED_EVENT, myUnreadCount } from "@/lib/conversations";
+import { updatesUnread } from "@/lib/shell-events";
 import { AppShell } from "@/components/app-shell";
 
 export default function PortalLayout({
@@ -27,9 +28,16 @@ export default function PortalLayout({
   // and "you have nothing waiting" are different facts, and showing the second
   // when we mean the first is how somebody stops checking a page that has
   // something on it.
+  //
+  // The Updates page announces the count the server gives it after marking the
+  // feed read, which also outranks a first count still on its way.
   const [unread, setUnread] = React.useState(0);
   React.useEffect(() => {
     let cancelled = false;
+    const stopListening = updatesUnread.listen((count) => {
+      cancelled = true;
+      setUnread(count);
+    });
     apiGet<{ unread_count: number }>("/portal/updates/summary")
       .then((res) => {
         if (!cancelled) setUnread(res.unread_count ?? 0);
@@ -39,6 +47,7 @@ export default function PortalLayout({
       });
     return () => {
       cancelled = true;
+      stopListening();
     };
   }, []);
 

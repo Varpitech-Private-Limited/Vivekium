@@ -27,7 +27,7 @@ import { CAP } from "@/lib/permissions";
 import { useJobAccess } from "@/lib/use-job-access";
 import { usePermissions } from "@/lib/use-permissions";
 import { PageHeader } from "@/components/app-shell";
-import { EmptyState, ErrorState, LoadingRows } from "@/components/page-primitives";
+import { EmptyState, ErrorState, InlineError, LoadingRows } from "@/components/page-primitives";
 import {
   TableBody,
   TableCell,
@@ -189,7 +189,7 @@ function OneJobTable({ summary }: { summary: DashboardSummary }) {
 }
 
 export function DashboardSummaryView() {
-  const { jobs } = useVisibleJobs();
+  const { jobs, error: jobsError } = useVisibleJobs();
   const [jobId, setJobId] = useJobParam();
   // One job answers for itself; every job together is the account's own right.
   const account = usePermissions();
@@ -239,6 +239,12 @@ export function DashboardSummaryView() {
           ) : null
         }
       />
+
+      {jobsError ? (
+        <InlineError>
+          The list of jobs could not be loaded. Reload the page to try again. {jobsError}
+        </InlineError>
+      ) : null}
 
       {jobs.length > 0 ? (
         <JobSelector
