@@ -117,6 +117,9 @@ ONE_TIME_PLAN = "billing.one_time_plan"
 #: One Cal.com booking event at a time: a move names two uids, so two events
 #: for one booking may share no row. WAITS. The subject is constant.
 DEMO_BOOKINGS = "demo_bookings.events"
+#: One change to a COMPANY's HR configuration at a time, so two saves cannot
+#: both supersede the same entry. WAITS. The subject is the tenant id.
+HR_CONFIGURATION = "intelligence.hr_configuration"
 
 #: Postgres advisory lock keys are signed 64-bit. BLAKE2b rather than Python's
 #: `hash()`, which is salted per process by default: two containers would

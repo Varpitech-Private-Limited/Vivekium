@@ -34,6 +34,7 @@ from app.models.job import Job
 from app.models.tenant import Tenant
 from app.models.vhint import VHintAnalysis, VHintDecision
 from app.services import capabilities as caps
+from app.services import intelligence_events, intelligence_requisitions
 from app.services import (
     audit,
     bgv_runs,
@@ -139,6 +140,10 @@ async def put_settings(
         )
     except job_settings.SettingsRefused as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    await session.flush()
+    await intelligence_requisitions.record_changes(
+        session, job.id, actor_user_id=user.user_id, reason=body.reason
+    )
     if versioned:
         await _reanalyse(session, job.id)
     return await _settings_out(session, user, job)
@@ -464,4 +469,5 @@ async def record_decision(
         )
     )
     await session.flush()
+    await intelligence_events.on_assessment_decision(session, link_id=link.id, user_id=user.user_id)
     return await _report_out(session, user, link, analysis)
