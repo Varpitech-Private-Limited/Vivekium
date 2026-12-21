@@ -33,7 +33,7 @@ COMPANY_ROLES = caps.CLIENT_ROLES
 #: Who each endpoint class admits by default. Everybody else must read 403.
 READERS = {
     Role.client, Role.recruitment_manager, Role.hr_manager, Role.recruiter,
-    Role.ceo, Role.md,
+    Role.ceo, Role.md, Role.chro,
 }
 #: The RBAC 24 ceiling: no other role holds `manage_staff`, by any route.
 MANAGERS = {Role.client, Role.recruitment_manager, Role.hr_manager}
