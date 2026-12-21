@@ -17,6 +17,7 @@ from app.models.enums import Role
 from app.services import capabilities as caps
 from app.services import job_access
 from tests.dashboard_world import caller, no_permission_cache  # noqa: F401
+from tests.direct_upload_fixtures import FakeUploads
 from tests.job_access_world import API, V2, World, add, sql, team, world  # noqa: F401
 from tests.route_tree import mounted_routes
 
@@ -358,6 +359,69 @@ def test_an_employers_thread_is_findings_and_a_candidates_thread_is_not(world: W
     # A thread nobody wrote in is not listed, and the employer's is not theirs.
     assert listed("recruiter") == listed("other_recruiter") == listed("admin") == []
     assert world.status("interviewer", "GET", f"{API}/conversations") == 403
+
+
+def test_writing_in_a_thread_is_decided_on_the_job(world: World, monkeypatch) -> None:
+    """Sending, attaching a file and marking read, each by somebody never on the
+    job, somebody removed from it, somebody on it without the permission, and
+    somebody who may. A refusal writes nothing."""
+    uploads = FakeUploads().install(monkeypatch)
+    world.assign("recruiter", "recruiter")
+    world.assign("hiring_manager", "hiring_manager", use_conversations=False)
+    world.assign("interviewer", "interview_manager")
+    removed = world.assign("other_recruiter", "coordinator")
+    talk = world.call("recruiter", "POST", f"{API}/conversations/candidate/{world.candidate}")
+    thread = f"{API}/conversations/{talk.json()['id']}"
+
+    def say(who: str) -> int:
+        body = {"body": f"Hello from {who}", "client_token": f"token-{who}-1"}
+        return world.status(who, "POST", f"{thread}/messages", json=body)
+
+    def attach(who: str) -> int:
+        upload = uploads.add(
+            "chat-attachment", b"%PDF-1.4 plan", "plan.pdf", tenant_id=world.tenant
+        )
+        form = {"upload_id": upload, "caption": f"A file from {who}"}
+        return world.status(who, "POST", f"{thread}/attachments", data=form)
+
+    def read(who: str) -> int:
+        return world.status(who, "POST", f"{thread}/read")
+
+    def written() -> tuple:
+        messages = sql(
+            "SELECT author_user_id FROM conversation_messages WHERE conversation_id = :c "
+            "ORDER BY created_at", c=uuid.UUID(talk.json()["id"]),
+        )
+        marks = sql(
+            "SELECT user_id, last_read_at FROM conversation_participants "
+            "WHERE conversation_id = :c ORDER BY user_id", c=uuid.UUID(talk.json()["id"]),
+        )
+        files = sql(
+            "SELECT count(*) AS n FROM conversation_attachments WHERE tenant_id = :t",
+            t=world.tenant,
+        )
+        return [m["author_user_id"] for m in messages], marks, files[0]["n"]
+
+    # While they are on the job, the colleague who will be removed may write.
+    assert (say("other_recruiter"), attach("other_recruiter"), read("other_recruiter")) == (
+        200, 200, 200,
+    )
+    sql("UPDATE job_assignments SET active = false, revoked_at = now() WHERE id = :i", i=removed)
+    before = written()
+    assert before[0] == [world.people["other_recruiter"]] * 2 and before[2] == 1
+
+    for who, status in (("coordinator", 404), ("other_recruiter", 404), ("hiring_manager", 403)):
+        assert (say(who), attach(who)) == (status, status), who
+    # Marking read is reading, so it follows the permission to view the thread:
+    # an Interviewer holds neither, and the Hiring Manager may still read.
+    for who, status in (("coordinator", 404), ("other_recruiter", 404), ("interviewer", 403)):
+        assert read(who) == status, who
+    assert written() == before
+    assert read("hiring_manager") == 200
+
+    assert (say("recruiter"), attach("recruiter"), read("recruiter")) == (200, 200, 200)
+    after = written()
+    assert after[0] == before[0] + [world.people["recruiter"]] * 2 and after[2] == 2
 
 
 # ── 11. Revocation ───────────────────────────────────────────────────────────
