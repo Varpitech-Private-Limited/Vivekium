@@ -73,6 +73,7 @@ vi.mock("@/components/pipeline-status", () => ({ PipelineFunnel: () => null }));
 vi.mock("@/components/email-composition-modal", () => ({
   EmailCompositionModal: () => null,
 }));
+vi.mock("@/components/intelligence/requisition-panel", () => ({ RequisitionPanel: () => null }));
 vi.mock("@/components/ppi-report-modal", () => ({ PPIReportModal: () => null }));
 vi.mock("@/components/assessment-transcript", () => ({
   AssessmentTranscriptModal: () => null,

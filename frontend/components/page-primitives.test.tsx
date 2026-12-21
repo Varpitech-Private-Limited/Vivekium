@@ -43,7 +43,6 @@ describe("loading primitives", () => {
 // A red border or fill is for a destructive button, a status word or a dot.
 // Every other failure goes through the primitives above.
 const RED_ALLOWED = new Set([
-  "app/(org)/org/intelligence/[key]/page.tsx",
   "components/ai-activity/ai-activity-indicator.tsx",
   "components/assessment/voice-answer.tsx",
   "components/confirm-button.tsx",

@@ -203,6 +203,7 @@ export const GRANTS: Record<string, readonly CompanyRole[]> = {
   assign_roles: HEADS,
   integrity_disposition: HEADS,
   view_intelligence_dashboards: [...TEAM, ...TOP],
+  manage_intelligence_configuration: HEADS,
   open_support_threads: CHAIN,
   retrieve_disputed_assessment: OWNER,
   view_staff: [...TO_RECRUITER, ...TOP],

@@ -84,6 +84,7 @@ import {
   JobPublishCard,
   type JobSetupStatus,
 } from "@/components/job-publish-card";
+import { RequisitionPanel } from "@/components/intelligence/requisition-panel";
 import { PPIReportModal } from "@/components/ppi-report-modal";
 import {
   MatchingReasoning,
@@ -966,6 +967,8 @@ export default function OrgJobDetailPage() {
           }}
         />
       ) : null}
+
+      {job ? <RequisitionPanel jobId={jobId} /> : null}
 
       {/* ── Candidates: a per-job summary; the table lives on the
           org-wide Candidates page, filtered to this job. ─────────────── */}

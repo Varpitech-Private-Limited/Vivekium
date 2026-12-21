@@ -1,3 +1,27 @@
+// The eighteen dashboards became one page of seven sections (2026-12-21, the
+// dashboard specification, section 6). Old links go to the section that holds
+// the measures now, or to the top where no section took them.
+const RETIRED_DASHBOARDS = {
+  "hm-sla-command-center": "team",
+  "jd-realism-scope-drift": "governance",
+  "decision-precision": "funnel",
+  "stagnation-tracker": "speed",
+  "post-offer-realization": "funnel",
+  "cost-of-vacancy": "cost",
+  "market-supply-feasibility": "governance",
+  "quality-of-hire": "quality",
+  "competitor-talent-flow": "",
+  "ai-recruiter-performance": "",
+  "recruiter-capacity": "team",
+  "sourcing-channel-roi": "cost",
+  "dei-funnel": "",
+  "candidate-nps": "",
+  "interviewer-calibration": "",
+  "funnel-pipeline": "demand",
+  "ttf-waterfall": "speed",
+  "cost-per-hire": "cost",
+};
+
 function contentSecurityPolicy() {
   const directives = {
     "default-src": ["'self'"],
@@ -153,6 +177,11 @@ const nextConfig = {
       { source: "/pricing", destination: "/investment", permanent: true },
       // Retired 2026-12-19 (docs/DECISIONS.md F-11): stale and internal.
       { source: "/docs", destination: "/why", permanent: false },
+      ...Object.entries(RETIRED_DASHBOARDS).map(([key, section]) => ({
+        source: `/org/intelligence/${key}`,
+        destination: `/org/intelligence${section ? `#${section}` : ""}`,
+        permanent: true,
+      })),
     ];
   },
 

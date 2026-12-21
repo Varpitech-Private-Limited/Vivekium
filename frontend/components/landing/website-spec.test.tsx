@@ -289,7 +289,8 @@ describe("the public source", () => {
     const everything = ["app", "components", "lib"].flatMap((dir) => walk(join(frontend, dir)));
     expect(everything.filter((path) => !path.includes(".test.") && /SketchCity|sketch-city/.test(readFileSync(path, "utf8")))).toEqual([]);
     const { default: config } = await import("../../next.config.js");
-    expect(await config.redirects?.()).toEqual([
+    const redirects = (await config.redirects?.()) ?? [];
+    expect(redirects.filter(({ source }: { source: string }) => !source.startsWith("/org/"))).toEqual([
       { source: "/about", destination: "/company", permanent: true },
       { source: "/pricing", destination: "/investment", permanent: true },
       { source: "/docs", destination: "/why", permanent: false },

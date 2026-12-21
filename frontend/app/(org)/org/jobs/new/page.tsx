@@ -51,6 +51,10 @@ import {
   type JobLevel,
   type WorkMode,
 } from "@/lib/types";
+import { RequisitionFields } from "@/components/intelligence/requisition-fields";
+import { focusFirstError } from "@/components/intelligence/schema-fields";
+import { allRequisitionFields, newRequisition, STANDARD_OPTIONS, type RequisitionOptions } from "@/lib/requisition";
+import { formErrors, formPayload } from "@/lib/schema-form";
 import { HiringTeamFields, teamSeats } from "@/components/hiring-team-fields";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/app-shell";
@@ -201,6 +205,11 @@ export default function CreateJobPage() {
   const [payError, setPayError] = React.useState<string | null>(null);
   const [workplaceError, setWorkplaceError] = React.useState<string | null>(null);
   const [teamError, setTeamError] = React.useState<string | null>(null);
+  const [requisition, setRequisition] = React.useState(newRequisition);
+  const [requisitionOptions, setRequisitionOptions] = React.useState(STANDARD_OPTIONS);
+  const requisitionFields = React.useMemo(() => allRequisitionFields(requisitionOptions), [requisitionOptions]);
+  const [requisitionErrors, setRequisitionErrors] = React.useState<Record<string, string>>({});
+  const saving = React.useRef(false);
   // True right after a draft lands, so the editor opens ready to edit.
   const [justDrafted, setJustDrafted] = React.useState(false);
 
@@ -222,6 +231,22 @@ export default function CreateJobPage() {
           setReportingChoice(OTHERS);
         }
       });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    // The standard lists stay when this cannot be read; the server checks the choice.
+    apiGet<RequisitionOptions>("/intelligence/requisition-options")
+      .then((options) => {
+        if (cancelled || !options.priorities?.length) return;
+        setRequisitionOptions(options);
+        // A company with its own priorities has no "Medium" to start from.
+        setRequisition((prev) => (options.priorities.includes(String(prev.priority)) ? prev : { ...prev, priority: "" }));
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -441,11 +466,22 @@ export default function CreateJobPage() {
       return;
     }
     setTeamError(null);
+    const requisitionProblems = formErrors(requisitionFields, requisition);
+    setRequisitionErrors(requisitionProblems);
+    if (Object.keys(requisitionProblems).length) {
+      // After the render: a field in the folded costs is not focusable before it.
+      window.setTimeout(() => focusFirstError("requisition", requisitionFields, requisitionProblems));
+      return;
+    }
+    // A ref, because a double click arrives before `busy` has rendered.
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     try {
       const res = await apiPost<unknown>("/jobs", {
         ...buildJobCreatePayload(form),
         jd_draft_id: classification?.jd_draft_id ?? null,
+        requisition: formPayload(requisitionFields, requisition),
       });
       const job = pick<CreatedJob>(res, "job");
       const id = (res as CreatedJob)?.id ?? job.id;
@@ -461,6 +497,7 @@ export default function CreateJobPage() {
         variant: "destructive",
       });
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -785,6 +822,23 @@ export default function CreateJobPage() {
                 {teamError}
               </p>
             ) : null}
+          </FormSection>
+
+          <Separator />
+
+          <FormSection
+            title="Requisition"
+            description="What was approved for this role. The Intelligence dashboard is calculated from it."
+          >
+            <RequisitionFields
+              fields={requisitionFields}
+              values={requisition}
+              errors={requisitionErrors}
+              onChange={(key, value) => {
+                setRequisitionErrors(({ [key]: _gone, ...rest }) => rest);
+                setRequisition((prev) => ({ ...prev, [key]: value }));
+              }}
+            />
           </FormSection>
 
           <Separator />

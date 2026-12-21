@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => nav.path.split("?")[0],
   useSearchParams: () => new URLSearchParams(nav.path.split("?")[1]),
   useParams: () => nav.params,
-  useRouter: () => ({ push: nav.push }),
+  useRouter: () => ({ push: nav.push, replace: nav.push }),
 }));
 
 import { DemoBanner } from "./_components/demo-banner";
@@ -72,7 +72,6 @@ afterEach(() => {
 const IDS: Record<string, string> = { "./candidate/jobs/[id]/page.tsx": "job-sales", "./candidate/assessment/[id]/page.tsx": "app-john-backend" };
 const HIRING = { id: "job-backend", applicationId: "app-jane-backend" };
 const PARAMS: Record<string, Record<string, string>> = {
-  "./company/intelligence/[key]/page.tsx": { key: "stagnation-tracker" },
   "./company/jobs/[id]/page.tsx": HIRING,
   "./company/jobs/[id]/vhint/page.tsx": HIRING,
   "./company/jobs/[id]/vhint/[applicationId]/page.tsx": HIRING,
@@ -336,8 +335,17 @@ describe("the company and provider pages", () => {
     await screen.findByText(/Available: 5\./);
   });
 
-  it("says so when a dashboard does not exist", async () => {
-    await open("./company/intelligence/[key]/page.tsx", { key: "nothing-here" });
-    expect(screen.getByText("There is no dashboard at this address")).toBeTruthy();
+  it("opens a measure by its link, and says why another has no number", async () => {
+    await open("./company/intelligence/page.tsx", {}, "?metric=cost_per_hire");
+    const panel = within(await screen.findByRole("dialog", { name: "Cost per hire" }));
+    expect(await panel.findByText(/HR has not entered what the recruitment team costs/, { selector: "p" })).toBeTruthy();
+  });
+
+  it("keeps an expense a visitor records", async () => {
+    await open("./company/intelligence/expenses/page.tsx");
+    fireEvent.click(await screen.findByRole("button", { name: /^Void INR 1,20,000/ }));
+    fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: "Entered twice" } });
+    fireEvent.click(screen.getByRole("button", { name: "Void expense" }));
+    await waitFor(() => expect(getState().intelligence.expenses[0].void_reason).toBe("Entered twice"));
   });
 });

@@ -57,7 +57,7 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `bd.ts`), so
 - `companyHome(state, id)` is where a person lands: a leader on Leadership Intelligence.
 - `staff` is the source for a person's name and role. Call `syncPersona` after changing one, so the persona switcher agrees. `acceptInvite(draft, staffId)` turns an invitation into a persona.
 - `balance(workspace)` is the sum of the statement. Finishing an assessment calls `spendReport`.
-- `intelligence.json` was exported from the product's dashboard registry; its readings are invented.
+- `intelligence.ts` holds the Intelligence Dashboard's sample results in the product's own response shape, one for each data status. The demo pages draw them with the product's components; filters change the address, not the sample.
 
 ## Hiring
 

@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { advance, agreeToAssessment, finishAssessment, moveStage } from "./actions";
-import { ALERTS, DASHBOARDS } from "./intelligence";
+import { STATUS_LABEL } from "@/lib/intelligence";
+import { OVERVIEW, sampleMetric } from "./intelligence";
 import { createSeed } from "./seed";
 import { PLANS, addMonths } from "./seed-workspace";
 import { act, getState, resetDemo } from "./store";
@@ -364,10 +365,14 @@ describe("the other pages", () => {
     expect(() => openSupport(s, "p-staff-ceo", "A", "B")).toThrow(/cannot write/);
   });
 
-  it("has eighteen dashboards whose metrics carry a reading or a reason", () => {
-    expect(DASHBOARDS).toHaveLength(18);
-    for (const metric of DASHBOARDS.flatMap((item) => item.metrics)) expect(metric.status === "no_data", metric.id).toBe(Boolean(metric.reason));
-    expect(ALERTS[0].status).toBe("red");
-    expect(JSON.stringify(DASHBOARDS)).not.toMatch(/\u2014|credit|no-numbers|in the product|table,|agent prompts|metric dictionary|Bodha|Sutra|Yukti|Vaada|Miti|Siddhi|Drishti/);
+  it("shows seven sections, every status once or more, and a number only where one exists", () => {
+    expect(OVERVIEW.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    const metrics = OVERVIEW.sections.flatMap((section) => section.metrics);
+    expect(new Set(metrics.map((metric) => metric.status))).toEqual(new Set(Object.keys(STATUS_LABEL)));
+    for (const metric of metrics) {
+      expect(metric.value !== null, metric.id).toBe(metric.status === "available" || metric.status === "partial");
+      if (metric.value === null) expect(metric.status_reason, metric.id).toBeTruthy();
+      expect(sampleMetric(metric.id).definition).toBeTruthy();
+    }
   });
 });

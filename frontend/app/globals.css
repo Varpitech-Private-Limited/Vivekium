@@ -250,7 +250,9 @@
 
   body {
     @apply bg-background text-foreground;
-    overflow-x: hidden;
+    /* `clip`, not `hidden`: hidden on both elements makes the body a scroll
+       container, and then no sticky header or navigator ever sticks. */
+    overflow-x: clip;
     /* Kerning and contextual alternates are the face's own defaults; saying
        so pins them on in every engine. `font-optical-sizing: auto` is inert
        for today's faces (none carries an opsz axis) and lets any face that

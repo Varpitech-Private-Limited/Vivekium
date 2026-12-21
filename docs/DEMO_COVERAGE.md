@@ -53,12 +53,13 @@ The demo adds `/demo-sim/company/emails`, the inbox of whoever is viewing.
 | `/org/dashboard` | built | `/demo-sim/company/dashboard` | People per stage: every job with a totals row by default, one job from the selector, export |
 | `/org/jobs` | built | `/demo-sim/company/jobs` | Search, filter by status, create, duplicate, archive, restore |
 | `/org/jobs/new` | built | `/demo-sim/company/jobs/new` | Details, skills and a brief, a simulated draft, edit, save |
-| `/org/jobs/[id]` | built | `/demo-sim/company/jobs/[id]` | JD, details, Skills, posting, publish gate, application link, close, candidate pipeline. Leaders write only on Leadership Intelligence (W-54). Databank upload and the AI matching run are not simulated; AI Match is shown on each candidate |
+| `/org/jobs/[id]` | built | `/demo-sim/company/jobs/[id]` | JD, details, Skills, posting, publish gate, application link, close, candidate pipeline. The requisition and offer outcomes are not simulated. Leaders write only on Leadership Intelligence (W-54). Databank upload and the AI matching run are not simulated; AI Match is shown on each candidate |
 | `/org/jobs/[id]/vhint` | built | `/demo-sim/company/jobs/[id]/vhint` | Settings with a one-way lock, analyses in words |
 | `/org/jobs/[id]/vhint/[linkId]` | built | `/demo-sim/company/jobs/[id]/vhint/[applicationId]` | The product's own report view, evidence by source, next step, decision, background verification |
 | `/org/candidates` | built | `/demo-sim/company/candidates` | One job at a time from a job selector: upload, AI matching, filters, invitations and the candidate table |
-| `/org/intelligence` | built | `/demo-sim/company/intelligence` | Eighteen dashboards in four tiers and the alerts, all sample data |
-| `/org/intelligence/[key]` | built | `/demo-sim/company/intelligence/[key]` | One dashboard: sample readings, formula and bands, or why there is no data |
+| `/org/intelligence` | built | `/demo-sim/company/intelligence` | The product's own dashboard over sample results: seven sections, every data status, the definition panel. The filters change the address and not the sample |
+| `/org/intelligence/configuration` | built | `/demo-sim/company/intelligence/configuration` | Three sample kinds: add, end, history, what is missing |
+| `/org/intelligence/expenses` | built | `/demo-sim/company/intelligence/expenses` | Record and void a sample expense |
 | `/org/leadership` | built | `/demo-sim/company/leadership` | A leader's three fields (goals, requirements, the ideal person) for the company or one department, sample draft, versions, lines not used, every leader's latest |
 | `/org/hiring-team` | built | `/demo-sim/company/hiring-team` | Hiring Team: departments (add, rename, remove, refused while somebody heads one), team and audit log. Invite with a role and a title in the company's own words, accept, edit, role, permissions, deactivate, reactivate, transfer ownership. A role without the permission sees why |
 | `/org/staff` | built | `/demo-sim/company/hiring-team` | Redirects to the Hiring Team page (renamed 2026-12-21) |

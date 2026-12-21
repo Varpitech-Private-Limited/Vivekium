@@ -144,7 +144,6 @@ export default function OrgLayout({
     // server what this person may do and renders scoped or full.
     { href: "/org/candidates", label: "Candidates", icon: Users2, group: "Hiring" },
     { href: "/org/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Insights" },
-    // Talent Intelligence (2026-09-05 spec), seeded by migration 0082.
     hasCapability(CAP.viewIntelligenceDashboards)
       ? { href: "/org/intelligence", label: "Intelligence", icon: Gauge, group: "Insights" }
       : null,

@@ -86,6 +86,8 @@ export const CAP = {
   /** Connect, reconnect and disconnect your own mailbox (W-70). Every company role. */
   connectOwnMailbox: "connect_own_mailbox",
   viewIntelligenceDashboards: "view_intelligence_dashboards",
+  /** Central HR Configuration, recruitment expenses and requisition facts. */
+  manageIntelligenceConfiguration: "manage_intelligence_configuration",
   viewCandidateReports: "view_candidate_reports",
   viewCandidateRatings: "view_candidate_ratings",
   addTeamReviewRemark: "add_team_review_remark",
