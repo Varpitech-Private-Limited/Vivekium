@@ -1,62 +1,57 @@
+import type { ReactNode } from "react";
+
 import { cn } from "@/lib/utils";
 
+interface Column {
+  name: string;
+  art?: ReactNode;
+}
+
 /**
- * A comparison table for the public site: a row header and two described
- * columns. Fixed column widths, text wraps inside cells, no sideways scroll.
- * Below 768 px each row stacks, and every cell carries its column name.
+ * Two approaches side by side, the second drawn as the Vivekium side. Text
+ * wraps inside cells, with no sideways scroll. Below 768 px each row stacks,
+ * and every cell carries its column name.
  */
 export function CompareTable({
   caption,
   columns,
   rows,
-  emphasis = 2,
 }: {
   caption: string;
-  /** Three headers: the row header column, then the two content columns. */
-  columns: readonly [string, string, string];
-  rows: ReadonlyArray<readonly [string, string, string]>;
-  /** The column (1 or 2) drawn as the Vivekium side. */
-  emphasis?: 1 | 2;
+  columns: readonly [Column, Column];
+  rows: ReadonlyArray<readonly [string, string]>;
 }) {
   return (
     <table className="w-full table-fixed border-collapse text-left text-ink">
       <caption className="sr-only">{caption}</caption>
-      <colgroup>
-        <col className="md:w-[22%]" />
-        <col className="md:w-[39%]" />
-        <col className="md:w-[39%]" />
-      </colgroup>
       <thead className="max-md:sr-only">
         <tr className="border-b-2 border-ink">
-          {columns.map((column, i) => (
+          {columns.map(({ name, art }, i) => (
             <th
-              key={column}
+              key={name}
               scope="col"
-              className={cn(
-                "px-4 pb-4 align-bottom text-base font-semibold",
-                i === emphasis && "text-teal-700",
-              )}
+              className={cn("px-6 pb-4 align-bottom font-display text-heading", i === 1 && "text-teal-700")}
             >
-              {column}
+              {art}
+              {name}
             </th>
           ))}
         </tr>
       </thead>
       <tbody>
-        {rows.map(([head, ...cells]) => (
-          <tr key={head} className="border-b border-border max-md:block max-md:py-5">
-            <th scope="row" className="px-4 py-5 align-top font-display text-subheading font-normal max-md:block max-md:py-0">
-              {head}
-            </th>
+        {rows.map((cells) => (
+          <tr key={cells[0]} className="border-b border-border max-md:block max-md:py-5">
             {cells.map((cell, i) => (
               <td
-                key={columns[i + 1]}
+                key={columns[i].name}
                 className={cn(
-                  "px-4 py-5 align-top text-prose-lg max-md:block max-md:pb-0 max-md:pt-3",
-                  i + 1 === emphasis && "md:bg-teal-50/60",
+                  "align-top text-prose-lg max-md:block md:px-6 md:py-6",
+                  i === 1 && "max-md:mt-4 md:bg-teal-600/10",
                 )}
               >
-                <span className="mb-1 block text-sm font-semibold md:hidden">{columns[i + 1]}</span>
+                <span className={cn("mb-1 block text-sm font-semibold md:hidden", i === 1 && "text-teal-700")}>
+                  {columns[i].name}
+                </span>
                 {cell}
               </td>
             ))}

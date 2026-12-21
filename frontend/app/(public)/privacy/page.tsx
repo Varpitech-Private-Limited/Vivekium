@@ -6,9 +6,9 @@ import { publicPageMetadata } from "@/lib/site";
 
 export const metadata: Metadata = publicPageMetadata({
   path: "/privacy",
-  title: "Privacy",
+  title: "Privacy & Refund Policy",
   description:
-    "How Vivekium handles candidate, customer and visitor information.",
+    "How Varpitech handles personal data when you visit Vivekium, use its services or interact with us.",
 });
 
 export default function PrivacyPage() {
@@ -17,11 +17,13 @@ export default function PrivacyPage() {
       <h1 className="type-section-title">{PRIVACY_POLICY.heading}</h1>
       <p className="mt-5 type-lead">{PRIVACY_POLICY.lead}</p>
       <p className="mt-3 text-sm">{PRIVACY_POLICY.effective}</p>
+      <p className="mt-1 text-sm">Legal · Varpitech Private Limited</p>
+      <p className="mt-8 text-pretty leading-8">{PRIVACY_POLICY.preamble}</p>
       <div className="mt-12 space-y-10">
         <LegalSections document={PRIVACY_POLICY} />
       </div>
       <p className="mt-12 border-t border-border pt-6 text-sm">
-        Also read our <Link className="font-semibold text-brand-600 underline" href="/terms">Terms of Use</Link>.
+        Also read our <Link className="font-semibold text-brand-600 underline" href="/terms">Terms & Conditions</Link>.
       </p>
     </main>
   );

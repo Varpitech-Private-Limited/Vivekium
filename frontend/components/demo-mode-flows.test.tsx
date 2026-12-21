@@ -195,7 +195,7 @@ describe("demo sign-in", () => {
   it("posts the company portal first and opens that session", async () => {
     vi.stubEnv("NEXT_PUBLIC_DEMO_MODE", "true");
     const session = installSignIn("ok", "client");
-    render(<LoginFlow surface="company" title="Sign in to your company workspace" />);
+    render(<LoginFlow surface="company" />);
     const start = await submitSignIn();
 
     await waitFor(() => expect(auth.setSession).toHaveBeenCalled());
@@ -243,7 +243,7 @@ describe("demo sign-in", () => {
     async (status) => {
       vi.stubEnv("NEXT_PUBLIC_DEMO_MODE", "true");
       const session = installSignIn(status, "client");
-      render(<LoginFlow surface="company" title="Sign in to your company workspace" />);
+      render(<LoginFlow surface="company" />);
       const start = await submitSignIn();
 
       await waitFor(() => expect(auth.setSession).toHaveBeenCalled());
@@ -272,7 +272,7 @@ describe("demo sign-in", () => {
   it("does not call Firebase when the company demo session returns 403", async () => {
     vi.stubEnv("NEXT_PUBLIC_DEMO_MODE", "true");
     installSignIn(403, "client");
-    render(<LoginFlow surface="company" title="Sign in to your company workspace" />);
+    render(<LoginFlow surface="company" />);
     const start = await submitSignIn();
 
     await waitFor(() => {
@@ -326,7 +326,7 @@ describe("demo sign-in", () => {
       vi.stubEnv("NEXT_PUBLIC_DEMO_MODE", "false");
       const role = ROLE[surface];
       const session = installSignIn("ok", role);
-      render(<LoginFlow surface={surface} title="Sign in" />);
+      render(<LoginFlow surface={surface} />);
       const start = await submitSignIn();
 
       await waitFor(() => expect(auth.setSession).toHaveBeenCalled());

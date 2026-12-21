@@ -1,48 +1,37 @@
-# Legal pages: decided content and remaining checks
+# Legal pages: the published text and its open points
 
-**Status:** decided, pending build. Nothing here is published. Privacy and Terms must exist before launch (see [LANDING_PAGE.md](LANDING_PAGE.md), section 5, footer).
-**Rule:** decisions are in [../decisions/REGISTER.md](../decisions/REGISTER.md) (V-16, V-20 to V-27, V-32 to V-34, V-44). Placeholders in square brackets are not yet filled.
+**Status:** the owner's text of 2026-12-21 is built. It is not deployed from this change, and no lawyer's review of it is recorded in `docs/verification/`.
+**Rule:** later owner statements win. This text replaces the draft set of 5 November 2026 and the rulings listed in section 3.
 
-## 1. The agreed text
+## 1. Where the text lives
 
-- **One set on both the product and the website** (V-25), built from the product set: Terms of Use and Privacy Policy, 5 November 2026. The website set's template text is not used.
-- **Company:** Varpitech Private Limited (V-22). Product name: Vivekium.
-- **Registered office:** the address on the company's registration certificate (V-23), checked against the certificate before publishing. Contact office: WeWork, Tower 9, Raheja Mindspace, Hitec City, Hyderabad 500081.
-- **Contact address:** contact@vivekium.com (U-09). No personal address appears in any legal text.
-- **Grievance officer:** the person named in the website set (V-32). Name and title are written into the text at publication.
-- **Report name:** V-HINT Analysis, for every report (V-16).
-- **Liability cap:** the amount paid in the 12 months before the claim (V-33).
-- **Minimum age:** 18 or older (V-34).
-- **Refunds:** pro-rata for unused reports; no refund for reports already used (V-24). The website's 7-day clause is not used.
-- **Portable BGV:** not used. Each job requests its own background checks (V-20).
-- **Government numbers:** the facts section asks only yes or no for PAN, Aadhaar and PF/UAN. The privacy text says the numbers are not collected (V-26).
-- **Hosting:** Mumbai (`ap-south-1`) (I-30).
-- **Processors:** OpenAI and Voyage are named, with their countries, and their retention settings are recorded (V-44).
-- **BGV offer gate:** a person marks each employer verified before an offer. The portal shows "Employer confirmed" or "Awaiting response" (V-27).
+- One source, `frontend/lib/legal/documents.ts`: the Privacy Policy (15 sections, with the Cancellation and Refund Policy as section 14) and the Terms & Conditions (22 sections). Effective 21 December 2026. Word for word, checked by `website-copy.test.tsx`.
+- `/privacy` and `/terms` render it, and so does the card the portals open (`components/legal/`). `legal.test.tsx` checks that both read the same.
+- The assessment consent sentence names "Terms of Service" and "Privacy Policy". Those names open the card; the Terms page itself is headed "Terms & Conditions".
 
-## 2. Placeholders to fill before publishing
+## 2. Versions
 
-- Effective date.
-- Products or services offered.
-- Third-party services.
-- Cancellation window and any items that cannot be cancelled.
-- Encryption at rest, as the hosting design states it.
-- Analytics cookies, if any.
-- Grievance officer name, title and response period (V-32 gives the person; the period is still blank).
+A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-21`, terms `2026-12-21.2` (`2026-12-21` was the earlier text of the same day). `consent_version` names the sentence, which did not change. Rows already written keep the version they were given.
 
-## 3. Wording the lawyer checks
+## 3. What the new text changes, for the owner and the lawyer
 
-- The consent sentence for each candidate's use.
-- The download window and removal wording against the Digital Personal Data Protection Act, 2023 (V-21).
-- The processor disclosure and the retention wording for OpenAI and Voyage (V-44).
-- The ESI pay threshold and the government-number wording (V-26).
-- The retention periods for invoices, logs and reports, as the terms state them.
+| Subject | Earlier | Now |
+|---|---|---|
+| Employer's download of a candidate's reports | The Terms said the employer may view and download them for that job only, that the candidate can withdraw consent, and that reports and recording are removed when the job closes | Not stated. **The one tick still records `report_download` as "consented"** (`assessment_consent.record_consent`), so that record no longer rests on a sentence the candidate is shown. Needs an owner decision: restore a sentence, or stop recording it from this tick |
+| Recording | Terms: camera, microphone, transcription with only the text kept, blocked paste | Terms: not stated. The rules screen before the assessment states the recording and the paste rule, not the transcription |
+| Refunds | V-24: pro-rata for unused reports, no 7-day clause | Request within 7 days of payment, with deductions; paid within 10 working days |
+| Cancellation | At any time, ending at the paid period | May not be available after activation, provisioning or delivery |
+| Plan terms | Rollover, Trial and renewal written in the Terms | The Terms point to the Plans & Pricing page |
+| Marketing email | "We do not send marketing email" | Promotional communications where permitted, with consent where required, and an opt-out |
+| Grievances | Acknowledged in 7 days, answered in 30 | Acknowledged in 48 hours, addressed in the period the law sets. Grievance Officer named: Manjunath Madugula |
+| Liability | None for indirect loss; no cap | Capped at the amount paid in the 12 months before the event (V-33) |
+| New clauses | | Minimum age 18, indemnity, confidentiality, warranty disclaimer, promises about transfers outside India, no training of a competing service |
+| No longer stated | Tenant isolation, encryption in transit, audit records, Databank consent and withdrawal, no use of protected characteristics, notice before erasure for inactivity, and that a signed order form overrides the Terms | |
+| Address | Hyderabad courts only | Survey No. 64, Building No. 9, 13th Floor, Madhapur, and +91 8121 999 603. The Company page and footer keep Tower 9, Raheja Mindspace |
 
-## 4. Before publishing (checklist)
+## 4. Before publishing
 
-1. Every placeholder in section 2 is filled or removed.
-2. The grievance officer is named.
-3. The lawyer's review is recorded in `docs/verification/`.
-4. The report is named V-HINT Analysis in the agreed text.
-5. Every contact address is contact@vivekium.com. No personal address remains.
-6. The banned-word lint (V-14) runs on the agreed text.
+1. The owner settles the download row above.
+2. The lawyer's review is recorded in `docs/verification/`.
+3. The registered office is checked against the certificate (V-23).
+4. Anyone who relies on "no marketing email" (the email provider's account description, for example) is told of the change.

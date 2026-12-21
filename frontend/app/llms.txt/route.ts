@@ -7,10 +7,8 @@ import sitemap from "../sitemap";
  * know which pages are worth reading.
  *
  * WHY IT EXISTS HERE, AND WHAT IT IS NOT. It is NOT a ranking mechanism and no
- * search engine reads it; it earns its place only because this site has a real
- * public documentation surface (/docs carries the product and technical
- * documentation, /insights carries seven articles) and nothing on the site
- * tells a reader which of the public URLs are the substantive ones. A sitemap
+ * search engine reads it; it earns its place only because nothing else on the
+ * site tells a reader which of the public URLs are the substantive ones. A sitemap
  * answers "what exists"; this answers "what to read first".
  *
  * IT CANNOT DRIFT FROM THE SITEMAP, AND THAT IS THE WHOLE DESIGN. The URL list
@@ -32,14 +30,17 @@ import sitemap from "../sitemap";
  * the missing sentence visible.
  */
 const NOTES: Record<string, string> = {
-  "/": "Home page: what Vivekium does, how a role moves through it and what the V-HINT Analysis holds.",
-  "/why": "Why companies choose Vivekium, the five job levels and what changes for each role in the team.",
-  "/report": "The V-HINT Analysis: what it contains, the four parameters, background verification and data care.",
-  "/company": "Varpitech, our beliefs, leadership, team and address.",
-  "/investment": "Plans and prices, excluding GST.",
-  "/demo": "Book a product demo with the Vivekium team.",
-  "/privacy": "Privacy notice.",
-  "/terms": "Terms of use.",
+  "/": "Home page: what Vivekium does, its connected process and an illustrative V-HINT Analysis.",
+  "/why": "Why Vivekium, How Vivekium Works in seven stages, and the additional decision insights.",
+  "/report": "The V-HINT Analysis: the four core parameters, Overall Analysis and the additional decision insights.",
+  "/humalligence": "Humalligence, Varpitech's People & Business Solutions Lab, and how Vivekium emerged from it.",
+  "/company": "Varpitech, its approach to innovation, leadership, team and address.",
+  "/insights": "Perspectives on Applied AI and Human Intelligence in business.",
+  "/clients": "What organisations exploring Vivekium can expect.",
+  "/investment": "Plans & Pricing, excluding GST.",
+  "/demo": "Book a demo with the Vivekium team.",
+  "/privacy": "Privacy Policy, with the Cancellation and Refund Policy.",
+  "/terms": "Terms & Conditions.",
 };
 
 /** The path a sitemap entry addresses, with no host and no trailing slash. */

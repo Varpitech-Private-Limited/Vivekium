@@ -68,7 +68,7 @@ async function signIn() {
 describe("the company sign-in page", () => {
   it("offers no Google and signs in with a company_login surface", async () => {
     serve();
-    render(<LoginFlow surface="company" title="Sign in to your company workspace" />);
+    render(<LoginFlow surface="company" />);
     expect(screen.queryByRole("button", { name: /google/i })).toBeNull();
     expect(screen.queryByLabelText("Security check")).toBeNull();
 
@@ -88,7 +88,7 @@ describe("the candidate sign-in page", () => {
     render(<LoginPageFlow />);
     expect(screen.queryByLabelText("Security check")).toBeNull();
     expect(screen.getByRole("button", { name: /continue with google/i })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Company login" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: /^Client/ }).getAttribute("href")).toBe(
       "/company/login",
     );
     await signIn();
@@ -140,12 +140,15 @@ describe("the candidate sign-in page", () => {
     });
   });
 
-  it("offers exactly three ways in: Company, Candidate and Vivekium Staff", () => {
+  it("offers exactly three ways in: Varpitech, Client and Candidate", () => {
     render(<LoginPageFlow />);
-    const ways = within(screen.getByRole("navigation", { name: "Choose how you sign in" }))
-      .getAllByRole("link")
-      .map((link) => link.textContent);
-    expect(ways).toEqual(["Company", "Candidate", "Vivekium Staff"]);
+    const ways = within(screen.getByRole("navigation", { name: "Choose how you sign in" })).getAllByRole("link");
+    expect(ways.map((link) => [link.querySelector("span")?.textContent, link.getAttribute("href")])).toEqual([
+      ["Varpitech", "/login?portal=staff"],
+      ["Client", "/company/login"],
+      ["Candidate", "/login"],
+    ]);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Login to Vivekium");
   });
 
   it("offers Google only on the candidate page", () => {

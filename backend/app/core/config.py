@@ -879,14 +879,15 @@ class Settings(BaseSettings):
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
     assessment_consent_version: str = "2026-12-21"
-    assessment_privacy_policy_version: str = "2026-09-05"
-    assessment_terms_version: str = "2026-12-21"
+    assessment_privacy_policy_version: str = "2026-12-21"
+    assessment_terms_version: str = "2026-12-21.2"
     #: ONE agreement since 2026-12-21 (owner, walkthrough line 1246): a single
-    #: tick on this sentence. What the session collects (the recording, the
-    #: transcription, the paste rule) and the employer's download of the
-    #: reports for this job only (V-HINT spec section 12) are stated in the
-    #: Terms of Service it names (`/terms`, "Assessments"), so the terms
-    #: version stamped beside it is what settles a dispute.
+    #: tick on this sentence. The Terms and the Privacy Policy it names are
+    #: `frontend/lib/legal/documents.ts`; a change to that text moves the
+    #: version above. The recording and the paste rule are stated on the rules
+    #: screen that follows (`proctoring/phrasing.candidate_rules`). Terms
+    #: 2026-12-21.2 no longer state the employer's download (V-HINT spec
+    #: section 12): docs/product/LEGAL_PAGES.md section 3.
     assessment_consent_text: str = "I agree to Vivekium's Terms of Service and Privacy Policy."
     # ── The session recording: ceilings and processing knobs ────────────────
     # Every ceiling is a setting, never a literal in the pipeline (same rule

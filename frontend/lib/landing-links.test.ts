@@ -35,7 +35,7 @@ const publicDir = join(appDir, "(public)");
 
 /** The landing page, its sections and the frame it renders. */
 const landingComponentsDir = join(frontend, "components", "landing");
-const PAGES = ["/why", "/report", "/company", "/investment", "/demo"];
+const PAGES = ["/why", "/report", "/humalligence", "/company", "/insights", "/clients", "/investment", "/demo"];
 const LANDING_FILES = [
   ...["landing-page.tsx", "site-header.tsx", "site-footer.tsx", ...PAGES.map((p) => `${p.slice(1)}/page.tsx`)].map((name) =>
     join(publicDir, name),
@@ -187,7 +187,7 @@ describe("the landing page's links", () => {
     // The cover offers a demo and the V-HINT Analysis page (owner, 2026-12-21).
     expect(hero).toContain('href="/report"');
     const header = read(join(publicDir, "site-header.tsx"));
-    for (const target of ["/login", "/demo"]) {
+    for (const target of ["/login", "/demo", "/why#how-it-works"]) {
       expect(header, target).toContain(`"${target}"`);
     }
   });
@@ -199,7 +199,7 @@ describe("the landing page's links", () => {
     expect(links.filter(({ target }) => target.startsWith("/#"))).toEqual([]);
     const ids = mountedIds();
     expect(
-      links.filter(({ target }) => target.startsWith("#") && !ids.has(target.slice(1))),
+      links.filter(({ target }) => target.includes("#") && !ids.has(target.split("#")[1])),
     ).toEqual([]);
   });
 
@@ -213,12 +213,19 @@ describe("the landing page's links", () => {
 
   it("links every page from the footer and the section pages from the header", () => {
     const header = read(join(publicDir, "site-header.tsx"));
-    for (const path of ["/why", "/report", "/company", "/investment"]) {
+    for (const path of PAGES) {
       expect(header, path).toContain(`"${path}"`);
     }
     const footer = read(join(publicDir, "site-footer.tsx"));
-    for (const path of [...PAGES, "/insights", "/privacy", "/terms"]) {
+    for (const path of [...PAGES, "/login", "/privacy", "/terms"]) {
       expect(footer, path).toContain(`"${path}"`);
+    }
+  });
+
+  // Owner, 2026-12-21: registration follows a purchase, and there is one Login.
+  it("offers no registration and no separate portal login in the header or footer", () => {
+    for (const name of ["site-header.tsx", "site-footer.tsx"]) {
+      expect(read(join(publicDir, name)), name).not.toMatch(/company\/register|company\/login|\/employers|Investment/);
     }
   });
 

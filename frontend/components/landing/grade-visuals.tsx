@@ -43,7 +43,14 @@ const DIRECTIONS = [
  * The Overall analysis kite: four axes, one per parameter, each labelled with
  * its grade word. Drawn in its final state; nothing moves on load (V-37).
  */
-export function KiteChart({ grades }: { grades: Record<ParameterKey, GradeWord> }) {
+export function KiteChart({
+  grades,
+  active,
+}: {
+  grades: Record<ParameterKey, GradeWord>;
+  /** The parameter being explained: its axis is marked. */
+  active?: ParameterKey;
+}) {
   const point = (i: number, fraction: number) =>
     `${CENTRE + DIRECTIONS[i][0] * REACH * fraction},${CENTRE + DIRECTIONS[i][1] * REACH * fraction}`;
   const shape = PARAMETERS.map((p, i) => point(i, steps(grades[p.key]) / GRADE_WORDS.length)).join(" ");
@@ -72,8 +79,8 @@ export function KiteChart({ grades }: { grades: Record<ParameterKey, GradeWord> 
           y1={CENTRE}
           x2={CENTRE + DIRECTIONS[i][0] * REACH}
           y2={CENTRE + DIRECTIONS[i][1] * REACH}
-          className="stroke-border"
-          strokeWidth="1"
+          className={p.key === active ? "stroke-ink" : "stroke-border"}
+          strokeWidth={p.key === active ? 3 : 1}
         />
       ))}
       <polygon points={shape} className="fill-teal-600/25 stroke-teal-600" strokeWidth="2" strokeLinejoin="round" />
@@ -84,7 +91,7 @@ export function KiteChart({ grades }: { grades: Record<ParameterKey, GradeWord> 
         const anchor = dx > 0 ? "start" : dx < 0 ? "end" : "middle";
         return (
           <text key={p.key} x={lx} y={dy === 0 ? y - 6 : y} textAnchor={anchor} fontSize="14" className="fill-ink">
-            <tspan x={lx} className="fill-muted-foreground">{p.short}</tspan>
+            <tspan x={lx} fontWeight={p.key === active ? 600 : 400}>{p.short}</tspan>
             <tspan x={lx} dy="16" fontWeight="600">{grades[p.key]}</tspan>
           </text>
         );

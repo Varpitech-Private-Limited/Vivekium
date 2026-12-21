@@ -1,3 +1,5 @@
+import type { LucideIcon } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 
 const TONES = {
@@ -64,5 +66,50 @@ export function BandHeading({
       </Heading>
       {children ? <div className="mt-6 grid gap-4 text-prose-lg text-ink [text-wrap:pretty]">{children}</div> : null}
     </div>
+  );
+}
+
+/** A sticky section heading beside a ruled list, one line icon to a point. */
+export function IconList({
+  id,
+  title,
+  items,
+}: {
+  id: string;
+  title: string;
+  items: ReadonlyArray<{ icon: LucideIcon; title: string; body: string }>;
+}) {
+  return (
+    <div className="grid gap-10 min-[1024px]:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] min-[1024px]:gap-16">
+      <h2
+        id={id}
+        className="type-section-title text-ink min-[1024px]:sticky min-[1024px]:top-24 min-[1024px]:self-start"
+      >
+        {title}
+      </h2>
+      <ul className="border-t border-border">
+        {items.map(({ icon: Icon, title: point, body }) => (
+          <li key={point} className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-5 border-b border-border py-8">
+            <Icon aria-hidden="true" className="mt-1 h-7 w-7 text-teal-700" strokeWidth={1.5} />
+            <div>
+              <h3 className="font-display text-title text-ink">{point}</h3>
+              <p className="mt-3 text-prose-lg text-ink">{body}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Steps and explanations that open on a click are all in the HTML. Without
+ * JavaScript nothing can open them, so they are shown.
+ */
+export function RevealWithoutScript() {
+  return (
+    <noscript>
+      <style>{"[data-reveal]{display:block!important;visibility:visible!important;position:static!important;grid-row:auto!important}"}</style>
+    </noscript>
   );
 }

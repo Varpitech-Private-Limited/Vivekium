@@ -14,7 +14,7 @@ hierarchy comes from spacing, type and borders, not decorative effects.
 
 The system rejects:
 
-- purple, violet and indigo, except the seven circles of the `/why` wheel (owner, 2026-12-19);
+- purple, violet and indigo;
 - multicolour gradients and glowing colour fields;
 - decoration that competes with candidate evidence;
 - excessive rounding, floating card stacks and heavy shadows;
@@ -69,17 +69,21 @@ The public site is a calm enterprise marketing site (owner, 2026-12-21):
 
 - Every page has one h1. A section is a heading, a real explanatory paragraph
   that runs the full container width, then one component chosen for its
-  content: a comparison table, a stepper for a sequence, full-width expandable
-  panels for detail, a ruled definition list, tabs for parallel views, a form.
+  content: a comparison table, a step explorer for a sequence, a diagram, a
+  ruled list with one line icon to a point, a form.
   Never three equal cards with a title and two lines.
 - No kicker or eyebrow label above any heading (`type-eyebrow` is not used on
   public pages), no heading ends with a full stop, and no dot separators
   inside headings. Dot separators belong only in metadata lines.
-- The home hero is the promise, a paragraph, two actions and an illustrative
-  render of the V-HINT Analysis screen (`components/landing/report-preview.tsx`).
-  No drawing, no animation.
-- Comparison tables (`components/landing/compare-table.tsx`) have fixed column
-  widths, wrap text inside cells and stack each row below 768 px.
+- The home hero is the promise and two actions beside one large drawing: the
+  brand mark's own idea, four dimensions around a teal core (`HeroArt` in
+  `components/landing/visuals.tsx`). It holds no words and does not move.
+- Every visual on the public site is HTML or inline SVG in the tokens above,
+  with its words as real text: 1.5px lines, solid ink for weight, teal for the
+  evidence point and the path to it. The three additional decision insights
+  always stand in a dashed frame, apart from the four core parameters.
+- Comparison tables (`components/landing/compare-table.tsx`) have two equal
+  columns, wrap text inside cells and stack each row below 768 px.
 
 ## 3. Brand mark
 
@@ -204,7 +208,7 @@ kite chart is drawn in its final state (V-37). Two owner-approved exceptions
 loop: the Vivekium AI mark while it works (U-07) and the page loader (W-74).
 Both stop under reduced motion. The home page's cover drawing and its pointer shift are withdrawn
 (owner, 2026-12-21, replacing U-11). On the public site, motion is limited to
-expanding a panel, switching a tab and hover. Otherwise avoid decorative
+choosing a step or a part of the sample report, opening a menu, and hover. Otherwise avoid decorative
 looping motion, spring overshoot, parallax and large transforms. Respect
 `prefers-reduced-motion`.
 

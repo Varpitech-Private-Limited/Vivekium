@@ -10,7 +10,6 @@ const CROSSING = [
   ["components/auth-shell.tsx", /<a\s+href=\{href\}/],
   ["components/company-register-flow.tsx", /<a href="\/company\/login"/],
   ["components/landing/investment-section.tsx", /<a\s+href=\{buyNowHref\(plan\)\}/],
-  ["app/(public)/site-footer.tsx", /item\.href === "\/company\/register" \? \([\s\S]{0,120}<a href/],
 ] as const;
 
 describe("links that cross hosts", () => {

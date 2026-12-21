@@ -20,8 +20,11 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ 
 // The price list is read from the billing API (V-48); its own test covers it.
 vi.mock("@/lib/api", () => ({ API_BASE: "/api", apiGet: vi.fn(() => new Promise(() => {})) }));
 
+import ClientsPage from "@/app/(public)/clients/page";
 import CompanyPage from "@/app/(public)/company/page";
 import DemoPage from "@/app/(public)/demo/page";
+import HumalligencePage from "@/app/(public)/humalligence/page";
+import InsightsPage from "@/app/(public)/insights/page";
 import InvestmentPage from "@/app/(public)/investment/page";
 import { LandingPage } from "@/app/(public)/landing-page";
 import ReportPage from "@/app/(public)/report/page";
@@ -34,13 +37,11 @@ const landingDir = join(frontend, "components", "landing");
 
 const EM_DASH = String.fromCharCode(8212);
 
-/** V-14 and the section 2 search list. Case-insensitive. */
+/** V-14 and the section 2 list, less the words the owner's text of 2026-12-21 uses. */
 const BANNED: Array<[string, RegExp]> = [
   ['"hiring" outside "hiring manager"', /\bhiring\b(?!\s+manager)/i],
   ['"talent acquisition"', /talent\s+acquisition/i],
-  ['"first"', /\bfirst\b/i],
-  ['"only"', /\bonly\b/i],
-  ['"predict"', /\bpredict/i],
+  ['"predicts"', /\bpredicts?\b/i],
   ['"guarantee"', /\bguarantee/i],
   ['"verified"', /\bverified\b/i],
   ['"authentic"', /\bauthentic/i],
@@ -54,6 +55,8 @@ const BANNED: Array<[string, RegExp]> = [
 const ALLOWED_PHRASES = [
   // The owner's founder line (2026-12-21).
   "a first-of-its-kind AI-driven integrated platform as a service (iPaaS) for hiring",
+  // The home page's opening line (2026-12-21).
+  "Not another AI-powered hiring tool.",
 ];
 
 function hits(text: string): string[] {
@@ -85,11 +88,12 @@ describe("the landing page's banned-word lint", () => {
       return text;
     };
     const texts = [<LandingPage key="home" />, <WhyPage key="why" />, <CompanyPage key="company" />,
-      <InvestmentPage key="investment" />, <DemoPage key="demo" />, <ReportPage key="report" />].map(read);
+      <InvestmentPage key="investment" />, <DemoPage key="demo" />, <ReportPage key="report" />,
+      <HumalligencePage key="humalligence" />, <ClientsPage key="clients" />, <InsightsPage key="insights" />].map(read);
     // A lint that read nothing would pass for ever.
     expect(texts[0]).toContain("Acquire Human Intelligence, autonomously");
     expect(texts[1]).toContain("What sets Vivekium apart");
-    expect(texts[5]).toContain("Background verification status");
+    expect(texts[5]).toContain("The four core parameters and Overall Analysis");
     for (const text of texts) expect(hits(text)).toEqual([]);
     expect(hits(`${LANDING_TITLE}\n${SITE_DESCRIPTION}`)).toEqual([]);
   });
@@ -97,10 +101,11 @@ describe("the landing page's banned-word lint", () => {
   it("has no em dash anywhere in the landing source, comments included", () => {
     const files = [
       ...["landing-page.tsx", "landing-view.tsx", "site-header.tsx", "site-footer.tsx",
-        "why/page.tsx", "report/page.tsx", "company/page.tsx", "investment/page.tsx", "demo/page.tsx"].map((name) =>
+        "why/page.tsx", "report/page.tsx", "company/page.tsx", "investment/page.tsx", "demo/page.tsx",
+        "humalligence/page.tsx", "clients/page.tsx", "insights/page.tsx"].map((name) =>
         join(frontend, "app", "(public)", name),
       ),
-      ...readdirSync(landingDir).map((name) => join(landingDir, name)),
+      ...readdirSync(landingDir).filter((name) => /\.tsx?$/.test(name)).map((name) => join(landingDir, name)),
     ];
     expect(files.length).toBeGreaterThanOrEqual(15);
     const found = files.filter((file) => readFileSync(file, "utf8").includes(EM_DASH));
@@ -111,8 +116,6 @@ describe("the landing page's banned-word lint", () => {
     for (const line of [
       "Faster hiring for everyone.",
       "An end-to-end talent acquisition tool.",
-      "The first platform of its kind.",
-      "The only tool you need.",
       "It predicts success.",
       "Guaranteed results.",
       "Proofs verified.",

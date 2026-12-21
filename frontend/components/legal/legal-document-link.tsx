@@ -41,7 +41,7 @@ export function LegalDocumentLink({ document, fullPage = true }: { document: Leg
               </DialogClose>
             }
           >
-            <h3>{document.heading}</h3>
+            {document.heading === document.name ? null : <h3>{document.heading}</h3>}
             <p>{document.lead}</p>
             <p>{document.effective}</p>
             {fullPage ? (
@@ -58,6 +58,7 @@ export function LegalDocumentLink({ document, fullPage = true }: { document: Leg
                 </a>
               </p>
             ) : null}
+            <p>{document.preamble}</p>
             <LegalSections document={document} inCard />
           </LegalCard>
         </DialogPrimitive.Content>

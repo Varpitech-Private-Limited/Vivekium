@@ -35,7 +35,7 @@ export function AuthShell({
           <p className="max-w-[16ch] font-display text-display-sm xl:text-display-md">
             Know them before you meet them.
           </p>
-          <p className="mt-4 text-lead-sm font-medium text-teal-700">By Applied Agentic AI</p>
+          <p className="mt-4 text-lead-sm font-medium text-teal-700">By Applied AI</p>
         </div>
         {/* The landing page's own drawing, both layers, standing on the floor. */}
         <div aria-hidden="true" className="auth-art absolute inset-x-0 bottom-0 h-[62%]">
