@@ -20,8 +20,6 @@ import TermsPage from "@/app/(public)/terms/page";
 import WhyPage from "@/app/(public)/why/page";
 import { Logo } from "@/components/brand";
 
-import { CONTACT_CONSENT, DemoForm, MISSING_CONSENT } from "./demo-form";
-
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))));
 });
@@ -234,26 +232,14 @@ describe("the Investment page", () => {
 });
 
 describe("the Book Demo page", () => {
-  it("says it is a product demo from the Vivekium team and asks for the six details", () => {
+  it("is a 60 minute product demo from the Vivekium team, booked on a calendar with no form of ours", () => {
     render(<DemoPage />);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Book a product demo with the Vivekium team");
-    for (const label of ["Name", "Work email", /Mobile number/, "Company", "The role you want to start with", "Preferred date", /Preferred time/]) {
-      expect(screen.getByLabelText(label)).toBeTruthy();
-    }
-  });
-
-  it("requires the contact agreement, and no field holds a sentence as a placeholder", () => {
-    render(<DemoForm />);
-    const consent = screen.getByRole("checkbox", { name: CONTACT_CONSENT });
-    expect((consent as HTMLInputElement).required).toBe(true);
-    expect(CONTACT_CONSENT).toBe("I agree that the Vivekium team may contact me about this demo.");
-    expect([...document.querySelectorAll("input")].filter((i) => i.placeholder || i.defaultValue && i.type !== "checkbox")).toEqual([]);
-
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "A Person" } });
-    fireEvent.change(screen.getByLabelText("Work email"), { target: { value: "a@company.in" } });
-    fireEvent.click(screen.getByRole("button", { name: "Book my demo" }));
-    expect(screen.getByRole("status").textContent).toBe(MISSING_CONSENT);
-    expect(consent.getAttribute("aria-invalid")).toBe("true");
+    expect(text()).toContain("60 minute Google Meet video call");
+    expect(document.querySelector("form, input")).toBeNull();
+    expect(screen.getByRole("link", { name: "book on Cal.com" }).getAttribute("href")).toBe(
+      "https://cal.com/manjunath-madugula-vivekium/product-demo",
+    );
   });
 });
 
@@ -296,6 +282,7 @@ describe("the public source", () => {
       "components/landing/home-summary.tsx", "components/landing/why-wheel.tsx",
       "components/landing/company-vivekium.tsx", "components/landing/trust-section.tsx",
       "public/landing", "app/(public)/about", "app/(public)/pricing", "components/landing/showcase-screens.tsx",
+      "components/landing/demo-form.tsx",
     ]) {
       expect(existsSync(join(frontend, gone)), gone).toBe(false);
     }

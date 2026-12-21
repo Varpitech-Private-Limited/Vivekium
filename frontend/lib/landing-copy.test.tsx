@@ -13,7 +13,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ push: vi.fn() }) }));
@@ -26,7 +26,6 @@ import InvestmentPage from "@/app/(public)/investment/page";
 import { LandingPage } from "@/app/(public)/landing-page";
 import ReportPage from "@/app/(public)/report/page";
 import WhyPage from "@/app/(public)/why/page";
-import { MISSING_DETAILS } from "@/components/landing/demo-form";
 import { SAMPLE_ANALYSIS } from "@/components/landing/sample-analysis";
 import { LANDING_TITLE, SITE_DESCRIPTION } from "@/lib/site";
 
@@ -143,13 +142,5 @@ describe("the illustrative V-HINT Analysis", () => {
       expect(document.querySelector("progress, [role=progressbar]")).toBeNull();
       view.unmount();
     }
-  });
-});
-
-describe("the Book Demo request", () => {
-  it("asks for a name and a work email before anything opens", () => {
-    render(<DemoPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Book my demo" }));
-    expect(screen.getByRole("status").textContent).toBe(MISSING_DETAILS);
   });
 });

@@ -138,7 +138,7 @@ export default function IntelligenceDashboardPage() {
           description={error}
           action={
             <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
-              Retry
+              Try again
             </Button>
           }
         />

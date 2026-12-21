@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { CandidateDashboard } from "@/components/candidate-dashboard/candidate-dashboard";
+import { LoadingRows } from "@/components/page-primitives";
 
 /**
  * The Candidates page, at `/org/candidates`: the ONE candidate dashboard
@@ -18,7 +19,7 @@ export const metadata: Metadata = {
 export default function CandidatesPage() {
   // The selector reads `?job=`, which needs a Suspense boundary to prerender.
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<LoadingRows rows={3} label="Loading your jobs" />}>
       <CandidateDashboard />
     </Suspense>
   );

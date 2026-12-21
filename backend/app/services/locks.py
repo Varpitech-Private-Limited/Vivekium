@@ -114,6 +114,9 @@ CREDIT_GATE = "credits.gate"
 #: second of two racing checkouts reads the first one's settled row and is
 #: refused. The subject is the tenant id.
 ONE_TIME_PLAN = "billing.one_time_plan"
+#: One Cal.com booking event at a time: a move names two uids, so two events
+#: for one booking may share no row. WAITS. The subject is constant.
+DEMO_BOOKINGS = "demo_bookings.events"
 
 #: Postgres advisory lock keys are signed 64-bit. BLAKE2b rather than Python's
 #: `hash()`, which is salted per process by default: two containers would

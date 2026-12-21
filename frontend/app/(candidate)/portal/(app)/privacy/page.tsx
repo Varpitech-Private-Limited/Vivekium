@@ -6,6 +6,7 @@
 //   moment it is chosen. The catalogue items go to `PUT /portal/me/consents/
 //   {key}`, the two data-retention choices to `PUT /portal/me/retention-
 //   consents`; the server keeps the record of every decision as before.
+//   The Privacy Policy and the Terms open over the page, to read only.
 // * Copy of your data: one button, a PDF the server builds from the caller's
 //   own data.
 
@@ -16,6 +17,7 @@ import { apiFetch, apiGet, apiPut } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import type { ConsentItemStatus } from "@/lib/types";
 import { PageHeader } from "@/components/app-shell";
+import { WithLegalLinks } from "@/components/legal/legal-document-link";
 import { InlineError, LoadingRows, Section } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -151,7 +153,12 @@ export default function PrivacyConsentPage() {
 
       <Section
         title="Your consents"
-        description="Accept or reject each consent. Your choice is saved as soon as you make it, and you can change it at any time."
+        description={
+          <>
+            Accept or reject each consent. Your choice is saved as soon as you make it, and you can change it at any time.{" "}
+            <WithLegalLinks text="Read the Privacy Policy and the Terms of Service." />
+          </>
+        }
       >
         {error ? (
           <InlineError>{error}</InlineError>

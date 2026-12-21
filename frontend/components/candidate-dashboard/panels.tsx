@@ -10,9 +10,10 @@
  * concluded independently.
  */
 
+import { InlineError, LoadingText } from "@/components/page-primitives";
 import { CandidatePhoto } from "@/components/candidate-photo-card";
 import * as React from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 
 import { apiGet, apiPost, apiPut } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -42,22 +43,13 @@ function PanelState({
   children: React.ReactNode;
 }) {
   if (loading) {
-    return (
-      <p className="flex items-center gap-2 py-8 text-sm">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        Loading
-      </p>
-    );
+    return <LoadingText lines={8} className="py-4" />;
   }
   // NO SILENT FALLBACK. A panel that failed to load says so; it never renders
   // an empty shape, which is indistinguishable from a candidate the engine
   // found nothing on.
   if (error) {
-    return (
-      <p className="rounded-xl border border-dashed p-5 text-sm" role="alert">
-        {error}
-      </p>
-    );
+    return <InlineError>{error}</InlineError>;
   }
   return <>{children}</>;
 }

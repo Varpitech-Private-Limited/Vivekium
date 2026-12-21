@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { CheckCircle2, ClipboardCheck } from "lucide-react";
 
+import { LegalCard } from "@/components/legal/legal-card";
+import { WithLegalLinks } from "@/components/legal/legal-document-link";
 import { EmptyState, Section } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form";
@@ -85,27 +87,36 @@ function ConsentStep({ application }: { application: Application }) {
   };
 
   return (
-    <Section title="Before your assessment">
-      <div className="space-y-5 text-sm leading-6">
-        <p className="font-medium">
-          In the product the camera and microphone are on during the assessment. This demo does not use either.
-        </p>
-        <label className="flex cursor-pointer gap-3">
-          <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
-          {/* The demo links only inside itself, so the two documents are named, not linked. */}
-          <span>{AGREEMENT}</span>
-        </label>
-        {error ? <p role="alert" className="font-medium text-destructive">{error}</p> : null}
-        <div className="flex flex-wrap gap-3">
-          <Button size="lg" disabled={busy || !agreed} onClick={() => void begin()}>
-            {busy ? "Recording" : "Continue"}
-          </Button>
-          <Button asChild size="lg" variant="outline">
+    <LegalCard
+      title="Before your assessment"
+      footer={
+        <>
+          <Button asChild size="lg" variant="ghost" className="px-5 font-semibold">
             <Link href="/demo-sim/candidate/applications">Not now</Link>
           </Button>
-        </div>
-      </div>
-    </Section>
+          <Button
+            size="lg"
+            className="px-5 font-semibold focus-visible:bg-brand-700"
+            disabled={busy || !agreed}
+            onClick={() => void begin()}
+          >
+            {busy ? "Recording" : "Continue"}
+          </Button>
+        </>
+      }
+    >
+      <p className="font-medium">
+        In the product the camera and microphone are on during the assessment. This demo does not use either.
+      </p>
+      <label className="flex cursor-pointer gap-3">
+        <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
+        {/* The demo links only inside itself, so the documents open here with no way out to the site. */}
+        <span>
+          <WithLegalLinks text={AGREEMENT} fullPage={false} />
+        </span>
+      </label>
+      {error ? <p role="alert" className="font-medium text-destructive">{error}</p> : null}
+    </LegalCard>
   );
 }
 

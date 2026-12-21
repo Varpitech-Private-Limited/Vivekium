@@ -15,6 +15,7 @@ import { FolderGit2, Loader2, Plus, Trash2, Upload } from "lucide-react";
 import { apiDelete, apiGet, apiPost, apiUpload } from "@/lib/api";
 import { uploadDirect } from "@/lib/direct-upload";
 import { apiErrorMessage } from "@/lib/validation-errors";
+import { InlineError, LoadingRows } from "@/components/page-primitives";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/confirm-button";
@@ -115,6 +116,7 @@ export function ProjectsSection() {
   const { toast } = useToast();
   const [data, setData] = React.useState<ProjectsResponse | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [showForm, setShowForm] = React.useState(false);
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
@@ -134,12 +136,18 @@ export function ProjectsSection() {
     }
   }, []);
 
-  React.useEffect(() => {
-    apiGet<ProjectsResponse>("/portal/me/projects")
+  const load = React.useCallback(() => {
+    setLoading(true);
+    setLoadError(null);
+    return apiGet<ProjectsResponse>("/portal/me/projects")
       .then(setData)
-      .catch(() => setData(null))
+      .catch((failure) => setLoadError(apiErrorMessage(failure)))
       .finally(() => setLoading(false));
   }, []);
+
+  React.useEffect(() => {
+    void load();
+  }, [load]);
 
   // S-30: a parse that fails while the candidate is here says so in a pop-up.
   const pendingIds = React.useRef(new Set<string>());
@@ -288,9 +296,17 @@ export function ProjectsSection() {
       </CardHeader>
       <CardContent className="space-y-4">
         {loading ? (
-          <p role="status" className="text-sm">
-            Checking your projects
-          </p>
+          <LoadingRows rows={2} label="Checking your projects" />
+        ) : loadError && !data ? (
+          <InlineError
+            action={
+              <Button size="sm" variant="outline" onClick={() => void load()}>
+                Try again
+              </Button>
+            }
+          >
+            Your projects could not be loaded. {loadError}
+          </InlineError>
         ) : (
           <>
             {(data?.projects ?? []).map((project) => (

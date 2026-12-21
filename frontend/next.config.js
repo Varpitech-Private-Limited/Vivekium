@@ -37,13 +37,16 @@ function contentSecurityPolicy() {
       // shortcut: any bucket in the region; name ours when the build knows them.
       "https://*.s3.ap-south-1.amazonaws.com",
     ],
-    // The Google sign-in popup and the Razorpay checkout iframe.
+    // The Google sign-in popup, the Razorpay checkout iframe and the Cal.com
+    // booking page on /demo.
     "frame-src": [
       "'self'",
       "https://accounts.google.com",
       "https://*.firebaseapp.com",
       "https://api.razorpay.com",
       "https://checkout.razorpay.com",
+      "https://app.cal.com",
+      "https://cal.com",
     ],
     // Recordings play back from an object URL or a signed storage link.
     "media-src": ["'self'", "blob:", "data:", "https://*.s3.ap-south-1.amazonaws.com"],

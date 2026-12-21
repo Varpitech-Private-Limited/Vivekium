@@ -24,6 +24,7 @@ import type {
   SupportThreadPage,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { InlineError, LoadingRows } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -167,18 +168,17 @@ export function SupportCustomerPanel() {
           </CardHeader>
           <CardContent className="space-y-2">
             {loadError ? (
-              <div className="space-y-3">
-                <p className="text-sm text-ink">{loadError}</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void loadThreads()}
-                >
-                  Try again
-                </Button>
-              </div>
+              <InlineError
+                action={
+                  <Button variant="outline" size="sm" onClick={() => void loadThreads()}>
+                    Try again
+                  </Button>
+                }
+              >
+                {loadError}
+              </InlineError>
             ) : threads === null ? (
-              <p className="text-sm text-ink">Loading.</p>
+              <LoadingRows label="Loading your conversations" />
             ) : threads.length === 0 ? (
               <p className="text-sm text-ink">
                 You have not started a conversation yet.

@@ -64,7 +64,7 @@ The copy lives in `components/landing/*` and is pinned by `website-spec.test.tsx
 - **Trust:** what customers get (candidates stay yours, access by role, reports tied to the job, your people decide) and one line: "Candidate data is handled with care, in line with India's Digital Personal Data Protection Act, 2023."
 - **Company:** Varpitech copy; beliefs; the founder (Manjunath Sastry Madugula, Founder and CEO) with the owner's Recruitrix.ai sentence word for word; the founding engineer (Saravan Kumar M K) including that he runs his own startup and builds products for clients; Team: "Vivekium is built and run by a team of young engineering graduates under the guidance of the founding engineer."; address "Varpitech Private Limited, Tower 9, 13th Floor, Raheja Mindspace, Hitec City, Hyderabad". No portraits or initials; a typographic layout. "Humalligence" never carries a trademark symbol.
 - **Investment:** h1 "Plans and prices"; "Prices, excluding GST"; plans in section 7.
-- **Book Demo:** h1 "Book a product demo with the Vivekium team", one sentence, then the form: name, work email, mobile number (+91), company, the role you want to start with, preferred date, preferred time (IST), and a required checkbox "I agree that the Vivekium team may contact me about this demo." Button "Book my demo". Name and a valid work email are required ("Add your name and a work email so we can confirm the slot."), then the checkbox. The form opens the visitor's email app addressed to the Vivekium team (the mail stack is T-03).
+- **Book Demo:** h1 "Book a product demo with the Vivekium team", two sentences (a 60 minute Google Meet video call), then a week of free times read from Cal.com (`app/(public)/demo/slots/route.ts`), shown in IST. Picking a time opens Cal.com's own booking form in a plain iframe (none of Cal.com's code is in our bundle), where the visitor gives their name, email, company name and a required consent tick, with optional guests, and confirms; those questions are set in Cal.com by the owner. If the free times cannot be read, Cal.com's whole calendar is shown; if it does not load in 25 seconds, a message links to the Cal.com page, and a plain link is always there. Cal.com sends the emails; we build none. The booking is stored through a webhook.
 - **Log in:** "Already a customer", with Company sign in and Candidate sign in.
 - **Footer:** Vivekium, "Acquire Human Intelligence, autonomously", "By Applied Agentic AI", Varpitech, address, contact@vivekium.com; links to every public page, Privacy and Terms among them; "© 2026 Vivekium. A Varpitech Private Limited product."
 
@@ -112,7 +112,7 @@ Rulings: the price source is the billing API (V-48). The Trial is available once
 | 4 | DPDP wording for consent, download and removal | V-21 ruled; the lawyer checks the wording (LEGAL_PAGES.md section 3) |
 | 5 | Founder and engineer photographs | V-41: initials until each person confirms and consents |
 | 6 | Privacy and Terms pages | LEGAL_PAGES.md; the lawyer's review is recorded before publication |
-| 7 | Demo and log-in back end | Build step 9 of the phase 4 plan; waits for T-03 (email) |
+| 7 | Demo booking | Cal.com booking (section 5); the webhook secret is set before launch |
 | 8 | Palette, fonts, progress and motion | V-35 to V-37 |
 | 9 | Join and Stay: the finished product and the sample page checked against the page wording | O-J5, open (not checked) |
 ## 10. Join and Stay (V-53, V-54, V-58)

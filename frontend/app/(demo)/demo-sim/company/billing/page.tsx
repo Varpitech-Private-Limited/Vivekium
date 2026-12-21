@@ -58,7 +58,7 @@ export default function CompanyBillingPage() {
       <div className="space-y-6">
         <ReadOnlyNotice canEdit={canBuy} resource="billing" message={`You are ${titleOf(me)}. You can read billing but not buy a plan.`} />
         {left <= LOW ? (
-          <div role="alert" className="flex items-start gap-3 rounded-xl border border-destructive/50 bg-destructive/5 p-4 text-sm">
+          <div role="alert" className="flex items-start gap-3 rounded-xl border border-border bg-surface p-4 text-sm">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <p>
               <span className="block font-semibold">{left <= 0 ? "You have no reports left" : "Reports running low"}</span>

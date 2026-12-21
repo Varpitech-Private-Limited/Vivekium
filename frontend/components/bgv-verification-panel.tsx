@@ -29,6 +29,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+import { InlineError, LoadingRows } from "@/components/page-primitives";
 import { ConversationPanel } from "@/components/conversation-panel";
 import { apiGet, apiPost } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
@@ -135,11 +136,16 @@ export function BgvVerificationPanel({ candidateId }: { candidateId: string }) {
         <CardHeader>
           <CardTitle>Background verification</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-2">
-          <p className="text-sm">{loadError}</p>
-          <Button size="sm" variant="outline" onClick={() => void load()}>
-            Try again
-          </Button>
+        <CardContent>
+          <InlineError
+            action={
+              <Button size="sm" variant="outline" onClick={() => void load()}>
+                Try again
+              </Button>
+            }
+          >
+            {loadError}
+          </InlineError>
         </CardContent>
       </Card>
     );
@@ -151,7 +157,7 @@ export function BgvVerificationPanel({ candidateId }: { candidateId: string }) {
           <CardTitle>Background verification</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-sm">Loading.</p>
+          <LoadingRows rows={2} label="Loading background verification" />
         </CardContent>
       </Card>
     );

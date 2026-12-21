@@ -336,7 +336,7 @@ export default function BillingPage() {
           description={loadError}
           action={
             <Button variant="outline" onClick={() => void load()}>
-              Retry
+              Try again
             </Button>
           }
         />
@@ -345,7 +345,7 @@ export default function BillingPage() {
           {data.credits.in_deficit ? (
             <div
               role="alert"
-              className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-5"
+              className="flex items-start gap-3 rounded-xl border border-border bg-surface p-5"
             >
               <AlertTriangle
                 className="mt-0.5 h-5 w-5 shrink-0 text-destructive"
@@ -372,11 +372,7 @@ export default function BillingPage() {
           data.credits.alert_message ? (
             <div
               role="alert"
-              className={
-                (data.credits.warning_level ?? 0) >= 2
-                  ? "flex items-start gap-3 border border-destructive/50 bg-destructive/10 p-5"
-                  : "flex items-start gap-3 border border-warning/50 bg-warning/10 p-5"
-              }
+              className="flex items-start gap-3 rounded-xl border border-border bg-surface p-5"
             >
               <AlertTriangle
                 className={
@@ -470,7 +466,7 @@ export default function BillingPage() {
             <div role="alert" className="flex flex-wrap items-center gap-3">
               <p className="text-sm">Could not load monthly billing. {monthlyError}</p>
               <Button variant="outline" onClick={() => void loadPlans()}>
-                Retry
+                Try again
               </Button>
             </div>
           ) : null}
@@ -504,7 +500,7 @@ export default function BillingPage() {
                 <div className="flex flex-wrap items-center gap-3">
                   <p className="text-sm">Could not load plans. {packsError}</p>
                   <Button variant="outline" onClick={() => void loadPacks()}>
-                    Retry
+                    Try again
                   </Button>
                 </div>
               ) : !packs ? (
@@ -570,7 +566,7 @@ export default function BillingPage() {
                 Could not load purchases and invoices. {purchasesError}
               </p>
               <Button variant="outline" onClick={() => void loadPurchases()}>
-                Retry
+                Try again
               </Button>
             </div>
           ) : null}

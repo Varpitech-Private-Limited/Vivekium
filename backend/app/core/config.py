@@ -468,6 +468,9 @@ class Settings(BaseSettings):
     #: webhook refuses any message whose TopicArn differs (spec section 8).
     #: Empty means the event endpoint refuses everything.
     ses_sns_topic_arn: str = ""
+    #: Signs the Cal.com demo-booking webhook (`api/cal_events`). Empty refuses
+    #: everything.
+    cal_webhook_secret: str = ""
     #: The SES configuration set every send is attached to. THIS IS WHAT MAKES
     #: DELIVERY TRACKING EXIST: SES publishes an event only for a message sent
     #: under a configuration set carrying an event destination, so a send

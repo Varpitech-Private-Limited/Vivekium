@@ -12,6 +12,7 @@ import * as React from "react";
 import { MailCheck } from "lucide-react";
 
 import { apiGet } from "@/lib/api";
+import { InlineError, LoadingRows } from "@/components/page-primitives";
 import { Badge } from "@/components/ui/badge";
 
 type SharedInquiry = {
@@ -101,17 +102,13 @@ export function BgvResultsPanel({ candidateId }: { candidateId: string }) {
   }, [candidateId]);
 
   if (loading) {
-    return (
-      <p role="status" className="text-sm">
-        Checking background verification
-      </p>
-    );
+    return <LoadingRows rows={2} label="Checking background verification" />;
   }
   if (items === null) {
     return (
-      <p className="text-sm">
+      <InlineError>
         Background verification could not be loaded right now.
-      </p>
+      </InlineError>
     );
   }
   // The candidate's consent record (vivekium feature 6): the same

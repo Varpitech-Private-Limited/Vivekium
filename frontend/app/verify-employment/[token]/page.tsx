@@ -13,6 +13,7 @@
 import * as React from "react";
 import { useParams } from "next/navigation";
 
+import { BrandLoader } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { apiGet, apiPost, ApiError } from "@/lib/api";
@@ -118,13 +119,7 @@ export default function VerifyEmploymentPage() {
   }
 
   if (!form) {
-    return (
-      <main className="mx-auto max-w-xl px-4 py-16">
-        <p role="status" className="text-sm">
-          Opening the verification form
-        </p>
-      </main>
-    );
+    return <BrandLoader label="Opening the verification form" className="min-h-screen" />;
   }
 
   const unanswered = form.items.filter(

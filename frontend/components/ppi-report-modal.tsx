@@ -39,6 +39,7 @@ import { Download, Loader2, Lock } from "lucide-react";
 
 import { apiGet } from "@/lib/api";
 import { downloadFile } from "@/lib/download";
+import { ErrorState, LoadingText } from "@/components/page-primitives";
 import { useToast } from "@/components/ui/toast";
 import {
   Dialog,
@@ -156,7 +157,6 @@ export function PPIReportModal({
         if (cancelled) return;
         const message = e instanceof Error ? e.message : "Couldn't load the report";
         setError(message);
-        toast({ title: "Report unavailable", description: message, variant: "destructive" });
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -164,7 +164,7 @@ export function PPIReportModal({
     return () => {
       cancelled = true;
     };
-  }, [open, linkId, toast]);
+  }, [open, linkId]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -218,11 +218,9 @@ export function PPIReportModal({
         </DialogHeader>
 
         {loading ? (
-          <div className="flex items-center justify-center py-16">
-            <Loader2 className="h-6 w-6 animate-spin" />
-          </div>
+          <LoadingText lines={12} label="Loading the report" />
         ) : error ? (
-          <p className="py-10 text-center text-sm">{error}</p>
+          <ErrorState title="Report unavailable" description={error} />
         ) : report ? (
           <FunctionalSkillsReportView report={report} loadCitations={loadCitations} />
         ) : null}

@@ -145,7 +145,11 @@ export function EmptyState({
 /*  Error                                                                      */
 /* -------------------------------------------------------------------------- */
 
-/** The one error state. Destructive is a border and an icon, never grey text. */
+/**
+ * The one error state: what failed, the plain next step, and a way to try
+ * again where one exists. The surface is neutral; only the icon carries the
+ * destructive colour, and `role="alert"` says it to a screen reader.
+ */
 export function ErrorState({
   title = "Something went wrong",
   description,
@@ -161,11 +165,11 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        "flex flex-col items-center justify-center rounded-xl border border-destructive/40 bg-destructive/5 px-6 py-12 text-center",
+        "flex flex-col items-center justify-center rounded-xl border border-border bg-surface px-6 py-12 text-center",
         className
       )}
     >
-      <span className="grid h-12 w-12 place-items-center rounded-xl bg-destructive/10 text-destructive">
+      <span className="grid h-12 w-12 place-items-center rounded-xl bg-muted text-destructive">
         <AlertCircle className="h-6 w-6" aria-hidden="true" />
       </span>
       <p className="mt-4 text-subheading font-semibold">{title}</p>
@@ -179,20 +183,23 @@ export function ErrorState({
   );
 }
 
-/** A one-line inline error, for a form or a panel that already has a frame. */
+/** An inline error, for a form or a panel that already has a frame. */
 export function InlineError({
   children,
+  action,
   className,
 }: {
   children: React.ReactNode;
+  /** A Try again button, where the failed step can be repeated. */
+  action?: React.ReactNode;
   className?: string;
 }) {
   if (!children) return null;
   return (
-    <p
+    <div
       role="alert"
       className={cn(
-        "flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm",
+        "flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm",
         className
       )}
     >
@@ -200,8 +207,11 @@ export function InlineError({
         className="mt-1 h-4 w-4 shrink-0 text-destructive"
         aria-hidden="true"
       />
-      <span>{children}</span>
-    </p>
+      <div className="min-w-0 flex-1">
+        <div>{children}</div>
+        {action ? <div className="mt-2">{action}</div> : null}
+      </div>
+    </div>
   );
 }
 
@@ -256,6 +266,62 @@ export function LoadingCards({
     >
       {Array.from({ length: count }).map((_, index) => (
         <Skeleton key={index} className="h-32 w-full rounded-xl" />
+      ))}
+      <span className="sr-only">{label}</span>
+    </div>
+  );
+}
+
+/** Skeleton lines, for a panel whose content is prose: a description, a document. */
+export function LoadingText({
+  lines = 4,
+  className,
+  label = "Loading",
+}: {
+  lines?: number;
+  className?: string;
+  label?: string;
+}) {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={label}
+      className={cn("space-y-3", className)}
+    >
+      {Array.from({ length: lines }).map((_, index) => (
+        <Skeleton
+          key={index}
+          className={cn("h-4 rounded", index === lines - 1 ? "w-3/5" : "w-full")}
+        />
+      ))}
+      <span className="sr-only">{label}</span>
+    </div>
+  );
+}
+
+/** Skeleton fields, for a form: a label and its control, repeated. */
+export function LoadingFields({
+  fields = 3,
+  className,
+  label = "Loading",
+}: {
+  fields?: number;
+  className?: string;
+  label?: string;
+}) {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={label}
+      className={cn("space-y-5", className)}
+    >
+      {Array.from({ length: fields }).map((_, index) => (
+        <div key={index} className="space-y-2">
+          <Skeleton className="h-4 w-32 rounded" />
+          <Skeleton className="h-10 w-full" />
+        </div>
       ))}
       <span className="sr-only">{label}</span>
     </div>

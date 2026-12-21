@@ -27,8 +27,8 @@
 
 import { Loader2 } from "lucide-react";
 
+import { LegalCard } from "@/components/legal/legal-card";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const CONSENT_TITLE = "This assessment is monitored";
 export const CONSENT_ACTION = "I understand and agree";
@@ -49,49 +49,46 @@ export function ConsentScreen({
   onRetry: () => void;
 }) {
   return (
-    <div className="mx-auto max-w-2xl">
-      <Card>
-        <CardHeader>
-          <CardTitle>{CONSENT_TITLE}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          {error !== null ? (
-            <div className="space-y-3">
-              <p role="alert" className="text-sm font-medium">
-                {error}
-              </p>
-              <Button variant="outline" onClick={onRetry}>
-                {CONSENT_RETRY}
-              </Button>
-            </div>
-          ) : rules === null ? (
-            <p className="flex items-center gap-2 text-sm" role="status">
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-              {CONSENT_LOADING}
-            </p>
-          ) : (
-            <>
-              <p className="text-sm">Please read these rules before you begin.</p>
-              <ul className="space-y-3">
-                {rules.map((rule) => (
-                  <li key={rule} className="flex gap-3 text-sm">
-                    {/* Teal, because this is the evidence of what was disclosed.
-                        A rule and not a word, so nothing here reads as a grade. */}
-                    <span aria-hidden className="mt-2 h-1 w-4 shrink-0 bg-teal-600" />
-                    <span>{rule}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="text-sm">
-                Agreeing records the time you agreed. The assessment cannot begin without it.
-              </p>
-              <Button size="lg" onClick={onAgree}>
-                {CONSENT_ACTION}
-              </Button>
-            </>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+    <LegalCard
+      title={CONSENT_TITLE}
+      footer={
+        error === null && rules !== null ? (
+          <Button size="lg" className="px-5 font-semibold focus-visible:bg-brand-700" onClick={onAgree}>
+            {CONSENT_ACTION}
+          </Button>
+        ) : null
+      }
+    >
+      {error !== null ? (
+        <>
+          <p role="alert" className="font-medium">
+            {error}
+          </p>
+          <Button variant="outline" onClick={onRetry}>
+            {CONSENT_RETRY}
+          </Button>
+        </>
+      ) : rules === null ? (
+        <p className="flex items-center gap-2" role="status">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+          {CONSENT_LOADING}
+        </p>
+      ) : (
+        <>
+          <p>Please read these rules before you begin.</p>
+          <ul>
+            {rules.map((rule) => (
+              <li key={rule} className="flex gap-3">
+                {/* Teal, because this is the evidence of what was disclosed.
+                    A rule and not a word, so nothing here reads as a grade. */}
+                <span aria-hidden className="mt-2.5 h-1 w-4 shrink-0 bg-teal-600" />
+                <span>{rule}</span>
+              </li>
+            ))}
+          </ul>
+          <p>Agreeing records the time you agreed. The assessment cannot begin without it.</p>
+        </>
+      )}
+    </LegalCard>
   );
 }

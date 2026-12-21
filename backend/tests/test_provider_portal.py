@@ -415,6 +415,10 @@ PROVIDER_WRITES = {
     # assessment (Part 3 rule 5), so it edits Vivekium's own record of the
     # engagement rather than the customer's data.
     ("/jobs/{job_id}/reclassify", "POST"),
+    # Held or no-show on one of the product's OWN demo bookings (Cal.com,
+    # migration 0161). No customer owns the row, and `manage_demo_bookings`
+    # gates it. Pinned in `test_demo_bookings.py`.
+    ("/bookings/{booking_id}/outcome", "PATCH"),
 }
 
 

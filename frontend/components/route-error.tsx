@@ -77,7 +77,7 @@ export function RouteError({
     >
       <span
         aria-hidden="true"
-        className="grid h-12 w-12 place-items-center border border-destructive/40 bg-destructive/10 text-destructive"
+        className="grid h-12 w-12 place-items-center rounded-xl bg-muted text-destructive"
       >
         <AlertCircle className="h-6 w-6" />
       </span>

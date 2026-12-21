@@ -37,6 +37,7 @@ import * as React from "react";
 import Editor, { loader } from "@monaco-editor/react";
 import { RotateCw } from "lucide-react";
 
+import { LoadingText } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import type { ProctoringFieldHooks } from "@/lib/assessment/contracts";
 import { installEditorGuard } from "@/lib/assessment/editor-guard";
@@ -205,9 +206,9 @@ export function CodeEditor({
               if (!locked) latest.current.onChange?.(next ?? "");
             }}
             loading={
-              <p className="text-sm" data-testid="code-editor-loading">
-                Loading the code editor
-              </p>
+              <div className="h-full w-full p-4" data-testid="code-editor-loading">
+                <LoadingText lines={6} label="Loading the code editor" />
+              </div>
             }
           />
         </div>

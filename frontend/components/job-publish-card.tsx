@@ -44,7 +44,7 @@ import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
 import { cn } from "@/lib/utils";
 import { ReadOnlyNotice } from "@/components/permission-notice";
-import { ErrorState, LoadingRows } from "@/components/page-primitives";
+import { ErrorState, InlineError, LoadingRows } from "@/components/page-primitives";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -282,11 +282,7 @@ export function JobPublishCard({
                 {setup.publish_blocked_reason ? (
                   <p role="status">{setup.publish_blocked_reason}</p>
                 ) : null}
-                {refusal ? (
-                  <p role="alert" className="border border-destructive/40 p-3">
-                    {refusal}
-                  </p>
-                ) : null}
+                {refusal ? <InlineError>{refusal}</InlineError> : null}
                 {canPublish ? (
                   <Button
                     className="gap-1.5"

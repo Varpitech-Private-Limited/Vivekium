@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 
+import { BrandLoader } from "@/components/brand";
 import { LoginFlow } from "@/components/login-flow";
 
 export const metadata: Metadata = {
@@ -16,7 +17,7 @@ export const metadata: Metadata = {
 // invitation first; nobody creates a company account from this page.
 export default function CompanyLoginPage() {
   return (
-    <Suspense>
+    <Suspense fallback={<BrandLoader className="min-h-screen" />}>
       <LoginFlow
         surface="company"
         title="Sign in to your company workspace"

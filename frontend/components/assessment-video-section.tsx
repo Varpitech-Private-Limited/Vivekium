@@ -40,6 +40,7 @@ import { Download, Loader2, Lock, Play, RotateCcw, Video } from "lucide-react";
 
 import { apiGet, apiPost } from "@/lib/api";
 import type { VideoAccess, VideoDelivery, VideoRecordingStatus } from "@/lib/types";
+import { InlineError, LoadingText } from "@/components/page-primitives";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 
@@ -223,12 +224,9 @@ export function AssessmentVideoSection({ linkId }: { linkId: string }) {
         Assessment video
       </h3>
       {loading ? (
-        <div className="flex items-center gap-2 py-4 text-sm">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-          Checking the recording
-        </div>
+        <LoadingText lines={3} label="Checking the recording" />
       ) : error ? (
-        <p className="py-2 text-sm">{error}</p>
+        <InlineError>{error}</InlineError>
       ) : access ? (
         <div className="space-y-3">
           {access.assessment_mode === LEGACY_VIDEO_INTERVIEW_MODE ? (

@@ -5,7 +5,7 @@
 // This does NOT reuse `components/settings-page.tsx`, which reads and writes
 // `/portal/me`. A BD user has no candidate profile and no tenant, their details
 // live behind `GET|PATCH /bd/me`, and the shapes differ (`name` here,
-// `full_name` there). The layout, the copy and the Appearance card deliberately
+// `full_name` there). The layout, the copy and the theme card deliberately
 // match that page so the two portals feel identical.
 //
 // There is no password field and no password endpoint. Firebase owns
@@ -14,15 +14,14 @@
 // route. It renders only for accounts that actually have a password, so a
 // Google-only rep is not offered a dead end.
 //
-// The theme toggle lives ONLY here, never in a navbar (CLAUDE.md rule 10).
+// The theme choice lives here (ThemePicker), never in a navbar (CLAUDE.md rule 10).
 
 import * as React from "react";
-import { Moon, Pencil, Sun } from "lucide-react";
+import { Pencil } from "lucide-react";
 
 import { apiGet, apiPatch } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { useAuth } from "@/lib/auth-context";
-import { useTheme } from "@/lib/theme-provider";
 import type { BDProfile, BDProfileUpdate } from "@/lib/bd-types";
 import { PageHeader } from "@/components/app-shell";
 import { ChangePasswordCard } from "@/components/change-password";
@@ -33,12 +32,10 @@ import { FormField } from "@/components/ui/form";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { ThemePicker } from "@/components/theme-picker";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -66,7 +63,6 @@ export function validateBDProfile(draft: Draft): Partial<Record<keyof Draft, str
 
 export function BDSettingsPage() {
   const { refresh } = useAuth();
-  const { theme, setTheme } = useTheme();
   const { toast } = useToast();
 
   const [profile, setProfile] = React.useState<BDProfile | null>(null);
@@ -283,30 +279,8 @@ export function BDSettingsPage() {
         <ChangePasswordCard />
 
         <Card>
-          <CardHeader>
-            <CardTitle>Appearance</CardTitle>
-            <CardDescription>
-              Switch between the light and dark theme.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center justify-between">
-              <Label htmlFor="theme-toggle" className="flex items-center gap-2">
-                {theme === "dark" ? (
-                  <Moon className="h-4 w-4" />
-                ) : (
-                  <Sun className="h-4 w-4" />
-                )}
-                Dark mode
-              </Label>
-              <Switch
-                id="theme-toggle"
-                checked={theme === "dark"}
-                onCheckedChange={(checked) =>
-                  setTheme(checked ? "dark" : "light")
-                }
-              />
-            </div>
+          <CardContent className="pt-6">
+            <ThemePicker />
           </CardContent>
         </Card>
       </div>

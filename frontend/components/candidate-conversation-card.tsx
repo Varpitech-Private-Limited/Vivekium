@@ -17,6 +17,7 @@
 import * as React from "react";
 import { MessagesSquare } from "lucide-react";
 
+import { LoadingText } from "@/components/page-primitives";
 import { ConversationPanel } from "@/components/conversation-panel";
 import { openCandidateConversation } from "@/lib/conversations";
 import { apiErrorMessage } from "@/lib/validation-errors";
@@ -81,7 +82,7 @@ export function CandidateConversationCard({
             emptyCopy="No messages yet. Anything you write here reaches the candidate in their portal."
           />
         ) : (
-          <p className="text-sm">Opening the thread.</p>
+          <LoadingText label="Opening the thread" />
         )}
       </CardContent>
     </Card>

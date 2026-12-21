@@ -149,6 +149,8 @@ from app.models.coding import CodingQuestionKey, CodingRun, CodingSubmission
 # A company's public self-registration before it is a customer (migration
 # 0134). Read and written only by `api/company_onboarding`.
 from app.models.company_registration import CompanyRegistration
+# A product demo booked on Cal.com (migration 0161). No tenant.
+from app.models.demo_booking import DemoBooking
 from app.models.user import User
 
 __all__ = [
@@ -198,6 +200,7 @@ __all__ = [
     "COMMERCIAL_DOCUMENT_TYPES",
     "Company",
     "CompanyRegistration",
+    "DemoBooking",
     "ComplianceDocument",
     "DOCUMENT_GROUPS",
     "DOCUMENT_LABELS",

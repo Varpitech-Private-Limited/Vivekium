@@ -85,6 +85,12 @@ OPEN_SUPPORT_THREADS = "open_support_threads"
 # seeded row instead of an edit to a background task.
 HANDLE_SUPPORT_THREADS = "handle_support_threads"
 
+# The Provider Portal's demo bookings. A PLATFORM capability like the one above:
+# absent from ALL_CAPABILITIES and the matrix, seeded as a GLOBAL row by
+# migration 0161. Unlike it, this one IS the route gate, through
+# `deps.require_platform_capability`.
+MANAGE_DEMO_BOOKINGS = "manage_demo_bookings"
+
 # ── RBAC_SPECIFICATION.md 24: the capabilities that specification names and
 #    this codebase did not have ────────────────────────────────────────────
 #

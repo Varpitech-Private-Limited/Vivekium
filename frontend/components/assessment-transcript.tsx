@@ -37,9 +37,9 @@
 import * as React from "react";
 import { Loader2, MessageSquare, User } from "lucide-react";
 
+import { ErrorState, LoadingRows } from "@/components/page-primitives";
 import { CodeEditor } from "@/components/assessment/code-editor";
 import { apiGet } from "@/lib/api";
-import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -472,7 +472,6 @@ export function AssessmentTranscriptModal({
   candidateName: string;
   jobTitle?: string | null;
 }) {
-  const { toast } = useToast();
   const [transcript, setTranscript] = React.useState<Transcript | null>(null);
   const [exchanges, setExchanges] = React.useState<TranscriptExchange[]>([]);
   const [loading, setLoading] = React.useState(false);
@@ -494,19 +493,12 @@ export function AssessmentTranscriptModal({
           offset === 0 ? res.exchanges : [...prev, ...res.exchanges]
         );
       } catch (e) {
-        const message =
-          e instanceof Error ? e.message : "Couldn't load the transcript";
-        setError(message);
-        toast({
-          title: "Transcript unavailable",
-          description: message,
-          variant: "destructive",
-        });
+        setError(e instanceof Error ? e.message : "Couldn't load the transcript");
       } finally {
         setLoading(false);
       }
     },
-    [linkId, toast]
+    [linkId]
   );
 
   React.useEffect(() => {
@@ -533,11 +525,17 @@ export function AssessmentTranscriptModal({
         </DialogHeader>
 
         {loading && exchanges.length === 0 ? (
-          <div className="flex items-center justify-center py-16">
-            <Loader2 className="h-6 w-6 animate-spin" aria-hidden />
-          </div>
+          <LoadingRows label="Loading the transcript" />
         ) : error ? (
-          <p className="py-10 text-center text-sm">{error}</p>
+          <ErrorState
+            title="Transcript unavailable"
+            description={error}
+            action={
+              <Button variant="outline" onClick={() => void fetchPage(exchanges.length)}>
+                Try again
+              </Button>
+            }
+          />
         ) : (
           <div className="space-y-4">
             {transcript ? (

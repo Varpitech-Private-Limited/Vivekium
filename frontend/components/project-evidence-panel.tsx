@@ -14,6 +14,8 @@ import { useVisibleInterval } from "@/lib/visible-poll";
 import { FolderGit2 } from "lucide-react";
 
 import { apiGet } from "@/lib/api";
+import { InlineError, LoadingRows } from "@/components/page-primitives";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 
@@ -140,20 +142,22 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
   );
 
   if (loading) {
-    return (
-      <p role="status" className="text-sm">
-        Loading project evidence
-      </p>
-    );
+    return <LoadingRows rows={2} label="Loading project evidence" />;
   }
   if (!data) {
     return (
-      <div className="rounded-md border border-dashed p-5" role="alert">
+      <InlineError
+        action={
+          <Button size="sm" variant="outline" onClick={() => void load(() => false)}>
+            Try again
+          </Button>
+        }
+      >
         <p className="font-medium">Project status could not be loaded</p>
-        <p className="mt-1 text-sm">
-          Refresh to try again. This does not mean the candidate has no projects.
+        <p className="mt-1">
+          This does not mean the candidate has no projects.
         </p>
-      </div>
+      </InlineError>
     );
   }
   const { projects, submissions, counts } = data;

@@ -16,16 +16,20 @@ writes a contact detail, a team member, or a compliance document — the custome
 owns all three, and the way to guarantee the Provider cannot change them is for
 the endpoint not to exist rather than for a handler to check a flag.
 
+The product's own demo bookings (Cal.com, migration 0161) are listed here too;
+they are no customer's data, and `manage_demo_bookings` gates them.
+
 Every request runs through `get_superadmin_db`, which enforces the owner
 audience, opens the RLS-bypass scope, and writes an audit_log row for the
 cross-tenant access.
 """
 import uuid
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, not_, or_, select
 from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,8 +45,19 @@ from app.models.invite import (
 from app.services import auth_sessions
 from app.services.owner import OwnerRoleViolation, ensure_owner_invariant
 from app.workers.dispatch import dispatch_after_commit
-from app.api.deps import CurrentUser, get_current_user, get_superadmin_db
+from app.api.deps import (
+    CurrentUser,
+    get_current_user,
+    get_superadmin_db,
+    require_platform_capability,
+)
 from app.models.compliance import DOCUMENT_GROUPS, DOCUMENT_LABELS, ComplianceDocument
+from app.models.demo_booking import (
+    BOOKING_BOOKED,
+    BOOKING_CANCELLED,
+    BOOKING_RESCHEDULED,
+    DemoBooking,
+)
 from app.models.enums import Role, UserStatus
 from app.models.tenant import (
     CUSTOMER_ACTIVE,
@@ -66,6 +81,9 @@ from app.schemas.provider import (
     CustomerOut,
     CustomerTeamMemberOut,
     CustomerUpdateIn,
+    DemoBookingListOut,
+    DemoBookingOut,
+    DemoBookingOutcomeIn,
     PrimaryContactOut,
     PrimaryContactSetIn,
     PrimaryContactSetOut,
@@ -74,6 +92,7 @@ from app.schemas.provider import (
 from app.services import provider_analytics
 from app.services.audit import ACTIVITY_ACTIONS, audit
 from app.services.audit import activity as audit_activity
+from app.services.capabilities import MANAGE_DEMO_BOOKINGS
 from app.services.document_storage import fetch_document_bytes
 from app.services.stem_classification import confidence_word
 
@@ -1027,3 +1046,58 @@ async def classification_split(
         )
         for row in rows
     ]
+
+
+# ── Product demo bookings (Cal.com) ──────────────────────────────────────────
+
+@router.get("/bookings", response_model=DemoBookingListOut)
+async def list_demo_bookings(
+    view: Literal["upcoming", "past", "cancelled"] = "upcoming",
+    limit: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    offset: int = Query(0, ge=0),
+    _: CurrentUser = Depends(require_platform_capability(MANAGE_DEMO_BOOKINGS)),
+    session: AsyncSession = Depends(get_superadmin_db),
+) -> DemoBookingListOut:
+    """Upcoming soonest first; past and cancelled latest first. A booking is in
+    exactly one view."""
+    upcoming = and_(
+        DemoBooking.end_time > datetime.now(timezone.utc),
+        DemoBooking.status.in_((BOOKING_BOOKED, BOOKING_RESCHEDULED)),
+    )
+    cancelled = DemoBooking.status == BOOKING_CANCELLED
+    where = {
+        "upcoming": upcoming,
+        "past": and_(not_(cancelled), not_(upcoming)),
+        "cancelled": cancelled,
+    }[view]
+    order = DemoBooking.start_time if view == "upcoming" else DemoBooking.start_time.desc()
+    rows = await session.scalars(
+        select(DemoBooking).where(where).order_by(order, DemoBooking.id).limit(limit).offset(offset)
+    )
+    total = await session.scalar(select(func.count()).select_from(DemoBooking).where(where))
+    return DemoBookingListOut(
+        items=[DemoBookingOut.model_validate(row) for row in rows], total=total or 0
+    )
+
+
+@router.patch("/bookings/{booking_id}/outcome", response_model=DemoBookingOut)
+async def set_demo_booking_outcome(
+    booking_id: uuid.UUID,
+    payload: DemoBookingOutcomeIn,
+    user: CurrentUser = Depends(require_platform_capability(MANAGE_DEMO_BOOKINGS)),
+    session: AsyncSession = Depends(get_superadmin_db),
+) -> DemoBooking:
+    row = await session.get(DemoBooking, booking_id, with_for_update=True)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    if row.status == BOOKING_CANCELLED:
+        raise HTTPException(
+            status_code=409, detail="This booking was cancelled, so no outcome can be recorded."
+        )
+    now = datetime.now(timezone.utc)
+    if row.start_time > now:
+        raise HTTPException(status_code=409, detail="This meeting has not started yet.")
+    row.status = payload.outcome
+    # last_event_at too: an event sent before this must not undo it.
+    row.outcome_by, row.outcome_at, row.last_event_at = user.user_id, now, now
+    return row

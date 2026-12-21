@@ -434,7 +434,8 @@ export function CandidateRankingTable({
               {data.total === 1 ? "" : "s"}
             </>
           ) : loading ? (
-            "Loading candidates"
+            // The table below is already in skeleton rows.
+            <span role="status" className="sr-only">Loading candidates</span>
           ) : loadError ? (
             "Candidates could not be loaded."
           ) : (
@@ -613,7 +614,7 @@ export function CandidateRankingTable({
                       className="rounded-none border-0"
                       action={
                         <Button variant="outline" onClick={() => void load()}>
-                          Retry
+                          Try again
                         </Button>
                       }
                     />

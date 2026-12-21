@@ -22,6 +22,7 @@ import {
   type BDCustomer,
   type BDCustomerListResponse,
 } from "@/lib/bd-types";
+import { ErrorState } from "@/components/page-primitives";
 import { PageHeader } from "@/components/app-shell";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
@@ -211,13 +212,15 @@ export function BDCustomersPage() {
       </div>
 
       {loadError ? (
-        <div className="rounded-md border p-4" role="alert">
-          <p className="text-sm font-medium">Customers could not be loaded.</p>
-          <p className="mt-1 text-sm">{loadError}</p>
-          <Button className="mt-3" size="sm" onClick={() => void load()}>
-            Try again
-          </Button>
-        </div>
+        <ErrorState
+          title="Customers could not be loaded"
+          description={loadError}
+          action={
+            <Button variant="outline" onClick={() => void load()}>
+              Try again
+            </Button>
+          }
+        />
       ) : loading ? (
         <div className="space-y-2 rounded-md border p-4" aria-busy="true">
           <span className="sr-only">Loading customers</span>

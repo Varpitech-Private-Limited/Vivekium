@@ -49,6 +49,8 @@ No other workflow reaches production. The pilot pipeline and its Terraform (`inf
 
 Application secrets are SecureString parameters under `/vivekium/production/` (webhooks: `/vivekium/production/webhooks/`), typed by the owner and read at cold start. Terraform never writes a value. Which are still missing on production is in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md).
 
+The Cal.com webhook secret has its own script, `scripts/set-cal-webhook-secret.ps1`: it writes `CAL_WEBHOOK_SECRET` to the local `.env` and to Parameter Store without printing it. The api function reads it, so it is not under `webhooks/`. The webhook is `https://app.vivekium.com/api/v1/webhooks/cal`.
+
 ## Mail events subscription
 
 SNS asks the api to confirm the subscription. The first release that creates it sends that request before `live` moves, so send it again once the release is done. Repeat calls are harmless.

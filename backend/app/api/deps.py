@@ -366,6 +366,25 @@ def require_capability(capability: str):
 
 
 
+def require_platform_capability(capability: str):
+    """`require_capability` for a Provider route: the caller has no tenant, so
+    the grant is read from the GLOBAL permission rows, on the same audited
+    session the route uses."""
+
+    async def dependency(
+        user: CurrentUser = Depends(get_current_user),
+        session: AsyncSession = Depends(get_superadmin_db),
+    ) -> CurrentUser:
+        if not await rbac.has_capability(session, None, user.role, capability, user.user_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Missing capability: {capability}",
+            )
+        return user
+
+    return dependency
+
+
 #: The refusal a department-scoped principal (a Functional Head) reads on a
 #: surface that is the whole company's and cannot be narrowed to one
 #: department. One sentence, served verbatim by every such route.

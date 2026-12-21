@@ -30,7 +30,7 @@ const SITE_PATHS = [
   "/employers",
 ];
 /** Exact paths: /company is marketing, /company/register belongs to the product host. */
-const SITE_PAGES = ["/", "/why", "/report", "/company", "/investment", "/demo"];
+const SITE_PAGES = ["/", "/why", "/report", "/company", "/investment", "/demo", "/demo/slots"];
 const SIGN_IN_PATHS = ["/login", "/company/login"];
 
 const under = (pathname: string, prefixes: string[]) =>

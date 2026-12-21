@@ -26,12 +26,13 @@
 
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
-import { AlertCircle, Clock, Loader2 } from "lucide-react";
+import { AlertCircle, Clock } from "lucide-react";
 
 import { ApiError, apiGet } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { useAuth } from "@/lib/auth-context";
 import { useWakeOnIntent } from "@/lib/wake-on-intent";
+import { BrandLoader } from "@/components/brand";
 import { ApplyAuth } from "@/components/apply-auth";
 import { completeProfileHref } from "@/components/apply-form";
 import { Button } from "@/components/ui/button";
@@ -42,7 +43,7 @@ import { CompanyMark } from "@/components/company-mark";
 import { JdDocument } from "@/components/jd-document";
 import { POSTING_NARRATIVE } from "@/components/job-posting";
 import { JobPostingHeader } from "@/components/job-posting-header";
-import { Section } from "@/components/page-primitives";
+import { LoadingFields, Section } from "@/components/page-primitives";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -329,13 +330,7 @@ export default function PublicApplyPage() {
   // ----- Render states -----
 
   if (loadingJob || authLoading) {
-    return (
-      <PublicNotice
-        icon={<Loader2 className="h-7 w-7 animate-spin" aria-hidden="true" />}
-        title="Loading this role"
-        description="One moment while we fetch the job description."
-      />
-    );
+    return <BrandLoader label="Loading this role" className="min-h-screen" />;
   }
 
   if (loadFailure && !job) {
@@ -520,10 +515,7 @@ export default function PublicApplyPage() {
                 }
               >
                 {checkingCandidateSession ? (
-                  <p role="status" className="flex items-center gap-2 text-sm">
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    Confirming candidate session
-                  </p>
+                  <LoadingFields fields={2} label="Confirming candidate session" />
                 ) : (
                   <ApplyAuth
                     onAuthed={() => {

@@ -120,6 +120,6 @@ describe("credit statement", () => {
       expect(screen.getByText(/could not load the report statement/i)).toBeTruthy()
     );
     expect(screen.queryByText(/nothing yet/i)).toBeNull();
-    expect(screen.getByRole("button", { name: /retry/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 });

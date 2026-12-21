@@ -11,6 +11,7 @@
 // and `jd` on others. `pickJd()` accepts either so a candidate never sees an
 // empty description when the data is actually present.
 
+import { LoadingText } from "@/components/page-primitives";
 import { Badge } from "@/components/ui/badge";
 
 export function asJdLines(value: unknown): string[] {
@@ -114,11 +115,7 @@ export function JobDescriptionSummary({
   className?: string;
 }) {
   if (loading) {
-    return (
-      <p role="status" className="text-sm">
-        Loading the job description
-      </p>
-    );
+    return <LoadingText lines={8} label="Loading the job description" />;
   }
   if (!hasJdContent(jd)) {
     return (

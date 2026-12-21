@@ -11,7 +11,7 @@
 
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CheckCircle2 } from "lucide-react";
+import { AlertCircle, CheckCircle2 } from "lucide-react";
 
 import { ApiError, apiDelete, apiGet, apiPost } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
@@ -167,13 +167,13 @@ export function MailboxConnectCard() {
           <div
             ref={bannerRef}
             tabIndex={-1}
-            className={
-              banner.ok
-                ? "flex items-start gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-sm"
-                : "flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"
-            }
+            className="flex items-start gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-sm"
           >
-            {banner.ok ? <CheckCircle2 className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" /> : null}
+            {banner.ok ? (
+              <CheckCircle2 className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertCircle className="mt-1 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+            )}
             <span>{banner.text}</span>
           </div>
         ) : null}

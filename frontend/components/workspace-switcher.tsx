@@ -1,13 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { Building2, Loader2 } from "lucide-react";
+import { Building2 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { apiPost } from "@/lib/api";
 import { homePathForRole, useAuth } from "@/lib/auth-context";
 import { ROLE_LABEL, selectContext } from "@/lib/firebase-session";
 import type { AuthContextsResponse, AuthContextOption } from "@/lib/types";
+import { InlineError, LoadingRows } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -105,10 +106,7 @@ export function WorkspaceSwitcher() {
         </DialogHeader>
 
         {busy && !pending ? (
-          <div className="flex items-center gap-2 py-4 text-sm" role="status">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            Loading workspaces
-          </div>
+          <LoadingRows rows={2} label="Loading workspaces" />
         ) : null}
 
         {!busy && !pending && alternatives.length === 0 && !error ? (
@@ -138,9 +136,7 @@ export function WorkspaceSwitcher() {
         ) : null}
 
         {error ? (
-          <p className="rounded-lg border border-destructive/40 p-3 text-sm" role="alert">
-            {error}
-          </p>
+          <InlineError>{error}</InlineError>
         ) : null}
 
         {pending ? (

@@ -1,6 +1,6 @@
 # Demo coverage
 
-**Status:** current. **Updated:** 2026-12-20.
+**Status:** current. **Updated:** 2026-12-21.
 
 The demo is a simulation inside the Next.js app. It is served on `demo.vivekium.com` and, for development, at `http://localhost:3000/demo-sim`. All of its data lives in the browser; how it works and how to add a portal is in [frontend/lib/demo-sim/README.md](../frontend/lib/demo-sim/README.md).
 
@@ -77,6 +77,7 @@ The demo adds `/demo-sim/company/emails`, the inbox of whoever is viewing.
 | `/admin` | built | `/demo-sim/provider` | Customers including ones Business Development just signed. Onboard, open, edit, archive, restore, adjust reports, transfer ownership, documents, activity, export |
 | `/admin/bd` | built | `/demo-sim/provider/bd` | Add, edit, first sign-in, disable, enable and delete members; deleted members release their leads |
 | `/admin/billing` | built | `/demo-sim/provider/billing` | Balances, customers out of reports, every simulated purchase with its invoice, export |
+| `/admin/bookings` | built | `/demo-sim/provider/bookings` | Upcoming, Past and Cancelled views, IST times, mark Held or No-show and correct it; no meeting links in the demo |
 | `/admin/classification` | built | `/demo-sim/provider/classification` | Review queue, reclassify with a reason, locked jobs, split by customer |
 | `/admin/cost` | built | `/demo-sim/provider/cost` | Sample cost of finished assessments by role type and customer |
 | `/admin/settings` | built | `/demo-sim/provider/settings` | Account and theme |

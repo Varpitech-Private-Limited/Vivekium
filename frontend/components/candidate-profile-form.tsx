@@ -17,6 +17,7 @@ import { Save } from "lucide-react";
 import { apiGet, apiPut } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import type { ConsentItemStatus } from "@/lib/types";
+import { InlineError, LoadingFields } from "@/components/page-primitives";
 import { ResumeAutofill, mergeSuggested } from "@/components/resume-autofill";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -386,8 +387,8 @@ export function CandidateProfileForm({
   if (loading) {
     return (
       <Card>
-        <CardContent className="p-6 text-sm" role="status">
-          Loading your profile
+        <CardContent className="p-6">
+          <LoadingFields fields={5} label="Loading your profile" />
         </CardContent>
       </Card>
     );
@@ -396,9 +397,9 @@ export function CandidateProfileForm({
     return (
       <Card>
         <CardContent className="p-6">
-          <p role="alert" className="text-sm font-medium text-destructive">
+          <InlineError>
             {error ?? "We couldn't load your profile. Please refresh."}
-          </p>
+          </InlineError>
         </CardContent>
       </Card>
     );

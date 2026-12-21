@@ -21,7 +21,7 @@ import { CalendarCheck2, Loader2 } from "lucide-react";
 
 import { apiGet, apiPost } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
-import { InlineError } from "@/components/page-primitives";
+import { InlineError, LoadingText } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -114,9 +114,7 @@ export function ConsentRenewalCard() {
             </Button>
           </div>
         ) : !renewal ? (
-          <p role="status" className="text-sm">
-            Loading your renewal status
-          </p>
+          <LoadingText lines={3} label="Loading your renewal status" />
         ) : (
           <>
             <p className="text-sm">{renewal.message}</p>

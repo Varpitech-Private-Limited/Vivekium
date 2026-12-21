@@ -3,9 +3,7 @@
 // Lightweight sonner-style toast: context provider + hook + viewport.
 
 import * as React from "react";
-import { X } from "lucide-react";
-
-import { cn } from "@/lib/utils";
+import { AlertCircle, X } from "lucide-react";
 
 export type ToastVariant = "default" | "destructive";
 
@@ -82,13 +80,13 @@ function ToastViewport() {
           // right for "Profile saved" and wrong for "Copy failed": by the time
           // it is read the user has moved on believing the action worked.
           role={t.variant === "destructive" ? "alert" : "status"}
-          className={cn(
-            "pointer-events-auto relative flex w-full items-start gap-3 rounded-md border p-4 shadow-modal animate-in slide-in-from-bottom-2",
-            t.variant === "destructive"
-              ? "border-destructive bg-destructive text-destructive-foreground"
-              : "border-border bg-background text-foreground"
-          )}
+          // One neutral surface for both. A failure is told apart by its icon
+          // and by `alert`, never by a red pop-up.
+          className="pointer-events-auto relative flex w-full items-start gap-3 rounded-md border border-border bg-background p-4 text-foreground shadow-modal animate-in slide-in-from-bottom-2"
         >
+          {t.variant === "destructive" ? (
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+          ) : null}
           <div className="flex-1 space-y-1">
             <p className="text-sm font-semibold leading-5">{t.title}</p>
             {/* House rule: hierarchy from weight, never from a dimmed text
@@ -102,10 +100,6 @@ function ToastViewport() {
             // This was the one control in the product a keyboard user could
             // reach and not see: no ring, and the only affordance was an
             // opacity change on hover, which a Tab never triggers.
-            // `ring-current` rather than `ring-ring`: this button sits on the
-            // page surface on a normal toast and on solid red on a destructive
-            // one, and the current text colour is the one value already chosen
-            // to contrast with whichever it is.
             className="rounded-sm transition-opacity hover:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
             aria-label="Dismiss notification"
           >
