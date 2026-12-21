@@ -195,6 +195,14 @@ export function publishJob(draft: DemoState, jobId: string): void {
   const missing = publishBlockers(job, setup);
   if (missing.length) throw new Error(`Before this job can be published, ${missing.join("; ")}.`);
   if (setup.archivedAt) throw new Error("Restore this job before publishing it.");
+  const { policies, approvals } = draft.access;
+  const asked = approvals.filter((item) => item.jobId === jobId && item.workflow === "requisition");
+  // Every step of the newest request, not one of them.
+  const newest = asked.map((item) => item.requestedAt).sort().at(-1);
+  const approved = asked.length > 0 && asked.every((item) => item.requestedAt !== newest || item.status === "approved");
+  if (policies[job.companyId]?.requisition_approval_required && !approved) {
+    throw new Error("Your company approves a requisition before the job is published. Ask for approval under Team.");
+  }
   setup.publishedAt = now();
   job.postedAt = setup.publishedAt;
   syncStatus(job, setup);
@@ -299,7 +307,7 @@ export const NEXT_STEP: Record<Grade, { words: string; choice: string; why: stri
 
 export function recordDecision(draft: DemoState, applicationId: string, choice: string, reason: string): void {
   const { me } = workspace(draft);
-  if (!holds(me, "decide_profile")) throw new Error("Your role reads the analysis but does not record the decision.");
+  if (!holds(me, "submit_hiring_recommendation")) throw new Error("Your role reads the analysis but does not record the decision.");
   const report = draft.applications.find((item) => item.id === applicationId)?.assessment.report;
   if (!report) throw new Error("There is no analysis to decide on yet.");
   if (choice !== NEXT_STEP[report.overall].choice && !reason.trim()) {

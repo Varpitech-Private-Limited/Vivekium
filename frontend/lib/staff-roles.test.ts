@@ -11,15 +11,19 @@ import {
 } from "./staff-roles";
 
 describe("manageableRoles mirrors services/role_hierarchy", () => {
-  it("offers the Super Admin the whole chain and the three leadership seats", () => {
+  it("offers the Super Admin the whole chain and every leadership seat", () => {
     expect(manageableRoles("client")).toEqual([
       "recruitment_manager",
       "hr_manager",
       "recruiter",
+      "coordinator",
       "hiring_manager",
       "interview_manager",
+      "bgv_officer",
       "ceo",
       "md",
+      "chro",
+      "cxo",
       "functional_head",
     ]);
   });
@@ -33,8 +37,10 @@ describe("manageableRoles mirrors services/role_hierarchy", () => {
     }
     expect(manageableRoles("recruitment_manager")).toEqual([
       "recruiter",
+      "coordinator",
       "hiring_manager",
       "interview_manager",
+      "bgv_officer",
     ]);
   });
 
@@ -42,7 +48,9 @@ describe("manageableRoles mirrors services/role_hierarchy", () => {
     for (const leader of LEADERSHIP_ROLES) {
       expect(manageableRoles(leader)).toEqual([]);
     }
-    expect(manageableRoles("interview_manager")).toEqual([]);
+    for (const last of ["interview_manager", "coordinator", "bgv_officer"] as const) {
+      expect(manageableRoles(last)).toEqual([]);
+    }
     expect(manageableRoles(undefined)).toEqual([]);
   });
 });
@@ -79,10 +87,10 @@ describe("the company's own names for a seat", () => {
       groups.map((group) => [group.label, group.seats.map(seatTitle)])
     );
     expect(titles["Company leaders"]).toEqual([
-      "Founder", "Chairman", "Group President", "CEO", "MD",
+      "Founder", "Chairman", "Group President", "CEO", "MD", "CHRO", "CXO",
     ]);
     expect(titles["Department heads"]).toEqual([
-      "Functional Head", "CFO", "CHRO", "CTO", "CXO",
+      "Functional Head", "CFO", "CTO",
     ]);
   });
 

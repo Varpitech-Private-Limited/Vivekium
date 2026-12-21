@@ -13,6 +13,7 @@ const { apiGet, apiPost } = api;
 const push = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => vi.fn());
 
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/lib/api", () => api);
 vi.mock("@/lib/auth-context", () => ({
@@ -220,6 +221,38 @@ describe("Create Job", () => {
     expect(body.hiring_team.map((m: { role: string }) => m.role)).toEqual([
       "recruiter", "hiring_manager", "hr_head", "functional_head",
     ]);
+  });
+
+  it("sends the requisition, with the defaults and only what applies", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<CreateJobPage />);
+    await fillPosition();
+    await generate(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    apiPost.mockClear();
+    const choose = (name: string) => fireEvent.change(screen.getByRole("option", { name }).closest("select")!, { target: { value: (screen.getByRole("option", { name }) as HTMLOptionElement).value } });
+
+    expect(screen.queryByLabelText(/^Who or what it replaces/)).toBeNull();
+    choose("Replacement");
+    fireEvent.change(screen.getByLabelText(/^Number of positions/), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByText("Enter 1 or more.")).toBeTruthy();
+    expect(screen.getByText("Who or what it replaces is needed.")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.id).toBe("requisition-positions"));
+    expect(apiPost).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/^Number of positions/), { target: { value: "3" } });
+    choose("New position");
+    apiPost.mockResolvedValueOnce({ id: "job-9" });
+    const save = screen.getByRole("button", { name: "Save draft" });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/org/jobs/job-9"));
+    expect(apiPost).toHaveBeenCalledTimes(1);
+    expect(apiPost.mock.calls[0][1].requisition).toMatchObject({
+      positions: 3, priority: "Medium", demand_type: "new", replacement_reference: null,
+      agency_involved: false, agency_fee_terms: null, planned_channels: [], bgv_cost: null,
+    });
   });
 
   it("offers exactly the five job levels, in order", () => {

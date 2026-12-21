@@ -71,6 +71,28 @@ describe("VHintReportView", () => {
     expect(container.querySelector("input, textarea, button")).toBeNull();
   });
 
+  it("says nothing about the detail the server left out", () => {
+    const bare = (label: string, grade: string) => ({ ...parameter(label, grade), probes: [] });
+    const { container } = render(
+      <VHintReportView
+        report={{
+          ...report,
+          parameters: {
+            A: bare("Job-based requirements", "Very High"),
+            B: bare("Functional alignment", "High"),
+            C: bare("Business match", "Medium"),
+            D: bare("Performance outcomes", "Low"),
+          },
+        }}
+        onDecide={vi.fn()}
+      />,
+    );
+    expect(container.textContent).toContain("Very High");
+    for (const heading of ["First questions", "Questions you may ask", "Questions and answers"]) {
+      expect(container.textContent).not.toContain(heading);
+    }
+  });
+
   it("shows Join and Stay after the decision, with the footnote under both lines", () => {
     const section = {
       title: "Join and Stay",

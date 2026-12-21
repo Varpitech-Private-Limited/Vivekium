@@ -187,7 +187,8 @@ def test_new_spec_capabilities_are_registered_and_granted() -> None:
 
     for role in (Role.hr_manager, Role.recruiter, Role.hiring_manager):
         matrix = caps.DEFAULT_PERMISSION_MATRIX[role]
-        assert matrix[caps.PUBLISH_JOB] is True
+        # The owner's matrix of 2026-12-21 keeps publishing from a Hiring Manager.
+        assert matrix[caps.PUBLISH_JOB] is (role is not Role.hiring_manager)
         assert matrix[caps.EDIT_COMPANY_PROFILE] is True
 
 

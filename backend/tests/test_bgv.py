@@ -431,12 +431,9 @@ def _candidate_user(w: _World):
 def _full_capability(monkeypatch):
     """The capability engine is not under test here (test_rbac_conformance
     covers it); the consent filter and the in-tenant 404 gate are."""
-    from app.api import candidates as candidates_api
+    from tests.job_access_doubles import reach_every_job
 
-    async def _has_capability(*_args, **_kwargs):
-        return True
-
-    monkeypatch.setattr(candidates_api.rbac, "has_capability", _has_capability)
+    reach_every_job(monkeypatch)
 
 
 async def test_share_gating_both_directions_and_the_404_gate(

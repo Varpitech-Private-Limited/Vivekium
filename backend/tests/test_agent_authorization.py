@@ -235,7 +235,7 @@ def test_an_agent_is_bound_to_its_principals_assigned_job() -> None:
         _job(job_id=OTHER_JOB, assignments=frozenset()),
         granted=True,
     )
-    assert somebody_elses.decision is rbac.Decision.DENY
+    assert somebody_elses.decision is rbac.Decision.NOT_FOUND
     assert somebody_elses.reason == "not_assigned"
 
 

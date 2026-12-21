@@ -314,15 +314,15 @@ def test_the_finance_candidates_are_refused(caller: Caller, world: World) -> Non
     fh = _fh(caller)
     assert fh.get(f"{V1}/jobs/{world.eng_job}/candidates").status_code == 200
     assert fh.get(f"{V1}/jobs/{world.fin_job}/candidates").status_code == 404
-    # The candidate's own record: the Finance applicant answers 404 BEFORE the
-    # full-profile grant is asked, the Engineering applicant reaches that
-    # grant (which a Functional Head does not hold) and is told so.
+    # The candidate's own record: the Finance applicant does not exist for
+    # them; the Engineering applicant is readable. (Until 2026-12-21 a profile
+    # also asked for the permission to CONTACT the candidate.)
     assert (
         fh.get(f"{V1}/candidates/{world.fin_candidate}/profile").status_code == 404
     )
-    assert (
-        fh.get(f"{V1}/candidates/{world.eng_candidate}/profile").status_code == 403
-    )
+    # Past the boundary: this applicant exists and has sent no resume.
+    theirs = fh.get(f"{V1}/candidates/{world.eng_candidate}/profile")
+    assert theirs.json()["detail"] == "No profile for this candidate"
 
 
 def test_the_finance_report_is_refused(caller: Caller, world: World) -> None:
@@ -344,7 +344,9 @@ def test_the_finance_report_is_refused(caller: Caller, world: World) -> None:
     assert eng_report.status_code == 404
     assert eng_report.json()["detail"] == vhint_view.REPORT_NOT_READY
     assert fin_report.status_code == 404
-    assert fin_report.json()["detail"] == "Report not found"
+    # The body of any id that does not exist, not the report's own "not ready".
+    absent = fh.get(f"/api/v2/assessments/reports/links/{uuid.uuid4()}")
+    assert fin_report.json() == absent.json()
 
 
 def test_the_dashboard_figures_exclude_finance(caller: Caller, world: World) -> None:
@@ -382,7 +384,7 @@ def test_company_wide_surfaces_are_refused(caller: Caller, world: World) -> None
         f"{V1}/billing/overview",
         f"{V1}/companies/me/staff",
         f"{V1}/companies/me/compliance-documents",
-        f"{V1}/intelligence/dashboards",
+        f"{V1}/intelligence/alerts",
     ):
         assert fh.get(path).status_code == 403, path
 
@@ -391,19 +393,16 @@ def test_company_wide_surfaces_are_refused(caller: Caller, world: World) -> None
 
 
 @pytest.mark.parametrize("key,role", [("ceo", Role.ceo), ("md", Role.md)])
-def test_every_department_is_visible(
+def test_a_leader_reaches_a_job_by_assignment_not_by_seniority(
     caller: Caller, world: World, key: str, role: Role
 ) -> None:
+    """Owner 2026-12-21: a designation does not open every job. No department
+    limits a CEO or an MD, and every department is listed for them."""
     leader = caller.as_(key, role)
-    listed = {row["id"] for row in leader.get(f"{V1}/jobs").json()}
-    assert {str(world.eng_job), str(world.fin_job)} <= listed
+    assert leader.get(f"{V1}/jobs").json() == []
     for job in (world.eng_job, world.fin_job):
-        assert leader.get(f"{V1}/jobs/{job}").status_code == 200
-        assert leader.get(f"{V1}/jobs/{job}/candidates").status_code == 200
-    summary = leader.get(f"{V1}/dashboard/summary").json()
-    assert {str(world.eng_job), str(world.fin_job)} <= {
-        row["job_id"] for row in summary["jobs"]
-    }
+        assert leader.get(f"{V1}/jobs/{job}").status_code == 404
+    assert leader.get(f"{V1}/dashboard/summary").json()["jobs"] == []
     departments_listed = {
         row["id"] for row in leader.get(f"{V1}/companies/departments").json()
     }
@@ -478,7 +477,7 @@ def test_every_write_beside_the_reads_is_refused(
         leader.request(
             "PATCH", f"{V1}/jobs/{world.eng_job}", json={"title": "Renamed"}
         ).status_code
-        == 403
+        == 404
     )
 
 
@@ -762,26 +761,19 @@ async def _seed_shared_candidate(w: World) -> tuple[uuid.UUID, uuid.UUID, uuid.U
 
 
 def test_a_shared_candidate_shows_the_functional_head_only_their_departments_resume(
-    caller: Caller, world: World, monkeypatch
+    caller: Caller, world: World
 ) -> None:
     """The default profile read picks the newest resume sent to a job in the
-    caller's department, never the newest overall (which is Finance's). The
-    outreach grant is doubled open so the SCOPE is what is under test."""
-    from app.api import candidates as candidates_api
-
-    async def _granted(session, user):  # noqa: ANN001
-        return None
-
-    monkeypatch.setattr(candidates_api, "_require_full_profile_access", _granted)
+    caller's department, never the newest overall (which is Finance's)."""
     candidate, eng_profile, fin_profile = _run(_seed_shared_candidate(world))
 
     fh = _fh(caller).get(f"{V1}/candidates/{candidate}/profile")
     assert fh.status_code == 200, fh.text
     assert fh.json()["id"] == str(eng_profile)
 
-    ceo = caller.as_("ceo", Role.ceo).get(f"{V1}/candidates/{candidate}/profile")
-    assert ceo.status_code == 200, ceo.text
-    assert ceo.json()["id"] == str(fin_profile)
+    owner = caller.as_("client", Role.client).get(f"{V1}/candidates/{candidate}/profile")
+    assert owner.status_code == 200, owner.text
+    assert owner.json()["id"] == str(fin_profile)
 
     explicit = _fh(caller).get(
         f"{V1}/candidates/{candidate}/profile?profile_id={fin_profile}"

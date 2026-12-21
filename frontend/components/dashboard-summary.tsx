@@ -23,6 +23,9 @@ import {
   type DashboardSummary,
   type PipelineStage,
 } from "@/lib/types";
+import { CAP } from "@/lib/permissions";
+import { useJobAccess } from "@/lib/use-job-access";
+import { usePermissions } from "@/lib/use-permissions";
 import { PageHeader } from "@/components/app-shell";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/page-primitives";
 import {
@@ -188,6 +191,10 @@ function OneJobTable({ summary }: { summary: DashboardSummary }) {
 export function DashboardSummaryView() {
   const { jobs } = useVisibleJobs();
   const [jobId, setJobId] = useJobParam();
+  // One job answers for itself; every job together is the account's own right.
+  const account = usePermissions();
+  const access = useJobAccess(jobId);
+  const canExport = (jobId ? access : account).can(CAP.exportRecords);
   const [summary, setSummary] = React.useState<DashboardSummary | null>(null);
   const [loading, setLoading] = React.useState(true);
   // GET /dashboard/summary is gated on `view_dashboard`. A 403 is "not yours
@@ -224,7 +231,7 @@ export function DashboardSummaryView() {
         description="How many people are in each stage of your hiring, across every job or for one job."
         className="mb-0"
         actions={
-          summary && summary.jobs.length > 0 ? (
+          canExport && summary && summary.jobs.length > 0 ? (
             <ExportXlsxButton
               fileName={jobId ? `vivekium-dashboard-${summary.jobs[0].title}` : "vivekium-dashboard"}
               rows={exportRows(summary)}
@@ -253,7 +260,7 @@ export function DashboardSummaryView() {
       ) : missing ? (
         <ErrorState
           title="This job is not available"
-          description="It may have been removed, or it belongs to a department you do not see. Choose another job above."
+          description="It may have been removed, or you are not on its team. Choose another job above."
         />
       ) : !summary ? (
         <ErrorState

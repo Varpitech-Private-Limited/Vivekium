@@ -14,6 +14,11 @@ export type Role =
   | "ceo"
   | "md"
   | "functional_head"
+  // Added 2026-12-21 (role-based permissions and job access).
+  | "chro"
+  | "cxo"
+  | "coordinator"
+  | "bgv_officer"
   | "candidate"
   // Business Development: ReadyPick's own sales staff. Platform staff, so
   // tenant_id is always null on this user.
@@ -202,7 +207,11 @@ export type StaffRole =
   | "interview_manager"
   | "ceo"
   | "md"
-  | "functional_head";
+  | "functional_head"
+  | "chro"
+  | "cxo"
+  | "coordinator"
+  | "bgv_officer";
 
 /** Row from GET /companies/departments (the leadership release, spec 13). */
 export interface Department {
@@ -637,7 +646,7 @@ export interface EvidenceTag {
 
 /** What the resume check holds for a row. `legacy` is a grade carried over
  *  from the retired matcher until AI Matching runs again. */
-export type AiMatchStatus = "pending" | "scored" | "not_assessed" | "legacy";
+export type AiMatchStatus = "pending" | "scored" | "not_assessed" | "legacy" | "withheld";
 
 /** One row of the job page's inline candidate table. Carries no numbers:
  *  mirrors `schemas/ranking.RankedCandidateOut`, which forbids extra keys. */
@@ -737,7 +746,7 @@ export interface RankedCandidate {
    *  the candidate is silent about education. */
   education_match_label?: string | null;
   /** Raw derived BGV status ('verified' | 'pending' | ...), for logic. */
-  bgv_status?: string;
+  bgv_status?: string | null;
   /** "Done" / "Pending" / "Not Started" / "Not Required" / "Not Confirmed",
    *  server-worded; detail lives inside the candidate's profile only. */
   bgv_status_label?: string;
@@ -1278,80 +1287,6 @@ export interface ProctoringReport {
   generated_at: string;
 }
 
-/* ── Talent Intelligence dashboards (2026-09-05 spec, sections 2-5) ──────────
- * Operational metrics only: latencies, ratios, compliance percentages. No
- * per-candidate assessment score, numeric grade or match percentage ever
- * travels through these types; candidate quality reaches a client only as
- * the four grade words, elsewhere. */
-
-/** Server-decided health WORD; the client renders it and never re-bands. */
-export type IntelligenceHealth = "green" | "amber" | "red" | "no_data";
-
-export interface IntelligenceMetric {
-  metric_id: string;
-  title: string;
-  formula: string;
-  unit: string;
-  thresholds: string;
-  proxy_note: string | null;
-  value: number | null;
-  status: IntelligenceHealth;
-  /** Set exactly when status is no_data: the plain-language reason there is
-   *  nothing to show, rendered instead of a fabricated zero. */
-  status_reason: string | null;
-  inputs: Record<string, unknown>;
-  segments?: Record<string, number | null> | null;
-}
-
-export type IntelligenceTier = "A" | "B" | "C" | "D";
-
-export interface IntelligenceDashboardSummary {
-  key: string;
-  title: string;
-  tier: IntelligenceTier;
-  tier_title: string;
-  audience: string;
-  description: string;
-  metric_ids: string[];
-  /** Widgets the product can measure today; a measurable widget can still be
-   *  no_data for a tenant with no rows yet. */
-  metrics_measurable: number;
-  metrics_total: number;
-}
-
-export interface IntelligenceDashboardTierGroup {
-  tier: IntelligenceTier;
-  title: string;
-  dashboards: IntelligenceDashboardSummary[];
-}
-
-export interface IntelligenceDashboardIndex {
-  tiers: IntelligenceDashboardTierGroup[];
-}
-
-export interface IntelligenceDashboardDetail {
-  key: string;
-  title: string;
-  tier: IntelligenceTier;
-  tier_title: string;
-  audience: string;
-  description: string;
-  widgets: IntelligenceMetric[];
-}
-
-export interface IntelligenceAlert {
-  id: string;
-  severity: "red" | "amber";
-  title: string;
-  detail: string;
-  link_path: string | null;
-}
-
-export interface IntelligenceAlerts {
-  alerts: IntelligenceAlert[];
-  computed_at: string;
-}
-
 // ── Background verification (add-features spec 2026-09-05) ────────────────
 
 export type BgvDomainMatch = "matched" | "mismatched" | "indeterminate";
@@ -1439,6 +1374,8 @@ export interface ConsentItemStatus extends ConsentCatalogueItem {
  *  what the server will record. */
 export interface AssessmentConsentTerms {
   text: string;
+  /** What the one tick also covers, shown beside it. */
+  statements: string[];
   consent_version: string;
   privacy_policy_version: string;
   terms_version: string;

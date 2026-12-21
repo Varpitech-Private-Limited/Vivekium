@@ -49,8 +49,8 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | File | Holds |
 |---|---|
 | [product/PRD.md](product/PRD.md) | Product requirements, current behaviour, with decided-pending sections labelled |
-| [product/LANDING_PAGE.md](product/LANDING_PAGE.md) | The landing page rule book of 2026-12-07: wording, sections, plans and prices, open items (decided, pending) |
-| [product/LEGAL_PAGES.md](product/LEGAL_PAGES.md) | The legal drafts: which set, conflicts to close, placeholders, checklist before publishing (decided, pending) |
+| [product/LANDING_PAGE.md](product/LANDING_PAGE.md) | The public site, from the owner's text and brief of 2026-12-21: wording, pages, visuals, plans and prices (built, not deployed) |
+| [product/LEGAL_PAGES.md](product/LEGAL_PAGES.md) | The Privacy Policy and Terms of 2026-12-21: source, versions, what changed, open points (built, not deployed) |
 | [product/Readypick Hiring Philosophy.md](product/Readypick%20Hiring%20Philosophy.md) | The Runbook, RPN-PHIL-001 v1.4. Owner-filed. Loaded by code at this path |
 | [decisions/REGISTER.md](decisions/REGISTER.md) | Every decision in force, with status and the Pending changes table |
 | [decisions/OPEN.md](decisions/OPEN.md) | Unresolved questions, accepted debt and contradictions found in audits |
@@ -85,6 +85,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [RETRIEVAL.md](spec/RETRIEVAL.md) | Candidate Retrieval (Yukti) and Evidence RAG: ownership and boundaries |
 | [CANDIDATE_COMMUNICATIONS.md](spec/CANDIDATE_COMMUNICATIONS.md) | Candidate identity, the idle rule, the application form, messages, the one email writer |
 | [CANDIDATE_DASHBOARD_SPECIFICATION.md](spec/CANDIDATE_DASHBOARD_SPECIFICATION.md) | The candidate list surface (owner-filed, rank 4) |
+| [INTELLIGENCE_DASHBOARD.md](spec/INTELLIGENCE_DASHBOARD.md) | The Intelligence Dashboard: seven sections, sources, rules, cost, accountability |
 | [PROJECT_EVIDENCE_INTELLIGENCE.md](spec/PROJECT_EVIDENCE_INTELLIGENCE.md) | Project evidence: pipeline, security, retention |
 | [BACKGROUND_WORK.md](spec/BACKGROUND_WORK.md) | Dispatch, routing, retries and schedules |
 | [HARNESS.md](spec/HARNESS.md) | RPN-HARNESS-001: scenarios, fault injection, replay, baselines |

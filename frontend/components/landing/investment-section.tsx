@@ -14,7 +14,7 @@ import { Band, BandHeading } from "./band";
  * candidate. Buy Now carries the plan id into registration.
  */
 
-export const EVERY_PLAN = ["Every feature on every plan.", "No seats. No limits on jobs, recruiters or candidates."] as const;
+const EVERY_PLAN = ["Every feature on every plan.", "No seats. No limits on jobs, recruiters or candidates."] as const;
 
 export const PLAN_TERMS =
   "Reports you have not used roll over for a maximum of three months after your purchase. When you have used your reports, you can renew the plan for another month, or move to a larger plan, at any time. The Trial is available once per company and is valid for 30 days.";
@@ -37,11 +37,11 @@ const PUBLISHED_PLANS: PlanRow[] = [
   { id: "pro", name: "Pro", reports: 550, price_inr: 242000, one_time: false, popular: false },
 ];
 
-/** Investment (/investment): plans and prices. */
+/** Plans & Pricing (/investment). */
 export function InvestmentSection() {
   return (
     <Band id="investment" tone="dark" labelledBy="investment-title">
-      <BandHeading as="h1" id="investment-title" title="Plans and prices">
+      <BandHeading as="h1" id="investment-title" title="Plans & Pricing">
         <p>
           Choose the plan that fits the number of candidates you expect to assess. Start with the Trial if you
           are new to Vivekium, and move to a larger plan whenever your needs grow. Every plan carries the full
@@ -50,7 +50,8 @@ export function InvestmentSection() {
       </BandHeading>
       <p className="mt-10 font-semibold text-ink">Prices, excluding GST</p>
       <PlanList />
-      <p className="mt-10 text-prose-lg text-ink">{PLAN_TERMS}</p>
+      <h2 className="mt-14 font-display text-title text-ink">How plan usage works</h2>
+      <p className="mt-4 text-prose-lg text-ink">{PLAN_TERMS}</p>
       <ul className="mt-6 grid gap-3 text-prose-lg text-ink md:grid-cols-2">
         {EVERY_PLAN.map((line) => (
           <li key={line} className="flex gap-3">

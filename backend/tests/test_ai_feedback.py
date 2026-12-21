@@ -16,7 +16,6 @@ from app.api import ai_feedback
 from app.core.db import superadmin_scope, tenant_scope
 from app.models.enums import Role
 from app.services import capabilities as caps
-from app.services.role_hierarchy import LEAF_ROLES
 from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
 
@@ -61,11 +60,14 @@ async def _count(tenant: uuid.UUID) -> int:
 
 
 def test_every_role_that_reads_the_analysis_may_give_feedback_but_a_leader() -> None:
-    """A leader writes their own Leadership Intelligence and nothing else (W-54)."""
+    """The leaders who write their own Leadership Intelligence write nothing
+    else (W-54)."""
     for role, grants in caps.DEFAULT_PERMISSION_MATRIX.items():
         if role is Role.bd:
             continue
-        reads = grants.get(caps.VIEW_REVIEW_SCREEN) and role not in LEAF_ROLES
+        reads = grants[caps.VIEW_CANDIDATE_REPORTS] and not grants[
+            caps.AUTHOR_LEADERSHIP_INTELLIGENCE
+        ]
         assert bool(grants.get(caps.GIVE_AI_FEEDBACK)) is bool(reads), role
     assert caps.GIVE_AI_FEEDBACK in caps.ALL_CAPABILITIES
 
@@ -85,6 +87,7 @@ async def test_feedback_is_words_stays_in_its_tenant_and_reaches_the_developers(
         assert not any(isinstance(value, (int, float)) for value in body.values())
 
         # The narrowest reader of the Analysis may say whether it was right.
+        await http.assign(home, "interview_manager", "interview_manager")
         api.acting_as("interview_manager", Role.interview_manager)
         whole = await api.http.post(url, json={"verdict": "Accurate"})
         assert whole.status_code == 201, whole.text

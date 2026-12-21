@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from fastapi import (
     APIRouter, Depends, Form, HTTPException, Query, status,
 )
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -82,10 +82,14 @@ from app.services import company_logo
 from app.services import credits
 from app.services import department_access
 from app.services import departments
+from app.services import hiring_approvals
+from app.services import job_access
 from app.services import job_assessment_retention
 from app.services import jd_generation
 from app.services import job_candidates
 from app.services import job_posting
+from app.services import intelligence_events, intelligence_requisitions
+from app.services import job_team
 from app.services import locks
 from app.services import candidate_identity
 from app.services import candidate_updates
@@ -307,6 +311,17 @@ def _attach_facts(out: JobDetailOut | PublicJobOut, job: Job, *, show_pay: bool 
         out.pay_min_inr = out.pay_max_inr = None
 
 
+async def _save_requisition(
+    session: AsyncSession, job: Job, user: CurrentUser, body: intelligence_requisitions.RequisitionIn
+) -> None:
+    try:
+        await intelligence_requisitions.save(session, job.id, body, actor_user_id=user.user_id)
+    except intelligence_requisitions.RequisitionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except intelligence_requisitions.RequisitionRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
 async def _may_edit_settings(session: AsyncSession, user: CurrentUser, job: Job) -> bool:
     from app.api.job_setup import _decide, _resource  # noqa: PLC0415  (job_setup imports this module)
 
@@ -348,7 +363,10 @@ async def _write_level_and_facts(
 async def _job_detail_out(session: AsyncSession, job: Job, user: CurrentUser) -> JobDetailOut:
     """JobDetailOut with the public URL and the resolved narrative sections."""
     out = JobDetailOut.model_validate(job)
-    _attach_facts(out, job, show_pay=await _may_edit_settings(session, user, job))
+    show_pay = await _may_edit_settings(session, user, job)
+    _attach_facts(out, job, show_pay=show_pay)
+    if show_pay:
+        out.requisition = await intelligence_requisitions.stated(session, job.id)
     out.jd_markdown = jd_markdown_for(job) or None
     _attach_public_url(out, job)
     _apply_posting_window(out, job)
@@ -362,14 +380,27 @@ async def _job_detail_out(session: AsyncSession, job: Job, user: CurrentUser) ->
     return out
 
 
-async def _can_see_pre_ratified(session: AsyncSession, user: CurrentUser) -> bool:
+#: Once approved, the requisition is HR's record.
+REQUISITION_REFUSAL = "Only HR may change an approved requisition"
+
+
+async def _may_edit_requisition(session: AsyncSession, user: CurrentUser, job_id: uuid.UUID) -> bool:
+    """Whoever writes the job states its requisition while it is a draft; after
+    approval only HR (`manage_intelligence_configuration`) changes it."""
+    access = await job_access.load(session, user)
+    if access.allows(caps.MANAGE_INTELLIGENCE_CONFIGURATION, job_id):
+        return True
+    if await intelligence_requisitions.is_approved(session, job_id):
+        return False
+    return access.allows(caps.EDIT_JOB_DESCRIPTION, job_id)
+
+
+def _can_see_pre_ratified(access: job_access.Access) -> bool:
     """# ASSUMPTION: visibility of pre-ratified jobs is capability-derived,
     not role-derived (claude.md rule 3). Whoever may create a job or publish a
-    draft must be able to read it before it is published; everyone else sees a
-    job only once ratified (FR-3.4)."""
-    return await rbac.has_capability(
-        session, user.tenant_id, user.role, caps.CREATE_JOB
-    ) or await rbac.has_capability(session, user.tenant_id, user.role, caps.PUBLISH_JOB)
+    draft must be able to read it before it is published, and so must everybody
+    on that job's team; anyone else sees a job only once ratified (FR-3.4)."""
+    return access.holds(caps.CREATE_JOB) or access.holds(caps.PUBLISH_JOB)
 
 
 async def _get_visible_job(
@@ -378,15 +409,16 @@ async def _get_visible_job(
     job = await session.get(Job, job_id)
     if job is None or job.tenant_id != user.tenant_id:  # defense in depth; RLS is the boundary
         raise HTTPException(status_code=404, detail="Job not found")
-    # The department boundary (spec 2.11): a job outside a Functional Head's
-    # department answers exactly like a job in another tenant.
-    if not department_access.in_scope(
-        await department_access.department_scope(session, user), job.department_id
-    ):
-        raise HTTPException(status_code=404, detail="Job not found")
+    # A job outside this person's reach answers like one in another tenant.
+    await job_access.require_job(session, user, job_id)
     # Terminal/HR-visibility marker is ratified_at, NOT the status value: a job
     # pending at an active "ratified" level also carries status ratified.
-    if job.ratified_at is None and not await _can_see_pre_ratified(session, user):
+    access = await job_access.load(session, user)
+    if (
+        job.ratified_at is None
+        and job_id not in access.assignments
+        and not _can_see_pre_ratified(access)
+    ):
         raise HTTPException(status_code=404, detail="Job not found")
     return job
 
@@ -443,11 +475,10 @@ async def create_job(
     naming the new flow (`schemas.jobs.JobCreateIn`), loud during the rolling
     deploy rather than a silently mislabelled draft.
 
-    THE CREATOR IS ASSIGNED. A Recruiter or Hiring Manager who creates a job
-    becomes its assigned Recruiter or Hiring Manager (`rbac.assign_creator`),
-    because every SCOPED cell of RBAC 24 reads `job_assignments` and nothing
-    else writes it: without this, the person who created a job could not
-    publish it or edit its skills.
+    THE CREATOR IS ON THE TEAM, in their own role (`job_team.assign_creator`):
+    somebody without company-wide reach would otherwise not see the job they
+    just made. Active colleagues named on the form join it too
+    (`job_team.sync_named`).
 
     THE SKILLS DRAFT STARTS HERE (CONTRACT v10). The JD is its one required
     input, so Sutra's draft is dispatched after the commit
@@ -563,6 +594,9 @@ async def create_job(
     await session.flush()
     await _write_level_and_facts(session, job, user, body, gate=False)  # owner W-61: the recruiter who creates the job states its pay and location; later edits are gated and the settings lock at the hiring manager's confirmation
 
+    if body.requisition is not None:
+        await _save_requisition(session, job, user, body.requisition)
+
     # Master Directive Part 2 section 5.1: EV_REQ_CREATED, emitted the moment
     # the requisition exists. Never allowed to fail the create (emit swallows).
     await telemetry_events.emit(
@@ -580,7 +614,8 @@ async def create_job(
         },
     )
 
-    await rbac.assign_creator(session, job, user.user_id, user.role)
+    await job_team.assign_creator(session, job, user)
+    await job_team.sync_named(session, job, user)
     await skills.after_jd_saved(session, job, actor_user_id=user.user_id)
     await record_action(
         session,
@@ -598,7 +633,10 @@ async def create_job(
     # Load the GENERATED posting-window columns before serialising, so the
     # serialiser never triggers a lazy load in the wrong greenlet.
     await session.refresh(job)
-    return _with_public_url(job)
+    out = _with_public_url(job)
+    if body.requisition is not None:
+        out.requisition = await intelligence_requisitions.stated(session, job.id)
+    return out
 
 
 # ── Create Job form data + the unified JD document (2026-07-28) ──────────────
@@ -682,6 +720,7 @@ async def save_jd_markdown(
             "new_length": len(document),
         },
     )
+    await intelligence_requisitions.record_changes(session, job.id, actor_user_id=user.user_id)
     await skills.after_jd_saved(session, job, actor_user_id=user.user_id)
     await invalidate_public_job(job.id)
     return await _job_detail_out(session, job, user)
@@ -746,7 +785,9 @@ async def publish_job(
     # writes. This second check asks the rows themselves, because a lifecycle
     # state is a stamp like any other and a timestamp is not evidence that
     # work happened (rule 8).
-    blocked = await _publication_blocked(session, job)
+    blocked = await _publication_blocked(
+        session, job
+    ) or await hiring_approvals.publication_refusal(session, job)
     if blocked:
         raise HTTPException(status_code=409, detail=blocked)
 
@@ -761,6 +802,9 @@ async def publish_job(
     # Publishing moves `posting_start_date`, which regenerates the two derived
     # window columns in the database. Same refresh as `renew_job` below.
     await session.refresh(job)
+    # The approval moment, the baseline and the position slots, unless an
+    # approval step already recorded them.
+    await intelligence_requisitions.approve(session, job.id, actor_user_id=user.user_id)
     await invalidate_public_job(job.id)
     # Every column in ONE insert (the 2026-09-20 audit_log rule).
     await record_action(
@@ -846,7 +890,7 @@ async def _publication_blocked(session: AsyncSession, job: Job) -> str | None:
 @router.post("/{job_id}/renew", response_model=PublishJobOut)
 async def renew_job(
     job_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.PUBLISH_JOB)),
+    user: CurrentUser = Depends(require_capability(caps.CLOSE_JOB)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> PublishJobOut:
     """Re-open an expired job for another fixed 30-day window.
@@ -881,6 +925,9 @@ async def renew_job(
     job.posting_start_date = now
     await session.flush()
     await session.refresh(job)  # pick up the regenerated end/grace columns
+    await intelligence_requisitions.reopen(
+        session, job.id, actor_user_id=user.user_id, reason="The posting was renewed"
+    )
     await invalidate_public_job(job.id)
     await audit(
         session,
@@ -906,7 +953,7 @@ async def renew_job(
 async def close_job(
     job_id: uuid.UUID,
     body: JobCloseIn,
-    user: CurrentUser = Depends(require_capability(caps.PUBLISH_JOB)),
+    user: CurrentUser = Depends(require_capability(caps.CLOSE_JOB)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> JobOut:
     """Workflow Gate 8: stop the posting because the requirement was met.
@@ -1249,14 +1296,14 @@ async def status_hygiene_precheck(
     return await status_hygiene.unresolved_summary(
         session,
         user.tenant_id,
-        department_scope=await department_access.department_scope(session, user),
+        scope=await job_access.scope(session, user, caps.VIEW_COMPANY_JOBS),
     )
 
 
 @router.post("/{job_id}/archive", response_model=JobOut)
 async def archive_job(
     job_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.CREATE_JOB)),
+    user: CurrentUser = Depends(require_capability(caps.DELETE_JOB)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> JobOut:
     """Safely close a job without deleting applications or audit history."""
@@ -1264,6 +1311,9 @@ async def archive_job(
     if job.archived_at is None:
         job.archived_at = datetime.now(timezone.utc)
         await session.flush()
+        await intelligence_events.on_job_stopped(
+            session, job.id, intelligence_requisitions.SLOT_JOB_ARCHIVED, actor_user_id=user.user_id
+        )
         await invalidate_public_job(job.id)
         await audit(
             session,
@@ -1279,13 +1329,18 @@ async def archive_job(
 @router.post("/{job_id}/restore", response_model=JobOut)
 async def restore_job(
     job_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.CREATE_JOB)),
+    user: CurrentUser = Depends(require_capability(caps.DELETE_JOB)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> JobOut:
     job = await _get_visible_job(session, user, job_id)
     if job.archived_at is not None:
         job.archived_at = None
         await session.flush()
+        if job.closed_at is None:
+            await intelligence_requisitions.reopen(
+                session, job.id, actor_user_id=user.user_id, reason="The job was restored"
+            )
+            await intelligence_events.on_restored(session, job_id=job.id)
         await invalidate_public_job(job.id)
         await audit(
             session,
@@ -1303,7 +1358,7 @@ async def list_jobs(
     include_archived: bool = Query(default=False),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=200),
-    user: CurrentUser = Depends(get_current_user),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> list[JobOut]:
     """One page of the tenant's jobs, newest first.
@@ -1314,14 +1369,12 @@ async def list_jobs(
     staying above any realistic single-screen need, and `skip` is there for the
     customers who outgrow it.
     """
-    scope = await department_access.department_scope(session, user)
+    scope = await job_access.scope(session, user, caps.VIEW_COMPANY_JOBS)
     stmt = (
         select(Job)
         .where(
             Job.tenant_id == user.tenant_id,
-            # The department boundary (spec 2.11): a Functional Head lists
-            # their own department's jobs and nothing else.
-            department_access.job_scope_clause(scope, Job.department_id),
+            scope.clause(Job),
         )
         # `id` makes the order total so a page boundary cannot drop a job that
         # shares a created_at with its neighbour.
@@ -1331,8 +1384,9 @@ async def list_jobs(
     )
     if not include_archived:
         stmt = stmt.where(Job.archived_at.is_(None))
-    if not await _can_see_pre_ratified(session, user):
-        stmt = stmt.where(Job.ratified_at.isnot(None))  # FR-3.4 (terminal marker)
+    access = await job_access.load(session, user)
+    if not _can_see_pre_ratified(access):  # FR-3.4 (terminal marker)
+        stmt = stmt.where(or_(Job.ratified_at.isnot(None), Job.id.in_(access.assignments)))
     rows = (await session.execute(stmt)).scalars().all()
     return [_with_public_url(j) for j in rows]
 
@@ -1340,7 +1394,7 @@ async def list_jobs(
 @router.get("/{job_id}", response_model=JobDetailOut)
 async def get_job(
     job_id: uuid.UUID,
-    user: CurrentUser = Depends(get_current_user),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> JobDetailOut:
     """Full JD for the job detail page, including the three narrative sections
@@ -1454,11 +1508,18 @@ async def patch_job(
         job.hiring_team_json = [
             member.model_dump(mode="json") for member in (body.hiring_team or [])
         ]
+        await job_team.sync_named(session, job, user)
     for key in _JD_SECTIONS:
         if key in sent:
             setattr(job, key, getattr(body, key))
 
     await session.flush()
+    if body.requisition is not None:
+        if not await _may_edit_requisition(session, user, job.id):
+            raise HTTPException(status_code=403, detail=REQUISITION_REFUSAL)
+        await _save_requisition(session, job, user, body.requisition)
+    else:
+        await intelligence_requisitions.record_changes(session, job.id, actor_user_id=user.user_id)
     await audit(
         session,
         tenant_id=user.tenant_id,
@@ -1537,6 +1598,13 @@ async def list_job_candidates(
         raise HTTPException(status_code=422, detail="Unknown pipeline stage.")
     if ai_match is not None and ai_match not in rating.GRADES:
         raise HTTPException(status_code=422, detail="Unknown AI Match grade.")
+    access = await job_access.load(session, user)
+    grades_visible = access.allows(caps.VIEW_CANDIDATE_RATINGS, job_id)
+    if ai_match is not None and not grades_visible:
+        # A filter answers "who has this grade" as plainly as the column does.
+        raise HTTPException(
+            status_code=403, detail=f"Missing capability: {caps.VIEW_CANDIDATE_RATINGS}"
+        )
     job = await _get_visible_job(session, user, job_id)
     grade = job.assessment_grade or "non_managerial"
     result = await job_candidates.ranked_candidates(
@@ -1551,6 +1619,8 @@ async def list_job_candidates(
         status_filter=stage,
         grade_filter=ai_match,
         name_filter=search,
+        grades_visible=grades_visible,
+        bgv_visible=access.allows(caps.VIEW_BGV, job_id),
     )
     return RankedCandidatesOut(
         job_id=job.id,

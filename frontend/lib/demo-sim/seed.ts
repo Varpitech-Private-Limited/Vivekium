@@ -5,7 +5,8 @@ import { PROGRESS_FLAGS, type BDLead, type BDSocialSource } from "@/lib/bd-types
 import { mustHaveEvidence, withMustHaves } from "./assessment";
 import resume from "./resume.json";
 import { bookingsSeed } from "./bookings";
-import { WORKSPACE_PERSONAS, createWorkspaceSeed } from "./seed-workspace";
+import { seedIntelligence } from "./seed-intelligence";
+import { WORKSPACE_PERSONAS, accessSeed, createWorkspaceSeed } from "./seed-workspace";
 import { hiringEmails, hiringJobs, hiringSeed, withAnswers } from "./seed-hiring";
 import {
   PARAMETERS,
@@ -313,6 +314,7 @@ export function createSeed(now: Date = new Date()): DemoState {
   return {
     version: 2,
     ...createWorkspaceSeed(daysAgo),
+    access: accessSeed(daysAgo),
     session: { candidate: JOHN, company: "p-owner", bd: "p-bd", provider: "p-provider" },
     personas: [
       { id: JOHN, portal: "candidate", name: "John Doe", role: "Candidate", email: john, organisation: "Looking for a role", about: "Applies to jobs, takes the assessment and follows every update." },
@@ -335,6 +337,7 @@ export function createSeed(now: Date = new Date()): DemoState {
     jobs: [...jobs, ...hiringJobs(daysAgo)],
     hiring,
     bookings: bookingsSeed(now),
+    intelligence: seedIntelligence(),
     candidates,
     applications: graded(withAnswers([
       application("app-john-backend", "job-backend", JOHN, "Action needed", 4),

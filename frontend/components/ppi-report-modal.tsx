@@ -39,6 +39,7 @@ import { Download, Loader2, Lock } from "lucide-react";
 
 import { apiGet } from "@/lib/api";
 import { downloadFile } from "@/lib/download";
+import { CAP } from "@/lib/permissions";
 import { ErrorState, LoadingText } from "@/components/page-primitives";
 import { useToast } from "@/components/ui/toast";
 import {
@@ -74,12 +75,15 @@ export function PPIReportModal({
   linkId,
   candidateName,
   jobTitle,
+  can,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   linkId: string | null;
   candidateName: string;
   jobTitle?: string | null;
+  /** What the reader may do on this job: reading a report is not downloading it. */
+  can: (capability: string) => boolean;
 }) {
   const { toast } = useToast();
   // The access panel and BGV section answer separately from the report, so
@@ -112,7 +116,8 @@ export function PPIReportModal({
     }
   };
 
-  const downloadButton = (
+  const canDownload = can(CAP.downloadReports);
+  const downloadButton = canDownload ? (
     <Button size="sm" variant="outline" disabled={downloading} onClick={() => void downloadPdf()}>
       {downloading ? (
         <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
@@ -121,7 +126,7 @@ export function PPIReportModal({
       )}
       Download PDF
     </Button>
-  );
+  ) : null;
 
   React.useEffect(() => {
     citationsRequest.current = null;
@@ -188,7 +193,7 @@ export function PPIReportModal({
                 </p>
               ) : null}
             </div>
-            {linkId && report ? (
+            {canDownload && linkId && report ? (
               report.report_download_allowed === false ? (
                 // No dead button: the candidate chose view-only retention, so
                 // the server answers 403 to the PDF route. Say why instead.
@@ -222,10 +227,13 @@ export function PPIReportModal({
         ) : error ? (
           <ErrorState title="Report unavailable" description={error} />
         ) : report ? (
-          <FunctionalSkillsReportView report={report} loadCitations={loadCitations} />
+          <FunctionalSkillsReportView
+            report={report}
+            loadCitations={can(CAP.viewDetailedAnalysis) ? loadCitations : undefined}
+          />
         ) : null}
 
-        {open && linkId ? <ReportAccessPanel linkId={linkId} onLoad={setAccess} /> : null}
+        {open && linkId ? <ReportAccessPanel linkId={linkId} can={can} onLoad={setAccess} /> : null}
 
         {/* Assessment video (2026-09-05 dashboard/video spec section 20).
             BESIDE the report, never inside it: the V-HINT Analysis's section
@@ -233,7 +241,7 @@ export function PPIReportModal({
             consented artifact whose availability changes over time. Rendered
             from its own live metadata route even while the report itself
             failed to load, because the video question is independent. */}
-        {!loading && linkId ? <AssessmentVideoSection linkId={linkId} /> : null}
+        {!loading && linkId && can(CAP.viewDetailedAnalysis) ? <AssessmentVideoSection linkId={linkId} canDownload={canDownload} /> : null}
       </DialogContent>
     </Dialog>
   );

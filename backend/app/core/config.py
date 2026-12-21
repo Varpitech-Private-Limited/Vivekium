@@ -878,15 +878,15 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-21"
-    assessment_privacy_policy_version: str = "2026-09-05"
-    assessment_terms_version: str = "2026-12-21"
+    assessment_consent_version: str = "2026-12-21.2"
+    assessment_privacy_policy_version: str = "2026-12-21"
+    assessment_terms_version: str = "2026-12-21.2"
     #: ONE agreement since 2026-12-21 (owner, walkthrough line 1246): a single
-    #: tick on this sentence. What the session collects (the recording, the
-    #: transcription, the paste rule) and the employer's download of the
-    #: reports for this job only (V-HINT spec section 12) are stated in the
-    #: Terms of Service it names (`/terms`, "Assessments"), so the terms
-    #: version stamped beside it is what settles a dispute.
+    #: tick on this sentence. The Terms and the Privacy Policy it names are
+    #: `frontend/lib/legal/documents.ts`; a change to that text moves the
+    #: version above. What the tick records and the Terms do not say is shown
+    #: beside it (`assessment_consent.STATEMENTS`); a change to the sentence or
+    #: to those statements moves `assessment_consent_version`.
     assessment_consent_text: str = "I agree to Vivekium's Terms of Service and Privacy Policy."
     # ── The session recording: ceilings and processing knobs ────────────────
     # Every ceiling is a setting, never a literal in the pipeline (same rule

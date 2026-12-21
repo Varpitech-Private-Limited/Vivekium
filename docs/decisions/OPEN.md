@@ -1,6 +1,6 @@
 # Open technical work and debt
 
-**Status:** current. **Reviewed:** 2026-12-14. Two owner questions are open: O-J4 and O-J5 (O-J1 to O-J3 were answered on 2026-12-16, W-48, W-49, W-51), from the owner's Join and Stay document of 2026-12-11 (register rows V-53 to V-58). Every other owner question was answered and is recorded in [REGISTER.md](REGISTER.md). The rest of this page lists technical work and debt that no owner answer decides.
+**Status:** current. **Reviewed:** 2026-12-14. Seven owner questions are open: O-J4, O-J5, O-V1, O-L1, O-A1, O-A2 and O-I1 (O-J1 to O-J3 were answered on 2026-12-16, W-48, W-49, W-51), from the owner's Join and Stay document of 2026-12-11 (register rows V-53 to V-58). Every other owner question was answered and is recorded in [REGISTER.md](REGISTER.md). The rest of this page lists technical work and debt that no owner answer decides.
 **Rule:** an item here is not decided and is never approved. When the work is done, move the outcome to [REGISTER.md](REGISTER.md) or to [../history/RULINGS.md](../history/RULINGS.md) and delete the row here.
 
 ## Owner questions
@@ -11,6 +11,10 @@ Each is built with the default beside it, and that default is labelled as a defa
 |---|---|---|
 | O-J4 | The founder re-measures the cost per report with the added questions before launch. | Not measured. |
 | O-J5 | The founder checks the finished product and the sample page against the landing page wording. | Not checked. |
+| O-L1 | A lawyer reviews the Privacy and Terms text of 2026-12-21 (W-82), above all the 7-day refund window, the liability cap, the marketing email clause, and the promises the old text made and this one does not (LEGAL_PAGES.md). | Published as the owner wrote it. |
+| O-A1 | May a Recruiter edit the evaluation skills? The owner's matrix marks it L; the older rule says never. | Never. |
+| O-A2 | Should a job team member be limited to named candidates or report sections (specification section 7, "Scope")? It has to hold in every list, count, report and PDF. | Not built; the server refuses a scope. |
+| O-I1 | Which grade words count as a positive joining or stay prediction, and where do post-joining performance facts come from? | Each company's HR states the words; Quality of Hire is not calculated. |
 | O-V1 | V-16 lists "Vivekium Profile" as a retired name for the report. In the product it names something else: the candidate dashboard's evidence panel, which `services/dashboard.py` and its tests keep apart from the report. Rename the panel, and to what? | The panel keeps the name Vivekium Profile. |
 
 ## A. Unresolved technical work

@@ -1,182 +1,241 @@
 import Link from "next/link";
+import {
+  Building2,
+  ClipboardList,
+  FileSearch,
+  FileText,
+  MessagesSquare,
+  RefreshCw,
+  Scale,
+  Target,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
 import { Band, BandHeading } from "./band";
 import { CompareTable } from "./compare-table";
+import { ReportPreview } from "./report-preview";
+import { StepExplorer } from "./step-explorer";
+import { ActivityGlyph, ContextArt } from "./visuals";
 
-const BEFORE_AFTER = [
-  [
-    "Shortlisting",
-    "Recruiters read every CV by hand and filter on keywords that miss good people and let weak ones through.",
-    "Every resume is matched to your job description, and an AI pre-assessment matches each applicant to the role before your team spends time on them.",
-  ],
-  [
-    "Assessment",
-    "Generic tests and screening calls that look the same for a junior analyst and a business head.",
-    "An AI assessment built for the role and its level, so each candidate is assessed on what matters for that position.",
-  ],
-  [
-    "What leaders read",
-    "A ranking or a score with no explanation, and a CV they have to interpret themselves.",
-    "A V-HINT Analysis: an Overall analysis, four parameters, the facts for the decision and a suggested next round.",
-  ],
-  [
-    "Background checks",
-    "Run separately, weeks later, often after an offer has already gone out.",
-    "Background verification status sits inside the same report as the analysis.",
-  ],
-  [
-    "The decision",
-    "Made on instinct, the last interview and whoever spoke most convincingly.",
-    "Made by your people, on evidence they can read, question and defend.",
-  ],
+const PROCESS = [
+  {
+    icon: <Building2 />,
+    label: "Understand",
+    title: "Understand the business context",
+    body: "The process establishes the organisational context and the outcomes the business needs to achieve, so Human Intelligence is considered against the direction of the organisation.",
+  },
+  {
+    icon: <Target />,
+    label: "Define",
+    title: "Translate needs into role expectations",
+    body: "The organisational context is translated into a clear view of the opportunity, its responsibilities and the expectations that matter for success.",
+  },
+  {
+    icon: <ClipboardList />,
+    label: "Prepare",
+    title: "Build the assessment framework",
+    body: "A relevant evaluation framework is prepared so that the intelligence gathered is connected to the opportunity rather than a generic checklist.",
+  },
+  {
+    icon: <MessagesSquare />,
+    label: "Engage",
+    title: "Engage and understand the individual",
+    body: "Candidate interaction is designed to explore relevant experience, capabilities and examples, with follow-up exploration where further understanding is needed.",
+  },
+  {
+    icon: <Scale />,
+    label: "Analyse",
+    title: "Analyse alignment and contribution",
+    body: "Information gathered is considered against the opportunity and organisational context, identifying areas of alignment, strengths, gaps and questions for further consideration.",
+  },
+  {
+    icon: <FileSearch />,
+    label: "Examine",
+    title: "Bring evidence into the picture",
+    body: "Relevant information and available evidence are considered to help distinguish supported observations from matters that need further validation.",
+  },
+  {
+    icon: <FileText />,
+    label: "Synthesise",
+    title: "Present the V-HINT Analysis",
+    body: "The connected intelligence is brought together in a structured report, with an overall view, supporting insights and considerations for human decision-makers.",
+  },
+  {
+    icon: <RefreshCw />,
+    label: "Continuous",
+    title: "Human decisions. Organisational learning",
+    body: "Vivekium informs the process. The organisation retains decision-making accountability and can use outcomes to improve future understanding.",
+  },
 ] as const;
 
-const JOURNEY = [
-  {
-    title: "Define the role with your leaders",
-    body: "Tell Vivekium about your business, the function and the role: what it is accountable for, what good performance looks like and where the business is heading. Your team reviews and confirms the role. Nothing reaches a candidate until you do.",
-  },
-  {
-    title: "Match every resume to the job description",
-    body: "Each resume is matched against your job description, and an AI pre-assessment matches every applicant to the role itself. Your team sees at once who is worth taking forward, and why, without reading every CV by hand.",
-  },
-  {
-    title: "Assess each shortlisted candidate",
-    body: "Shortlisted candidates take an AI assessment built for your role and its level. Each candidate's V-HINT Analysis is unique to that person and that role, so two candidates for the same position never receive the same assessment.",
-  },
-  {
-    title: "Read the V-HINT Analysis",
-    body: "For each candidate you receive one report: the Overall analysis, a grade for each of the four parameters, the facts for the decision, Join and Stay, and the background verification status.",
-  },
-  {
-    title: "Decide with your people",
-    body: "Your leaders read the evidence, challenge it and make the call. Vivekium informs every decision. Your people make it.",
-  },
+const APPROACHES = [
+  ["Focuses on automating activities and workflows.", "Focuses on applying intelligence to organisational problems."],
+  [
+    "Emphasises speed, productivity and process execution.",
+    "Emphasises understanding people in the context of organisational needs.",
+  ],
+  ["Connects tasks, tools and workflows.", "Connects relevant human evidence to meaningful organisational decisions."],
 ] as const;
 
 const CONTENTS = [
-  ["Overall analysis", "How well the candidate matches the role, with a suggested next round."],
-  ["Four parameters", "Job-based requirements, Functional alignment, Business match and Performance outcomes, each graded and explained."],
-  ["Facts for the decision", "Pay, notice period, location and the other facts that decide whether an offer can work."],
-  ["Join and Stay", "How likely the candidate is to accept an offer and to stay in the role."],
-  ["Background verification", "The status of the candidate's background verification, in the same report."],
-  ["Unique to the candidate", "Every analysis is written for one person and one role, never from a template."],
+  ["Job-based Requirements", "Understand role-related capabilities and relevant evidence."],
+  ["Functional Alignment", "Understand relevant functional experience and contribution."],
+  ["Business Match", "Consider the relationship between an individual's experience and organisational context."],
+  ["Performance Outcomes", "Examine relevant achievements and outcome-related evidence."],
+  ["Join & Stay", "A distinct view of considerations associated with joining and sustained employment."],
+  ["Decision Support", "Bring relevant insights into a clear, human-led decision process."],
 ] as const;
 
-/** Why appointments go wrong, and what changes with Vivekium. */
-export function ProblemSection() {
+const SAMPLE_TEXT = {
+  job: "Relevant understanding of the capabilities and experience associated with the opportunity.",
+  function: "Relevant functional experience and the contribution an individual may bring to the work.",
+  business: "Consideration of the individual's experience in the context of the organisation and its direction.",
+  outcomes: "Relevant achievements, contributions and outcome-related evidence.",
+};
+
+/** The connected process, one stage at a time (V02). */
+export function ProcessSection() {
   return (
-    <Band tone="surface" labelledBy="problem-title">
-      <BandHeading id="problem-title" title="Why the right appointment is so hard to make">
+    <Band tone="surface" labelledBy="process-title">
+      <BandHeading id="process-title" title="A connected process. A more complete view of Human Intelligence">
         <p>
-          A CV tells you what a person has done. It does not tell you whether they fit what your business needs
-          now, how they work inside a function like yours, or what they are likely to deliver once they join.
-          Recruiters spend days screening, interview panels start from zero, and leaders are asked to decide with
-          little more than a shortlist and a feeling. When an appointment goes wrong, the cost is months of lost
-          work, a team that has to absorb it, and a search that starts again.
+          Vivekium connects organisational context, relevant expectations, individual information and supporting
+          evidence into a connected Human Intelligence process. The resulting insights are consolidated through V-HINT
+          Analysis to support informed human decisions.
         </p>
+      </BandHeading>
+      <div className="mt-12">
+        <StepExplorer caption="The Vivekium process" steps={PROCESS} />
+      </div>
+    </Band>
+  );
+}
+
+/** People read in context rather than as profiles. */
+export function StartingPoint() {
+  return (
+    <Band tone="canvas" labelledBy="starting-title">
+      <div className="grid gap-12 min-[1024px]:grid-cols-[minmax(0,1.1fr)_minmax(0,.9fr)] min-[1024px]:items-center min-[1024px]:gap-16">
+        <div>
+          <BandHeading id="starting-title" title="People are more than profiles. Decisions need more than automation">
+            <p>
+              Organisations need to understand people in the context of what the business is becoming, not simply
+              process applications faster. Vivekium brings a broader Human Intelligence perspective to decisions about
+              people.
+            </p>
+          </BandHeading>
+          <Button asChild size="xl" variant="outline" className="mt-8">
+            <Link href="/why#how-it-works">How Vivekium Works</Link>
+          </Button>
+        </div>
+        <ContextArt />
+      </div>
+    </Band>
+  );
+}
+
+/** Automating activity beside applying intelligence (V03). */
+export function DistinctionSection() {
+  return (
+    <Band tone="surface" labelledBy="distinction-title">
+      <BandHeading id="distinction-title" title="From automating activities to applying intelligence">
         <p>
-          Vivekium changes what reaches your leaders. Instead of a pile of CVs and a ranking with no reasons, they
-          receive a considered analysis of each candidate against the role, the function and the business, ready
-          before any interview.
+          Agentic AI describes how AI systems can act. Applied AI describes the purposeful application of AI to a
+          real-world problem. Vivekium&apos;s proposition is centred on the latter.
         </p>
       </BandHeading>
       <div className="mt-12">
         <CompareTable
-          caption="How filling a role changes with Vivekium"
-          columns={["Area", "Without Vivekium", "With Vivekium"]}
-          rows={BEFORE_AFTER}
+          caption="The distinction"
+          columns={[
+            { name: "Automation-led Agentic AI approach", art: <ActivityGlyph connected={false} /> },
+            { name: "Vivekium's Applied AI approach", art: <ActivityGlyph connected /> },
+          ]}
+          rows={APPROACHES}
         />
       </div>
     </Band>
   );
 }
 
-/** The customer's view of a role, from definition to decision. */
-export function JourneySection() {
-  return (
-    <Band tone="canvas" labelledBy="journey-title">
-      <BandHeading id="journey-title" title="How a role moves through Vivekium">
-        <p>
-          Vivekium works alongside the way your company already fills roles. Your team stays in charge at every
-          point: you define the role, you confirm it, and you make the decision. Vivekium does the reading,
-          matching and assessing in between, so that every candidate who reaches your leaders arrives with a
-          complete, comparable analysis.
-        </p>
-      </BandHeading>
-      <ol aria-label="How a role moves through Vivekium" className="mt-12">
-        {JOURNEY.map((step, i) => (
-          <li
-            key={step.title}
-            className="relative grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-5 pb-10 last:pb-0 md:grid-cols-[2.75rem_minmax(0,22rem)_minmax(0,1fr)] md:gap-x-8"
-          >
-            {i < JOURNEY.length - 1 ? (
-              <span aria-hidden="true" className="absolute bottom-0 left-[1.375rem] top-11 w-px bg-border" />
-            ) : null}
-            <span
-              aria-hidden="true"
-              className="relative grid h-11 w-11 place-items-center rounded-full border border-ink bg-canvas font-semibold text-ink"
-            >
-              {i + 1}
-            </span>
-            <h3 className="pt-2 font-display text-subheading text-ink">{step.title}</h3>
-            <p className="col-start-2 mt-2 text-prose-lg text-ink md:col-start-3 md:mt-0 md:pt-2">{step.body}</p>
-          </li>
-        ))}
-      </ol>
-    </Band>
-  );
-}
-
-/** What the V-HINT Analysis holds, with the way into /report. */
+/** What the V-HINT Analysis holds beside an illustrative one, with the way into /report. */
 export function ReportTeaser() {
   return (
     <Band tone="dark" labelledBy="teaser-title">
-      <BandHeading id="teaser-title" title="Everything your leaders need to decide, in one report">
+      <BandHeading id="teaser-title" title="A structured view of Human Intelligence">
         <p>
-          The V-HINT Analysis is the document your leaders read before they meet a candidate. It brings together
-          everything that matters for the decision, graded consistently across candidates so that a shortlist can
-          be compared fairly, and written so that a CEO, a functional head and a recruiter can all act on it.
+          A decision-support report that brings together relevant dimensions of an individual in the context of an
+          opportunity.
         </p>
       </BandHeading>
-      <dl className="mt-12 grid border-t border-border sm:grid-cols-2 lg:grid-cols-3">
-        {CONTENTS.map(([term, detail]) => (
-          <div key={term} className="border-b border-border py-6 sm:pr-8">
-            <dt className="font-display text-subheading text-ink">{term}</dt>
-            <dd className="mt-2 text-ink">{detail}</dd>
-          </div>
-        ))}
-      </dl>
-      <Link
-        href="/report"
-        className="band-cta mt-10 inline-flex min-h-11 items-center justify-center rounded-lg px-6 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
-      >
-        Explore the V-HINT Analysis
-      </Link>
+      <div className="mt-12 grid gap-12 min-[1024px]:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)] min-[1024px]:gap-16">
+        <div>
+          <dl className="border-t border-border">
+            {CONTENTS.map(([term, detail]) => (
+              <div key={term} className="border-b border-border py-5">
+                <dt className="font-display text-heading text-ink">{term}</dt>
+                <dd className="mt-1 text-ink">{detail}</dd>
+              </div>
+            ))}
+          </dl>
+          <Link
+            href="/report"
+            className="band-cta mt-8 inline-flex min-h-11 items-center justify-center rounded-lg px-6 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+          >
+            See the V-HINT Analysis
+          </Link>
+        </div>
+        <ReportPreview
+          className="self-start"
+          parameters={SAMPLE_TEXT}
+          heading={
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-display text-title-sm">V-HINT Analysis</p>
+              <span className="rounded-full border border-border px-3 py-0.5 text-body-sm">Illustrative report</span>
+            </div>
+          }
+        />
+      </div>
     </Band>
   );
 }
 
-/** The closing action, shared by every marketing page. */
-export function CtaBand() {
+/** Who Vivekium is for. */
+export function OrganisationsSection() {
+  return (
+    <Band tone="canvas" labelledBy="organisations-title">
+      <BandHeading id="organisations-title" title="Human Intelligence is an organisational consideration">
+        <p>
+          Vivekium is designed for organisations seeking a deeper understanding of people, not only for HR teams
+          managing recruitment activity. Its ambition is to support more informed people-related decisions across the
+          organisation.
+        </p>
+      </BandHeading>
+      <Button asChild size="xl" variant="outline" className="mt-8">
+        <Link href="/company">About Vivekium</Link>
+      </Button>
+      <p className="mt-14 border-t border-ink pt-8 font-display text-title text-ink sm:text-2xl">
+        “Applied AI informs the decision. People make it.”
+      </p>
+    </Band>
+  );
+}
+
+/** The closing action, shared by every marketing page. A page may name its own actions. */
+export function CtaBand({ children }: { children?: React.ReactNode }) {
   return (
     <Band tone="surface" labelledBy="cta-title">
       <div className="grid gap-8 min-[1024px]:grid-cols-[minmax(0,1fr)_auto] min-[1024px]:items-end">
-        <BandHeading id="cta-title" title="See Vivekium on a role you are filling">
-          <p>
-            Book a product demo with the Vivekium team. We walk you through the platform and a V-HINT Analysis,
-            and answer your questions about your roles, your team and your plans.
-          </p>
+        <BandHeading id="cta-title" title="See Vivekium in context">
+          <p>Explore the approach and the V-HINT Analysis with the Vivekium team.</p>
         </BandHeading>
         <div className="flex flex-wrap gap-3">
-          <Button asChild size="xl">
-            <Link href="/demo">Book a demo</Link>
-          </Button>
-          <Button asChild size="xl" variant="outline">
-            <Link href="/investment">See plans</Link>
-          </Button>
+          {children ?? (
+            <Button asChild size="xl">
+              <Link href="/demo">Book a demo</Link>
+            </Button>
+          )}
         </div>
       </div>
     </Band>

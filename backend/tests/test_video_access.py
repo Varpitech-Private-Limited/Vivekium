@@ -188,13 +188,13 @@ def test_no_bucket_or_object_key_field_in_any_video_response_schema() -> None:
                 assert term not in lowered, f"{model.__name__}.{name}"
 
 
-def test_every_video_route_is_gated_on_view_review_screen() -> None:
-    """The capability that opens the transcript and the V-HINT Analysis gates the
-    video too: reading the grade's evidence and watching it are one grant."""
+def test_watching_and_downloading_a_video_are_separate_permissions() -> None:
+    """The capability that opens the transcript opens the recording; keeping a
+    copy of it is a download, like the report's."""
     source = (BACKEND / "app" / "api" / "videos.py").read_text(encoding="utf-8")
-    routes = source.count("@router.")
-    assert routes == 3
-    assert source.count("require_capability(caps.VIEW_REVIEW_SCREEN)") == routes
+    assert source.count("@router.") == 3
+    assert source.count("require_capability(caps.VIEW_DETAILED_ANALYSIS)") == 2
+    assert source.count("require_capability(caps.DOWNLOAD_REPORTS)") == 1
 
 
 def test_the_metadata_path_touches_no_media_and_no_object_store() -> None:
@@ -676,9 +676,9 @@ def test_every_video_route_asks_for_the_hiring_team() -> None:
 async def test_a_recruiter_not_assigned_to_the_job_cannot_watch_it(
     monkeypatch,
 ) -> None:
-    """`view_review_screen` is SCOPED for the Recruiter (RBAC 24). Holding it
-    on SOME job is not holding it on this one, so an unassigned Recruiter in
-    the SAME tenant is refused with a 403, before any URL is minted."""
+    """Holding a permission on SOME job is not holding it on this one, so for an
+    unassigned Recruiter in the SAME tenant the recording does not exist (404),
+    and no URL is minted."""
     from fastapi import HTTPException
 
     from app.api import videos as mod
@@ -694,14 +694,14 @@ async def test_a_recruiter_not_assigned_to_the_job_cannot_watch_it(
                     download_consent=True, assigned=False)
         with pytest.raises(HTTPException) as metadata:
             await _metadata(fx, factory)
-        assert metadata.value.status_code == 403
+        assert metadata.value.status_code == 404
         async with factory() as s:
             async with superadmin_scope(s):
                 with pytest.raises(HTTPException) as preview:
                     await mod.request_video_preview(
                         fx.link_id, user=_user(fx), session=s
                     )
-        assert preview.value.status_code == 403
+        assert preview.value.status_code == 404
         assert calls == [], "a URL was minted for a refused request"
     finally:
         await _cleanup(factory, fx)

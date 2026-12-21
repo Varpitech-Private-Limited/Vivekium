@@ -2,7 +2,7 @@
 // rules (docs/ROLES.md), reports and plans, leadership input, documents and
 // support. Every function edits the draft it is given. One that the server
 // would refuse throws, and `act` then saves nothing.
-import { COMPANY_ROLE_LABELS, manageableRoles, requiresDepartment, seatTitle } from "@/lib/staff-roles";
+import { COMPANY_ROLE_LABELS, LEADERSHIP_ROLES, manageableRoles, requiresDepartment, seatTitle } from "@/lib/staff-roles";
 import type { ComplianceDocumentType, ComplianceSlot, StaffRole, SupportMessage, SupportThreadStatus } from "@/lib/types";
 import { sendEmail } from "./actions";
 import { PLANS, ROLLOVER_MONTHS, TRIAL_DAYS, addMonths, blankWorkspace, gstOn, planExpiry } from "./seed-workspace";
@@ -157,72 +157,87 @@ export function refuse(message: string): never {
 
 /* Permissions */
 
-const OWNER: CompanyRole[] = ["client"];
-const HEADS: CompanyRole[] = [...OWNER, "recruitment_manager", "hr_manager"];
-const TO_RECRUITER: CompanyRole[] = [...HEADS, "recruiter"];
-const TEAM: CompanyRole[] = [...TO_RECRUITER, "hiring_manager"];
-const SKILLS: CompanyRole[] = [...HEADS, "hiring_manager"];
-const CHAIN: CompanyRole[] = [...TEAM, "interview_manager"];
 const TOP: CompanyRole[] = ["ceo", "md"];
-const EVERYONE: CompanyRole[] = [...CHAIN, ...TOP, "functional_head"];
+/** The columns of `GRANTS`. */
+export const ROLE_COLUMNS: CompanyRole[] = [
+  "client", "recruitment_manager", "hr_manager", "recruiter", "hiring_manager", "interview_manager", "ceo", "md", "functional_head", "chro", "cxo", "coordinator", "bgv_officer",
+];
 
-/** Who holds each permission by default. A test reads docs/ROLES.md and fails when the two differ. */
-export const GRANTS: Record<string, readonly CompanyRole[]> = {
-  manage_staff: HEADS,
-  edit_job_description: TEAM,
-  create_job: TEAM,
-  add_compensation: TEAM,
-  view_databank: TEAM,
-  upload_resumes: TEAM,
-  trigger_matching: TEAM,
-  send_outreach: TEAM,
-  view_review_screen: EVERYONE,
-  decide_profile: TO_RECRUITER,
-  schedule_interviews: TEAM,
-  update_pipeline_status: TO_RECRUITER,
-  view_dashboard: EVERYONE,
-  edit_company_profile: TEAM,
-  publish_job: ["client", "recruiter"],
-  manage_compliance_documents: TEAM,
-  view_bgv: [...TEAM, ...TOP],
-  manage_bgv: TEAM,
-  use_conversations: TEAM,
-  manage_billing: TEAM,
-  view_billing: [...TEAM, ...TOP],
-  view_company_jobs: EVERYONE,
-  edit_must_have_skills: SKILLS,
-  edit_nice_to_have_skills: SKILLS,
-  edit_behavioural_competencies: SKILLS,
-  edit_job_philosophy: SKILLS,
-  edit_evaluation_rubrics: SKILLS,
-  finalize_role_definition: SKILLS,
-  reject_jd: HEADS,
-  add_team_review_remark: CHAIN,
-  view_candidate_reports: EVERYONE,
-  view_candidate_ratings: EVERYONE,
-  assign_roles: HEADS,
-  integrity_disposition: HEADS,
-  view_intelligence_dashboards: [...TEAM, ...TOP],
-  open_support_threads: CHAIN,
-  retrieve_disputed_assessment: OWNER,
-  view_staff: [...TO_RECRUITER, ...TOP],
-  view_compliance_documents: [...TEAM, ...TOP],
-  author_leadership_intelligence: [...TOP, "functional_head"],
-  view_leadership_intelligence: [...OWNER, ...TOP],
-  give_ai_feedback: CHAIN,
-  transfer_ownership: OWNER,
-  view_staff_audit: HEADS,
-  manage_departments: OWNER,
-  connect_own_mailbox: EVERYONE,
+/**
+ * Who holds each permission: a copy of `_MATRIX` in the server's
+ * `services/capabilities.py`. A capital letter is on by default, a small one can
+ * be granted, and "-" or "!" can never be given to that role.
+ * A test reads docs/ROLES.md and fails when the two differ.
+ */
+export const GRANTS: Record<string, string> = {
+  manage_staff: "A A A - - - - - - - - - -",
+  assign_roles: "A A A - - - - - - - - - -",
+  transfer_ownership: "A - - - - - - - - - - - -",
+  view_staff: "A A A A o o A A o A o o o",
+  view_staff_audit: "A A A o o o o o o o o o o",
+  manage_departments: "A o o o o o o o o o o o o",
+  edit_company_profile: "A A A A A o o o o o o o o",
+  manage_compliance_documents: "A A A A A o o o o o o o o",
+  view_compliance_documents: "A A A A A o A A o o o o o",
+  manage_billing: "A A A A A o o o o o o o o",
+  view_billing: "A A A A A o A A o o o o o",
+  open_support_threads: "A A A A A A o o o A A A A",
+  connect_own_mailbox: "A A A A A A A A A A A A A",
+  author_leadership_intelligence: "o o o o o o A A A o o o o",
+  view_leadership_intelligence: "A o o o o o A A o o o o o",
+  create_job: "A A A A C - - - - A o - -",
+  view_company_jobs: "A A A A A A A A A A A A A",
+  view_all_jobs: "A A A o o - o o A A o o o",
+  edit_job_description: "A A A D S - - - - A s - -",
+  add_compensation: "A A A A A o o o o A o o o",
+  delete_job: "A S A S - - - - - A - - -",
+  assign_recruiter: "A A A - - - - - - A - - -",
+  assign_hiring_manager: "A A A S - - - - - A - - -",
+  manage_job_team: "A A A s s - - - - A - - -",
+  approve_requisition: "A A A - S - S S - A S - -",
+  publish_job: "X A A S - - - - - A - - -",
+  close_job: "A A A S s - - - - A - - -",
+  reject_jd: "A A A - ! - - - - A - - -",
+  view_databank: "A A A A A o o o o A o o o",
+  trigger_matching: "A A A A A o o o o o o o o",
+  upload_resumes: "A A S S S - - - - s - - -",
+  view_review_screen: "A A A S S S s s A A s S S",
+  delete_profile: "A S A S - - - - - A - - -",
+  decide_profile: "A A S S S - - - - s s - -",
+  update_pipeline_status: "A A S S s - - - - s - s -",
+  download_profiles: "A A s S s - - - - s - - -",
+  share_profiles: "A s s s s - - - - s - - -",
+  view_candidate_communication: "A A S S S - - - - s - S -",
+  use_conversations: "A A - S S - - - - - - S -",
+  send_outreach: "A A - S S - - - - - - s -",
+  view_candidate_reports: "A A A S S S s s A A s s s",
+  view_candidate_ratings: "A A A S S S s s A A s s s",
+  view_detailed_analysis: "A S A S S S s s A A s - -",
+  download_reports: "A s s S s - - - - A - - -",
+  share_reports: "A s s s s - - - - s - - -",
+  add_team_review_remark: "A S S X X S - - - s S - -",
+  submit_hiring_recommendation: "A A A S S - - - - A S - -",
+  edit_must_have_skills: "A S A ! S - - - - A - - -",
+  edit_nice_to_have_skills: "A S A ! S - - - - A - - -",
+  edit_behavioural_competencies: "A S A ! S - - - - A - - -",
+  edit_job_philosophy: "A S A ! S - - - - A - - -",
+  edit_evaluation_rubrics: "A S A ! S - - - - A - - -",
+  finalize_role_definition: "A S A ! S - - - - A - - -",
+  approve_framework: "A A A - S - - - - A S - -",
+  approve_decision: "A A A - S - S S - A S - -",
+  integrity_disposition: "X A A - - - - - - - - - -",
+  retrieve_disputed_assessment: "A o o o o o o o o o o o o",
+  give_ai_feedback: "A A A A A A o o o A o o o",
+  schedule_interviews: "A A S S S - - - - - - S -",
+  manage_bgv: "A A A S - - - - - A - - S",
+  view_bgv: "A A A S S - - - - A - - S",
+  view_bgv_findings: "A s s - - - - - - A - - S",
+  download_bgv_documents: "A s s - - - - - - s - - S",
+  view_dashboard: "A A A A A A A A A A A A A",
+  view_intelligence_dashboards: "A A A A A o A A o A A o o",
+  export_records: "A o A o - - o o - A o - -",
+  manage_intelligence_configuration: "A A A - - - - - - o - - -",
 };
-
-/** No setting can give these to a role that lacks them by default (RBAC specification, section 24). */
-const FIXED = new Set([
-  "manage_staff", "assign_roles", "transfer_ownership", "view_company_jobs", "create_job", "edit_job_description",
-  "edit_must_have_skills", "edit_nice_to_have_skills", "edit_behavioural_competencies", "edit_job_philosophy",
-  "edit_evaluation_rubrics", "finalize_role_definition", "reject_jd", "publish_job", "view_review_screen", "decide_profile",
-  "update_pipeline_status", "view_candidate_reports", "view_candidate_ratings", "add_team_review_remark", "integrity_disposition",
-]);
 
 export const CAPABILITIES = Object.keys(GRANTS);
 
@@ -231,8 +246,9 @@ export function capabilityLabel(name: string): string {
   return words[0].toUpperCase() + words.slice(1);
 }
 
-export const byRole = (role: CompanyRole, capability: string) => GRANTS[capability]?.includes(role) ?? false;
-export const canEverHold = (role: CompanyRole, capability: string) => byRole(role, capability) || !FIXED.has(capability);
+const cell = (role: CompanyRole, capability: string) => GRANTS[capability]?.split(" ")[ROLE_COLUMNS.indexOf(role)] ?? "-";
+export const byRole = (role: CompanyRole, capability: string) => /[A-Z]/.test(cell(role, capability));
+export const canEverHold = (role: CompanyRole, capability: string) => /[a-z]/i.test(cell(role, capability));
 
 export function holds(member: StaffMember | undefined, capability: string): boolean {
   if (!member || member.status !== "active" || !canEverHold(member.role, capability)) return false;
@@ -277,6 +293,10 @@ const ABOUT: Record<CompanyRole, string> = {
   ceo: "Writes what the whole company needs from the people it hires.",
   md: "Writes the business view of who the company should hire.",
   functional_head: "Writes what the department needs from the people it hires.",
+  chro: "Leads HR, and approves what the company sends them.",
+  cxo: "Takes part in leadership hiring, and approves what is sent to them.",
+  coordinator: "Arranges interviews and keeps candidates informed.",
+  bgv_officer: "Handles background verification on the jobs they are added to.",
 };
 
 /** Keep the persona switcher showing the same person the team list shows. */
@@ -289,7 +309,7 @@ export function syncPersona(draft: DemoState, member: StaffMember): void {
 }
 
 export const WHO_MANAGES = "Only the Company Owner, a Company Admin and the HR Head manage the team.";
-const LEADERS: CompanyRole[] = [...TOP, "functional_head"];
+const LEADERS: CompanyRole[] = [...LEADERSHIP_ROLES];
 
 /** Where somebody lands: a leader on the one page they write, everybody else on the overview. */
 export const companyHome = (s: DemoState, id: string) =>

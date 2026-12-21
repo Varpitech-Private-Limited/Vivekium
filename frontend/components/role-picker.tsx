@@ -5,7 +5,7 @@
  *
  * A ROLE decides what somebody may see and do; a TITLE is only what the
  * company calls the seat. Founder and Chairman are the CEO role under another
- * name, CFO, CHRO, CTO and CXO are the Functional Head role, and "Custom role"
+ * name, CFO and CTO are the Functional Head role, and "Custom role"
  * names any role in the company's own words. The server holds the rule
  * (`role_hierarchy.clean_title`) and refuses a title that borrows another
  * role's name.

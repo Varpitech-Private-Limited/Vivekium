@@ -1,7 +1,9 @@
 // The shapes the demo keeps in the browser. Nothing here mirrors a live API
 // payload except `BDLead`, which is shared so the real lead form can be reused.
+import type { ConfigurationItem, Expense } from "@/lib/intelligence-forms";
 import type { BDLead } from "@/lib/bd-types";
 import type { Booking } from "@/components/bookings/booking";
+import type { AccessState } from "./access";
 import type { WorkspaceState } from "./workspace";
 import type { HiringState } from "./seed-hiring";
 
@@ -202,6 +204,10 @@ export interface DemoState extends WorkspaceState {
   leads: BDLead[];
   /** The Company Workspace's hiring pages. */
   hiring: HiringState;
+  /** Job teams, role limits and approvals. */
+  access: AccessState;
   /** Demo bookings the Provider Portal lists. */
   bookings: Booking[];
+  /** What HR entered on the Intelligence Dashboard's two data pages. */
+  intelligence: { items: ConfigurationItem[]; expenses: Expense[] };
 }

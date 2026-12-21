@@ -43,7 +43,14 @@ EMAIL_MODULES = (
 
 #: Owner-decided lines that contain a guarded word, allowed by phrase only
 #: (LANDING_PAGE.md section 10, V_HINT_ANALYSIS.md section 18).
-ALLOWED_PHRASES = ("Not verified",)
+ALLOWED_PHRASES = (
+    "Not verified",
+    # The owner's legal text (LEGAL_PAGES.md, 2026-12-21): each denies a guarantee.
+    "not a guarantee of a person's future performance",
+    "can be guaranteed to be completely secure",
+    "they are not guarantees, certifications",
+    "do not guarantee uninterrupted",
+)
 
 
 def hits(text: str) -> list[str]:

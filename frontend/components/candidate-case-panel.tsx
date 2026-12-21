@@ -32,16 +32,27 @@ import { BgvVerificationPanel } from "@/components/bgv-verification-panel";
 import { CandidateConversationCard } from "@/components/candidate-conversation-card";
 import { ProjectEvidencePanel } from "@/components/project-evidence-panel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CAP } from "@/lib/permissions";
 
 export type CandidateCaseTab = "messages" | "verification" | "projects";
+
+/** Each tab, and the permission that opens it. */
+const TABS: { value: CandidateCaseTab; label: string; needs: string }[] = [
+  { value: "messages", label: "Messages", needs: CAP.viewCandidateCommunication },
+  { value: "verification", label: "Background verification", needs: CAP.viewBgv },
+  { value: "projects", label: "Projects", needs: CAP.viewReviewScreen },
+];
 
 export function CandidateCasePanel({
   candidateId,
   candidateName,
+  can,
   initialTab = "messages",
 }: {
   candidateId: string;
   candidateName?: string | null;
+  /** What the reader may do on the job this candidate was opened from. */
+  can: (capability: string) => boolean;
   initialTab?: CandidateCaseTab;
 }) {
   const [tab, setTab] = React.useState<CandidateCaseTab>(initialTab);
@@ -53,16 +64,21 @@ export function CandidateCasePanel({
     setTab(initialTab);
   }, [candidateId, initialTab]);
 
+  const tabs = TABS.filter(({ needs }) => can(needs));
+  if (tabs.length === 0) return null;
+
   return (
     <Tabs
-      value={tab}
+      value={tabs.some(({ value }) => value === tab) ? tab : tabs[0].value}
       onValueChange={(value) => setTab(value as CandidateCaseTab)}
       className="w-full"
     >
       <TabsList>
-        <TabsTrigger value="messages">Messages</TabsTrigger>
-        <TabsTrigger value="verification">Background verification</TabsTrigger>
-        <TabsTrigger value="projects">Projects</TabsTrigger>
+        {tabs.map(({ value, label }) => (
+          <TabsTrigger key={value} value={value}>
+            {label}
+          </TabsTrigger>
+        ))}
       </TabsList>
 
       <TabsContent value="messages" className="mt-4">
@@ -70,6 +86,7 @@ export function CandidateCasePanel({
         <CandidateConversationCard
           candidateId={candidateId}
           candidateName={candidateName}
+          readOnly={!can(CAP.useConversations)}
         />
       </TabsContent>
 
@@ -77,8 +94,8 @@ export function CandidateCasePanel({
         {/* Consent-gated on the server: an inquiry the candidate has not
             shared with this employer arrives as a "Not shared by the
             candidate" marker, never as a missing page. */}
-        <BgvVerificationPanel candidateId={candidateId} />
-        <BgvResultsPanel candidateId={candidateId} />
+        <BgvVerificationPanel candidateId={candidateId} can={can} />
+        {can(CAP.viewBgvFindings) ? <BgvResultsPanel candidateId={candidateId} /> : null}
       </TabsContent>
 
       <TabsContent value="projects" className="mt-4">

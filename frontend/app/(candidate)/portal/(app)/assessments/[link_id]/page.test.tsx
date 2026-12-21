@@ -58,7 +58,8 @@ function consentState(consented: boolean) {
     consented,
     consent: {
       text: "Consent text from the server.",
-      consent_version: "2026-12-21",
+      statements: [],
+      consent_version: "2026-12-21.2",
       privacy_policy_version: "v1",
       terms_version: "v1",
     },

@@ -49,12 +49,6 @@ const PURPOSE: Record<SignInSurface, ExchangePurpose> = {
   staff: "staff_login",
 };
 
-const TITLES: Record<SignInSurface, string> = {
-  candidate: "Sign in to Vivekium",
-  company: "Sign in to your company workspace",
-  staff: "Vivekium Staff sign in",
-};
-
 /**
  * `/login`: the candidate sign-in page, which also carries the Vivekium Staff
  * sign-in behind `?portal=staff`. `?portal=org` is the company page's sign-in;
@@ -65,18 +59,10 @@ export function LoginPageFlow() {
   const portal = useSearchParams().get("portal");
   const surface: SignInSurface =
     portal === "staff" ? "staff" : portal === "org" ? "company" : "candidate";
-  return <LoginFlow key={surface} surface={surface} title={TITLES[surface]} />;
+  return <LoginFlow key={surface} surface={surface} />;
 }
 
-export function LoginFlow({
-  title,
-  description,
-  surface,
-}: {
-  title: string;
-  description?: string;
-  surface: SignInSurface;
-}) {
+export function LoginFlow({ surface }: { surface: SignInSurface }) {
   const router = useRouter();
   const { setSession } = useAuth();
   useWakeOnIntent();
@@ -222,11 +208,12 @@ export function LoginFlow({
 
   return (
     <AuthShell
-      title={contexts ? "Choose your workspace" : title}
+      className="max-w-xl"
+      title={contexts ? "Choose your workspace" : "Login to Vivekium"}
       description={
         contexts
           ? "This email belongs to more than one Vivekium workspace."
-          : description
+          : "Choose the access route that matches your role."
       }
       footer={footer}
     >

@@ -35,6 +35,7 @@ import {
   Mail,
   MessageSquareText,
   MessagesSquare,
+  Share2,
   ShieldCheck,
   Users,
 } from "lucide-react";
@@ -270,20 +271,24 @@ export function CandidateRankingTable({
   onOpenIntegrity,
   onEmail,
   onSelectionChange,
-  canDecide = false,
+  canMoveTo,
+  canOpenResume = true,
+  onShare,
   canReview = false,
   reloadKey = 0,
   filters,
 }: {
   jobId: string;
-  onOpenReport: (row: RankedCandidate) => void;
+  /** Omit to hide it (caller lacks view_candidate_reports on this job). */
+  onOpenReport?: (row: RankedCandidate) => void;
   /**
    * Open the question-and-answer transcript. Separate from the report on
    * purpose, and available EARLIER than it: the transcript exists the moment
    * the candidate answers question one, while the report does not exist until
    * they finish. A recruiter chasing a stalled assessment needs the former.
+   * Omit to hide it (caller lacks view_detailed_analysis on this job).
    */
-  onOpenTranscript: (row: RankedCandidate) => void;
+  onOpenTranscript?: (row: RankedCandidate) => void;
   /** Open the Candidate Evidence panel. Omit to hide it (caller lacks
    *  view_candidate_reports). */
   onOpenEvidence?: (row: RankedCandidate) => void;
@@ -292,8 +297,13 @@ export function CandidateRankingTable({
   onOpenIntegrity?: (row: RankedCandidate) => void;
   /** Omit to hide the email action (caller lacks send_outreach). */
   onEmail?: (rows: RankedCandidate[]) => void;
-  /** Show the status-action column (caller has decide_profile). */
-  canDecide?: boolean;
+  /** Which stages the caller may move somebody to on this job. Omit to hide
+   *  the status actions (caller may move nobody). */
+  canMoveTo?: (stage: string) => boolean;
+  /** Whether the caller may view candidate profiles on this job. */
+  canOpenResume?: boolean;
+  /** Share a candidate with a colleague. Omit to hide it. */
+  onShare?: (row: RankedCandidate) => void;
   /** Show the Team review column (caller has add_team_review_remark): an
    *  opinion on the panel, which is not the same authority as deciding. */
   canReview?: boolean;
@@ -386,7 +396,7 @@ export function CandidateRankingTable({
   // Keep the empty-state cell spanning the WHOLE table as columns come and go
   // with the caller's capabilities, a hardcoded span leaves a ragged row.
   const selectable = Boolean(onEmail || onSelectionChange);
-  const hasActions = canReview || canDecide || Boolean(onOpenIntegrity);
+  const hasActions = canReview || Boolean(canMoveTo || onOpenIntegrity || onShare);
   // Candidate, AI Match, CTC Match, Notice Period, Education, BGV Status,
   // Status, Resume, Reports; then the tick box and the actions when present.
   const columnCount = 9 + (selectable ? 1 : 0) + (hasActions ? 1 : 0);
@@ -735,7 +745,7 @@ export function CandidateRankingTable({
                     data-label="Resume"
                     className={`px-3 pt-4 align-top ${STACKED_CELL}`}
                   >
-                    <ResumeLinkCell row={row} />
+                    {canOpenResume ? <ResumeLinkCell row={row} /> : null}
                   </TableCell>
                   <TableCell
                     data-label="Reports"
@@ -745,7 +755,7 @@ export function CandidateRankingTable({
                         row reads as one set of actions rather than three
                         columns of identical buttons. */}
                     <div className="flex flex-col items-stretch gap-1.5 max-md:flex-row max-md:flex-wrap">
-                      <Button
+                      {onOpenReport ? <Button
                         variant="outline"
                         size="sm"
                         className={ROW_ACTION}
@@ -759,11 +769,11 @@ export function CandidateRankingTable({
                       >
                         <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         {row.has_report ? "V-HINT Analysis" : "V-HINT pending"}
-                      </Button>
+                      </Button> : null}
                       {/* Not disabled on `has_report`: the transcript exists as
                           soon as the candidate answers anything, which is when
                           a stalled assessment most needs it. */}
-                      <Button
+                      {onOpenTranscript ? <Button
                         variant="outline"
                         size="sm"
                         className={ROW_ACTION}
@@ -772,7 +782,7 @@ export function CandidateRankingTable({
                       >
                         <MessagesSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         Q&amp;A
-                      </Button>
+                      </Button> : null}
                       {/* The application form's questionnaire (spec 29), not
                           the assessment's. Nothing here is rated. */}
                       <Button
@@ -827,13 +837,25 @@ export function CandidateRankingTable({
                             Integrity review
                           </Button>
                         ) : null}
-                        {canDecide ? (
+                        {onShare ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className={ROW_ACTION}
+                            onClick={() => onShare(row)}
+                          >
+                            <Share2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            Share
+                          </Button>
+                        ) : null}
+                        {canMoveTo ? (
                           <StatusActions
                             linkId={row.link_id}
                             status={row.status}
                             allowed={row.allowed_transitions ?? []}
                             options={row.allowed_transition_options ?? []}
                             candidateName={row.full_name}
+                            canMoveTo={canMoveTo}
                             onChanged={load}
                           />
                         ) : null}

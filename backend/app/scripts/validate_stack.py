@@ -22,9 +22,8 @@ Checks
   6. A matching run has persisted a 4-parameter breakdown for >= 1 job
   7. PRD v1.0 alignment
        - >= 1 PUBLISHED job with a resolvable public link/id (`/apply/{job_uuid}`)
-       - the flattened permission matrix: hr_manager / recruiter / hiring_manager
-         all resolve to the SAME allowed-capability set (direct-publish, shared
-         pool  -  no per-role divergence)
+       - the permission template: every global row says what
+         `services/capabilities` says
        - >= 1 candidate can be resolved for open application (published jobs exist,
          so the public register→apply flow has a target)
 
@@ -44,6 +43,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
+from app.services.capabilities import DEFAULT_PERMISSION_MATRIX
 
 # Status constants. WARN is a soft, non-failing status for known gaps.
 PASS, FAIL, WARN = "PASS", "FAIL", "WARN"
@@ -252,49 +252,30 @@ async def _run_db_checks(report: Report) -> None:
 
             await _acheck(report, "published_job_has_public_link", published_job_public_link)
 
-            # 7b) Flattened permission matrix (PRD v1.0 §4 FINAL): the three staff
-            #     roles are EQUAL  -  hr_manager, recruiter, hiring_manager must
-            #     resolve to the SAME allowed-capability set. Query the global
-            #     template rows (tenant_id IS NULL) and compare the allowed sets.
-            async def flat_permission_matrix():
-                staff_roles = ("hr_manager", "recruiter", "hiring_manager")
+            # 7b) The permission template the engine reads is the one the code
+            #     states (`capabilities.DEFAULT_PERMISSION_MATRIX`).
+            async def permission_template():
                 rows = (
                     await s.execute(
                         text(
                             "SELECT role, capability FROM role_permissions "
-                            "WHERE tenant_id IS NULL AND allowed IS TRUE "
-                            "  AND role IN ('hr_manager','recruiter','hiring_manager')"
+                            "WHERE tenant_id IS NULL AND allowed IS TRUE"
                         )
                     )
                 ).all()
-                caps_by_role: dict[str, set[str]] = {r: set() for r in staff_roles}
-                for role, cap in rows:
-                    caps_by_role.setdefault(role, set()).add(cap)
-                present = [r for r in staff_roles if caps_by_role.get(r)]
-                if len(present) < len(staff_roles):
-                    missing = [r for r in staff_roles if not caps_by_role.get(r)]
-                    return FAIL, (
-                        f"no allowed capabilities for role(s) {missing} in the global "
-                        "template, cannot verify the flattened matrix"
-                    )
-                sets = [frozenset(caps_by_role[r]) for r in staff_roles]
-                if sets[0] == sets[1] == sets[2]:
-                    return PASS, (
-                        f"all 3 staff roles share an identical {len(sets[0])}-capability "
-                        "set (flat matrix)"
-                    )
-                # Report the pairwise differences so the divergence is actionable.
-                union = set().union(*sets)
-                diffs = {
-                    r: sorted(union - caps_by_role[r]) for r in staff_roles
-                    if union - caps_by_role[r]
+                stored = {(role, capability) for role, capability in rows}
+                stated = {
+                    (role.value, capability)
+                    for role, grants in DEFAULT_PERMISSION_MATRIX.items()
+                    for capability, allowed in grants.items()
+                    if allowed
                 }
-                return FAIL, (
-                    "staff roles resolve to DIFFERENT capability sets (matrix not "
-                    f"flattened), per-role missing vs union: {diffs}"
-                )
+                missing = sorted(stated - stored)
+                if missing:
+                    return FAIL, f"granted in code and not in the database: {missing}"
+                return PASS, f"all {len(stated)} default grants are in the database"
 
-            await _acheck(report, "flat_staff_permission_matrix", flat_permission_matrix)
+            await _acheck(report, "permission_template", permission_template)
 
             # 7c) A candidate can be resolved for open application. The PRD v1.0
             #     open flow is public register → profile form → resume

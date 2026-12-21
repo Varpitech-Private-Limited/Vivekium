@@ -131,7 +131,7 @@ export function buildReport(state: DemoState, application: Application): VHintRe
       requirements: { pay_range: pay, joining_window: limit ? `Up to ${limit} days` : NOT_SET, work_mode_location: wantedMode },
     },
     decision: decision ? { choice: decision.choice, reason: decision.reason || null, at: decision.at } : null,
-    can_decide: holds(workspace(state).me, "decide_profile"),
+    can_decide: holds(workspace(state).me, "submit_hiring_recommendation"),
     join_stay: {
       title: "Join and Stay",
       footnote: "Based on what the candidate told us. Not a promise.",

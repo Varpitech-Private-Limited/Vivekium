@@ -1,191 +1,40 @@
 "use client";
 
-// Talent Intelligence dashboards index (2026-09-05 spec, sections 2 and 5.2).
-//
-// The 18 dashboards, grouped under their four strategic tiers, plus the
-// Alerts panel: current threshold breaches computed on read by the server.
-// Every figure on these pages is an OPERATIONAL metric (latency, ratio,
-// compliance percentage); candidate quality never appears here as a number.
-// Health is a server-decided WORD rendered as a colored chip; this page
-// never re-derives a band.
-
 import * as React from "react";
 import Link from "next/link";
-import { AlertCircle, AlertTriangle, ArrowRight } from "lucide-react";
 
-import { apiGet } from "@/lib/api";
-import type {
-  IntelligenceAlert,
-  IntelligenceAlerts,
-  IntelligenceDashboardIndex,
-  IntelligenceDashboardSummary,
-} from "@/lib/types";
 import { PageHeader } from "@/components/app-shell";
+import { IntelligenceDashboard } from "@/components/intelligence/dashboard";
+import { LoadingRows } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
-import { ErrorState, InlineError, LoadingCards, LoadingRows } from "@/components/page-primitives";
+import { intelligenceSource } from "@/lib/intelligence-api";
+import { CAP } from "@/lib/permissions";
+import { usePermissions } from "@/lib/use-permissions";
 
-function AlertRow({ alert }: { alert: IntelligenceAlert }) {
-  const red = alert.severity === "red";
-  const Icon = red ? AlertCircle : AlertTriangle;
-  const body = (
-    <div className="flex items-start gap-3 rounded-lg border border-border bg-surface p-3">
-      <Icon
-        className={`mt-0.5 h-4 w-4 shrink-0 ${red ? "text-destructive" : "text-warning"}`}
-        aria-hidden="true"
-      />
-      <div className="min-w-0">
-        <p className="text-sm font-semibold">{alert.title}</p>
-        <p className="text-sm">{alert.detail}</p>
-      </div>
-    </div>
-  );
-  return alert.link_path ? (
-    <Link href={alert.link_path} className="block">
-      {body}
-    </Link>
-  ) : (
-    body
-  );
-}
+const CONFIGURATION = "/org/intelligence/configuration";
+const jobHref = (id: string) => `/org/jobs/${id}`;
 
-function AlertsPanel() {
-  const [alerts, setAlerts] = React.useState<IntelligenceAlert[] | null>(null);
-  const [failed, setFailed] = React.useState(false);
-  const [attempt, setAttempt] = React.useState(0);
-
-  React.useEffect(() => {
-    let active = true;
-    setFailed(false);
-    apiGet<IntelligenceAlerts>("/intelligence/alerts")
-      .then((result) => {
-        if (active) setAlerts(result.alerts);
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [attempt]);
-
-  return (
-    <section aria-label="Alerts" className="mb-8">
-      <h2 className="mb-3 type-eyebrow">
-        Alerts
-      </h2>
-      {failed ? (
-        <InlineError
-          action={
-            <Button variant="outline" size="sm" onClick={() => setAttempt((n) => n + 1)}>
-              Try again
-            </Button>
-          }
-        >
-          Alerts could not be loaded, so this is not a sign of a healthy
-          pipeline.
-        </InlineError>
-      ) : alerts === null ? (
-        <LoadingRows rows={1} label="Checking thresholds" />
-      ) : alerts.length === 0 ? (
-        <p className="rounded-lg border border-border p-3 text-sm">
-          No thresholds are breaching right now.
-        </p>
-      ) : (
-        <div className="space-y-2">
-          {alerts.map((alert) => (
-            <AlertRow key={alert.id} alert={alert} />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function DashboardCard({ dash }: { dash: IntelligenceDashboardSummary }) {
-  const measurable = dash.metrics_measurable;
-  const hint =
-    measurable === dash.metrics_total
-      ? "All metrics measurable"
-      : measurable === 0
-        ? "Awaiting data sources"
-        : `${measurable} of ${dash.metrics_total} metrics measurable`;
-  return (
-    <Link
-      href={`/org/intelligence/${dash.key}`}
-      className="group flex flex-col rounded-xl border border-border bg-card p-4 transition-colors hover:border-teal-600"
-    >
-      <div className="flex items-start justify-between gap-2">
-        <h3 className="text-sm font-semibold leading-snug">{dash.title}</h3>
-        <ArrowRight
-          className="mt-0.5 h-4 w-4 shrink-0 text-navy-600 transition-transform group-hover:translate-x-0.5"
-          aria-hidden="true"
-        />
-      </div>
-      <p className="mt-2 flex-1 text-sm leading-snug">{dash.description}</p>
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-        <span className="rounded-full border border-teal-700 px-2 py-0.5 font-medium text-teal-700 dark:border-teal-400 dark:text-teal-300">
-          {hint}
-        </span>
-        <span className="font-medium">{dash.audience}</span>
-      </div>
-    </Link>
-  );
-}
-
-export default function IntelligenceIndexPage() {
-  const [index, setIndex] = React.useState<IntelligenceDashboardIndex | null>(
-    null
-  );
-  const [error, setError] = React.useState<string | null>(null);
-  const [attempt, setAttempt] = React.useState(0);
-
-  React.useEffect(() => {
-    let active = true;
-    setError(null);
-    apiGet<IntelligenceDashboardIndex>("/intelligence/dashboards")
-      .then((result) => {
-        if (active) setIndex(result);
-      })
-      .catch(() => {
-        if (active) setError("The dashboard registry could not be loaded.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [attempt]);
-
+export default function IntelligencePage() {
+  const { can } = usePermissions();
+  const manages = can(CAP.manageIntelligenceConfiguration);
   return (
     <div>
       <PageHeader
-        title="Talent Intelligence"
-        description="Eighteen operational dashboards across four tiers. Metrics without a data source say so plainly; nothing here is ever a fabricated zero."
+        title="Intelligence Dashboard"
+        description="Seven views of your hiring. Open any measure to see how it is worked out."
+        actions={
+          manages ? (
+            <>
+              <Button asChild variant="outline"><Link href={CONFIGURATION}>HR Configuration</Link></Button>
+              <Button asChild variant="outline"><Link href="/org/intelligence/expenses">Expenses</Link></Button>
+            </>
+          ) : undefined
+        }
       />
-      <AlertsPanel />
-      {error ? (
-        <ErrorState
-          description={error}
-          action={
-            <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
-              Try again
-            </Button>
-          }
-        />
-      ) : index === null ? (
-        <LoadingCards count={6} />
-      ) : (
-        index.tiers.map((tier) => (
-          <section key={tier.tier} className="mb-8" aria-label={tier.title}>
-            <h2 className="mb-3 type-eyebrow">
-              Tier {tier.tier}: {tier.title}
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {tier.dashboards.map((dash) => (
-                <DashboardCard key={dash.key} dash={dash} />
-              ))}
-            </div>
-          </section>
-        ))
-      )}
+      {/* The filters live in the address, which needs a boundary to prerender. */}
+      <React.Suspense fallback={<LoadingRows rows={6} label="Loading the dashboard" />}>
+        <IntelligenceDashboard source={intelligenceSource} jobHref={jobHref} configurationHref={manages ? CONFIGURATION : undefined} />
+      </React.Suspense>
     </div>
   );
 }

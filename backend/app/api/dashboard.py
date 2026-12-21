@@ -18,7 +18,7 @@ from app.api.deps import CurrentUser, get_tenant_db, require_capability
 from app.models.job import Job
 from app.schemas.dashboard import DashboardSummaryOut, JobMetricsOut, StageCountOut
 from app.services import audit, capabilities as caps
-from app.services import department_access, hiring_pipeline
+from app.services import hiring_pipeline, job_access
 from app.services import telemetry_events
 
 router = APIRouter()
@@ -38,14 +38,13 @@ async def dashboard_summary(
     numbers of people, which the no-numbers rule permits; nothing graded is
     returned.
     """
-    # The department boundary (spec 2.11): a Functional Head's figures are
-    # their own department's, so every count below is computed over the
-    # scoped job set and nothing else.
-    scope = await department_access.department_scope(session, user)
+    # Every count below is computed over the jobs this person may see and
+    # nothing else.
+    scope = await job_access.scope(session, user, caps.VIEW_COMPANY_JOBS)
     query = select(Job).where(
         Job.tenant_id == user.tenant_id,
         Job.ratified_at.isnot(None),
-        department_access.job_scope_clause(scope, Job.department_id),
+        scope.clause(Job),
     )
     if job_id is not None:
         query = query.where(Job.id == job_id)
@@ -165,14 +164,13 @@ from app.services import assessment_invitations
 from app.services import calibration as calibration_service
 from app.services import dashboard as dashboard_service
 from app.services import rbac, reference_code, team_review
-from app.services.capabilities import Invariant
 from app.services.hiring import gates as hiring_gates
 
 #: control -> the capability that decides it. Read by the conformance test, so
 #: the test cannot drift from the routes by restating a mapping.
 DASHBOARD_CONTROLS: dict[str, str] = {
     "list": caps.VIEW_CANDIDATE_RATINGS,
-    "profile": caps.VIEW_CANDIDATE_REPORTS,
+    "profile": caps.VIEW_DETAILED_ANALYSIS,
     "team_review": caps.ADD_TEAM_REVIEW_REMARK,
     "stage_move": caps.UPDATE_PIPELINE_STATUS,
     "integrity_disposition": caps.INTEGRITY_DISPOSITION,
@@ -211,16 +209,6 @@ async def _may(
     return decision.allowed
 
 
-def _is_scoped(user: CurrentUser, capability: str) -> bool:
-    """Whether this caller's §24 cell narrows them to assigned jobs.
-
-    Reads `capabilities.invariant_for`, which is the matrix as data. A role
-    branch here would be exactly the thing claude.md rule 3 forbids, and it
-    would also silently stop tracking the matrix.
-    """
-    return caps.invariant_for(user.role, capability) is Invariant.SCOPED
-
-
 async def _controls(session: AsyncSession, user: CurrentUser) -> DashboardControlsOut:
     can_stage = await _may(session, user, caps.UPDATE_PIPELINE_STATUS)
     can_review = await _may(session, user, caps.ADD_TEAM_REVIEW_REMARK)
@@ -231,7 +219,9 @@ async def _controls(session: AsyncSession, user: CurrentUser) -> DashboardContro
         can_team_review=can_review,
         team_review_disabled_reason=None if can_review else TEAM_REVIEW_DISABLED_REASON,
         can_disposition_integrity=can_disposition,
-        scoped_to_assignments=_is_scoped(user, caps.VIEW_CANDIDATE_RATINGS),
+        scoped_to_assignments=not (
+            await job_access.scope(session, user, caps.VIEW_CANDIDATE_RATINGS)
+        ).everywhere,
     )
 
 
@@ -316,10 +306,9 @@ async def dashboard_candidates(
     grade can swap between two fetches and one of them appears twice or not at
     all.
 
-    Scope comes from the §24 cell, not from a role name. A Recruiter, a Hiring
-    Manager and an Interview Manager see the candidates on the jobs they are
-    ASSIGNED to (`job_assignments`, RBAC §9.2 and §23); the HR Manager and the
-    Super Admin see the whole tenant.
+    The rows are the candidates on the jobs where this person may view grades
+    (`services/job_access`): the jobs they are assigned to, or every job for
+    somebody with company-wide reach.
     """
     # An unknown filter value is refused rather than ignored. Silently dropping
     # it would answer a narrower question than the one that was asked while
@@ -343,8 +332,7 @@ async def dashboard_candidates(
         session,
         tenant_id=user.tenant_id,
         viewer_id=user.user_id,
-        scoped_to_assignments=_is_scoped(user, caps.VIEW_CANDIDATE_RATINGS),
-        department_scope=await department_access.department_scope(session, user),
+        scope=await job_access.scope(session, user, caps.VIEW_CANDIDATE_RATINGS),
         job_id=job_id,
         source_types=source_type,
         stages=stage,
@@ -451,7 +439,7 @@ async def ready_pick_profile(
     job_id: uuid.UUID,
     link_id: uuid.UUID,
     user: CurrentUser = Depends(
-        rbac.require_authorized(caps.VIEW_CANDIDATE_REPORTS, job_id_param="job_id")
+        rbac.require_authorized(caps.VIEW_DETAILED_ANALYSIS, job_id_param="job_id")
     ),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> ReadyPickProfileOut:
@@ -780,6 +768,10 @@ async def move_stage(
     # invitation.
     if target in hiring_pipeline.SYSTEM_ONLY_TARGETS:
         raise HTTPException(status_code=409, detail=hiring_pipeline.SYSTEM_ONLY_REFUSAL)
+    # A shortlist, a hold and a rejection are decisions on the profile too.
+    await job_access.require_route(
+        session, user, hiring_pipeline.transition_capability(target), {"link_id": link_id}
+    )
     try:
         if target == hiring_pipeline.ASSESSMENT_INVITED:
             result = await assessment_invitations.invite_by_stage_move(
@@ -912,7 +904,7 @@ async def integrity_disposition(
         candidate_id=link["candidate_id"],
         new_state={"disposition": payload.disposition},
         exceptional=caps.invariant_for(user.role, caps.INTEGRITY_DISPOSITION)
-        is Invariant.ALLOW_AUDITED_EXCEPTION,
+        is caps.Invariant.ALLOW_AUDITED_EXCEPTION,
     )
     # The row re-evaluates itself: the finding is now disposed of, so the stage
     # control unlocks. Reported back rather than left to a refetch, so

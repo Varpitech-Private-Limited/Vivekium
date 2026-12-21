@@ -41,7 +41,7 @@ export const SITE_NAME = "Vivekium";
  * The `ppi` identifiers in CODE stay exactly as they are; this is copy.
  */
 export const SITE_DESCRIPTION =
-  "Vivekium is a Human Intelligence Acquisition platform by Applied Agentic AI. It matches every candidate to your business, your function and the role, and gives your leaders a V-HINT Analysis to decide with.";
+  "Vivekium applies AI to bring together the intelligence organisations need to make informed decisions about people, going beyond profiles, keywords and conventional recruitment assessments.";
 
 /**
  * How a company gets a ReadyPick workspace: it asks for one.

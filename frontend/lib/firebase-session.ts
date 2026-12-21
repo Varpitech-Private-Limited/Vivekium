@@ -73,6 +73,10 @@ export const ROLE_LABEL: Record<Role, string> = {
   ceo: "CEO",
   md: "MD",
   functional_head: "Functional head",
+  chro: "CHRO",
+  cxo: "CXO",
+  coordinator: "HR / TA Coordinator",
+  bgv_officer: "BGV / Compliance",
   candidate: "Candidate",
   bd: "Business development",
 };
@@ -94,13 +98,13 @@ export function friendlyAuthError(err: unknown): string | null {
     const detail = typeof raw === "string" ? raw : "";
     if (err.status === 403) {
       if (detail === "Google sign-in is available to candidates only") {
-        return "Company accounts sign in with an email and password. Use Company login.";
+        return "Company accounts sign in with an email and password. Use the Client login.";
       }
       if (detail === "Account unavailable") {
         return "This account is unavailable. Contact support if you think this is a mistake.";
       }
       if (detail === "No candidate workspace is linked to this account") {
-        return "This email does not have a candidate account. Company team members sign in on the Company login page.";
+        return "This email does not have a candidate account. Company team members sign in on the Client login page.";
       }
       if (detail === "No company workspace is linked to this account") {
         return "This email is not a company team account. Candidates sign in on the candidate sign-in page.";

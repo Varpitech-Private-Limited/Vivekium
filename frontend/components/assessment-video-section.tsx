@@ -67,7 +67,14 @@ export function formatDuration(totalSeconds: number): string {
   return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-export function AssessmentVideoSection({ linkId }: { linkId: string }) {
+export function AssessmentVideoSection({
+  linkId,
+  canDownload,
+}: {
+  linkId: string;
+  /** Whether the reader may download reports on this job. */
+  canDownload: boolean;
+}) {
   const { toast } = useToast();
   const [access, setAccess] = React.useState<VideoAccess | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -282,7 +289,7 @@ export function AssessmentVideoSection({ linkId }: { linkId: string }) {
                   Preview video
                 </Button>
               ) : null}
-              {access.download_available ? (
+              {!canDownload ? null : access.download_available ? (
                 <Button
                   size="sm"
                   variant="outline"

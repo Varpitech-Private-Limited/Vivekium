@@ -33,14 +33,16 @@ describe("a legal document", () => {
   it.each(DOCUMENTS)("$name reads the same in the card as on its public page", (document, Page) => {
     const { container, unmount } = render(<Page />);
     const published = sections(container);
-    const intro = [...container.querySelectorAll("h1, h1 ~ p")].slice(0, 3).map((node) => node.textContent);
+    const intro = [...container.querySelectorAll("h1, h1 ~ p")].slice(0, 5).map((node) => node.textContent);
     unmount();
-    expect(published).toHaveLength(document.sections.length + 1);
+    expect(published).toHaveLength(document.sections.length);
 
     render(<LegalDocumentLink document={document} />);
     const { dialog } = open(document.name);
     expect(sections(dialog)).toEqual(published);
-    for (const line of intro) expect(within(dialog).getByText(line!)).toBeTruthy();
+    for (const line of intro.filter((text) => !text!.startsWith("Legal ·"))) {
+      expect(within(dialog).getByText(line!)).toBeTruthy();
+    }
   });
 
   it("is read only: a close and the full page, no footer and no answer", () => {

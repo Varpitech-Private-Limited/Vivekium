@@ -20,6 +20,7 @@ import {
   type TransitionOption,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { JoinerExit, OfferDialog } from "@/components/offer-actions";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -91,6 +92,7 @@ export function StatusActions({
   allowed,
   options,
   candidateName,
+  canMoveTo = () => true,
   onChanged,
 }: {
   linkId: string;
@@ -105,12 +107,15 @@ export function StatusActions({
    */
   options?: TransitionOption[];
   candidateName: string;
+  /** Which of the legal moves this person may make on this job. */
+  canMoveTo?: (stage: string) => boolean;
   onChanged?: () => void;
 }) {
   const { toast } = useToast();
   const [busy, setBusy] = React.useState(false);
   const [pending, setPending] = React.useState<PipelineStage | null>(null);
   const [remarks, setRemarks] = React.useState("");
+  const [offer, setOffer] = React.useState<"accepted" | "joined" | null>(null);
 
   const NEEDS_REMARK: PipelineStage[] = ["hold", "rejected"];
 
@@ -149,24 +154,33 @@ export function StatusActions({
   };
 
   if (menu.length === 0) {
-    return (
-      <span className="text-xs">
-        {status === "joined" ? "Hired" : "Closed"}
-      </span>
+    return status === "joined" ? (
+      <>
+        <span className="text-xs">Hired</span>
+        <JoinerExit linkId={linkId} candidateName={candidateName} onChanged={onChanged} />
+      </>
+    ) : (
+      <span className="text-xs">Closed</span>
     );
   }
 
+  const permitted = menu.filter((option) => canMoveTo(option.status));
   return (
     <>
       {/* Shortlisting is its own action, not a "Move to" entry (client,
           2026-07-28). It is the only way on from a completed assessment to
           interview and offer. */}
-      {status === "assessment_completed" ? (
+      {status === "assessment_completed" && canMoveTo("shortlisted") ? (
         <Button size="sm" disabled={busy} onClick={() => void commit("shortlisted")}>
           Shortlist
         </Button>
       ) : null}
-      <DropdownMenu>
+      {status === "offer_extended" && permitted.length ? (
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => setOffer("accepted")}>
+          Offer outcome
+        </Button>
+      ) : null}
+      {permitted.length ? <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="sm" className="gap-1" disabled={busy}>
             {busy ? (
@@ -178,11 +192,13 @@ export function StatusActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {menu.map((option) => (
+          {permitted.map((option) => (
             <DropdownMenuItem
               key={option.status}
               onSelect={() => {
                 if (NEEDS_REMARK.includes(option.status)) setPending(option.status);
+                // Joining is a dated fact: the hiring results count from it.
+                else if (option.status === "joined") setOffer("joined");
                 else void commit(option.status);
               }}
             >
@@ -190,7 +206,17 @@ export function StatusActions({
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
-      </DropdownMenu>
+      </DropdownMenu> : null}
+
+      {offer ? (
+        <OfferDialog
+          linkId={linkId}
+          candidateName={candidateName}
+          initial={offer}
+          onClose={() => setOffer(null)}
+          onChanged={onChanged}
+        />
+      ) : null}
 
       <Dialog open={pending !== null} onOpenChange={(o) => !o && setPending(null)}>
         <DialogContent>

@@ -56,7 +56,13 @@ export function TeamTabs() {
         ))}
       </TabsList>
       {TEAM_ROLES.map((role) => (
-        <TabsContent key={role.id} value={role.id} className="mt-8">
+        <TabsContent
+          key={role.id}
+          value={role.id}
+          forceMount
+          data-reveal
+          className="mt-8 data-[state=inactive]:hidden"
+        >
           <dl className="grid gap-8 md:grid-cols-2 md:gap-16">
             <div className="border-t border-border pt-6">
               <dt className="font-display text-subheading text-ink">Without Vivekium</dt>

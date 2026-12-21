@@ -7,7 +7,7 @@ export const metadata: Metadata = publicPageMetadata({
   path: "/terms",
   title: "Terms",
   description:
-    "Terms governing access to and use of Vivekium.",
+    "Terms governing access to and use of Vivekium and related Varpitech services.",
 });
 
 export default function TermsPage() {
@@ -16,6 +16,8 @@ export default function TermsPage() {
       <h1 className="type-section-title">{TERMS_OF_SERVICE.heading}</h1>
       <p className="mt-5 type-lead">{TERMS_OF_SERVICE.lead}</p>
       <p className="mt-3 text-sm">{TERMS_OF_SERVICE.effective}</p>
+      <p className="mt-1 text-sm">Legal · Varpitech Private Limited</p>
+      <p className="mt-8 text-pretty leading-8">{TERMS_OF_SERVICE.preamble}</p>
       <div className="mt-12 space-y-10">
         <LegalSections document={TERMS_OF_SERVICE} />
       </div>

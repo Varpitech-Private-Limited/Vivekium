@@ -50,7 +50,7 @@ from app.schemas.assessments import (
     TranscriptExchangeOut,
     TranscriptOut,
 )
-from app.services import department_access
+from app.services import job_access
 from app.services import audit
 from app.services import capabilities as caps
 from app.services import (
@@ -116,10 +116,9 @@ async def _application_in_scope(
     link = await session.get(JobCandidateLink, link_id)
     if link is None or link.tenant_id != user.tenant_id:
         raise HTTPException(status_code=404, detail=not_found)
-    # The department boundary (spec 2.11): a report from a job outside a
-    # Functional Head's department answers like one in another tenant, and
-    # BEFORE the closure gate so a 410 cannot confirm it exists.
-    await department_access.require_link_in_scope(
+    # A report from a job outside the caller's reach answers like one in
+    # another tenant, BEFORE the closure gate so a 410 cannot confirm it.
+    await job_access.require_link(
         session, user, link.id, detail=not_found
     )
     return link
@@ -144,7 +143,7 @@ def _actor_role(user: CurrentUser) -> str | None:
 @router.get("/reports/links/{link_id}", response_model=FunctionalReportOut)
 async def get_report(
     link_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> FunctionalReportOut:
     link = await _application_in_tenant(session, user, link_id, not_found="Report not found")
@@ -156,7 +155,7 @@ async def get_report(
 async def download_report_pdf(
     link_id: uuid.UUID,
     request: Request,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> Response:
     """Download the immutable report: consent, then G4, then the number ban.
@@ -169,6 +168,10 @@ async def download_report_pdf(
     """
     from app.services.siddhi import delivery  # noqa: PLC0415
 
+    # This document IS the detailed analysis: a copy needs both permissions.
+    await job_access.require_route(
+        session, user, caps.VIEW_DETAILED_ANALYSIS, {"link_id": link_id}
+    )
     link = await _application_in_scope(session, user, link_id, not_found="Report not found")
     # V-13 and V-21: an application with the download tick follows its own
     # window, which stays open for the 30 days after closure. One without it
@@ -231,7 +234,7 @@ async def download_report_pdf(
 async def get_report_citations(
     link_id: uuid.UUID,
     request: Request,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> ReportCitationsOut:
     """What each statement of the V-HINT Analysis rests on: the question asked,
@@ -458,7 +461,7 @@ async def get_transcript(
     request: Request,
     limit: int = TRANSCRIPT_DEFAULT_LIMIT,
     offset: int = 0,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> TranscriptOut:
     """Every question this candidate was asked and every answer they gave.

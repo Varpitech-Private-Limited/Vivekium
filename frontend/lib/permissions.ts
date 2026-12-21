@@ -86,6 +86,8 @@ export const CAP = {
   /** Connect, reconnect and disconnect your own mailbox (W-70). Every company role. */
   connectOwnMailbox: "connect_own_mailbox",
   viewIntelligenceDashboards: "view_intelligence_dashboards",
+  /** Central HR Configuration, recruitment expenses and requisition facts. */
+  manageIntelligenceConfiguration: "manage_intelligence_configuration",
   viewCandidateReports: "view_candidate_reports",
   viewCandidateRatings: "view_candidate_ratings",
   addTeamReviewRemark: "add_team_review_remark",
@@ -133,6 +135,27 @@ export const CAP = {
   giveAiFeedback: "give_ai_feedback",
   /** Add, rename and remove the company's departments (W-55, migration 0154). */
   manageDepartments: "manage_departments",
+  /**
+   * Job access (owner specification 2026-12-21). View, download, share and
+   * export are separate, and each is answered per job by `useJobAccess`.
+   */
+  manageJobTeam: "manage_job_team",
+  closeJob: "close_job",
+  deleteJob: "delete_job",
+  viewDetailedAnalysis: "view_detailed_analysis",
+  downloadReports: "download_reports",
+  shareProfiles: "share_profiles",
+  shareReports: "share_reports",
+  exportRecords: "export_records",
+  approveRequisition: "approve_requisition",
+  approveFramework: "approve_framework",
+  approveDecision: "approve_decision",
+  manageBgv: "manage_bgv",
+  viewBgv: "view_bgv",
+  viewBgvFindings: "view_bgv_findings",
+  viewCandidateCommunication: "view_candidate_communication",
+  /** Write to a candidate; reading what was written is the line above. */
+  useConversations: "use_conversations",
 } as const;
 
 export type CapabilityName = (typeof CAP)[keyof typeof CAP];

@@ -338,7 +338,7 @@ async def recording_status(
 )
 async def retry_video_processing(
     recording_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> RecordingStatusOut:
     """Re-run processing for a recording whose compression or storage failed.

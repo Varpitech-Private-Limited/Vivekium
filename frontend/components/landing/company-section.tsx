@@ -1,9 +1,9 @@
-import Link from "next/link";
 import { Mail, MapPin } from "lucide-react";
 
 import { COMPANY_ADDRESS, REQUEST_ACCESS_HREF } from "@/lib/site";
 
 import { Band, BandHeading } from "./band";
+import { Lineage } from "./visuals";
 
 const BELIEFS = [
   "A role is not a job description. It is what this business, this function and this role need, now and in the next few years.",
@@ -13,7 +13,7 @@ const BELIEFS = [
   "Candidate data is handled with care, in line with India's Digital Personal Data Protection Act, 2023.",
 ] as const;
 
-export const LEADERS = [
+const LEADERS = [
   {
     name: "Manjunath Sastry Madugula",
     role: "Founder and CEO",
@@ -21,6 +21,7 @@ export const LEADERS = [
     profile: [
       "Manju has spent more than 25 years in HR and HR technology. He has led HR at CHRO level in organisations of 1,000 to 3,000 people, across life sciences, US healthcare, FMCG, manufacturing, IT and engineering, and HR technology. He has reviewed more than 600 HR products worldwide and advised around 15 companies on HR technology and transformations.",
       "Our founder earlier built Recruitrix.ai, a first-of-its-kind AI-driven integrated platform as a service (iPaaS) for hiring, which was successfully acquired.",
+      "Through interactions with 100+ Industry, Business and HR Leaders, he gathered perspectives, thoughts, challenges and expectations that helped inform the conception of Humalligence and the design direction of Vivekium.",
     ],
   },
   {
@@ -34,9 +35,6 @@ export const LEADERS = [
   },
 ] as const;
 
-export const TEAM_LINE =
-  "Vivekium is built and run by a team of young engineering graduates under the guidance of the founding engineer.";
-
 /** The official LinkedIn "in" mark; lucide's is an outline, not the brand's. */
 function LinkedInGlyph() {
   return (
@@ -49,55 +47,67 @@ function LinkedInGlyph() {
 const TEXT_LINK =
   "rounded-sm font-medium text-ink underline underline-offset-4 hover:decoration-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-/** Company (/company): who builds Vivekium, what we believe, who leads, where we are. */
+/** Varpitech (/company): the company, what it builds and how, who leads it, where it is. */
 export function CompanySection() {
   return (
     <>
       <Band id="about-varpitech" tone="canvas" labelledBy="company-title">
-        <BandHeading as="h1" id="company-title" title="The company behind Vivekium">
+        <BandHeading as="h1" id="company-title" title="Varpitech Private Limited">
           <p>
-            Varpitech Private Limited is a Hyderabad company that builds products to help businesses see their
-            people as Human Intelligence. Every business runs on what its people know, can do and are willing to
-            learn. We use applied AI to help an organisation understand its Human Intelligence, acquire the right
-            Human Intelligence for what the business needs next, and use it well.
+            A Hyderabad company that builds products to help businesses see their people as Human Intelligence. Every
+            business runs on what its people know, can do and are willing to learn. We use Applied AI to help an
+            organisation understand its Human Intelligence, acquire the right Human Intelligence for what the business
+            needs next, and use it well.
           </p>
           <p>
-            Through our <strong className="font-semibold">Humalligence Research Lab</strong>, we are working to
-            bring Human Intelligence products at the strategic level to CXOs and the Board, using applied AI.
-          </p>
-          <p>
-            We are also working on more products for the problems industries face today. They come from our
-            interactions with business leaders, HR leaders and management.
+            Varpitech is a technology company focused on creating intelligent solutions for complex organisational and
+            business challenges. Its focus is on applying emerging technologies, particularly Artificial Intelligence,
+            to problems where deeper understanding, contextual intelligence and better decisions can create meaningful
+            value.
           </p>
         </BandHeading>
+        <p className="mt-8 text-sm text-ink">The company behind Vivekium</p>
       </Band>
 
       <Band id="about-vivekium" tone="dark" labelledBy="about-vivekium-title">
-        <BandHeading id="about-vivekium-title" title="What Vivekium does">
+        <BandHeading id="about-vivekium-title" title="Vivekium">
           <p>
-            Vivekium is our Human Intelligence Acquisition platform, by Applied Agentic AI. It begins with your
-            business, not with a CV: every candidate is matched to what the business, the function and the role
-            need, and every candidate who moves forward comes with a V-HINT Analysis (Vivekium&apos;s Human
-            Intelligence Analysis) that your leaders can read, question and decide on.
+            Vivekium represents a different approach to Human Intelligence Acquisition. Rather than treating people as
+            profiles to be searched, ranked or filtered, Vivekium applies AI to develop a broader understanding of
+            individuals in the context of organisational needs. Its purpose is to help organisations move beyond
+            conventional recruitment technology and make more informed decisions about the Human Intelligence they
+            acquire.
+          </p>
+          <p>
+            Its conception and design direction were informed by insights gathered through the founder&apos;s
+            interactions with 100+ Industry, Business and HR Leaders. Their perspectives, experiences, challenges and
+            expectations helped shape the product&apos;s approach to Human Intelligence.
           </p>
         </BandHeading>
-        <p className="mt-8 flex flex-wrap gap-x-8 gap-y-3 text-prose-lg">
-          <Link href="/why" className={TEXT_LINK}>Why companies choose Vivekium</Link>
-          <Link href="/report" className={TEXT_LINK}>What the V-HINT Analysis contains</Link>
-        </p>
       </Band>
 
-      <Band id="what-we-believe" tone="canvas" labelledBy="what-we-believe-title">
-        <BandHeading id="what-we-believe-title" title="What we believe">
-          <p>These beliefs shape every decision we make about Vivekium and the people who use it.</p>
+      <Band id="innovation" tone="canvas" labelledBy="innovation-title">
+        <BandHeading id="innovation-title" title="Our approach to innovation">
+          <p>
+            Varpitech&apos;s approach begins with understanding the real challenges faced by people and businesses.
+            Through Humalligence, the company listens to industry, business and HR leaders, understands the market and
+            available solutions, identifies unmet needs, and designs solutions grounded in those needs.
+          </p>
+          <p>
+            Vivekium is the first major product to emerge from this approach. Varpitech intends to carry the same
+            needs-led philosophy into future solutions addressing People and Business challenges.
+          </p>
         </BandHeading>
-        <ul aria-labelledby="what-we-believe-title" className="mt-12 border-t border-border">
-          {BELIEFS.map((belief) => (
-            <li key={belief} className="border-b border-border py-6 font-display text-title text-ink [text-wrap:pretty]">
-              {belief}
-            </li>
-          ))}
-        </ul>
+        <div className="mt-12">
+          <Lineage current="/company" />
+        </div>
+        <div className="mt-14 border-t border-ink pt-8">
+          <h3 className="font-display text-title text-ink">100+ interactions with Industry, Business and HR Leaders</h3>
+          <p className="mt-3 text-prose-lg text-ink">
+            Insights gathered through the founder&apos;s interactions with 100+ Industry, Business and HR Leaders helped
+            inform the thinking and direction behind Humalligence and Vivekium.
+          </p>
+        </div>
       </Band>
 
       <Band id="leadership" tone="surface" labelledBy="leadership-title">
@@ -138,9 +148,25 @@ export function CompanySection() {
       </Band>
 
       <Band id="team" tone="canvas" labelledBy="team-title">
-        <BandHeading id="team-title" title="Team">
-          <p>{TEAM_LINE}</p>
+        <BandHeading id="team-title" title="Our team">
+          <p>
+            Vivekium is developed by an engineering team working across product development and technology under the
+            direction of its founding leadership.
+          </p>
         </BandHeading>
+      </Band>
+
+      <Band id="what-we-believe" tone="dark" labelledBy="what-we-believe-title">
+        <BandHeading id="what-we-believe-title" title="What we believe">
+          <p>These beliefs shape every decision we make about Vivekium and the people who use it.</p>
+        </BandHeading>
+        <ul aria-labelledby="what-we-believe-title" className="mt-12 border-t border-border">
+          {BELIEFS.map((belief) => (
+            <li key={belief} className="border-b border-border py-6 font-display text-title text-ink [text-wrap:pretty]">
+              {belief}
+            </li>
+          ))}
+        </ul>
       </Band>
 
       <Band id="where-to-find-us" tone="surface" labelledBy="where-to-find-us-title">

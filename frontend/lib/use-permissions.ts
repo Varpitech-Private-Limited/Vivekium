@@ -34,8 +34,3 @@ export function usePermissions(): Permissions {
     [hasCapability, loading, capabilities]
   );
 }
-
-/** `usePermissions().can`, for a component that needs nothing else. */
-export function useCan(): (capability: Capability) => boolean {
-  return usePermissions().can;
-}

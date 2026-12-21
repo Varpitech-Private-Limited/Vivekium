@@ -8,7 +8,7 @@ import * as React from "react";
 import { InlineError } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
-import { useCan } from "@/lib/use-permissions";
+import { CAP } from "@/lib/permissions";
 
 export interface ReportAccess {
   consent: {
@@ -45,9 +45,12 @@ function formatDate(value: string): string {
 
 export function ReportAccessPanel({
   linkId,
+  can,
   onLoad,
 }: {
   linkId: string;
+  /** What the reader may do on this job. */
+  can: (capability: string) => boolean;
   onLoad?: (access: ReportAccess | null) => void;
 }) {
   const [data, setData] = React.useState<ReportAccess | null>(null);
@@ -55,7 +58,8 @@ export function ReportAccessPanel({
   const [undertaken, setUndertaken] = React.useState(false);
   const [sending, setSending] = React.useState(false);
   const path = `/api/v2/report-access/links/${linkId}`;
-  const canDecide = useCan()("manage_bgv");
+  const canDecide = can(CAP.manageBgv);
+  const canReadFindings = can(CAP.viewBgvFindings);
 
   const show = React.useCallback(
     (loaded: ReportAccess | null) => {
@@ -117,7 +121,7 @@ export function ReportAccessPanel({
 
   return (
     <div className="space-y-4">
-      {consent.status ? (
+      {consent.status && can(CAP.downloadReports) ? (
         <section aria-label="Access" className="space-y-1 rounded-md border border-border p-4 text-sm">
           <h3 className="font-semibold">Access</h3>
           <p>Candidate&apos;s download choice: {consent.status}</p>
@@ -149,10 +153,10 @@ export function ReportAccessPanel({
           {error ? <p role="alert">{error}</p> : null}
         </section>
       ) : null}
-      {bgv ? (
+      {bgv && can(CAP.viewBgv) ? (
         <section aria-label="Background verification" className="space-y-2 rounded-md border border-border p-4 text-sm">
           <h3 className="font-semibold">Background verification: {bgv.state}</h3>
-          <ul className="space-y-2">
+          {canReadFindings ? <ul className="space-y-2">
             {bgv.employers.map((employer) => (
               <li key={employer.verification_id}>
                 <span className="font-medium">{employer.name}</span>: {employer.status}
@@ -176,7 +180,7 @@ export function ReportAccessPanel({
                 ) : null}
               </li>
             ))}
-          </ul>
+          </ul> : null}
           {error ? <p role="alert">{error}</p> : null}
         </section>
       ) : null}

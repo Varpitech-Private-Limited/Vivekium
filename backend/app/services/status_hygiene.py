@@ -54,6 +54,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import hiring_pipeline, job_posting
+from app.services.job_access import JobScope
 
 #: Stages that need no further action from the recruiter. Terminal stages from
 #: the FSM, plus `sourced`, which is before the funnel rather than in it.
@@ -93,7 +94,7 @@ async def unresolved_summary(
     tenant_id: uuid.UUID,
     now: datetime | None = None,
     *,
-    department_scope: uuid.UUID | None = None,
+    scope: JobScope,
 ) -> StatusHygieneSummary:
     """Per-job counts of unresolved applications on this tenant's earlier jobs.
 
@@ -105,12 +106,9 @@ async def unresolved_summary(
     the concept that drifts the day the window rules change.
 
     The tenant filter is defense in depth; RLS is the real boundary.
-    `department_scope` confines the list to one department
-    (`services/department_access`), for a department-scoped caller.
+    `scope` is the jobs the caller may see (`services/job_access`).
     """
-    from app.services import department_access
-
-    scope_sql, scope_params = department_access.job_scope_sql(department_scope, "j")
+    scope_sql, scope_params = scope.sql("j")
     rows = (
         await session.execute(
             text(

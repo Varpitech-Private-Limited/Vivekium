@@ -536,15 +536,13 @@ async def test_an_audited_exception_is_flagged_on_the_row(session) -> None:
     override to be recorded. A row that looked like every other row would
     satisfy the grant and not the requirement.
 
-    The Super Admin, not the HR Manager: 9.6 names exactly one administrative
-    exception to "Recruiter publishes the job. Period.", and 24's HR Manager
-    YES* is withheld pending a product decision (see
-    `test_only_the_recruiter_and_the_super_admin_may_publish`).
+    The Super Admin, not HR: since the owner's matrix of 2026-12-21 HR
+    publishes by right (`test_rbac_conformance.test_who_may_publish`).
     """
     from app.models.enums import Role as R
 
     decision = rbac.decide(
-        rbac.Principal(user_id=HR_MANAGER, tenant_id=TENANT, role=R.client),
+        rbac.Principal(user_id=HR_MANAGER, tenant_id=TENANT, role=R.client, company_wide=True),
         caps.PUBLISH_JOB,
         rbac.Resource(
             kind="job",

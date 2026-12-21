@@ -279,8 +279,8 @@ async def test_an_unassigned_hiring_manager_is_refused_and_an_assigned_one_is_no
     async with http.api(w) as api:
         api.acting_as("hiring_manager", Role.hiring_manager)
         refused = await api.http.post(api.skills_url(), json={"bucket": MUST, "name": "Go"})
-        assert refused.status_code == 403
-        assert (await api.http.get(api.skills_url())).json()["can_edit"]["must_have"] is False
+        assert refused.status_code == 404
+        assert (await api.http.get(api.skills_url())).status_code == 404
         await http.assign(w, "hiring_manager", "hiring_manager")
         allowed = await api.http.post(api.skills_url(), json={"bucket": MUST, "name": "Go"})
         assert allowed.status_code == 200, allowed.text

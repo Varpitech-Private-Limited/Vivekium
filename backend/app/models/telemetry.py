@@ -1,8 +1,7 @@
 """Micro-event telemetry store (Master Directive Part 2 section 5.1).
 
 One append-only row per lifecycle event, keyed by the EV_* event codes that
-Part 2 section 5.1 defines. The metric engines (services/metrics.py) and the
-future dashboard tiers read these rows; nothing ever updates or deletes one.
+Part 2 section 5.1 defines. Nothing ever updates or deletes one.
 
 The reference columns (job_id, candidate_id, job_candidate_link_id,
 actor_user_id) are deliberately plain UUIDs with NO foreign keys: telemetry is

@@ -103,6 +103,7 @@ from app.services import (
     bgv_workflow,
     candidate_identity,
     conversations,
+    job_access,
 )
 from app.services import capabilities as caps
 from app.services.audit import audit
@@ -715,13 +716,25 @@ async def _assert_candidate_in_tenant(
     return row["full_name"]
 
 
+async def _may_read_findings(
+    session: AsyncSession, user: CurrentUser, candidate_id: uuid.UUID
+) -> bool:
+    jobs = await job_access.jobs_behind(session, user, {"candidate_id": candidate_id})
+    access = await job_access.load(session, user)
+    return any(access.allows(caps.VIEW_BGV_FINDINGS, job_id) for job_id in jobs or ())
+
+
 async def _candidate_bgv(
     session: AsyncSession,
     *,
     candidate_id: uuid.UUID,
-    tenant_id: uuid.UUID,
+    user: CurrentUser,
     name: str | None,
 ) -> CandidateBGVOut:
+    """The verification STATUS. The note on a decision says what was found, so
+    it is there only for somebody who may read findings."""
+    findings = await _may_read_findings(session, user, candidate_id)
+    tenant_id = user.tenant_id
     rows = (
         (
             await session.execute(
@@ -775,7 +788,7 @@ async def _candidate_bgv(
             responded_at=row["responded_at"],
             decided_at=row["decided_at"],
             decided_by_name=row["decided_by_name"],
-            decision_note=row["decision_note"],
+            decision_note=row["decision_note"] if findings else None,
             delivery_status=row["delivery_status"] or DELIVERY_NOT_SENT,
             delivered_at=row["delivered_at"],
             bounced_at=row["bounced_at"],
@@ -812,7 +825,7 @@ async def candidate_bgv(
 ) -> CandidateBGVOut:
     name = await _assert_candidate_in_tenant(session, candidate_id, user.tenant_id)
     return await _candidate_bgv(
-        session, candidate_id=candidate_id, tenant_id=user.tenant_id, name=name
+        session, candidate_id=candidate_id, user=user, name=name
     )
 
 
@@ -937,7 +950,7 @@ async def initiate(
         )
     await session.flush()
     return await _candidate_bgv(
-        session, candidate_id=candidate_id, tenant_id=user.tenant_id, name=name
+        session, candidate_id=candidate_id, user=user, name=name
     )
 
 
@@ -1027,13 +1040,13 @@ async def draft(
 
 
 async def _one_verification(
-    session: AsyncSession, verification_id: uuid.UUID, tenant_id: uuid.UUID
+    session: AsyncSession, verification_id: uuid.UUID, user: CurrentUser
 ) -> VerificationOut:
     row = (
         (
             await session.execute(
                 text(
-                    "SELECT v.id, v.status, v.conversation_id, v.first_sent_at, "
+                    "SELECT v.id, v.candidate_id, v.status, v.conversation_id, v.first_sent_at, "
                     " v.responded_at, v.decided_at, v.decision_note, "
                     " v.delivery_status, v.delivered_at, v.bounced_at, "
                     " v.delivery_detail, "
@@ -1045,7 +1058,7 @@ async def _one_verification(
                     "LEFT JOIN users u ON u.id = v.decided_by "
                     "WHERE v.id = :vid AND v.tenant_id = :tid"
                 ),
-                {"vid": str(verification_id), "tid": str(tenant_id)},
+                {"vid": str(verification_id), "tid": str(user.tenant_id)},
             )
         )
         .mappings()
@@ -1070,7 +1083,9 @@ async def _one_verification(
         responded_at=row["responded_at"],
         decided_at=row["decided_at"],
         decided_by_name=row["decided_by_name"],
-        decision_note=row["decision_note"],
+        decision_note=row["decision_note"]
+        if await _may_read_findings(session, user, row["candidate_id"])
+        else None,
         delivery_status=row["delivery_status"] or DELIVERY_NOT_SENT,
         delivered_at=row["delivered_at"],
         bounced_at=row["bounced_at"],
@@ -1205,7 +1220,7 @@ async def send(
         metadata={"message_id": str(message["id"]), "employer": row["employer_name"]},
     )
     await session.flush()
-    return await _one_verification(session, verification_id, user.tenant_id)
+    return await _one_verification(session, verification_id, user)
 
 
 @router.post(
@@ -1262,7 +1277,7 @@ async def decide(
     result = await _candidate_bgv(
         session,
         candidate_id=candidate_id,
-        tenant_id=user.tenant_id,
+        user=user,
         name=row["full_name"],
     )
     # The moment the LAST employer lands, the offer gate opens. Recorded as its

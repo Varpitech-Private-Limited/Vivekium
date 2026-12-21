@@ -9,34 +9,35 @@ const COLUMNS = [
   {
     title: "Product",
     links: [
-      { href: "/why", label: "Why" },
+      { href: "/why", label: "Why Vivekium" },
+      { href: "/why#how-it-works", label: "How Vivekium Works" },
       { href: "/report", label: "V-HINT Analysis" },
-      { href: "/investment", label: "Investment" },
+      { href: "/humalligence", label: "Humalligence" },
+      { href: "/investment", label: "Plans & Pricing" },
     ],
   },
   {
     title: "Company",
     links: [
-      { href: "/company", label: "Company" },
+      { href: "/company", label: "Varpitech" },
       { href: "/insights", label: "Insights" },
-      { href: "/employers", label: "Employers" },
+      { href: "/clients", label: "Clients" },
     ],
   },
   {
-    title: "Get started",
+    title: "Get Started",
     links: [
       { href: "/demo", label: "Book Demo" },
-      { href: "/company/register", label: "Register company" },
-      { href: "/company/login", label: "Company log in" },
-      { href: "/login", label: "Candidate log in" },
+      { href: "/login", label: "Login" },
     ],
   },
-];
-
-/** The legal pages stay one click from every public page. */
-const LEGAL = [
-  { href: "/privacy", label: "Privacy" },
-  { href: "/terms", label: "Terms" },
+  {
+    title: "Legal",
+    links: [
+      { href: "/privacy", label: "Privacy & Refund Policy" },
+      { href: "/terms", label: "Terms" },
+    ],
+  },
 ];
 
 const LINK =
@@ -51,11 +52,12 @@ export function SiteFooter() {
           <div>
             <Logo variant="full" height={42} href="/" />
             <p className="mt-6 font-display text-3xl leading-tight text-ink">
-              Acquire Human Intelligence, autonomously
+              Acquire Human Intelligence, autonomously.
             </p>
             <p className="mt-2 text-base font-medium text-teal-700">
-              By Applied Agentic AI
+              By Applied AI
             </p>
+            <p className="mt-1">A Varpitech Private Limited product.</p>
 
             <address className="mt-8 space-y-3 not-italic">
               <p className="flex max-w-md gap-3">
@@ -74,21 +76,16 @@ export function SiteFooter() {
             </address>
           </div>
 
-          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:pt-2">
+          <div className="grid grid-cols-2 gap-8 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 lg:pt-2">
             {COLUMNS.map((column) => (
               <nav key={column.title} aria-label={column.title}>
                 <h2 className="text-base font-medium text-ink">{column.title}</h2>
                 <ul className="mt-4 space-y-3">
                   {column.links.map((item) => (
                     <li key={item.href}>
-                      {item.href === "/company/register" ? (
-                        // On the product host (V-51), so a full page load.
-                        <a href={item.href} className={LINK}>{item.label}</a>
-                      ) : (
-                        <Link href={item.href} className={LINK}>
-                          {item.label}
-                        </Link>
-                      )}
+                      <Link href={item.href} className={LINK}>
+                        {item.label}
+                      </Link>
                     </li>
                   ))}
                 </ul>
@@ -99,16 +96,7 @@ export function SiteFooter() {
 
         <div className="mt-12 flex flex-col gap-4 border-t border-border py-8 sm:flex-row sm:items-center sm:justify-between">
           <p>&copy; 2026 Vivekium. A Varpitech Private Limited product.</p>
-          <div className="flex flex-wrap items-center gap-6">
-            <nav aria-label="Legal" className="flex gap-6">
-              {LEGAL.map((item) => (
-                <Link key={item.href} href={item.href} className={LINK}>
-                  {item.label}
-                </Link>
-              ))}
-            </nav>
-            <ThemeSwitch />
-          </div>
+          <ThemeSwitch />
         </div>
       </div>
     </footer>

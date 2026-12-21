@@ -32,6 +32,7 @@ import {
 import { InlineError, LoadingRows } from "@/components/page-primitives";
 import { ConversationPanel } from "@/components/conversation-panel";
 import { apiGet, apiPost } from "@/lib/api";
+import { CAP } from "@/lib/permissions";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { Button } from "@/components/ui/button";
 import {
@@ -96,7 +97,16 @@ const STATUS_WORD: Record<string, string> = {
   not_verified: "Not confirmed",
 };
 
-export function BgvVerificationPanel({ candidateId }: { candidateId: string }) {
+export function BgvVerificationPanel({
+  candidateId,
+  can,
+}: {
+  candidateId: string;
+  /** What the reader may do on this job: status, findings and running it are separate. */
+  can: (capability: string) => boolean;
+}) {
+  const canManage = can(CAP.manageBgv);
+  const canReadFindings = can(CAP.viewBgvFindings);
   const { toast } = useToast();
   const [data, setData] = React.useState<CandidateBGV | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -204,7 +214,8 @@ export function BgvVerificationPanel({ candidateId }: { candidateId: string }) {
           </p>
         ) : null}
 
-        {data.required &&
+        {canManage &&
+        data.required &&
         data.verifications.length > 0 &&
         data.verifications.every((item) => item.status === "not_started") ? (
           <Button
@@ -241,7 +252,7 @@ export function BgvVerificationPanel({ candidateId }: { candidateId: string }) {
                 </span>
               </div>
 
-              {item.decided_at ? (
+              {item.decided_at && canReadFindings ? (
                 <p className="text-xs">
                   Marked {STATUS_WORD[item.status]?.toLowerCase()} by{" "}
                   {item.decided_by_name ?? "a team member"} on{" "}
@@ -250,7 +261,7 @@ export function BgvVerificationPanel({ candidateId }: { candidateId: string }) {
                 </p>
               ) : null}
 
-              <div className="flex flex-wrap gap-2">
+              {canManage ? <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
                   variant="outline"
@@ -308,9 +319,9 @@ export function BgvVerificationPanel({ candidateId }: { candidateId: string }) {
                     Mark not confirmed
                   </Button>
                 ) : null}
-              </div>
+              </div> : null}
 
-              {item.status === "pending" ? (
+              {canManage && item.status === "pending" ? (
                 <FormField
                   label="Note for the record"
                   htmlFor={`note-${item.id}`}
@@ -333,7 +344,7 @@ export function BgvVerificationPanel({ candidateId }: { candidateId: string }) {
                   employer actually wrote, on the same screen as the buttons.
                   Sending is refused from a chat box by the server, so the
                   compose box is hidden rather than rendered and then refused. */}
-              {item.conversation_id ? (
+              {item.conversation_id && canReadFindings ? (
                 <ConversationPanel
                   conversationId={item.conversation_id}
                   readOnly

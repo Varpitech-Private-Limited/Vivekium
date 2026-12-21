@@ -56,11 +56,11 @@ from app.schemas.candidates import (
 from app.services import consent_catalog
 from app.services import candidate_identity, hiring_pipeline
 from app.services import capabilities as caps
-from app.services import department_access
 from app.services import email_render
-from app.services import rbac
+from app.services import intelligence_events
+from app.services import job_access
 from app.services import team_review
-from app.services.audit import audit
+from app.services.audit import audit, record_action
 from app.services import llm_router
 from app.services.resume_storage import (
     apply_resume_asset,
@@ -80,22 +80,17 @@ async def _get_link(
     link = await session.get(JobCandidateLink, link_id)
     if link is None or link.tenant_id != user.tenant_id:  # defense in depth
         raise HTTPException(status_code=404, detail="Link not found")
-    # The department boundary (spec 2.11): an application on a job outside a
-    # Functional Head's department answers like one in another tenant.
-    await department_access.require_link_in_scope(
-        session, user, link.id, detail="Link not found"
-    )
+    await job_access.require_link(session, user, link.id, detail="Link not found")
     return link
 
 
 async def _link_for_profile_in_scope(
     session: AsyncSession, user: CurrentUser, profile_id: uuid.UUID
 ) -> JobCandidateLink | None:
-    """An application in this tenant AND the caller's department scope that
-    carries this resume, or None. One statement, so a profile reused across a
-    Finance and an Engineering application is readable by the Engineering
-    Functional Head through the Engineering one only."""
-    scope = await department_access.department_scope(session, user)
+    """An application carrying this resume, on a job where the caller may view
+    profiles, or None. A resume sent to two jobs is readable through the one
+    they may see only."""
+    scope = await job_access.scope(session, user, caps.VIEW_REVIEW_SCREEN)
     return (
         await session.execute(
             select(JobCandidateLink)
@@ -103,7 +98,7 @@ async def _link_for_profile_in_scope(
             .where(
                 JobCandidateLink.profile_id == profile_id,
                 JobCandidateLink.tenant_id == user.tenant_id,
-                department_access.job_scope_clause(scope, Job.department_id),
+                scope.clause(Job),
             )
             .limit(1)
         )
@@ -135,7 +130,6 @@ async def upload_resume(
     job = await session.get(Job, job_id)
     if job is None or job.tenant_id != user.tenant_id:
         raise HTTPException(status_code=404, detail="Job not found")
-    await department_access.require_job_in_scope(session, user, job.id)
     if job.ratified_at is None:
         # ASSUMPTION: sourcing starts once the job has reached HR (FR-3.4).
         raise HTTPException(status_code=409, detail="Job is not ratified yet")
@@ -199,25 +193,6 @@ async def upload_resume(
     )
 
 
-async def _require_full_profile_access(session: AsyncSession, user: CurrentUser) -> None:
-    """Refuse a caller who does not hold SEND_OUTREACH, BEFORE any file is read.
-
-    This used to have a second half: a caller holding only VIEW_REVIEW_SCREEN
-    (a Hiring Manager) could also read a candidate once HR had set
-    `job_candidate_links.hm_access_granted` on one of that candidate's links.
-    The one route that set the flag was deleted in the 2026-09 route scrap
-    (`tests/test_dead_routes_removed.py`) and nothing else writes it, so the
-    data half could only ever answer "not granted". Reading a flag nobody can
-    set is a permission rule that exists in prose only; the column survives in
-    the database (server default false, pilot holds no link rows) and is read
-    by nothing.
-    """
-    if not await rbac.has_capability(
-        session, user.tenant_id, user.role, caps.SEND_OUTREACH
-    ):
-        raise HTTPException(status_code=403, detail="Profile access not granted")
-
-
 @router.get("/{candidate_id}/profile", response_model=ProfileOut)
 async def get_profile(
     candidate_id: uuid.UUID,
@@ -225,17 +200,10 @@ async def get_profile(
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> ProfileOut:
-    """Full Profile for the HR Review Screen (FR-7.1/7.2).
-
-    Full access to any profile is the SEND_OUTREACH capability, and nothing
-    else: see `_require_full_profile_access` for the grant flag it replaced.
-    """
+    """Full Profile for the HR Review Screen (FR-7.1/7.2)."""
     candidate = await session.get(Candidate, candidate_id)
     if candidate is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
-    await department_access.require_candidate_in_scope(session, user, candidate_id)
-
-    await _require_full_profile_access(session, user)
 
     # The candidate must be linked to a job in THIS tenant (SEC-A06): the
     # databank policies show every self-registered candidate (tenant_id NULL)
@@ -253,24 +221,22 @@ async def get_profile(
     if profile_id is not None:
         profile_query = profile_query.where(Profile.id == profile_id)
     else:
-        # A department-scoped caller gets the newest resume sent to a job in
-        # THEIR department, never the newest one overall: a candidate who
-        # applied to Finance after Engineering must not hand the Engineering
-        # Functional Head the Finance application's resume and validation
-        # answers (security review 2026-09-29).
-        scope = await department_access.department_scope(session, user)
-        if scope is not None:
-            profile_query = profile_query.where(
-                Profile.id.in_(
-                    select(JobCandidateLink.profile_id)
-                    .join(Job, Job.id == JobCandidateLink.job_id)
-                    .where(
-                        JobCandidateLink.candidate_id == candidate_id,
-                        JobCandidateLink.tenant_id == user.tenant_id,
-                        department_access.job_scope_clause(scope, Job.department_id),
-                    )
+        # The newest resume sent to a job where they may view profiles, never
+        # the newest one overall: a candidate who applied to Finance after
+        # Engineering must not hand an Engineering reader the Finance
+        # application's resume and answers (security review 2026-09-29).
+        scope = await job_access.scope(session, user, caps.VIEW_REVIEW_SCREEN)
+        profile_query = profile_query.where(
+            Profile.id.in_(
+                select(JobCandidateLink.profile_id)
+                .join(Job, Job.id == JobCandidateLink.job_id)
+                .where(
+                    JobCandidateLink.candidate_id == candidate_id,
+                    JobCandidateLink.tenant_id == user.tenant_id,
+                    scope.clause(Job),
                 )
             )
+        )
         profile_query = profile_query.order_by(Profile.created_at.desc())
     profile = (await session.execute(profile_query)).scalars().first()
     if profile is None:
@@ -290,10 +256,9 @@ async def get_profile(
                     JobCandidateLink.candidate_id == candidate_id,
                     JobCandidateLink.tenant_id == user.tenant_id,
                     JobCandidateLink.profile_id == profile_id,
-                    department_access.job_scope_clause(
-                        await department_access.department_scope(session, user),
-                        Job.department_id,
-                    ),
+                    (
+                        await job_access.scope(session, user, caps.VIEW_REVIEW_SCREEN)
+                    ).clause(Job),
                 )
                 .limit(1)
             )
@@ -326,8 +291,8 @@ async def candidate_photo(
 ) -> Response:
     """The candidate's photo for the hiring team (owner 2026-12-21).
 
-    Bounded exactly as the profile is: the candidate must be in the caller's
-    department scope and linked to a job in THIS tenant, and their consent to
+    Bounded exactly as the profile is: the candidate must be linked to a job
+    the caller may see in THIS tenant, and their consent to
     hiring teams accessing their photos and records must stand, or the answer
     is 404.
     """
@@ -336,7 +301,6 @@ async def candidate_photo(
     candidate = await session.get(Candidate, candidate_id)
     if candidate is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
-    await department_access.require_candidate_in_scope(session, user, candidate_id)
     linked = await session.execute(
         select(JobCandidateLink.id)
         .where(
@@ -364,11 +328,9 @@ async def get_project_evidence(
 ) -> dict:
     """Derived Project Evidence for the review screen.
 
-    Same access rules as the full profile (VIEW_REVIEW_SCREEN, with the
-    HM-grant gate for non-HR holders), plus one stricter check: the candidate
-    must be linked to a job in THIS tenant, and a candidate who is not answers
-    404 rather than 403 (RBAC: a cross-tenant read must not confirm
-    existence).
+    Same access rules as the full profile. A candidate not linked to a job the
+    caller may see answers 404 rather than 403 (RBAC: a cross-tenant read must
+    not confirm existence).
 
     `projects` is DERIVED intelligence for evidence-ready rows only: candidate
     claims labelled as claims, observed evidence labelled as observed, strength
@@ -394,8 +356,6 @@ async def get_project_evidence(
     ).scalars().first()
     if linked is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
-    await department_access.require_candidate_in_scope(session, user, candidate_id)
-    await _require_full_profile_access(session, user)
     return await project_context.recruiter_overview(session, candidate_id)
 
 
@@ -419,7 +379,6 @@ async def preview_resume(
     link = await _link_for_profile_in_scope(session, user, profile.id)
     if link is None:
         raise HTTPException(status_code=404, detail="Resume not found")
-    await _require_full_profile_access(session, user)
 
     try:
         resume_bytes = await fetch_resume_bytes(profile)
@@ -493,7 +452,11 @@ async def resume_file(
     link = await _link_for_profile_in_scope(session, user, profile.id)
     if link is None:
         raise HTTPException(status_code=404, detail="Resume not found")
-    await _require_full_profile_access(session, user)
+    if download:
+        # Seeing a resume does not include keeping a copy of it.
+        await job_access.require_route(
+            session, user, caps.DOWNLOAD_PROFILES, {"profile_id": profile_id}
+        )
     if access_token is None:
         query = urlencode(
             {
@@ -516,6 +479,19 @@ async def resume_file(
         raise HTTPException(status_code=502, detail="Resume could not be loaded") from exc
     filename = (profile.resume_original_filename or "resume").replace('"', "")
     disposition = "attachment" if download else "inline"
+    if download:
+        await record_action(
+            session,
+            action="candidate_profile.downloaded",
+            actor_user_id=user.user_id,
+            actor_role=user.role.value,
+            tenant_id=user.tenant_id,
+            resource_type="profile",
+            resource_id=profile.id,
+            job_id=link.job_id,
+            application_id=link.id,
+            candidate_id=profile.candidate_id,
+        )
     return Response(
         content=content,
         media_type=profile.resume_mime_type or "application/octet-stream",
@@ -532,7 +508,7 @@ async def resume_file(
 @router.delete("/links/{link_id}", response_model=LinkArchiveOut)
 async def archive_candidate_application(
     link_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.UPDATE_PIPELINE_STATUS)),
+    user: CurrentUser = Depends(require_capability(caps.DELETE_PROFILE)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> LinkArchiveOut:
     """Archive this job application without deleting the shared candidate."""
@@ -540,6 +516,7 @@ async def archive_candidate_application(
     if link.archived_at is None:
         link.archived_at = datetime.now(timezone.utc)
         await session.flush()
+        await intelligence_events.on_application_archived(session, link.id, user_id=user.user_id)
         await audit(
             session,
             tenant_id=user.tenant_id,
@@ -554,13 +531,14 @@ async def archive_candidate_application(
 @router.post("/links/{link_id}/restore", response_model=LinkArchiveOut)
 async def restore_candidate_application(
     link_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.UPDATE_PIPELINE_STATUS)),
+    user: CurrentUser = Depends(require_capability(caps.DELETE_PROFILE)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> LinkArchiveOut:
     link = await _get_link(session, user, link_id)
     if link.archived_at is not None:
         link.archived_at = None
         await session.flush()
+        await intelligence_events.on_restored(session, job_id=link.job_id, link_id=link.id)
         await audit(
             session,
             tenant_id=user.tenant_id,
@@ -645,7 +623,7 @@ async def _team_reviews_out(
 @router.get("/links/{link_id}/team-reviews", response_model=TeamReviewsOut)
 async def team_reviews(
     link_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_RATINGS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> TeamReviewsOut:
     await _get_link(session, user, link_id)
@@ -701,6 +679,7 @@ async def save_team_review(
         )
         existing.updated_at = datetime.now(timezone.utc)
     await session.flush()
+    await intelligence_events.on_feedback(session, link_id=link.id, user_id=user.user_id)
     await audit(
         session,
         tenant_id=user.tenant_id,
@@ -860,18 +839,17 @@ async def schedule_interview(
 @router.get("/{candidate_id}/bgv")
 async def get_bgv_results(
     candidate_id: uuid.UUID,
-    # Company-wide like every other BGV surface (`api/bgv.py`): the inquiries
-    # are the candidate's across every job in the tenant, with no department-
-    # shaped subset, so a department-scoped principal is refused outright.
-    user: CurrentUser = Depends(require_organisation_wide(caps.VIEW_REVIEW_SCREEN)),
+    # The inquiries are the candidate's across every job in the tenant, with
+    # no department-shaped subset, so a department-scoped principal is refused
+    # outright, like every other BGV surface (`api/bgv.py`).
+    user: CurrentUser = Depends(require_organisation_wide(caps.VIEW_BGV_FINDINGS)),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> dict:
     """Background-verification results, gated by the candidate's own consent.
 
-    Access mirrors `/project-evidence` exactly: VIEW_REVIEW_SCREEN, the
-    candidate must be linked to a job in THIS tenant (a candidate who is not
-    answers 404, never 403 -- a cross-tenant read must not confirm
-    existence), and non-HR holders need the HM grant.
+    An inquiry holds what the employer answered, so this takes
+    VIEW_BGV_FINDINGS and every read is audited. The candidate must be linked
+    to a job the caller may see (404, never 403, otherwise).
 
     The consent boundary is the locked spec decision: an inquiry is shown
     ONLY where the candidate wrote a `bgv_share_consents` row for this
@@ -882,7 +860,9 @@ async def get_bgv_results(
     parsed fields and the domain-match word only.
     """
     from app.models.bgv import BGVInquiry, BGVShareConsent
+    from app.services import bgv_workflow
 
+    await bgv_workflow.record_findings_read(session, user, candidate_id=candidate_id)
     candidate = await session.get(Candidate, candidate_id)
     if candidate is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
@@ -898,8 +878,6 @@ async def get_bgv_results(
     ).scalars().first()
     if linked is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
-    await department_access.require_candidate_in_scope(session, user, candidate_id)
-    await _require_full_profile_access(session, user)
 
     inquiries = (
         await session.execute(

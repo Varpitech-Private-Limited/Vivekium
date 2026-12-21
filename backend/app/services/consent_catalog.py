@@ -25,8 +25,8 @@ condition of having a profile.
 Stage A is asked at registration. Stage B, the per-item list once asked before
 the assessment, was RETIRED on 2026-12-21 (owner, walkthrough line 1246): the
 assessment now asks one agreement to the Terms of Service and Privacy Policy
-(`assessment_consent.record_consent`), and the Terms carry what the items
-said (`RETIRED_KEYS`).
+(`assessment_consent.record_consent`), with what the tick covers stated beside
+it (`assessment_consent.STATEMENTS`; `RETIRED_KEYS`).
 
 THE WORDING RULES, both enforced by `tests/test_platform_audit.py`: no em
 dash anywhere, and never the forbidden relationship terms; the sanctioned

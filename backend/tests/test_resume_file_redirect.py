@@ -28,6 +28,7 @@ import pytest
 from app.api import candidates as candidates_api
 from app.main import app
 from app.models.enums import Role
+from tests.job_access_doubles import reach_every_job
 
 
 class _Result:
@@ -70,20 +71,7 @@ def _caller(tenant_id: uuid.UUID):
 
 @pytest.fixture
 def granted(monkeypatch):
-    async def _has_capability(*_args, **_kwargs):
-        return True
-
-    monkeypatch.setattr(candidates_api.rbac, "has_capability", _has_capability)
-
-    # The department boundary (the leadership release) asks the database for
-    # the caller's department; this caller is an unscoped HR Manager, and the
-    # session double here answers only the resume's own two reads.
-    async def _unscoped(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr(
-        candidates_api.department_access, "department_scope", _unscoped
-    )
+    reach_every_job(monkeypatch)
 
 
 def _mounted_paths() -> set[str]:

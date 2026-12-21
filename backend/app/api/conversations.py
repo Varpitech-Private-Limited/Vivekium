@@ -60,7 +60,14 @@ from app.models.conversation import (
     PARTY_RECRUITER,
 )
 from app.services import capabilities as caps
-from app.services import candidate_identity, conversations, direct_uploads, object_storage
+from app.services import (
+    bgv_workflow,
+    candidate_identity,
+    conversations,
+    direct_uploads,
+    job_access,
+    object_storage,
+)
 from app.workers.dispatch import dispatch_after_commit
 
 router = APIRouter()
@@ -247,17 +254,58 @@ def _notify_candidate_after_commit(
     )
 
 
-async def _load_conversation(
-    session: AsyncSession, *, conversation_id: uuid.UUID, tenant_id: uuid.UUID
+async def _conversation(
+    session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID
 ) -> dict:
     try:
         return await conversations.authorize_participant(
-            session, conversation_id=conversation_id, tenant_id=tenant_id
+            session, conversation_id=conversation_id, tenant_id=user.tenant_id
         )
     except conversations.ConversationNotFound:
         # 404, never 403: distinguishing them would confirm that another
         # customer holds this id to somebody who cannot read it.
         raise HTTPException(status_code=404, detail="Conversation not found") from None
+
+
+async def _load_conversation(
+    session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID
+) -> dict:
+    """The conversation, for somebody who may read this KIND of it. A thread
+    with a previous employer is verification findings, not candidate
+    communication, so it takes `view_bgv_findings` and the read is recorded."""
+    conversation = await _conversation(session, user, conversation_id)
+    findings = conversation["kind"] == KIND_BGV
+    await job_access.require_route(
+        session,
+        user,
+        caps.VIEW_BGV_FINDINGS if findings else caps.VIEW_CANDIDATE_COMMUNICATION,
+        {"conversation_id": conversation_id},
+    )
+    if findings:
+        await bgv_workflow.record_findings_read(
+            session, user, candidate_id=conversation["candidate_id"]
+        )
+    return conversation
+
+
+async def _readable(session: AsyncSession, user: CurrentUser) -> tuple[str, dict]:
+    """The threads `c` this person may read, as a predicate: each kind through
+    its own permission, on a job the candidate applied to."""
+    access = await job_access.load(session, user)
+    if not (
+        access.holds(caps.VIEW_CANDIDATE_COMMUNICATION) or access.holds(caps.VIEW_BGV_FINDINGS)
+    ):
+        raise HTTPException(
+            status_code=403, detail=f"Missing capability: {caps.VIEW_CANDIDATE_COMMUNICATION}"
+        )
+    talk, talk_params = access.scope(caps.VIEW_CANDIDATE_COMMUNICATION).sql("j", "talk")
+    bgv, bgv_params = access.scope(caps.VIEW_BGV_FINDINGS).sql("j", "bgv")
+    return (
+        "EXISTS (SELECT 1 FROM job_candidate_links l JOIN jobs j ON j.id = l.job_id "
+        "WHERE l.candidate_id = c.candidate_id AND l.tenant_id = c.tenant_id "
+        f"AND CASE WHEN c.kind = :bgv_kind THEN {bgv} ELSE {talk} END)",
+        {**talk_params, **bgv_params, "bgv_kind": KIND_BGV},
+    )
 
 
 # ── Listing and history ──────────────────────────────────────────────────────
@@ -266,7 +314,7 @@ async def _load_conversation(
 @router.get(
     "",
     response_model=list[ConversationOut],
-    dependencies=[Depends(require_organisation_wide(caps.USE_CONVERSATIONS))],
+    dependencies=[Depends(require_organisation_wide(caps.VIEW_COMPANY_JOBS))],
 )
 async def list_conversations(
     candidate_id: uuid.UUID | None = None,
@@ -280,10 +328,11 @@ async def list_conversations(
     that say nothing is a list of clicks rather than conversations. It is still
     returned by the open route, so the composer works as before.
     """
-    params: dict = {"tid": str(user.tenant_id)}
-    clause = ""
+    readable, params = await _readable(session, user)
+    params["tid"] = str(user.tenant_id)
+    clause = f"AND {readable} "
     if candidate_id is not None:
-        clause = "AND c.candidate_id = :cand "
+        clause += "AND c.candidate_id = :cand "
         params["cand"] = str(candidate_id)
     rows = (
         (
@@ -314,7 +363,7 @@ async def list_conversations(
 
 @router.get(
     "/unread",
-    dependencies=[Depends(require_organisation_wide(caps.USE_CONVERSATIONS))],
+    dependencies=[Depends(require_organisation_wide(caps.VIEW_COMPANY_JOBS))],
 )
 async def unread(
     user: CurrentUser = Depends(get_current_user),
@@ -325,9 +374,21 @@ async def unread(
     Operational counts, not a candidate measurement: the no-numbers rule governs
     what is said ABOUT a candidate, and "three unread" says nothing about one.
     """
+    readable, params = await _readable(session, user)
     counts = await conversations.unread_counts(
         session, tenant_id=user.tenant_id, user_id=user.user_id
     )
+    if counts:
+        visible = (
+            await session.execute(
+                text(
+                    "SELECT c.id FROM conversations c "
+                    f"WHERE c.id = ANY(CAST(:ids AS uuid[])) AND {readable}"
+                ),
+                {**params, "ids": list(counts)},
+            )
+        ).scalars()
+        counts = {str(found): counts[str(found)] for found in visible}
     return {"total": sum(counts.values()), "by_conversation": counts}
 
 
@@ -387,7 +448,7 @@ async def open_candidate_conversation(
 @router.get(
     "/{conversation_id}/messages",
     response_model=list[MessageOut],
-    dependencies=[Depends(require_organisation_wide(caps.USE_CONVERSATIONS))],
+    dependencies=[Depends(require_organisation_wide(caps.VIEW_COMPANY_JOBS))],
 )
 async def messages(
     conversation_id: uuid.UUID,
@@ -405,9 +466,7 @@ async def messages(
     (its `created_at`) and `before_id` (its id); a page shorter than `limit`
     is the start of the thread.
     """
-    await _load_conversation(
-        session, conversation_id=conversation_id, tenant_id=user.tenant_id
-    )
+    await _load_conversation(session, user, conversation_id)
     rows = await conversations.list_messages(
         session,
         conversation_id=conversation_id,
@@ -436,9 +495,7 @@ async def send_message(
     session: AsyncSession = Depends(get_tenant_db),
 ) -> MessageOut:
     """Post one message. Other screens see it on their next poll."""
-    conversation = await _load_conversation(
-        session, conversation_id=conversation_id, tenant_id=user.tenant_id
-    )
+    conversation = await _conversation(session, user, conversation_id)
     if conversation["kind"] == KIND_BGV:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -470,16 +527,14 @@ async def send_message(
 
 @router.post(
     "/{conversation_id}/read",
-    dependencies=[Depends(require_organisation_wide(caps.USE_CONVERSATIONS))],
+    dependencies=[Depends(require_organisation_wide(caps.VIEW_COMPANY_JOBS))],
 )
 async def mark_read(
     conversation_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_tenant_db),
 ) -> dict:
-    await _load_conversation(
-        session, conversation_id=conversation_id, tenant_id=user.tenant_id
-    )
+    await _load_conversation(session, user, conversation_id)
     await conversations.mark_read(
         session,
         conversation_id=conversation_id,
@@ -515,9 +570,7 @@ async def upload_attachment(
     RAISES. A message row with no file behind it renders an attachment that
     cannot be opened, which is worse than a refused upload.
     """
-    conversation = await _load_conversation(
-        session, conversation_id=conversation_id, tenant_id=user.tenant_id
-    )
+    conversation = await _load_conversation(session, user, conversation_id)
 
     # Uploaded straight to storage, checked on arrival (task 3.7), and moved
     # to `conversations/<tenant>/<sha256>` by the claim.
@@ -574,7 +627,7 @@ async def upload_attachment(
 
 @router.get(
     "/attachments/{attachment_id}/url",
-    dependencies=[Depends(require_organisation_wide(caps.USE_CONVERSATIONS))],
+    dependencies=[Depends(require_organisation_wide(caps.VIEW_COMPANY_JOBS))],
 )
 async def attachment_url(
     attachment_id: uuid.UUID,
@@ -591,8 +644,9 @@ async def attachment_url(
         (
             await session.execute(
                 text(
-                    "SELECT a.object_key, a.filename, a.tenant_id "
-                    "FROM conversation_attachments a WHERE a.id = :aid"
+                    "SELECT a.object_key, a.filename, a.tenant_id, m.conversation_id "
+                    "FROM conversation_attachments a "
+                    "JOIN conversation_messages m ON m.id = a.message_id WHERE a.id = :aid"
                 ),
                 {"aid": str(attachment_id)},
             )
@@ -602,6 +656,7 @@ async def attachment_url(
     )
     if row is None or str(row["tenant_id"]) != str(user.tenant_id):
         raise HTTPException(status_code=404, detail="Attachment not found")
+    await _load_conversation(session, user, row["conversation_id"])
     try:
         url = await run_in_threadpool(
             object_storage.presigned_get_url,

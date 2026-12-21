@@ -749,7 +749,9 @@ async def test_the_transcript_renders_every_format_for_a_recruiter(monkeypatch, 
     from app.core.db import superadmin_scope
     from app.models.assessment import AssessmentAnswer
     from app.services.siddhi import numbers
+    from tests.job_access_doubles import reach_every_job
 
+    reach_every_job(monkeypatch)
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:

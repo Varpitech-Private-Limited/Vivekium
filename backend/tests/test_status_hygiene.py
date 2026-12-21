@@ -28,7 +28,9 @@ from types import SimpleNamespace
 import pytest
 
 from app.services import hiring_pipeline, job_posting, status_hygiene
+from app.services.job_access import JobScope
 
+EVERY_JOB = JobScope(everywhere=True)
 NOW = datetime(2026, 9, 5, 12, 0, tzinfo=timezone.utc)
 #: Published forty days ago: past the 30-day window AND the 5-day grace tail.
 START_EXPIRED = NOW - timedelta(days=40)
@@ -136,7 +138,7 @@ async def test_all_terminal_old_jobs_return_an_empty_summary() -> None:
     are all decided produces zero rows and an empty, zero-total summary."""
     session = _HygieneSession(rows=[])
     summary = await status_hygiene.unresolved_summary(
-        session, uuid.uuid4(), now=NOW
+        session, uuid.uuid4(), now=NOW, scope=EVERY_JOB
     )
     assert summary.jobs == []
     assert summary.total_unresolved == 0
@@ -157,7 +159,7 @@ async def test_unresolved_applications_on_a_closed_job_are_counted() -> None:
         unresolved=3,
     )
     summary = await status_hygiene.unresolved_summary(
-        _HygieneSession([row]), uuid.uuid4(), now=NOW
+        _HygieneSession([row]), uuid.uuid4(), now=NOW, scope=EVERY_JOB
     )
     assert len(summary.jobs) == 1
     item = summary.jobs[0]
@@ -175,7 +177,7 @@ async def test_a_live_in_window_job_is_not_earlier() -> None:
     live = _job_row(title="Live Role", posting_start=START_ACTIVE, unresolved=9)
     over = _job_row(title="Old Role", posting_start=START_EXPIRED, unresolved=2)
     summary = await status_hygiene.unresolved_summary(
-        _HygieneSession([live, over]), uuid.uuid4(), now=NOW
+        _HygieneSession([live, over]), uuid.uuid4(), now=NOW, scope=EVERY_JOB
     )
     assert [item.title for item in summary.jobs] == ["Old Role"]
     assert summary.jobs[0].posting_status == job_posting.STATUS_EXPIRED
@@ -192,7 +194,7 @@ async def test_a_job_in_its_grace_tail_counts_as_earlier() -> None:
         unresolved=1,
     )
     summary = await status_hygiene.unresolved_summary(
-        _HygieneSession([row]), uuid.uuid4(), now=NOW
+        _HygieneSession([row]), uuid.uuid4(), now=NOW, scope=EVERY_JOB
     )
     assert [item.posting_status for item in summary.jobs] == [
         job_posting.STATUS_GRACE
@@ -262,7 +264,7 @@ async def test_a_job_is_created_while_hygiene_items_exist(monkeypatch) -> None:
 
     # The hygiene summary is loudly non-empty. If create_job consulted it at
     # all, this is the shape that would trip a gate.
-    async def _dirty_summary(session, tenant_id, now=None):
+    async def _dirty_summary(session, tenant_id, now=None, *, scope=None):
         return status_hygiene.StatusHygieneSummary(
             jobs=[
                 status_hygiene.JobHygieneItem(
@@ -290,11 +292,12 @@ async def test_a_job_is_created_while_hygiene_items_exist(monkeypatch) -> None:
     async def _fake_audit(session, **kwargs):
         return None
 
-    async def _fake_assign(session, job, user_id, role):
-        return True
+    async def _fake_assign(session, job, user):
+        return None
 
     monkeypatch.setattr(jobs_api, "record_action", _fake_audit)
-    monkeypatch.setattr(jobs_api.rbac, "assign_creator", _fake_assign)
+    monkeypatch.setattr(jobs_api.job_team, "assign_creator", _fake_assign)
+    monkeypatch.setattr(jobs_api.job_team, "sync_named", _fake_assign)
     monkeypatch.setattr(
         jobs_api,
         "get_settings",

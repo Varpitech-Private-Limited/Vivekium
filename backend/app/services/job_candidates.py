@@ -173,6 +173,21 @@ def normalize_page(page: int | None, page_size: int | None) -> tuple[int, int]:
     return resolved_page, resolved_size
 
 
+#: The order, and the row, for a reader who may not see grades or verification.
+HEADER_ARRIVAL = "In the order they applied. Grades are not shown to you on this job."
+NOT_SHOWN = "Not shown"
+_ARRIVAL_ORDER = "l.created_at ASC, l.id ASC"
+_GRADES_WITHHELD: dict[str, Any] = {
+    "ai_match_status": "withheld",
+    "ai_match_label": None,
+    "ai_match_status_word": NOT_SHOWN,
+    "evidence_tags": [],
+    "provenance": [],
+    "ai_match_stale": False,
+}
+_BGV_WITHHELD: dict[str, Any] = {"bgv_status": None, "bgv_status_label": NOT_SHOWN}
+
+
 @dataclass
 class RankedPage:
     rows: list[dict[str, Any]]
@@ -229,6 +244,8 @@ async def ranked_candidates(
     status_filter: str | None = None,
     grade_filter: str | None = None,
     name_filter: str | None = None,
+    grades_visible: bool = True,
+    bgv_visible: bool = True,
 ) -> RankedPage:
     """One page of the job's candidate table, in `yukti.ranking` order.
 
@@ -243,6 +260,11 @@ async def ranked_candidates(
     (an AI Match grade word) narrow the table the same way. Each is validated
     against a module constant and its value is BOUND or chosen from a
     constant, so nothing caller-supplied ever reaches the SQL text.
+
+    WHAT THIS READER MAY SEE. Without `grades_visible` no grade, tag or
+    provenance sentence is returned AND the table is in the order people
+    applied: an order by grade is the grade. Without `bgv_visible` the
+    verification word is withheld. Both say "Not shown", never a real state.
 
     The job's skills and contract digest are read ONCE for the page
     (`projection.job_skills_view`), never per row: a tag's text is the skill's
@@ -443,7 +465,7 @@ async def ranked_candidates(
                     LIMIT 1
                 ) sess ON TRUE
                 WHERE l.job_id = :job_id {archived_filter} {age_filter} {arrival}
-                ORDER BY {ranking.order_by_sql()}
+                ORDER BY {ranking.order_by_sql() if grades_visible else _ARRIVAL_ORDER}
                 LIMIT :limit OFFSET :offset
                 """
             ),
@@ -453,15 +475,22 @@ async def ranked_candidates(
 
     view = await projection.job_skills_view(session, job_id)
     return RankedPage(
-        rows=[_row_payload(row, view, job_id, weight_pct=weight_pct) for row in rows],
+        rows=[
+            _row_payload(row, view, job_id, weight_pct=weight_pct)
+            | ({} if grades_visible else _GRADES_WITHHELD)
+            | ({} if bgv_visible else _BGV_WITHHELD)
+            for row in rows
+        ],
         total=total,
         page=resolved_page,
         page_size=resolved_size,
         new_candidate_count=new_candidate_count,
-        has_assessed=has_assessed,
+        has_assessed=has_assessed and grades_visible,
         ranking_header=ranking.header_sentence(
             has_assessed=has_assessed, weight_pct=weight_pct
-        ),
+        )
+        if grades_visible
+        else HEADER_ARRIVAL,
     )
 
 

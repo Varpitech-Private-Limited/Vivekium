@@ -67,7 +67,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 from sqlalchemy import text
@@ -192,6 +192,16 @@ TRANSITION_EMAIL: dict[str, str | None] = {
     OFFER_EXTENDED: "offer_extended",
     JOINED: "joined",
 }
+
+
+def transition_capability(target: str | None) -> str:
+    """What moving a candidate to `target` takes. Shortlisting, holding and
+    rejecting are the decision on a profile; every other move is the pipeline's."""
+    from app.services import capabilities as caps  # noqa: PLC0415
+
+    if normalize(target) in {SHORTLISTED, HOLD, REJECTED}:
+        return caps.DECIDE_PROFILE
+    return caps.UPDATE_PIPELINE_STATUS
 
 
 class InvalidTransition(ValueError):
@@ -333,12 +343,16 @@ async def apply_transition(
     actor_user_id: uuid.UUID | None = None,
     remarks: str | None = None,
     now: datetime | None = None,
+    effective_on: date | None = None,
 ) -> TransitionResult:
     """Move one application to `target`, writing history and mirror together.
 
     Raises InvalidTransition for an illegal move, and LookupError if the link
     does not belong to this tenant — checked explicitly as defense in depth
     even though RLS is the real boundary (claude.md rule 1).
+
+    `effective_on` is the day a joiner actually started, when a person states it;
+    the move itself is always stamped `now`.
 
     This does NOT send the email. It returns the type to send, and the caller
     (which owns drafting, recruiter review and the dispatch) decides —
@@ -399,6 +413,20 @@ async def apply_transition(
                     link_id=link_id,
                 ),
             )
+        # The company may also ask for an approved hiring decision first.
+        from app.services import hiring_approvals  # noqa: PLC0415 -- reaches rbac
+
+        refusal = await hiring_approvals.offer_refusal(
+            session, tenant_id=tenant_id, job_id=row["job_id"], link_id=link_id
+        )
+        if refusal is not None:
+            raise InvalidTransition(refusal)
+    from app.services import intelligence_events  # noqa: PLC0415 -- it calls this module
+
+    if status == JOINED:
+        contradiction = await intelligence_events.join_blocked(session, link_id)
+        if contradiction is not None:
+            raise InvalidTransition(contradiction)
     label = STAGE_LABELS.get(status, status.replace("_", " ").title())
 
     await session.execute(
@@ -425,6 +453,12 @@ async def apply_transition(
         },
     )
     await _record_candidate_update(session, link_id=link_id, status=status)
+    # The intelligence layer's facts for this stage: the offer, the position
+    # filled, the interview completed and the next required action.
+    await intelligence_events.on_transition(
+        session, tenant_id=tenant_id, job_id=row["job_id"], link_id=link_id, status=status,
+        at=now, actor_user_id=actor_user_id, effective_on=effective_on,
+    )
     # ── THE SECOND SHORTLIST TRIGGER ─────────────────────────────────────────
     #
     # The specification's event map, wiring 2: "Shortlisting fires two parallel

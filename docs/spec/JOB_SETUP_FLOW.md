@@ -33,7 +33,7 @@ Every "is it done" question is derived from the tables, never from a stamp:
 
 ### 2.1 Create Job
 
-`POST /api/v1/jobs` saves a DRAFT. `jd_markdown` is required and may not be headings only. `publish: true` is a 422 naming the separate publish step. A Recruiter or Hiring Manager who creates a job is assigned to it (`rbac.assign_creator`), because every scoped cell reads `job_assignments`. The one dispatch is Sutra's skills draft from the JD, after the commit (`skills.after_jd_saved`); a JD too thin to draft from is recorded as the draft's `failed` state with a fixed sentence (the create succeeded, and a recorded state stops the sweep re-selecting the job). `POST /api/v1/jobs/generate-jd` runs the credit gate and the Company Profile gate before the writer.
+`POST /api/v1/jobs` saves a DRAFT. `jd_markdown` is required and may not be headings only. `publish: true` is a 422 naming the separate publish step. Whoever creates a job joins its team in their own role (`job_team.assign_creator`; the Company Owner needs no seat), and active colleagues named on the form join it too (`job_team.sync_named`). The one dispatch is Sutra's skills draft from the JD, after the commit (`skills.after_jd_saved`); a JD too thin to draft from is recorded as the draft's `failed` state with a fixed sentence (the create succeeded, and a recorded state stops the sweep re-selecting the job). `POST /api/v1/jobs/generate-jd` runs the credit gate and the Company Profile gate before the writer.
 
 ### 2.3 The Skills step
 
