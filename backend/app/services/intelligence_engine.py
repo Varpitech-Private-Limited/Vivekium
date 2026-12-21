@@ -698,7 +698,7 @@ async def _records(ctx: Context, metric: Metric) -> tuple[list[dict[str, Any]], 
     """The rows behind the figure, newest first."""
     access = await job_access.load(ctx.session, ctx.user)
     # A name beside a grade is a reading of the report, not of the profile.
-    graded = metric.relation in ("analyses", "parameters")
+    graded = metric.relation in ("analyses", "parameters", "predictions")
     named, named_params = access.scope(
         caps.VIEW_CANDIDATE_REPORTS if graded else caps.VIEW_REVIEW_SCREEN
     ).sql("named", "named")

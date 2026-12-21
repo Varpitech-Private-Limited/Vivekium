@@ -76,6 +76,7 @@ async def candidate_stagnation_rate(
     tenant_id: uuid.UUID | str,
     *,
     now: datetime | None = None,
+    jobs: tuple[str, dict[str, Any]] = ("TRUE", {}),
 ) -> dict[str, Any]:
     """CSR_aging (Part 2 section 3.2).
 
@@ -83,7 +84,8 @@ async def candidate_stagnation_rate(
     total active pipeline) * 100. Stage entry time is the link's
     `status_updated_at` (the denormalised twin of the pipeline_status
     history), falling back to `created_at` for a link that never moved.
-    No date window: stagnation is a NOW question by definition.
+    No date window: stagnation is a NOW question by definition. `jobs` narrows
+    it to a reader's jobs: a predicate over `jobs j`, and its parameters.
     """
     now = now or datetime.now(timezone.utc)
     rows = (
@@ -92,9 +94,10 @@ async def candidate_stagnation_rate(
                 "SELECT status, status_updated_at, created_at "
                 "FROM job_candidate_links "
                 "WHERE tenant_id = :tid AND archived_at IS NULL "
-                "AND status NOT IN ('rejected', 'joined')"
+                "AND status NOT IN ('rejected', 'joined') "
+                f"AND job_id IN (SELECT j.id FROM jobs j WHERE {jobs[0]})"
             ),
-            {"tid": str(tenant_id)},
+            {**jobs[1], "tid": str(tenant_id)},
         )
     ).mappings().all()
 

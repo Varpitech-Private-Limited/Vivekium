@@ -16,6 +16,8 @@ STORED = re.compile(
     r"prism_report\.(?:pdf_downloaded|citations_viewed)"
     r"|prism\.statement_withheld_for_review|prism_statement_withheld"
     r"|PrismStatementWithheld|prism_report_is_immutable"
+    # The owner's website sentence of 2026-12-21, published as written.
+    r"|the V-HINT report experience"
 )
 ROOTS = (BACKEND / "app", BACKEND / "harness", REPO / "frontend", REPO / "infra")
 

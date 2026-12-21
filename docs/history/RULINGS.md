@@ -81,3 +81,10 @@ Code comments cite sections by date ("the 2026-09-16 section of CLAUDE.md"). Use
 | Ten-system agent framework (2026-08-18) | [../engineering/ai-runtime.md](../engineering/ai-runtime.md) |
 | Product spec v4 (2026-08-14) and everything older | Register; [SUPERSEDED.md](SUPERSEDED.md) |
 | The `claude.md` / `ai-upgrade-spec-doc.md` / `specdoc4` names in code comments | `claude.md` is `CLAUDE.md`; `ai-upgrade-spec-doc.md` is now [SUPERSEDED.md](SUPERSEDED.md) (original: `git show 73103c3:docs/spec/AI_RUNTIME_UPGRADE.md`) |
+
+## Replaced on 2026-12-21 by W-82 (the owner's Privacy and Terms text)
+
+| ID | The ruling as it stood | What it had replaced | Where |
+|---|---|---|---|
+| V-24 | **Refunds: pro-rata for unused reports; no refund for reports already used.** The lawyer checks the wording. Replaces the 7-day clause of the website set. Credit-pricing refunds stay open (T-04). | The 7-day refund clause of the website refund policy | [../product/LEGAL_PAGES.md](../product/LEGAL_PAGES.md) |
+| V-25 | **One agreed legal set on both surfaces, the product and the website.** The product set (Terms of Use and Privacy Policy, 5 Nov) is the base. The website set's 7-day refund clause is replaced by V-24. The lawyer checks the wording. | The earlier reading "each set on its own surface" | [../product/LEGAL_PAGES.md](../product/LEGAL_PAGES.md) |

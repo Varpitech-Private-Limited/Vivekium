@@ -108,7 +108,8 @@ def test_a_pool_nobody_used_is_reported_not_spread(co: Company) -> None:
     _team(co, method="joiner_count")
     card = co.cards(**NOVEMBER)["internal_recruitment_cost"]
     assert (card["status"], card["value"]) == ("partial", 0)
-    assert "INR 50,000.00 of shared cost could not be divided" in card["status_reason"]
+    assert "Some shared cost could not be divided" in card["status_reason"]
+    assert "50,000" not in card["status_reason"], "the company's figure is not every reader's"
 
 
 def test_rates_change_on_their_effective_date(co: Company) -> None:

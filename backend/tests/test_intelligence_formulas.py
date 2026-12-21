@@ -308,6 +308,12 @@ def test_a_department_reader_sees_only_that_department(co: Company) -> None:
     co.job("Mine", positions=2, department_id=department)
     co.job("Theirs", positions=5, department="Finance")
     head = co.person(Role.functional_head, "Farah Head", department)
+    # Not theirs by default: nothing is counted until somebody grants it.
+    assert co.cards(user=head)["approved_positions"]["value"] is None
+    co.sql(
+        "UPDATE users SET permissions_json = '{\"view_intelligence_dashboards\": true}' "
+        "WHERE id = :u AND tenant_id = :t", u=head.user_id,
+    )
     assert co.cards(user=head)["approved_positions"]["value"] == 2
     records = co.detail("approved_positions", user=head)["records"]
     assert {r["job_title"] for r in records} == {"Mine"}
@@ -535,10 +541,12 @@ def test_the_overview_is_a_handful_of_queries_whatever_the_size(co: Company) -> 
             event.remove(Engine, "before_cursor_execute", _listen)
         return len([s for s in seen if s.lstrip().upper().startswith(("SELECT", "WITH")) and "set_config" not in s])
 
+    co.cards()  # role templates are cached across requests; count without that first read
     small = _count()
     for i in range(4):
         _funnel(co, co.job(f"Job {i}", positions=2))
-    assert _count() == small <= 10
+    # Ten for the figures, the rest for who is asking.
+    assert _count() == small <= 12
 
 
 @pytest.mark.parametrize("metric_id", sorted(METRICS))

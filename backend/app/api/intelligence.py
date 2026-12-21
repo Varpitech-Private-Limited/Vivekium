@@ -125,7 +125,7 @@ async def alerts(
 ) -> AlertsOut:
     """Current threshold breaches, most severe first; empty means healthy."""
     computed_at = dt.datetime.now(dt.timezone.utc)
-    rows = await intelligence_alerts.compute_alerts(session, user.tenant_id, now=computed_at)
+    rows = await intelligence_alerts.compute_alerts(session, user, now=computed_at)
     return AlertsOut(alerts=rows, computed_at=computed_at)
 
 
@@ -332,6 +332,11 @@ async def record_offer_event(
 ) -> dict[str, Any]:
     """The candidate accepted, declined or joined, or the company withdrew the offer."""
     await _link_or_404(session, user, link_id)
+    if body.event == "joined":
+        # The same move as "Move to Joined", so the same permission.
+        await job_access.require_route(
+            session, user, hiring_pipeline.transition_capability(hiring_pipeline.JOINED), {"link_id": link_id}
+        )
     try:
         moved = await intelligence_events.record_offer_event(
             session, tenant_id=user.tenant_id, link_id=link_id, event=body.event, on=body.on, reason=body.reason,

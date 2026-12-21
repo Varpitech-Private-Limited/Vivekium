@@ -75,6 +75,9 @@ def test_capabilities_gate_every_route(api: Api, co: Company) -> None:
         assert "view_intelligence_dashboards" in api("GET", f"{INTEL}/{path}", 403)["detail"], path
     recruiter = co.person(Role.recruiter, "Rita")
     api.as_(recruiter)
+    # Not on the job: it does not exist for her.
+    api("POST", f"{INTEL}/jobs/{job}/slots/{slot}/cancel", 404, json={"reason": "x"})
+    co.assign(job, recruiter, "recruiter")
     writes = [
         ("configuration", {"kind": "time_target", "values": {"days": 5}, "effective_from": "2026-01-01"}),
         (f"configuration/{uuid.uuid4()}/end", {"effective_to": "2026-01-01"}),
@@ -214,7 +217,10 @@ def test_expenses_say_what_for_and_are_voided_not_deleted(api: Api, co: Company)
     row = co.sql("SELECT void_reason, voided_by FROM recruitment_expenses WHERE id = :i", i=fee["id"])[0]
     assert (row["void_reason"], row["voided_by"]) == ("Entered twice", co.owner.user_id)
     # A viewer who cannot edit sees no form and no shared company expense.
-    seen = api.as_(co.person(Role.recruiter, "Rita"))("GET", f"{INTEL}/expenses")
+    rita = co.person(Role.recruiter, "Rita")
+    assert api.as_(rita)("GET", f"{INTEL}/expenses")["items"] == [], "not on the job"
+    co.assign(job, rita, "recruiter")
+    seen = api("GET", f"{INTEL}/expenses")
     assert seen["fields"] == [] and {i["category"] for i in seen["items"]} == {"agency_fee"}
 
 
@@ -285,7 +291,10 @@ def test_create_publish_and_change_a_requisition(api: Api, co: Company) -> None:
     assert (change["field_label"], change["from"], change["to"], change["reason"], change["material"],
             change["changed_by_name"]) == ("Approved positions", "2", "4", "Second team approved", True, "Olive Owner")
     assert api("GET", url) == grown  # PUT answers exactly what GET does
-    seen = api.as_(co.person(Role.interview_manager, "Ivan")).state.http.get(url)
+    ivan = co.person(Role.interview_manager, "Ivan")
+    assert api.as_(ivan).state.http.get(url).status_code == 404
+    co.assign(job["id"], ivan, "interview_manager")
+    seen = api.state.http.get(url)
     assert seen.status_code == 200 and seen.json()["requisition"]["other_expense_amount"] is None
     assert grown["requisition"]["other_expense_amount"] == 5000
     api.as_(co.owner)

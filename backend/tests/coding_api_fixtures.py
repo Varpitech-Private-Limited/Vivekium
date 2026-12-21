@@ -160,6 +160,13 @@ async def candidate_client(factory, holder: dict) -> AsyncIterator[httpx.AsyncCl
 async def staff_client(factory, world: _World) -> AsyncIterator[httpx.AsyncClient]:
     """A Client Super Admin of `world`'s tenant, over the RLS tenant session."""
     principal = CurrentUser(user_id=uuid.uuid4(), tenant_id=world.tenant, role=Role.client, audience=AUDIENCE_ORG)
+    # A real row: an account that cannot be read holds nothing.
+    await _exec(
+        factory,
+        "INSERT INTO users (id, tenant_id, email, full_name, role, status) "
+        "VALUES (:u, :t, :e, 'Coding Owner', 'client', 'active')",
+        u=principal.user_id, t=world.tenant, e=f"{principal.user_id}@coding-api.test",
+    )
 
     async def _current_user() -> CurrentUser:
         return principal

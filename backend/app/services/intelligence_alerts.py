@@ -14,7 +14,8 @@ from typing import Any
 from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import credits
+from app.services import capabilities as caps
+from app.services import credits, job_access
 from app.services import metrics as foundation
 
 HM_NUDGE_HOURS = 18.0
@@ -24,11 +25,12 @@ HM_ESCALATION_HOURS = 48.0
 
 async def compute_alerts(
     session: AsyncSession,
-    tenant_id: uuid.UUID | str,
+    user: Any,
     *,
     now: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    """Current threshold breaches for one tenant, most severe first.
+    """Current threshold breaches on the jobs this reader may see, most severe
+    first. The report balance is the company's, so it needs `view_billing`.
 
     Each entry: {id, severity ("red" | "amber"), title, detail, link_path}.
     `link_path` is relative, same rule as the candidate feed. An empty list
@@ -36,6 +38,8 @@ async def compute_alerts(
     """
     now = now or datetime.now(timezone.utc)
     alerts: list[dict[str, Any]] = []
+    access = await job_access.load(session, user)
+    scope, scope_params = access.scope(caps.VIEW_INTELLIGENCE_DASHBOARDS).sql("j")
 
     # 1. HM review latency ladder (section 4: nudge at 18h, alert at 24h,
     #    escalation at 48h). A profile awaiting its first decision is a link
@@ -49,10 +53,12 @@ async def compute_alerts(
                 "COUNT(*) FILTER (WHERE created_at <= :t48) AS over_escalation "
                 "FROM job_candidate_links "
                 "WHERE tenant_id = :tid AND archived_at IS NULL "
-                "AND status = 'applied'"
+                "AND status = 'applied' "
+                f"AND job_id IN (SELECT j.id FROM jobs j WHERE {scope})"
             ),
             {
-                "tid": str(tenant_id),
+                **scope_params,
+                "tid": str(user.tenant_id),
                 "t18": now - timedelta(hours=HM_NUDGE_HOURS),
                 "t24": now - timedelta(hours=HM_ALERT_HOURS),
                 "t48": now - timedelta(hours=HM_ESCALATION_HOURS),
@@ -111,8 +117,12 @@ async def compute_alerts(
     #    absolute thresholds rather than the spec's percentage wording; the
     #    invitation gate itself already blocks at zero, this panel says so
     #    where the operational metrics live.
-    summary = await credits.summarize(session, uuid.UUID(str(tenant_id)))
-    if not summary.unlimited:
+    summary = (
+        await credits.summarize(session, uuid.UUID(str(user.tenant_id)))
+        if access.holds(caps.VIEW_BILLING)
+        else None
+    )
+    if summary is not None and not summary.unlimited:
         if summary.exhausted and summary.granted_subunits > 0:
             alerts.append(
                 {
@@ -154,7 +164,9 @@ async def compute_alerts(
             )
 
     # 3. Pipeline stagnation, from the same engine the dashboards read.
-    stagnation = await foundation.candidate_stagnation_rate(session, tenant_id, now=now)
+    stagnation = await foundation.candidate_stagnation_rate(
+        session, user.tenant_id, now=now, jobs=(scope, scope_params)
+    )
     if stagnation["status"] in ("amber", "red"):
         stale = stagnation["inputs"]["stale_candidates"]
         alerts.append(

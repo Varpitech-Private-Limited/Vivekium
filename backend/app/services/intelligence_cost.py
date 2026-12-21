@@ -319,8 +319,8 @@ def _of(ledger: Ledger, value: float, sample: int, missing: list[str], *, num: A
     if missing:
         notes.append("Not every cost is known yet.")
     if ledger.unallocated > 0.005:
-        shown = hr_config.money(ledger.unallocated, ledger.ctx.config.conventions.currency)
-        notes.append(f"{shown} of shared cost could not be divided, because nothing in the period used it.")
+        # No amount: it is the whole company's, and a reader may see one job.
+        notes.append("Some shared cost could not be divided, because nothing in the period used it.")
     partial = bool(missing) or ledger.unallocated > 0.005
     return engine.Result(
         dictionary.PARTIAL if partial else dictionary.AVAILABLE, value=round(value, 2), sample_size=sample,
