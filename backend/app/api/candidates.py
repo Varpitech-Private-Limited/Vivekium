@@ -57,6 +57,7 @@ from app.services import consent_catalog
 from app.services import candidate_identity, hiring_pipeline
 from app.services import capabilities as caps
 from app.services import email_render
+from app.services import intelligence_events
 from app.services import job_access
 from app.services import team_review
 from app.services.audit import audit, record_action
@@ -515,6 +516,7 @@ async def archive_candidate_application(
     if link.archived_at is None:
         link.archived_at = datetime.now(timezone.utc)
         await session.flush()
+        await intelligence_events.on_application_archived(session, link.id, user_id=user.user_id)
         await audit(
             session,
             tenant_id=user.tenant_id,
@@ -536,6 +538,7 @@ async def restore_candidate_application(
     if link.archived_at is not None:
         link.archived_at = None
         await session.flush()
+        await intelligence_events.on_restored(session, job_id=link.job_id, link_id=link.id)
         await audit(
             session,
             tenant_id=user.tenant_id,
@@ -676,6 +679,7 @@ async def save_team_review(
         )
         existing.updated_at = datetime.now(timezone.utc)
     await session.flush()
+    await intelligence_events.on_feedback(session, link_id=link.id, user_id=user.user_id)
     await audit(
         session,
         tenant_id=user.tenant_id,

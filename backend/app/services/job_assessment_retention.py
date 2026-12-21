@@ -214,7 +214,9 @@ async def close_posting(
     deletion (W-43) both call it. Stops applications and BGV requests, starts
     the thirty days and schedules the session-media purge. Audits and notices
     stay with the caller."""
-    from app.services import bgv_runs, hiring_pipeline  # noqa: PLC0415 -- avoids a cycle
+    # Imported here: they import this module's callers.
+    from app.services import bgv_runs, hiring_pipeline, intelligence_events  # noqa: PLC0415
+    from app.services.intelligence_requisitions import SLOT_JOB_CLOSED  # noqa: PLC0415
     from app.workers.schedule import schedule_once_after_commit  # noqa: PLC0415
 
     job.closed_at = at
@@ -228,6 +230,7 @@ async def close_posting(
     # V-12: pending BGV requests stop. V-30: session media goes now, not at
     # the end of the thirty days; the nightly sweep is the check behind it.
     await bgv_runs.stop_for_job(session, job.id, at)
+    await intelligence_events.on_job_stopped(session, job.id, SLOT_JOB_CLOSED)
     schedule_once_after_commit(session, "pickready.purge_assessment_media", at)
 
 

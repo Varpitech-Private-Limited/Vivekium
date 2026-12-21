@@ -24,7 +24,7 @@ from app.models.assessment import JobCompetency
 from app.models.candidate import JobCandidateLink
 from app.models.job import Job
 from app.services import capabilities as caps
-from app.services import job_access, job_team
+from app.services import intelligence_requisitions, job_access, job_team
 from app.services.audit import record_action
 
 ACTION_REQUESTED = "approval.requested"
@@ -340,4 +340,9 @@ async def decide(
         previous_state={"status": PENDING},
         new_state={"status": decision, "workflow": current.workflow_type},
     )
+    if decision == APPROVED and current.workflow_type == "requisition":
+        # Records the baseline once the last step is in; earlier steps are a no-op.
+        await intelligence_requisitions.approve(
+            session, current.job_id, actor_user_id=actor.user_id
+        )
     return current

@@ -112,7 +112,7 @@ _OWNER_PROBE = (
 )
 
 #: The insert-only tables and what the migrations took away from the app role
-#: on each (0001 audit_log, 0117, 0118, 0124, 0130, 0135, 0140). The blanket
+#: on each (0001 audit_log, 0117, 0118, 0124, 0130, 0135, 0140, 0164). The blanket
 #: grant below re-grants these, so every one is revoked again after it, or a
 #: rotation silently makes consent and evidence rows rewritable (SVC-13, X-08).
 #: `tests/test_insert_only_grants.py` compares this with the migrated database.
@@ -131,6 +131,9 @@ INSERT_ONLY_REVOKES: tuple[tuple[str, str], ...] = (
     ("vhint_analyses", "UPDATE"),
     ("vhint_decisions", "UPDATE"),
     ("ai_feedback", "UPDATE, DELETE"),
+    ("requisition_baselines", "UPDATE"),
+    ("requisition_changes", "UPDATE"),
+    ("intelligence_exceptions", "UPDATE"),
 )
 
 #: Exactly what `0014_job_grade_and_grants` and every migration since maintain.

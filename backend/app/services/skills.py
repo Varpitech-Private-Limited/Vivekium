@@ -83,6 +83,7 @@ from app.services import (
     locks,
     ppi,
 )
+from app.services import intelligence_requisitions
 from app.services.assessment_contract import SkillsLocked
 from app.services.audit import record_action, record_agent_action
 from app.services.hiring import sutra
@@ -898,6 +899,7 @@ async def save(
             "skills": len(current),
         },
     )
+    await intelligence_requisitions.record_changes(db, job.id, actor_user_id=actor_user_id)
     logger.info(
         "skills.saved job_id=%s criteria_version=%d contract_digest=%s skills=%d",
         job.id, job.criteria_version, contract.digest, len(current),

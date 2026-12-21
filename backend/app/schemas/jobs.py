@@ -10,6 +10,7 @@ from pydantic import (
 
 from app.models.enums import JobStatus
 from app.models.job import REPORTING_TO_OPTIONS
+from app.services.intelligence_requisitions import RequisitionIn
 
 # Job grade (spec §5/§6) — REQUIRED on the Create Job form, stored on the
 # existing jobs.assessment_grade column (additive: no duplicate column).
@@ -269,6 +270,9 @@ class JobCreateIn(JobFactsMixin, ExperienceBandMixin):
     #: opaque reference — the classification itself never travels through the
     #: client (Rule 2).
     jd_draft_id: uuid.UUID | None = None
+    #: The hiring facts HR states at Job Creation, for the Intelligence
+    #: Dashboard. Optional: a missing one never blocks the draft.
+    requisition: RequisitionIn | None = None
 
     @field_validator("publish")
     @classmethod
@@ -345,6 +349,9 @@ class JobOut(BaseModel):
     #: either, because why a requisition closed is the client's business.
     closed_at: datetime | None = None
     closed_reason: str | None = None
+    #: The stated requisition facts, on the create and detail answers only.
+    #: None also when the reader may not see the job's pay and settings.
+    requisition: dict | None = None
 
     # ── STEM / Non-STEM classification (Master Directive Part 3 §7) ─────────
     # Visible to the client on the job card and detail page, READ-ONLY (Rule
@@ -722,6 +729,8 @@ class JobPatchIn(JobFactsMixin, ExperienceBandMixin):
     benefits: str | None = Field(default=None, max_length=4000)
     #: The whole team, replacing what was stored. `[]` clears it.
     hiring_team: list[HiringTeamMember] | None = None
+    #: Only the requisition facts sent change; `change_reason` says why.
+    requisition: RequisitionIn | None = None
 
     @field_validator("hiring_team")
     @classmethod

@@ -88,6 +88,7 @@ from app.services import job_assessment_retention
 from app.services import jd_generation
 from app.services import job_candidates
 from app.services import job_posting
+from app.services import intelligence_events, intelligence_requisitions
 from app.services import job_team
 from app.services import locks
 from app.services import candidate_identity
@@ -310,6 +311,17 @@ def _attach_facts(out: JobDetailOut | PublicJobOut, job: Job, *, show_pay: bool 
         out.pay_min_inr = out.pay_max_inr = None
 
 
+async def _save_requisition(
+    session: AsyncSession, job: Job, user: CurrentUser, body: intelligence_requisitions.RequisitionIn
+) -> None:
+    try:
+        await intelligence_requisitions.save(session, job.id, body, actor_user_id=user.user_id)
+    except intelligence_requisitions.RequisitionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except intelligence_requisitions.RequisitionRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
 async def _may_edit_settings(session: AsyncSession, user: CurrentUser, job: Job) -> bool:
     from app.api.job_setup import _decide, _resource  # noqa: PLC0415  (job_setup imports this module)
 
@@ -351,7 +363,10 @@ async def _write_level_and_facts(
 async def _job_detail_out(session: AsyncSession, job: Job, user: CurrentUser) -> JobDetailOut:
     """JobDetailOut with the public URL and the resolved narrative sections."""
     out = JobDetailOut.model_validate(job)
-    _attach_facts(out, job, show_pay=await _may_edit_settings(session, user, job))
+    show_pay = await _may_edit_settings(session, user, job)
+    _attach_facts(out, job, show_pay=show_pay)
+    if show_pay:
+        out.requisition = await intelligence_requisitions.stated(session, job.id)
     out.jd_markdown = jd_markdown_for(job) or None
     _attach_public_url(out, job)
     _apply_posting_window(out, job)
@@ -363,6 +378,21 @@ async def _job_detail_out(session: AsyncSession, job: Job, user: CurrentUser) ->
     out.benefits = resolved["benefits"]
     out.overridden_sections = overridden
     return out
+
+
+#: Once approved, the requisition is HR's record.
+REQUISITION_REFUSAL = "Only HR may change an approved requisition"
+
+
+async def _may_edit_requisition(session: AsyncSession, user: CurrentUser, job_id: uuid.UUID) -> bool:
+    """Whoever writes the job states its requisition while it is a draft; after
+    approval only HR (`manage_intelligence_configuration`) changes it."""
+    access = await job_access.load(session, user)
+    if access.allows(caps.MANAGE_INTELLIGENCE_CONFIGURATION, job_id):
+        return True
+    if await intelligence_requisitions.is_approved(session, job_id):
+        return False
+    return access.allows(caps.EDIT_JOB_DESCRIPTION, job_id)
 
 
 def _can_see_pre_ratified(access: job_access.Access) -> bool:
@@ -564,6 +594,9 @@ async def create_job(
     await session.flush()
     await _write_level_and_facts(session, job, user, body, gate=False)  # owner W-61: the recruiter who creates the job states its pay and location; later edits are gated and the settings lock at the hiring manager's confirmation
 
+    if body.requisition is not None:
+        await _save_requisition(session, job, user, body.requisition)
+
     # Master Directive Part 2 section 5.1: EV_REQ_CREATED, emitted the moment
     # the requisition exists. Never allowed to fail the create (emit swallows).
     await telemetry_events.emit(
@@ -600,7 +633,10 @@ async def create_job(
     # Load the GENERATED posting-window columns before serialising, so the
     # serialiser never triggers a lazy load in the wrong greenlet.
     await session.refresh(job)
-    return _with_public_url(job)
+    out = _with_public_url(job)
+    if body.requisition is not None:
+        out.requisition = await intelligence_requisitions.stated(session, job.id)
+    return out
 
 
 # ── Create Job form data + the unified JD document (2026-07-28) ──────────────
@@ -684,6 +720,7 @@ async def save_jd_markdown(
             "new_length": len(document),
         },
     )
+    await intelligence_requisitions.record_changes(session, job.id, actor_user_id=user.user_id)
     await skills.after_jd_saved(session, job, actor_user_id=user.user_id)
     await invalidate_public_job(job.id)
     return await _job_detail_out(session, job, user)
@@ -765,6 +802,9 @@ async def publish_job(
     # Publishing moves `posting_start_date`, which regenerates the two derived
     # window columns in the database. Same refresh as `renew_job` below.
     await session.refresh(job)
+    # The approval moment, the baseline and the position slots, unless an
+    # approval step already recorded them.
+    await intelligence_requisitions.approve(session, job.id, actor_user_id=user.user_id)
     await invalidate_public_job(job.id)
     # Every column in ONE insert (the 2026-09-20 audit_log rule).
     await record_action(
@@ -885,6 +925,9 @@ async def renew_job(
     job.posting_start_date = now
     await session.flush()
     await session.refresh(job)  # pick up the regenerated end/grace columns
+    await intelligence_requisitions.reopen(
+        session, job.id, actor_user_id=user.user_id, reason="The posting was renewed"
+    )
     await invalidate_public_job(job.id)
     await audit(
         session,
@@ -1268,6 +1311,9 @@ async def archive_job(
     if job.archived_at is None:
         job.archived_at = datetime.now(timezone.utc)
         await session.flush()
+        await intelligence_events.on_job_stopped(
+            session, job.id, intelligence_requisitions.SLOT_JOB_ARCHIVED, actor_user_id=user.user_id
+        )
         await invalidate_public_job(job.id)
         await audit(
             session,
@@ -1290,6 +1336,11 @@ async def restore_job(
     if job.archived_at is not None:
         job.archived_at = None
         await session.flush()
+        if job.closed_at is None:
+            await intelligence_requisitions.reopen(
+                session, job.id, actor_user_id=user.user_id, reason="The job was restored"
+            )
+            await intelligence_events.on_restored(session, job_id=job.id)
         await invalidate_public_job(job.id)
         await audit(
             session,
@@ -1463,6 +1514,12 @@ async def patch_job(
             setattr(job, key, getattr(body, key))
 
     await session.flush()
+    if body.requisition is not None:
+        if not await _may_edit_requisition(session, user, job.id):
+            raise HTTPException(status_code=403, detail=REQUISITION_REFUSAL)
+        await _save_requisition(session, job, user, body.requisition)
+    else:
+        await intelligence_requisitions.record_changes(session, job.id, actor_user_id=user.user_id)
     await audit(
         session,
         tenant_id=user.tenant_id,

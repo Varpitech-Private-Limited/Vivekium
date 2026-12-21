@@ -232,7 +232,7 @@ async def change_status(
         queued = False
 
     # Master Directive Part 2 section 5.1: EV_HM_DECISION, one row per explicit
-    # pipeline decision. Feeds SLA_PR / PRL (services/metrics.py).
+    # pipeline decision.
     await telemetry_events.emit(
         session,
         tenant_id=user.tenant_id,

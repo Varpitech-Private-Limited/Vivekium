@@ -274,6 +274,12 @@ async def _close(monkeypatch, job, reason=None):
     )
     # The closure itself lives in `job_assessment_retention.close_posting` (W-43).
     monkeypatch.setattr(schedule_module, "schedule_once_after_commit", lambda *a, **k: None)
+
+    async def _stopped(*args, **kwargs):
+        calls["intelligence"] = args[1:]
+
+    # The positions and pending actions are SQL, proved in test_intelligence_api.
+    monkeypatch.setattr("app.services.intelligence_events.on_job_stopped", _stopped)
     monkeypatch.setattr(
         jobs_api, "get_settings",
         lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
@@ -308,6 +314,7 @@ async def test_closing_stamps_the_moment_and_records_the_reason(monkeypatch) -> 
     # "Why did this requisition stop" is the question the audit log exists to
     # answer, and the client typed the answer.
     assert calls["audit"]["action"] == "job_closed"
+    assert calls["intelligence"] == (job.id, "job_closed")
     assert calls["audit"]["metadata"]["reason"] == "Requirement met."
     # The cached public payload is dropped, or the 404 would take minutes.
     assert calls["invalidated"] == job.id

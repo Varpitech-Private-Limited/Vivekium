@@ -208,10 +208,8 @@ SKILL_CAPABILITIES: frozenset[str] = frozenset(
     }
 )
 
-# Talent Intelligence dashboards (add-features spec 2026-09-05, sections 2-5).
-# One capability for the whole 18-dashboard suite: the dashboards read the
-# SAME operational aggregates at four altitudes, and splitting the grant per
-# tier would imply the data differs when only the framing does. Granted to the
+# Read the Intelligence Dashboard (owner 2026-12-21), limited to the jobs the
+# reader may see. One capability for its seven sections. Granted to the
 # four org roles that run hiring (client, recruitment manager, HR manager,
 # recruiter, hiring manager); the Interview Manager reads candidates, not
 # operations, so it is withheld there. Seeded by migration 0082, because a

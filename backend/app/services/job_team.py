@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.enums import Role
 from app.models.job import Job
 from app.services import capabilities as caps
-from app.services import job_access, locks, rbac, role_hierarchy
+from app.services import intelligence_events, job_access, locks, rbac, role_hierarchy
 from app.services.audit import record_action
 
 ACTION_ADDED = "job_team.member_added"
@@ -332,6 +332,8 @@ async def _record(
         previous_state=before,
         new_state=after,
     )
+    # Pending actions follow the seat to whoever holds it now.
+    await intelligence_events.on_assignment_changed(session, job.id)
 
 
 def _state(user_id: Any, job_role: str, permissions: Mapping[str, bool]) -> dict[str, Any]:

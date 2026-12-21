@@ -270,8 +270,7 @@ app.include_router(
     prefix=f"{API_PREFIX}/provider/support",
     tags=["provider-support"],
 )
-# Talent Intelligence dashboards (2026-09-05 spec): operational metrics only,
-# behind view_intelligence_dashboards.
+# The Intelligence Dashboard (owner 2026-12-21): one dashboard, seven sections.
 app.include_router(
     intelligence.router, prefix=f"{API_PREFIX}/intelligence", tags=["intelligence"]
 )

@@ -68,6 +68,7 @@ from app.schemas.portal import (
 )
 from app.services import account_deletion
 from app.services import candidate_data_export
+from app.services import intelligence_events
 from app.services import object_storage
 from app.services import profile_autofill
 from app.services.rate_limit import rate_limit
@@ -2164,6 +2165,9 @@ async def apply_to_job(
             job_title=job.title,
             company_name=tenant_name,
             emailed=True,
+        )
+        await intelligence_events.on_application(
+            session, tenant_id=job.tenant_id, job_id=job.id, link_id=link.id, at=link.status_updated_at
         )
 
     # CONTRACT v10: the first genuine application freezes the JD and skills,
