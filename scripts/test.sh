@@ -53,11 +53,26 @@ DB_NAME=readypick_test
 DB_USER=readypick_test
 DB_PASSWORD=readypick_test
 
+# TEST_SLOT=1..15 gives one run its own database, Redis index, bucket and
+# DynamoDB table on the SHARED stack, so parallel worktrees can each run a
+# suite without dropping another run's database. A slot run never stops the
+# stack and never recreates DynamoDB Local (that would wipe the other slots);
+# it uses a fresh table name instead.
+SLOT="${TEST_SLOT:-}"
+if [[ -n "${SLOT}" ]]; then
+  [[ "${SLOT}" =~ ^([1-9]|1[0-5])$ ]] || { echo "test.sh: TEST_SLOT must be 1 to 15" >&2; exit 2; }
+  DB_NAME="readypick_test_s${SLOT}"
+  KEEP=1
+fi
 export DATABASE_URL="postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@127.0.0.1:${PGPORT_TEST}/${DB_NAME}"
-export REDIS_URL="redis://127.0.0.1:${REDIS_PORT_TEST}/0"
+export REDIS_URL="redis://127.0.0.1:${REDIS_PORT_TEST}/${SLOT:-0}"
 # The short-lived store (core/kv.py) on DynamoDB Local. The credentials are
 # DynamoDB Local's: it accepts any letters and digits, and they protect nothing.
-export TABLE_NAME="vivekium-state-test"
+if [[ -n "${SLOT}" ]]; then
+  export TABLE_NAME="vivekium-state-test-s${SLOT}-$(date +%s)"
+else
+  export TABLE_NAME="vivekium-state-test"
+fi
 export DYNAMODB_ENDPOINT_URL="http://127.0.0.1:${DYNAMODB_PORT_TEST}"
 export AWS_ACCESS_KEY_ID="dynamodblocal"
 export AWS_SECRET_ACCESS_KEY="dynamodblocal"
@@ -72,7 +87,7 @@ export JWT_SECRET="readypick-test-suite-signing-key-not-a-secret"
 # including the tests that assert an unconfigured bucket is its own error class.
 # The storage tests read these names and patch settings themselves.
 export S3_TEST_ENDPOINT_URL="http://127.0.0.1:${S3_PORT_TEST}"
-export S3_TEST_BUCKET="readypick-test-private"
+export S3_TEST_BUCKET="readypick-test-private${SLOT:+-s${SLOT}}"
 export S3_TEST_ACCESS_KEY="readypick_test"
 export S3_TEST_SECRET_KEY="readypick_test"
 export AWS_DEFAULT_REGION="ap-south-1"
@@ -135,12 +150,18 @@ echo "==> Recreating ${DB_NAME}"
 # and the flush stays anyway: a cache that outlives the data it caches is a
 # reproducibility hole waiting for a fixed-identifier key to fall into it.
 echo "==> Flushing the test Redis"
-"${COMPOSE[@]}" exec -T redis redis-cli FLUSHALL >/dev/null
+if [[ -n "${SLOT}" ]]; then
+  "${COMPOSE[@]}" exec -T redis redis-cli -n "${SLOT}" FLUSHDB >/dev/null
+else
+  "${COMPOSE[@]}" exec -T redis redis-cli FLUSHALL >/dev/null
+fi
 
 # And to the short-lived store. DynamoDB Local runs in memory, so recreating the
 # container is its flush; the suite creates the table (tests/conftest.py).
-echo "==> Flushing the test DynamoDB"
-"${COMPOSE[@]}" up -d --wait --force-recreate dynamodb >/dev/null
+if [[ -z "${SLOT}" ]]; then
+  echo "==> Flushing the test DynamoDB"
+  "${COMPOSE[@]}" up -d --wait --force-recreate dynamodb >/dev/null
+fi
 
 echo "==> alembic upgrade head"
 ( cd "${REPO_ROOT}/backend" && python -m alembic upgrade head >/dev/null )

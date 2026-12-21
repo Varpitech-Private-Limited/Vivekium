@@ -72,11 +72,9 @@ def test_the_removed_files_are_gone() -> None:
     """Asked of git (tracked or unignored files), because ignored local residue
     such as a Terraform state or a model cache is the owner's to delete."""
     files = _repository_files()
-    present = [
-        str(path)
-        for path in _ABSENT
-        if any(f == path.resolve() or path.resolve() in f.parents for f in files)
-    ]
+    # A listed file, or a directory holding one.
+    listed = files | {parent for f in files for parent in f.parents}
+    present = [str(path) for path in _ABSENT if path.resolve() in listed]
     assert not present, present
     for module in ("app.services.coalescing", "app.workers.entrypoints.agents"):
         with pytest.raises(ModuleNotFoundError):

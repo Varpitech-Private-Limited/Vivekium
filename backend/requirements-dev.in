@@ -3,6 +3,9 @@
 -r requirements.in
 pytest>=8.3
 pytest-asyncio>=0.24
+# A per-test ceiling (pytest.ini `timeout`): a hang fails with a traceback
+# instead of stalling a shard until the job timeout.
+pytest-timeout>=2.3
 # Per-package coverage floors (spec-doc6 §11.1), enforced by
 # scripts/check-coverage-floors.py against the JSON this produces. Branch
 # coverage is switched on in .coveragerc: a line-only figure treats a band cap
