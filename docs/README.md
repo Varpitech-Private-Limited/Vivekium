@@ -137,6 +137,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [VERIFICATION_PENDING.md](verification/VERIFICATION_PENDING.md) | What remains unproven, stated plainly |
 | [LEADERSHIP_RELEASE_2026-12-20.md](verification/LEADERSHIP_RELEASE_2026-12-20.md) | The release of three-field leader input, departments first and the internal skill matrix (W-54 to W-56) |
 | [WALKTHROUGH_RELEASE_2026-12-21.md](verification/WALKTHROUGH_RELEASE_2026-12-21.md) | The release of the owner walkthrough of 2026-12-21 and the incident fixes (W-57 to W-71) |
+| [OWNER_SPECS_RELEASE_2026-12-22.md](verification/OWNER_SPECS_RELEASE_2026-12-22.md) | The release of job access, the Intelligence Dashboard and the owner's website text |
 | [DEMO_BOOKINGS_RELEASE_2026-12-21.md](verification/DEMO_BOOKINGS_RELEASE_2026-12-21.md) | The release of demo bookings, the theme choice, loaders and the legal card (W-72 to W-75) |
 
 ### `history/`: provenance, never instructions
