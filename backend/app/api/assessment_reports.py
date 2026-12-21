@@ -144,7 +144,7 @@ def _actor_role(user: CurrentUser) -> str | None:
 async def get_report(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> FunctionalReportOut:
     link = await _application_in_tenant(session, user, link_id, not_found="Report not found")
     report = await _report_for(session, link)
@@ -156,7 +156,7 @@ async def download_report_pdf(
     link_id: uuid.UUID,
     request: Request,
     user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
     """Download the immutable report: consent, then G4, then the number ban.
 
@@ -235,7 +235,7 @@ async def get_report_citations(
     link_id: uuid.UUID,
     request: Request,
     user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ReportCitationsOut:
     """What each statement of the V-HINT Analysis rests on: the question asked,
     the answer given, the passage read, resolved at READ time from the stored
@@ -462,7 +462,7 @@ async def get_transcript(
     limit: int = TRANSCRIPT_DEFAULT_LIMIT,
     offset: int = 0,
     user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> TranscriptOut:
     """Every question this candidate was asked and every answer they gave.
 

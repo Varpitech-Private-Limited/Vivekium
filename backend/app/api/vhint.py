@@ -123,7 +123,7 @@ async def _editable_job(session: AsyncSession, user: CurrentUser, job_id: uuid.U
 async def get_settings(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     return await _settings_out(session, user, await _staff_job(session, user, job_id))
 
@@ -133,7 +133,7 @@ async def put_settings(
     job_id: uuid.UUID,
     body: SettingsIn,
     user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     job = await _editable_job(session, user, job_id)
     sent = body.model_dump(exclude_unset=True)
@@ -159,7 +159,7 @@ async def put_settings(
 async def lock_settings(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     job = await _editable_job(session, user, job_id)
     refusal = await hiring_approvals.framework_refusal(session, job, saving_skills=False)
@@ -177,7 +177,7 @@ async def lock_settings(
 async def suggest_outcomes(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, str]:
     job = await _editable_job(session, user, job_id)
     row = await job_settings.get(session, job.id)
@@ -199,7 +199,7 @@ async def attach_kpi_file(
     job_id: uuid.UUID,
     body: KpiFileIn,
     user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, str]:
     """Attach the job's KPIs or KRAs (spec section 6, step 2): the outcome
     suggestion condenses the file to five, and the lock deletes it."""
@@ -221,7 +221,7 @@ async def attach_kpi_file(
 async def suggest_join_stay(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, str]:
     """Suggest the six role offer levels and examples of an unlocked job
     (spec section 18.3). The hiring manager edits them before the lock."""
@@ -242,7 +242,7 @@ async def suggest_join_stay(
 async def list_analyses(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[dict[str, Any]]:
     """The candidate list: the Overall phrase and four grade words, best
     phrase first. One row per application, its newest analysis."""
@@ -378,7 +378,7 @@ async def _report_out(
 async def get_analysis(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
     return await _report_out(session, user, link, await _latest(session, link))
@@ -465,7 +465,7 @@ async def download_analysis_pdf(
     link_id: uuid.UUID,
     request: Request,
     user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
     """The Analysis, holding what this reader sees on the page: the detail and
     the BGV section each only for those who may read them."""
@@ -480,7 +480,7 @@ async def download_qa_pdf(
     link_id: uuid.UUID,
     request: Request,
     user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
     """The Q and A report: each answer with its V-HINT remark. The answers are
     the detailed analysis, so a copy of them needs both permissions."""
@@ -494,7 +494,7 @@ async def record_decision(
     link_id: uuid.UUID,
     body: DecisionIn,
     user: CurrentUser = Depends(require_capability(caps.SUBMIT_HIRING_RECOMMENDATION)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     """The hiring manager's own decision, appended to the log. It never
     changes the analysis (spec section 10)."""

@@ -227,7 +227,7 @@ async def _after_skills_write(job: Job) -> None:
 async def get_job_setup(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JobSetupOut:
     """Where a job stands on its way to publication and to candidates.
 
@@ -285,7 +285,7 @@ def experience_band(low: int | None, high: int | None) -> str | None:
 async def get_posting_preview(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> PostingPreviewOut:
     """The Final Job Posting as the candidate will read it (CONTRACT v10).
 
@@ -348,7 +348,7 @@ async def get_posting_preview(
 async def get_skills(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> SkillsOut:
     job = await _staff_job(session, user, job_id)
     return await _skills_out(session, user, job)
@@ -359,7 +359,7 @@ async def add_skill(
     job_id: uuid.UUID,
     body: SkillAddIn,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> SkillsOut:
     """Add one skill to a bucket. Re-adding a removed name revives its row;
     adding a name that is already there changes nothing."""
@@ -378,7 +378,7 @@ async def add_skills_bulk(
     job_id: uuid.UUID,
     body: SkillBulkAddIn,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> SkillsOut:
     """"Paste a list". All or nothing against the limit: a paste that would
     take the bucket past its limit is refused whole, naming how many fit."""
@@ -400,7 +400,7 @@ async def edit_skill(
     skill_id: uuid.UUID,
     body: SkillPatchIn,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> SkillsOut:
     """Rename a skill, move it to another bucket, or both (rename first).
 
@@ -433,7 +433,7 @@ async def remove_skill(
     job_id: uuid.UUID,
     skill_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> SkillsOut:
     """Soft delete: an issued candidate question may reference the row."""
     job = await _staff_job(session, user, job_id)
@@ -456,7 +456,7 @@ async def draft_skills(
     job_id: uuid.UUID,
     body: SkillsDraftIn,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> SkillsOut:
     """The "Draft skills" action: ASK Sutra for a draft (or a redraft). The
     model runs in `pickready.draft_job_skills`, dispatched after the commit;
@@ -485,7 +485,7 @@ async def draft_skills(
 async def save_skills(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.FINALIZE_ROLE_DEFINITION)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> SkillsOut:
     """Save the skills: ONE Sutra call writes the hidden context, then one
     transaction writes it all (`skills.save`).

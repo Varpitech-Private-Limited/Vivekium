@@ -110,7 +110,7 @@ async def _download_consented(session: AsyncSession, link: JobCandidateLink) -> 
 async def video_metadata(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> VideoAccessOut:
     """The video facts for one application: mode, status word, duration,
     availability booleans. Metadata only -- no S3 call, no media work, and a
@@ -194,7 +194,7 @@ async def _servable_recording_or_409(
 async def request_video_preview(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> VideoDeliveryOut:
     """Authorize, audit, and mint a short-lived streaming URL for the in-modal
     player. The stored mp4 streams as-is; S3 serves the player's range
@@ -231,7 +231,7 @@ async def request_video_preview(
 async def request_video_download(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> VideoDeliveryOut:
     """Authorize, check the candidate's retention consent, audit, and mint a
     short-lived attachment URL (spec section 18). The consent gate is the

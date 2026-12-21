@@ -179,7 +179,7 @@ async def _one_member(
 async def get_team(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> TeamOut:
     job = await _job(session, job_id)
     actor = await job_access.load(session, user)
@@ -204,7 +204,7 @@ async def team_candidates(
     job_id: uuid.UUID,
     q: str = Query(default="", max_length=100),
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[ColleagueOut]:
     """Active colleagues who are not on this job yet."""
     await _require_can_fill(session, user, job_id)
@@ -229,7 +229,7 @@ async def team_template(
         default=None, description="Answer for this colleague, whose own role also limits them."
     ),
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> TemplateOut:
     """The defaults of one job role, and which of them this person may grant."""
     await _require_can_fill(session, user, job_id)
@@ -264,7 +264,7 @@ async def add_member(
     job_id: uuid.UUID,
     body: TeamAddIn,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> MemberOut:
     """The seat decides the capability: `services/job_team.may_fill`."""
     job = await _job(session, job_id)
@@ -283,7 +283,7 @@ async def change_member(
     assignment_id: uuid.UUID,
     body: TeamPatchIn,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> MemberOut:
     job = await _job(session, job_id)
     try:
@@ -300,7 +300,7 @@ async def remove_member(
     job_id: uuid.UUID,
     assignment_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
     try:
         await job_team.remove(session, await _job(session, job_id), user, assignment_id)
@@ -313,7 +313,7 @@ async def remove_member(
 async def my_access(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> AccessOut:
     """What the caller may do on this job. For the screen; every route decides
     again."""
@@ -346,7 +346,7 @@ async def share_candidate(
     link_id: uuid.UUID,
     body: ShareIn,
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
     """Send a colleague a link to one candidate. A link opens nothing by itself:
     the colleague must already be allowed to see it on this job, so sharing
@@ -462,7 +462,7 @@ async def _ceilings_out(session: AsyncSession, user: CurrentUser) -> CeilingsOut
 @router.get("/companies/me/access/ceilings", response_model=CeilingsOut)
 async def get_ceilings(
     user: CurrentUser = Depends(require_capability(caps.ASSIGN_ROLES)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> CeilingsOut:
     return await _ceilings_out(session, user)
 
@@ -471,7 +471,7 @@ async def get_ceilings(
 async def put_ceiling(
     body: CeilingIn,
     user: CurrentUser = Depends(require_capability(caps.ASSIGN_ROLES)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> CeilingsOut:
     """Replace what one role may never hold in this company. Only for a role
     beneath the caller's own, and only what they hold can be given back."""
@@ -537,7 +537,7 @@ class PolicyBody(Strict):
 @router.get("/companies/me/access/policy", response_model=PolicyBody)
 async def get_policy(
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> PolicyBody:
     """Readable by everybody who works on jobs: the screens say which approvals
     a step waits for."""
@@ -548,7 +548,7 @@ async def get_policy(
 async def put_policy(
     body: PolicyBody,
     user: CurrentUser = Depends(require_capability(caps.ASSIGN_ROLES)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> PolicyBody:
     await locks.advisory_xact_lock(session, locks.STAFF_HIERARCHY, str(user.tenant_id))
     row = await hiring_approvals.policy(session, user.tenant_id)
@@ -695,7 +695,7 @@ async def list_approvals(
     mine: bool = Query(default=True, description="Only what this person asked for or decides."),
     job_id: uuid.UUID | None = Query(default=None),
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ApprovalsOut:
     where: list[Any] = []
     if mine:
@@ -715,7 +715,7 @@ async def list_approvers(
     job_id: uuid.UUID,
     workflow_type: Workflow = Query(),
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[ApproverOut]:
     """Who can give this approval on this job. The same permission as asking."""
     try:
@@ -734,7 +734,7 @@ async def request_approval(
     job_id: uuid.UUID,
     body: ApprovalRequestIn,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ApprovalsOut:
     """What asking takes depends on the workflow (`hiring_approvals.request`)."""
     try:
@@ -754,7 +754,7 @@ async def decide_approval(
     approval_id: uuid.UUID,
     body: ApprovalDecisionIn,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ApprovalStepOut:
     try:
         step = await hiring_approvals.decide(

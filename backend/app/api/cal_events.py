@@ -51,7 +51,7 @@ def _signed(raw: bytes, signature: str) -> bool:
 )
 async def cal_event_webhook(
     request: Request,
-    session: AsyncSession = Depends(get_public_db),
+    session: AsyncSession = Depends(get_public_db, scope="function"),
 ) -> dict:
     """Record one signed booking event. Logs the event name and outcome only."""
     raw = await _bounded_body(request)

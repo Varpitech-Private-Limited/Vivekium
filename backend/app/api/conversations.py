@@ -319,7 +319,7 @@ async def _readable(session: AsyncSession, user: CurrentUser) -> tuple[str, dict
 async def list_conversations(
     candidate_id: uuid.UUID | None = None,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[ConversationOut]:
     """This tenant's conversations, most recently active first.
 
@@ -367,7 +367,7 @@ async def list_conversations(
 )
 async def unread(
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict:
     """The badge, and the per-thread breakdown behind it.
 
@@ -400,7 +400,7 @@ async def unread(
 async def open_candidate_conversation(
     candidate_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ConversationOut:
     """Open the thread with this candidate, creating it once if it is new.
 
@@ -456,7 +456,7 @@ async def messages(
     before_id: uuid.UUID | None = None,
     limit: int = Query(default=DEFAULT_PAGE, ge=1, le=200),
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[MessageOut]:
     """One page of history, oldest first within the page.
 
@@ -492,7 +492,7 @@ async def send_message(
     conversation_id: uuid.UUID,
     body: SendMessageIn,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> MessageOut:
     """Post one message. Other screens see it on their next poll."""
     conversation = await _conversation(session, user, conversation_id)
@@ -532,7 +532,7 @@ async def send_message(
 async def mark_read(
     conversation_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict:
     await _load_conversation(session, user, conversation_id)
     await conversations.mark_read(
@@ -557,7 +557,7 @@ async def upload_attachment(
     caption: str = Form(default=""),
     upload_id: uuid.UUID = Form(...),
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> MessageOut:
     """One file becomes one message carrying one attachment.
 
@@ -632,7 +632,7 @@ async def upload_attachment(
 async def attachment_url(
     attachment_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict:
     """A short-lived URL for one attachment in THIS tenant.
 
@@ -762,7 +762,7 @@ class CandidateUnreadOut(BaseModel):
 @candidate_router.get("/me", response_model=list[CandidateConversationOut])
 async def my_conversations(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> list[CandidateConversationOut]:
     """Every employer talking to this candidate, most recent first.
 
@@ -813,7 +813,7 @@ async def my_conversations(
 @candidate_router.get("/me/unread", response_model=CandidateUnreadOut)
 async def my_unread(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> CandidateUnreadOut:
     """The total behind the Messages badge in the candidate's navigation."""
     candidate_id = await _candidate_id_for(session, user)
@@ -827,7 +827,7 @@ async def my_unread(
 async def my_mark_read(
     conversation_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> dict:
     """The candidate has seen this thread up to now. Forward only."""
     candidate_id = await _candidate_id_for(session, user)
@@ -847,7 +847,7 @@ async def my_messages(
     before_id: uuid.UUID | None = None,
     limit: int = Query(default=DEFAULT_PAGE, ge=1, le=200),
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> list[MessageOut]:
     candidate_id = await _candidate_id_for(session, user)
     conversation = await _candidate_thread(
@@ -874,7 +874,7 @@ async def my_reply(
     conversation_id: uuid.UUID,
     body: SendMessageIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> MessageOut:
     """The candidate's own reply.
 

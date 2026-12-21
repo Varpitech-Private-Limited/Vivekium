@@ -211,7 +211,7 @@ def _invite_out(
 async def resolve_invitation(
     token: str,
     user: CurrentUser | None = Depends(get_optional_candidate),
-    session: AsyncSession = Depends(get_public_db),
+    session: AsyncSession = Depends(get_public_db, scope="function"),
 ) -> InvitationResolveOut:
     """Resolve an emailed assessment link into exactly one next step.
 
@@ -691,7 +691,7 @@ def _ended_response(termination: TerminationOut) -> JSONResponse:
 async def start_conversation(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ConversationOut:
     """Open the assessment, or come back to it.
 
@@ -789,7 +789,7 @@ PREPARATION_FAILED_DETAIL = (
 async def preparation_status(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> PreparationOut:
     """Whether this candidate's assessment is ready to start, still being
     prepared, or failed to prepare."""
@@ -825,7 +825,7 @@ async def respond(
     conversation_id: uuid.UUID,
     body: ConversationMessageIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ConversationOut:
     """Answer the turn on screen, and only that turn.
 
@@ -894,7 +894,7 @@ async def save_draft(
     conversation_id: uuid.UUID,
     body: DraftIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> Response:
     """Keep the candidate's unsent answer for the turn on screen.
 
@@ -994,7 +994,7 @@ async def begin_voice_answer(
     conversation_id: uuid.UUID,
     body: VoiceBeginIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> VoiceAnswerOut | JSONResponse:
     """Start speaking the answer to the prose turn on screen.
 
@@ -1070,7 +1070,7 @@ async def voice_upload_link(
     voice_id: uuid.UUID,
     body: VoiceUploadLinkIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> VoiceUploadLinkOut | JSONResponse:
     """A link for the recording of one spoken answer (rebuild phase 3, task
     3.7): signed for exactly its size and type, at most
@@ -1110,7 +1110,7 @@ async def upload_voice_audio(
     conversation_id: uuid.UUID,
     voice_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> VoiceAnswerOut | JSONResponse:
     """The recording of one spoken answer has been sent to storage.
 
@@ -1164,7 +1164,7 @@ async def voice_answer_status(
     conversation_id: uuid.UUID,
     voice_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> VoiceAnswerOut:
     """Where a spoken answer stands; the FINAL transcript once it exists."""
     conversation = await _locked_conversation(session, conversation_id)
@@ -1184,7 +1184,7 @@ async def acknowledge_voice_failure(
     conversation_id: uuid.UUID,
     voice_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> VoiceAnswerOut:
     """The candidate has read that the transcription failed: the clock resumes
     now rather than at the end of the failure window, and they type."""
@@ -1232,7 +1232,7 @@ def _consent_state(consent: object | None) -> ConsentStateOut:
 async def get_assessment_consent(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ConsentStateOut:
     """The consent terms exactly as the server will stamp them, and whether
     this session has accepted them (spec 3.2: the wording is configuration, so
@@ -1247,7 +1247,7 @@ async def accept_assessment_consent(
     link_id: uuid.UUID,
     body: AssessmentConsentIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ConsentStateOut:
     """Record the candidate's acceptance (3.4). Only acceptance is recorded;
     a decline stores nothing. Idempotent per session. One tick, which the
@@ -1317,7 +1317,7 @@ async def _join_stay_row_for_write(
 async def get_join_stay(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> dict[str, Any]:
     """The questions, the candidate's own answers so far, and whether the step
     is due."""
@@ -1330,7 +1330,7 @@ async def save_join_stay_answer(
     link_id: uuid.UUID,
     body: JoinStayAnswerIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> dict[str, Any]:
     """Save one answer, or a skip. Free text is stored with any sentence on a
     protected topic removed (V-57)."""
@@ -1351,7 +1351,7 @@ async def save_join_stay_answer(
 async def finish_join_stay(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> dict[str, Any]:
     """Close the step. Unanswered questions stay unanswered, never guessed."""
     link, _job, conversation = await _candidate_conversation(session, user, link_id)

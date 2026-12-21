@@ -219,7 +219,7 @@ async def start_coding_run(
     question_id: uuid.UUID,
     body: CodingRunIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ):
     """Run the candidate's code against the question's VISIBLE samples.
 
@@ -268,7 +268,7 @@ async def get_coding_run(
     question_id: uuid.UUID,
     run_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> CodingRunOut:
     """Where a Run stands, and its sample results once it has finished.
 
@@ -312,7 +312,7 @@ async def get_coding_submission_state(
     conversation_id: uuid.UUID,
     question_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> CodingSubmissionStateOut:
     """The state of the candidate's own final answer, in one word: never a
     result, because the hidden tests stay hidden, including how the program

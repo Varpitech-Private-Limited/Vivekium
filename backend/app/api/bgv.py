@@ -189,7 +189,7 @@ async def _history_out(
 @router.get("/me", response_model=EmploymentHistoryOut)
 async def my_employment_history(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> EmploymentHistoryOut:
     """The candidate's own declaration and its employers."""
     return await _history_out(session, await _candidate_id_for(session, user))
@@ -199,7 +199,7 @@ async def my_employment_history(
 async def save_employment_history(
     body: EmploymentHistoryIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> EmploymentHistoryOut:
     """Save the declaration, and optionally close it forever.
 
@@ -294,7 +294,7 @@ async def save_employment_history(
 async def append_employer_route(
     body: EmploymentIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> EmploymentHistoryOut:
     """Add the candidate's NEWEST employer to a finalised history.
 
@@ -395,7 +395,7 @@ async def correct_hr_email(
     employment_id: uuid.UUID,
     body: HREmailCorrectionIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> EmploymentHistoryOut:
     """Replace the HR address on an employer whose request could not be delivered.
 
@@ -651,7 +651,7 @@ def _documents_out(documents: list) -> BGVDocumentsOut:
 @router.get("/me/documents", response_model=BGVDocumentsOut)
 async def my_bgv_documents(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> BGVDocumentsOut:
     """The candidate's own uploaded certificates and address proof."""
     candidate_id = await _candidate_id_for(session, user)
@@ -664,7 +664,7 @@ async def my_bgv_documents(
 async def delete_bgv_document(
     document_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> BGVDocumentsOut:
     """Remove one of the candidate's own documents, bytes included.
 
@@ -821,7 +821,7 @@ async def _candidate_bgv(
 async def candidate_bgv(
     candidate_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> CandidateBGVOut:
     name = await _assert_candidate_in_tenant(session, candidate_id, user.tenant_id)
     return await _candidate_bgv(
@@ -837,7 +837,7 @@ async def candidate_bgv(
 async def initiate(
     candidate_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> CandidateBGVOut:
     """Open one verification and one conversation per submitted employer.
 
@@ -1012,7 +1012,7 @@ async def _tenant_name(session: AsyncSession, tenant_id: uuid.UUID) -> str:
 async def draft(
     verification_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> DraftOut:
     """Ask the BGV Agent for a verification email. Sends nothing.
 
@@ -1102,7 +1102,7 @@ async def send(
     verification_id: uuid.UUID,
     body: SendIn,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> VerificationOut:
     """Send the recruiter's edited text to the employer, and record it once.
 
@@ -1232,7 +1232,7 @@ async def decide(
     verification_id: uuid.UUID,
     body: DecisionIn,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> CandidateBGVOut:
     """A PERSON marks this employer verified, or not. Nothing else may.
 
@@ -1360,7 +1360,7 @@ async def _verification_by_form_token(session: AsyncSession, token: str) -> dict
 
 @router.get("/form/{token}")
 async def get_employer_checkbox_form(
-    token: str, session: AsyncSession = Depends(get_public_db)
+    token: str, session: AsyncSession = Depends(get_public_db, scope="function")
 ) -> dict:
     """What the employer's HR sees: who this is about, and the seven items."""
     row = await _verification_by_form_token(session, token)
@@ -1382,7 +1382,7 @@ async def get_employer_checkbox_form(
 async def submit_employer_checkbox_form(
     token: str,
     body: dict,
-    session: AsyncSession = Depends(get_public_db),
+    session: AsyncSession = Depends(get_public_db, scope="function"),
 ) -> dict:
     """The employer's submission: ticks in, status out, once.
 

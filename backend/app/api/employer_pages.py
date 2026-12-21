@@ -68,7 +68,7 @@ async def search_employers(
     search: str | None = Query(default=None, max_length=200),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=MAX_PAGE_SIZE),
-    session: AsyncSession = Depends(get_public_db),
+    session: AsyncSession = Depends(get_public_db, scope="function"),
 ) -> EmployerSearchOut:
     """Public, paginated directory of employer pages.
 
@@ -126,7 +126,7 @@ async def search_employers(
 )
 async def get_employer_page(
     slug: str,
-    session: AsyncSession = Depends(get_public_db),
+    session: AsyncSession = Depends(get_public_db, scope="function"),
 ) -> EmployerPageOut:
     """One employer's public page: identity, narrative sections, and the
     careers list of every currently-live published job with its apply link.

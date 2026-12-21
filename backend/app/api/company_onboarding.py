@@ -321,7 +321,7 @@ async def _send_code(session: AsyncSession, registration: CompanyRegistration, c
     dependencies=[Depends(rate_limit("company_register", limit=10, window=600))],
 )
 async def register(
-    body: RegistrationIn, session: AsyncSession = Depends(get_onboarding_db)
+    body: RegistrationIn, session: AsyncSession = Depends(get_onboarding_db, scope="function")
 ) -> RegistrationAcceptedOut:
     """Accept the form and send a security code (spec 5.2).
 
@@ -414,7 +414,7 @@ async def _issue_org_session(response: Response, session: AsyncSession, user: Us
 async def register_demo_company(
     body: DemoCompanyIn,
     response: Response,
-    session: AsyncSession = Depends(get_onboarding_db),
+    session: AsyncSession = Depends(get_onboarding_db, scope="function"),
 ) -> SessionOut:
     """Create an active public demo company and open its session.
 
@@ -547,7 +547,7 @@ async def register_demo_company(
     dependencies=[Depends(rate_limit("company_register_resend", limit=10, window=600))],
 )
 async def resend_code(
-    body: CodeResendIn, session: AsyncSession = Depends(get_onboarding_db)
+    body: CodeResendIn, session: AsyncSession = Depends(get_onboarding_db, scope="function")
 ) -> RegistrationAcceptedOut:
     """A new code for a registration already started (and the way back in for
     one whose cookie expired). The newest code replaces the last one; the
@@ -569,7 +569,7 @@ async def resend_code(
 async def verify_code(
     body: CodeVerifyIn,
     response: Response,
-    session: AsyncSession = Depends(get_onboarding_db),
+    session: AsyncSession = Depends(get_onboarding_db, scope="function"),
 ) -> OnboardingStateOut:
     """A right code creates the pending company (spec 5.4) and the cookie.
 
@@ -647,7 +647,7 @@ async def verify_code(
     dependencies=[Depends(rate_limit("company_register_state", limit=60, window=60))],
 )
 async def registration_state(
-    request: Request, session: AsyncSession = Depends(get_onboarding_db)
+    request: Request, session: AsyncSession = Depends(get_onboarding_db, scope="function")
 ) -> OnboardingStateOut:
     """Where this browser's registration stands, so a reload resumes at the
     right step. No cookie (or an expired one) is the first step, not an
@@ -660,7 +660,7 @@ async def registration_state(
 async def onboarding_purchase(
     body: PlanChoiceIn,
     registration_id: uuid.UUID = Depends(require_onboarding_cookie),
-    session: AsyncSession = Depends(get_onboarding_db),
+    session: AsyncSession = Depends(get_onboarding_db, scope="function"),
 ) -> dict:
     """Buy Now during registration: the plan id from the published list."""
     registration, tenant = await _verified_registration(session, registration_id, lock=True)
@@ -713,7 +713,7 @@ async def onboarding_purchase(
 async def onboarding_purchase_verify(
     body: OrderProofIn,
     registration_id: uuid.UUID = Depends(require_onboarding_cookie),
-    session: AsyncSession = Depends(get_onboarding_db),
+    session: AsyncSession = Depends(get_onboarding_db, scope="function"),
 ) -> OnboardingStateOut:
     registration, tenant = await _verified_registration(session, registration_id)
     if tenant.public_demo:
@@ -756,7 +756,7 @@ async def activate(
     body: ActivateIn,
     response: Response,
     registration_id: uuid.UUID = Depends(require_onboarding_cookie),
-    session: AsyncSession = Depends(get_onboarding_db),
+    session: AsyncSession = Depends(get_onboarding_db, scope="function"),
 ) -> SessionOut:
     """Set the password and open the workspace (spec 5.7).
 

@@ -82,7 +82,7 @@ router = APIRouter()
 
 @router.get("/public/plans", response_model=PublicPlansOut)
 async def public_plans(
-    response: Response, session: AsyncSession = Depends(get_session)
+    response: Response, session: AsyncSession = Depends(get_session, scope="function")
 ) -> PublicPlansOut:
     """The published C-11 price list: the one source every price shown reads."""
     response.headers["Cache-Control"] = "public, max-age=300"
@@ -105,7 +105,7 @@ async def public_plans(
 @router.get("/monthly/current")
 async def current_monthly_plan(
     user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict:
     tenant = await _tenant_or_404(session, user.tenant_id)
     return {
@@ -119,7 +119,7 @@ async def current_monthly_plan(
 @router.get("/monthly/charges")
 async def monthly_charges(
     user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[dict]:
     rows = (await session.execute(
         select(BillingTransaction)
@@ -141,7 +141,7 @@ async def monthly_charges(
 async def download_monthly_invoice(
     charge_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
     charge = (await session.execute(
         select(BillingTransaction).where(
@@ -165,7 +165,7 @@ async def download_monthly_invoice(
 @router.post("/monthly/cancel")
 async def cancel_monthly(
     user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict:
     tenant = await _tenant_or_404(session, user.tenant_id)
     _refuse_public_demo_gateway(tenant)
@@ -297,7 +297,7 @@ async def _tenant_or_404(session: AsyncSession, tenant_id: uuid.UUID) -> Tenant:
 @router.get("/overview", response_model=BillingOverviewOut)
 async def billing_overview(
     user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> BillingOverviewOut:
     await _tenant_or_404(session, user.tenant_id)
     ledger = (
@@ -340,7 +340,7 @@ async def billing_ledger(
     skip: int = Query(0, ge=0),
     limit: int = Query(25, ge=1, le=100),
     user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[CreditLedgerEntryOut]:
     rows = (
         await session.execute(
@@ -380,7 +380,7 @@ def _razorpay_or_503(exc: Exception) -> HTTPException:
 @router.get("/plans", response_model=PlanQuotesOut)
 async def plan_quotes(
     user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> PlanQuotesOut:
     """Every published plan priced for this company, before checkout."""
     tenant = await _tenant_or_404(session, user.tenant_id)
@@ -425,7 +425,7 @@ async def _grant_free(
 async def create_credit_purchase(
     body: CreditPurchaseIn,
     user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> CreditPurchaseCreatedOut:
     """Buy Now: validate the plan id and mint its Razorpay Order.
 
@@ -478,7 +478,7 @@ async def create_credit_purchase(
 async def demo_credit_purchase(
     body: CreditPurchaseIn,
     user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> BillingOverviewOut:
     """Settle a published plan without calling Razorpay.
 
@@ -515,7 +515,7 @@ async def demo_credit_purchase(
 async def verify_credit_purchase(
     body: CreditPurchaseVerifyIn,
     user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> BillingOverviewOut:
     """Verify the Checkout handler payload for an Order and settle.
 
@@ -561,7 +561,7 @@ async def verify_credit_purchase(
 async def list_credit_purchases(
     limit: int = Query(default=100, ge=1, le=500),
     user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[CreditPurchaseOut]:
     """The tenant's purchase history, newest first — §7.4's transaction view,
     and where the §7.3 invoice download links come from. Bounded like every
@@ -591,7 +591,7 @@ def _details_out(tenant: Tenant) -> BillingDetailsOut:
 @router.get("/details", response_model=BillingDetailsOut)
 async def get_billing_details(
     user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> BillingDetailsOut:
     return _details_out(await _tenant_or_404(session, user.tenant_id))
 
@@ -600,7 +600,7 @@ async def get_billing_details(
 async def put_billing_details(
     body: BillingDetailsIn,
     user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> BillingDetailsOut:
     """Set the legal name, address, GSTIN and state an invoice is addressed to."""
     tenant = await _tenant_or_404(session, user.tenant_id)
@@ -621,7 +621,7 @@ async def put_billing_details(
 async def download_credit_invoice(
     purchase_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
     """The GST invoice PDF, downloadable at any time (§7.3).
 
@@ -658,7 +658,7 @@ async def download_credit_invoice(
 async def provider_billing_overview(
     skip: int = Query(0, ge=0),
     limit: int = Query(25, ge=1, le=100),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> list[ProviderBillingRowOut]:
     """Every customer's credit balance.
 

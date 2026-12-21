@@ -826,7 +826,7 @@ def require_authorized(
     async def dependency(
         request: Request,
         user: "CurrentUserProtocol" = Depends(_current_user_dependency()),
-        session: AsyncSession = Depends(_tenant_db_dependency()),
+        session: AsyncSession = Depends(_tenant_db_dependency(), scope="function"),
     ) -> "CurrentUserProtocol":
         raw = request.path_params.get(job_id_param)
         if raw is None:

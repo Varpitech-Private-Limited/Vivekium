@@ -154,7 +154,7 @@ async def _load_targets(
 async def draft_emails(
     body: EmailDraftIn,
     user: CurrentUser = Depends(require_capability(caps.SEND_OUTREACH)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> EmailDraftsOut:
     """One email per selected candidate, from the type's fixed template.
 
@@ -206,7 +206,7 @@ async def draft_emails(
 async def send_emails(
     body: EmailSendIn,
     user: CurrentUser = Depends(require_capability(caps.SEND_OUTREACH)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> EmailSendOut:
     """Record and queue the messages exactly as the recruiter left them.
 
@@ -276,7 +276,7 @@ async def list_email_log(
     # The log holds every recipient and body the tenant sent: the same grant as
     # sending outreach, not any organisation role (SEC-D02).
     user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_COMMUNICATION)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[EmailLogOut]:
     """What was sent, to whom, when, and whether it arrived."""
     stmt = (

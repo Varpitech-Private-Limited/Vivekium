@@ -227,7 +227,7 @@ def _paginate(query: Select, page: int, page_size: int) -> Select:
 async def open_thread(
     body: ThreadOpenIn,
     user: CurrentUser = Depends(require_capability(OPEN_SUPPORT_THREADS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ThreadDetailOut:
     """Start a conversation. Subject and first message in one call.
 
@@ -264,7 +264,7 @@ async def list_threads(
     page: int = Query(1, ge=1),
     page_size: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     user: CurrentUser = Depends(require_capability(OPEN_SUPPORT_THREADS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ThreadListOut:
     """The caller's own tenant's threads, newest activity first.
 
@@ -315,7 +315,7 @@ async def list_threads(
 async def read_thread(
     thread_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(OPEN_SUPPORT_THREADS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ThreadDetailOut:
     thread = await session.get(SupportThread, thread_id)
     if thread is None:
@@ -343,7 +343,7 @@ async def reply_as_customer(
     thread_id: uuid.UUID,
     body: MessageIn,
     user: CurrentUser = Depends(require_capability(OPEN_SUPPORT_THREADS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> SupportMessageOut:
     """Reply. A resolved thread reopens, which is why `resolved` is not
     terminal: forcing a follow-up question into a new thread would lose the
@@ -421,7 +421,7 @@ async def provider_list_threads(
     thread_status: str | None = Query(None, alias="status"),
     page: int = Query(1, ge=1),
     page_size: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> ProviderThreadListOut:
     """Vivekium's queue across every customer.
 
@@ -502,7 +502,7 @@ async def provider_list_threads(
 @provider_router.get("/threads/{thread_id}", response_model=ProviderThreadDetailOut)
 async def provider_read_thread(
     thread_id: uuid.UUID,
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> ProviderThreadDetailOut:
     thread = await session.get(SupportThread, thread_id)
     if thread is None:
@@ -526,7 +526,7 @@ async def provider_reply(
     thread_id: uuid.UUID,
     body: MessageIn,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> SupportMessageOut:
     """Answer a customer. Claims the thread if nobody has it yet."""
     thread = await session.get(SupportThread, thread_id)
@@ -549,7 +549,7 @@ async def provider_reply(
 async def provider_patch_thread(
     thread_id: uuid.UUID,
     body: ThreadPatchIn,
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> ProviderThreadOut:
     """Move a thread by hand. The FSM refuses a move it does not allow, naming
     both ends, rather than accepting it and leaving the queue wrong."""

@@ -75,7 +75,7 @@ async def give_feedback(
     link_id: uuid.UUID,
     body: FeedbackIn,
     user: CurrentUser = Depends(require_capability(caps.GIVE_AI_FEEDBACK)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> FeedbackOut:
     link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
     analysis = await _latest(session, link)
@@ -104,7 +104,7 @@ async def export_feedback(
     tenant_id: uuid.UUID | None = Query(default=None),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=500, ge=1, le=5000),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> list[FeedbackRow]:
     stmt = (
         select(AIFeedback, VHintAnalysis)
