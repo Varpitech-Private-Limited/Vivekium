@@ -76,7 +76,7 @@ class Context:
 
     @property
     def today(self) -> date:
-        return self.params["today"]
+        return self.config.conventions.day(self.now)
 
     def period_sql(self, column: str) -> str:
         """Both ends inclusive, in the reporting timezone."""

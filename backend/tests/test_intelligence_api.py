@@ -17,7 +17,7 @@ from app.models.enums import Role
 from app.services import hiring_pipeline, intelligence_events
 from app.services import intelligence_requisitions as requisitions
 from tests.dashboard_world import (  # noqa: F401 -- fixtures
-    SKIP_REASON, caller, no_permission_cache, schema_is_current, sessions,
+    SKIP_REASON, caller, no_permission_cache, schema_is_current,
 )
 from tests.intelligence_world import Company, _in, at, drop_companies, run
 

@@ -103,3 +103,4 @@ A "yes" that depends on a job (viewing its candidates, publishing it) still need
 | `view_staff_audit` | yes | yes | yes | no | no | no | no | no | no |
 | `manage_departments` | yes | no | no | no | no | no | no | no | no |
 | `connect_own_mailbox` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `manage_intelligence_configuration` | yes | yes | yes | no | no | no | no | no | no |

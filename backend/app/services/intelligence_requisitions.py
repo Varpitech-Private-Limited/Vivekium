@@ -233,9 +233,10 @@ async def _update(session: AsyncSession, job_id: uuid.UUID, **columns: Any) -> N
 
 
 async def _facts(session: AsyncSession, job_id: uuid.UUID) -> dict[str, str]:
-    return (
+    facts: dict[str, str] = (
         await session.execute(text(f"SELECT {_FACTS_SQL} {JOB_FROM} WHERE j.id = :jid"), {"jid": str(job_id)})
     ).scalar_one()
+    return facts
 
 
 async def _apply_default_target(session: AsyncSession, job_id: uuid.UUID, config: hr_config.Configuration) -> None:

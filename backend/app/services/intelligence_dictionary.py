@@ -10,6 +10,7 @@ SQL here is written by us and never carries a value from a request.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 #: Raised when a formula or a counting rule changes, so a stored or exported
 #: figure says which rules made it.
@@ -159,7 +160,6 @@ R_PERIOD_COST = "Costs and joiners both come from the selected period."
 R_SERIES = "Planned, approved, committed and actual amounts are kept apart and never added together."
 R_WORDS = "Uses the V-HINT engine's own words. No score is shown and nothing is averaged."
 
-_NOT_NULL = "{0} IS NOT NULL"
 
 
 def _funnel(
@@ -175,9 +175,9 @@ def _funnel(
 
 def _step(
     metric_id: str, title: str, unit: str, definition: str, purpose: str, formula: str,
-    start: str, end: str, period: str, inputs: tuple[Input, ...], **extra: object,
+    start: str, end: str, period: str, inputs: tuple[Input, ...], **extra: Any,
 ) -> Metric:
-    options: dict = {"relation": "apps", "shape": "duration", "section": "speed"} | extra
+    options: dict[str, Any] = {"relation": "apps", "shape": "duration", "section": "speed"} | extra
     section = options.pop("section")
     rules = options.pop("rules", ())
     return Metric(

@@ -13,7 +13,7 @@ import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Callable
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -148,7 +148,7 @@ def _shared_items(config: hr_config.Configuration, low: date | None, high: date)
     return out
 
 
-_WEIGHTS = {
+_WEIGHTS: dict[str, Callable[[JobCost], float]] = {
     "actual_usage": lambda job: job.applications,
     "recruiter_time": lambda job: job.recruiter_days,
     "requisition_count": lambda job: 1 if job.active else 0,
@@ -308,7 +308,7 @@ async def ledger(ctx: engine.Context) -> Ledger:
 # ── Results ──────────────────────────────────────────────────────────────────
 
 
-def _of(ledger: Ledger, value: float | None, sample: int, missing: list[str], *, num: Any = None, den: Any = None,
+def _of(ledger: Ledger, value: float, sample: int, missing: list[str], *, num: Any = None, den: Any = None,
         reason: str | None = None) -> engine.Result:
     notes = [reason] if reason else []
     if missing:

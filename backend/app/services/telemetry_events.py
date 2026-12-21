@@ -14,8 +14,7 @@ product surfaces in this codebase emit today:
   apply path (api/portal.apply_to_job) and the databank bulk upload
   (api/jobs._store_one_databank_resume). Note the mapping: section 5.1 words
   this event as "profile presented to HM"; this platform has no separate
-  present-to-HM step, so link creation is the closest existing milestone and
-  is what the PRL/SLA proxies in services/metrics.py measure from.
+  present-to-HM step, so link creation is the closest existing milestone.
 * EV_HM_DECISION   -- a pipeline stage decision (api/pipeline.change_status
   and the dashboard's stage move, api/dashboard.move_stage).
 * EV_INT_COMPLETED -- assessment_conversations.completed_at being stamped
