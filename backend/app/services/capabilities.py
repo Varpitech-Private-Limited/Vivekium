@@ -501,7 +501,9 @@ _MATRIX: dict[str, str] = {
     VIEW_LEADERSHIP_INTELLIGENCE:      "A  o  o  o  o  o  A  A  o  o  o  o  o",
     # 5.1 Jobs and requisitions
     CREATE_JOB:                        "A  A  A  A  C  -  -  -  -  A  o  -  -",
-    VIEW_COMPANY_JOBS:                 "A  A  A  S  S  S  S  S  A  A  S  S  S",
+    # Seeing a job is bounded by REACH (assigned, or VIEW_ALL_JOBS), so the cell
+    # itself is not scoped: a Recruiter given VIEW_ALL_JOBS sees every job.
+    VIEW_COMPANY_JOBS:                 "A  A  A  A  A  A  A  A  A  A  A  A  A",
     VIEW_ALL_JOBS:                     "A  A  A  o  o  -  o  o  A  A  o  o  o",
     EDIT_JOB_DESCRIPTION:              "A  A  A  D  S  -  -  -  -  A  s  -  -",
     ADD_COMPENSATION:                  "A  A  A  A  A  o  o  o  o  A  o  o  o",

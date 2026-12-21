@@ -150,6 +150,40 @@ def _open_company(monkeypatch):
     monkeypatch.setattr("app.api.jobs._require_create_gates", allowed)
 
 
+def test_a_recruiter_runs_the_job_they_created_and_no_other(
+    world: World, _open_company, monkeypatch
+) -> None:
+    """The specification's L, for what a Recruiter could always do: on, for the
+    jobs they are on."""
+
+    async def complete(session, job):  # noqa: ANN001
+        return None
+
+    # Which setup steps a publication waits for is `test_job_publish_gate`'s.
+    monkeypatch.setattr("app.api.jobs._publication_blocked", complete)
+    created = _create(world, "recruiter", [])
+    assert created.status_code == 201, created.text
+    mine = created.json()["id"]
+    sql("UPDATE jobs SET lifecycle_state = 'FINALIZED' WHERE id = :j", j=uuid.UUID(mine))
+    steps = (
+        ("PATCH", "", {"requirement_period": "Two months"}, 200),
+        ("POST", "/publish", None, 200),
+        # Past the gate, and told that the posting is still running.
+        ("POST", "/renew", None, 409),
+        ("POST", "/close", {"reason": "position_filled"}, 200),
+        ("POST", "/archive", None, 200),
+        ("POST", "/restore", None, 200),
+    )
+    for method, path, body, status in steps:
+        answered = world.call("recruiter", method, f"{API}/jobs/{mine}{path}", json=body)
+        assert answered.status_code == status, (path, answered.text)
+    for method, path, body, _status in steps:
+        theirs = f"{API}/jobs/{world.job}{path}"
+        assert world.status("recruiter", method, theirs, json=body) == 404, path
+    [job] = sql("SELECT closed_at, archived_at FROM jobs WHERE id = :j", j=world.job)
+    assert job == {"closed_at": None, "archived_at": None}
+
+
 @pytest.mark.parametrize("who", ["admin", "hr_head"])
 def test_typing_your_own_name_on_the_form_seats_nobody(world: World, who: str) -> None:
     """The way round "you cannot add yourself": PATCH with your own address."""

@@ -126,8 +126,8 @@ class World:
         employment, verification, thread = (uuid.uuid4() for _ in range(3))
         sql(
             "INSERT INTO candidate_employments (id, candidate_id, employer_name, designation, "
-            " started_on, hr_name, hr_email) VALUES (:id, :c, 'Old Co', 'Engineer', "
-            " '2020-01-01', 'HR', 'hr@example.com')", id=employment, c=self.candidate,
+            " started_on, ended_on, hr_name, hr_email) VALUES (:id, :c, 'Old Co', 'Engineer', "
+            " '2020-01-01', '2022-01-01', 'HR', 'hr@example.com')", id=employment, c=self.candidate,
         )
         sql(
             "INSERT INTO bgv_verifications (id, tenant_id, candidate_id, "
