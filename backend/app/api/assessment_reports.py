@@ -26,6 +26,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import (
     CurrentUser,
@@ -192,13 +193,17 @@ async def download_report_pdf(
     job = await session.get(Job, link.job_id)
     tenant = await session.get(Tenant, link.tenant_id)
     candidate_name = (candidate.full_name if candidate else None) or "Candidate"
-    payload = delivery.vhint_pdf(
-        clearance,
-        report_out,
-        candidate_name=candidate_name,
-        job_title=(job.title if job else None) or "Role",
-        tenant_name=(tenant.name if tenant else None) or "Vivekium customer",
-        generated_at=report_out.synthesized_at,
+    job_title = (job.title if job else None) or "Role"
+    tenant_name = (tenant.name if tenant else None) or "Vivekium customer"
+    payload = await run_in_threadpool(
+        lambda: delivery.vhint_pdf(
+            clearance,
+            report_out,
+            candidate_name=candidate_name,
+            job_title=job_title,
+            tenant_name=tenant_name,
+            generated_at=report_out.synthesized_at,
+        )
     )
     # Written only once the bytes exist: a refused or failed render downloaded
     # nothing, and a row saying otherwise would be a false record.

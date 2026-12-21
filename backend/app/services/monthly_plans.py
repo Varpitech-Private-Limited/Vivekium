@@ -19,7 +19,7 @@ from app.models.billing import (
     BillingTransaction,
 )
 from app.models.tenant import Tenant
-from app.services import credits
+from app.services import credits, gst_invoice
 
 
 @dataclass(frozen=True)
@@ -104,13 +104,12 @@ async def settle_charge(
     return True
 
 
-def render_charge_invoice_pdf(charge: BillingTransaction, tenant: Tenant) -> bytes:
+def charge_invoice(charge: BillingTransaction, tenant: Tenant) -> gst_invoice.Invoice:
     """The GST tax invoice for a stored subscription charge, in the same
     template as a plan purchase."""
-    from app.core.config import get_settings
-    from app.services import credit_packs, gst_invoice
+    from app.services import credit_packs
 
-    invoice = gst_invoice.build_invoice(
+    return gst_invoice.build_invoice(
         number=charge.invoice_number,
         issued=gst_invoice.issue_date(charge.created_at),
         bill_to=credit_packs.bill_to(tenant),
@@ -126,7 +125,4 @@ def render_charge_invoice_pdf(charge: BillingTransaction, tenant: Tenant) -> byt
             "Unused reports expire three months after purchase. Payment is due in "
             "full at purchase. This is a computer-generated invoice."
         ),
-    )
-    return gst_invoice.render_pdf(
-        invoice, gst_invoice.supplier_from_settings(get_settings())
     )

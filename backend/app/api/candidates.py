@@ -21,6 +21,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 import jwt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import (
     CurrentUser,
@@ -359,31 +360,8 @@ async def get_project_evidence(
     return await project_context.recruiter_overview(session, candidate_id)
 
 
-@router.get("/profiles/{profile_id}/resume-preview", response_class=HTMLResponse)
-async def preview_resume(
-    profile_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db, scope="function"),
-) -> HTMLResponse:
-    """Render a DOCX resume inside Vivekium as safe, monochrome HTML.
-
-    Browsers cannot natively display Word documents. The server downloads only
-    the trusted private asset already stored on the profile, extracts
-    paragraphs and tables with python-docx, HTML-escapes every value, and
-    returns a same-app preview. PDF/image previews continue to use the browser's
-    native viewer.
-    """
-    profile = await session.get(Profile, profile_id)
-    if profile is None or not profile.resume_url:
-        raise HTTPException(status_code=404, detail="Resume not found")
-    link = await _link_for_profile_in_scope(session, user, profile.id)
-    if link is None:
-        raise HTTPException(status_code=404, detail="Resume not found")
-
-    try:
-        resume_bytes = await fetch_resume_bytes(profile)
-    except ResumeStorageError as exc:
-        raise HTTPException(status_code=502, detail="Resume could not be loaded") from exc
+def _docx_blocks(resume_bytes: bytes) -> list[str]:
+    """The paragraphs and tables of a DOCX file as escaped HTML."""
     try:
         document = Document(io.BytesIO(resume_bytes))
     except Exception as exc:
@@ -409,6 +387,35 @@ async def preview_resume(
             rows.append(f"<tr>{cells}</tr>")
         if rows:
             blocks.append(f"<table>{''.join(rows)}</table>")
+    return blocks
+
+
+@router.get("/profiles/{profile_id}/resume-preview", response_class=HTMLResponse)
+async def preview_resume(
+    profile_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> HTMLResponse:
+    """Render a DOCX resume inside Vivekium as safe, monochrome HTML.
+
+    Browsers cannot natively display Word documents. The server downloads only
+    the trusted private asset already stored on the profile, extracts
+    paragraphs and tables with python-docx, HTML-escapes every value, and
+    returns a same-app preview. PDF/image previews continue to use the browser's
+    native viewer.
+    """
+    profile = await session.get(Profile, profile_id)
+    if profile is None or not profile.resume_url:
+        raise HTTPException(status_code=404, detail="Resume not found")
+    link = await _link_for_profile_in_scope(session, user, profile.id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="Resume not found")
+
+    try:
+        resume_bytes = await fetch_resume_bytes(profile)
+    except ResumeStorageError as exc:
+        raise HTTPException(status_code=502, detail="Resume could not be loaded") from exc
+    blocks = await run_in_threadpool(_docx_blocks, resume_bytes)
 
     filename = html.escape(profile.resume_original_filename or "Resume")
     body = "\n".join(blocks) or "<p>No readable text was found in this document.</p>"
