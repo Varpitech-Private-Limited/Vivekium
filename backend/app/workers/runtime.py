@@ -65,7 +65,7 @@ from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
 from app.services.delivery_errors import TransientDeliveryError
 from app.core.db import new_engine
-from app.services import ai_caps
+from app.services import agent_loop, ai_caps
 from app.workers import jobs, status
 from app.workers.registry import TaskSpec, resolve
 
@@ -476,9 +476,12 @@ def run_task(
     heartbeat = _Heartbeat(run_id) if tracked else None
     if heartbeat is not None:
         heartbeat.__enter__()
+    # A model loop inside the task ends before the platform kills the run.
+    budget = agent_loop.platform_remaining.set(remaining_seconds)
     try:
         return _execute(spec, name, run_id, args, kwargs, cap, remaining_seconds, tracked)
     finally:
+        agent_loop.platform_remaining.reset(budget)
         if heartbeat is not None:
             heartbeat.__exit__(None, None, None)
 

@@ -59,11 +59,13 @@ too much is a timeout.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import json
 import math
 import re
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from itertools import combinations
@@ -81,6 +83,7 @@ __all__ = [
     "INTERACTIVE_DEADLINE",
     "BACKGROUND_ATTEMPTS",
     "BACKGROUND_DEADLINE",
+    "platform_remaining",
     "INTERACTIVE_TOKEN_BUDGET",
     "BACKGROUND_TOKEN_BUDGET",
     "ok",
@@ -106,6 +109,14 @@ INTERACTIVE_DEADLINE = 26.0
 #: deterministic template landing in a report a client reads.
 BACKGROUND_ATTEMPTS = 3
 BACKGROUND_DEADLINE = 240.0
+
+#: Seconds left before the platform kills the worker invocation this loop runs
+#: in. Set by `workers.runtime.run_task`; None where there is no such ceiling.
+#: The waiting-person worker is killed at 120 s, well inside the deadline above,
+#: and a killed run records nothing.
+platform_remaining: ContextVar[Callable[[], float] | None] = ContextVar(
+    "platform_remaining", default=None
+)
 
 # Cumulative generated-output ceilings across every attempt in one logical
 # loop. Provider calls also carry an exact per-call max_tokens cap in
@@ -276,6 +287,9 @@ async def _run_loop_inner(
     Returns a `LoopResult`. Never raises.
     """
     started = time.monotonic()
+    remaining = platform_remaining.get()
+    if remaining is not None:
+        deadline_seconds = min(deadline_seconds, remaining())
     reflection = ""
     reasons: tuple[str, ...] = ()
     defects: tuple[Defect, ...] = ()
@@ -322,7 +336,11 @@ async def _run_loop_inner(
         attempts = attempt
         attempt_started = time.monotonic()
         try:
-            candidate = await execute(reflection)
+            # One attempt's own router budget can exceed what the platform has
+            # left, so the attempt is bounded too, not only the next one.
+            candidate = await asyncio.wait_for(
+                execute(reflection), remaining() if remaining is not None else None
+            )
         except Exception as exc:  # noqa: BLE001
             # Deliberately broad, and identical in effect to a failed critique.
             # A provider outage, a timeout, a malformed JSON body and a response
