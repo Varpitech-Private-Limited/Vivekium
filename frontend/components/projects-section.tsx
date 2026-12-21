@@ -9,7 +9,7 @@
 // original file, because none exists to offer.
 
 import * as React from "react";
-import { useVisibleInterval } from "@/lib/visible-poll";
+import { pollFailure, useVisibleInterval } from "@/lib/visible-poll";
 import { FolderGit2, Loader2, Plus, Trash2, Upload } from "lucide-react";
 
 import { apiDelete, apiGet, apiPost, apiUpload } from "@/lib/api";
@@ -130,9 +130,10 @@ export function ProjectsSection() {
   const refresh = React.useCallback(async () => {
     try {
       setData(await apiGet<ProjectsResponse>("/portal/me/projects"));
-    } catch {
+    } catch (failure) {
       // The section stays usable on a transient fetch failure; the next
       // poll or action re-fetches.
+      return pollFailure(failure);
     }
   }, []);
 

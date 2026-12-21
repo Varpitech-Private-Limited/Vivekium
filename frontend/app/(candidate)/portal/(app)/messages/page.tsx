@@ -107,6 +107,10 @@ function MessagesView() {
   }, []);
   const [threads, setThreads] = React.useState<CandidateThread[] | null>(null);
   const [selected, setSelected] = React.useState<string | null>(null);
+  // The thread on screen now, so a slow answer for one already left cannot put
+  // one employer's words above the reply box of another.
+  const onScreen = React.useRef(selected);
+  onScreen.current = selected;
   const [messages, setMessages] = React.useState<Message[]>([]);
   const held = React.useRef(messages);
   held.current = messages;
@@ -171,12 +175,14 @@ function MessagesView() {
 
   /** The newest page. `replace` on opening a thread; a merge on a poll, so
    *  history already paged in with "Load earlier" is kept. A poll that brought
-   *  nothing new marks nothing read: one read, no write. */
+   *  nothing new marks nothing read: one read, no write. Returns what the
+   *  poll does next (`pollFailure`). */
   const loadLatest = React.useCallback(
     async (conversationId: string, replace: boolean) => {
       let fresh = replace;
       try {
         const page = await listMyMessages(conversationId);
+        if (onScreen.current !== conversationId) return;
         if (replace) {
           setMessages(page);
           setHasEarlier(page.length >= MESSAGE_PAGE_SIZE);
@@ -188,9 +194,10 @@ function MessagesView() {
         }
         setError(null);
       } catch (failure) {
+        if (onScreen.current !== conversationId) return;
         if (replace) setMessages([]);
         setError(apiErrorMessage(failure));
-        return;
+        return pollFailure(failure);
       }
       if (fresh) await markRead(conversationId);
     },
@@ -229,6 +236,7 @@ function MessagesView() {
     () => (selected ? loadLatest(selected, false) : undefined),
     MESSAGE_POLL_MS,
     selected !== null,
+    { idleAfterMs: MESSAGE_IDLE_MS, subject: selected },
   );
   React.useEffect(() => {
     const onFocus = () => void loadThreads();
@@ -254,6 +262,7 @@ function MessagesView() {
     setLoadingEarlier(true);
     try {
       const page = await listMyMessages(selected, oldest);
+      if (onScreen.current !== selected) return;
       const scroller = scrollerRef.current;
       keepOffsetRef.current = scroller
         ? scroller.scrollHeight - scroller.scrollTop
@@ -277,7 +286,9 @@ function MessagesView() {
       const token = composerFor(thread);
       const sent = await sendMyReply(thread, body, token.current());
       token.rotate();
-      setMessages((current) => mergeMessages(current, [sent]));
+      if (onScreen.current === thread) {
+        setMessages((current) => mergeMessages(current, [sent]));
+      }
       setDrafts((current) => ({ ...current, [thread]: "" }));
       setThreads((current) =>
         current?.map((row) =>
