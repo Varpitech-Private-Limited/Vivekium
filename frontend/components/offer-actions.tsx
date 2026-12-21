@@ -104,7 +104,7 @@ export function OfferDialog({
 
 /** Early attrition is counted from this. Only HR's own entry can supply it. */
 export function JoinerExit({ linkId, candidateName, onChanged }: { linkId: string; candidateName: string; onChanged?: () => void }) {
-  const can = useCan();
+  const { can } = usePermissions();
   const [open, setOpen] = React.useState(false);
   const [on, setOn] = React.useState("");
   const [source, setSource] = React.useState("");

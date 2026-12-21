@@ -25,7 +25,7 @@ const api = vi.hoisted(() => ({
 // dependencies, and a fresh function per render would refetch for ever.
 const toastApi = vi.hoisted(() => ({ toast: vi.fn() }));
 
-vi.mock("@/lib/use-permissions", () => ({ useCan: () => () => true }));
+vi.mock("@/lib/use-permissions", () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock("@/lib/api", () => api);
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toastApi }));
 vi.mock("@/components/candidate-team-review-modal", () => ({

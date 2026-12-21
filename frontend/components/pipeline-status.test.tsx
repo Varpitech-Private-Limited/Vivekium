@@ -10,7 +10,7 @@ const apiPost = vi.fn(async (): Promise<unknown> => ({ stage_label: "Shortlisted
 const toast = vi.fn();
 const permissions = vi.hoisted(() => ({ manages: true }));
 vi.mock("@/lib/api", () => ({ apiPost: (...args: unknown[]) => apiPost(...(args as [])) }));
-vi.mock("@/lib/use-permissions", () => ({ useCan: () => () => permissions.manages }));
+vi.mock("@/lib/use-permissions", () => ({ usePermissions: () => ({ can: () => permissions.manages }) }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/components/ui/select", async () => (await import("./intelligence/select-mock")).selectMock);
 

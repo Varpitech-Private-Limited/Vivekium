@@ -31,7 +31,7 @@ const api = vi.hoisted(() => {
 });
 vi.mock("@/lib/api", () => api);
 // The pipeline badge shares a file with staff actions that ask for permissions.
-vi.mock("@/lib/use-permissions", () => ({ useCan: () => () => false }));
+vi.mock("@/lib/use-permissions", () => ({ usePermissions: () => ({ can: () => false }) }));
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
