@@ -25,6 +25,25 @@ const INSIGHTS = [
   ],
 ] as const;
 
+const TRUST = [
+  {
+    term: "Your candidates stay yours",
+    detail: "Your team sees the candidates who applied to your jobs. No other company can see them.",
+  },
+  {
+    term: "Access set by role",
+    detail: "Each person in your team sees what their work needs, from the recruiter to the CHRO.",
+  },
+  {
+    term: "Reports tied to the job",
+    detail: "Each V-HINT Analysis belongs to the job it was written for. Assessment data for a job is deleted thirty days after the job closes.",
+  },
+  {
+    term: "Your people decide",
+    detail: "Vivekium informs. Every decision about a candidate is made by your team.",
+  },
+] as const;
+
 /** /report opens with what the report is, beside an illustrative one. */
 export function ReportIntro() {
   return (
@@ -119,6 +138,31 @@ export function JudgementSection() {
       <div className="mt-14">
         <EvidenceFlow />
       </div>
+    </Band>
+  );
+}
+
+/** What customers get for the care of their data. */
+export function TrustSection() {
+  return (
+    <Band tone="canvas" labelledBy="trust-title">
+      <BandHeading id="trust-title" title="Your data, handled with care">
+        <p>
+          Recruitment data is personal, and your candidates trust you with it. Vivekium is built so that your
+          company keeps control of its candidates, its reports and its decisions.
+        </p>
+      </BandHeading>
+      <dl className="mt-12 grid gap-x-16 border-t border-border md:grid-cols-2">
+        {TRUST.map(({ term, detail }) => (
+          <div key={term} className="border-b border-border py-6">
+            <dt className="font-display text-subheading text-ink">{term}</dt>
+            <dd className="mt-2 text-prose-lg text-ink">{detail}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-8 text-prose-lg font-medium text-ink">
+        Candidate data is handled with care, in line with India&apos;s Digital Personal Data Protection Act, 2023.
+      </p>
     </Band>
   );
 }

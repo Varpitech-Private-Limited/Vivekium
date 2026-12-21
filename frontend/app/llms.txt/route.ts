@@ -31,10 +31,10 @@ import sitemap from "../sitemap";
  */
 const NOTES: Record<string, string> = {
   "/": "Home page: what Vivekium does, its connected process and an illustrative V-HINT Analysis.",
-  "/why": "Why Vivekium, How Vivekium Works in seven stages, and the additional decision insights.",
-  "/report": "The V-HINT Analysis: the four core parameters, Overall Analysis and the additional decision insights.",
+  "/why": "Why Vivekium, How Vivekium Works in seven stages, the job levels from Entry Level to CXO, and what changes for each role in the team.",
+  "/report": "The V-HINT Analysis: the four core parameters, Overall Analysis, the additional decision insights and data care.",
   "/humalligence": "Humalligence, Varpitech's People & Business Solutions Lab, and how Vivekium emerged from it.",
-  "/company": "Varpitech, its approach to innovation, leadership, team and address.",
+  "/company": "Varpitech, its approach to innovation, leadership, team, beliefs and address.",
   "/insights": "Perspectives on Applied AI and Human Intelligence in business.",
   "/clients": "What organisations exploring Vivekium can expect.",
   "/investment": "Plans & Pricing, excluding GST.",

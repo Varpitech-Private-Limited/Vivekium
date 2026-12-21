@@ -201,6 +201,17 @@ describe("the V-HINT Analysis page", () => {
   });
 });
 
+describe("the care of data on /report", () => {
+  it("says what a customer keeps, and names the Act", () => {
+    render(<ReportPage />);
+    const care = document.querySelector("section[aria-labelledby=trust-title]")!;
+    expect([...care.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
+      "Your candidates stay yours", "Access set by role", "Reports tied to the job", "Your people decide",
+    ]);
+    expect(care.textContent).toContain("India's Digital Personal Data Protection Act, 2023.");
+  });
+});
+
 describe("How Vivekium Works", () => {
   it("is a section of the Why page with seven stages, at the address the menus use", () => {
     render(<WhyPage />);
@@ -208,6 +219,23 @@ describe("How Vivekium Works", () => {
     const stages = within(section).getByRole("list", { name: "How Vivekium Works" });
     expect(within(stages).getAllByRole("button")).toHaveLength(7);
     expect(within(section).getByRole("heading", { name: "Additional decision insights" })).toBeTruthy();
+  });
+});
+
+describe("the Why page", () => {
+  it("lays the five levels out in order as a table", () => {
+    render(<WhyPage />);
+    const table = screen.getByRole("table", { name: "The five job levels" });
+    const rows = within(table).getAllByRole("rowheader").map((th) => th.textContent);
+    expect(rows).toEqual(["Entry Level", "Junior", "Managerial", "Leadership", "CXO"]);
+  });
+
+  it("shows a week for each role in the team behind tabs", () => {
+    render(<WhyPage />);
+    const tabs = within(screen.getByRole("tablist", { name: "Roles in your team" })).getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      "CEO and business heads", "CHRO and HR leaders", "Hiring managers", "Recruiters",
+    ]);
   });
 });
 
@@ -279,6 +307,12 @@ describe("the Company page", () => {
     ]) {
       expect(text()).toContain(line);
     }
+  });
+
+  it("keeps what we believe, below the team", () => {
+    render(<CompanyPage />);
+    const beliefs = within(screen.getByRole("list", { name: "What we believe" })).getAllByRole("listitem");
+    expect(beliefs).toHaveLength(5);
   });
 
   it("links both leaders' LinkedIn profiles in a new tab, in matching sections", () => {
@@ -356,7 +390,7 @@ describe("the public source", () => {
       "components/landing/home-summary.tsx", "components/landing/why-wheel.tsx",
       "components/landing/company-vivekium.tsx", "components/landing/trust-section.tsx",
       "public/landing", "app/(public)/about", "app/(public)/pricing", "components/landing/showcase-screens.tsx",
-      "components/landing/demo-form.tsx", "components/landing/team-tabs.tsx", "components/ui/motion-navigation-menu.tsx",
+      "components/landing/demo-form.tsx", "components/ui/motion-navigation-menu.tsx",
     ]) {
       expect(existsSync(join(frontend, gone)), gone).toBe(false);
     }

@@ -11,14 +11,14 @@
 
 ## 2. Versions
 
-A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-21`, terms `2026-12-21.2` (`2026-12-21` was the earlier text of the same day). `consent_version` names the sentence, which did not change. Rows already written keep the version they were given.
+A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-21`, terms `2026-12-21.2` (`2026-12-21` was the earlier text of the same day). `consent_version` names the sentence and the statements shown beside it (`2026-12-21.2`); `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
 
 ## 3. What the new text changes, for the owner and the lawyer
 
 | Subject | Earlier | Now |
 |---|---|---|
-| Employer's download of a candidate's reports | The Terms said the employer may view and download them for that job only, that the candidate can withdraw consent, and that reports and recording are removed when the job closes | Not stated. **The one tick still records `report_download` as "consented"** (`assessment_consent.record_consent`), so that record no longer rests on a sentence the candidate is shown. Needs an owner decision: restore a sentence, or stop recording it from this tick |
-| Recording | Terms: camera, microphone, transcription with only the text kept, blocked paste | Terms: not stated. The rules screen before the assessment states the recording and the paste rule, not the transcription |
+| Employer's download of a candidate's reports | The Terms said the employer may view and download them for that job only, that the candidate can withdraw consent, and that reports and recording are removed when the job closes | Not stated in the Terms. The consent screen states the download rule beside the one tick, in the wording approved on 2026-12-16 (W-51), so the recorded consent rests on what the candidate was shown. Withdrawal stays on the candidate's page |
+| Recording | Terms: camera, microphone, transcription with only the text kept, blocked paste | Terms: not stated. The consent screen states the recording, who can view it and the transcription; the rules screen after it states the recording and the paste rule |
 | Refunds | V-24: pro-rata for unused reports, no 7-day clause | Request within 7 days of payment, with deductions; paid within 10 working days |
 | Cancellation | At any time, ending at the paid period | May not be available after activation, provisioning or delivery |
 | Plan terms | Rollover, Trial and renewal written in the Terms | The Terms point to the Plans & Pricing page |
@@ -31,7 +31,6 @@ A candidate agrees once per assessment, and the row stores `privacy_policy_versi
 
 ## 4. Before publishing
 
-1. The owner settles the download row above.
-2. The lawyer's review is recorded in `docs/verification/`.
-3. The registered office is checked against the certificate (V-23).
-4. Anyone who relies on "no marketing email" (the email provider's account description, for example) is told of the change.
+1. The lawyer's review is recorded in `docs/verification/`.
+2. The registered office is checked against the certificate (V-23).
+3. Anyone who relies on "no marketing email" (the email provider's account description, for example) is told of the change.

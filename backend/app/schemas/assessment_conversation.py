@@ -77,6 +77,8 @@ class ConsentTermsOut(BaseModel):
     """
 
     text: str
+    #: What the one tick also covers, shown beside it.
+    statements: list[str]
     consent_version: str
     privacy_policy_version: str
     terms_version: str
@@ -92,7 +94,8 @@ class JoinStayAnswerIn(BaseModel):
 
 
 class AssessmentConsentIn(BaseModel):
-    """The one tick: agreement to the Terms of Service and Privacy Policy.
+    """The one tick: agreement to the Terms of Service, the Privacy Policy and
+    the statements shown beside it.
     The server refuses `agreed: false`."""
 
     model_config = ConfigDict(extra="forbid")

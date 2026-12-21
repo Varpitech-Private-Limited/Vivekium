@@ -17,7 +17,9 @@ import {
 import { Button } from "@/components/ui/button";
 
 import { Band, BandHeading, IconList } from "./band";
+import { CompareTable } from "./compare-table";
 import { StepExplorer } from "./step-explorer";
+import { TeamTabs } from "./team-tabs";
 
 const DIFFERENTIATORS = [
   {
@@ -108,6 +110,40 @@ const INSIGHTS = [
     "Relevant verification information and evidence considered as part of the broader decision picture.",
   ],
 ] as const;
+
+const LEVELS = [
+  [
+    "Entry Level",
+    "Learning the work and delivering tasks well under guidance.",
+    "Foundations, the ability to learn, reliability and readiness for the role.",
+  ],
+  [
+    "Junior",
+    "Owning defined pieces of work and delivering them on time.",
+    "Skills in practice, quality of delivery and growth so far.",
+  ],
+  [
+    "Managerial",
+    "Delivering through a team and running a part of the function.",
+    "Execution, people leadership and results against targets.",
+  ],
+  [
+    "Leadership",
+    "Shaping a function and leading change across teams.",
+    "Strategy, transformation, influence and the culture the person builds.",
+  ],
+  [
+    "CXO",
+    "Stewarding the business with the Board and the leadership team.",
+    "Judgement, growth, governance and fit with where the business is heading.",
+  ],
+] as const;
+
+const LEVEL_COLUMNS = [
+  { name: "Level" },
+  { name: "What the role carries" },
+  { name: "What the V-HINT Analysis brings forward" },
+];
 
 /** The two ways on from /why. */
 export function WhyActions() {
@@ -220,6 +256,44 @@ export function WhyJudgement() {
           accountability or replace the judgement of authorised people.
         </p>
       </BandHeading>
+    </Band>
+  );
+}
+
+/** The five job levels as a ladder. */
+export function LevelsSection() {
+  return (
+    <Band tone="surface" labelledBy="levels-title">
+      <BandHeading id="levels-title" title="Built for every level, from Entry Level to CXO">
+        <p>
+          The same four parameters and the Overall Analysis apply at every level, so your company has one
+          consistent way of reading candidates across the organisation. What changes from level to level is what
+          the role is accountable for and what counts as strong evidence. A graduate is not assessed like a
+          business head, and a business head is not assessed like a graduate.
+        </p>
+      </BandHeading>
+      <div className="mt-12">
+        <CompareTable
+          caption="The five job levels"
+          columns={LEVEL_COLUMNS}
+          rows={LEVELS}
+        />
+      </div>
+    </Band>
+  );
+}
+
+/** The team's week with Vivekium, one tab per role. */
+export function TeamSection() {
+  return (
+    <Band tone="canvas" labelledBy="team-week-title">
+      <BandHeading id="team-week-title" title="What your team's week looks like with Vivekium">
+        <p>
+          Vivekium changes the work of everyone involved in filling a role. Choose a role to see what changes for
+          them.
+        </p>
+      </BandHeading>
+      <TeamTabs />
     </Band>
   );
 }

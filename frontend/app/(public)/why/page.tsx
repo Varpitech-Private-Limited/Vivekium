@@ -4,7 +4,9 @@ import { CtaBand } from "@/components/landing/home-sections";
 import {
   Differentiators,
   HowItWorks,
+  LevelsSection,
   RelevanceSection,
+  TeamSection,
   WhyActions,
   WhyIntro,
   WhyJudgement,
@@ -26,6 +28,8 @@ export default function WhyPage() {
       <RelevanceSection />
       <HowItWorks />
       <WhyJudgement />
+      <LevelsSection />
+      <TeamSection />
       <CtaBand>
         <WhyActions />
       </CtaBand>

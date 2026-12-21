@@ -1,9 +1,10 @@
 """Consent, view and download of the V-HINT Analysis (V-13, V-21; spec section 11).
 
-Phase 4 step 5. The candidate's choice is ONE SEPARATE TICK on the assessment
-consent screen, recorded on the application's `assessment_consents` row in
-the same transaction as the rest of that consent (`assessment_consent.
-record_consent`). Ticked is "Consented"; left unticked is "Did not consent".
+Phase 4 step 5. The candidate's choice is part of the ONE tick on the
+assessment consent screen (W-60), which shows `TICK_TEXT` beside it. It is
+recorded on the application's `assessment_consents` row in the same
+transaction (`assessment_consent.record_consent`) as "Consented". Rows from
+the earlier separate tick may read "Did not consent".
 
 * Viewing is allowed whatever the choice. Nothing here gates a view.
 * Download needs consent (the tick, or an accepted employer request) and
@@ -227,7 +228,7 @@ async def load_facts(
 
 
 def record_tick(row: AssessmentConsent, *, consented: bool) -> None:
-    """Stamp the separate download tick onto a NEW consent row."""
+    """Stamp the download consent, and the sentence shown, onto a NEW consent row."""
     row.report_download = CONSENTED if consented else DECLINED
     row.report_download_version = TICK_VERSION
     row.report_download_digest = tick_digest()

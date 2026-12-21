@@ -181,7 +181,8 @@ keyboard can reach, and a ruled footer under a 50px fade. The accent is navy,
 white in dark mode. Its 16px radius and deeper shadow are an owner-approved
 exception to section 5. A read-only document has Close and no footer; Accept or
 Decline appears only where the answer is recorded. Below 600px a consent card
-takes its natural height. The text comes only from `lib/legal/documents.ts`.
+takes its natural height, and the assessment consent card does so at every
+width, so nothing the tick covers sits under a scroll. The text comes only from `lib/legal/documents.ts`.
 
 ## 7. Layout and responsive behaviour
 

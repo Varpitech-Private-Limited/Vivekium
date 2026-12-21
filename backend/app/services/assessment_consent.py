@@ -6,10 +6,10 @@ The gate asks the TABLE, never a stamp, and it runs in `start_conversation`
 beside the proctoring gate.
 
 ONE CONSENT SINCE 2026-09-24 (Appendix B section 1: one assessment mode). The
-screen shows one text, `assessment_consent_text`, which states everything the
-session collects: the continuous recording and when it is deleted (D4), the
-transcription of spoken answers with only the text kept, the answers and
-session data, and the paste rule. Rows keep `assessment_mode =
+screen shows one agreement, `assessment_consent_text`, and beside it
+`STATEMENTS`: what that one tick also records and the Terms it names do not
+say (the session recording, the transcription of spoken answers, and the
+employer's download for this job only). Rows keep `assessment_mode =
 'conversational'`, the one mode, so the column and its CHECK read every row
 ever written.
 
@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.models.assessment import AssessmentConversation
 from app.models.dual_mode import MODE_CONVERSATIONAL, AssessmentConsent
+from app.services import report_access
 
 CONSENT_REQUIRED_DETAIL = (
     "Before this assessment can begin you need to review and accept the "
@@ -46,12 +47,26 @@ AGREEMENT_REQUIRED_DETAIL = (
 )
 
 
+#: What the assessment records and who sees it, as the code does it: the
+#: proctored session is recorded with sound (`services/proctoring`), the hiring
+#: team may play it (`api/videos.py`), and a spoken answer is transcribed.
+SESSION_TEXT = (
+    "My camera and microphone record the session, the employer can view the "
+    "recording and my reports, and any answer I speak is turned into text."
+)
+#: Shown beside the one tick. The second is the sentence whose version and
+#: digest `report_access.record_tick` stamps, so the row names what was shown.
+#: A change here moves `assessment_consent_version`.
+STATEMENTS: tuple[str, ...] = (SESSION_TEXT, report_access.TICK_TEXT)
+
+
 @dataclass(frozen=True)
 class ConsentTerms:
     """What the consent screen shows, and the versions it binds."""
 
     assessment_mode: str
     text: str
+    statements: tuple[str, ...]
     consent_version: str
     privacy_policy_version: str
     terms_version: str
@@ -66,6 +81,7 @@ def terms_for() -> ConsentTerms:
     return ConsentTerms(
         assessment_mode=MODE_CONVERSATIONAL,
         text=settings.assessment_consent_text,
+        statements=STATEMENTS,
         consent_version=settings.assessment_consent_version,
         privacy_policy_version=settings.assessment_privacy_policy_version,
         terms_version=settings.assessment_terms_version,
@@ -115,9 +131,9 @@ async def record_consent(
     ONE TICK SINCE 2026-12-21 (owner, walkthrough line 1246). The single
     agreement to the Terms of Service and Privacy Policy is the whole consent:
     the per-item Stage B list and the separate download tick are gone. The
-    Terms state the employer may download this job's reports for this job
-    only (V-HINT spec section 12), so the agreement records the download
-    consent as "Consented" on the same row; after that it changes only through
+    screen states beside the tick that the employer may download this job's
+    reports for this job only (`STATEMENTS`), so the agreement records the
+    download consent as "Consented" on the same row; after that it changes only through
     `services/report_access` (the candidate's withdrawal, or the employer's
     request).
 
@@ -131,8 +147,6 @@ async def record_consent(
     The SERVER refuses an unticked agreement (a disabled button is a
     courtesy), BEFORE the idempotent shortcut.
     """
-    from app.services import report_access
-
     if not agreed:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

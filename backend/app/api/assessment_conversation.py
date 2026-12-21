@@ -1220,6 +1220,7 @@ def _consent_state(consent: object | None) -> ConsentStateOut:
         report_download=report_access.CONSENT_WORDS.get(choice or ""),
         consent=ConsentTermsOut(
             text=terms.text,
+            statements=list(terms.statements),
             consent_version=terms.consent_version,
             privacy_policy_version=terms.privacy_policy_version,
             terms_version=terms.terms_version,

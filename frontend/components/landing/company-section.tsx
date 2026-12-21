@@ -5,6 +5,14 @@ import { COMPANY_ADDRESS, REQUEST_ACCESS_HREF } from "@/lib/site";
 import { Band, BandHeading } from "./band";
 import { Lineage } from "./visuals";
 
+const BELIEFS = [
+  "A role is not a job description. It is what this business, this function and this role need, now and in the next few years.",
+  "A CV tells you what a person has done. A V-HINT Analysis tells you how they think, how they work and what they have delivered.",
+  "Good judgement needs good evidence that a leader can read and question.",
+  "Applied AI informs the decision. People make it.",
+  "Candidate data is handled with care, in line with India's Digital Personal Data Protection Act, 2023.",
+] as const;
+
 const LEADERS = [
   {
     name: "Manjunath Sastry Madugula",
@@ -146,6 +154,19 @@ export function CompanySection() {
             direction of its founding leadership.
           </p>
         </BandHeading>
+      </Band>
+
+      <Band id="what-we-believe" tone="dark" labelledBy="what-we-believe-title">
+        <BandHeading id="what-we-believe-title" title="What we believe">
+          <p>These beliefs shape every decision we make about Vivekium and the people who use it.</p>
+        </BandHeading>
+        <ul aria-labelledby="what-we-believe-title" className="mt-12 border-t border-border">
+          {BELIEFS.map((belief) => (
+            <li key={belief} className="border-b border-border py-6 font-display text-title text-ink [text-wrap:pretty]">
+              {belief}
+            </li>
+          ))}
+        </ul>
       </Band>
 
       <Band id="where-to-find-us" tone="surface" labelledBy="where-to-find-us-title">
