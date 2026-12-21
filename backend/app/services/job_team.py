@@ -132,9 +132,36 @@ async def colleague(session: AsyncSession, tenant_id: Any, user_id: Any) -> Coll
     return found[0] if found else None
 
 
-async def active_colleagues(session: AsyncSession, tenant_id: Any) -> list[Colleague]:
-    """Everybody active in the company, by name."""
-    return await _colleagues(session, tenant_id, "TRUE", {}, limit=1000)
+async def who_might_hold(session: AsyncSession, job: Job, capability: str) -> list[Colleague]:
+    """The colleagues who could hold `capability` on this job, narrowed in SQL
+    so a large company costs one query and not several per person: a role whose
+    ceiling permits it, and either a seat on the job, or company-wide reach with
+    the capability, each from their role or their own settings.
+    `job_access` still decides each of them."""
+    permitted, wide, holding = [], [], []
+    for role in caps.CLIENT_ROLES:
+        if not caps.permits(caps.invariant_for(role, capability)):
+            continue
+        permitted.append(role.value)
+        held = await rbac.resolve_role_capabilities(session, job.tenant_id, role)
+        if role is Role.client or caps.VIEW_ALL_JOBS in held:
+            wide.append(role.value)
+        if capability in held:
+            holding.append(role.value)
+    return await _colleagues(
+        session,
+        job.tenant_id,
+        "u.role = ANY(:permitted) AND ("
+        " EXISTS (SELECT 1 FROM job_assignments a WHERE a.job_id = CAST(:jid AS uuid) "
+        "         AND a.user_id = u.id AND a.active) "
+        " OR ((u.role = ANY(:wide) OR u.permissions_json->>'view_all_jobs' = 'true') "
+        "     AND (u.role = ANY(:holding) OR u.permissions_json->>CAST(:capability AS text) = 'true')))",
+        {
+            "jid": str(job.id), "permitted": permitted, "wide": wide, "holding": holding,
+            "capability": capability,
+        },
+        limit=200,
+    )
 
 
 async def _colleagues(

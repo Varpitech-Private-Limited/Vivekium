@@ -1598,6 +1598,13 @@ async def list_job_candidates(
         raise HTTPException(status_code=422, detail="Unknown pipeline stage.")
     if ai_match is not None and ai_match not in rating.GRADES:
         raise HTTPException(status_code=422, detail="Unknown AI Match grade.")
+    access = await job_access.load(session, user)
+    grades_visible = access.allows(caps.VIEW_CANDIDATE_RATINGS, job_id)
+    if ai_match is not None and not grades_visible:
+        # A filter answers "who has this grade" as plainly as the column does.
+        raise HTTPException(
+            status_code=403, detail=f"Missing capability: {caps.VIEW_CANDIDATE_RATINGS}"
+        )
     job = await _get_visible_job(session, user, job_id)
     grade = job.assessment_grade or "non_managerial"
     result = await job_candidates.ranked_candidates(
@@ -1612,6 +1619,8 @@ async def list_job_candidates(
         status_filter=stage,
         grade_filter=ai_match,
         name_filter=search,
+        grades_visible=grades_visible,
+        bgv_visible=access.allows(caps.VIEW_BGV, job_id),
     )
     return RankedCandidatesOut(
         job_id=job.id,

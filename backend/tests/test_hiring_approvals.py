@@ -10,10 +10,12 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from sqlalchemy import text
 
+from app.core.db import superadmin_scope
 from app.models.enums import Role
 from app.services import capabilities as caps
-from app.services import hiring_approvals, hiring_pipeline
+from app.services import hiring_approvals, hiring_pipeline, locks
 from tests.dashboard_world import caller, no_permission_cache, sessions  # noqa: F401
 from tests.job_access_world import API, V2, World, sql, world  # noqa: F401
 
@@ -228,6 +230,74 @@ def test_two_decisions_at_once_are_one_decision(world: World) -> None:
         )
     assert codes == [200, 409]
     assert len(world.audit("approval.decided")) == 1
+
+
+def test_an_approver_removed_while_they_decide_does_not_decide(world: World) -> None:
+    """The removal has the job's lock and has not committed when the decision
+    arrives. The decision waits for it and is taken by nobody."""
+    world.assign("recruiter", "recruiter")
+    seat = world.assign("ceo", "ceo")
+    [step] = ask(world, "recruiter", "requisition", "ceo").json()["items"]
+    world.caller.as_user(world.people["ceo"], world.tenant, Role.ceo)
+
+    def deciding() -> int:
+        return world.caller.http.post(
+            f"{API}/approvals/{step['id']}/decide", json={"decision": "approved"}
+        ).status_code
+
+    async def remove_meanwhile(pool: ThreadPoolExecutor) -> int:
+        async with sessions()() as session, session.begin():
+            async with superadmin_scope(session):
+                await locks.advisory_xact_lock(session, locks.JOB_TEAM, world.job)
+                await session.execute(
+                    text(
+                        "UPDATE job_assignments SET active = false, revoked_at = now() "
+                        "WHERE id = :i"
+                    ),
+                    {"i": seat},
+                )
+                answer = pool.submit(deciding)
+                await asyncio.sleep(2)
+                assert not answer.done(), "the decision did not wait for the removal"
+        return await asyncio.wrap_future(answer)
+
+    with ThreadPoolExecutor(1) as pool:
+        assert asyncio.run(remove_meanwhile(pool)) == 404
+    [row] = sql("SELECT status FROM approval_requests WHERE job_id = :j", j=world.job)
+    assert row["status"] == "pending"
+    assert world.audit("approval.decided") == []
+
+
+def test_the_approver_list_does_not_cost_a_query_per_colleague(world: World) -> None:
+    """Forty more people who cannot approve add nothing to it."""
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    world.assign("recruiter", "recruiter")
+    path = f"{API}/jobs/{world.job}/approvers?workflow_type=requisition"
+
+    def cost() -> tuple[int, int]:
+        statements: list[str] = []
+
+        def count(conn, cursor, statement, *rest) -> None:  # noqa: ANN001
+            statements.append(statement)
+
+        event.listen(Engine, "before_cursor_execute", count)
+        try:
+            listed = world.call("recruiter", "GET", path)
+        finally:
+            event.remove(Engine, "before_cursor_execute", count)
+        assert listed.status_code == 200, listed.text
+        return len(listed.json()), len(statements)
+
+    before = cost()
+    sql(
+        "INSERT INTO users (id, tenant_id, role, email, full_name, status) "
+        "SELECT gen_random_uuid(), :t, CASE WHEN n % 2 = 0 THEN 'recruiter' ELSE 'cxo' END, "
+        " 'many-' || n || '-' || gen_random_uuid() || '@example.com', 'Many', 'active' "
+        "FROM generate_series(1, 40) n", t=world.tenant,
+    )
+    assert cost() == before
 
 
 def test_two_requests_at_once_open_one_round(world: World) -> None:

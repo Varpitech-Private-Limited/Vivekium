@@ -121,6 +121,65 @@ class World:
         self.people["finance_head"] = user_id
         return "finance_head"
 
+    def another_applicant(self) -> uuid.UUID:
+        """Somebody who applied to the job after the first candidate."""
+        candidate, link = uuid.uuid4(), uuid.uuid4()
+        sql(
+            "INSERT INTO candidates (id, tenant_id, full_name, email) VALUES (:id, :t, 'Late', :e)",
+            id=candidate, t=self.tenant, e=f"{candidate.hex[:8]}@example.com",
+        )
+        sql(
+            "INSERT INTO job_candidate_links (id, tenant_id, job_id, candidate_id, source, "
+            " source_type, status) VALUES (:id, :t, :j, :c, 'fresh', 'applied', 'applied')",
+            id=link, t=self.tenant, j=self.job, c=candidate,
+        )
+        return link
+
+    def analysis(self) -> None:
+        """A V-HINT Analysis of the candidate, every private part marked."""
+        block = {
+            "grade": "High", "emphasis": "Moderate", "summary": "Summary.",
+            "probes": ["PRIVATE probe"], "expected_at_grade": "PRIVATE expected",
+            "sub": [{"key": "k", "label": "PRIVATE sub", "grade": "Low", "text": "PRIVATE text",
+                     "evidence": [{"name": "PRIVATE evidence", "status": "shown"}]}],
+        }
+        line = {"line": "Likely", "grade": "High", "paragraph": "Paragraph."}
+        fact = {"value": "Not answered", "vs_requirement": "Not set"}
+        content = {
+            "job": {"title": "Role", "grade": "Junior"}, "candidate": {"name": "Asha"},
+            "overall": {
+                "phrase": "Matching", "recommendation": "Proceed", "summary": "Overall.",
+                "focus": [], "first_questions": ["PRIVATE first"], "must_have_cap_applied": False,
+            },
+            "parameters": {key: block | {"label": f"Parameter {key}"} for key in "ABC"}
+            | {"D": block | {"label": "Parameter D", "sub": [], "outcomes": [
+                {"id": "1", "text": "PRIVATE outcome", "status": "Met", "description": "PRIVATE"}
+            ]}},
+            "qa": {"A": [{"question": "PRIVATE q", "answer": "PRIVATE a", "v_hint_remark": "PRIVATE"}]},
+            "proof": {"attached": True, "note": "PRIVATE note"},
+            "facts": {
+                "expected_pay": fact, "notice": fact, "work_mode_location": fact,
+                "current_pay": "x", "documents": {}, "resignation_acceptance": "x",
+                "requirements": {},
+            },
+            "join_stay": {
+                "title": "Join and Stay", "footnote": "Note.", "join": line,
+                "stay": line | {
+                    "own_words": "PRIVATE words", "next_round_questions": ["PRIVATE next"],
+                    "drivers": [{"key": "d", "label": "PRIVATE driver", "fit": "Fits"}],
+                    "tenure": [{"employer": "PRIVATE Co", "from": "2020", "to": "2022",
+                                "reason": "PRIVATE", "source": "x"}],
+                },
+            },
+        }
+        sql(
+            "INSERT INTO vhint_analyses (id, tenant_id, job_id, job_candidate_link_id, "
+            " settings_version, overall_phrase, recommendation, content_json, model_id, "
+            " prompt_version) VALUES (gen_random_uuid(), :t, :j, :l, 1, 'Matching', 'Proceed', "
+            " CAST(:c AS jsonb), 'm', 'p')",
+            t=self.tenant, j=self.job, l=self.link, c=json.dumps(content),
+        )
+
     def employer_thread(self) -> uuid.UUID:
         """The email thread with one of the candidate's previous employers."""
         employment, verification, thread = (uuid.uuid4() for _ in range(3))

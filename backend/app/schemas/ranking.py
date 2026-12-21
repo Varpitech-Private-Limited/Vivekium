@@ -135,14 +135,16 @@ class RankedCandidateOut(BaseModel):
     ctc_match_label: str | None = None
     notice_period_label: str | None = None
     education_match_label: str | None = None
-    #: The BGV status CODE (read by filters) and its display word.
-    bgv_status: str
+    #: The BGV status CODE (read by filters) and its display word. No code and
+    #: "Not shown" for a reader without `view_bgv` on this job.
+    bgv_status: str | None
     bgv_status_label: str
 
     # ── AI Match (Yukti), words only ─────────────────────────────────────────
     #: What the resume check holds for this row. `legacy` is a grade carried
     #: over from the retired matcher until AI Matching runs again.
-    ai_match_status: Literal["pending", "scored", "not_assessed", "legacy"]
+    #: `withheld`: this reader may not see grades on this job.
+    ai_match_status: Literal["pending", "scored", "not_assessed", "legacy", "withheld"]
     #: One of the four grade words, blended with the Tatva Assessment once
     #: there is one, or null when there is no grade at all.
     ai_match_label: str | None = None
