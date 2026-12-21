@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { cleanup } from "@testing-library/react";
 
-import { StatusActions } from "./pipeline-status";
+import { PipelineFunnel, StatusActions } from "./pipeline-status";
 
 const apiPost = vi.fn(async (): Promise<unknown> => ({ stage_label: "Shortlisted", email_queued: true }));
 const toast = vi.fn();
 const permissions = vi.hoisted(() => ({ manages: true }));
-vi.mock("@/lib/api", () => ({ apiPost: (...args: unknown[]) => apiPost(...(args as [])) }));
+const apiGet = vi.fn();
+vi.mock("@/lib/api", () => ({
+  apiPost: (...args: unknown[]) => apiPost(...(args as [])),
+  apiGet: (...args: unknown[]) => apiGet(...args),
+}));
 vi.mock("@/lib/use-permissions", () => ({ usePermissions: () => ({ can: () => permissions.manages }) }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/components/ui/select", async () => (await import("./intelligence/select-mock")).selectMock);
@@ -23,6 +27,32 @@ afterEach(() => {
   apiPost.mockClear();
   toast.mockClear();
   permissions.manages = true;
+});
+
+describe("PipelineFunnel", () => {
+  const PIPELINE = { total: 3, stages: [{ status: "applied", label: "Applied", count: 3 }] };
+
+  it("says a failed read failed, with a retry, and never shows it as nobody", async () => {
+    apiGet.mockRejectedValueOnce(new Error("Service unavailable"));
+    render(<PipelineFunnel jobId="j1" />);
+    expect((await screen.findByRole("alert")).textContent).toContain("Service unavailable");
+    apiGet.mockResolvedValueOnce(PIPELINE);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Pipeline, 3 candidates")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("stays away for a job with nobody, and for somebody who may not see it", async () => {
+    apiGet.mockResolvedValueOnce({ total: 0, stages: [] });
+    const { container } = render(<PipelineFunnel jobId="j1" />);
+    await act(async () => {});
+    expect(container.textContent).toBe("");
+    cleanup();
+    apiGet.mockRejectedValueOnce(Object.assign(new Error("Not permitted"), { status: 403 }));
+    const refused = render(<PipelineFunnel jobId="j1" />);
+    await act(async () => {});
+    expect(refused.container.textContent).toBe("");
+  });
 });
 
 describe("StatusActions", () => {

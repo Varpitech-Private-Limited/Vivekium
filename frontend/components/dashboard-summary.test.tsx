@@ -126,6 +126,16 @@ describe("the dashboard", () => {
     expect((screen.getByLabelText("Job") as HTMLSelectElement).value).toBe("");
   });
 
+  it("says the job list failed instead of hiding the picker, and keeps the figures", async () => {
+    api.apiGet.mockImplementation((path: string) =>
+      path === "/jobs" ? Promise.reject(new api.ApiError(503, "Service unavailable")) : route(path)
+    );
+    render(<DashboardSummaryView />);
+    expect((await screen.findByRole("alert")).textContent).toContain("The list of jobs could not be loaded");
+    expect(await screen.findByRole("table", { name: "People per stage, every job" })).toBeTruthy();
+    expect(screen.queryByLabelText("Job")).toBeNull();
+  });
+
   it("has no narrative cards", async () => {
     render(<DashboardSummaryView />);
     await screen.findByRole("table");
