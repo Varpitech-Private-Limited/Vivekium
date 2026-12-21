@@ -71,7 +71,7 @@ async def _put_policy(tenant: uuid.UUID, owner: uuid.UUID) -> tuple[int, list[in
     async def spied(scope, receive, send):  # noqa: ANN001, ANN202
         async def watch(message):  # noqa: ANN001, ANN202
             if message["type"] == "http.response.start":
-                async with sessions() as session, session.begin():
+                async with sessions() as session:
                     async with superadmin_scope(session):
                         seen.append(
                             (
