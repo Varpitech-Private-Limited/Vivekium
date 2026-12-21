@@ -68,7 +68,8 @@ GONE: dict[str, tuple[re.Pattern[str], str, tuple]] = {
     "the four sign-in tabs": (
         re.compile(r"provider_login|bd_login|portal=owner|portal=bd|Powered by agentic AI|\"Business dev\""),
         'href: "/login?portal=owner"',
-        (),
+        # The public site's spec test lists the phrase to prove it is absent.
+        (FRONTEND / "components" / "landing" / "website-spec.test.tsx",),
     ),
     "the label above a page title": (
         re.compile(r"<PageHeader\b[^>]*\beyebrow="),
