@@ -211,6 +211,9 @@ async def on_transition(
     status: str, at: datetime, actor_user_id: uuid.UUID | None, effective_on: date | None = None,
 ) -> None:
     """The application entered `status`. Called by `apply_transition` after its own writes."""
+    if status == "joined":
+        # The order `on_job_stopped` takes, so a join and a closing never deadlock.
+        await requisitions.lock(session, job_id)
     # A pause, and another interview round, end the waiting without a decision.
     decided = status != "hold"
     ending = [t for t in _STAGE_TYPES if not (status == "interview_scheduled" and t == "selection_decision")]

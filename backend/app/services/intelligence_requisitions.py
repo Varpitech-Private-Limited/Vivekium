@@ -176,7 +176,7 @@ class RequisitionIn(BaseModel):
 _STORED = tuple(name for name in RequisitionIn.model_fields if name != "change_reason")
 
 
-async def _locked(session: AsyncSession, job_id: uuid.UUID) -> Any:
+async def lock(session: AsyncSession, job_id: uuid.UUID) -> Any:
     """The job's requisition row, created when missing, locked until commit."""
     await session.execute(
         text(
@@ -263,7 +263,7 @@ async def approve(session: AsyncSession, job_id: uuid.UUID, *, actor_user_id: uu
     Approved at the last approved `requisition` step, else at publication. False
     when there is nothing to record yet, or it is recorded already.
     """
-    row = await _locked(session, job_id)
+    row = await lock(session, job_id)
     if row["approved_at"] is not None:
         return False
     moment = (
@@ -387,7 +387,7 @@ async def _fill_waiting(session: AsyncSession, job_id: uuid.UUID) -> None:
 async def fill_slot(session: AsyncSession, *, job_id: uuid.UUID, link_id: uuid.UUID) -> None:
     """A person joined: exactly one open slot becomes theirs. With none open, the
     join stands, no position is over-filled, and the exception is recorded."""
-    row = await _locked(session, job_id)
+    row = await lock(session, job_id)
     if row["approved_at"] is None:
         # A job the previous release published during a rollout, before its slots existed.
         await approve(session, job_id, actor_user_id=None)
@@ -412,7 +412,7 @@ async def stop(
     session: AsyncSession, job_id: uuid.UUID, cause: str, *, actor_user_id: uuid.UUID | None = None
 ) -> None:
     """The job closed or was archived: its open positions are formally closed, unfilled."""
-    await _locked(session, job_id)
+    await lock(session, job_id)
     ids = (
         await session.execute(
             text("SELECT id FROM position_slots WHERE job_id = :jid AND status = 'open'"), {"jid": str(job_id)}
@@ -424,7 +424,7 @@ async def stop(
 async def reopen(session: AsyncSession, job_id: uuid.UUID, *, actor_user_id: uuid.UUID, reason: str) -> None:
     """The job was restored or renewed. The original approval date stands; the
     reopening is its own event."""
-    row = await _locked(session, job_id)
+    row = await lock(session, job_id)
     if row["approved_at"] is None:
         return
     await session.execute(
@@ -444,7 +444,7 @@ async def end_slot(
     actor_user_id: uuid.UUID,
 ) -> None:
     """HR cancels a position (it is no longer approved) or closes it unfilled."""
-    row = await _locked(session, job_id)
+    row = await lock(session, job_id)
     slot = (
         await session.execute(
             text("SELECT status FROM position_slots WHERE id = :sid AND job_id = :jid"),
@@ -485,7 +485,7 @@ async def record_changes(
     """Compare the job with what was last recorded and write one row per changed
     fact. Call it after any write to a job's requirement; before approval it does
     nothing. Filling in a fact that was blank completes the record and is not a change."""
-    row = await _locked(session, job_id)
+    row = await lock(session, job_id)
     if row["approved_at"] is None:
         return
     now = await _facts(session, job_id)
@@ -506,7 +506,7 @@ async def save(
 ) -> None:
     """Write the facts the body SENT. After approval the slots follow the count and
     every change is recorded with its reason."""
-    row = await _locked(session, job_id)
+    row = await lock(session, job_id)
     config = await hr_config.load(session, row["tenant_id"])
     sent = {name: getattr(body, name) for name in _STORED if name in body.model_fields_set}
     today = config.conventions.today()
