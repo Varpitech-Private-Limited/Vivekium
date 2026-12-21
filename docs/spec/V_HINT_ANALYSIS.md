@@ -169,7 +169,7 @@ Rules:
 
 ## 11. Consent, access, download and removal
 
-**Consent (candidate flow).** Before the assessment starts, every candidate ticks one agreement to Vivekium's Terms of Service and Privacy Policy (W-58, 2026-12-21, replacing the separate tick). The Terms carry the rule, in the wording approved by the lawyer on 2026-12-16 (W-51), that the employer may download the candidate's reports for this job only and may not use them for another job or purpose without the candidate's consent; the agreement records the download consent as given.
+**Consent (candidate flow).** Before the assessment starts, every candidate ticks one agreement to Vivekium's Terms of Service and Privacy Policy (W-58, 2026-12-21, replacing the separate tick). The screen states beside the tick, in the wording approved by the lawyer on 2026-12-16 (W-51), that the employer may download the candidate's reports for this job only and may not use them for another job or purpose without the candidate's consent; the agreement records the download consent as given.
 
 The lawyer checks the final wording against the Digital Personal Data Protection Act, 2023. The candidate can withdraw consent at any time from their page. Withdrawal takes effect at once: download closes, and any downloaded copy is flagged in the employer's access panel as "Consent withdrawn". The employer always sees the candidate's choice (Consented, Did not consent, or Withdrawn).
 

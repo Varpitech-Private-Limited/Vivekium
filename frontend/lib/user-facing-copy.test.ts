@@ -40,6 +40,9 @@ export const FORBIDDEN: RegExp[] = [
   /\bPRISM\b/i,
 ];
 
+/** The owner's website text of 2026-12-21, allowed by phrase; the product still says Skills. */
+const OWNER_PHRASES = ["Build the assessment framework", "relevant evaluation framework"];
+
 /** Attributes whose value is never read by a person. */
 const NON_COPY_ATTRIBUTES = new Set(["className", "key", "href", "id", "src", "type", "name"]);
 /** Calls whose string arguments are addresses or operator output, not copy. */
@@ -123,6 +126,7 @@ export function copyIn(fileName: string, text: string): Array<{ line: number; te
 }
 
 function hits(value: string): string[] {
+  value = OWNER_PHRASES.reduce((text, phrase) => text.replace(phrase, ""), value);
   return FORBIDDEN.flatMap((pattern) => {
     const match = value.match(pattern);
     return match ? [match[0]] : [];

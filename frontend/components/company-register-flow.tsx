@@ -347,7 +347,7 @@ export function CompanyRegisterFlow() {
 
   const footer = (
     <p>
-      Already registered? <AuthLink href="/company/login">Company login</AuthLink>
+      Already registered? <AuthLink href="/company/login">Client login</AuthLink>
     </p>
   );
 

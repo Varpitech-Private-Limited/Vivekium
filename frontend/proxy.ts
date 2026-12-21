@@ -30,7 +30,7 @@ const SITE_PATHS = [
   "/employers",
 ];
 /** Exact paths: /company is marketing, /company/register belongs to the product host. */
-const SITE_PAGES = ["/", "/why", "/report", "/company", "/investment", "/demo", "/demo/slots"];
+const SITE_PAGES = ["/", "/why", "/report", "/humalligence", "/clients", "/company", "/investment", "/demo", "/demo/slots"];
 const SIGN_IN_PATHS = ["/login", "/company/login"];
 
 const under = (pathname: string, prefixes: string[]) =>
@@ -88,6 +88,8 @@ const PUBLIC_PREFIXES = [
   "/register", // candidate self sign-up (register first, log in later)
   "/why", // the public case for Vivekium
   "/report", // the public V-HINT Analysis page
+  "/humalligence", // the public Humalligence page
+  "/clients", // the public clients page
   "/company", // the public company page; also covers /company/login and /company/register, which stay listed above
   "/investment", // the public plans page
   "/demo", // the public book-a-demo page

@@ -7,7 +7,7 @@ import { LoginPageFlow } from "@/components/login-flow";
 // A sign-in form is not content. `index: false` keeps it out of results;
 // `follow` is left alone so the links out of the page still carry weight.
 export const metadata: Metadata = {
-  title: "Sign in",
+  title: "Login",
   robots: { index: false },
 };
 

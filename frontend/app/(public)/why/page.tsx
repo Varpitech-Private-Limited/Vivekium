@@ -1,14 +1,23 @@
 import type { Metadata } from "next";
 
 import { CtaBand } from "@/components/landing/home-sections";
-import { Differentiators, LevelsSection, TeamSection, WhyIntro } from "@/components/landing/why-sections";
+import {
+  Differentiators,
+  HowItWorks,
+  LevelsSection,
+  RelevanceSection,
+  TeamSection,
+  WhyActions,
+  WhyIntro,
+  WhyJudgement,
+} from "@/components/landing/why-sections";
 import { publicPageMetadata } from "@/lib/site";
 
 export const metadata: Metadata = publicPageMetadata({
   path: "/why",
   title: "Why Vivekium",
   description:
-    "Why companies choose Vivekium: a V-HINT Analysis for every candidate, built around what your business needs, for every level from Entry Level to CXO.",
+    "Vivekium brings a broader Human Intelligence perspective to decisions about people, beyond profiles, keywords and isolated assessments.",
 });
 
 export default function WhyPage() {
@@ -16,9 +25,14 @@ export default function WhyPage() {
     <main id="main">
       <WhyIntro />
       <Differentiators />
+      <RelevanceSection />
+      <HowItWorks />
+      <WhyJudgement />
       <LevelsSection />
       <TeamSection />
-      <CtaBand />
+      <CtaBand>
+        <WhyActions />
+      </CtaBand>
     </main>
   );
 }

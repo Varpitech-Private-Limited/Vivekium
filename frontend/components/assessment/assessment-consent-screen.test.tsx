@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AssessmentConsentScreen,
   CONSENT_ACTION,
+  CONSENT_COVERS,
   CONSENT_DECLINE,
   CONSENT_NEXT,
   CONSENT_TITLE,
@@ -29,7 +30,8 @@ const AGREEMENT = "I agree to Vivekium's Terms of Service and Privacy Policy.";
 function terms(overrides: Partial<AssessmentConsentTerms> = {}): AssessmentConsentTerms {
   return {
     text: AGREEMENT,
-    consent_version: "2026-12-21",
+    statements: ["The session is recorded.", "Downloads are for this job only."],
+    consent_version: "2026-12-21.2",
     privacy_policy_version: "v1",
     terms_version: "v1",
     ...overrides,
@@ -50,6 +52,11 @@ describe("assessment consent screen", () => {
     expect(screen.getByText(CONSENT_TITLE)).toBeTruthy();
     expect(screen.getAllByRole("checkbox")).toHaveLength(1);
     expect(screen.getByRole("checkbox").closest("label")?.textContent).toBe(AGREEMENT);
+    // Everything the same tick covers is on the screen before the button, and read with the box.
+    const covers = document.getElementById(screen.getByRole("checkbox").getAttribute("aria-describedby")!)!;
+    expect(covers.textContent).toContain(CONSENT_COVERS);
+    expect([...covers.querySelectorAll("li")].map((li) => li.textContent)).toEqual(terms().statements);
+    expect(covers.closest("article")!.className).toContain("min-[600px]:max-h-none");
     expect(screen.getByText(CONSENT_NEXT)).toBeTruthy();
     expect(screen.queryByText(/optional/i)).toBeNull();
   });

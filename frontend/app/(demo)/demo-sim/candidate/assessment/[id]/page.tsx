@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { CheckCircle2, ClipboardCheck } from "lucide-react";
 
+import { CONSENT_COVERS } from "@/components/assessment/assessment-consent-screen";
 import { LegalCard } from "@/components/legal/legal-card";
 import { WithLegalLinks } from "@/components/legal/legal-document-link";
 import { EmptyState, Section } from "@/components/page-primitives";
@@ -21,8 +22,12 @@ import { cn } from "@/lib/utils";
 import { DemoPage } from "../../../_components/demo-shell";
 import { useCandidate } from "../../../_components/use-candidate";
 
-// The product's one agreement (backend/app/core/config.py, assessment_consent_text).
+// The product's one agreement and what it covers (backend/app/services/assessment_consent.py).
 const AGREEMENT = "I agree to Vivekium's Terms of Service and Privacy Policy.";
+const STATEMENTS = [
+  "My camera and microphone record the session, the employer can view the recording and my reports, and any answer I speak is turned into text.",
+  "The employer may download my reports for this job only. They may not use them for another job or purpose within the organisation without my consent.",
+];
 const sentence = (refused: unknown) => (refused instanceof Error ? refused.message : "That did not work. Please try again.");
 const JOIN_STAY = ["How soon could you join?", "What would make you stay in a role for several years?", "Is there anything that could stop you from joining?"];
 
@@ -79,7 +84,7 @@ function ConsentStep({ application }: { application: Application }) {
   const begin = async () => {
     setBusy(true);
     try {
-      await act((draft) => agreeToAssessment(draft, application.id, [AGREEMENT], true));
+      await act((draft) => agreeToAssessment(draft, application.id, [AGREEMENT, ...STATEMENTS], true));
     } catch (refused) {
       setError(sentence(refused));
       setBusy(false);
@@ -89,6 +94,7 @@ function ConsentStep({ application }: { application: Application }) {
   return (
     <LegalCard
       title="Before your assessment"
+      className="min-[600px]:max-h-none"
       footer={
         <>
           <Button asChild size="lg" variant="ghost" className="px-5 font-semibold">
@@ -109,12 +115,20 @@ function ConsentStep({ application }: { application: Application }) {
         In the product the camera and microphone are on during the assessment. This demo does not use either.
       </p>
       <label className="flex cursor-pointer gap-3">
-        <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
+        <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={agreed} aria-describedby="consent-covers" onChange={(event) => setAgreed(event.target.checked)} />
         {/* The demo links only inside itself, so the documents open here with no way out to the site. */}
         <span>
           <WithLegalLinks text={AGREEMENT} fullPage={false} />
         </span>
       </label>
+      <div id="consent-covers">
+        <p>{CONSENT_COVERS}</p>
+        <ul className="mt-2 list-disc">
+          {STATEMENTS.map((statement) => (
+            <li key={statement}>{statement}</li>
+          ))}
+        </ul>
+      </div>
       {error ? <p role="alert" className="font-medium text-destructive">{error}</p> : null}
     </LegalCard>
   );

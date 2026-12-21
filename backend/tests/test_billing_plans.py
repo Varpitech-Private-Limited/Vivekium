@@ -196,7 +196,8 @@ def test_nothing_names_the_retired_top_up_or_new_subscriptions() -> None:
 #: the one copy of the list, and the next test pins it to C-11.
 INVESTMENT = REPO / "frontend" / "components" / "landing" / "investment-section.tsx"
 #: The demo simulation makes no request, so its sample prices are its own.
-PRICE_EXEMPT = ("investment-section.tsx", "demo-sim", ".test.")
+#: The fixture is the owner's website text, which the page is tested against.
+PRICE_EXEMPT = ("investment-section.tsx", "demo-sim", ".test.", "website-copy.json")
 
 
 def test_the_investment_page_list_is_c11() -> None:

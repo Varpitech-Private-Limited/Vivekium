@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The founder's walkthrough (2026-12-21): what each public page must and must not show. */
+/** How each public page is built (the walkthrough and the website brief, 2026-12-21). The words are pinned by website-copy.test.tsx. */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -9,13 +9,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/api", () => ({ API_BASE: "/api", apiGet: vi.fn(() => new Promise(() => {})) }));
 
+import ClientsPage from "@/app/(public)/clients/page";
 import CompanyPage from "@/app/(public)/company/page";
 import DemoPage from "@/app/(public)/demo/page";
+import HumalligencePage from "@/app/(public)/humalligence/page";
 import InsightsPage from "@/app/(public)/insights/page";
 import InvestmentPage from "@/app/(public)/investment/page";
 import { LandingPage } from "@/app/(public)/landing-page";
 import PrivacyPage from "@/app/(public)/privacy/page";
 import ReportPage from "@/app/(public)/report/page";
+import { SiteHeader } from "@/app/(public)/site-header";
 import TermsPage from "@/app/(public)/terms/page";
 import WhyPage from "@/app/(public)/why/page";
 import { Logo } from "@/components/brand";
@@ -35,6 +38,8 @@ const PAGES: Array<[string, () => React.ReactElement]> = [
   ["/", () => <LandingPage />],
   ["/why", () => <WhyPage />],
   ["/report", () => <ReportPage />],
+  ["/humalligence", () => <HumalligencePage />],
+  ["/clients", () => <ClientsPage />],
   ["/company", () => <CompanyPage />],
   ["/investment", () => <InvestmentPage />],
   ["/demo", () => <DemoPage />],
@@ -43,7 +48,7 @@ const PAGES: Array<[string, () => React.ReactElement]> = [
   ["/terms", () => <TermsPage />],
 ];
 
-/** Phrases the founder rejected (walkthrough, 2026-12-21), matched case-insensitively. */
+/** Phrases the founder rejected and his later website text does not use, matched case-insensitively. */
 const BANNED: Array<[string, RegExp]> = [
   ["in words", /\bin (plain )?words\b/i],
   ["plain words", /plain words/i],
@@ -54,7 +59,6 @@ const BANNED: Array<[string, RegExp]> = [
   ["based on what the candidate told us", /based on what the candidate (tells|told) us/i],
   ["Candidates deserve respect", /candidates deserve respect/i],
   ["every level with job boards", /works alongside your job boards/i],
-  ["conversation as the product", /\bconversations?\b/i],
   ["Powered by agentic AI", /powered by agentic ai/i],
   ["past employers confirm", /(past|previous) employers confirm/i],
   ["probing questions", /probing questions?/i],
@@ -69,7 +73,7 @@ const BANNED: Array<[string, RegExp]> = [
   ["old address", /WeWork/i],
   ["old demo heading", /Thirty minutes\. One role/i],
   ["mobile consent sentence", /By sharing your mobile number/i],
-  ["explore list", /Explore Vivekium/i],
+  ["by agentic AI", /by applied agentic ai/i],
 ];
 
 function banned(content: string): string[] {
@@ -96,7 +100,6 @@ describe("every public page", () => {
       "It is based on what the candidate told us.",
       "Candidates deserve respect.",
       "Vivekium serves every level, from Junior to CXO, and works alongside your job boards, tracking system and interviews.",
-      "No two conversations follow the same pattern.",
       "Powered by agentic AI",
       "Past employers confirm experience and pay inside the same report.",
       "Every parameter has its own probing questions. Checks: Does the person meet",
@@ -110,50 +113,112 @@ describe("every public page", () => {
       "WeWork, Raheja Mindspace",
       "Thirty minutes. One role.",
       "By sharing your mobile number, you agree",
-      "Explore Vivekium",
+      "By Applied Agentic AI",
     ].join("\n");
     expect(banned(oldSite)).toEqual(BANNED.map(([name]) => name));
   });
 });
 
+/** The step or part whose explanation is on show. */
+const openStep = (list: HTMLElement) =>
+  within(list).getAllByRole("button").find((b) => b.getAttribute("aria-expanded") === "true")!;
+
 describe("the home page", () => {
-  it("opens with the promise, two actions and a render of the report, with no city art", () => {
+  it("opens with the promise and two actions beside the artwork", () => {
     render(<LandingPage />);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Acquire Human Intelligence, autonomously");
     expect(screen.getAllByRole("link", { name: "Book a demo" })[0].getAttribute("href")).toBe("/demo");
-    expect(screen.getAllByRole("link", { name: "See the V-HINT Analysis" })[0].getAttribute("href")).toBe("/report");
-    expect(text()).toContain("Vivekium's Human Intelligence Analysis");
-    expect(text()).toContain("By Applied Agentic AI");
-    expect(document.querySelector("[class*='sketch-city'], img[src*='hero-city']")).toBeNull();
+    expect(screen.getAllByRole("link", { name: "Explore V-HINT Analysis" })[0].getAttribute("href")).toBe("/report");
+    // The artwork holds no words of its own; its description is its name.
+    const art = screen.getByRole("img", { name: /Four distinct dimensions of intelligence/ });
+    expect(art.querySelector("text")).toBeNull();
   });
 
-  it("makes the second step resume matching with the job description and the AI pre-assessment", () => {
+  it("steps through the eight stages of the process", () => {
     render(<LandingPage />);
-    const steps = within(screen.getByRole("list", { name: "How a role moves through Vivekium" })).getAllByRole("listitem");
-    expect(steps).toHaveLength(5);
-    expect(steps[1].textContent).toMatch(/resume is matched against your job description/);
-    expect(steps[1].textContent).toMatch(/AI pre-assessment/);
-    expect(steps[2].textContent).toContain("Each candidate's V-HINT Analysis is unique to that person and that role");
+    const process = screen.getByRole("list", { name: "The Vivekium process" });
+    const nodes = within(process).getAllByRole("button");
+    expect(nodes.map((n) => n.textContent)).toEqual([
+      "Understand", "Define", "Prepare", "Engage", "Analyse", "Examine", "Synthesise", "Continuous",
+    ]);
+    expect(openStep(process)).toBe(nodes[0]);
+    expect((screen.getByRole("button", { name: "Previous" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(openStep(process)).toBe(nodes[1]);
+    fireEvent.click(nodes[7]);
+    expect(openStep(process)).toBe(nodes[7]);
+    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
+    const panels = nodes.map((n) => document.getElementById(n.getAttribute("aria-controls")!)!);
+    expect(panels.filter((panel) => !panel.className.includes("md:invisible"))).toEqual([panels[7]]);
+  });
+
+  it("compares the two approaches in one table", () => {
+    render(<LandingPage />);
+    const table = screen.getByRole("table", { name: "The distinction" });
+    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual([
+      "Automation-led Agentic AI approach", "Vivekium's Applied AI approach",
+    ]);
+    expect(within(table).getAllByRole("row")).toHaveLength(4);
+  });
+});
+
+describe.each([["/", () => <LandingPage />], ["/report", () => <ReportPage />]])("the illustrative report on %s", (_path, page) => {
+  it("opens on Overall Analysis, explains the part that is chosen, and keeps the insights apart", () => {
+    render(page());
+    const parts = screen.getByRole("group", { name: "Choose a part of the report" });
+    const names = ["Overall Analysis", "Job-based Requirements", "Functional Alignment", "Business Match",
+      "Performance Outcomes", "Joining Prediction", "Stay Prediction", "Background Verification"];
+    const buttons = within(parts).getAllByRole("button");
+    expect(buttons).toHaveLength(names.length);
+    names.forEach((name, i) => expect(buttons[i].textContent!.startsWith(name), name).toBe(true));
+    const pressed = () => buttons.filter((b) => b.getAttribute("aria-pressed") === "true");
+    const shown = () => [...parts.querySelectorAll("p[data-reveal]")].filter((p) => !p.className.includes("invisible"));
+    expect(pressed()).toEqual([buttons[0]]);
+    names.forEach((name, i) => {
+      fireEvent.click(buttons[i]);
+      expect(pressed()).toEqual([buttons[i]]);
+      expect(shown()).toHaveLength(1);
+      expect(shown()[0].textContent!.startsWith(`${name}: `)).toBe(true);
+    });
+    // The three insights stand after their own title, never among the four.
+    expect(buttons.slice(5).every((b) => b.className.includes("border-dashed"))).toBe(true);
+    expect(buttons.slice(0, 5).some((b) => b.className.includes("border-dashed"))).toBe(false);
+    expect(parts.textContent).not.toMatch(/\d/);
+    expect(text()).toContain("Illustrative presentation only.");
   });
 });
 
 describe("the V-HINT Analysis page", () => {
-  it("names the four parameters as panels that open, each with an imperative statement", () => {
+  it("brings four parameters, never five, into Overall Analysis, and ends with a person's decision", () => {
     render(<ReportPage />);
-    const panels = [...document.querySelectorAll("details")];
-    expect(panels.map((d) => d.querySelector("h3")?.textContent)).toEqual([
-      "Job-based requirements", "Functional alignment", "Business match", "Performance outcomes",
+    const diagram = screen.getByRole("figure", { name: /four core parameters come together/ });
+    expect([...diagram.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
+      "Job-based Requirements", "Functional Alignment", "Business Match", "Performance Outcomes",
     ]);
-    for (const panel of panels) {
-      const statement = panel.querySelector("summary")!.textContent!;
-      expect(statement).not.toContain("?");
-      expect(panel.open).toBe(false);
-      fireEvent.click(panel.querySelector("summary")!);
-    }
-    for (const part of ["Overall analysis", "Facts for the decision", "Join and Stay", "Background verification status"]) {
-      expect(text()).toContain(part);
-    }
-    expect(text()).toContain("Candidate data is handled with care, in line with India's Digital Personal Data Protection Act, 2023.");
+    expect(diagram.querySelector("figcaption")!.textContent).toBe("Overall Analysis");
+    const flow = within(screen.getByRole("list", { name: "From evidence to a human decision" })).getAllByRole("listitem");
+    expect(flow.at(-1)!.textContent).toBe("Authorised human review and decision");
+  });
+});
+
+describe("the care of data on /report", () => {
+  it("says what a customer keeps, and names the Act", () => {
+    render(<ReportPage />);
+    const care = document.querySelector("section[aria-labelledby=trust-title]")!;
+    expect([...care.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
+      "Your candidates stay yours", "Access set by role", "Reports tied to the job", "Your people decide",
+    ]);
+    expect(care.textContent).toContain("India's Digital Personal Data Protection Act, 2023.");
+  });
+});
+
+describe("How Vivekium Works", () => {
+  it("is a section of the Why page with seven stages, at the address the menus use", () => {
+    render(<WhyPage />);
+    const section = document.getElementById("how-it-works")!;
+    const stages = within(section).getByRole("list", { name: "How Vivekium Works" });
+    expect(within(stages).getAllByRole("button")).toHaveLength(7);
+    expect(within(section).getByRole("heading", { name: "Additional decision insights" })).toBeTruthy();
   });
 });
 
@@ -174,6 +239,59 @@ describe("the Why page", () => {
   });
 });
 
+describe("the Humalligence page", () => {
+  it("draws five steps that lead back to the first, and the lineage to Vivekium", () => {
+    render(<HumalligencePage />);
+    const loop = screen.getByRole("list", { name: "The Humalligence approach" });
+    const steps = within(loop).getAllByRole("button");
+    expect(steps.map((s) => s.textContent)).toEqual(["Listen", "Understand", "Identify", "Design", "Apply"]);
+    fireEvent.click(steps[4]);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(openStep(loop)).toBe(steps[0]);
+    const lineage = screen.getByRole("list", { name: "Varpitech, Humalligence and Vivekium" });
+    expect(within(lineage).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/company", "/why"]);
+  });
+});
+
+describe("the header", () => {
+  const menus = () => [...document.querySelectorAll<HTMLDetailsElement>("details[name='site-menu']")];
+
+  it("holds Home and the three menus the brief names, on a wide screen and on a phone", () => {
+    render(<SiteHeader />);
+    const [wide, phone] = screen.getAllByRole("navigation", { name: "Site sections", hidden: true });
+    const entries = (nav: HTMLElement) =>
+      [...nav.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
+    expect(entries(wide)).toEqual([
+      ["Home", "/"],
+      ["Why Vivekium", "/why"], ["How Vivekium Works", "/why#how-it-works"], ["V-HINT Analysis", "/report"],
+      ["Humalligence", "/humalligence"], ["Plans & Pricing", "/investment"],
+      ["Varpitech", "/company"], ["Insights", "/insights"], ["Clients", "/clients"],
+      ["Book Demo", "/demo"], ["Login", "/login"],
+    ]);
+    expect(entries(phone)).toEqual(entries(wide));
+    expect(menus().map((m) => m.querySelector("summary")!.textContent)).toEqual(["Product", "Company", "Start"]);
+  });
+
+  it("closes a menu on Escape, with focus back on its button, on a press outside and on a choice", () => {
+    render(<SiteHeader />);
+    const [product] = menus();
+    const first = product.querySelector("a")!;
+    product.open = true;
+    first.focus();
+    fireEvent.keyDown(first, { key: "Escape" });
+    expect(product.open).toBe(false);
+    expect(document.activeElement).toBe(product.querySelector("summary"));
+    product.open = true;
+    fireEvent.pointerDown(first);
+    expect(product.open).toBe(true);
+    fireEvent.pointerDown(document.body);
+    expect(product.open).toBe(false);
+    product.open = true;
+    fireEvent.click(first);
+    expect(product.open).toBe(false);
+  });
+});
+
 describe("the Company page", () => {
   it("carries the founder, the founding engineer, the team and the address", () => {
     render(<CompanyPage />);
@@ -183,21 +301,18 @@ describe("the Company page", () => {
       "Our founder earlier built Recruitrix.ai, a first-of-its-kind AI-driven integrated platform as a service (iPaaS) for hiring, which was successfully acquired.",
       "He also runs his own startup, where he builds products for clients.",
       "with a focus on turning complex ideas into useful products.",
-      "Vivekium is built and run by a team of young engineering graduates under the guidance of the founding engineer.",
       "Varpitech Private Limited",
       "Tower 9, 13th Floor, Raheja Mindspace, Hitec City, Hyderabad",
       "contact@vivekium.com",
     ]) {
       expect(text()).toContain(line);
     }
-    for (const gone of [
-      "His work includes engineering the systems behind role-specific candidate",
-      "Before designing Vivekium",
-      "who work closely with the founder",
-      "test every release",
-    ]) {
-      expect(text()).not.toContain(gone);
-    }
+  });
+
+  it("keeps what we believe, below the team", () => {
+    render(<CompanyPage />);
+    const beliefs = within(screen.getByRole("list", { name: "What we believe" })).getAllByRole("listitem");
+    expect(beliefs).toHaveLength(5);
   });
 
   it("links both leaders' LinkedIn profiles in a new tab, in matching sections", () => {
@@ -216,26 +331,19 @@ describe("the Company page", () => {
   });
 });
 
-describe("the Investment page", () => {
-  it("states prices excluding GST, the Trial terms and what every plan includes", () => {
+describe("the Plans & Pricing page", () => {
+  it("shows the Trial's terms on its own card", () => {
     render(<InvestmentPage />);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Plans and prices");
-    expect(text()).toContain("Prices, excluding GST");
-    expect(text()).not.toContain("Prices are per report");
     const trial = within(screen.getByRole("list", { name: "Plans" })).getAllByRole("listitem")[0];
     expect(trial.textContent).toContain("First Time Purchase");
     expect(trial.textContent).toContain("Valid for 30 days");
-    expect(text()).toContain("The Trial is available once per company and is valid for 30 days.");
-    expect(text()).toContain("Every feature on every plan.");
-    expect(text()).toContain("No seats. No limits on jobs, recruiters or candidates.");
+    expect(text()).not.toContain("Prices are per report");
   });
 });
 
 describe("the Book Demo page", () => {
-  it("is a 60 minute product demo from the Vivekium team, booked on a calendar with no form of ours", () => {
+  it("is booked on a calendar, with no form of ours", () => {
     render(<DemoPage />);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Book a product demo with the Vivekium team");
-    expect(text()).toContain("60 minute Google Meet video call");
     expect(document.querySelector("form, input")).toBeNull();
     expect(screen.getByRole("link", { name: "book on Cal.com" }).getAttribute("href")).toBe(
       "https://cal.com/manjunath-madugula-vivekium/product-demo",
@@ -282,7 +390,7 @@ describe("the public source", () => {
       "components/landing/home-summary.tsx", "components/landing/why-wheel.tsx",
       "components/landing/company-vivekium.tsx", "components/landing/trust-section.tsx",
       "public/landing", "app/(public)/about", "app/(public)/pricing", "components/landing/showcase-screens.tsx",
-      "components/landing/demo-form.tsx",
+      "components/landing/demo-form.tsx", "components/ui/motion-navigation-menu.tsx",
     ]) {
       expect(existsSync(join(frontend, gone)), gone).toBe(false);
     }

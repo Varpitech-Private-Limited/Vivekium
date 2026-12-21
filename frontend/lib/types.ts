@@ -1374,6 +1374,8 @@ export interface ConsentItemStatus extends ConsentCatalogueItem {
  *  what the server will record. */
 export interface AssessmentConsentTerms {
   text: string;
+  /** What the one tick also covers, shown beside it. */
+  statements: string[];
   consent_version: string;
   privacy_policy_version: string;
   terms_version: string;

@@ -90,10 +90,12 @@ The demo adds `/demo-sim/company/emails`, the inbox of whoever is viewing.
 | Real page | Status | Demo page | Why |
 |---|---|---|---|
 | `/` | built | `/demo-sim` | The demo's own front page: portals and people |
+| `/clients` | public | | Reading only |
 | `/company` | public | | Reading only |
 | `/demo` | public | | Books a real conversation, so a simulated form would mislead |
 | `/employers` | public | | Real employer directory; the demo shows each sample company beside its jobs |
 | `/employers/[slug]` | public | | As above |
+| `/humalligence` | public | | Reading only |
 | `/insights` | public | | Reading only |
 | `/investment` | public | | Reading only |
 | `/portal/privacy` | built | `/demo-sim/candidate/privacy` | Privacy Consent: Accept or Reject per consent, and a PDF copy of the candidate's data |

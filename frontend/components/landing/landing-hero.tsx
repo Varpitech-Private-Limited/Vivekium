@@ -2,40 +2,39 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 
-import { ReportPreview } from "./report-preview";
+import { HeroArt } from "./visuals";
 
-/**
- * The cover of `/`: the promise, what Vivekium is, two actions and the
- * product itself. No drawing and nothing that moves (owner, 2026-12-21,
- * withdrawing U-11).
- */
+/** The cover of `/`: the promise and two actions on the left, the artwork on the right. Nothing moves. */
 export function LandingHero() {
   return (
-    <section aria-labelledby="hero-title" className="px-4 pb-14 pt-28 sm:px-6 md:pb-20 lg:pb-28 lg:pt-36">
-      <div className="mx-auto grid max-w-[1180px] gap-12 min-[1024px]:grid-cols-[minmax(0,1.05fr)_minmax(0,.95fr)] min-[1024px]:items-center min-[1024px]:gap-16">
+    <section aria-labelledby="hero-title" className="px-4 pb-14 pt-24 sm:px-6 md:pb-20 lg:pt-28">
+      <div className="mx-auto grid max-w-[1180px] gap-10 min-[1024px]:grid-cols-2 min-[1024px]:items-center min-[1024px]:gap-12">
         <div>
           <h1 id="hero-title" className="type-display text-ink">
             Acquire Human Intelligence, autonomously
           </h1>
-          <p className="mt-6 text-lead-sm text-ink sm:text-lead [text-wrap:pretty]">
-            Vivekium tells you who a candidate really is before you meet them. For every applicant who moves
-            forward, your leaders receive a V-HINT Analysis (Vivekium&apos;s Human Intelligence Analysis): a
-            clear account of how well the person matches the role, your function and your business, with the
-            facts you need to decide.
+          <p className="mt-6 text-lead-sm font-medium text-ink sm:text-lead [text-wrap:pretty]">
+            Not another AI-powered hiring tool. A new approach to understanding and acquiring Human Intelligence for
+            organisations.
+          </p>
+          <p className="mt-4 text-prose-lg text-ink [text-wrap:pretty]">
+            Vivekium applies AI to bring together the intelligence organisations need to make informed decisions about
+            people, going beyond profiles, keywords and conventional recruitment assessments.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="xl">
               <Link href="/demo">Book a demo</Link>
             </Button>
             <Button asChild size="xl" variant="outline">
-              <Link href="/report">See the V-HINT Analysis</Link>
+              <Link href="/report">Explore V-HINT Analysis</Link>
             </Button>
           </div>
-          <p className="mt-8 text-sm text-ink">
-            By Applied Agentic AI · For Entry Level to CXO roles
-          </p>
+          <div className="mt-8 grid gap-1 text-sm text-ink">
+            <p>Human Intelligence Acquisition · Applied AI</p>
+            <p>Powered by Applied AI · Built for organisations</p>
+          </div>
         </div>
-        <ReportPreview />
+        <HeroArt className="mx-auto max-w-[36rem] min-[1024px]:-mr-8 min-[1024px]:w-[calc(100%+2rem)] min-[1024px]:max-w-none" />
       </div>
     </section>
   );

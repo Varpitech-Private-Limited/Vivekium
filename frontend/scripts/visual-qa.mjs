@@ -357,6 +357,10 @@ async function checkScrollMotion(browser) {
 
 const PAGES = [
   { path: "/", label: "landing" },
+  { path: "/why", label: "why" },
+  { path: "/report", label: "report" },
+  { path: "/humalligence", label: "humalligence" },
+  { path: "/clients", label: "clients" },
   { path: "/login", label: "login" },
   { path: "/register", label: "register" },
   { path: "/assessments/invite/not-a-real-token", label: "invitation (invalid)" },

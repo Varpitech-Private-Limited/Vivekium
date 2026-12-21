@@ -5,8 +5,8 @@ import { publicPageMetadata } from "@/lib/site";
 
 export const metadata: Metadata = publicPageMetadata({
   path: "/company",
-  title: "Company",
-  description: "Varpitech Private Limited, the company behind Vivekium: what we believe, who leads us and where to find us.",
+  title: "Varpitech",
+  description: "A Hyderabad company that builds products to help businesses see their people as Human Intelligence.",
 });
 
 export default function CompanyPage() {
