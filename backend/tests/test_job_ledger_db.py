@@ -5,6 +5,7 @@ of an outbox is what survives the transaction, not what the session believes.
 """
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -285,8 +286,6 @@ async def test_run_task_executes_a_twice_delivered_run_once(factory, monkeypatch
     job_id = await seed(factory, kind=name, route="lambda")
     body = {"task": name, "run_id": str(job_id), "args": [], "kwargs": {}}
 
-    import asyncio
-
     await asyncio.to_thread(runtime.run_task, body)
     await asyncio.to_thread(runtime.run_task, body)
     assert ran == [1]
@@ -463,3 +462,81 @@ async def test_the_sql_due_clause_agrees_with_the_python_one(factory) -> None:
             in_python = {row.id for row in rows if jobs.due(row, now)}
     assert in_sql == in_python
     assert 0 < len(in_sql) < len(cases)  # a floor and a positive control
+
+
+# -- The sweep against a worker that moves the row under it -------------------
+
+
+async def claim_on_another_connection(factory, job_id) -> str:
+    async with factory() as session:
+        async with superadmin_scope(session):
+            return await jobs.claim(session, str(job_id))
+
+
+async def sweep_with(factory, redrive) -> jobs.SweepReport:
+    async with factory() as session:
+        async with superadmin_scope(session):
+            return await jobs.sweep(session, redrive)
+
+
+async def test_a_claim_between_the_send_and_the_write_keeps_the_job_running(factory) -> None:
+    """The original message is claimed while the sweep is still sending. The
+    sweep must not write `accepted` over the claim, or the message it just sent
+    would start a second worker beside the first."""
+    job_id = await seed(factory, queued_at=datetime.now(timezone.utc) - timedelta(minutes=5))
+    sending, claimed = asyncio.Event(), asyncio.Event()
+
+    async def slow_send(job, attempt):
+        sending.set()
+        await claimed.wait()
+        return jobs.Outcome(True)
+
+    sweep = asyncio.create_task(sweep_with(factory, slow_send))
+    async with asyncio.timeout(30):
+        await sending.wait()
+        assert await claim_on_another_connection(factory, job_id) == jobs.CLAIMED
+        claimed.set()
+        await sweep
+    row = await bypass_read(factory, job_id)
+    assert (row.state, row.attempts) == ("running", 1)
+    # The sweep's own message, delivered beside the live worker, does nothing.
+    assert await claim_on_another_connection(factory, job_id) == jobs.DUPLICATE
+
+
+async def test_a_row_claimed_after_the_lease_is_not_sent_again(factory) -> None:
+    now = datetime.now(timezone.utc)
+    first = await seed(factory, queued_at=now - timedelta(minutes=10))
+    second = await seed(factory, queued_at=now - timedelta(minutes=5))
+    sent: list[uuid.UUID] = []
+
+    async def redrive(job, attempt):
+        # Both rows are leased by now; a worker takes the second one meanwhile.
+        if not sent:
+            assert await claim_on_another_connection(factory, second) == jobs.CLAIMED
+        sent.append(job.id)
+        return jobs.Outcome(True)
+
+    report = await sweep_with(factory, redrive)
+    assert sent == [first]
+    assert report.skipped == [str(second)]
+    assert (await bypass_read(factory, second)).state == "running"
+
+
+async def test_a_worker_heard_from_after_the_lease_is_not_failed_as_lost(factory) -> None:
+    now = datetime.now(timezone.utc)
+    silent = now - timedelta(seconds=jobs.STALE_HEARTBEAT + 30)
+    await seed(factory, queued_at=now - timedelta(minutes=10))
+    slow = await seed(
+        factory, state="running", attempts=1, queued_at=now - timedelta(minutes=5),
+        started_at=silent, heartbeat_at=silent,
+    )
+
+    async def redrive(job, attempt):
+        async with factory() as session:
+            async with superadmin_scope(session):
+                await jobs.heartbeat(session, str(slow))
+        return jobs.Outcome(True)
+
+    report = await sweep_with(factory, redrive)
+    assert (await bypass_read(factory, slow)).state == "running"
+    assert (report.failed, report.lost, report.skipped) == (0, 0, [str(slow)])
