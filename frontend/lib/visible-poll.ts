@@ -52,6 +52,11 @@ export interface VisibleIntervalOptions {
    * polling without anyone clicking.
    */
   idleAfterMs?: number;
+  /**
+   * What is being polled. A new subject starts a new poll, so a stop or a
+   * backoff one conversation earned is not served on the next.
+   */
+  subject?: string | null;
 }
 
 /** Delay before the tick after `failures` consecutive failed ones. */
@@ -85,7 +90,7 @@ function whenInteracted(signal: AbortSignal): Promise<void> {
  * Ticks never overlap: the next period starts when the previous call settles.
  * A hidden tab holds no timer once the current period ends; it waits for
  * `visibilitychange` and then ticks at once. The callback receives a signal
- * that aborts when the poll stops (unmount, `enabled` false, `ms` changed), so
+ * that aborts when the poll stops (unmount, `enabled` false, `ms` or `subject` changed), so
  * a slow answer can tell it arrived for a poll nobody is running any more.
  *
  * A callback that throws or returns `false` has failed: the next tick backs
@@ -102,7 +107,7 @@ export function useVisibleInterval(
 ): void {
   const latest = React.useRef(callback);
   latest.current = callback;
-  const { idleAfterMs } = options;
+  const { idleAfterMs, subject } = options;
 
   React.useEffect(() => {
     if (!enabled) return;
@@ -137,7 +142,7 @@ export function useVisibleInterval(
       stop.abort();
       clearTimeout(timer);
     };
-  }, [ms, enabled, idleAfterMs]);
+  }, [ms, enabled, idleAfterMs, subject]);
 }
 
 /**

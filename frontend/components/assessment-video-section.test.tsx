@@ -4,8 +4,8 @@
 // (Phase 3, 2026-09-24): there is no "mode" to report for a new session, and
 // a recording made as a video interview before that says what it is.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { VideoAccess } from "@/lib/types";
 
@@ -17,9 +17,14 @@ const { apiGet, apiPost, toastApi } = vi.hoisted(() => ({
   toastApi: { toast: vi.fn() },
 }));
 
-vi.mock("@/lib/api", () => ({ apiGet, apiPost }));
+vi.mock("@/lib/api", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/api")>("@/lib/api")),
+  apiGet,
+  apiPost,
+}));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toastApi }));
 
+import { ApiError } from "@/lib/api";
 import { AssessmentVideoSection, LEGACY_FORMAT_NOTE } from "./assessment-video-section";
 
 function access(overrides: Partial<VideoAccess> = {}): VideoAccess {
@@ -166,5 +171,45 @@ describe("AssessmentVideoSection", () => {
       ),
     );
     expect(container.querySelector("video")).toBeNull();
+  });
+});
+
+describe("the processing poll", () => {
+  const VIDEO_POLL_MS = 15_000;
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const working = () => access({ video_stage: "compressing", video_stage_detail: "Working on it." });
+
+  it.each([
+    [503, true],
+    [404, false],
+  ])("after a %i keeps asking: %s", async (status, again) => {
+    apiGet.mockResolvedValueOnce(working()).mockRejectedValue(new ApiError(status, null));
+    render(<AssessmentVideoSection canDownload linkId="link-1" />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await act(() => vi.advanceTimersByTimeAsync(VIDEO_POLL_MS));
+    expect(apiGet).toHaveBeenCalledTimes(2);
+    // A failed read waits longer than one period, a refused one for ever.
+    await act(() => vi.advanceTimersByTimeAsync(VIDEO_POLL_MS));
+    expect(apiGet).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(apiGet.mock.calls.length > 2).toBe(again);
+  });
+
+  it("drops a poll answer for the recording that was left", async () => {
+    let late: (value: VideoAccess) => void = () => undefined;
+    apiGet
+      .mockResolvedValueOnce(working())
+      .mockImplementationOnce(() => new Promise((resolve) => (late = resolve)))
+      .mockResolvedValue(access({ video_stage_detail: "Recording of B." }));
+    const { rerender } = render(<AssessmentVideoSection canDownload linkId="a" />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await act(() => vi.advanceTimersByTimeAsync(VIDEO_POLL_MS));
+    rerender(<AssessmentVideoSection canDownload linkId="b" />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    await act(async () => late(access({ video_stage_detail: "Recording of A." })));
+    expect(screen.getByText("Recording of B.")).toBeTruthy();
   });
 });

@@ -10,7 +10,7 @@
 // or being analysed is shown as exactly that, never as absent.
 
 import * as React from "react";
-import { useVisibleInterval } from "@/lib/visible-poll";
+import { pollFailure, useVisibleInterval } from "@/lib/visible-poll";
 import { FolderGit2 } from "lucide-react";
 
 import { apiGet } from "@/lib/api";
@@ -114,8 +114,9 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
           setData(res);
           setFailed(false);
         })
-        .catch(() => {
+        .catch((error) => {
           if (!isCancelled()) setFailed(true);
+          return pollFailure(error);
         })
         .finally(() => {
           if (!isCancelled()) setLoading(false);

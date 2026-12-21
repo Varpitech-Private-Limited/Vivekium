@@ -125,6 +125,7 @@ export function ConversationPanel({
       if (fresh) await markConversationRead(conversationId);
     } catch (error) {
       setLoadError(apiErrorMessage(error));
+      return pollFailure(error);
     }
   }, [conversationId]);
 

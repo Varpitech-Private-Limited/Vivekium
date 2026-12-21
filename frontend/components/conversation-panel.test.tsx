@@ -37,6 +37,7 @@ vi.mock("@/lib/conversations", () => conversations);
 const toast = vi.fn();
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast }) }));
 
+import { ApiError } from "@/lib/api";
 import { ConversationPanel } from "./conversation-panel";
 
 function message(id: string, body: string) {
@@ -154,5 +155,30 @@ describe("ConversationPanel polling", () => {
     expect(conversations.listMessages).toHaveBeenCalledTimes(3);
     expect(screen.getByText("Reply")).toBeTruthy();
     expect(conversations.markConversationRead).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("ConversationPanel failed polls", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function callsAfterFailure(status: number) {
+    conversations.listMessages.mockReset().mockRejectedValue(new ApiError(status, null));
+    render(<ConversationPanel conversationId="conv-1" />);
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    const first = conversations.listMessages.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(300_000));
+    return conversations.listMessages.mock.calls.length - first;
+  }
+
+  it("backs off while the server is failing", async () => {
+    const calls = await callsAfterFailure(503);
+    // Sixty at the fixed period; doubling to a minute leaves a handful.
+    expect(calls).toBeGreaterThan(2);
+    expect(calls).toBeLessThan(12);
+  });
+
+  it("stops at a definite refusal", async () => {
+    expect(await callsAfterFailure(404)).toBe(0);
   });
 });

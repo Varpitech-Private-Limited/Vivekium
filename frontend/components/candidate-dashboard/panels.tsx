@@ -247,20 +247,29 @@ export function StageSheet({
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
+  // An answer for a candidate already left must not offer their moves on the next.
+  const latest = React.useRef(0);
+
   const load = React.useCallback(() => {
     if (!row) return;
+    const ticket = ++latest.current;
     setLoading(true);
     setError(null);
     apiGet<StageOptions>(
       `${BASE}/jobs/${row.job_id}/candidates/${row.link_id}/stage`
     )
-      .then(setOptions)
-      .catch((cause) =>
-        setError(
-          cause instanceof Error ? cause.message : "Stage could not be loaded."
-        )
-      )
-      .finally(() => setLoading(false));
+      .then((result) => {
+        if (ticket === latest.current) setOptions(result);
+      })
+      .catch((cause) => {
+        if (ticket === latest.current)
+          setError(
+            cause instanceof Error ? cause.message : "Stage could not be loaded."
+          );
+      })
+      .finally(() => {
+        if (ticket === latest.current) setLoading(false);
+      });
   }, [row]);
 
   React.useEffect(() => {
@@ -269,13 +278,14 @@ export function StageSheet({
 
   const move = async (status: string) => {
     if (!row) return;
+    const ticket = latest.current;
     setBusy(true);
     try {
       const result = await apiPost<StageOptions>(
         `${BASE}/jobs/${row.job_id}/candidates/${row.link_id}/stage`,
         { status }
       );
-      setOptions(result);
+      if (ticket === latest.current) setOptions(result);
       toast({ title: `Moved to ${result.stage_label}` });
       onMoved();
     } catch (cause) {
@@ -292,6 +302,7 @@ export function StageSheet({
 
   const dispose = async (disposition: string) => {
     if (!row) return;
+    const ticket = latest.current;
     setBusy(true);
     try {
       await apiPost(
@@ -299,7 +310,7 @@ export function StageSheet({
         { disposition }
       );
       toast({ title: "Integrity finding dispositioned" });
-      load();
+      if (ticket === latest.current) load();
       onMoved();
     } catch (cause) {
       toast({
