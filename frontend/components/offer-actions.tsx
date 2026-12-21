@@ -17,7 +17,7 @@ import { useToast } from "@/components/ui/toast";
 import { apiPost } from "@/lib/api";
 import { said } from "@/lib/intelligence-api";
 import { CAP } from "@/lib/permissions";
-import { useCan } from "@/lib/use-permissions";
+import { usePermissions } from "@/lib/use-permissions";
 
 type OfferEvent = "accepted" | "declined" | "withdrawn" | "joined";
 const EVENTS: { value: OfferEvent; label: string; date: string }[] = [
