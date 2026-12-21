@@ -3,12 +3,14 @@
 import * as React from "react";
 import { Crown, History, Pencil, Plus, RefreshCw, ShieldCheck, UserCheck } from "lucide-react";
 
+import { ApprovalPolicyCard, RoleLimitsCard } from "@/components/access/company-access";
 import { ConfirmButton } from "@/components/confirm-button";
 import { EmptyState } from "@/components/page-primitives";
 import { ReadOnlyNotice } from "@/components/permission-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { demoCompanyAccess } from "@/lib/demo-sim/access";
 import { moment } from "@/lib/demo-sim/format";
 import {
   acceptInvite,
@@ -33,6 +35,7 @@ export default function StaffPage() {
   const [dialog, setDialog] = React.useState<{ kind: "person" | "permissions"; member: StaffMember | null } | null>(null);
   const team = me ? teamOf(state, me.companyId) : [];
   const canManage = can("manage_staff");
+  const canSetRules = can("assign_roles");
   const changes = state.audit.filter((entry) => entry.team && entry.companyId === me?.companyId);
   const activeCount = team.filter((member) => member.status !== "disabled").length;
   if (!me) return null;
@@ -112,10 +115,14 @@ export default function StaffPage() {
       {canManage && me.role !== "client" ? <p className="mb-6 max-w-prose text-sm">You manage people below your own level. The Company Owner looks after admins, the HR Head and leaders.</p> : null}
       <DepartmentsSection me={me} />
       <Tabs defaultValue="team">
-        <TabsList>
+        <TabsList className="h-auto max-w-full flex-wrap justify-start">
           <TabsTrigger value="team">Team</TabsTrigger>
+          {canSetRules ? <TabsTrigger value="limits">Role limits</TabsTrigger> : null}
+          {canSetRules ? <TabsTrigger value="approvals">Approvals</TabsTrigger> : null}
           {can("view_staff_audit") ? <TabsTrigger value="audit">Audit log</TabsTrigger> : null}
         </TabsList>
+        {canSetRules ? <TabsContent value="limits"><RoleLimitsCard client={demoCompanyAccess} /></TabsContent> : null}
+        {canSetRules ? <TabsContent value="approvals"><ApprovalPolicyCard client={demoCompanyAccess} /></TabsContent> : null}
         <TabsContent value="team">
           <ul className="divide-y divide-border rounded-xl border border-border bg-surface" aria-label="Team members">
             {team.map((member) => {

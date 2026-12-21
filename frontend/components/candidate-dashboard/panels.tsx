@@ -58,10 +58,13 @@ function PanelState({
 
 export function ReadyPickProfilePanel({
   row,
+  can,
   open,
   onOpenChange,
 }: {
   row: PanelRow | null;
+  /** What the reader may do on this row's job. */
+  can: (capability: string) => boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -212,6 +215,7 @@ export function ReadyPickProfilePanel({
                 <CandidateCasePanel
                   candidateId={row.candidate_id}
                   candidateName={row.full_name}
+                  can={can}
                 />
               </div>
             </section>

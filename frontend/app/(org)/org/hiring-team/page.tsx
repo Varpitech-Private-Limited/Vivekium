@@ -17,6 +17,7 @@ import {
 import { ApiError, apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
 import type { StaffMember, StaffRole } from "@/lib/types";
 import { useAuth } from "@/lib/auth-context";
+import { companyAccessClient } from "@/lib/job-access-client";
 import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
 import {
@@ -25,6 +26,7 @@ import {
   requiresDepartment,
   seatTitle,
 } from "@/lib/staff-roles";
+import { ApprovalPolicyCard, RoleLimitsCard } from "@/components/access/company-access";
 import { ReadOnlyNotice } from "@/components/permission-notice";
 import { DepartmentPicker } from "@/components/department-picker";
 import { DepartmentsPanel } from "@/components/departments-panel";
@@ -74,6 +76,7 @@ export default function StaffPage() {
   const canManageStaff = can(CAP.manageStaff);
   const canTransferOwnership = can(CAP.transferOwnership);
   const canViewAudit = can(CAP.viewStaffAudit);
+  const canSetRules = can(CAP.assignRoles);
   const manageableRoles = React.useMemo(
     () => (canManageStaff ? manageableRolesFor(user?.role) : ([] as StaffRole[])),
     [user, canManageStaff]
@@ -573,8 +576,10 @@ export default function StaffPage() {
       <DepartmentsPanel staff={staff} onRenamed={() => void load()} />
 
       <Tabs defaultValue="team">
-        <TabsList className="mb-4">
+        <TabsList className="mb-4 h-auto max-w-full flex-wrap justify-start">
           <TabsTrigger value="team">Team</TabsTrigger>
+          {canSetRules ? <TabsTrigger value="limits">Role limits</TabsTrigger> : null}
+          {canSetRules ? <TabsTrigger value="approvals">Approvals</TabsTrigger> : null}
           {canViewAudit ? (
             <TabsTrigger value="audit">Audit log</TabsTrigger>
           ) : null}
@@ -583,6 +588,16 @@ export default function StaffPage() {
           <TabsContent value="audit">
             <StaffAuditLog />
           </TabsContent>
+        ) : null}
+        {canSetRules ? (
+          <>
+            <TabsContent value="limits">
+              <RoleLimitsCard client={companyAccessClient} />
+            </TabsContent>
+            <TabsContent value="approvals">
+              <ApprovalPolicyCard client={companyAccessClient} />
+            </TabsContent>
+          </>
         ) : null}
         <TabsContent value="team">
       {loadError ? (

@@ -33,9 +33,12 @@ import {
 export function CandidateConversationCard({
   candidateId,
   candidateName,
+  readOnly = false,
 }: {
   candidateId: string;
   candidateName?: string | null;
+  /** They may read the thread and not write in it. */
+  readOnly?: boolean;
 }) {
   const [conversationId, setConversationId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -79,7 +82,12 @@ export function CandidateConversationCard({
         ) : conversationId ? (
           <ConversationPanel
             conversationId={conversationId}
-            emptyCopy="No messages yet. Anything you write here reaches the candidate in their portal."
+            readOnly={readOnly}
+            emptyCopy={
+              readOnly
+                ? "No messages yet."
+                : "No messages yet. Anything you write here reaches the candidate in their portal."
+            }
           />
         ) : (
           <LoadingText label="Opening the thread" />

@@ -31,7 +31,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
 vi.mock("@/lib/use-permissions", () => ({
-  usePermissions: () => ({ can: (cap: string) => granted.caps.has(cap), loading: false }),
+  usePermissions: () => ({ can: () => true, loading: false }),
 }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toastApi }));
 vi.mock("@/components/app-shell", () => ({
@@ -133,6 +133,9 @@ const ROWS = [
 function route(path: string) {
   if (path === "/jobs") return Promise.resolve(JOBS);
   if (path === "/companies/me/profile") return Promise.resolve({ company_name: "Acme" });
+  if (path.endsWith("/access")) {
+    return Promise.resolve({ permissions: [...granted.caps], job_role: "recruiter", reach: "assigned" });
+  }
   if (path.startsWith("/jobs/")) return Promise.resolve(rankedPage(ROWS));
   return Promise.reject(new Error(`unexpected ${path}`));
 }
@@ -150,7 +153,7 @@ beforeEach(() => {
   nav.replace.mockReset();
   nav.search = "";
   toastApi.toast.mockReset();
-  granted.caps = new Set(["send_outreach"]);
+  granted.caps = new Set(["send_outreach", "view_review_screen"]);
 });
 
 describe("the job selector", () => {
@@ -190,9 +193,45 @@ describe("the job selector", () => {
   });
 });
 
+describe("what the person may do on the chosen job", () => {
+  it("follows the job, not the account: view alone offers no write and no report", async () => {
+    granted.caps = new Set(["view_candidate_ratings"]);
+    render(<CandidateDashboard />);
+    await screen.findByText("Asha Applied");
+    for (const gone of [/Upload/, /Run AI matching/, /Send assessment invitations/, /V-HINT/, /Q&A/, /Candidate Evidence/, /^Review$/]) {
+      expect(screen.queryByRole("button", { name: gone }), String(gone)).toBeNull();
+    }
+    expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull();
+  });
+
+  it("separates the report from the answers behind it, and from sharing it", async () => {
+    granted.caps = new Set(["view_candidate_reports"]);
+    render(<CandidateDashboard />);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /V-HINT/ })).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "Q&A" })).toBeNull();
+    // Reading is not sharing.
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    cleanup();
+    granted.caps = new Set(["view_candidate_reports", "share_reports"]);
+    render(<CandidateDashboard />);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Share" })).toHaveLength(2));
+  });
+
+  it("shows nothing of a job whose team they have left", async () => {
+    api.apiGet.mockImplementation((path: string) =>
+      path.endsWith("/access")
+        ? Promise.reject(Object.assign(new Error("Not found"), { status: 404 }))
+        : route(path)
+    );
+    render(<CandidateDashboard />);
+    expect(await screen.findByText("This job is not available")).toBeTruthy();
+    expect(screen.queryByText("Asha Applied")).toBeNull();
+  });
+});
+
 describe("the table", () => {
   it("has every column the owner listed, in one row of headers", async () => {
-    granted.caps = new Set(["send_outreach", "decide_profile"]);
+    granted.caps = new Set(["send_outreach", "decide_profile", "view_candidate_reports", "view_detailed_analysis"]);
     const { container } = render(<CandidateDashboard />);
     await screen.findByText("Asha Applied");
     const headers = Array.from(container.querySelectorAll("thead th"))

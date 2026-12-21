@@ -26,7 +26,7 @@ import { Users } from "lucide-react";
 
 import { apiGet } from "@/lib/api";
 import { CAP } from "@/lib/permissions";
-import { usePermissions } from "@/lib/use-permissions";
+import { useJobAccess } from "@/lib/use-job-access";
 import {
   PIPELINE_SHORT_LABELS,
   PIPELINE_STATUSES,
@@ -35,7 +35,8 @@ import {
   type RankedCandidate,
 } from "@/lib/types";
 import { PageHeader } from "@/components/app-shell";
-import { EmptyState, ErrorState, LoadingRows } from "@/components/page-primitives";
+import { EmptyState, ErrorState, InlineError, LoadingRows } from "@/components/page-primitives";
+import { Button } from "@/components/ui/button";
 import {
   CandidateRankingTable,
   type CandidateFilters,
@@ -44,6 +45,7 @@ import { PipelineFunnel } from "@/components/pipeline-status";
 import { MATCHING_BAND_ORDER } from "@/components/rating-label";
 import { PPIReportModal } from "@/components/ppi-report-modal";
 import { AssessmentTranscriptModal } from "@/components/assessment-transcript";
+import { ShareDialog } from "@/components/access/share-dialog";
 import { EmailCompositionModal } from "@/components/email-composition-modal";
 
 import { CandidateToolbar, InvitationBar } from "./candidate-actions";
@@ -121,14 +123,27 @@ function JobSummary({ job }: { job: Job }) {
 }
 
 export function CandidateDashboard() {
-  const { can } = usePermissions();
   const { jobs, loading: jobsLoading, error: jobsError } = useVisibleJobs();
   const [jobParam, setJobParam] = useJobParam();
   // The URL's job when it is one the caller can see, otherwise the newest
   // job. Falling back silently to another job would show the wrong people
   // under a linked title, so an unknown id is said out loud below instead.
   const job = jobs.find((item) => item.id === jobParam) ?? (jobParam ? null : jobs[0] ?? null);
-  const unknownJob = Boolean(jobParam) && !jobsLoading && !job;
+  const access = useJobAccess(job?.id ?? "");
+  const { can } = access;
+  const unknownJob = (Boolean(jobParam) && !jobsLoading && !job) || access.missing;
+  const canReadReports = can(CAP.viewCandidateReports);
+  // Shortlisting, holding and rejecting decide on a profile; every other move is the pipeline's.
+  const canMoveTo = (stage: string) =>
+    can(
+      ["shortlisted", "hold", "rejected"].includes(stage)
+        ? CAP.decideProfile
+        : CAP.updatePipelineStatus
+    );
+  const shareable = [
+    can(CAP.shareProfiles) && can(CAP.viewReviewScreen) ? ("profile" as const) : null,
+    can(CAP.shareReports) && canReadReports ? ("report" as const) : null,
+  ].filter((item) => item !== null);
 
   const [filters, setFilters] = React.useState<CandidateFilters>({});
   const [reloadKey, setReloadKey] = React.useState(0);
@@ -139,6 +154,7 @@ export function CandidateDashboard() {
   const [emailRows, setEmailRows] = React.useState<RankedCandidate[]>([]);
   const [evidenceRow, setEvidenceRow] = React.useState<PanelRow | null>(null);
   const [integrityRow, setIntegrityRow] = React.useState<PanelRow | null>(null);
+  const [shareRow, setShareRow] = React.useState<RankedCandidate | null>(null);
   const [company, setCompany] = React.useState<CompanyProfile | null>(null);
 
   const canEmail = can(CAP.sendOutreach);
@@ -184,7 +200,7 @@ export function CandidateDashboard() {
         <EmptyState
           icon={Users}
           title="No jobs yet"
-          description="Candidates appear here once you publish a job."
+          description="Jobs appear here when you are added to the team."
         />
       ) : (
         <>
@@ -198,11 +214,23 @@ export function CandidateDashboard() {
           {unknownJob ? (
             <ErrorState
               title="This job is not available"
-              description="It may have been removed, or it belongs to a department you do not see. Choose another job above."
+              description="It may have been removed, or you are not on its team. Choose another job above."
             />
           ) : job ? (
             <>
               <JobSummary job={job} />
+              {access.error ? (
+                <InlineError
+                  action={
+                    <Button size="sm" variant="outline" onClick={access.reload}>
+                      Try again
+                    </Button>
+                  }
+                >
+                  What you may do on this job could not be checked, so some controls may be missing.{" "}
+                  {access.error}
+                </InlineError>
+              ) : null}
               <PipelineFunnel jobId={job.id} reloadKey={reloadKey} />
 
               <CandidateToolbar
@@ -246,19 +274,21 @@ export function CandidateDashboard() {
                 jobId={job.id}
                 reloadKey={reloadKey}
                 filters={filters}
-                onOpenReport={setReportRow}
-                onOpenTranscript={setTranscriptRow}
+                onOpenReport={canReadReports ? setReportRow : undefined}
+                onOpenTranscript={can(CAP.viewDetailedAnalysis) ? setTranscriptRow : undefined}
                 onOpenEvidence={
-                  can(CAP.viewCandidateReports)
-                    ? (row) => setEvidenceRow(panelRow(row))
-                    : undefined
+                  canReadReports ? (row) => setEvidenceRow(panelRow(row)) : undefined
                 }
                 onOpenIntegrity={
                   canDisposition ? (row) => setIntegrityRow(panelRow(row)) : undefined
                 }
                 onEmail={canEmail ? setEmailRows : undefined}
                 onSelectionChange={setSelectedRows}
-                canDecide={can(CAP.decideProfile)}
+                canMoveTo={
+                  can(CAP.decideProfile) || can(CAP.updatePipelineStatus) ? canMoveTo : undefined
+                }
+                canOpenResume={can(CAP.viewReviewScreen)}
+                onShare={shareable.length ? setShareRow : undefined}
                 canReview={can(CAP.addTeamReviewRemark)}
               />
             </>
@@ -266,12 +296,22 @@ export function CandidateDashboard() {
         </>
       )}
 
+      {shareRow ? (
+        <ShareDialog
+          jobId={jobId}
+          linkId={shareRow.link_id}
+          candidateName={shareRow.full_name}
+          items={shareable}
+          onClose={() => setShareRow(null)}
+        />
+      ) : null}
       <PPIReportModal
         open={reportRow !== null}
         onOpenChange={(open) => !open && setReportRow(null)}
         linkId={reportRow?.link_id ?? null}
         candidateName={reportRow?.full_name ?? ""}
         jobTitle={job?.title}
+        can={can}
       />
       <AssessmentTranscriptModal
         open={transcriptRow !== null}
@@ -290,6 +330,7 @@ export function CandidateDashboard() {
       />
       <ReadyPickProfilePanel
         row={evidenceRow}
+        can={can}
         open={evidenceRow !== null}
         onOpenChange={(open) => !open && setEvidenceRow(null)}
       />

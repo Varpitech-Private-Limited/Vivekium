@@ -73,6 +73,10 @@ export const ROLE_LABEL: Record<Role, string> = {
   ceo: "CEO",
   md: "MD",
   functional_head: "Functional head",
+  chro: "CHRO",
+  cxo: "CXO",
+  coordinator: "HR / TA Coordinator",
+  bgv_officer: "BGV / Compliance",
   candidate: "Candidate",
   bd: "Business development",
 };

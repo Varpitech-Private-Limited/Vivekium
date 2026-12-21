@@ -121,6 +121,16 @@ describe("the Company Workspace navigation", () => {
     expect(hrefs).toContain("/org/jobs");
   });
 
+  it.each([CAP.approveRequisition, CAP.approveFramework, CAP.approveDecision])(
+    "offers Approvals to somebody who holds %s, and to nobody who approves nothing",
+    (capability) => {
+      held.add(CAP.createJob);
+      expect(navHrefs()).not.toContain("/org/approvals");
+      held.add(capability);
+      expect(navHrefs()).toContain("/org/approvals");
+    }
+  );
+
   it("gates it on the capabilities the routes themselves require", () => {
     expect(CAP.authorLeadershipIntelligence).toBe("author_leadership_intelligence");
     expect(CAP.viewLeadershipIntelligence).toBe("view_leadership_intelligence");

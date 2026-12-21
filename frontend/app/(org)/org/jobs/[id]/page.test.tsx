@@ -36,12 +36,15 @@ const api = vi.hoisted(() => ({
   apiGet: vi.fn(),
   apiPatch: vi.fn(),
   apiPost: vi.fn(),
+  apiPut: vi.fn(),
+  apiDelete: vi.fn(),
 }));
 const fixtures = vi.hoisted(() => ({
   setup: null as unknown as JobSetupStatus,
   skills: null as unknown as SkillsOut,
   skillsProps: [] as { reloadKey?: number }[],
   preview: null as unknown as PostingPreview,
+  codes: [] as string[],
 }));
 
 vi.mock("@/lib/api", () => api);
@@ -57,11 +60,20 @@ vi.mock("@/components/ui/toast", () => ({ useToast: () => toaster }));
 vi.mock("@/lib/use-permissions", () => ({
   usePermissions: () => permissions,
 }));
+// The team and approvals have their own tests in components/access.
+vi.mock("./job-people", () => ({ JobPeople: () => <section aria-label="Team stub" /> }));
 vi.mock("@/components/app-shell", () => ({
   PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
 vi.mock("@/components/role-type-badge", () => ({ RoleTypeBadge: () => null }));
-vi.mock("@/components/posting-window", () => ({ PostingWindowBanner: () => null }));
+vi.mock("@/components/posting-window", () => ({
+  PostingWindowBanner: ({ onClose, onRenew }: { onClose?: () => void; onRenew?: () => void }) => (
+    <>
+      {onClose ? <button type="button">Close stub</button> : null}
+      {onRenew ? <button type="button">Renew stub</button> : null}
+    </>
+  ),
+}));
 vi.mock("@/components/assessment-retention-panel", () => ({
   AssessmentRetentionPanel: () => null,
 }));
@@ -173,6 +185,9 @@ beforeEach(() => {
   api.apiPost.mockReset();
   api.apiGet.mockImplementation(async (path: string) => {
     if (path === "/jobs/job-1") return { ...JOB };
+    if (path === "/jobs/job-1/access") {
+      return { permissions: fixtures.codes, job_role: "recruiter", reach: "assigned" };
+    }
     if (path === "/companies/me/profile") return { company_name: "Acrm Corp" };
     if (path === "/api/v2/assessments/jobs/job-1/posting-preview") return fixtures.preview;
     throw new Error(`unexpected read ${path}`);
@@ -181,6 +196,9 @@ beforeEach(() => {
   fixtures.skills = skills();
   fixtures.preview = preview();
   fixtures.skillsProps = [];
+  fixtures.codes = [
+    "edit_job_description", "publish_job", "close_job", "view_candidate_ratings", "view_candidate_reports",
+  ];
 });
 
 function preview(overrides: Partial<PostingPreview> = {}): PostingPreview {
@@ -223,6 +241,52 @@ async function renderPage() {
   await screen.findByRole("heading", { level: 1, name: "Backend Engineer" });
   await screen.findByRole("region", { name: "Publish stub" });
 }
+
+/** Somebody else's answer for one read; every other read keeps its own. */
+function refuse(refused: string, status: number) {
+  const usual = api.apiGet.getMockImplementation() as (path: string) => Promise<unknown>;
+  api.apiGet.mockImplementation(async (path: string) => {
+    if (path === refused) throw Object.assign(new Error("Not found"), { status });
+    return usual(path);
+  });
+}
+
+describe("what this person may do on this job", () => {
+  it("offers only the controls the job's own answer allows, whatever the account holds", async () => {
+    fixtures.codes = ["edit_job_description"];
+    await renderPage();
+    expect(await screen.findByRole("button", { name: /Edit description/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Close stub" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Renew stub" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Candidates" })).toBeNull();
+  });
+
+  it.each(["/jobs/job-1", "/jobs/job-1/access"])(
+    "shows one clean not found when %s does not exist for them",
+    async (path) => {
+      refuse(path, 404);
+      render(<OrgJobDetailPage />);
+      expect(await screen.findByRole("heading", { level: 1, name: "Job not found" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Go to Jobs" }).getAttribute("href")).toBe("/org/jobs");
+      expect(screen.queryByRole("region", { name: "Team stub" })).toBeNull();
+      expect(screen.queryByText("Backend Engineer")).toBeNull();
+    }
+  );
+
+  it("says when the check itself failed, and asks again", async () => {
+    refuse("/jobs/job-1/access", 503);
+    await renderPage();
+    const alert = await screen.findByText(/could not be checked/);
+    expect(screen.queryByRole("button", { name: /Edit description/ })).toBeNull();
+    api.apiGet.mockImplementation(async (path: string) =>
+      path === "/jobs/job-1/access"
+        ? { permissions: ["edit_job_description"], job_role: null, reach: "company" }
+        : fixtures.preview
+    );
+    fireEvent.click(within(alert.parentElement as HTMLElement).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: /Edit description/ })).toBeTruthy();
+  });
+});
 
 describe("the job's sections", () => {
   it("has no tabs and no candidate table; it summarises and links to the Candidates page", async () => {

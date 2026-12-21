@@ -1,6 +1,7 @@
 // Sample staff, plans, purchases and support for the company and provider
 // portals. Spread into `createSeed()`, so nothing here may import `store.ts`.
 import type { SupportMessage } from "@/lib/types";
+import type { AccessState } from "./access";
 import type { Persona } from "./types";
 import type { AuditEntry, Kind, Ledger, Lot, Purchase, StaffMember, Workspace, WorkspaceState } from "./workspace";
 
@@ -67,6 +68,32 @@ export const WORKSPACE_PERSONAS: Persona[] = [
   { id: "p-staff-ceo", portal: "company", name: "Gita Sample", role: "CEO", email: "gita.sample@northwind.example", organisation: northwind, about: "Writes what the whole company needs from the people it hires." },
   { id: "p-staff-md", portal: "company", name: "Dev Sample", role: "MD", email: "dev.sample@northwind.example", organisation: northwind, about: "Writes the business view of who the company should hire." },
 ];
+
+/** Northwind asks for approval of its final decisions; the other companies ask for none. */
+export function accessSeed(daysAgo: (days: number) => string): AccessState {
+  const seat = (staffId: string, role: string, permissions: Record<string, boolean> = {}) => ({
+    id: `seat-${staffId}`, jobId: "job-backend", staffId, role, permissions, at: daysAgo(5), by: "Asha Sample",
+  });
+  return {
+    assignments: [
+      seat("p-recruiter", "recruiter"),
+      seat("p-manager", "hiring_manager", { download_reports: true }),
+      seat("p-staff-ceo", "ceo"),
+    ],
+    approvals: [
+      {
+        id: "ask-jane", jobId: "job-backend", applicationId: "app-jane-backend", workflow: "hiring_decision", sequence: 1, approverId: "p-owner",
+        requestedBy: "Arjun Sample", requestedAt: daysAgo(1), status: "pending", reason: null,
+      },
+    ],
+    policies: {
+      "co-northwind": {
+        requisition_approval_required: false, framework_approval_required: false, decision_approval_required: true, requester_may_approve: false,
+      },
+    },
+    limits: { "co-northwind": { recruiter: ["view_bgv_findings"] } },
+  };
+}
 
 export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => string): WorkspaceState {
   const member = (

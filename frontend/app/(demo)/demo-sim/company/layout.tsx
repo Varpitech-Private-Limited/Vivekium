@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { Briefcase, LayoutDashboard, Mail, Users } from "lucide-react";
+import { Briefcase, CheckCheck, LayoutDashboard, Mail, Users } from "lucide-react";
 
 import { useDemo } from "@/lib/demo-sim/store";
 import { findStaff, holds } from "@/lib/demo-sim/workspace";
@@ -26,6 +26,7 @@ export default function CompanyLayout({ children }: { children: React.ReactNode 
             { href: ROOT, label: "Overview", icon: LayoutDashboard, exact: true },
             { href: `${ROOT}/jobs`, label: "Jobs", icon: Briefcase },
             { href: `${ROOT}/candidates`, label: "Candidates", icon: Users },
+            { href: `${ROOT}/approvals`, label: "Approvals", icon: CheckCheck },
           ],
           holds(findStaff(state, state.session.company), "author_leadership_intelligence"),
         ),

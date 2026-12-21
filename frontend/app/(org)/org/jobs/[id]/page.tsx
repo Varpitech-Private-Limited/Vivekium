@@ -47,7 +47,7 @@
 // JD-edits card.
 
 import * as React from "react";
-import { Lock, Pencil } from "lucide-react";
+import { Lock, Pencil, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
@@ -64,11 +64,17 @@ import {
   type WorkMode,
 } from "@/lib/types";
 import { CAP } from "@/lib/permissions";
-import { usePermissions } from "@/lib/use-permissions";
+import { errorStatus } from "@/lib/job-access";
+import { useJobAccess } from "@/lib/use-job-access";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/app-shell";
 import { RoleTypeBadge } from "@/components/role-type-badge";
-import { ErrorState, LoadingRows } from "@/components/page-primitives";
+import {
+  EmptyState,
+  ErrorState,
+  InlineError,
+  LoadingRows,
+} from "@/components/page-primitives";
 import { JdDocument } from "@/components/jd-document";
 import {
   HiringTeamFields,
@@ -126,6 +132,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { JobPeople } from "./job-people";
 
 /*
  * WHY A FROZEN FIELD IS DISABLED IS THE SERVER'S SENTENCE. `frozen_reason`
@@ -255,11 +262,11 @@ export default function OrgJobDetailPage() {
   const params = useParams<{ id: string }>();
   const jobId = params.id;
   const { toast } = useToast();
-  const { can: hasCapability } = usePermissions();
+  // What this person may do on THIS job, not somewhere in the company.
+  const access = useJobAccess(jobId);
 
-  const canEditJd = hasCapability(CAP.editJobDescription);
-  const canDecide = hasCapability(CAP.decideProfile);
-  const canRenew = hasCapability(CAP.publishJob);
+  const canEditJd = access.can(CAP.editJobDescription);
+  const canClose = access.can(CAP.closeJob);
 
   const [job, setJob] = React.useState<Job | null>(null);
   // Distinguishes "the job has not arrived yet" from "the job could not be
@@ -268,6 +275,7 @@ export default function OrgJobDetailPage() {
   // description simply never appeared, and the toast that said why was long
   // gone by the time anyone looked.
   const [jobError, setJobError] = React.useState<string | null>(null);
+  const [notFound, setNotFound] = React.useState(false);
 
   // The one JD document, edited as one document.
   const [editingDoc, setEditingDoc] = React.useState(false);
@@ -372,10 +380,15 @@ export default function OrgJobDetailPage() {
 
   const loadJob = React.useCallback(async () => {
     setJobError(null);
+    setNotFound(false);
     try {
       const res = await apiGet<Job>(`/jobs/${jobId}`);
       acceptJob(res);
     } catch (e) {
+      if (errorStatus(e) === 404) {
+        setNotFound(true);
+        return;
+      }
       setJobError(
         e instanceof Error ? e.message : "This job could not be loaded."
       );
@@ -466,6 +479,25 @@ export default function OrgJobDetailPage() {
     }
   };
 
+  // One answer for a job that is gone, somebody else's, or not theirs to open.
+  if (notFound || access.missing) {
+    return (
+      <div>
+        <PageHeader title="Job not found" />
+        <EmptyState
+          icon={SearchX}
+          title="There is no job here for you"
+          description="The address may be wrong, or you are not on this job's team."
+          action={
+            <Button asChild variant="outline">
+              <Link href="/org/jobs">Go to Jobs</Link>
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
   const overridden = new Set(job?.overridden_sections ?? []);
   const jd = job ? jobJd(job) : {};
   const frozenDate = readableDate(setup?.frozen_at);
@@ -499,13 +531,27 @@ export default function OrgJobDetailPage() {
         }
       />
 
+      {access.error ? (
+        <InlineError
+          className="mb-6"
+          action={
+            <Button size="sm" variant="outline" onClick={access.reload}>
+              Try again
+            </Button>
+          }
+        >
+          What you may do on this job could not be checked, so some controls may be missing.{" "}
+          {access.error}
+        </InlineError>
+      ) : null}
+
       {job ? (
         <PostingWindowBanner
           job={job}
           className="mb-6"
-          onRenew={canRenew ? () => void renewPosting() : undefined}
+          onRenew={canClose ? () => void renewPosting() : undefined}
           renewing={renewing}
-          onClose={canRenew ? () => setCloseOpen(true) : undefined}
+          onClose={canClose ? () => setCloseOpen(true) : undefined}
           closing={closing}
         />
       ) : null}
@@ -959,6 +1005,7 @@ export default function OrgJobDetailPage() {
         <JobPublishCard
           jobId={job.id}
           job={job}
+          canPublish={access.can(CAP.publishJob)}
           reloadKey={checklistReloadKey}
           onSetup={setSetup}
           onPublished={() => {
@@ -967,9 +1014,11 @@ export default function OrgJobDetailPage() {
         />
       ) : null}
 
+      {job ? <JobPeople jobId={jobId} access={access} /> : null}
+
       {/* ── Candidates: a per-job summary; the table lives on the
           org-wide Candidates page, filtered to this job. ─────────────── */}
-      {job ? (
+      {job && access.can(CAP.viewCandidateRatings) ? (
         <section aria-labelledby="job-candidates-heading" className="mt-10 border-t border-border pt-8">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
             <div className="space-y-1">
@@ -986,11 +1035,13 @@ export default function OrgJobDetailPage() {
             </Button>
           </div>
           <PipelineFunnel jobId={jobId} reloadKey={reloadKey} />
-          <p className="mt-4 text-sm">
-            <Link className="font-medium underline" href={`/org/jobs/${jobId}/vhint`}>
-              V-HINT Analysis: job settings and candidates
-            </Link>
-          </p>
+          {access.can(CAP.viewCandidateReports) ? (
+            <p className="mt-4 text-sm">
+              <Link className="font-medium underline" href={`/org/jobs/${jobId}/vhint`}>
+                V-HINT Analysis: job settings and candidates
+              </Link>
+            </p>
+          ) : null}
         </section>
       ) : null}
     </div>

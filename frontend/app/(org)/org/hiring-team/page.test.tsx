@@ -116,12 +116,27 @@ describe("ownership and the audit log", () => {
   });
 });
 
+describe("role limits and approval rules", () => {
+  it("are offered to whoever may set access rules, and to nobody else", async () => {
+    session.granted = new Set(["view_staff", "assign_roles"]);
+    render(<StaffPage />);
+    expect(await screen.findByRole("tab", { name: "Role limits" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Approvals" })).toBeTruthy();
+    cleanup();
+    session.granted = new Set(["view_staff"]);
+    render(<StaffPage />);
+    await screen.findByRole("tab", { name: "Team" });
+    expect(screen.queryByRole("tab", { name: "Role limits" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Approvals" })).toBeNull();
+  });
+});
+
 describe("the edit form", () => {
   it("asks for no reporting line", async () => {
     api.apiPut.mockResolvedValue(MEMBER);
     render(<StaffPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "Edit" }))[0]);
-    expect(await screen.findByLabelText(/^Role/)).toBeTruthy();
+    expect(await screen.findByLabelText(/^Role(?! limits)/)).toBeTruthy();
     expect(screen.queryByLabelText("Reports to")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(api.apiPut).toHaveBeenCalled());
@@ -146,7 +161,7 @@ describe("the edit form", () => {
     render(<StaffPage />);
     expect((await screen.findAllByText("Group President")).length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
-    expect(await screen.findByLabelText(/^Role/)).toBeTruthy();
+    expect(await screen.findByLabelText(/^Role(?! limits)/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(api.apiPut).toHaveBeenCalled());
     expect(api.apiPut.mock.calls[0][1]).toMatchObject({ role: "ceo", role_title: "Group President" });

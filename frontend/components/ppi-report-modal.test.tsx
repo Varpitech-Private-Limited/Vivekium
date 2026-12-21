@@ -87,6 +87,7 @@ describe("PPIReportModal PDF export", () => {
 
     render(
       <PPIReportModal
+        can={() => true}
         open
         onOpenChange={() => undefined}
         linkId="link-1"
@@ -140,7 +141,7 @@ describe("PPIReportModal PDF export", () => {
       })
     );
     render(
-      <PPIReportModal open onOpenChange={() => undefined} linkId="link-1" candidateName="Fixture Candidate" />
+      <PPIReportModal can={() => true} open onOpenChange={() => undefined} linkId="link-1" candidateName="Fixture Candidate" />
     );
     fireEvent.click(await screen.findByRole("button", { name: /Download PDF/i }));
     await waitFor(() => expect(toastApi.toast).toHaveBeenCalledTimes(1));
@@ -172,6 +173,7 @@ describe("PPIReportModal PDF export", () => {
 
     render(
       <PPIReportModal
+        can={() => true}
         open
         onOpenChange={() => undefined}
         linkId="link-1"
@@ -205,6 +207,7 @@ describe("PPIReportModal PDF export", () => {
 
     render(
       <PPIReportModal
+        can={() => true}
         open
         onOpenChange={() => undefined}
         linkId="link-1"
@@ -248,6 +251,7 @@ describe("PPIReportModal PDF export", () => {
 
     render(
       <PPIReportModal
+        can={() => true}
         open
         onOpenChange={() => undefined}
         linkId="link-1"
@@ -282,6 +286,7 @@ describe("PPIReportModal PDF export", () => {
 
     render(
       <PPIReportModal
+        can={() => true}
         open
         onOpenChange={() => undefined}
         linkId="link-1"
@@ -311,7 +316,7 @@ describe("PPIReportModal PDF export", () => {
       pdf_blocked_reason: null,
     });
     render(
-      <PPIReportModal open onOpenChange={() => undefined} linkId="link-1" candidateName="Fixture Candidate" />
+      <PPIReportModal can={() => true} open onOpenChange={() => undefined} linkId="link-1" candidateName="Fixture Candidate" />
     );
     expect(await screen.findByText(G4_FALLBACK_NOTICE)).toBeTruthy();
   });
@@ -339,6 +344,7 @@ describe("PPIReportModal PDF export", () => {
 
     render(
       <PPIReportModal
+        can={() => true}
         open
         onOpenChange={() => undefined}
         linkId="link-1"

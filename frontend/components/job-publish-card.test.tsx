@@ -15,17 +15,9 @@ import type { Job } from "@/lib/types";
 
 const api = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn() }));
 const { apiGet, apiPost } = api;
-const perms = vi.hoisted(() => ({ held: new Set<string>(["publish_job"]) }));
 
 vi.mock("@/lib/api", () => api);
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
-vi.mock("@/lib/use-permissions", () => ({
-  usePermissions: () => ({
-    can: (cap: string) => perms.held.has(cap),
-    loading: false,
-    capabilities: [...perms.held],
-  }),
-}));
 
 import { JobPublishCard, type JobSetupStatus } from "./job-publish-card";
 
@@ -54,14 +46,13 @@ afterEach(cleanup);
 beforeEach(() => {
   apiGet.mockReset();
   apiPost.mockReset();
-  perms.held = new Set(["publish_job"]);
 });
 
 describe("JobPublishCard", () => {
   it("reads the checklist from the setup route and reports it upward", async () => {
     apiGet.mockResolvedValue(setup({ skills_saved: false }));
     const onSetup = vi.fn();
-    render(<JobPublishCard jobId="job-1" job={JOB} onSetup={onSetup} />);
+    render(<JobPublishCard canPublish jobId="job-1" job={JOB} onSetup={onSetup} />);
 
     await screen.findByText("Skills saved");
     expect(apiGet).toHaveBeenCalledWith("/api/v2/assessments/jobs/job-1/setup");
@@ -73,7 +64,7 @@ describe("JobPublishCard", () => {
   it("names the JD and the skills only", async () => {
     // A job publishes once its JD and skills are saved.
     apiGet.mockResolvedValue(setup());
-    render(<JobPublishCard jobId="job-1" job={JOB} />);
+    render(<JobPublishCard canPublish jobId="job-1" job={JOB} />);
 
     const checklist = await screen.findByRole("list", { name: "Publishing checklist" });
     const items = Array.from(checklist.querySelectorAll("li")).map((li) => li.textContent);
@@ -87,7 +78,7 @@ describe("JobPublishCard", () => {
     apiGet.mockResolvedValue(
       setup({ skills_saved: false, publish_blocked_reason: reason })
     );
-    render(<JobPublishCard jobId="job-1" job={JOB} />);
+    render(<JobPublishCard canPublish jobId="job-1" job={JOB} />);
 
     expect(await screen.findByText(reason)).toBeTruthy();
     const button = screen.getByRole("button", { name: /Publish job/ }) as HTMLButtonElement;
@@ -100,7 +91,7 @@ describe("JobPublishCard", () => {
       .mockResolvedValue(setup({ published: true }));
     apiPost.mockResolvedValue({ ...JOB });
     const onPublished = vi.fn();
-    render(<JobPublishCard jobId="job-1" job={JOB} onPublished={onPublished} />);
+    render(<JobPublishCard canPublish jobId="job-1" job={JOB} onPublished={onPublished} />);
 
     fireEvent.click(await screen.findByRole("button", { name: /Publish job/ }));
     await waitFor(() => expect(apiPost).toHaveBeenCalledWith("/jobs/job-1/publish"));
@@ -114,16 +105,15 @@ describe("JobPublishCard", () => {
   it("shows a publish refusal in the server's words", async () => {
     apiGet.mockResolvedValue(setup());
     apiPost.mockRejectedValue(new Error("You are not assigned to this job."));
-    render(<JobPublishCard jobId="job-1" job={JOB} />);
+    render(<JobPublishCard canPublish jobId="job-1" job={JOB} />);
 
     fireEvent.click(await screen.findByRole("button", { name: /Publish job/ }));
     expect(await screen.findByText("You are not assigned to this job.")).toBeTruthy();
   });
 
   it("offers no Publish control without the capability, and says so through the one notice", async () => {
-    perms.held = new Set();
     apiGet.mockResolvedValue(setup());
-    render(<JobPublishCard jobId="job-1" job={JOB} />);
+    render(<JobPublishCard canPublish={false} jobId="job-1" job={JOB} />);
 
     await screen.findByText("Skills saved");
     expect(screen.queryByRole("button", { name: /Publish job/ })).toBeNull();
@@ -134,7 +124,7 @@ describe("JobPublishCard", () => {
     apiGet.mockResolvedValue(
       setup({ published: true, skills_saved: false, ready_for_candidates: false })
     );
-    render(<JobPublishCard jobId="job-1" job={JOB} />);
+    render(<JobPublishCard canPublish jobId="job-1" job={JOB} />);
 
     expect(
       await screen.findByText(/cannot be invited to the assessment until the skills are saved again/)
@@ -145,7 +135,7 @@ describe("JobPublishCard", () => {
   it("shows no application link for a closed job", async () => {
     apiGet.mockResolvedValue(setup({ published: true }));
     render(
-      <JobPublishCard
+      <JobPublishCard canPublish
         jobId="job-1"
         job={{ ...JOB, closed_at: "2026-09-20T00:00:00Z" } as Job}
       />
