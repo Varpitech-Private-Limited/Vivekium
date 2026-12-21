@@ -8,21 +8,32 @@
 // * a role neither route serves reads as not available;
 // * a read that FAILED reads as a failure with a retry, never as a closed role.
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useParams: () => ({ job_uuid: "job-1" }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => router,
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/apply/job-1",
 }));
-vi.mock("@/lib/auth-context", () => ({
-  useAuth: () => ({ user: null, loading: false, refresh: vi.fn(), setSession: vi.fn() }),
+const session = vi.hoisted(() => ({
+  user: null as { role: string } | null,
+  loading: false,
+  refresh: vi.fn(),
+  setSession: vi.fn(),
 }));
+vi.mock("@/lib/auth-context", () => ({ useAuth: () => ({ ...session }) }));
 // The sign-in widget is not under test here, and the Firebase SDK refuses to
 // initialise without a real API key.
-vi.mock("@/components/apply-auth", () => ({ ApplyAuth: () => null }));
+vi.mock("@/components/apply-auth", () => ({
+  ApplyAuth: ({ onAuthed }: { onAuthed: () => void }) => (
+    <button type="button" onClick={onAuthed}>
+      Sign in stub
+    </button>
+  ),
+}));
 vi.mock("@/lib/firebase", () => ({ firebaseAuth: {} }));
 const http = vi.hoisted(() => ({ apiGet: vi.fn() }));
 vi.mock("@/lib/api", async () => {
@@ -36,6 +47,8 @@ import PublicApplyPage from "./page";
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  session.user = null;
+  session.loading = false;
 });
 
 const paths = () => http.apiGet.mock.calls.map(([path]) => String(path));
@@ -174,6 +187,53 @@ describe("the public JD's header and facts", () => {
     const logo = await screen.findByRole("img", { name: "Straft Studio logo" });
     expect(logo.getAttribute("src")).toBe("https://cdn.example.com/l.png");
     expect(screen.queryByText("SS")).toBeNull();
+  });
+});
+
+describe("a signed-in candidate", () => {
+  const JOB = { id: "job-1", title: "Data Engineer", jd_json: {} };
+
+  it("reads the job once and asks nothing the session provider already asked", async () => {
+    let jobArrives: (job: unknown) => void = () => {};
+    http.apiGet.mockImplementation(() => new Promise((resolve) => (jobArrives = resolve)));
+    session.loading = true;
+    const view = render(<PublicApplyPage />);
+    // The provider's /auth/me is answered while the job is still on its way.
+    session.loading = false;
+    session.user = { role: "candidate" };
+    view.rerender(<PublicApplyPage />);
+    await act(async () => jobArrives(JOB));
+    await screen.findByRole("heading", { level: 1, name: "Data Engineer" });
+    expect(paths()).toEqual(["/jobs/public/job-1"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /apply for this role/i }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
+    expect(String(router.push.mock.calls[0][0])).toContain("job-1");
+  });
+
+  it("confirms a sign-in made here with one question, then goes to the portal", async () => {
+    http.apiGet.mockResolvedValue(JOB);
+    session.setSession.mockImplementation((user) => (session.user = user));
+    const view = render(<PublicApplyPage />);
+    await screen.findByRole("heading", { level: 1, name: "Data Engineer" });
+    fireEvent.click(screen.getByRole("button", { name: /apply for this role/i }));
+    expect(router.push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in stub" }));
+    session.user = { role: "candidate" };
+    view.rerender(<PublicApplyPage />);
+    await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+    expect(paths()).toEqual(["/jobs/public/job-1"]);
+  });
+
+  it("asks a company account for a candidate one", async () => {
+    http.apiGet.mockResolvedValue(JOB);
+    session.user = { role: "recruiter" };
+    render(<PublicApplyPage />);
+    await screen.findByRole("heading", { level: 1, name: "Data Engineer" });
+    fireEvent.click(screen.getByRole("button", { name: /apply for this role/i }));
+    expect(screen.getByText(/signed in with a non-candidate account/)).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
   });
 });
 
