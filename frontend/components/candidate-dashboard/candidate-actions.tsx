@@ -16,7 +16,7 @@ import { Loader2, Send, Sparkles } from "lucide-react";
 import { apiGet, apiPost } from "@/lib/api";
 import type { MatchingTaskStatus, RankedCandidate } from "@/lib/types";
 import type { AiTransportState, CarriesAiActivity } from "@/lib/ai-activity";
-import { whenVisible } from "@/lib/visible-poll";
+import { backoffDelay, pollFailure, whenVisible } from "@/lib/visible-poll";
 import { VivekiumAiMark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -28,6 +28,12 @@ import {
 } from "@/components/matching-reasoning";
 
 type MatchingState = "idle" | "running" | "done" | "error";
+
+/** One poll period, longer after failures, then however long the tab stays hidden. */
+async function pause(failures = 0) {
+  await new Promise((resolve) => window.setTimeout(resolve, backoffDelay(1500, failures)));
+  await whenVisible();
+}
 
 /** Upload and AI matching for one job. */
 export function CandidateToolbar({
@@ -55,6 +61,9 @@ export function CandidateToolbar({
   const activityRef = React.useRef(activity);
   activityRef.current = activity;
 
+  // Which watch is current; one left behind stops asking and says nothing.
+  const watch = React.useRef(0);
+
   // A different job is a different run: never show one job's progress under
   // another's title.
   React.useEffect(() => {
@@ -62,9 +71,14 @@ export function CandidateToolbar({
     setMessage("");
     setProgress(null);
     setRunId("");
+    return () => {
+      watch.current += 1;
+    };
   }, [jobId]);
 
   const runMatching = async () => {
+    const ticket = ++watch.current;
+    let started = false;
     setState("running");
     setProgress(null);
     setRunId("");
@@ -73,7 +87,10 @@ export function CandidateToolbar({
       const res = await apiPost<{ candidate_count: number; task_id: string }>(
         `/matching/jobs/${jobId}/run`
       );
+      if (ticket !== watch.current) return;
+      started = true;
       setRunId(res.task_id);
+      let failures = 0;
       let finished = false;
       let finalState = "PENDING";
       // A degradation never un-happens within a run, and the terminal poll
@@ -82,9 +99,23 @@ export function CandidateToolbar({
       let degradedReasons: string[] = [];
       let latest = null as MatchingProgress | null;
       for (let attempt = 0; attempt < 240; attempt += 1) {
-        const status = await apiGet<MatchingTaskStatus & CarriesAiActivity>(
-          `/matching/jobs/${jobId}/tasks/${res.task_id}`
-        );
+        let status: MatchingTaskStatus & CarriesAiActivity;
+        try {
+          status = await apiGet<MatchingTaskStatus & CarriesAiActivity>(
+            `/matching/jobs/${jobId}/tasks/${res.task_id}`
+          );
+          failures = 0;
+        } catch (error) {
+          if (pollFailure(error) === "stop") throw error;
+          if (ticket !== watch.current) return;
+          // The run goes on without us: one unanswered read is not its end.
+          failures += 1;
+          setMessage("Status is unavailable right now. Trying again.");
+          await pause(failures);
+          if (ticket !== watch.current) return;
+          continue;
+        }
+        if (ticket !== watch.current) return;
         finalState = status.state;
         degraded = degraded || Boolean(status.degraded);
         for (const reason of status.degraded_reasons ?? []) {
@@ -122,8 +153,8 @@ export function CandidateToolbar({
           finished = true;
           break;
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 1500));
-        await whenVisible();
+        await pause();
+        if (ticket !== watch.current) return;
       }
       if (!finished) {
         throw new Error(
@@ -152,13 +183,16 @@ export function CandidateToolbar({
           : `${res.candidate_count} candidate${plural} checked and ready to review.`,
       });
     } catch (e) {
+      if (ticket !== watch.current) return;
       setState("error");
       // Ends the activity at once, so the last line of a failed run is not
       // left describing a step that is no longer running.
       activityRef.current.fail();
       setMessage(e instanceof Error ? e.message : "AI matching could not be started.");
       toast({
-        title: "Could not start matching",
+        title: started
+          ? "AI matching is not confirmed as complete"
+          : "Could not start matching",
         description: e instanceof Error ? e.message : undefined,
         variant: "destructive",
       });
