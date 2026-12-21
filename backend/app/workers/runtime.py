@@ -325,9 +325,14 @@ TENANT_OWNER_TABLES: dict[str, str] = {
     "purchase": "credit_purchases",
     "support_thread": "support_threads",
     "mailbox": "mailbox_connections",
+    "voice_answer": "voice_answers",
+    "recording": "video_recordings",
 }
 
-TenantOwnerKind = Literal["link", "job", "email_log", "purchase", "support_thread", "mailbox"]
+TenantOwnerKind = Literal[
+    "link", "job", "email_log", "purchase", "support_thread", "mailbox",
+    "voice_answer", "recording",
+]
 
 
 async def resolve_tenant_id(kind: TenantOwnerKind, entity_id: Any) -> uuid.UUID | None:

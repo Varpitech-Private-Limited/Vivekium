@@ -39,7 +39,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.db import new_engine
+from app.core.db import commit_before_model_calls, new_engine
 from app.services import email_sender_resolution as sender_resolution
 from app.services import platform_email
 from app.services.delivery_errors import (
@@ -52,7 +52,7 @@ from app.models import (
     Candidate,
     Tenant,
 )
-from app.workers.dispatch import dispatch
+from app.workers.dispatch import dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
 from app.workers.runtime import (
     TaskContext,
@@ -865,11 +865,7 @@ def run_matching(ctx: TaskContext, job_id: str):
 @task(
     name="pickready.draft_job_skills",
     queue=Queue.WAITING_PERSON,
-    rls="bypass",
-    rls_reason=(
-        "one tenant's work, not yet proven under tenant_worker_session (PLAN-p7 3.3 "
-        "converts only with a real-Postgres read-back test)"
-    ),
+    rls="tenant",
     max_attempts=2,
     backoff_seconds=5.0,
 )
@@ -895,27 +891,33 @@ def draft_job_skills(
     and the commit; a second attempt after a recorded failure stands down,
     because the state is no longer `drafting`.
 
-    RLS: bypass, like every task today; it reads and writes one tenant's job
-    and skills.
+    RLS: tenant. It reads and writes one tenant's job and skills.
     """
     from app.models.job import Job
     from app.services import skills
     from app.services.hiring import pipeline_halt, sutra
 
     async def _task():
-        async with _worker_session() as session:
+        tenant_id = await _resolve_tenant_id("job", job_id)
+        if tenant_id is None:
+            logger.info("job_setup.skills_job_gone job_id=%s", job_id)
+            return
+        async with _tenant_worker_session(tenant_id) as session:
             job = await session.get(Job, uuid.UUID(str(job_id)))
             if job is None:
                 logger.info("job_setup.skills_job_gone job_id=%s", job_id)
                 return
             try:
-                outcome = await skills.draft(
-                    session,
-                    job,
-                    mode=mode,
-                    confirm_overwrite=bool(confirm_overwrite),
-                    requested_by=uuid.UUID(str(requested_by)) if requested_by else None,
-                )
+                # REL-D12: no transaction is held across the model call; the
+                # writes re-check everything under the skills lock.
+                async with commit_before_model_calls(session):
+                    outcome = await skills.draft(
+                        session,
+                        job,
+                        mode=mode,
+                        confirm_overwrite=bool(confirm_overwrite),
+                        requested_by=uuid.UUID(str(requested_by)) if requested_by else None,
+                    )
             except sutra.SutraUnavailable:
                 await session.commit()
                 raise
@@ -1125,12 +1127,10 @@ def run_functional_assessment(link_id: str):
     from app.models.assessment import AssessmentConversation
     from app.models.candidate import JobCandidateLink
     from app.models.job import Job
-    from app.core.db import commit_before_model_calls
     from app.services import entitlements, locks
     from app.services.assessment_pipeline import persistence
     from app.services.coding_assessment import submissions as coding_submissions
     from app.services.functional_assessment import run_assessment
-    from app.workers.dispatch import dispatch_after_commit
 
     async def _task():
         # BEFORE the work, never after. A lease taken after the model calls
@@ -1225,24 +1225,37 @@ def run_functional_assessment(link_id: str):
 )
 def generate_vhint_analysis(link_id: str):
     """Write one V-HINT Analysis from the stored report. A draft that never
-    meets the rules raises: nothing is written and the job reads failed."""
-    from app.core.db import commit_before_model_calls
+    meets the rules raises: nothing is written and the job reads failed.
+
+    The lease is V-HINT's own and names the settings version. Scoring dispatches
+    this task while it still holds SCORING, so sharing that lease dropped a run
+    that started early; and a run for the previous version must not turn away
+    the one a settings change dispatched. A held lease therefore always means
+    another run is writing exactly this analysis."""
+    from app.models.candidate import JobCandidateLink
     from app.services import locks
-    from app.services.vhint import generation
+    from app.services.vhint import generation, job_settings
 
     async def _task():
         tenant_id = await _resolve_tenant_id("link", link_id)
         if tenant_id is None:
             logger.warning("vhint.link_missing link_id=%s", link_id)
             return
-        async with locks.lease(locks.SCORING, link_id) as acquired:
-            if not acquired:
-                logger.info("vhint.already_running link_id=%s", link_id)
+        async with _tenant_worker_session(tenant_id) as session:
+            link = await session.get(JobCandidateLink, uuid.UUID(str(link_id)))
+            # `generate` reads this same loaded row, so it writes the version
+            # the lease names even if the settings change meanwhile.
+            settings = None if link is None else await job_settings.get(session, link.job_id)
+            if settings is None or settings.locked_at is None:
+                logger.info("vhint.not_due link_id=%s", link_id)
                 return
-            async with _tenant_worker_session(tenant_id) as session:
+            async with locks.lease(locks.VHINT, f"{link_id}:{settings.version}") as acquired:
+                if not acquired:
+                    logger.info("vhint.already_running link_id=%s", link_id)
+                    return
                 # REL-D12: no transaction is held across the model call.
                 async with commit_before_model_calls(session):
-                    await generation.generate(session, uuid.UUID(str(link_id)))
+                    await generation.generate(session, link.id)
                 await session.commit()
     _run(_task())
 
@@ -1280,9 +1293,11 @@ def suggest_vhint_outcomes(job_id: str):
                 if not kpi_text:
                     # Recorded: the outcomes then carry "ai", not "kpi".
                     logger.warning("vhint.kpi_unreadable job_id=%s", job_id)
-            texts = await generation.suggest_outcomes(
-                session, job=job, job_grade=row.job_grade, kpi_text=kpi_text
-            )
+            # REL-D12: no transaction is held across the model call.
+            async with commit_before_model_calls(session):
+                texts = await generation.suggest_outcomes(
+                    session, job=job, job_grade=row.job_grade, kpi_text=kpi_text
+                )
             # Locked while the model was writing: the confirmed five stand.
             await session.refresh(row, with_for_update=True)
             if row.locked_at is not None:
@@ -1322,9 +1337,11 @@ def suggest_vhint_join_stay(job_id: str):
             if row is not None and row.locked_at is not None:
                 logger.info("vhint.suggest_join_stay_not_due job_id=%s", job_id)
                 return
-            offers = await generation.suggest_role_offer(
-                session, job=job, job_grade=row.job_grade if row else None
-            )
+            # REL-D12: no transaction is held across the model call.
+            async with commit_before_model_calls(session):
+                offers = await generation.suggest_role_offer(
+                    session, job=job, job_grade=row.job_grade if row else None
+                )
             # Locked while the model was writing: the confirmed inputs stand.
             if row is not None:
                 await session.refresh(row, with_for_update=True)
@@ -1593,9 +1610,16 @@ def remind_unsaved_skills():
     and the Hiring Manager's assignment scope. Somebody whose access was pinned
     off stops being mailed without anybody editing this task.
 
+    ONE COMMIT PER JOB holds the stamp and one tracked email per recipient, so
+    a delivery failure is retried for that one address by `send_email` and
+    nobody else is mailed again. The stamp is conditional, so of two sweeps
+    running at once only one sends.
+
     RLS: bypass, because it iterates every tenant.
     """
     from datetime import timedelta
+
+    from sqlalchemy import update
 
     from app.models.enums import UserStatus
     from app.models.job import SKILLS_DRAFT_DRAFTED, Job
@@ -1648,30 +1672,40 @@ def remind_unsaved_skills():
                     )
                     if decision.allowed and user.email:
                         recipients.append(user.email)
+                stamped = await session.execute(
+                    update(Job)
+                    .where(Job.id == job.id, Job.question_reminder_sent_at.is_(None))
+                    .values(question_reminder_sent_at=datetime.now(timezone.utc))
+                )
+                if not stamped.rowcount:
+                    await session.commit()
+                    continue
                 link = f"{get_settings().frontend_url}/org/jobs/{job.id}"
                 for email in recipients:
-                    await _send_email_async(
+                    dispatch_after_commit(
                         session,
-                        str(job.tenant_id),
-                        email,
-                        "outreach_direct",
-                        {
-                            "subject": f"Skills waiting to be saved, {job.title}",
-                            "body": (
-                                f"The skills for {job.title} were drafted and have "
-                                "not been saved. No candidate can be invited to the "
-                                "assessment until they are. Review them, change "
-                                f"anything that is wrong, and save them: {link}"
-                            ),
-                        },
+                        "pickready.send_email",
+                        args=[
+                            str(job.tenant_id),
+                            email,
+                            "outreach_direct",
+                            {
+                                "subject": f"Skills waiting to be saved, {job.title}",
+                                "body": (
+                                    f"The skills for {job.title} were drafted and have "
+                                    "not been saved. No candidate can be invited to the "
+                                    "assessment until they are. Review them, change "
+                                    f"anything that is wrong, and save them: {link}"
+                                ),
+                            },
+                        ],
                     )
-                job.question_reminder_sent_at = datetime.now(timezone.utc)
+                await session.commit()
                 reminded += 1
                 logger.info(
                     "job_setup.skills_reminder job_id=%s recipients=%d",
                     job.id, len(recipients),
                 )
-            await session.commit()
             logger.info("job_setup.skills_reminders_sent jobs=%d", reminded)
     _run(_task())
 
@@ -1686,7 +1720,6 @@ def remind_unsaved_skills():
     max_attempts=3,
 )
 def parse_resume(profile_id: str):
-    from app.core.db import commit_before_model_calls
     from app.services import resume_parsing
 
     async def _task():
@@ -1696,20 +1729,19 @@ def parse_resume(profile_id: str):
             async with commit_before_model_calls(session):
                 await resume_parsing.parse_resume(session, profile_id)
             logger.info("resume.parsed profile_id=%s", profile_id)
+            # AFTER the parse, which commits its own transaction, so both read
+            # the stored text. Separate tasks rather than inline, because an
+            # embedding or model outage must not turn a successful parse into a
+            # retried one. Through the outbox, because a lost send must not
+            # either: the ledger sweep sends it again, and the paid parse stands.
+            dispatch_after_commit(
+                session, "pickready.index_document", args=["resume", str(profile_id)]
+            )
+            dispatch_after_commit(
+                session, "pickready.yukti_score_profile", args=[str(profile_id)]
+            )
+            await session.commit()
     _run(_task())
-    # AFTER the parse, and as a SEPARATE dispatch. `resume_parsing` commits its
-    # own transaction, so by here `profiles.resume_text` is durable and the
-    # indexer reads the text that was actually stored rather than the text this
-    # invocation happened to hold. Separate rather than inline because indexing
-    # embeds, and an embedding provider outage must not turn a successful parse
-    # into a retried one: the resume is parsed either way, and the hourly sweep
-    # repairs an index write that never happened.
-    dispatch("pickready.index_document", args=["resume", str(profile_id)])
-    # Yukti reads the resume that was just stored, against every job it is
-    # applied to (PLAN-p2 3.8). After the commit for the same reason as the
-    # index: it reads the committed text. Separate, because a model outage in
-    # the reading must not turn a successful parse into a retried one.
-    dispatch("pickready.yukti_score_profile", args=[str(profile_id)])
 
 
 @task(
@@ -1733,7 +1765,6 @@ def yukti_score_profile(profile_id: str):
     second paid reading of the same resume. Dispatched by
     `pickready.parse_resume` after its commit, and by nothing else.
     """
-    from app.core.db import commit_before_model_calls
     from app.services import matching
 
     async def _task():
@@ -1781,7 +1812,6 @@ def index_document(source_type: str, source_id: str):
     draft, the resume may not be parsed yet. Raising on those would spend three
     attempts against a state that is not going to change on its own.
     """
-    from app.core.db import commit_before_model_calls
     from app.services.rag import index as rag_index
 
     async def _task():
@@ -2109,7 +2139,8 @@ def sweep_bgv_reminders():
             for row in rows:
                 if not row["candidate_email"]:
                     continue
-                dispatch(
+                dispatch_after_commit(
+                    session,
                     "pickready.send_email",
                     args=[
                         str(row["tenant_id"]),
@@ -2502,6 +2533,8 @@ def process_candidate_project(project_id: str):
     from app.services.projects import pipeline as project_pipeline
     from app.services.projects.repository import RepositoryUnavailable
 
+    # REL-D12: the claim and its heartbeat, not a row lock, keep a second
+    # delivery out, so the pipeline commits before GitHub and the model.
     pid = uuid.UUID(str(project_id))
 
     async def _beat():
@@ -2527,7 +2560,8 @@ def process_candidate_project(project_id: str):
                 return
             beat = asyncio.create_task(_beat())
             try:
-                project = await project_pipeline.process_project(session, pid)
+                async with commit_before_model_calls(session):
+                    project = await project_pipeline.process_project(session, pid)
                 await session.commit()
             except RepositoryUnavailable as exc:
                 await session.rollback()
@@ -2694,8 +2728,6 @@ def reconcile_assessment_credits():
     async def _task():
         from app.services import credit_reconciliation
 
-        from app.workers.dispatch import dispatch_after_commit
-
         async with _worker_session() as session:
 
             def _queue(link_id: str, hours_elapsed: int, stage_hours: int) -> None:
@@ -2753,7 +2785,8 @@ def send_credit_warning_email(tenant_id: str, level: int):
             average = await credits_service.average_credits_per_assessment(session, tid)
             estimate = credits_service.estimated_assessments_remaining(balance, average)
             stem_note = ""
-            dispatch(
+            dispatch_after_commit(
+                session,
                 "pickready.send_email",
                 args=[
                     tenant_id,
@@ -2770,6 +2803,7 @@ def send_credit_warning_email(tenant_id: str, level: int):
                     },
                 ],
             )
+            await session.commit()
             return {"sent": True, "level": level}
 
     return _run(_task())
@@ -2895,7 +2929,8 @@ def send_credit_invoice_email(purchase_id: str):
                 purchase, tenant,
                 await credit_packs.plan_name(session, purchase.pack_slug),
             )
-            dispatch(
+            dispatch_after_commit(
+                session,
                 "pickready.send_email",
                 args=[
                     str(purchase.tenant_id),
@@ -2933,6 +2968,7 @@ def send_credit_invoice_email(purchase_id: str):
                     ]
                 },
             )
+            await session.commit()
             return {"sent": True, "invoice": purchase.invoice_number}
 
     return _run(_task())
@@ -3060,7 +3096,9 @@ def send_bgv_inquiry(ctx: TaskContext, inquiry_id: str):
         async with _worker_session() as session:
             # Row lock: two queued sends of one inquiry run one after the
             # other, and the second sees `dispatched` and does nothing
-            # (SEC-D05); the lock holds until this task's commit.
+            # (SEC-D05). The lock holds until this session's own commit, which
+            # is why the send below has a session of its own: it commits its
+            # audit row before `dispatched` is written.
             inquiry = await session.get(
                 BGVInquiry, uuid.UUID(str(inquiry_id)), with_for_update=True
             )
@@ -3088,10 +3126,11 @@ def send_bgv_inquiry(ctx: TaskContext, inquiry_id: str):
             }
             now = datetime.now(timezone.utc)
             try:
-                await _send_email_async(
-                    session, None, inquiry.departmental_email,
-                    "bgv_inquiry", context,
-                )
+                async with _worker_session() as mail_session:
+                    await _send_email_async(
+                        mail_session, None, inquiry.departmental_email,
+                        "bgv_inquiry", context,
+                    )
             except PermanentDeliveryError as err:
                 inquiry.status = STATUS_DISPATCH_FAILED
                 inquiry.updated_at = now
@@ -3165,9 +3204,11 @@ def parse_bgv_reply(inquiry_id: str, raw_email_text: str):
 
             now = datetime.now(timezone.utc)
             try:
-                parsed = await bgv_service.parse_reply(
-                    raw_email_text, session=session
-                )
+                # REL-D12: no transaction is held across the model call.
+                async with commit_before_model_calls(session):
+                    parsed = await bgv_service.parse_reply(
+                        raw_email_text, session=session
+                    )
             except bgv_service.BGVParseError as exc:
                 inquiry.status = STATUS_PARSE_FAILED
                 inquiry.updated_at = now
@@ -3263,7 +3304,8 @@ def notify_support_message(thread_id: str, message_id: str):
                 if not (email or "").strip():
                     skipped += 1
                     continue
-                dispatch(
+                dispatch_after_commit(
+                    session,
                     "pickready.send_email",
                     args=[
                         # The staff notification is a PLATFORM email and
@@ -3284,6 +3326,9 @@ def notify_support_message(thread_id: str, message_id: str):
                     ],
                 )
                 notified += 1
+            # One commit for the whole fan-out: a failure queues nobody, so the
+            # retry never mails the same person twice.
+            await session.commit()
 
             logger.info(
                 "support.notified thread=%s side=%s notified=%d skipped=%d",

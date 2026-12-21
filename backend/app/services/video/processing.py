@@ -294,9 +294,9 @@ async def _fail(
 async def process_recording(session: AsyncSession, recording_id: uuid.UUID) -> None:
     """Drive one uploaded recording to `ready`. The worker task's whole body.
 
-    The session is a WORKER session (RLS bypassed); tenant scoping is by the
-    recording's own id. Commits at each state transition so a kill
-    mid-pipeline leaves a truthful status rather than a rolled-back lie.
+    The session is the recording's tenant worker session. Commits at each
+    state transition so a kill mid-pipeline leaves a truthful status rather
+    than a rolled-back lie.
     Recordings of the deleted interview kind take the same path: storing a
     recording has never been the step that reaches a scorer.
     """

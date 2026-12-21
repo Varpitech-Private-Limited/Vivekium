@@ -20,8 +20,7 @@ WHAT IT PROMISES
 - Idempotent: a redelivered message for a row that is no longer waiting does
   nothing, and each attempt uses its own Transcribe job name.
 
-It runs in the worker's bypass-RLS session (a background task operating on one
-named row), and every query names that row.
+It runs in the tenant's own RLS session, and every query names that row.
 """
 from __future__ import annotations
 
@@ -32,7 +31,8 @@ from datetime import datetime, timezone
 from app.core.config import get_settings
 from app.workers.registry import Queue, task
 from app.workers.runtime import (
-    worker_session as _worker_session,
+    resolve_tenant_id as _resolve_tenant_id,
+    tenant_worker_session as _tenant_worker_session,
     _run,
 )
 
@@ -42,11 +42,7 @@ logger = logging.getLogger(__name__)
 @task(
     name="pickready.transcribe_voice_answer",
     queue=Queue.WAITING_PERSON,
-    rls="bypass",
-    rls_reason=(
-        "one tenant's work, not yet proven under tenant_worker_session (PLAN-p7 3.3 "
-        "converts only with a real-Postgres read-back test)"
-    ),
+    rls="tenant",
     max_attempts=1,
     summary="Transcribe one spoken assessment answer and delete its audio.",
 )
@@ -69,7 +65,10 @@ def transcribe_voice_answer(voice_id: str):
 
     async def _task() -> None:
         settings = get_settings()
-        async with _worker_session() as session:
+        tenant_id = await _resolve_tenant_id("voice_answer", voice_id)
+        if tenant_id is None:
+            raise ValueError(f"voice answer {voice_id} not found")
+        async with _tenant_worker_session(tenant_id) as session:
             row = await session.get(VoiceAnswer, uuid.UUID(str(voice_id)))
             if row is None:
                 raise ValueError(f"voice answer {voice_id} not found")

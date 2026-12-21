@@ -45,7 +45,7 @@ variant needs an explicit unlock, and a task that dies between lock and unlock
 leaves the application unscorable until the connection is reaped.
 
 It must never be held across a model call: the cluster ends a session idle in
-a transaction for 60 s. SCORING, MATCHING and YUKTI_LINK guard runs that call
+a transaction for 60 s. SCORING, VHINT, MATCHING and YUKTI_LINK guard runs that call
 models, so they are taken as LEASES (`lease`, `try_lease`, REL-D12, at the end
 of this module); the xact lock remains for guards around database work only.
 
@@ -100,6 +100,10 @@ SKILLS = "job_skills.contract"
 #: start past the redispatch window or a retry must not pay for the same set
 #: twice. The subject is the `job_candidate_links.id`.
 QUESTIONS = "assessment_questions.generate"
+#: One V-HINT Analysis per APPLICATION and settings version at a time (a lease).
+#: Not SCORING: scoring dispatches V-HINT while it still holds that one. The
+#: subject is `<job_candidate_links.id>:<settings version>`.
+VHINT = "vhint.generate"
 #: One Yukti reading of a LINK at a time. The subject is the
 #: `job_candidate_links.id`. Two writers reach the same link independently: a
 #: job's matching run (`pickready.run_matching`, which holds MATCHING for the

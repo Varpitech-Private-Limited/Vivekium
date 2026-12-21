@@ -170,7 +170,9 @@ async def process_project(
     project.failure_code = None
     project.status_detail = "Your project is being analysed."
     project.updated_at = _now()
-    await session.flush()
+    # Committed: no transaction or row lock is held across GitHub or the model,
+    # and the heartbeat can touch the row.
+    await session.commit()
 
     telemetry: dict[str, Any] = dict(project.telemetry_json or {})
     telemetry["runs"] = int(telemetry.get("runs", 0)) + 1
@@ -317,9 +319,9 @@ async def process_project(
     telemetry["processing_ms"] = int((time.monotonic() - started) * 1000)
     project.telemetry_json = telemetry
     project.updated_at = _now()
-    await session.flush()
+    await session.commit()
 
-    # 6. Only NOW may the temporary originals go.
+    # 6. Only NOW, with the evidence durable, may the temporary originals go.
     await delete_intake_objects(session, project)
     return project
 

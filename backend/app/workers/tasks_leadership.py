@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 import uuid
 
+from app.core.db import commit_before_model_calls
 from app.workers.registry import Queue, task
 from app.workers.runtime import (
     worker_session as _worker_session,
@@ -68,7 +69,9 @@ def draft_leadership(user_id: str, tenant_id: str):
                     "message": profiles.NOT_A_LEADER,
                     "generated_by_ai": False,
                 }
-            outcome = await draft.draft_for(session, author)
+            # REL-D12: no transaction is held across the research or the draft.
+            async with commit_before_model_calls(session):
+                outcome = await draft.draft_for(session, author)
             # Spec 29: the event, never the text.
             await record_action(
                 session,

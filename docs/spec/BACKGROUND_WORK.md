@@ -29,7 +29,7 @@ from app.workers.dispatch import dispatch_after_commit
 handle = dispatch_after_commit(session, "pickready.run_matching", args=[str(job.id)])
 ```
 
-The handle comes back at once; the send runs from SQLAlchemy's `after_commit` through `core/after_commit.on_commit`. A rollback, or a session closed without committing, dispatches nothing. The task name, the backend and the JSON-ness of the arguments are checked at the call; a `DispatchError` from the send itself is logged at ERROR after the commit and never raised out of `commit()`. The call also adds a `background_jobs` row to the session (the outbox, section 10), so a lost send leaves a `queued` row that `pickready.sweep_background_jobs` re-drives. Optional keywords name the job for readers: `resource_type`, `resource_id`, `required_capability`, `owner_user_id`, and `idempotent=True` when the task is safe to run again after a lost worker. `await dispatch_once_after_commit(session, name, dedupe_key=..., ...)` is the same call with at most one active job per key, for a sweep that would otherwise stack a job per pass. A plain `dispatch()` (no session) writes no ledger row and is untracked. Never call it and then raise: the raise rolls the dispatch back. A callback registered inside a SAVEPOINT that rolls back is dropped with it. `tests/test_dispatch_after_commit_sweep.py` refuses a new bare `dispatch` in `app/api`, `services/proctoring` and `services/video`; its legacy allowlist is empty. A test inspecting a dispatch inside a transaction it rolls back reads `after_commit.pending_labels(session)`.
+The handle comes back at once; the send runs from SQLAlchemy's `after_commit` through `core/after_commit.on_commit`. A rollback, or a session closed without committing, dispatches nothing. The task name, the backend and the JSON-ness of the arguments are checked at the call; a `DispatchError` from the send itself is logged at ERROR after the commit and never raised out of `commit()`. The call also adds a `background_jobs` row to the session (the outbox, section 10), so a lost send leaves a `queued` row that `pickready.sweep_background_jobs` re-drives. Optional keywords name the job for readers: `resource_type`, `resource_id`, `required_capability`, `owner_user_id`, and `idempotent=True` when the task is safe to run again after a lost worker. `await dispatch_once_after_commit(session, name, dedupe_key=..., ...)` is the same call with at most one active job per key, for a sweep that would otherwise stack a job per pass. A plain `dispatch()` (no session) writes no ledger row and is untracked. A worker task follows the same rule: an email or a follow-up task leaves with the commit it belongs to, so SQS redelivering the first task never repeats it. Plain `dispatch()` remains only in the sweeps and the mailbox push, whose targets are safe to run again. Never call it and then raise: the raise rolls the dispatch back. A callback registered inside a SAVEPOINT that rolls back is dropped with it. `tests/test_dispatch_after_commit_sweep.py` refuses a new bare `dispatch` in `app/api`, `services/proctoring` and `services/video`; its legacy allowlist is empty. A test inspecting a dispatch inside a transaction it rolls back reads `after_commit.pending_labels(session)`.
 
 ### The three backends are three deployments
 
@@ -70,7 +70,7 @@ Each queue has its own concurrency cap and dead-letter queue (`infra/modules/que
 
 Delivery cannot wait behind an LLM chain because the two kinds of work do not share a queue. `backend/tests/test_email_delivery.py` asserts it against the registry rather than a hand-kept list.
 
-**Every task declares its RLS scope** (`rls="tenant"` or `"bypass"`, no default; a bypass carries `rls_reason`), checked by `tests/test_worker_tenant_session.py`.
+**Every task declares its RLS scope** (`rls="tenant"` or `"bypass"`, no default; a bypass carries `rls_reason`), checked by `tests/test_worker_tenant_session.py`. `resolve_tenant_id` finds the tenant of a task dispatched with a row id. `draft_job_skills`, `transcribe_voice_answer` and `process_assessment_video` run under the tenant scope since 2026-12-22; `execute_coding_submission` stays on bypass until it goes with the sandbox (Q-25).
 
 ## 4. Retries have exactly one owner
 
@@ -80,6 +80,10 @@ Delivery cannot wait behind an LLM chain because the two kinds of work do not sh
 - **The ceiling belongs to the platform** (the function timeout, the Fargate `stopTimeout`); the retry loop lives inside the invocation that gets killed, so a task that outran its budget is not retried.
 - **A final failure is re-raised**, so the worker reports that message as failed and SQS retries and then dead-letters it.
 - Delivery keeps its operator knob: `max_attempts_setting="delivery_max_retries"` is resolved at run time.
+
+**A run never holds a transaction across a vendor call (REL-D12).** The cluster ends a session idle in a transaction for 60 seconds, and the paid work goes with it. A task that calls a model runs inside `commit_before_model_calls`, and the web research commits before its searches the same way. Exclusivity then comes from a lease (`services/locks`) or, for a candidate project, from its claim and heartbeat, never from a row lock. The V-HINT lease is its own and names the settings version: scoring dispatches V-HINT before it releases the scoring lease, and a settings change dispatches a new version while the old one may still be writing.
+
+**An uncertain send is finished, not failed.** When the connection dropped while the message was being handed over, the provider may have it. `send_security_email` returns `uncertain`, because a failed message is offered again and would send a second code.
 
 ## 5. Where a task actually runs
 
