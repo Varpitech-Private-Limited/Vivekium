@@ -5,15 +5,14 @@ WHY THIS IS NOT MORE OF `verification/contradiction.py`
 That module answers one question for the loop: is this OUTPUT sound enough to
 ship, expressed as a `Verdict` whose confidence is arithmetic over finding
 severity. This module answers a different one: two SOURCES disagree, how much
-does it matter, and what must happen next. Four of the six pairs it watches are
-not about a candidate's output at all -- a JD against a hiring manager's SWOT,
-a scoring conclusion against the evidence under it, a report draft against the
-state it was drafted from.
+does it matter, and what must happen next. Some of the pairs it watches are
+not about a candidate's output at all -- a scoring conclusion against the
+evidence under it, a report draft against the state it was drafted from.
 
 Folding those into `verify_consistency` would have given one function two
 return contracts and two severity scales, and the second one would have been
 discovered by whoever first read a `Verdict.confidence` that had quietly started
-counting a JD/SWOT mismatch. So the existing detector is REUSED, not copied:
+counting a draft/state mismatch. So the existing detector is REUSED, not copied:
 `verify_consistency` still owns the resume/validation and resume/answers checks
 exactly as it always has, with its thresholds and its posture unchanged, and
 this module lifts its findings onto the contradiction scale.
@@ -102,7 +101,6 @@ PHASE_CONVERSATIONAL = "conversational"
 PHASE_POST_CONVERSATION = "post_conversation"
 
 # ── The pairs of sources this watches (spec 14) ──────────────────────────────
-AXIS_JD_VS_SWOT = "jd_vs_swot"
 AXIS_RESUME_VS_VALIDATION = "resume_vs_validation"
 AXIS_RESUME_VS_ANSWERS = "resume_vs_answers"
 AXIS_ANSWERS_ACROSS_TURNS = "answers_across_turns"
@@ -316,62 +314,6 @@ def _from_cross_source(verdict: base.Verdict, *, phase: str) -> list[Contradicti
     return lifted
 
 
-def _jd_versus_swot(
-    *,
-    jd_requirements: Sequence[str],
-    swot_requirements: Sequence[str],
-    swot_dismissed: Sequence[str],
-    phase: str,
-) -> list[Contradiction]:
-    """Bodha's reading of the role against the JD it was read from.
-
-    A hiring manager naming something the JD does not is NORMAL and is most of
-    the value of the intake, so it is MINOR at worst. A hiring manager dismissing
-    something the JD states as a requirement is MATERIAL: the matrix Sutra
-    generates is downstream of both, and building it while the two disagree
-    produces criteria every candidate on the job is then graded against.
-    """
-    found: list[Contradiction] = []
-    jd = _terms(jd_requirements)
-    dismissed = _terms(swot_dismissed) & jd
-    for term in sorted(dismissed):
-        found.append(
-            Contradiction(
-                axis=AXIS_JD_VS_SWOT,
-                severity=MATERIAL,
-                location=f"requirements.{term}",
-                detail=(
-                    f"the job description requires {term} and the reporting "
-                    "authority's intake set it aside"
-                ),
-                recommendation=(
-                    f"confirm with the hiring manager whether {term} is a "
-                    "requirement before the job's skills are saved; do not drop it "
-                    "and do not keep it on one source's word"
-                ),
-                actions=actions_for(MATERIAL, phase=phase),
-            )
-        )
-
-    added = _terms(swot_requirements) - jd
-    for term in sorted(added):
-        found.append(
-            Contradiction(
-                axis=AXIS_JD_VS_SWOT,
-                severity=MINOR,
-                location=f"requirements.{term}",
-                detail=(
-                    f"{term} came from the intake and does not appear in the "
-                    "job description"
-                ),
-                recommendation=(
-                    f"treat {term} as context the hiring manager added, not as "
-                    "a discrepancy"
-                ),
-                actions=actions_for(MINOR, phase=phase),
-            )
-        )
-    return found
 
 
 def _answers_across_turns(
@@ -551,10 +493,6 @@ def detect(
     validation_experience_years: Any = None,
     claimed_skills: Sequence[str] = (),
     unanswered_skills: Sequence[str] = (),
-    # jd vs swot
-    jd_requirements: Sequence[str] = (),
-    swot_requirements: Sequence[str] = (),
-    swot_dismissed: Sequence[str] = (),
     # answers across turns
     turn_claims: Sequence[Mapping[str, Any]] = (),
     # conclusions vs evidence
@@ -565,8 +503,7 @@ def detect(
 ) -> ContradictionReport:
     """Every axis in spec 14, in one pass, with the work each one obliges.
 
-    Every input is optional because the axes fire at different moments: JD
-    against SWOT during job setup, answers against each other mid-conversation,
+    Every input is optional because the axes fire at different moments: answers against each other mid-conversation,
     draft against state at synthesis. A caller supplies what it holds, and an
     axis with no inputs contributes nothing rather than a false clean bill.
     """
@@ -581,14 +518,6 @@ def detect(
                 claimed_skills=claimed_skills,
                 unanswered_skills=unanswered_skills,
             ),
-            phase=phase,
-        )
-    )
-    found.extend(
-        _jd_versus_swot(
-            jd_requirements=jd_requirements,
-            swot_requirements=swot_requirements,
-            swot_dismissed=swot_dismissed,
             phase=phase,
         )
     )

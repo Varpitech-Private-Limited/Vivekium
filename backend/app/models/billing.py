@@ -231,11 +231,16 @@ class BillingPlan(Base):
     #: Reports, each one V-HINT Analysis with its BGV section (one credit, V-39).
     reports: Mapped[int] = mapped_column(Integer, nullable=False)
     price_inr: Mapped[int] = mapped_column(Integer, nullable=False)
-    #: A one-time plan (Trial) can be bought once per company.
+    #: A one-time plan (the Trial, shown as First Time Purchase) can be bought
+    #: once per company, ever.
     one_time: Mapped[bool] = mapped_column(Boolean, nullable=False)
     popular: Mapped[bool] = mapped_column(Boolean, nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: Days the reports stay spendable, for a plan that overrides the
+    #: three-month roll-over. Only the Trial has one (30); NULL means the
+    #: calendar-month rule (`CREDIT_VALIDITY_MONTHS`).
+    validity_days: Mapped[int | None] = mapped_column(Integer)
 
     @property
     def gst_inr(self) -> int:
@@ -316,6 +321,9 @@ class CreditPurchase(Base, UUIDPKMixin, CreatedAtMixin):
     #: invoice renderer exists: a customer re-downloading a two-year-old
     #: invoice must see the terms they actually bought under, not today's.
     credit_validity_months: Mapped[int | None] = mapped_column(Integer)
+    #: The Trial's term in days, as sold. When set it is the term and months is
+    #: NULL; see `credit_packs.validity_phrase`.
+    credit_validity_days: Mapped[int | None] = mapped_column(Integer)
 
 
 # ── Credit lots: FIFO draw-down with expiry (change request 25) ──────────────

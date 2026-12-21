@@ -39,12 +39,12 @@ from app.api import (
     job_status,
     jobs,
     matching,
-    outreach,
     pipeline,
     portal,
     proctoring,
     provider,
     report_access,
+    search,
     ses_events,
     support,
     telemetry,
@@ -201,7 +201,6 @@ app.include_router(jobs.router, prefix=f"{API_PREFIX}/jobs", tags=["jobs"])
 app.include_router(job_status.router, prefix=f"{API_PREFIX}/job-status", tags=["job-status"])
 app.include_router(candidates.router, prefix=f"{API_PREFIX}/candidates", tags=["candidates"])
 app.include_router(matching.router, prefix=f"{API_PREFIX}/matching", tags=["matching"])
-app.include_router(outreach.router, prefix=f"{API_PREFIX}/outreach", tags=["outreach"])
 app.include_router(dashboard.router, prefix=f"{API_PREFIX}/dashboard", tags=["dashboard"])
 app.include_router(portal.router, prefix=f"{API_PREFIX}/portal", tags=["portal"])
 app.include_router(telemetry.router, prefix=f"{API_PREFIX}/telemetry", tags=["telemetry"])
@@ -212,6 +211,8 @@ app.include_router(emails.router, prefix=f"{API_PREFIX}/emails", tags=["emails"]
 app.include_router(ses_events.router, prefix=API_PREFIX, tags=["ses-events"])
 # Company mailboxes: OAuth to Google Workspace / Microsoft 365 (I-20, 2026-12-14).
 app.include_router(mailboxes.router, prefix=f"{API_PREFIX}/mailboxes", tags=["mailboxes"])
+# The company workspace header search (W-71).
+app.include_router(search.router, prefix=f"{API_PREFIX}/search", tags=["search"])
 app.include_router(pipeline.router, prefix=f"{API_PREFIX}/pipeline", tags=["pipeline"])
 app.include_router(provider.router, prefix=f"{API_PREFIX}/provider", tags=["provider"])
 # Business Development Portal, the fourth portal (/bd in the UI and the API).
@@ -292,9 +293,8 @@ app.include_router(uploads.router, prefix=f"{API_PREFIX}/uploads", tags=["upload
 app.include_router(
     assessment_reports.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
 )
-# Job setup (Vivekium release): the setup checklist, the Skills step and the
-# Job SWOT routes, moved out of `assessments` under the same prefix so every
-# URL is unchanged.
+# Job setup (Vivekium release): the setup checklist, the posting preview and
+# the Skills step, under the `assessments` prefix those URLs always had.
 app.include_router(job_setup.router, prefix="/api/v2/assessments", tags=["assessments-v2"])
 app.include_router(vhint.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
 # AI feedback (W-41): the company side beside the Analysis, the developers'

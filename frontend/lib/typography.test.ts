@@ -91,9 +91,11 @@ describe("the component roles", () => {
     expect(rule("type-section-title")).toMatch(/font-editorial/);
   });
 
-  it("running text on the public site keeps a readable measure", () => {
-    expect(rule("type-lead")).toMatch(/max-w-/);
-    expect(rule("type-prose-lg")).toMatch(/max-w-/);
+  it("running text runs the full container width (owner, W-70)", () => {
+    for (const name of ["type-prose", "type-lead", "type-prose-lg", "type-section-title"]) {
+      expect(rule(name), name).not.toMatch(/max-w-/);
+    }
+    expect(rule("type-section-title")).not.toMatch(/balance/);
   });
 });
 

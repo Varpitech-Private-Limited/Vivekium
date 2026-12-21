@@ -110,7 +110,7 @@ def test_the_role_description_and_the_requirement_evidence_nothing():
     """They are the hiring side's account of the ROLE. If either could
     corroborate a person, every candidate's confidence would rise the moment a
     hiring manager wrote a requirement down."""
-    for key in (ledger.SOURCE_JD, ledger.SOURCE_SWOT):
+    for key in (ledger.SOURCE_JD, evidence_confidence.SOURCE_REQUIREMENT):
         entry = next(
             source
             for source in evidence_confidence.SOURCE_REGISTRY
@@ -133,7 +133,7 @@ def test_a_requirement_on_its_own_is_still_insufficient():
     so a line that carries only that carries nothing."""
     assert (
         evidence_confidence.confidence_word(
-            [ledger.SOURCE_SWOT, ledger.SOURCE_JD]
+            [evidence_confidence.SOURCE_REQUIREMENT, ledger.SOURCE_JD]
         )
         == evidence_confidence.CONFIDENCE_INSUFFICIENT
     )
@@ -213,9 +213,9 @@ def test_an_unrecognised_source_never_manufactures_corroboration():
 
 def test_describe_names_only_sources_that_were_actually_present():
     described = evidence_confidence.describe(
-        [ledger.SOURCE_ANSWER, ledger.SOURCE_SWOT, "linkedin"]
+        [ledger.SOURCE_ANSWER, evidence_confidence.SOURCE_REQUIREMENT, "linkedin"]
     )
-    assert described.sources == (ledger.SOURCE_ANSWER, ledger.SOURCE_SWOT)
+    assert described.sources == (ledger.SOURCE_ANSWER, evidence_confidence.SOURCE_REQUIREMENT)
     assert described.confidence == evidence_confidence.CONFIDENCE_MODERATE
     assert described.labels == ("Assessment responses", "Hiring manager defined requirement")
 
@@ -228,7 +228,7 @@ def test_the_word_and_the_sources_beside_it_come_from_one_pass():
         (ledger.SOURCE_RESUME,),
         (ledger.SOURCE_RESUME, ledger.SOURCE_ANSWER),
         (ledger.SOURCE_VALIDATION, evidence_confidence.SOURCE_BGV),
-        (ledger.SOURCE_SWOT,),
+        (evidence_confidence.SOURCE_REQUIREMENT,),
     ):
         described = evidence_confidence.describe(kinds)
         assert described.confidence == evidence_confidence.confidence_word(
@@ -255,7 +255,7 @@ _ALL_KINDS = (
     ledger.SOURCE_ANSWER,
     ledger.SOURCE_VALIDATION,
     ledger.SOURCE_MEMORY,
-    ledger.SOURCE_SWOT,
+    evidence_confidence.SOURCE_REQUIREMENT,
     ledger.SOURCE_JD,
     evidence_confidence.SOURCE_BGV,
 )

@@ -242,7 +242,6 @@ PROTECTED_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("PATCH", "/jobs/{job_id}/nice-to-have", caps.EDIT_NICE_TO_HAVE_SKILLS),
     ("PATCH", "/jobs/{job_id}/behavioural", caps.EDIT_BEHAVIOURAL_COMPETENCIES),
     ("PATCH", "/jobs/{job_id}/philosophy", caps.EDIT_JOB_PHILOSOPHY),
-    ("PATCH", "/jobs/{job_id}/swot", caps.EDIT_SWOT),
     ("PATCH", "/jobs/{job_id}/rubrics", caps.EDIT_EVALUATION_RUBRICS),
     ("GET", "/jobs/{job_id}/candidates", caps.VIEW_REVIEW_SCREEN),
     ("GET", "/jobs/{job_id}/reports", caps.VIEW_CANDIDATE_REPORTS),
@@ -643,7 +642,8 @@ def test_hiring_manager_edits_criteria_until_the_lock_not_until_finalization(
     the contract, and they lock at the FIRST CANDIDATE START. Finalization and
     publication alone freeze nothing, so an unlocked job's criteria stay the
     Hiring Manager's to correct. The rule this replaces refused them from
-    FINALIZED on, which also refused every SWOT edit once skills were saved."""
+    FINALIZED on, which also refused every job-philosophy edit once skills
+    were saved."""
     client = _client(_jobs(state))
     for capability in sorted(caps.HIRING_MANAGER_CONTROLLED - {caps.FINALIZE_ROLE_DEFINITION}):
         method, path = ROUTE_FOR_CAPABILITY[capability]
@@ -651,8 +651,8 @@ def test_hiring_manager_edits_criteria_until_the_lock_not_until_finalization(
 
 
 def test_the_lock_refuses_the_contract_capabilities_and_nothing_else() -> None:
-    """A started assessment locks exactly what writes the contract. The SWOT
-    and the job philosophy stay editable: the contract is the immutable
+    """A started assessment locks exactly what writes the contract. The job
+    philosophy stays editable: the contract is the immutable
     snapshot, whatever happens to the documents it was drafted from."""
     client = _client(_jobs(JobLifecycleState.PUBLISHED.value, locked=True))
     for capability in sorted(caps.HIRING_MANAGER_CONTROLLED - {caps.FINALIZE_ROLE_DEFINITION}):
@@ -768,7 +768,6 @@ INTERVIEW_MANAGER_MUST_NOT: tuple[str, ...] = (
     caps.EDIT_NICE_TO_HAVE_SKILLS,
     caps.EDIT_BEHAVIOURAL_COMPETENCIES,
     caps.EDIT_JOB_PHILOSOPHY,
-    caps.EDIT_SWOT,
     caps.EDIT_EVALUATION_RUBRICS,
     caps.PUBLISH_JOB,
     caps.UPDATE_PIPELINE_STATUS,
@@ -1088,6 +1087,9 @@ def test_the_interview_manager_holds_only_what_section_13_grants() -> None:
         # may say whether it was accurate. Reads nothing more, changes nothing
         # in the pipeline; migration 0150 seeds it.
         caps.GIVE_AI_FEEDBACK,
+        # Owner 2026-12-21 (W-70): every company user connects their own
+        # mailbox. It touches nobody else's data and no pipeline state.
+        caps.CONNECT_OWN_MAILBOX,
     }
     for capability in INTERVIEW_MANAGER_MUST_NOT:
         assert not caps.DEFAULT_PERMISSION_MATRIX[Role.interview_manager].get(
@@ -1294,11 +1296,12 @@ def test_the_leadership_roles_write_nothing_in_the_matrix() -> None:
 
 def test_a_leaders_only_write_is_their_own_leadership_input() -> None:
     """Owner 2026-12-20 (W-54), over the whole grant matrix: everything else a
-    leader holds is a `view_` capability."""
+    leader holds is a `view_` capability, except their own mailbox (W-70,
+    2026-12-21), which writes nothing of the company's."""
     for role in (Role.ceo, Role.md, Role.functional_head):
         held = {cap for cap, allowed in caps.DEFAULT_PERMISSION_MATRIX[role].items() if allowed}
         writes = {capability for capability in held if not capability.startswith("view_")}
-        assert writes == {caps.AUTHOR_LEADERSHIP_INTELLIGENCE}, role.value
+        assert writes == {caps.AUTHOR_LEADERSHIP_INTELLIGENCE, caps.CONNECT_OWN_MAILBOX}, role.value
 
 
 def test_the_recruitment_manager_carries_the_hr_managers_cells() -> None:

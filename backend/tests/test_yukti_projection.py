@@ -82,40 +82,6 @@ def test_malformed_tag_storage_reads_as_no_tags(stored) -> None:
     assert projection.evidence_tags(stored, NAMES) == []
 
 
-# ── Email strengths ──────────────────────────────────────────────────────────
-
-
-def test_an_email_prompt_receives_evidenced_skill_names_only() -> None:
-    tags = [
-        _skill(PYTHON),
-        _skill(KAFKA, "negative"),
-        {"kind": "role_fit", "text": "Payments platform owner", "polarity": "positive"},
-        _skill(SQL),
-        _skill(PYTHON),
-    ]
-    assert projection.strengths_for_prompt(tags, NAMES) == ["Python", "SQL"]
-
-
-def test_the_skill_list_reads_as_prose() -> None:
-    assert projection.skill_list_phrase([]) is None
-    assert projection.skill_list_phrase(["Python"]) == "Python"
-    assert projection.skill_list_phrase(["Python", "SQL"]) == "Python and SQL"
-    assert projection.skill_list_phrase(["Python", "SQL", "Kafka"]) == "Python, SQL and Kafka"
-
-
-def test_the_email_strengths_prose_names_skills_and_nothing_else() -> None:
-    from app.api import emails
-    from app.services import generation_sufficiency
-
-    link = SimpleNamespace(evidence_tags_json=[_skill(PYTHON), _skill(SQL)])
-    assert emails._strengths_prose(link, NAMES) == "- Evidenced on the resume: Python and SQL"
-    empty = SimpleNamespace(evidence_tags_json=[])
-    assert (
-        emails._strengths_prose(empty, NAMES)
-        == generation_sufficiency.GENERIC_STRENGTHS_PLACEHOLDER
-    )
-
-
 # ── Words ────────────────────────────────────────────────────────────────────
 
 
@@ -156,7 +122,7 @@ def _all_lines() -> list[str]:
         "contract_digest": "d-now",
         "components_present": list(config.COMPONENTS),
         "validation_parts": {"ctc": "Above range", "notice": "Serving notice",
-                             "documents": "Some documents pending"},
+                             "documents": "Some documents available"},
         "last_attempt_failed": "model_unavailable",
     }
     lines: list[str] = []
@@ -204,12 +170,12 @@ def test_the_answers_line_uses_the_recruiter_columns_words() -> None:
     lines = projection.provenance_words(
         status="scored", failure_reason=None,
         provenance={"validation_parts": {"ctc": "Above range", "notice": "Immediate",
-                                         "documents": "All documents ready"}},
+                                         "documents": "All documents available"}},
         assessed=False, must_have_failed=False, weight_pct=70, applied=True,
     )
     assert (
         "Application answers: expected pay above range, available immediately "
-        "and all documents ready." in lines
+        "and all documents available." in lines
     )
 
 

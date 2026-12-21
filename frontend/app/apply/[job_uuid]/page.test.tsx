@@ -122,3 +122,71 @@ describe("the posting's internal skill tiers", () => {
   });
 
 });
+
+// Owner walkthrough 2026-12-21: compensation and location on every JD, no
+// "At a glance" box, the company's logo (else its initials) in the header,
+// and the hiring team never on the page.
+describe("the public JD's header and facts", () => {
+  const JOB = {
+    id: "job-1",
+    title: "AI Engineer",
+    company_name: "Straft Studio",
+    department: "AI",
+    jd_markdown: "Build the retrieval layer.",
+    jd_json: { reporting_to: "Team Lead" },
+    grade: "Junior",
+    pay_min_inr: 600000,
+    pay_max_inr: 900000,
+    work_mode: "Hybrid",
+    work_location: "Chennai",
+    experience_min_years: 1,
+    experience_max_years: 3,
+    // A payload that leaked the team must still not render it.
+    hiring_team: [{ role: "recruiter", name: "Arjun Mehta", email: "arjun@example.com" }],
+  };
+
+  it("shows one facts row with the level, the pay, the location and the band", async () => {
+    http.apiGet.mockResolvedValueOnce(JOB);
+    render(<PublicApplyPage />);
+    const facts = await screen.findByLabelText("Job facts");
+    expect(within(facts).getAllByRole("term").map((t) => t.textContent)).toEqual([
+      "Level", "Compensation", "Location", "Experience",
+    ]);
+    expect(facts.textContent).toContain("Junior");
+    expect(facts.textContent).toContain("₹6,00,000 to ₹9,00,000 a year");
+    expect(facts.textContent).toContain("Hybrid, Chennai");
+    expect(facts.textContent).toContain("1 to 3 years");
+    expect(screen.queryByText(/At a glance/i)).toBeNull();
+    expect(screen.queryByText("Arjun Mehta")).toBeNull();
+    expect(document.body.textContent).not.toContain("arjun@example.com");
+  });
+
+  it("shows the logo when the company has one, else its initials", async () => {
+    http.apiGet.mockResolvedValueOnce(JOB);
+    render(<PublicApplyPage />);
+    await screen.findByLabelText("Job facts");
+    expect(screen.getByText("SS")).toBeTruthy();
+    expect(screen.queryByRole("img", { name: "Straft Studio logo" })).toBeNull();
+    cleanup();
+
+    http.apiGet.mockResolvedValueOnce({ ...JOB, company_logo_url: "https://cdn.example.com/l.png" });
+    render(<PublicApplyPage />);
+    const logo = await screen.findByRole("img", { name: "Straft Studio logo" });
+    expect(logo.getAttribute("src")).toBe("https://cdn.example.com/l.png");
+    expect(screen.queryByText("SS")).toBeNull();
+  });
+});
+
+// Owner 2026-12-21: a signed-out visitor never sees the application form here.
+describe("the Apply tab for a signed-out visitor", () => {
+  it("asks them to sign in and renders no application form", async () => {
+    http.apiGet.mockResolvedValueOnce({ id: "job-1", title: "Data Engineer", jd_json: {} });
+    render(<PublicApplyPage />);
+    await screen.findByRole("heading", { level: 1, name: "Data Engineer" });
+    fireEvent.click(screen.getByRole("button", { name: /apply for this role/i }));
+    expect(screen.getByText("Sign in to apply")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
+    expect(screen.queryByText(/current ctc/i)).toBeNull();
+    expect(screen.queryByText(/document readiness/i)).toBeNull();
+  });
+});

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from io import BytesIO
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -106,42 +105,28 @@ async def settle_charge(
 
 
 def render_charge_invoice_pdf(charge: BillingTransaction, tenant: Tenant) -> bytes:
-    """Render the stored subscription charge and GST amounts as an invoice."""
-    from reportlab.lib.pagesizes import A4
-    from reportlab.pdfgen import canvas
-
+    """The GST tax invoice for a stored subscription charge, in the same
+    template as a plan purchase."""
     from app.core.config import get_settings
+    from app.services import credit_packs, gst_invoice
 
-    buffer = BytesIO()
-    page = canvas.Canvas(buffer, pagesize=A4)
-    width, height = A4
-    page.setFont("Helvetica-Bold", 20)
-    page.drawString(40, height - 55, "Vivekium")
-    page.setFont("Helvetica", 10)
-    page.drawRightString(width - 40, height - 55, "TAX INVOICE")
-    y = height - 105
-    page.drawString(40, y, f"Invoice No: {charge.invoice_number}")
-    page.drawRightString(width - 40, y, f"Date: {charge.created_at:%d %b %Y}")
-    y -= 20
-    if get_settings().readypick_gstin:
-        page.drawString(40, y, f"Vivekium GSTIN: {get_settings().readypick_gstin}")
-        y -= 18
-    page.drawString(40, y, f"Billed to: {tenant.name}")
-    y -= 18
-    if tenant.gstin:
-        page.drawString(40, y, f"Client GSTIN: {tenant.gstin}")
-        y -= 18
-    y -= 20
-    for label, amount in (
-        (f"{charge.plan_slug.title()} monthly plan: {charge.assessments_granted} completed assessments", charge.subtotal_inr),
-        (f"GST @ {GST_RATE_PERCENT}%", charge.gst_inr),
-        ("Total paid", charge.amount_inr),
-    ):
-        page.drawString(40, y, label)
-        page.drawRightString(width - 40, y, f"Rs. {amount:,}")
-        y -= 22
-    y -= 15
-    page.drawString(40, y, "Unused reports expire three months after purchase.")
-    page.showPage()
-    page.save()
-    return buffer.getvalue()
+    invoice = gst_invoice.build_invoice(
+        number=charge.invoice_number,
+        issued=gst_invoice.issue_date(charge.created_at),
+        bill_to=credit_packs.bill_to(tenant),
+        lines=[
+            gst_invoice.LineInput(
+                f"Vivekium reports: {charge.plan_slug.title()} monthly plan",
+                charge.assessments_granted,
+                charge.subtotal_inr * 100,
+            )
+        ],
+        grand_total_inr=charge.amount_inr,
+        terms=(
+            "Unused reports expire three months after purchase. Payment is due in "
+            "full at purchase. This is a computer-generated invoice."
+        ),
+    )
+    return gst_invoice.render_pdf(
+        invoice, gst_invoice.supplier_from_settings(get_settings())
+    )

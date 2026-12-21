@@ -38,7 +38,7 @@ from app.services.tools.policy import RiskClass
 # WHY THIS EXISTS.
 #
 # `services/agents/identity.py` pointed every Part A agent name at the OLD
-# modules, so logs and A2A artifacts showed Bodha, Sutra, Yukti, Vaada, Miti and
+# modules, so logs and A2A artifacts showed Sutra, Yukti, Vaada, Miti and
 # Siddhi succeeding while the three-layer framework in `hiring/`, `miti/` and
 # `siddhi/` was imported by nothing. Every unit test passed. Every gate in
 # `hiring/gates.py` was a real check that guarded nothing, because its only

@@ -3,8 +3,8 @@
 // The assessment page: one consent screen, then the proctoring shell around
 // the assessment (Appendix B section 1: one mode).
 //
-// There is no mode choice. Every candidate reads the same terms and agrees to
-// each consent item, is offered the optional Join and Stay questions (V-56),
+// There is no mode choice. Every candidate ticks the one agreement to the
+// Terms of Service and Privacy Policy, is offered the optional Join and Stay questions (V-56),
 // and only then does the proctoring shell take over (the
 // server's rules and the agreement to them, the system check, the monitoring
 // session) before the assessment mounts: consent, rules, system check,
@@ -60,15 +60,13 @@ export default function AssessmentPage() {
   }, [linkId]);
 
   const accept = React.useCallback(
-    async (consentKeys: string[], reportDownload: boolean) => {
+    async () => {
       setBusy(true);
       setError(null);
       try {
-        // The ticked items travel with the request: each one is stamped
-        // separately server-side, and the server refuses a short list.
         const updated = await apiPost<AssessmentConsentState>(
           `/api/v2/assessments/conversations/links/${linkId}/consent`,
-          { consent_keys: consentKeys, report_download: reportDownload }
+          { agreed: true }
         );
         setState(updated);
         if (updated.consented) setStep("join_check");
@@ -139,7 +137,7 @@ export default function AssessmentPage() {
         terms={state.consent}
         busy={busy}
         error={error}
-        onAccept={(consentKeys, reportDownload) => void accept(consentKeys, reportDownload)}
+        onAccept={() => void accept()}
       />
     );
   }

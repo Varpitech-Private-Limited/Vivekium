@@ -10,6 +10,8 @@ Route shape:
     POST /billing/purchase/verify      customer: verify the Checkout handler
     GET  /billing/purchases            customer: purchase history
     GET  /billing/purchases/{id}/invoice  customer: the GST invoice PDF
+    GET  /billing/details              customer: the bill-to block of the invoice
+    PUT  /billing/details              customer: set it (manage_billing)
     GET  /billing/provider/overview    Provider Portal: balances across customers
 
 Plan purchases and legacy monthly charges each have one idempotent
@@ -49,7 +51,10 @@ from app.models.billing import (
 )
 from app.models.tenant import Tenant
 from app.schemas.billing import (
+    BillingDetailsIn,
+    BillingDetailsOut,
     BillingOverviewOut,
+    StateOut,
     CreditLedgerEntryOut,
     CreditLotOut,
     PlanOut,
@@ -66,7 +71,7 @@ from app.schemas.billing import (
     UsageBreakdownOut,
 )
 from app.services import capabilities as caps
-from app.services import credit_packs, credits, monthly_plans, razorpay
+from app.services import credit_packs, credits, gst_invoice, monthly_plans, razorpay
 from app.services import demo_access
 from app.services.audit import audit
 
@@ -87,7 +92,9 @@ async def public_plans(
                 id=plan.id, name=plan.name, reports=plan.reports,
                 price_inr=plan.price_inr, gst_inr=plan.gst_inr,
                 total_inr=plan.total_inr, one_time=plan.one_time,
-                popular=plan.popular, validity_months=CREDIT_VALIDITY_MONTHS,
+                popular=plan.popular,
+                validity_months=credit_packs.validity_months(plan),
+                validity_days=plan.validity_days,
             )
             for plan in await credit_packs.plans(session)
         ],
@@ -147,8 +154,9 @@ async def download_monthly_invoice(
     if charge is None:
         raise HTTPException(status_code=404, detail="No invoice for this charge")
     tenant = await _tenant_or_404(session, user.tenant_id)
+    pdf = monthly_plans.render_charge_invoice_pdf(charge, tenant)
     return Response(
-        content=monthly_plans.render_charge_invoice_pdf(charge, tenant),
+        content=pdf,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{charge.invoice_number}.pdf"'},
     )
@@ -568,6 +576,45 @@ async def list_credit_purchases(
         )
     ).scalars().all()
     return [CreditPurchaseOut.model_validate(row) for row in rows]
+
+
+def _details_out(tenant: Tenant) -> BillingDetailsOut:
+    return BillingDetailsOut(
+        legal_name=tenant.billing_legal_name or tenant.name,
+        address=tenant.billing_address or "",
+        gstin=tenant.gstin or "",
+        state_code=tenant.billing_state_code or "",
+        states=[StateOut(code=c, name=n) for c, n in gst_invoice.STATES.items()],
+    )
+
+
+@router.get("/details", response_model=BillingDetailsOut)
+async def get_billing_details(
+    user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> BillingDetailsOut:
+    return _details_out(await _tenant_or_404(session, user.tenant_id))
+
+
+@router.put("/details", response_model=BillingDetailsOut)
+async def put_billing_details(
+    body: BillingDetailsIn,
+    user: CurrentUser = Depends(require_capability(caps.MANAGE_BILLING)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> BillingDetailsOut:
+    """Set the legal name, address, GSTIN and state an invoice is addressed to."""
+    tenant = await _tenant_or_404(session, user.tenant_id)
+    tenant.billing_legal_name = body.legal_name
+    tenant.billing_address = body.address
+    tenant.gstin = body.gstin or None
+    tenant.billing_state_code = body.state_code
+    await session.flush()
+    await audit(
+        session, tenant_id=tenant.id, actor_user_id=user.user_id,
+        action="billing_details_updated", target_type="tenant", target_id=tenant.id,
+        metadata={"state_code": body.state_code, "has_gstin": bool(body.gstin)},
+    )
+    return _details_out(tenant)
 
 
 @router.get("/purchases/{purchase_id}/invoice")

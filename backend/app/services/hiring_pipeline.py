@@ -893,3 +893,37 @@ JOB_LIFECYCLE_VALUES: frozenset[str] = frozenset(
     state.value for state in JobLifecycleState
 )
 CANDIDATE_PIPELINE_VALUES: frozenset[str] = frozenset(ALL_STATUSES)
+
+
+async def stage_counts(
+    session: AsyncSession, job_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, dict[str, int]]:
+    """People per pipeline stage, per job, every stage present at zero.
+
+    ONE count for the job's pipeline strip and the company dashboard's stage
+    table, so the two screens cannot disagree about how many people sit in a
+    stage. Archived applications are not counted. The caller has already
+    narrowed `job_ids` to the jobs it may see; the session's RLS is the
+    tenant boundary underneath.
+    """
+    counts: dict[uuid.UUID, dict[str, int]] = {
+        job_id: {stage: 0 for stage in PIPELINE_ORDER} for job_id in job_ids
+    }
+    if not job_ids:
+        return counts
+    rows = (
+        await session.execute(
+            text(
+                "SELECT l.job_id, l.status::text AS status, count(*) AS n "
+                "FROM job_candidate_links l "
+                "WHERE l.job_id = ANY(:job_ids) AND l.archived_at IS NULL "
+                "GROUP BY l.job_id, l.status"
+            ),
+            {"job_ids": list(job_ids)},
+        )
+    ).mappings().all()
+    for row in rows:
+        per_job = counts[row["job_id"]]
+        stage = normalize(row["status"])
+        per_job[stage] = per_job.get(stage, 0) + int(row["n"])
+    return counts

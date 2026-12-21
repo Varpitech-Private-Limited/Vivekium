@@ -315,30 +315,44 @@ def fall_back(slots: Sequence[Slot], fallback_prompts: Sequence[str], *, generat
     generator degrades it the moment the writer refuses), and one that is
     raises rather than being served as a coding question with no answer key.
     """
-    conf = format_config.get_config()
-    seen: set[str] = set()
     for slot in slots:
+        if slot.question_type == types.CODING and slot.coding_draft is None:
+            raise RuntimeError(
+                f"coding slot {slot.index} reached the fallback without a draft or a degradation"
+            )
+    for slot in needing_fall_back(slots):
         if slot.question_type == types.EVIDENCE_BASED:
-            key = _anchor_key(slot.resume_anchor)
-            if len(key) < conf.anchor_min_chars or key in seen:
-                _apply_type(slot, types.SHORT_ANSWER)
-                slot.resume_anchor = None
-                slot.payload = {}
-                slot.prompt = fallback_prompts[slot.index]
-                slot.generated = generated[slot.index]
-            else:
-                seen.add(key)
-        elif family_of(slot.question_type) == FAMILY_OBJECTIVE and not slot.payload:
+            _apply_type(slot, types.SHORT_ANSWER)
+            slot.resume_anchor = None
+            slot.payload = {}
+            slot.prompt = fallback_prompts[slot.index]
+            slot.generated = generated[slot.index]
+        else:
             degrade_to_prose(
                 slot,
                 "objective_generation_failed",
                 fallback_prompts[slot.index],
                 generated=generated[slot.index],
             )
-        elif slot.question_type == types.CODING and slot.coding_draft is None:
-            raise RuntimeError(
-                f"coding slot {slot.index} reached the fallback without a draft or a degradation"
-            )
+
+
+def needing_fall_back(slots: Sequence[Slot]) -> list[Slot]:
+    """The slots `fall_back` would change: an evidence slot with no usable
+    anchor (none, too short, or a duplicate of an earlier slot's) and an
+    objective slot with no payload."""
+    conf = format_config.get_config()
+    seen: set[str] = set()
+    found: list[Slot] = []
+    for slot in slots:
+        if slot.question_type == types.EVIDENCE_BASED:
+            key = _anchor_key(slot.resume_anchor)
+            if len(key) < conf.anchor_min_chars or key in seen:
+                found.append(slot)
+            else:
+                seen.add(key)
+        elif family_of(slot.question_type) == FAMILY_OBJECTIVE and not slot.payload:
+            found.append(slot)
+    return found
 
 
 def served_mix(slots: Iterable[Slot]) -> dict[str, int]:

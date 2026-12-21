@@ -324,7 +324,6 @@ CLEAN_PACKAGES: tuple[str, ...] = (
 #:   jd_generation.py       a TEMPLATE JD on every provider failure and on an
 #:                          unparseable response. The single most literal
 #:                          instance of what 4.1 forbids.
-#:   lifecycle_email.py     canned subject lines and bodies when drafting fails.
 #:   (functional_assessment left with the grading split, PLAN-p5 WP5-D: the
 #:   keyword grade inference went, the report's grade is the contract's.)
 #:   gap_analysis.py        `_fallback_probes`, which are at least grounded in
@@ -351,7 +350,6 @@ LEGACY_FALLBACK_FILES: frozenset[str] = frozenset(
         "services/gap_analysis.py",
         "services/interviewer.py",
         "services/jd_generation.py",
-        "services/lifecycle_email.py",
         "services/matching.py",
     }
 )

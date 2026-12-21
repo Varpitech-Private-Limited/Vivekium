@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 //
-// The job page's ranked candidate table (ReadyPick release, PLAN-p2 WP-D).
+// The ranked candidate table on the Candidates page.
 //
-// What is pinned here is what the TABLE owns: it renders the server's header
-// sentence verbatim, it renders rows in the server's order (no client sort),
+// What is pinned here is what the TABLE owns: it no longer prints the server's
+// ordering sentence (owner, 2026-12-21), it renders rows in the server's order (no client sort),
 // the AI Match column is a word plus the tags the server flagged for the row
 // plus a Details button, the not-assessed and not-yet-checked states say so,
 // the applicant label sits under the procurement badge, and nothing the table
@@ -197,15 +197,12 @@ beforeEach(() => {
 });
 
 describe("CandidateRankingTable", () => {
-  it("renders the server's header sentence verbatim", async () => {
-    await renderTable();
-    expect(screen.getByTestId("ranking-header").textContent).toBe(HEADER);
-  });
-
-  it("renders the resume-only sentence when that is what the server says", async () => {
-    const sentence = "Resume check only. Real skills are tested in the assessment.";
-    await renderTable(page({ ranking_header: sentence }));
-    expect(screen.getByTestId("ranking-header").textContent).toBe(sentence);
+  it("does not print the server's ordering sentence above the table", async () => {
+    await renderTable(
+      page({ ranking_header: "Resume check only. Real skills are tested in the assessment." })
+    );
+    expect(screen.queryByTestId("ranking-header")).toBeNull();
+    expect(screen.queryByText(/Resume check only/)).toBeNull();
   });
 
   it("keeps the server's row order and never sorts on the client", async () => {
@@ -310,12 +307,20 @@ describe("CandidateRankingTable", () => {
   });
 });
 
-describe("the team review column", () => {
+describe("the team review action", () => {
   it("is offered to a panel member who may not decide", async () => {
+    api.apiGet.mockResolvedValue(page());
     render(
       <CandidateRankingTable jobId="job" onOpenReport={vi.fn()} onOpenTranscript={vi.fn()} canReview />
     );
-    expect(await screen.findByRole("columnheader", { name: "Team review" })).toBeTruthy();
-    expect(screen.queryByRole("columnheader", { name: "Decision" })).toBeNull();
+    expect(await screen.findByRole("columnheader", { name: "Actions" })).toBeTruthy();
+    const asha = (await screen.findByText("Asha Scored")).closest("tr") as HTMLElement;
+    expect(within(asha).getByRole("button", { name: /Review/ })).toBeTruthy();
+    expect(within(asha).queryByRole("button", { name: /Move|Decision/ })).toBeNull();
+  });
+
+  it("has no Actions column for a reader who may do neither", async () => {
+    await renderTable();
+    expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull();
   });
 });

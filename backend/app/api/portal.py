@@ -15,7 +15,7 @@ import logging
 import secrets
 import uuid
 from datetime import datetime, timezone
-from typing import Annotated, Any, AsyncIterator
+from typing import Annotated, Any, AsyncIterator, Literal
 
 from fastapi import (
     Query, APIRouter, Depends, Form, HTTPException, Response, status,
@@ -67,6 +67,9 @@ from app.schemas.portal import (
     UpdatesSummaryOut,
 )
 from app.services import account_deletion
+from app.services import candidate_data_export
+from app.services import object_storage
+from app.services import profile_autofill
 from app.services.rate_limit import rate_limit
 from app.services import application_validation
 from app.services import assessment_contract
@@ -121,24 +124,15 @@ class ApplyContextOut(BaseModel):
     #: opens Applied Jobs on that card. A sourced databank entry is not one.
     application_id: uuid.UUID | None = None
     resume: StoredResumeOut = StoredResumeOut()
-    #: Whether the candidate's My Profile advanced form is filled in. The apply
-    #: dialog uses this to send them to their profile first rather than letting
-    #: them submit an application with no validation data behind it.
+    #: Whether My Profile is complete, consent included. Applying is refused
+    #: until it is (owner 2026-12-21), so the page sends the candidate to
+    #: complete it first.
     profile_complete: bool = False
+    #: Labels of the profile answers still missing, for the message.
     profile_missing: list[str] = []
-    #: The mandatory validation fields (spec §7), served from the backend so
-    #: the form the candidate fills in and the answers the report renders cannot
-    #: drift apart. Every one of them is required.
-    validation_fields: list[dict] = []
-    #: Copy shown above those fields. Served rather than hardcoded in the page
-    #: for the same reason the fields are: it states the reuse behaviour, and
-    #: `validation_values` below is the behaviour it states.
-    validation_intro: str = ""
-    #: The candidate's answers from their most recent application, prefilled so
-    #: they type this once. They are still SUBMITTED per application and still
-    #: snapshotted onto that application's own `validation_json`; what is reused
-    #: is the typing, not the record.
-    validation_values: dict[str, str] = {}
+    #: The per-job questions (`application_validation.APPLICATION_FIELDS`).
+    #: The profile facts are not asked here: they are copied from My Profile.
+    application_fields: list[dict] = []
 
 # ── Authenticated candidate endpoints ───────────────────────────────────────
 
@@ -899,6 +893,74 @@ async def set_retention_consents(
     return _retention_consents_out(candidate)
 
 
+class ConsentDecisionIn(BaseModel):
+    """Accept or Reject one consent, from the Privacy Consent page."""
+
+    decision: Literal["accepted", "rejected"]
+
+
+@router.put("/me/consents/{item_key}")
+async def decide_my_consent(
+    item_key: str,
+    body: ConsentDecisionIn,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> dict:
+    """Accept or reject one catalogue consent, saved at once (owner 2026-12-21).
+
+    Accepting records the item exactly as every other screen does
+    (`record_items`); rejecting removes the standing consent and appends the
+    act. Either way the server-side record is the one it always was.
+    Self-service: the session scope is the authorization.
+    """
+    if item_key not in consent_catalog.ITEMS_BY_KEY:
+        raise HTTPException(status_code=404, detail="Consent not found")
+    candidate = await candidate_identity.require_candidate(session, user.user_id)
+    if body.decision == consent_catalog.DECISION_ACCEPTED:
+        await consent_catalog.record_items(
+            session, candidate_id=candidate.id, keys=[item_key],
+            source=consent_catalog.SOURCE_PORTAL,
+        )
+    else:
+        await consent_catalog.reject_item(
+            session, candidate_id=candidate.id, key=item_key,
+            source=consent_catalog.SOURCE_PORTAL,
+        )
+        if item_key == consent_catalog.PROFILE_RETENTION_KEY:
+            # The databank reads this flag, not the catalogue: rejecting
+            # profile retention takes the profile out of it at once.
+            candidate.consent_databank = False
+            await session.flush()
+    await audit(
+        session,
+        tenant_id=None,
+        actor_user_id=user.user_id,
+        action="candidate_consent_decided",
+        target_type="candidate",
+        target_id=candidate.id,
+        metadata={"item": item_key, "decision": body.decision},
+    )
+    return {"items": await consent_catalog.items_for(session, candidate.id)}
+
+
+@router.get("/me/data.pdf")
+async def download_my_data(
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> Response:
+    """A copy of the caller's own data as a PDF (owner 2026-12-21)."""
+    candidate = await candidate_identity.require_candidate(session, user.user_id)
+    content = await candidate_data_export.render(session, candidate)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="my-vivekium-data.pdf"',
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
 @router.post("/me/consent/renew", response_model=ConsentRenewedOut)
 async def renew_my_consent(
     user: CurrentUser = Depends(get_current_candidate),
@@ -1360,6 +1422,101 @@ async def my_stored_resume(
     return _resume_summary(await _main_resume_profile(session, candidate))
 
 
+class AutofillOut(BaseModel):
+    """`pending` while the main resume is still being read, `ready` with the
+    suggested answers, `no_resume` when there is no main resume to read."""
+
+    status: Literal["pending", "ready", "no_resume"]
+    answers: dict[str, Any] = {}
+
+
+@router.get("/me/profile-form/autofill", response_model=AutofillOut)
+async def profile_form_autofill(
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> AutofillOut:
+    """Profile answers suggested from the main resume (owner 2026-12-21).
+
+    The resume is read by the parse `PUT /me/resume` already dispatches; this
+    only maps what that parse stored, so it is fast and calls no model. The
+    page polls it after an upload until the status is `ready`.
+    """
+    candidate = await candidate_identity.require_candidate(session, user.user_id)
+    main = await _main_resume_profile(session, candidate)
+    if main is None:
+        return AutofillOut(status="no_resume")
+    if main.resume_text is None:
+        return AutofillOut(status="pending")
+    return AutofillOut(
+        status="ready",
+        answers=profile_autofill.suggest(main.parsed_fields_json, main.resume_text),
+    )
+
+
+class PhotoOut(BaseModel):
+    has_photo: bool = False
+    uploaded_at: datetime | None = None
+
+
+@router.put("/me/photo", response_model=PhotoOut)
+async def replace_my_photo(
+    photo_upload_id: uuid.UUID = Form(...),
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> PhotoOut:
+    """Set the candidate's photo from a checked `candidate-photo` upload
+    (JPEG, PNG or WebP, up to 2 MB, checked by its bytes on arrival)."""
+    candidate = await candidate_identity.require_candidate(session, user.user_id)
+    upload = await direct_uploads.claim(photo_upload_id, kind="candidate-photo", user=user)
+    previous = candidate.photo_key
+    candidate.photo_key = upload.key
+    candidate.photo_mime = upload.mime_type
+    candidate.photo_uploaded_at = datetime.now(timezone.utc)
+    await session.flush()
+    if previous and previous != upload.key:
+        await run_in_threadpool(object_storage.delete, previous)
+    return PhotoOut(has_photo=True, uploaded_at=candidate.photo_uploaded_at)
+
+
+@router.get("/me/photo")
+async def my_photo(
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> Response:
+    """The caller's own photo, streamed (the object is never public)."""
+    candidate = await candidate_identity.require_candidate(session, user.user_id)
+    return await photo_response(candidate)
+
+
+@router.delete("/me/photo", response_model=PhotoOut)
+async def delete_my_photo(
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db),
+) -> PhotoOut:
+    candidate = await candidate_identity.require_candidate(session, user.user_id)
+    previous = candidate.photo_key
+    candidate.photo_key = None
+    candidate.photo_mime = None
+    candidate.photo_uploaded_at = None
+    await session.flush()
+    if previous:
+        await run_in_threadpool(object_storage.delete, previous)
+    return PhotoOut()
+
+
+async def photo_response(candidate: Candidate) -> Response:
+    """A candidate's photo as an image response, or 404. Shared with the
+    hiring team's candidate route, which authorizes before calling it."""
+    if not candidate.photo_key:
+        raise HTTPException(status_code=404, detail="No photo")
+    content = await run_in_threadpool(object_storage.get_bytes, candidate.photo_key)
+    return Response(
+        content=content,
+        media_type=candidate.photo_mime or "application/octet-stream",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 # ── Projects (Project Evidence Intelligence) ─────────────────────────────────
 #
 # OPTIONAL project submissions inside the candidate's validation profile.
@@ -1690,7 +1847,7 @@ async def apply_context(
     """State the apply UI needs up front: has this candidate already applied to
     this job, is there a main resume they can reuse, and is their profile form
     complete? Lets the page say "you already applied" instead of surfacing a raw
-    409, and prompt for a missing profile before the upload rather than after."""
+    409, and send the candidate to complete their profile before applying."""
     candidate = await candidate_identity.require_candidate(session, user.user_id)
     job = await _published_job_or_404(session, job_id)
     existing = (
@@ -1709,31 +1866,32 @@ async def apply_context(
         hiring_pipeline.normalize(existing.status) == hiring_pipeline.SOURCED
     ):
         existing = None
-    answers = candidate.profile_form_json or {}
-    # The mandatory fields are answered once and reused. Sourced from the most
-    # recent application rather than a profile column so each application keeps
-    # its own snapshot of what was true when it was submitted (the rule that put
-    # them on the link in the first place); only the TYPING is saved.
-    previous = (
-        await session.execute(
-            select(JobCandidateLink.validation_json)
-            .where(JobCandidateLink.candidate_id == candidate.id)
-            .order_by(JobCandidateLink.created_at.desc())
-            .limit(1)
-        )
-    ).scalars().first()
+    complete, missing = await _profile_readiness(session, candidate)
     return ApplyContextOut(
         job_id=job.id,
         already_applied=existing is not None,
         applied_at=existing.created_at if existing is not None else None,
         application_id=existing.id if existing is not None else None,
         resume=_resume_summary(await _main_resume_profile(session, candidate)),
-        profile_complete=profile_form.is_complete(answers),
-        profile_missing=profile_form.missing_required(answers),
-        validation_fields=[dict(field) for field in application_validation.VALIDATION_FIELDS],
-        validation_intro=application_validation.SECTION_INTRO,
-        validation_values=application_validation.reusable_defaults(previous),
+        profile_complete=complete,
+        profile_missing=missing,
+        application_fields=[dict(field) for field in application_validation.APPLICATION_FIELDS],
     )
+
+
+async def _profile_readiness(
+    session: AsyncSession, candidate: Candidate
+) -> tuple[bool, list[str]]:
+    """Whether My Profile is complete enough to apply, and the labels of what
+    is missing. The same rule My Profile itself reports: every required answer
+    and the registration consent."""
+    answers = candidate.profile_form_json or {}
+    missing = [
+        profile_form.ALL_FIELDS[key].label for key in profile_form.missing_required(answers)
+    ]
+    if await consent_catalog.stage_a_missing(session, candidate.id):
+        missing.append("Your consent")
+    return not missing, missing
 
 
 #: The values `application_source` may carry for a NEW application, and what
@@ -1766,7 +1924,7 @@ async def apply_to_job(
     *,
     resume_upload_id: uuid.UUID | None = Form(default=None),
     reuse_previous: bool = Form(default=False),
-    # The six mandatory validation fields (spec §7), posted as one JSON object.
+    # The per-job application fields (spec section 7), as one JSON object.
     validation: str = Form(default="{}"),
     # Where the applicant clicked: "direct" (the portal board) or
     # "external_link" (the public /apply page). Provenance for display only.
@@ -1778,7 +1936,7 @@ async def apply_to_job(
 
     The portal's New Jobs board and the public `/apply/{job}` page both post
     here, with the same three things: a resume (a fresh upload, or
-    `reuse_previous=true` for the main resume), the six mandatory validation
+    `reuse_previous=true` for the main resume), the per-job application
     fields, and where the applicant came from. Keyword-only after `job_id`, so
     a parameter added later cannot silently shift `user` and `session` along
     for a direct caller.
@@ -1788,9 +1946,9 @@ async def apply_to_job(
     * The candidate's My Profile form is SNAPSHOTTED onto this application's
       own Profile (`aspects_json`), so matching and the report read exactly
       what was true when the candidate applied.
-    * The six validation fields land on the link's `validation_json`,
-      captured and never scored (spec §7), so a recruiter can filter out a
-      candidate plainly outside the budget before a credit is spent.
+    * The link's `validation_json` is a snapshot of the profile facts (pay,
+      notice, joining date, documents) plus the per-job answers, captured and
+      never scored (spec section 7). Applying needs a complete profile.
 
     WHAT APPLYING NO LONGER DOES, and each one was a defect:
 
@@ -1872,7 +2030,17 @@ async def apply_to_job(
             status_code=422,
             detail="Please complete every required field: " + ", ".join(missing),
         )
-    validation_data = application_validation.normalise(validation_data)
+    # Owner 2026-12-21: only a complete profile may apply. The profile facts
+    # (pay, notice, joining date, documents) are copied from it, never posted.
+    complete, profile_missing = await _profile_readiness(session, candidate)
+    if not complete:
+        raise HTTPException(
+            status_code=422,
+            detail="Complete your profile before applying: " + ", ".join(profile_missing),
+        )
+    validation_data = application_validation.snapshot(
+        candidate.profile_form_json, validation_data
+    )
 
     dup = (
         await session.execute(
@@ -2437,6 +2605,7 @@ from app.schemas.portal import (  # noqa: E402
     BGVShareConsentOut,
     BGVShareableTenantOut,
 )
+from app.models.employment import BACKGROUND_FRESHER  # noqa: E402
 from app.services import bgv as bgv_service  # noqa: E402
 
 
@@ -2508,8 +2677,34 @@ async def _bgv_list_out(
             await _bgv_inquiry_out(session, i, tenant_names) for i in inquiries
         ],
         shareable_tenants=shareable,
-        can_add=len(inquiries) < _BGV_MAX,
+        can_add=len(inquiries) < _BGV_MAX
+        and candidate.employment_background != BACKGROUND_FRESHER,
+        background=candidate.employment_background,
     )
+
+
+def _refuse_fresher(candidate: Candidate) -> None:
+    """A fresher has no previous employer, so there is nobody to send an
+    inquiry to (owner 2026-12-21: no employment section for a fresher)."""
+    if candidate.employment_background == BACKGROUND_FRESHER:
+        raise HTTPException(
+            status_code=409,
+            detail="You told us you are a fresher, so there is no previous employer to verify",
+        )
+
+
+async def _require_hr_contact_consent(session: AsyncSession, candidate: Candidate) -> None:
+    """No inquiry is recorded or sent while the candidate's consent to contact
+    previous employers' HR teams does not stand (rejected on Privacy Consent,
+    or never given)."""
+    if not await consent_catalog.stands(session, candidate.id, consent_catalog.HR_CONTACT_KEY):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Accept the consent to contact your previous employers' HR teams "
+                "on Privacy Consent before sending a verification inquiry"
+            ),
+        )
 
 
 @router.get("/me/bgv", response_model=BGVListOut)
@@ -2542,6 +2737,7 @@ async def create_bgv_inquiry(
     recorded, never a block.
     """
     candidate = await candidate_identity.require_candidate(session, user.user_id)
+    _refuse_fresher(candidate)
     existing = (
         await session.execute(
             select(func.count())
@@ -2565,9 +2761,8 @@ async def create_bgv_inquiry(
         raise HTTPException(
             status_code=422,
             detail=(
-                "Please use the company's own departmental mailbox (such as "
-                "hr@ or careers@ on the company domain), not a personal email "
-                "provider"
+                "Please use the company's HR email (such as hr@ or careers@ on "
+                "the company domain), not a personal email provider"
             ),
         )
     duplicate = (
@@ -2584,6 +2779,7 @@ async def create_bgv_inquiry(
             status_code=409,
             detail="An inquiry to that mailbox is already recorded",
         )
+    await _require_hr_contact_consent(session, candidate)
     inquiry = BGVInquiry(
         id=uuid.uuid4(),
         candidate_id=candidate.id,
@@ -2637,6 +2833,7 @@ async def dispatch_bgv_inquiry(
     delivery failure inside the task lands in `dispatch_failed` there.
     """
     candidate = await candidate_identity.require_candidate(session, user.user_id)
+    _refuse_fresher(candidate)
     inquiry = await session.get(BGVInquiry, inquiry_id)
     if inquiry is None or inquiry.candidate_id != candidate.id:
         raise HTTPException(status_code=404, detail="Inquiry not found")
@@ -2644,6 +2841,7 @@ async def dispatch_bgv_inquiry(
         raise HTTPException(
             status_code=409, detail="This inquiry has already been sent"
         )
+    await _require_hr_contact_consent(session, candidate)
     dispatch_after_commit(
         session, "pickready.send_bgv_inquiry", args=[str(inquiry.id)]
     )

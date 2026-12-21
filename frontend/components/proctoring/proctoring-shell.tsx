@@ -38,7 +38,6 @@ import Link from "next/link";
 import { MonitoringIndicator } from "@/components/proctoring/monitoring-indicator";
 import { PauseOverlay } from "@/components/proctoring/pause-overlay";
 import { ProctoringProvider } from "@/components/proctoring/proctoring-context";
-import { HoldOverlay } from "@/components/proctoring/hold-overlay";
 import { ConsentScreen } from "@/components/proctoring/consent-screen";
 import { SystemCheckScreen } from "@/components/proctoring/system-check-screen";
 import { WarningModal } from "@/components/proctoring/warning-modal";
@@ -104,7 +103,6 @@ export function ProctoringShell({
   const [endedMessage, setEndedMessage] = React.useState<string | null>(null);
   const [pause, setPause] = React.useState<PauseView>(NO_PAUSE);
   const [retrying, setRetrying] = React.useState(false);
-  const [hold, setHold] = React.useState<string | null>(null);
 
   const config = loaded?.config ?? null;
   const runtime = React.useRef<SessionRuntime | null>(null);
@@ -232,11 +230,6 @@ export function ProctoringShell({
           onTermination: (termination: TerminationOut) => finish(termination.message),
           onSessionEnded: (message) => finish(message),
           onPauseChange: setPause,
-          onHold: (held) => {
-            // The hold replaces the warning that was on screen.
-            if (held) setWarning(null);
-            setHold(held?.message ?? null);
-          },
         },
         mediaRecording
       );
@@ -291,10 +284,10 @@ export function ProctoringShell({
       warningsUsed,
       maxWarnings: session?.max_warnings ?? config?.max_warnings ?? 0,
       endedMessage,
-      // Held still: a warning on screen, the device pause or the hold. The player
+      // Held still: a warning on screen or the device pause. The player
       // freezes its countdown and refuses input while this is true, and
       // re-reads the server's clock when it turns false.
-      paused: warning !== null || pauseOpen || hold !== null,
+      paused: warning !== null || pauseOpen,
       fieldHooksFor: (questionKey: string) => runtime.current?.fieldHooksFor(questionKey) ?? NO_HOOKS,
       collectAnswerBehaviour: (questionKey: string): AnswerBehaviour | null =>
         runtime.current?.collectAnswerBehaviour(questionKey) ?? null,
@@ -316,7 +309,7 @@ export function ProctoringShell({
     // carry `paused` for the player that reads it while the contract it is
     // checked against here still declares the member it replaces.
     return value;
-  }, [config, endedMessage, finish, hold, pauseOpen, phase, session, warning, warningsUsed]);
+  }, [config, endedMessage, finish, pauseOpen, phase, session, warning, warningsUsed]);
 
   if (phase === "consenting") {
     return (
@@ -375,7 +368,6 @@ export function ProctoringShell({
         maxWarnings={session.max_warnings}
         paused={pauseOpen}
       />
-      <HoldOverlay message={hold} />
       <WarningModal message={warning?.message ?? null} onAcknowledge={acknowledge} />
       <PauseOverlay
         view={pause}

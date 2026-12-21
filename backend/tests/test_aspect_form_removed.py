@@ -29,6 +29,8 @@ from __future__ import annotations
 import pathlib
 import re
 
+from tests.removal_sweep import matches
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
 #: The retired feature's names, and the phrases that described it as live.
@@ -61,29 +63,8 @@ PENDING_ROUTES: dict[str, str] = {}
 THIS_FILE = pathlib.Path(__file__).resolve()
 
 
-def _flatten(text: str) -> tuple[str, list[int]]:
-    """Whitespace runs collapsed to one space, with each kept character's
-    offset in the original, so a match across a line break still names a line.
-    """
-    flat: list[str] = []
-    offsets: list[int] = []
-    for index, character in enumerate(text):
-        if character.isspace():
-            if flat and flat[-1] == " ":
-                continue
-            flat.append(" ")
-        else:
-            flat.append(character)
-        offsets.append(index)
-    return "".join(flat), offsets
-
-
 def hits_in(text: str) -> list[tuple[int, str]]:
-    flat, offsets = _flatten(text)
-    return [
-        (text.count("\n", 0, offsets[match.start()]) + 1, match.group(0))
-        for match in PATTERN.finditer(flat)
-    ]
+    return matches(PATTERN, text)
 
 
 def _files() -> list[pathlib.Path]:

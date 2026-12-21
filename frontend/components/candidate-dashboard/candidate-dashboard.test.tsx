@@ -1,306 +1,290 @@
 // @vitest-environment jsdom
 
 /**
- * The table: tab order, row states, and the two things it must never do.
- *
- * The accessibility assertions here are a GATE, not polish (spec-doc6 §8.3).
- * The tab order is the specification's own list and it is the order a
- * recruiter's hands learn; changing it silently is the kind of regression that
- * is only noticed by the people who cannot see the table.
+ * The Candidates page (owner, 2026-12-21): a job selector synced to `?job=`,
+ * the table for that job with every column the owner listed and a resume
+ * link, cells that wrap rather than force a sideways scroll, server-side
+ * filters, and "tick, then Send assessment invitations" just above the table.
  */
 
 import * as React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const apiGet = vi.fn();
-vi.mock("@/lib/api", () => ({
-  apiGet: (path: string) => apiGet(path),
+import type { Job, RankedCandidate, RankedCandidatesResponse } from "@/lib/types";
+
+const api = vi.hoisted(() => ({
+  apiGet: vi.fn(),
   apiPost: vi.fn(),
   apiPut: vi.fn(),
+  apiFetch: vi.fn(),
+  API_BASE: "http://api.test",
+}));
+const nav = vi.hoisted(() => ({ search: "", replace: vi.fn() }));
+const toastApi = vi.hoisted(() => ({ toast: vi.fn() }));
+const granted = vi.hoisted(() => ({ caps: new Set<string>() }));
+
+vi.mock("@/lib/api", () => api);
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: nav.replace }),
+  usePathname: () => "/org/candidates",
+  useSearchParams: () => new URLSearchParams(nav.search),
+}));
+vi.mock("@/lib/use-permissions", () => ({
+  usePermissions: () => ({ can: (cap: string) => granted.caps.has(cap), loading: false }),
+}));
+vi.mock("@/components/ui/toast", () => ({ useToast: () => toastApi }));
+vi.mock("@/components/app-shell", () => ({
+  PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
+}));
+vi.mock("@/components/pipeline-status", async (original) => ({
+  ...(await original<typeof import("@/components/pipeline-status")>()),
+  PipelineFunnel: () => null,
+}));
+vi.mock("@/components/ppi-report-modal", () => ({ PPIReportModal: () => null }));
+vi.mock("@/components/assessment-transcript", () => ({ AssessmentTranscriptModal: () => null }));
+vi.mock("@/components/email-composition-modal", () => ({ EmailCompositionModal: () => null }));
+vi.mock("@/components/candidate-team-review-modal", () => ({ CandidateTeamReviewModal: () => null }));
+vi.mock("@/components/databank-upload", () => ({
+  DatabankUpload: () => <button type="button">Upload Candidate Data Bank</button>,
+}));
+vi.mock("./panels", () => ({ ReadyPickProfilePanel: () => null, StageSheet: () => null }));
+vi.mock("@/components/ui/dialog", () => ({
+  Dialog: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
+    open ? <div role="dialog">{children}</div> : null,
+  DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
+  DialogHeader: ({ children }: { children: React.ReactNode }) => <header>{children}</header>,
+  DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
 }));
 
-import { STATE_HIGHLY, STATE_NOT_CHECKED, STATE_UNDER_REVIEW } from "./grade";
 import { CandidateDashboard } from "./candidate-dashboard";
-import { controls, row } from "./test-fixtures";
-import type { DashboardPage } from "./types";
 
-function page(overrides: Partial<DashboardPage> = {}): DashboardPage {
+const JOBS = [
+  { id: "j1", title: "Platform Engineer", department: "Engineering", requirement_period: "" },
+  { id: "j2", title: "Data Analyst", department: "Finance", requirement_period: "" },
+] as unknown as Job[];
+
+function candidate(overrides: Partial<RankedCandidate>): RankedCandidate {
   return {
-    columns: [
-      "candidate",
-      "source",
-      "ai_match",
-      "ready_pick_grade",
-      "ready_pick_note",
-      "ready_pick_profile",
-      "team_review",
-      "stage",
-    ],
-    column_labels: {
-      candidate: "Candidate Code Name",
-      source: "Source",
-      ai_match: "AI Match, from the resume only",
-      ready_pick_grade: "Vivekium Grade",
-      ready_pick_note: "Vivekium Note",
-      ready_pick_profile: "Candidate Evidence",
-      team_review: "Team Review",
-      stage: "Stage",
-    },
-    rows: [],
-    total: 0,
-    page: 1,
-    page_size: 25,
-    controls: controls(),
-    source_types: ["applied", "sourced", "databank"],
-    source_labels: {
-      applied: "Applied",
-      sourced: "Sourced",
-      databank: "Databank",
-    },
-    ai_match_grades: [
-      "Highly Matching",
-      "Matching",
-      "Partly Matching",
-      "Not Matching",
-    ],
-    stages: ["Applied", "Screening", "Shortlisted", "Interview", "Offer", "Closed"],
-    sort_keys: ["grade", "name", "added", "source", "ai_match", "stage"],
+    link_id: "link",
+    candidate_id: "cand",
+    full_name: "Somebody",
+    reference_code: "K7QP-2M4X-9TB1",
+    email: null,
+    source: null,
+    archived_at: null,
+    profile_id: "profile",
+    has_resume: true,
+    resume_filename: "resume.pdf",
+    resume_mime_type: "application/pdf",
+    has_report: false,
+    status: "applied",
+    source_type: "applied",
+    source_type_label: "Applied",
+    applicant_label: null,
+    ai_match_label: "Highly Matching",
+    ai_match_status_word: null,
+    ai_match_stale: false,
+    evidence_tags: [],
+    profile_age: "new",
+    profile_age_label: "",
+    is_new_candidate: false,
+    review_charged: false,
+    allowed_transitions: [],
+    allowed_transition_options: [],
+    ctc_match_label: "Within range",
+    notice_period_label: "Immediate",
+    education_match_label: "Matches",
+    bgv_status_label: "Not Required",
+    validation_answers: [],
     ...overrides,
-  };
+  } as RankedCandidate;
 }
 
-beforeEach(() => {
-  apiGet.mockReset();
-});
+function rankedPage(rows: RankedCandidate[]): RankedCandidatesResponse {
+  return {
+    job_id: "j1",
+    grade: "non_managerial",
+    ranking_header: "Resume check only. Real skills are tested in the assessment.",
+    results: rows,
+    total: rows.length,
+    page: 1,
+    page_size: 25,
+    total_pages: 1,
+    has_next: false,
+    has_previous: false,
+    range_start: 1,
+    range_end: rows.length,
+    new_candidate_count: 0,
+  } as RankedCandidatesResponse;
+}
+
+const ROWS = [
+  candidate({ link_id: "l-asha", full_name: "Asha Applied" }),
+  candidate({
+    link_id: "l-ravi",
+    full_name: "Ravi Invited",
+    status: "assessment_invited",
+    has_resume: false,
+  }),
+];
+
+function route(path: string) {
+  if (path === "/jobs") return Promise.resolve(JOBS);
+  if (path === "/companies/me/profile") return Promise.resolve({ company_name: "Acme" });
+  if (path.startsWith("/jobs/")) return Promise.resolve(rankedPage(ROWS));
+  return Promise.reject(new Error(`unexpected ${path}`));
+}
+
+function candidateCalls(): string[] {
+  return api.apiGet.mock.calls
+    .map(([path]) => String(path))
+    .filter((path) => /^\/jobs\/[^/]+\/candidates/.test(path));
+}
+
 afterEach(cleanup);
+beforeEach(() => {
+  api.apiGet.mockReset().mockImplementation(route);
+  api.apiPost.mockReset();
+  nav.replace.mockReset();
+  nav.search = "";
+  toastApi.toast.mockReset();
+  granted.caps = new Set(["send_outreach"]);
+});
 
-describe("the candidate dashboard table", () => {
-  it("renders the eight columns in the specified scanning order", async () => {
-    apiGet.mockResolvedValue(page());
+describe("the job selector", () => {
+  it("defaults to the first job and lists every visible job", async () => {
     render(<CandidateDashboard />);
-    // Wait for the RENDERED headers, not merely for the call: `apiGet` has
-    // been called by the time the effect returns, before the response lands,
-    // so waiting on the call alone asserts against a table that has not
-    // received its data yet (PR #5, found failing on CI).
-    await waitFor(() => expect(screen.getAllByRole("columnheader")).toHaveLength(8));
-
-    const headers = screen.getAllByRole("columnheader");
-    // The order is the tab order and the decision order, both. Asserted as a
-    // list rather than as a count, because eight columns in the wrong order is
-    // still eight columns and breaks the triage read.
-    expect(headers.map((h) => h.textContent)).toEqual([
-      "CandidateCandidate Code Name",
-      "SourceSource",
-      "AI MatchAI Match, from the resume only",
-      "Vivekium GradeVivekium Grade",
-      "Vivekium NoteVivekium Note",
-      "ProfileCandidate Evidence",
-      "Team ReviewTeam Review",
-      "StageStage",
+    const select = (await screen.findByLabelText("Job")) as HTMLSelectElement;
+    expect(select.value).toBe("j1");
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "Platform Engineer, Engineering",
+      "Data Analyst, Finance",
     ]);
+    await screen.findByText("Asha Applied");
+    expect(candidateCalls()[0]).toMatch(/^\/jobs\/j1\/candidates\?/);
   });
 
-  it("names the first column 'Candidate Code Name' for a screen reader", () => {
-    // The visible header is "Candidate". A blind reader arriving at a cell
-    // holding a name AND a monospace code needs to know both are there.
-    expect(page().column_labels.candidate).toBe("Candidate Code Name");
-  });
-
-  it("marks a flagged row with a border AND with words", async () => {
-    // Colour is never the sole carrier of meaning. The border is the visual
-    // cue; column 4 also reads "Under Review" and the stage control shows a
-    // lock with a tooltip.
-    apiGet.mockResolvedValue(
-      page({
-        rows: [
-          row({
-            under_integrity_review: true,
-            ranking_state: STATE_UNDER_REVIEW,
-            ranking_label: "Under Review",
-            ranking_screen_reader_label:
-              "Status: Under Review, awaiting integrity disposition",
-          }),
-        ],
-        total: 1,
-      })
-    );
+  it("reads the job from ?job= so a view is linkable", async () => {
+    nav.search = "job=j2";
     render(<CandidateDashboard />);
-    await waitFor(() => expect(screen.getByTestId("dashboard-row")).toBeTruthy());
-
-    const tableRow = screen.getByTestId("dashboard-row");
-    expect(tableRow.getAttribute("data-under-review")).toBe("true");
-    expect(tableRow.className).toContain("border-l-4");
-    expect(screen.getByText(/awaiting integrity disposition/)).toBeTruthy();
+    const select = (await screen.findByLabelText("Job")) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe("j2"));
+    await screen.findByText("Asha Applied");
+    expect(candidateCalls().every((path) => path.startsWith("/jobs/j2/"))).toBe(true);
+    expect(screen.getByRole("heading", { name: "Data Analyst" })).toBeTruthy();
   });
 
-  it("fades an archived row rather than hiding it", async () => {
-    apiGet.mockResolvedValue(
-      page({ rows: [row({ archived: true, stage: "Closed", stage_label: "Closed" })], total: 1 })
-    );
+  it("writes the chosen job back to the URL", async () => {
     render(<CandidateDashboard />);
-    await waitFor(() => expect(screen.getByTestId("dashboard-row")).toBeTruthy());
-    expect(screen.getByTestId("dashboard-row").className).toContain("opacity-50");
+    fireEvent.change(await screen.findByLabelText("Job"), { target: { value: "j2" } });
+    expect(nav.replace).toHaveBeenCalledWith("/org/candidates?job=j2", { scroll: false });
   });
 
-  it("offers every source the server knows about", async () => {
-    // spec-doc6 C40: the Dashboard document lists two values and this
-    // repository has three. A two-value filter silently hides every `sourced`
-    // candidate, so the list comes from the server and is never hardcoded.
-    apiGet.mockResolvedValue(page());
+  it("says so when the linked job is not one the caller can see", async () => {
+    nav.search = "job=someone-elses";
     render(<CandidateDashboard />);
-    // The options are rendered from `data.source_types`, which is null until
-    // the fetch RESOLVES, while the call itself happens before that. Waiting
-    // on the call raced one microtask and failed on CI with "Unable to find
-    // an accessible element with the role option and name Applied".
-    for (const label of ["Applied", "Sourced", "Databank"]) {
-      await waitFor(() =>
-        expect(screen.getByRole("option", { name: label })).toBeTruthy(),
-      );
-    }
+    expect(await screen.findByText("This job is not available")).toBeTruthy();
+    expect(candidateCalls()).toEqual([]);
   });
+});
 
-  it("asks the server to sort, and never sorts a fetched page itself", async () => {
-    // Re-sorting one page in the browser lets a candidate appear on two pages,
-    // or on none, as grades change. The request carries the sort.
-    apiGet.mockResolvedValue(page());
-    render(<CandidateDashboard />);
-    await waitFor(() => expect(apiGet).toHaveBeenCalled());
-    expect(apiGet.mock.calls[0][0]).toContain("sort=grade");
-    expect(apiGet.mock.calls[0][0]).toContain("direction=desc");
-  });
-
-  it("says so when the list cannot be loaded, and shows no rows", async () => {
-    // NO SILENT FALLBACK. An empty table after a failed fetch is
-    // indistinguishable from a job nobody has applied to.
-    apiGet.mockRejectedValue(new Error("the service is unavailable"));
-    render(<CandidateDashboard />);
-    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
-    expect(screen.getByRole("alert").textContent).toContain("unavailable");
-    expect(screen.queryByTestId("dashboard-row")).toBeNull();
-  });
-
-  it("tells a scoped viewer that they are seeing their assigned jobs", async () => {
-    apiGet.mockResolvedValue(
-      page({ controls: controls({ scoped_to_assignments: true }) })
-    );
-    render(<CandidateDashboard />);
-    await waitFor(() =>
-      expect(screen.getByText(/jobs you are assigned to/)).toBeTruthy()
-    );
-  });
-
-  it("keeps horizontal scroll on the table and off the page", async () => {
-    // The specification allows the table to scroll sideways and hides no
-    // column by default. What must never scroll sideways is the page.
-    apiGet.mockResolvedValue(page({ rows: [row()], total: 1 }));
+describe("the table", () => {
+  it("has every column the owner listed, in one row of headers", async () => {
+    granted.caps = new Set(["send_outreach", "decide_profile"]);
     const { container } = render(<CandidateDashboard />);
-    await waitFor(() => expect(screen.getByTestId("dashboard-row")).toBeTruthy());
-    expect(container.querySelector(".overflow-x-auto")).toBeTruthy();
+    await screen.findByText("Asha Applied");
+    const headers = Array.from(container.querySelectorAll("thead th"))
+      .map((th) => (th.textContent ?? "").trim())
+      .filter(Boolean);
+    expect(headers).toEqual([
+      "Candidate",
+      "AI Match",
+      "CTC Match",
+      "Notice Period",
+      "Education",
+      "BGV Status",
+      "Status",
+      "Resume",
+      "Reports",
+      "Actions",
+    ]);
+    const asha = screen.getByText("Asha Applied").closest("tr") as HTMLElement;
+    // Source sits under the name; the reports are grouped in one cell.
+    const who = asha.querySelector('td[data-label="Candidate"]') as HTMLElement;
+    expect(within(who).getByText("Applied")).toBeTruthy();
+    expect(within(asha).getByRole("button", { name: /V-HINT pending/ })).toBeTruthy();
+    expect(within(asha).getByRole("button", { name: /Q&A/ })).toBeTruthy();
+    expect(within(asha).getByRole("button", { name: /Validation/ })).toBeTruthy();
   });
 
-  it("opens the jump-to-candidate field on '/'", async () => {
-    apiGet.mockResolvedValue(page({ rows: [row()], total: 1 }));
+  it("links each resume, in a new tab, and says None when there is none", async () => {
     render(<CandidateDashboard />);
-    await waitFor(() => expect(screen.getByTestId("dashboard-row")).toBeTruthy());
-
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/" }));
-    await waitFor(() =>
-      expect(screen.getByLabelText(/Jump to candidate code/i)).toBeTruthy()
-    );
+    await screen.findByText("Asha Applied");
+    const asha = screen.getByText("Asha Applied").closest("tr") as HTMLElement;
+    const link = within(asha).getByRole("link", { name: /resume/i });
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("href")).toContain("profile");
+    const ravi = screen.getByText("Ravi Invited").closest("tr") as HTMLElement;
+    expect(within(ravi).queryByRole("link", { name: /resume/i })).toBeNull();
+    expect(within(ravi).getByRole("button", { name: "None" })).toBeTruthy();
   });
 
-  it("says the code is not on this page rather than doing nothing", async () => {
-    // A shortcut that silently no-ops is a shortcut people stop trusting.
-    apiGet.mockResolvedValue(page({ rows: [row()], total: 1 }));
+  it("fixes the column widths and wraps text, with no forced minimum width", async () => {
+    const { container } = render(<CandidateDashboard />);
+    await screen.findByText("Asha Applied");
+    const table = container.querySelector("table") as HTMLTableElement;
+    expect(table.className).toContain("table-fixed");
+    expect(table.className).not.toMatch(/min-w-\[/);
+    // One width per header, from one list.
+    expect(container.querySelectorAll("colgroup col").length).toBe(
+      container.querySelectorAll("thead th").length
+    );
+    const cell = screen.getAllByText("Within range")[0].closest("td") as HTMLElement;
+    expect(cell.className).toContain("break-words");
+    // Narrow widths stack each row into a card that names every field.
+    expect(cell.getAttribute("data-label")).toBe("CTC Match");
+    // The vague lines are gone.
+    expect(screen.queryByText(/Resume check only/)).toBeNull();
+    expect(screen.queryByText(/job settings and candidates/)).toBeNull();
+  });
+
+  it("sends the filters to the server", async () => {
     render(<CandidateDashboard />);
-    await waitFor(() => expect(screen.getByTestId("dashboard-row")).toBeTruthy());
-
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/" }));
-    const field = await screen.findByLabelText(/Jump to candidate code/i);
-    fireEvent.change(field, { target: { value: "ZZZZ-ZZZZ-ZZZZ" } });
-    fireEvent.click(screen.getByRole("button", { name: /Open profile/i }));
-    await waitFor(() =>
-      expect(screen.getByText(/No candidate on this page carries the code/)).toBeTruthy()
-    );
+    await screen.findByText("Asha Applied");
+    fireEvent.change(screen.getByLabelText("AI Match"), { target: { value: "Matching" } });
+    fireEvent.change(screen.getByLabelText("Source"), { target: { value: "databank" } });
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "shortlisted" } });
+    await waitFor(() => {
+      const last = new URLSearchParams(candidateCalls().at(-1)?.split("?")[1]);
+      expect(last.get("ai_match")).toBe("Matching");
+      expect(last.get("source_type")).toBe("databank");
+      expect(last.get("status")).toBe("shortlisted");
+    });
   });
 
-  it("filters AI Match by the four words the server serves", async () => {
-    // The retired A / B / C / Hold letters are nowhere on the page: the
-    // options are the server's grade words, and the request names the word.
-    apiGet.mockResolvedValue(page());
-    render(<CandidateDashboard />);
-    // Served words, so wait for the RESPONSE to render them (the same race
-    // as the source filter above).
-    for (const label of ["Highly Matching", "Matching", "Partly Matching", "Not Matching"]) {
-      await waitFor(() =>
-        expect(screen.getByRole("option", { name: label })).toBeTruthy(),
-      );
-    }
-    expect(screen.queryByRole("option", { name: "Hold" })).toBeNull();
+  it("invites the ticked applicants from the bar just above the table", async () => {
+    api.apiPost.mockResolvedValue({ invited: 1, skipped: [] });
+    const { container } = render(<CandidateDashboard />);
+    await screen.findByText("Asha Applied");
+    const send = screen.getByRole("button", { name: /Send assessment invitations/ });
+    expect((send as HTMLButtonElement).disabled).toBe(true);
 
-    const select = screen.getByLabelText(/AI Match/i) as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: "Matching" } });
+    // The bar comes before the table in reading order.
+    const bar = screen.getByRole("group", { name: "Selected candidates" });
+    const table = container.querySelector("table") as HTMLElement;
+    expect(bar.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText("Select Asha Applied"));
+    fireEvent.click(screen.getByLabelText("Select Ravi Invited"));
+    // Only the one still at Applied can be invited.
+    await waitFor(() => expect(send.textContent).toContain("(1)"));
+    fireEvent.click(send);
     await waitFor(() =>
-      expect(apiGet.mock.calls.at(-1)?.[0]).toContain("ai_match=Matching")
-    );
-  });
-
-  it("shows a decisive grade for an assessed candidate and a status word otherwise", async () => {
-    apiGet.mockResolvedValue(
-      page({
-        rows: [
-          row({
-            ai_match_state: STATE_HIGHLY,
-            ai_match_label: "Highly Matching",
-            ranking_state: STATE_HIGHLY,
-            ranking_label: "Highly Matching",
-            confidence_indicator: "filled",
-            confidence_label: "High confidence",
-            profile: { artifact: "ready_pick_profile", evaluation_id: "e1" },
-            profile_pending_reason: null,
-          }),
-          row({ link_id: "second" }),
-        ],
-        total: 2,
+      expect(api.apiPost).toHaveBeenCalledWith("/pipeline/jobs/j1/select-candidates", {
+        link_ids: ["l-asha"],
       })
     );
-    render(<CandidateDashboard />);
-    await waitFor(() =>
-      expect(screen.getAllByTestId("dashboard-row")).toHaveLength(2)
-    );
-    const states = screen
-      .getAllByTestId("ready-pick-grade")
-      .map((cell) => cell.getAttribute("data-state"));
-    expect(states).toEqual([STATE_HIGHLY, STATE_NOT_CHECKED]);
-  });
-
-  it("renders no digit in any grade cell of any row (D3)", async () => {
-    // The no-numbers rule on what a recruiter actually sees. Counts live in
-    // the footer ("2 candidates", "Page 1 of 1"), never inside a row's
-    // grade columns.
-    apiGet.mockResolvedValue(
-      page({
-        rows: [
-          row({
-            ai_match_state: STATE_HIGHLY,
-            ai_match_label: "Highly Matching",
-            ranking_state: STATE_HIGHLY,
-            ranking_label: "Highly Matching",
-          }),
-          row({ link_id: "second" }),
-        ],
-        total: 2,
-      })
-    );
-    render(<CandidateDashboard />);
-    await waitFor(() =>
-      expect(screen.getAllByTestId("dashboard-row")).toHaveLength(2)
-    );
-    for (const id of ["ai-match", "ready-pick-grade"]) {
-      for (const cell of screen.getAllByTestId(id)) {
-        expect(cell.textContent ?? "").not.toMatch(/\d/);
-      }
-    }
   });
 });

@@ -353,7 +353,7 @@ def test_the_dashboard_figures_exclude_finance(caller: Caller, world: World) -> 
     assert summary.status_code == 200, summary.text
     jobs = {row["job_id"] for row in summary.json()["jobs"]}
     assert jobs == {str(world.eng_job)}
-    assert summary.json()["total_jobs_worked"] == 1
+    assert summary.json()["total"] == 1
 
     page = fh.get(f"{V1}/dashboard/candidates")
     assert page.status_code == 200, page.text
@@ -382,7 +382,6 @@ def test_company_wide_surfaces_are_refused(caller: Caller, world: World) -> None
         f"{V1}/billing/overview",
         f"{V1}/companies/me/staff",
         f"{V1}/companies/me/compliance-documents",
-        f"{V1}/mailboxes",
         f"{V1}/intelligence/dashboards",
     ):
         assert fh.get(path).status_code == 403, path
@@ -433,9 +432,8 @@ def test_billing_invoices_compliance_and_the_team_are_readable(
     assert str(world.users["fh_engineering"]) in seen
     assert all(row["can_manage"] is False for row in seen.values())
     assert seen[str(world.users["fh_engineering"])]["department_name"] == "Engineering"
-    mailboxes = leader.get(f"{V1}/mailboxes")
-    assert mailboxes.status_code == 200
-    assert mailboxes.json()["can_manage"] is False
+    # Mailboxes are each person's own since W-64: the leader reads theirs.
+    assert leader.get(f"{V1}/mailboxes").status_code == 200
 
 
 @pytest.mark.parametrize("key,role", [("ceo", Role.ceo), ("md", Role.md)])

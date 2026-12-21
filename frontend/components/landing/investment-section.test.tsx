@@ -4,12 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ apiGet: vi.fn() }));
 vi.mock("@/lib/api", () => api);
-import { InvestmentSection } from "./investment-section";
+import { InvestmentSection, PLAN_TERMS } from "./investment-section";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 const plan = (id: string, name: string, reports: number, price_inr: number, one_time = false, popular = false) => ({
-  id, name, reports, price_inr, gst_inr: 0, total_inr: 0, one_time, popular, validity_months: 3,
+  id, name, reports, price_inr, gst_inr: 0, total_inr: 0, one_time, popular, validity_months: one_time ? null : 3, validity_days: one_time ? 30 : null,
 });
 
 const published = {
@@ -61,7 +61,22 @@ describe("the landing price list", () => {
     expect(plans()).toEqual(expected);
     expect(screen.queryByRole("alert")).toBeNull();
     const text = document.body.textContent ?? "";
-    expect(text).toContain("Prices are per report, excluding GST.");
-    expect(text).toContain("Each plan includes a fixed number of reports. Reports you have not used roll over for three months after your purchase. When you have used your reports, you can renew the plan for another month, or move to a larger plan, at any time. The Trial is available once for each new customer.");
+    expect(text).toContain("Prices, excluding GST");
+    expect(text).toContain(PLAN_TERMS);
+    expect(text).not.toMatch(/fixed number of reports|One report covers|Join and Stay/);
+  });
+});
+
+describe("the plan term", () => {
+  it("words every plan through the billing helper, the Trial with its 30 days", async () => {
+    api.apiGet.mockResolvedValueOnce(published);
+    render(<InvestmentSection />);
+    const items = await waitFor(() => within(screen.getByRole("list", { name: "Plans" })).getAllByRole("listitem"));
+    expect(items[0].textContent).toContain("First Time Purchase");
+    expect(items[0].textContent).toContain("Valid for 30 days");
+    for (const paid of items.slice(1)) {
+      expect(paid.textContent).toContain("Reports roll over for three months");
+      expect(paid.textContent).not.toContain("Valid for 30 days");
+    }
   });
 });

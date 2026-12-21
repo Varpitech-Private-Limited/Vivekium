@@ -17,7 +17,7 @@ const notSet = "Job requirement not set";
 
 const report: VHintReport = {
   job_id: "j",
-  job: { title: "Data Engineer", grade: "Mid" },
+  job: { title: "Data Engineer", grade: "Junior" },
   candidate: { name: "Asha Rao" },
   date: "today",
   lock_status: "Locked",

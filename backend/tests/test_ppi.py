@@ -141,7 +141,7 @@ def test_a_row_that_never_ran_the_stages_is_not_a_matrix_item() -> None:
         description="", required_level=95, ordinal=1,
         dimension=None, observable_evidence=None, evidence_sources=None,
         assessment_method=None, weight=None, threshold_json=None,
-        disqualifier=None, provenance_json=None, swot_origin=None,
+        disqualifier=None, provenance_json=None,
         anchor_key=None, force_rank=None,
     )
     assert scorecard.item_from_row(row) is None
@@ -176,7 +176,6 @@ def test_the_provenance_a_hiring_manager_reads_carries_no_number() -> None:
             "situation_key": "turnaround",
             "unreachable_sources": ["reference"],
         },
-        swot_origin="The last person never owned anything in production.",
         anchor_key="delivery_ownership",
         force_rank=1,
         required_level="Highly Matching",
@@ -188,7 +187,7 @@ def test_the_provenance_a_hiring_manager_reads_carries_no_number() -> None:
     assert not any(character.isdigit() for character in blob), blob
     # Every layer that moved the weight is accounted for by a sentence.
     assert "Turnaround" in blob
-    assert "never owned anything in production" in blob
+
 
 
 def test_required_levels_never_offer_not_matching() -> None:
@@ -247,7 +246,7 @@ def _complete() -> dict:
         "expected_ctc": "26 LPA",
         "notice_period": "60 days",
         "joining_date": "2026-09-01",
-        "document_readiness": "All documents ready",
+        "documents_available": ["PAN card"],
         "role_interest": "I want to work on larger distributed systems at scale.",
     }
 
@@ -256,8 +255,8 @@ def test_a_complete_submission_has_nothing_missing() -> None:
     assert av.missing_fields(_complete()) == []
 
 
-@pytest.mark.parametrize("key", av.MANDATORY_KEYS)
-def test_every_field_is_mandatory(key) -> None:
+@pytest.mark.parametrize("key", [field["key"] for field in av.APPLICATION_FIELDS])
+def test_every_application_field_is_mandatory(key) -> None:
     payload = _complete()
     payload.pop(key)
     assert av.missing_fields(payload)

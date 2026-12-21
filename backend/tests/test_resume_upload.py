@@ -16,7 +16,7 @@ import pytest
 
 from app.api import candidates as cand_mod
 from app.services import object_storage, resume_storage
-from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION
+from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION, complete_profile
 from tests.direct_upload_fixtures import FakeUploads
 
 PDF = b"%PDF-1.4 minimal resume bytes"
@@ -173,6 +173,7 @@ async def test_apply_creates_a_fresh_profile_each_time(monkeypatch) -> None:
                     s.add(JobCandidateLink(tenant_id=tenant_id, job_id=jobs[0],
                                            candidate_id=cand.id, source=LinkSource.fresh))
         cand_id = cand.id
+        await complete_profile(factory, cand_id)
         user = CurrentUser(user_id=user_id, tenant_id=None, role=Role.candidate,
                            audience=AUDIENCE_CANDIDATE)
 

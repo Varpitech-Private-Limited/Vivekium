@@ -1,12 +1,12 @@
 # Assessment flow: invitation to V-HINT Analysis
 
-**Status:** current for the Tatva Assessment as built (the Vivekium simplification release, 2026-09-25). **Reviewed:** 2026-10-14. Two owner decisions of 2026-10-14 change it and are **decided, pending**, marked "Decided" below: coding without a sandbox (S-20) and the SWOT requirement and freeze (J-16). The rules and their reasons are in [../engineering/ai-runtime.md](../engineering/ai-runtime.md) and [../decisions/REGISTER.md](../decisions/REGISTER.md); this document is the sequence, the settings and the interfaces the stages call. Proctoring is [PROCTORING.md](PROCTORING.md), coding is [CODING_ASSESSMENT.md](CODING_ASSESSMENT.md), question formats are [ASSESSMENT_QUESTION_FORMATS.md](ASSESSMENT_QUESTION_FORMATS.md), job setup (the skills a candidate is assessed against) is [JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md).
+**Status:** current for the Tatva Assessment as built (the Vivekium simplification release, 2026-09-25). **Reviewed:** 2026-10-14. One owner decision of 2026-10-14 changes it and is **decided, pending**, marked "Decided" below: coding without a sandbox (S-20). The rules and their reasons are in [../engineering/ai-runtime.md](../engineering/ai-runtime.md) and [../decisions/REGISTER.md](../decisions/REGISTER.md); this document is the sequence, the settings and the interfaces the stages call. Proctoring is [PROCTORING.md](PROCTORING.md), coding is [CODING_ASSESSMENT.md](CODING_ASSESSMENT.md), question formats are [ASSESSMENT_QUESTION_FORMATS.md](ASSESSMENT_QUESTION_FORMATS.md), job setup (the skills a candidate is assessed against) is [JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md).
 
 ## 1. The sequence
 
 | Step | Where | Writes | Dispatches (after commit) |
 |---|---|---|---|
-| Apply | `POST /portal/jobs/{id}/apply` | the link, the application's six validation fields | `parse_resume`, the confirmation email |
+| Apply | `POST /portal/jobs/{id}/apply` | the link, a snapshot of the profile facts and the per-job answer (a complete profile is required) | `parse_resume`, the confirmation email |
 | Invite | `select-candidates`, the `change-status` hand move, the dashboard stage control, all through `services/assessment_invitations` | the `assessment_conversations` row (the invitation), the stage | `send_assessment_invitation`, `generate_candidate_questions` |
 | Questions | `workers/tasks_questions.py`, `services/assessment_questions/generate.py` | `candidate_questions` stamped with `questions_contract_digest`; coding keys in `coding_question_keys` | nothing |
 | Consent and rules | `GET/POST .../consent`, `GET /proctoring/config` | the consent act | nothing |
@@ -60,9 +60,23 @@ binds the conversation's `skill_snapshot_id` and `contract_digest`),
 `log_digest("vaada", ...)`, and the `started_at` stamp. The proctoring gate
 (`gate.require_active`) runs first on the start and on every answer. A
 conversation whose questions are missing answers `preparing` and dispatches
-after the commit; it never dispatches and then raises.
+after the commit; it never dispatches and then raises. A repeated start inside
+`assessment_question_redispatch_seconds` dispatches nothing.
 
-**Decided (J-16, J-19, J-20), not built:** the SWOT must be complete before assessment invitations are sent, and it freezes when the first assessment begins. Invitations are therefore refused with one server sentence when no SWOT is saved.
+**Preparation (incident 2026-12-20).** The browser never polls the start (a
+rate-limited write): it polls `GET /conversations/links/{id}/preparation`
+(its own ceiling, 120 a minute) with backoff (2, 4, 8, then 15 seconds) and
+stops on `ready` (it starts once) or `failed` ("We could not prepare your
+assessment. Please try again in a few minutes.", with Try again, which is the
+start and always dispatches afresh). `failed` is a generation run that raised
+(`assessment_conversations.questions_failed_at`, migration `0155`) or a
+request with no questions after the redispatch window (a lost dispatch or a
+killed worker). The generation task runs once, under a lease, and commits
+before every model call (`commit_before_model_calls`, REL-D12), writing the
+questions in a fresh transaction at the end. A composition failure confined to
+at most a fifth of the set (at least one item) is repaired per item by
+`composition.fall_back` after the first pass instead of re-running every pass,
+and is recorded in the composition record (`unanchored`, `degraded`).
 
 **Project gate (S-30).** On a technical job the assessment does not start, and its questions are not written, until the candidate's projects are parsed ([PROJECT_EVIDENCE_INTELLIGENCE.md](PROJECT_EVIDENCE_INTELLIGENCE.md)).
 

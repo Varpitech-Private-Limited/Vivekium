@@ -28,18 +28,11 @@ import json
 
 import pytest
 
-from app.models.email_log import (
-    EMAIL_TYPE_ASSESSMENT_INVITATION,
-    EMAIL_TYPE_REJECTED,
-    EMAIL_TYPE_SHORTLIST,
-)
 from app.services import (
     company_research,
     gap_analysis,
     generation_sufficiency as gs,
     jd_generation,
-    lifecycle_email,
-    outreach_content,
 )
 
 
@@ -199,7 +192,9 @@ async def test_company_research_returns_the_key_and_never_calls_a_model(
     monkeypatch.setattr(company_research, "_gather", _gather)
     monkeypatch.setattr(company_research.llm_router, "chat_completion", _never)
 
-    draft = await company_research.research_company(None, company="Halden Corp")
+    draft = await company_research.research_company(
+        None, company_research.CompanyFacts(name="Halden Corp")
+    )
 
     assert called == []
     assert draft.degraded is True
@@ -242,7 +237,9 @@ async def test_company_research_writes_only_the_sections_the_gate_allowed(
     monkeypatch.setattr(company_research, "_gather", _gather)
     monkeypatch.setattr(company_research.llm_router, "chat_completion", _reply)
 
-    draft = await company_research.research_company(None, company="Halden Corp")
+    draft = await company_research.research_company(
+        None, company_research.CompanyFacts(name="Halden Corp")
+    )
 
     assert draft.about_company
     assert not gs.meta_commentary_defects(draft.about_company)
@@ -437,186 +434,3 @@ async def test_a_probe_that_describes_the_evidence_is_rejected(
     # fallback rather than reading as a model's probe.
     assert source == gap_analysis.PROBES_TEMPLATE
     assert not gs.meta_commentary_defects(" ".join(probes))
-
-
-# ── Outreach ─────────────────────────────────────────────────────────────────
-
-
-def test_an_absent_ranking_comment_leaves_no_trace_in_the_prompt() -> None:
-    """The sentence "No specific evidence was recorded for this category." used
-    to be rendered here, four times, under the heading "Strengths"."""
-    block = outreach_content._evidence_block({"skills_comment": "Django and Postgres"})
-    assert block == "- Skills: Django and Postgres"
-    assert not gs.meta_commentary_defects(block)
-    assert outreach_content._evidence_block({}) == ""
-
-
-
-async def test_outreach_with_no_evidence_never_reaches_the_model(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def _never(*_args, **_kwargs):
-        raise AssertionError("the model must not be called")
-
-    monkeypatch.setattr(outreach_content.llm_router, "chat_completion", _never)
-
-    email = await outreach_content.generate_outreach_email(
-        {"name": "Priya"}, {"title": "SRE"}, {"name": "Meridian Foods"}
-    )
-    assert not gs.meta_commentary_defects(email["text"])
-    assert "No specific evidence" not in email["text"]
-
-
-
-async def test_outreach_discards_a_second_hedging_draft(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The retry budget is spent and the draft still describes the record. A
-    mis-sized body is repairable by trimming; this is not."""
-
-    async def _reply(*_args, **_kwargs):
-        return json.dumps(
-            {
-                "subject": "Next steps",
-                "body": " ".join(
-                    ["Based on the sources available your profile appears strong."]
-                    * 20
-                ),
-            }
-        )
-
-    monkeypatch.setattr(outreach_content.llm_router, "chat_completion", _reply)
-
-    email = await outreach_content.generate_outreach_email(
-        {"name": "Priya", "skills_comment": "Django and Postgres"},
-        {"title": "SRE"},
-        {"name": "Meridian Foods"},
-    )
-    assert not gs.meta_commentary_defects(email["text"])
-
-
-# ── Lifecycle email ──────────────────────────────────────────────────────────
-
-
-def test_the_generic_strengths_default_is_treated_as_no_evidence() -> None:
-    """A default that exists so a prompt renders is not evidence, and the prompt
-    it renders says "name TWO specific strengths drawn from the evidence"."""
-    state = gs.lifecycle_email_state(
-        EMAIL_TYPE_SHORTLIST,
-        {"strengths": gs.GENERIC_STRENGTHS_PLACEHOLDER},
-    )
-    assert not state.sufficient
-    assert state.empty_state_key == "lifecycle_email.no_recorded_strengths"
-    assert gs.lifecycle_email_state(
-        EMAIL_TYPE_SHORTLIST, {"strengths": "- Led the queue migration"}
-    ).sufficient
-
-
-def test_an_email_making_no_evidence_backed_claim_is_not_gated() -> None:
-    """A rejection is true from the transition alone. Gating it would send the
-    template to every candidate for no reason."""
-    assert gs.lifecycle_email_state(EMAIL_TYPE_REJECTED, {}).sufficient
-
-
-
-async def test_a_shortlist_without_strengths_sends_the_fixed_template(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def _never(*_args, **_kwargs):
-        raise AssertionError("the model must not be called")
-
-    monkeypatch.setattr(lifecycle_email.llm_router, "invoke_llm", _never)
-
-    draft = await lifecycle_email.draft(
-        EMAIL_TYPE_SHORTLIST,
-        {"candidate_name": "Priya", "job_title": "SRE", "company_name": "Meridian"},
-    )
-    assert draft["generated_by_ai"] is False
-    assert draft["empty_state_key"] == "lifecycle_email.no_recorded_strengths"
-    assert not gs.meta_commentary_defects(f"{draft['subject']}\n{draft['body']}")
-
-
-
-async def test_an_invitation_without_a_link_is_never_generated(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The claim this email exists to make is "here is your assessment"."""
-
-    async def _never(*_args, **_kwargs):
-        raise AssertionError("the model must not be called")
-
-    monkeypatch.setattr(lifecycle_email.llm_router, "invoke_llm", _never)
-
-    draft = await lifecycle_email.draft(
-        EMAIL_TYPE_ASSESSMENT_INVITATION,
-        {"candidate_name": "Arun", "job_title": "Supervisor", "company_name": "M"},
-    )
-    assert draft["empty_state_key"] == "lifecycle_email.no_link_available"
-
-
-
-async def test_a_sufficient_email_is_generated_and_carries_no_banned_phrase(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    link = "https://app.example.test/assessments/token-alpha"
-
-    async def _reply(*_args, **_kwargs):
-        return json.dumps(
-            {
-                "subject": "Your assessment for Supervisor at Meridian",
-                "body": (
-                    "Hi Arun, the team would like you to complete a short "
-                    f"assessment.\n\n{link}\n\nYour answers save as you go."
-                ),
-            }
-        )
-
-    monkeypatch.setattr(lifecycle_email.llm_router, "invoke_llm", _reply)
-
-    draft = await lifecycle_email.draft(
-        EMAIL_TYPE_ASSESSMENT_INVITATION,
-        {
-            "candidate_name": "Arun",
-            "job_title": "Supervisor",
-            "company_name": "Meridian",
-            "assessment_link": link,
-        },
-    )
-    assert draft["generated_by_ai"] is True
-    assert draft["empty_state_key"] is None
-    assert link in draft["body"]
-    assert not gs.meta_commentary_defects(f"{draft['subject']}\n{draft['body']}")
-
-
-
-async def test_a_hedging_email_is_refused_and_the_template_is_sent(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """SUFFICIENT INPUT, and the model hedges anyway. The deterministic
-    evaluator refuses it on every attempt and the template goes out."""
-    link = "https://app.example.test/assessments/token-alpha"
-
-    async def _reply(*_args, **_kwargs):
-        return json.dumps(
-            {
-                "subject": "Your assessment",
-                "body": (
-                    "Hi Arun, no information was found about your experience "
-                    f"and this remains unverified.\n\n{link}"
-                ),
-            }
-        )
-
-    monkeypatch.setattr(lifecycle_email.llm_router, "invoke_llm", _reply)
-
-    draft = await lifecycle_email.draft(
-        EMAIL_TYPE_ASSESSMENT_INVITATION,
-        {
-            "candidate_name": "Arun",
-            "job_title": "Supervisor",
-            "company_name": "Meridian",
-            "assessment_link": link,
-        },
-    )
-    assert draft["generated_by_ai"] is False
-    assert not gs.meta_commentary_defects(f"{draft['subject']}\n{draft['body']}")

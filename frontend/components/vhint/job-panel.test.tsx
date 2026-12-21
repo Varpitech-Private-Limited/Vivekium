@@ -12,7 +12,7 @@ vi.mock("@/lib/direct-upload", () => ({ uploadDirect: vi.fn(async () => "u1") })
 
 const settings: VHintSettings = {
   job_title: "Data Engineer",
-  job_grade: "Mid",
+  job_grade: "Junior",
   emphasis: null,
   outcomes: [],
   pay_min_inr: null,

@@ -333,11 +333,10 @@
     @apply text-eyebrow uppercase;
   }
 
-  /* Running text: body size, a readable measure, a pretty rag. 65 characters
-     is where a line stops being scannable; a report remark or a description
-     wider than that reads as a wall. */
+  /* Running text: body size and a pretty rag. It runs the full width of its
+     container (owner, 2026-12-21, W-70): no character measure. */
   .type-prose {
-    @apply max-w-prose text-body;
+    @apply text-body;
   }
 
   /* A reference code or system identifier: Geist Mono, 12px, 500, tabular.
@@ -354,7 +353,7 @@
      from `lg`. The measure keeps a long promise to three or four lines
      instead of letting it run the width of its column. */
   .type-display {
-    @apply max-w-[18ch] font-display text-display-sm sm:text-display-md lg:text-display;
+    @apply font-display text-display-sm sm:text-display-md lg:text-display;
     text-wrap: balance;
   }
 
@@ -362,20 +361,19 @@
      32 / 40 / 48px. */
   .type-section-title {
     @apply font-editorial text-section-sm sm:text-section-md lg:text-section;
-    text-wrap: balance;
-  }
-
-  /* The paragraph under a hero or a section title: 18 / 20px on a 54
-     character measure, the width the eye takes in without moving the head. */
-  .type-lead {
-    @apply max-w-[54ch] text-lead-sm sm:text-lead;
     text-wrap: pretty;
   }
 
-  /* Running text on a public page: 17 / 28 on a 65 character measure. Tables,
-     grids and forms never take a measure. */
+  /* The paragraph under a hero or a section title: 18 / 20px, full container
+     width (W-70). */
+  .type-lead {
+    @apply text-lead-sm sm:text-lead;
+    text-wrap: pretty;
+  }
+
+  /* Running text on a public page: 17 / 28, full container width (W-70). */
   .type-prose-lg {
-    @apply max-w-[65ch] text-prose-lg;
+    @apply text-prose-lg;
     text-wrap: pretty;
   }
 }

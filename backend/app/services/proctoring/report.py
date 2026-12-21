@@ -67,7 +67,7 @@ from app.models.proctoring import (
     ProctoringSession,
 )
 from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
-from app.services.proctoring import catalog, hold, ingestion, phrasing
+from app.services.proctoring import catalog, ingestion, phrasing
 from app.services.proctoring.config import get_config
 
 logger = logging.getLogger(__name__)
@@ -110,7 +110,8 @@ _REPEAT_NOTES = frozenset(
     }
 )
 
-#: The rows that record the end of a held exam (P-33).
+#: The rows that recorded the end of a held exam. The hold was removed on
+#: 2026-12-21 (assessments are never paused); sessions from before keep them.
 _STOP_EVENTS = frozenset({catalog.RECRUITER_STOPPED, catalog.HOLD_ENDED_AT_CLOSURE})
 
 _RANK_TERMINATED = 0
@@ -373,8 +374,6 @@ def compose(
                     or event.event_type in _STOP_EVENTS,
                     paused=event.opened_pause,
                     resumed=event.resumed_pause,
-                    held=event.warning_issued
-                    and (event.warning_number or 0) >= get_config().max_warnings,
                 ),
             }
         )
@@ -480,8 +479,6 @@ async def load_report_out(
 
 STATE_NO_SESSION = "no_session"
 STATE_IN_PROGRESS = "in_progress"
-#: Held after the third attempt for the recruiter's continue or stop (P-33).
-STATE_AWAITING_DECISION = "awaiting_decision"
 STATE_GENERATING = "generating"
 STATE_FAILED = "failed"
 STATE_READY = "ready"
@@ -495,7 +492,6 @@ def state_of(
     *,
     now: datetime,
     overdue: timedelta,
-    held: bool = False,
 ) -> tuple[str, str | None]:
     """The state of one application's Proctoring Report and, when it is not
     simply a finished report, the sentence that says so. Pure.
@@ -515,8 +511,6 @@ def state_of(
         if not content.get("activity_log"):
             return STATE_NO_EVENTS, phrasing.REPORT_STATE_MESSAGES[STATE_NO_EVENTS]
         return STATE_READY, None
-    if ps.outcome == OUTCOME_ACTIVE and held:
-        return STATE_AWAITING_DECISION, phrasing.REPORT_STATE_MESSAGES[STATE_AWAITING_DECISION]
     if ps.outcome == OUTCOME_ACTIVE:
         return STATE_IN_PROGRESS, phrasing.REPORT_STATE_MESSAGES[STATE_IN_PROGRESS]
     ended = ps.ended_at or ps.updated_at or ps.consented_at
@@ -537,6 +531,5 @@ async def load_state(session: AsyncSession, link_id: uuid.UUID) -> ProctoringSta
         row,
         now=datetime.now(timezone.utc),
         overdue=timedelta(minutes=get_config().report_overdue_minutes),
-        held=ps is not None and await hold.is_held(session, ps),
     )
     return ProctoringStateOut(state=state, message=message)

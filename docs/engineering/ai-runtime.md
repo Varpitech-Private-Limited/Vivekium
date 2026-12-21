@@ -9,7 +9,6 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 
 | Agent | Job | Hard limit |
 |---|---|---|
-| Bodha | Drafts the Job SWOT (dispatched; human edits win) | Never overwrites human-edited content unconfirmed; a failure is a state |
 | Sutra | Drafts Skills from the JD; writes the hidden context at Save Skills | One call at save; an outage names no skill; never renames a skill |
 | Yukti | Reads resumes against the saved Skills; one rank key | Model returns words and quotes; code decides worth; failure is "not assessed" |
 | Vaada | Writes each candidate's questions and rubric together | Reads the bound snapshot; persists only what is shown |
@@ -30,7 +29,7 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 - **A citation must support its statement** (`siddhi.support`). "We could not check" is `weak`, never `supported`. A gate that cannot run fails its verdict.
 - **Insufficient evidence is not negative evidence.** An excluded part is recorded in words and the rest renormalise. Behavioural skills are never judged from a resume.
 - **Candidate Retrieval (Yukti) and Evidence RAG share primitives, not code paths.** Retrieval never decides who is scored: every non-archived link joins the pool.
-- **Yukti scores five parts (S-21):** Must-have 45, Nice-to-have 15, Role Fit 20, Experience 15, Company Need 5 (`yukti/config.py`). Compensation, notice period and document readiness are words on a line of their own (`yukti/answers.py`), never scored. Each provenance records `weights_version`; reproducing older scores is open (T-05). Built in code 2026-12-14, not yet released.
+- **Yukti scores five parts (S-21):** Must-have 45, Nice-to-have 15, Role Fit 20, Experience 15, Company Need 5 (`yukti/config.py`). Compensation, notice period and the documents held are words on a line of their own (`yukti/answers.py`), never scored. Each provenance records `weights_version`; reproducing older scores is open (T-05). Built in code 2026-12-14, not yet released.
 - **Reproducibility is repeats with dispersion, never a seed alone.** The vendor accepts no temperature but its default, so none is sent and there is no per-task temperature table (AI-05); the aggregator is deterministic arithmetic with no model call.
 - **Every report names what graded it (AI-06).** `generation_provenance_json` records the registry prompt labels, the inline evaluator prompt as `miti.dimensions.render_prompt@inline+<digest>` (a digest of its text and the rubric anchors, `miti.dimensions.prompt_version`), and `build`, the deployed `IMAGE_DIGEST`.
 - **The judge is outside the closed model mapping**, in `app/evaluation/` only. A judge result reports MCC, Cohen's kappa, the confusion matrix and the protocol, or it is not reported. An abstaining judge yields an interval or `unavailable`, never 0.0. `unavailable` is never a pass.

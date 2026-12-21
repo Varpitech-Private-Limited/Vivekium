@@ -48,7 +48,7 @@ DEPARTMENT_NOT_FOUND = "That department does not exist in your company."
 #: A job naming a department nobody set up, from somebody who may not add one.
 DEPARTMENT_NOT_SET_UP = (
     "Choose one of your company's departments. Your Super Admin adds them on the "
-    "Departments and Staff page."
+    "Hiring Team page."
 )
 
 

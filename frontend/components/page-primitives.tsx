@@ -84,7 +84,7 @@ export function Section({
           <div className="min-w-0 space-y-1">
             <CardTitle>{title}</CardTitle>
             {description ? (
-              <p className="max-w-prose text-body">{description}</p>
+              <p className="text-body">{description}</p>
             ) : null}
           </div>
           {actions ? (

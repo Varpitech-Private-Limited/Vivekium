@@ -55,10 +55,15 @@ DEFAULT_ROOTS: tuple[pathlib.Path, ...] = (
 
 _NEVER_SWEPT_PARTS = frozenset({"__pycache__", "node_modules", ".terraform", ".next"})
 
+#: Generated data that names test FILES (the removal tests among them), so every
+#: sweep whose pattern matches its own file name would hit it. It holds names
+#: and seconds, never a live reference.
+_NEVER_SWEPT_FILES = frozenset({"backend/tests/shard_durations.json"})
+
 
 @functools.lru_cache(maxsize=1)
-def _repository_files() -> frozenset[pathlib.Path]:
-    """Tracked files plus untracked files git does NOT ignore.
+def _repository_names() -> tuple[str, ...]:
+    """Tracked files plus untracked files git does NOT ignore, repository-relative.
 
     A gitignored file is generated output nobody reviews in a diff (an offline
     `terraform plan` dump, a build tree), so a hit in one is not a live
@@ -67,6 +72,10 @@ def _repository_files() -> frozenset[pathlib.Path]:
     that is not yet committed IS swept: it is exactly what a sweep exists to
     catch. There is no fallback when git is unavailable; a sweep that silently
     widened or narrowed its scope would be a blind spot.
+
+    The listing IS the walk: filtering it by root is what keeps forty-odd
+    sweeps from each walking and resolving the whole tree (about nine seconds
+    a sweep on Windows before 2026-12-21).
     """
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
@@ -74,27 +83,44 @@ def _repository_files() -> frozenset[pathlib.Path]:
         check=True,
         capture_output=True,
     ).stdout.decode("utf-8")
-    return frozenset((REPO / name).resolve() for name in listed.split("\0") if name)
+    return tuple(sorted(name for name in listed.split("\0") if name))
 
 
-def _files(roots: Iterable[pathlib.Path]) -> Iterable[pathlib.Path]:
+@functools.lru_cache(maxsize=1)
+def _repository_files() -> frozenset[pathlib.Path]:
+    """The same listing as resolved paths, for a test that asks of one file."""
+    return frozenset((REPO / name).resolve() for name in _repository_names())
+
+
+@functools.lru_cache(maxsize=64)
+def _files_under(roots: tuple[pathlib.Path, ...]) -> tuple[pathlib.Path, ...]:
+    found: list[pathlib.Path] = []
     for root in roots:
         if root.is_file():
-            yield root
+            found.append(root)
             continue
         if not root.exists():
             continue
-        for path in root.rglob("*"):
-            if not path.is_file() or path.suffix not in SWEPT_SUFFIXES:
+        prefix = root.relative_to(REPO).as_posix() + "/"
+        for name in _repository_names():
+            if not name.startswith(prefix) or pathlib.PurePosixPath(name).suffix not in SWEPT_SUFFIXES:
                 continue
-            if path.resolve() not in _repository_files():
+            if name in _NEVER_SWEPT_FILES:
                 continue
-            parts = set(path.parts)
+            parts = set(name.split("/"))
             if _NEVER_SWEPT_PARTS & parts:
                 continue
             if {"alembic", "versions"} <= parts or {"docs", "history"} <= parts:
                 continue
-            yield path
+            path = REPO / name
+            # A tracked file deleted in the working tree is listed but absent.
+            if path.is_file():
+                found.append(path)
+    return tuple(found)
+
+
+def _files(roots: Iterable[pathlib.Path]) -> tuple[pathlib.Path, ...]:
+    return _files_under(tuple(roots))
 
 
 def normalised(text: str) -> tuple[str, list[int]]:
@@ -112,6 +138,32 @@ def normalised(text: str) -> tuple[str, list[int]]:
     return "".join(flat), offsets
 
 
+_WHITESPACE_RUN = re.compile(r"\s+")
+
+
+def matches(pattern: re.Pattern[str], text: str) -> list[tuple[int, str]]:
+    """Every `(line, match)` for `pattern` in `text` with whitespace normalised.
+
+    The flat text comes from one C-level substitution (the regex whitespace class and
+    `str.isspace` agree on what whitespace is); the character-by-character
+    offset map in `normalised` is built only for a text that has a hit, which
+    is almost none of them. Same answer as matching `normalised(text)[0]`.
+    """
+    flat = _WHITESPACE_RUN.sub(" ", text)
+    found = list(pattern.finditer(flat))
+    if not found:
+        return []
+    _, offsets = normalised(text)
+    return [(text.count("\n", 0, offsets[m.start()]) + 1, m.group(0)) for m in found]
+
+
+@functools.lru_cache(maxsize=None)
+def _text(path: pathlib.Path) -> str:
+    # No decode fallback: a swept text file that is not UTF-8 is a file
+    # this sweep cannot vouch for, and skipping it would be a blind spot.
+    return path.read_text(encoding="utf-8")
+
+
 def sweep(
     pattern: re.Pattern[str],
     *,
@@ -122,18 +174,15 @@ def sweep(
 
     `exempt` is a set of FILES or DIRECTORIES the calling test names with a
     reason beside each. A directory exempts everything under it.
+
+    File contents are cached for the process: a sweep runs against the tree as
+    it was when the session first read each file, which is the tree under test.
     """
     exempt_paths = [p.resolve() for p in exempt]
     hits: list[str] = []
     for path in _files(roots):
-        resolved = path.resolve()
-        if any(resolved == e or e in resolved.parents for e in exempt_paths):
+        if exempt_paths and any(path == e or e in path.parents for e in exempt_paths):
             continue
-        # No decode fallback: a swept text file that is not UTF-8 is a file
-        # this sweep cannot vouch for, and skipping it would be a blind spot.
-        text = path.read_text(encoding="utf-8")
-        flat, offsets = normalised(text)
-        for match in pattern.finditer(flat):
-            line = text.count("\n", 0, offsets[match.start()]) + 1
-            hits.append(f"{path.relative_to(REPO)}:{line}: {match.group(0)}")
+        for line, match in matches(pattern, _text(path)):
+            hits.append(f"{path.relative_to(REPO)}:{line}: {match}")
     return hits

@@ -13,8 +13,7 @@ from a SECOND connection after the request committed or rolled back:
   can publish it. A Recruiter who did not create it cannot, and neither can an
   HR Manager (RBAC 24 NO*).
 * Publication names EVERY missing step, in order: the JD and the saved
-  skills. No leader is a step (W-54), and the SWOT is NOT a step (CONTRACT v10): a job with no SWOT, or an
-  unsaved one, publishes.
+  skills. No leader is a step (W-54).
 * Create asks Sutra for a skills draft from its JD, after the commit
   (CONTRACT v10), and dispatches nothing else.
 * Matching and the JD index are dispatched AFTER the commit: a publish that
@@ -44,7 +43,7 @@ SAVED_SKILLS = [
 ]
 CREATE_BODY = {
     "title": "Platform Engineer",
-    "grade": "managerial",
+    "grade": "Managerial",
     "experience_min_years": 4,
     "experience_max_years": 8,
     "jd_markdown": fx.JD_MARKDOWN,
@@ -86,7 +85,7 @@ async def _job(job_id) -> dict:
 async def _make_publishable(world: fx.World, job_id) -> None:
     """The state Save Skills leaves, written directly: this suite is about who
     may publish and what publication checks, and the step that produces this
-    state is pinned by its own suite. No SWOT: it is not a step."""
+    state is pinned by its own suite."""
     await http.sql(
         world,
         "UPDATE jobs SET framework_approved_at = now(), "
@@ -144,7 +143,7 @@ async def test_create_saves_a_draft_assigns_the_creator_and_asks_only_for_a_draf
     (draft,) = http.dispatch.recorded()
     assert draft.name == "pickready.draft_job_skills"
     assert draft.args == (str(job_id),)
-    assert draft.kwargs["requested_swot_version"] is None
+    assert set(draft.kwargs) == {"mode", "confirm_overwrite", "requested_by"}
     audit = await http.read(
         "SELECT actor_role, new_state FROM audit_log WHERE job_id = :j AND action = 'job_created'",
         j=job_id,
@@ -169,7 +168,7 @@ async def test_a_super_admin_creator_is_not_assigned(world) -> None:
 
 
 async def test_publish_names_every_missing_step_in_order(world) -> None:
-    w = await world(swot_saved=False, )
+    w = await world()
     await http.sql(w, "UPDATE jobs SET jd_markdown = '## Description' WHERE id = :j", j=w.job)
     async with http.api(w) as api:
         response = await api.http.post(f"{http.JOBS}/{w.job}/publish")
@@ -179,21 +178,6 @@ async def test_publish_names_every_missing_step_in_order(world) -> None:
         "and save the skills."
     )
     assert (await _job(w.job))["ratified_at"] is None
-
-
-@pytest.mark.parametrize(
-    "swot", [{"swot_saved": False}, {"swot_row": False}], ids=["unsaved_swot", "no_swot"]
-)
-async def test_the_swot_is_not_a_publication_step(world, swot) -> None:
-    """CONTRACT v10: the SWOT is internal hiring intelligence. A job with the
-    JD and saved skills publishes whatever state its SWOT is in."""
-    w = await world(**swot, skills=SAVED_SKILLS, saved=True, lifecycle_state="FINALIZED")
-    async with http.api(w) as api:
-        response = await api.http.post(f"{http.JOBS}/{w.job}/publish")
-        setup = (await api.http.get(f"/api/v2/assessments/jobs/{w.job}/setup")).json()
-    assert response.status_code == 200, response.text
-    assert (await _job(w.job))["ratified_at"] is not None
-    assert setup["published"] is True and setup["publish_blocked_reason"] is None
 
 
 async def test_no_leader_is_needed_to_publish(world) -> None:
@@ -293,12 +277,12 @@ async def test_the_recruiter_who_created_a_job_can_publish_it(world) -> None:
 async def test_a_refusal_by_scope_is_not_told_the_setup_steps(world) -> None:
     """Tenant, ceiling, grant and scope refuse FIRST. Only a caller who passes
     all of them and is stopped by the job's STATE is told what is missing."""
-    w = await world(swot_saved=False)
+    w = await world()
     async with http.api(w) as api:
         api.acting_as("other_recruiter", Role.recruiter)
         response = await api.http.post(f"{http.JOBS}/{w.job}/publish")
     assert response.status_code == 403, response.text
-    assert "SWOT" not in response.text
+    assert "save the skills" not in response.text
 
 
 async def test_another_tenants_job_is_a_404(world) -> None:

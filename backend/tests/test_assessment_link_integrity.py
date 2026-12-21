@@ -130,51 +130,12 @@ def test_a_link_invented_when_none_was_given_is_still_rejected() -> None:
     assert reasons and "no link" in reasons[0]
 
 
-# ── The last line of defence ─────────────────────────────────────────────────
+# ── The template carries the real link ───────────────────────────────────────
 
-def test_repair_replaces_an_invented_link_with_the_real_one() -> None:
-    fixed = lifecycle_email.repair_link(
-        EMAIL_TYPE_ASSESSMENT_INVITATION, CTX, _body("link.to.assessment")
-    )
-    assert LINK in fixed
-    assert "link.to.assessment" not in fixed
-
-
-def test_repair_appends_the_link_when_the_body_has_none() -> None:
-    fixed = lifecycle_email.repair_link(
-        EMAIL_TYPE_ASSESSMENT_INVITATION,
-        CTX,
-        "Hi Asha,\n\nPlease complete your assessment.\n",
-    )
-    assert LINK in fixed
-
-
-def test_repair_leaves_a_correct_body_alone() -> None:
-    body = _body()
-    assert lifecycle_email.repair_link(
-        EMAIL_TYPE_ASSESSMENT_INVITATION, CTX, body
-    ) == body.strip()
-
-
-# ── The deterministic template already carried the link, and still must ──────
-
-def test_the_deterministic_fallback_carries_the_real_link() -> None:
-    """`run_loop` degrading to the template is the designed path when the model
-    keeps writing a bad link, so the template is the thing the candidate
-    actually receives on a bad day."""
+def test_the_template_carries_the_real_link() -> None:
+    """The fixed template is what the candidate receives, so it must carry
+    the signed link exactly."""
     for email_type in (EMAIL_TYPE_ASSESSMENT_INVITATION, EMAIL_TYPE_ASSESSMENT_REMINDER):
-        _subject, body = lifecycle_email.fallback_draft(email_type, CTX)
+        body = lifecycle_email.draft(email_type, CTX)["body"]
         assert LINK in body
         assert lifecycle_email.link_defects(email_type, CTX, body) == []
-
-
-def test_the_prompts_forbid_inventing_a_web_address() -> None:
-    """The prompt instruction is a request, not a guarantee, which is why the
-    check above exists. It is still worth asking."""
-    from app import prompts
-    from app.models.email_log import EMAIL_TYPE_PROMPTS
-
-    for email_type in (EMAIL_TYPE_ASSESSMENT_INVITATION, EMAIL_TYPE_ASSESSMENT_REMINDER):
-        text = prompts.load(EMAIL_TYPE_PROMPTS[email_type])
-        assert "NEVER invent" in text
-        assert chr(8212) not in text

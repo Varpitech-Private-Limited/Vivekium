@@ -43,9 +43,6 @@ __all__ = [
     "outcome_sentence",
     "warning_message",
     "termination_message",
-    "HOLD_MESSAGE",
-    "DECISION_CONTINUED",
-    "DECISION_STOPPED",
     "pause_message",
     "pause_summary",
     "candidate_rules",
@@ -501,13 +498,10 @@ def system_action(
     terminated: bool,
     paused: bool = False,
     resumed: bool = False,
-    held: bool = False,
 ) -> str:
     """The "What the system did" cell."""
     if terminated:
         return "Ended the assessment"
-    if held:
-        return "Paused the assessment for the hiring team's decision"
     if warning_issued and warning_number is not None:
         return f"Issued the {ordinal_word(warning_number)} warning"
     if paused:
@@ -633,51 +627,27 @@ _WARNINGS: dict[str, tuple[str, str]] = {
     ),
 }
 
-#: What the candidate reads while the exam waits for the recruiter (P-33).
-HOLD_MESSAGE = (
-    "This is the third time a rule of this assessment was broken, so the "
-    "assessment is paused and its clock has stopped. The hiring team has been "
-    "asked whether it continues. Your answers so far are saved. You can wait "
-    "here or close this page and come back later; the assessment will be "
-    "where you left it."
-)
-#: What the recruiter is told their decision did.
-DECISION_CONTINUED = (
-    "The assessment continues. The candidate can carry on where they left off."
-)
-DECISION_STOPPED = (
-    "The assessment has been stopped. What the candidate answered is assessed."
-)
-
-
 def warning_message(event_type: str, *, number: int, max_warnings: int) -> str:
     """The whole warning, composed server-side so the client never words it.
 
-    Only the attempts before the last are warnings: the last one holds the
-    exam (`HOLD_MESSAGE`).
+    Every attempt up to the limit is a warning, the last one included. The
+    assessment is never paused or stopped for them (owner, 2026-12-21): the
+    candidate finishes, and every attempt is recorded for the hiring team.
     """
     if event_type not in _WARNINGS:
         raise KeyError(f"{event_type!r} is not a warning event")
-    if number >= max_warnings:
-        raise ValueError("the last attempt holds the exam; it is not a warning")
+    if number > max_warnings:
+        raise ValueError("an attempt past the last warning is recorded, not warned")
     what, do = _WARNINGS[event_type]
-    total = number_word(max_warnings)
-    remaining = max_warnings - number
-    if remaining == 1:
-        tail = (
-            "one more and your assessment will be paused while the hiring team "
-            "decides whether it continues"
+    if number == max_warnings:
+        return (
+            f"{what}. Please {do}. This is your last warning. You can finish the "
+            "assessment, and every further attempt is recorded for the hiring team."
         )
-    else:
-        tail = (
-            f"{number_word(remaining)} more and your assessment will be paused "
-            "while the hiring team decides whether it continues"
-        )
-    if number == 1:
-        return f"{what}. Please {do}. This is your first of {total} warnings, {tail}."
     return (
         f"{what}. Please {do}. This is your {ordinal_word(number)} of "
-        f"{total} warnings, {tail}."
+        f"{number_word(max_warnings)} warnings. Every attempt is recorded for "
+        "the hiring team."
     )
 
 
@@ -838,9 +808,9 @@ def candidate_rules(config: ProctoringConfig) -> list[str]:
             "Each of these counts as one attempt to break the rules: leaving "
             "fullscreen, switching tab or leaving the window, trying to copy or "
             "paste, typing far faster than you did earlier, and entering an "
-            f"answer very quickly after a long pause. You have {warnings} "
-            "attempts. At the last one the assessment pauses with its clock "
-            "stopped until the hiring team decides whether it continues."
+            f"answer very quickly after a long pause. You are warned for the "
+            f"first {warnings}. The assessment is never stopped for them: you "
+            "can always finish, and every attempt is recorded for the hiring team."
         ),
         pause_rule,
     ]
@@ -876,11 +846,6 @@ REPORT_STATE_MESSAGES: dict[str, str] = {
     "in_progress": (
         "The monitored session has not ended yet. The Proctoring Report is "
         "written once it does."
-    ),
-    "awaiting_decision": (
-        "The candidate broke the assessment rules for the third time, so the "
-        "assessment is paused with its clock stopped. Choose whether it "
-        "continues or stops. The video recording is available to watch first."
     ),
     "generating": (
         "The Proctoring Report is being prepared and will appear here shortly."

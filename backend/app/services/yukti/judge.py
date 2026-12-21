@@ -3,14 +3,14 @@
 Task type `yukti_matching` (Terra, the judging tier). One call per batch of
 `BATCH_SIZE` candidates, which is one (AI-03: no resume shares a prompt with
 another applicant's), with ONE
-corrective retry that names the exact defects, the house pattern
-`swot_analysis.draft` and the old matching batch already follow.
+corrective retry that names the exact defects, the house pattern the old
+matching batch already followed.
 
 WHAT THE MODEL IS GIVEN (`build_messages`)
 ------------------------------------------
 The system prompt `yukti_matching_system` (static rules, no job data), and a
 user message that is one JSON document: the role, the Must-have and
-Nice-to-have skills with their hidden evidence lines, the saved SWOT needs,
+Nice-to-have skills with their hidden evidence lines, the leadership needs,
 and the prepared resumes. Everything is referenced by OPAQUE refs (`s1`, `n1`,
 `c1`): no database id, no candidate name, no employer. What is NEVER in it:
 compensation of any kind, any other candidate's history or any past hire, the

@@ -1,7 +1,7 @@
 # Ready Pick Now Candidate Dashboard
 ## Column Framework & Specification
 
-**Status:** current. Owner-filed specification (precedence rank 4, candidate list surface only), kept verbatim. **Reviewed:** 2026-10-14. **Amended by later owner decisions** ([../decisions/REGISTER.md](../decisions/REGISTER.md)): no number reaches a client, so any numeric score column or percentage below is superseded (P-02); there is one four-grade scale, so any other grade vocabulary or band cut-point below is superseded (P-03); the list is ordered by the one rank key in [RETRIEVAL.md](RETRIEVAL.md).
+**Status:** current. Owner-filed specification (precedence rank 4, candidate list surface only), kept verbatim. **Reviewed:** 2026-10-14. **Amended by later owner decisions** ([../decisions/REGISTER.md](../decisions/REGISTER.md)): no number reaches a client, so any numeric score column or percentage below is superseded (P-02); there is one four-grade scale, so any other grade vocabulary or band cut-point below is superseded (P-03); the list is ordered by the one rank key in [RETRIEVAL.md](RETRIEVAL.md). **Amended by the owner walkthrough of 2026-12-21:** `/org/candidates` is the one candidate dashboard, for the job chosen in a job selector (`?job=<id>`); the job page no longer has a Candidates tab. Its table columns are Candidate (name, reference, source), AI Match, CTC Match, Notice Period, Education, BGV Status, Status, Resume, Reports (V-HINT Analysis, Q&A, Validation, Candidate Evidence) and Actions (Review, Integrity review, Decision), with fixed widths, wrapping text, a sticky header and a stacked layout below tablet width. Filters are AI Match grade, source and status, applied by the server. The cross-job eight-column list and its sort controls below are superseded.
 
 **Version:** 1.0 Final
 **Date:** 28 August 2026
@@ -157,7 +157,7 @@ ready-to-decide signal.
 **Content:**
 - One sentence, plain language, written from the Ready Pick Profile's "Why this candidate" section
 - Examples:
-  - "Closes the top-ranked SWOT gap (cloud infrastructure ownership); owns comparable production migration"
+  - "Closes the top-ranked skills gap (cloud infrastructure ownership); owns comparable production migration"
   - "Strong technical match but scope contradiction under review, pending candidate clarification"
   - "Career changer with adjacent skill transfer; has not yet owned the core competency at this scale"
 

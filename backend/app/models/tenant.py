@@ -66,7 +66,23 @@ class Tenant(Base, UUIDPKMixin, CreatedAtMixin):
     # Provider-editable customer metadata. Distinct from `domain` above, which
     # is the immutable internal tenant key derived at onboarding.
     website_domain: Mapped[str | None] = mapped_column(String(255))
+    # The website a company user types on the Company Profile form. Research
+    # input only; no authorisation check reads it (see W-66 security note).
+    research_website: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
+
+    # ── Company facts and logo (migration 0155) ──────────────────────────────
+    # Collected on the Company Profile form before "Research company"; the
+    # research reads them alongside `name`, `website_domain` and `industry`.
+    headquarters: Mapped[str | None] = mapped_column(String(200))
+    branches: Mapped[str | None] = mapped_column(Text)
+    #: One of `schemas.companies.EMPLOYEE_BANDS`.
+    employee_band: Mapped[str | None] = mapped_column(String(30))
+    #: The logo is a private object, served by `GET /companies/logos/{id}`.
+    #: The hash versions the public URL so a replaced logo is never cached.
+    logo_key: Mapped[str | None] = mapped_column(String(255))
+    logo_mime_type: Mapped[str | None] = mapped_column(String(60))
+    logo_sha256: Mapped[str | None] = mapped_column(String(64))
 
     # ── Billing (migrations 0026, 0072, 0132) ─────────────────────────────────
     # A customer IS a tenant, so billing state lives here rather than on
@@ -148,6 +164,12 @@ class Tenant(Base, UUIDPKMixin, CreatedAtMixin):
     #: Client GSTIN, collected for B2B input-credit purposes (§5.2). Optional;
     #: printed on the invoice when present.
     gstin: Mapped[str | None] = mapped_column(String(20))
+    #: The bill-to block of a GST tax invoice (migration 0155), written by the
+    #: company from its billing page. The name falls back to `name`; the state
+    #: code (GST's two digits) decides CGST and SGST against IGST.
+    billing_legal_name: Mapped[str | None] = mapped_column(String(255))
+    billing_address: Mapped[str | None] = mapped_column(Text)
+    billing_state_code: Mapped[str | None] = mapped_column(String(2))
 
     # ── Public employer page (migration 0084) ────────────────────────────────
     # The URL identity of the customer's PUBLIC employer page

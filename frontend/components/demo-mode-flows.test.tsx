@@ -76,21 +76,19 @@ import BillingPage from "@/app/(org)/org/billing/page";
 import { CompanyRegisterFlow } from "./company-register-flow";
 import { LoginFlow, LoginPageFlow } from "./login-flow";
 
-type Surface = "candidate" | "company" | "provider" | "bd";
+type Surface = "candidate" | "company" | "staff";
 type SessionRole = "candidate" | "client" | "super_admin" | "bd";
 
 const PURPOSE: Record<Surface, string> = {
   candidate: "candidate_login",
   company: "company_login",
-  provider: "provider_login",
-  bd: "bd_login",
+  staff: "staff_login",
 };
 
 const ROLE: Record<Surface, SessionRole> = {
   candidate: "candidate",
   company: "client",
-  provider: "super_admin",
-  bd: "bd",
+  staff: "super_admin",
 };
 
 function homeFor(role: SessionRole): string {
@@ -209,32 +207,32 @@ describe("demo sign-in", () => {
     expect(navigation.replace).toHaveBeenCalledWith("/org");
   });
 
-  it("posts portal provider when the address is ?portal=owner", async () => {
+  it("posts portal staff when the address is ?portal=staff, and a Provider gets the Provider console", async () => {
     vi.stubEnv("NEXT_PUBLIC_DEMO_MODE", "true");
-    navigation.params = new URLSearchParams("portal=owner");
+    navigation.params = new URLSearchParams("portal=staff");
     const session = installSignIn("ok", "super_admin");
     render(<LoginPageFlow />);
     const start = await submitSignIn();
 
     await waitFor(() => expect(auth.setSession).toHaveBeenCalled());
     expect(trace[start]).toBe("/auth/demo/session");
-    expectDemoCredentials("provider");
-    expect(paths().some((path) => path.includes("portal=owner"))).toBe(false);
+    expectDemoCredentials("staff");
+    expect(paths().some((path) => path.includes("portal=staff"))).toBe(false);
     expect(firebaseSdk.signInWithEmailAndPassword).not.toHaveBeenCalled();
     expect(auth.setSession).toHaveBeenCalledWith(session.user, session.capabilities);
     expect(navigation.replace).toHaveBeenCalledWith("/admin");
   });
 
-  it("posts the bd portal first and opens that session", async () => {
+  it("opens business development from the same staff page for a bd account", async () => {
     vi.stubEnv("NEXT_PUBLIC_DEMO_MODE", "true");
-    navigation.params = new URLSearchParams("portal=bd");
+    navigation.params = new URLSearchParams("portal=staff");
     const session = installSignIn("ok", "bd");
     render(<LoginPageFlow />);
     const start = await submitSignIn();
 
     await waitFor(() => expect(auth.setSession).toHaveBeenCalled());
     expect(trace[start]).toBe("/auth/demo/session");
-    expectDemoCredentials("bd");
+    expectDemoCredentials("staff");
     expect(firebaseSdk.signInWithEmailAndPassword).not.toHaveBeenCalled();
     expect(auth.setSession).toHaveBeenCalledWith(session.user, session.capabilities);
     expect(navigation.replace).toHaveBeenCalledWith("/bd");
@@ -290,13 +288,13 @@ describe("demo sign-in", () => {
     expect(auth.setSession).not.toHaveBeenCalled();
   });
 
-  it.each(["provider", "bd"] as const)(
+  it.each(["staff"] as const)(
     "falls through to Firebase when the %s demo session returns 403",
     async (surface) => {
       vi.stubEnv("NEXT_PUBLIC_DEMO_MODE", "true");
       const role = ROLE[surface];
       const session = installSignIn(403, role);
-      navigation.params = new URLSearchParams(surface === "provider" ? "portal=owner" : "portal=bd");
+      navigation.params = new URLSearchParams(`portal=${surface}`);
       render(<LoginPageFlow />);
       const start = await submitSignIn();
 
@@ -322,7 +320,7 @@ describe("demo sign-in", () => {
     },
   );
 
-  it.each(["candidate", "company", "provider", "bd"] as const)(
+  it.each(["candidate", "company", "staff"] as const)(
     "does not call /auth/demo/session when the flag is off (%s)",
     async (surface) => {
       vi.stubEnv("NEXT_PUBLIC_DEMO_MODE", "false");
@@ -493,7 +491,7 @@ function installBilling() {
         gst_rate_percent: 18,
         plans: [{
           id: "starter", name: "Starter", reports: 48, price_inr: 1000, gst_inr: 180,
-          total_inr: 1180, one_time: false, popular: false, validity_months: 3, available: true,
+          total_inr: 1180, one_time: false, popular: false, validity_months: 3, validity_days: null, available: true,
         }],
       };
     }

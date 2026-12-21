@@ -27,9 +27,7 @@ import {
   findStaff,
   holds,
   inviteStaff,
-  managersFor,
   openSupport,
-  orgChart,
   passMonth,
   removeDepartment,
   renameDepartment,
@@ -56,8 +54,8 @@ beforeEach(() => {
 const person = (id: string) => findStaff(s, id) as StaffMember;
 const owners = () => teamOf(s, NW).filter((member) => member.role === "client").map((member) => member.id);
 const values = (id: string, change = {}) => {
-  const { name, phone, role, department, reportsTo } = person(id);
-  return { name, phone, role: role as Exclude<CompanyRole, "client">, department, reportsTo, ...change };
+  const { name, phone, role, department } = person(id);
+  return { name, phone, role: role as Exclude<CompanyRole, "client">, department, ...change };
 };
 const invite = (change = {}) => ({ name: "Zoya Sample", email: "zoya.sample@northwind.example", phone: "+91 90000 00000", role: "recruiter" as const, department: null, ...change });
 
@@ -81,7 +79,7 @@ describe("permissions", () => {
     expect(() => setPins(s, OWNER, "p-recruiter", { manage_staff: true })).toThrow(/can never hold/);
     person("p-recruiter").pins = { manage_staff: true };
     expect(holds(person("p-recruiter"), "manage_staff")).toBe(false);
-    expect(canEverHold("recruiter", "view_email_senders")).toBe(true);
+    expect(canEverHold("recruiter", "view_staff")).toBe(true);
   });
 
   it("refuses to grant a permission the owner does not hold", () => {
@@ -120,7 +118,7 @@ describe("the team", () => {
   it("lets an admin grant only what an admin holds", () => {
     setPins(s, "p-admin", "p-interviewer", { view_staff: true });
     expect(holds(person("p-interviewer"), "view_staff")).toBe(true);
-    expect(() => setPins(s, "p-admin", "p-recruiter", { authorize_email_senders: true })).toThrow(/you hold yourself/);
+    expect(() => setPins(s, "p-admin", "p-recruiter", { manage_departments: true })).toThrow(/you hold yourself/);
   });
 
   it("refuses another company, and changing yourself", () => {
@@ -144,21 +142,9 @@ describe("the team", () => {
     expect(() => acceptInvite(s, id)).toThrow(/no longer open/);
   });
 
-  it("changes a role, clears the lines it breaks, and follows the persona", () => {
-    editStaff(s, OWNER, "p-manager", values("p-manager", { role: "interview_manager" }));
-    expect(person("p-interviewer").reportsTo).toBe("p-manager");
+  it("changes a role and the persona follows", () => {
     editStaff(s, OWNER, "p-manager", values("p-manager", { role: "md" }));
-    expect(person("p-interviewer").reportsTo).toBeNull();
-    expect(person("p-manager").reportsTo).toBeNull();
     expect(s.personas.find((item) => item.id === "p-manager")?.role).toBe("MD");
-  });
-
-  it("keeps reporting lines upward and free of loops", () => {
-    expect(managersFor(s, person("p-hr")).map((member) => member.id)).toEqual([OWNER, "p-admin"]);
-    expect(managersFor(s, person("p-functional")).map((member) => member.id)).toEqual([OWNER]);
-    editStaff(s, OWNER, "p-admin", values("p-admin", { reportsTo: "p-hr" }));
-    expect(() => editStaff(s, OWNER, "p-hr", values("p-hr", { reportsTo: "p-admin" }))).toThrow(/cannot be their manager/);
-    expect(() => editStaff(s, OWNER, "p-recruiter", values("p-recruiter", { reportsTo: "p-interviewer" }))).toThrow(/cannot be their manager/);
   });
 
   it("deactivates and reactivates, and an unaccepted invitation stays one", () => {
@@ -175,9 +161,8 @@ describe("the team", () => {
     person("p-hr").pins = { view_staff: false };
     transferOwnership(s, OWNER, "p-hr");
     expect(owners()).toEqual(["p-hr"]);
-    expect(person(OWNER)).toMatchObject({ role: "recruitment_manager", reportsTo: "p-hr" });
-    expect(person("p-hr")).toMatchObject({ reportsTo: null, pins: {} });
-    expect(person("p-admin").reportsTo).toBe("p-hr");
+    expect(person(OWNER)).toMatchObject({ role: "recruitment_manager" });
+    expect(person("p-hr")).toMatchObject({ role: "client", pins: {} });
     expect(() => transferOwnership(s, OWNER, "p-admin")).toThrow(/Only the Company Owner/);
     expect(() => transferOwnership(s, "p-hr", "staff-nila")).toThrow(/active/);
     expect(() => transferOwnershipAsProvider(s, "staff-omkar", "Priya Sample")).toThrow(/active/);
@@ -191,7 +176,6 @@ describe("the team", () => {
     const changes: (() => void)[] = [
       () => inviteStaff(s, OWNER, invite()),
       () => editStaff(s, OWNER, "p-recruiter", values("p-recruiter", { role: "hiring_manager" })),
-      () => editStaff(s, OWNER, "p-recruiter", values("p-recruiter", { reportsTo: "p-admin" })),
       () => editStaff(s, OWNER, "p-recruiter", values("p-recruiter", { phone: "+91 90000 00001" })),
       () => setPins(s, OWNER, "p-recruiter", { view_bgv: false }),
       () => setActive(s, OWNER, "p-recruiter", false),
@@ -205,14 +189,6 @@ describe("the team", () => {
     });
     editStaff(s, "p-recruiter", "p-hr", values("p-hr"));
     expect(s.audit.length).toBe(seen + changes.length);
-  });
-
-  it("draws everyone with an account once, the owner first", () => {
-    const flat = (nodes: ReturnType<typeof orgChart>): string[] => nodes.flatMap((node) => [node.id, ...flat(node.reports)]);
-    const ids = flat(orgChart(s, NW));
-    expect(ids[0]).toBe(OWNER);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toHaveLength(teamOf(s, NW).length - 1);
   });
 
   it("saves nothing when a change is refused", async () => {
@@ -263,10 +239,10 @@ describe("reports and plans", () => {
     expect(() => buyPlan(s, "p-staff-ceo", "pro")).toThrow(/not buy/);
   });
 
-  it("expires what is left three months after purchase, and not a moment before", () => {
+  it("expires the Trial's reports 30 days after purchase, and not a moment before", () => {
     const workspace = nw();
     const trial = workspace.lots[0];
-    expect(trial.expiresAt).toBe(addMonths(trial.at, 3));
+    expect(Date.parse(trial.expiresAt) - Date.parse(trial.at)).toBe(30 * 86_400_000);
     const before = new Date(Date.parse(trial.expiresAt) - 1).toISOString();
     expireReports(workspace, before);
     expect(balance(workspace, before)).toBe(52);

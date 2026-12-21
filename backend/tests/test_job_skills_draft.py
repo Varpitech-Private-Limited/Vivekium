@@ -1,20 +1,18 @@
-"""The Sutra skills draft: dispatched from the JD, written from the JD with the
-saved SWOT as optional context, never a template, never over the team's own
-skills without their word.
+"""The Sutra skills draft: dispatched from the JD, written from the JD, never a
+template, never over the team's own skills without their word.
 
 What each test pins, in the plan's terms (PLAN-p1 test 4, CONTRACT v10):
 
 * a job created with a JD, or a JD saved, with no skill row of any kind,
   dispatches `pickready.draft_job_skills` only AFTER its commit, and a
   rolled-back save dispatches nothing (`record` backend);
-* the draft needs NO SWOT: the `swot` key is absent from the payload and a
-  "swot" source is reflected on; a JD too thin to draft from is refused by the
-  explicit action and RECORDED as the failed state by the automatic askers;
+* a source other than "jd" or "company" is reflected on; a JD too thin to
+  draft from is refused by the explicit action and RECORDED as the failed
+  state by the automatic askers;
 * a JD save never re-drafts skills that exist, nor a set the team emptied;
-* a draft writes at most five per bucket, `authored_by='sutra'`, and a SWOT
-  quotation only when it is VERBATIM in the saved SWOT (else NULL);
-* the JD's required skills and the SWOT Weaknesses both reach Must-have: an
-  answer that ignores either is reflected on and re-asked;
+* a draft writes at most five per bucket, `authored_by='sutra'`;
+* the JD's required skills reach Must-have: an answer that ignores them is
+  reflected on and re-asked;
 * an outage is the `failed` state with ZERO rows: there is no template draft;
 * a redraft is refused while locked, refused over the team's own skills
   without confirmation, and allowed with it without an IntegrityError;
@@ -25,9 +23,7 @@ What each test pins, in the plan's terms (PLAN-p1 test 4, CONTRACT v10):
 The worker body runs for real (`pickready.draft_job_skills` under the `record`
 dispatch backend) against Postgres; only the model is doubled.
 
-MUTATION CHECKS, recorded: `p1b_mutate.py draft_keeps_unverified_quote` fails
-`test_a_quote_not_in_the_saved_swot_is_dropped_not_stored`;
-`draft_no_confirm_check` fails
+MUTATION CHECK, recorded: `p1b_mutate.py draft_no_confirm_check` fails
 `test_a_redraft_over_the_teams_skills_needs_their_confirmation`.
 """
 from __future__ import annotations
@@ -40,7 +36,7 @@ import pytest
 from sqlalchemy import text
 
 from app.core.db import superadmin_scope
-from app.services import generation_sufficiency, llm_router, skills, swot_analysis
+from app.services import generation_sufficiency, llm_router, skills
 from app.workers import dispatch
 from tests import skills_fixtures as fx
 
@@ -50,12 +46,11 @@ MUST, NICE, BEHAV = "must_have", "nice_to_have", "behavioural"
 def _draft_answer(**override) -> dict:
     answer = {
         MUST: [
-            {"name": "Kafka stream processing", "source": "swot",
-             "swot_quote": fx.SWOT["weaknesses"]},
-            {"name": "Python data engineering", "source": "jd", "swot_quote": ""},
+            {"name": "Kafka stream processing", "source": "jd"},
+            {"name": "Python data engineering", "source": "jd"},
         ],
-        NICE: [{"name": "Airflow orchestration", "source": "jd", "swot_quote": ""}],
-        BEHAV: [{"name": "Production incident ownership", "source": "swot", "swot_quote": ""}],
+        NICE: [{"name": "Airflow orchestration", "source": "jd"}],
+        BEHAV: [{"name": "Production incident ownership", "source": "jd"}],
     }
     answer.update(override)
     return answer
@@ -122,88 +117,40 @@ async def test_a_jd_save_dispatches_the_draft_only_after_its_commit(world) -> No
     (sent,) = _drafts()
     assert sent.args == (str(w.job),)
     assert sent.kwargs["mode"] == "initial"
-    # The saved SWOT the draft may read, as optional context.
-    assert sent.kwargs["requested_swot_version"] == 2
     assert (await fx.committed_job(w))["skills_draft_status"] == "drafting"
 
 
-async def test_the_draft_is_requested_and_written_with_no_swot_at_all(world, monkeypatch) -> None:
-    """The JD is the one required input. With no SWOT the request names none,
-    the payload carries NO `swot` key, the Weaknesses rule does not apply, and
-    the draft records that it read no SWOT."""
-    w = await world(swot_row=False)
-    jd_only = _draft_answer(
-        must_have=[
-            {"name": "Kafka stream processing", "source": "jd", "swot_quote": ""},
-            {"name": "Python data engineering", "source": "jd", "swot_quote": ""},
-        ],
-        behavioural=[{"name": "Production incident ownership", "source": "jd", "swot_quote": ""}],
-    )
-    router = fx.install(monkeypatch, fx.FakeRouter(jd_only))
-
-    await fx.run_as(w, _after_jd(w))
-    (sent,) = _drafts()
-    assert sent.kwargs["requested_swot_version"] is None
-    await _run_draft_task()
-
-    assert len(router.calls) == 1
-    assert "swot" not in router.payload(0)
-    job = await fx.committed_job(w)
-    assert job["skills_draft_status"] == "drafted"
-    assert job["skills_drafted_swot_version"] is None
-    rows = await fx.committed_skills(w)
-    assert fx.active(rows, MUST) == ["Kafka stream processing", "Python data engineering"]
-    assert all(row["swot_origin"] is None for row in rows)
-    assert all(row["provenance_json"]["swot_version"] is None for row in rows)
-
-
-async def test_a_swot_source_is_refused_when_no_swot_was_given(world, monkeypatch) -> None:
-    """A skill attributed to a SWOT nobody wrote is provenance nobody wrote:
+async def test_a_source_other_than_the_jd_or_the_company_is_refused(world, monkeypatch) -> None:
+    """A skill attributed to a source nobody supplied is provenance nobody wrote:
     the evaluator reflects on it and the model is asked again."""
-    w = await world(swot_row=False)
-    claims_swot = _draft_answer(
-        must_have=[{"name": "Kafka stream processing", "source": "swot", "swot_quote": ""}],
-        behavioural=[{"name": "Production incident ownership", "source": "jd", "swot_quote": ""}],
+    w = await world()
+    claims_other = _draft_answer(
+        must_have=[{"name": "Kafka stream processing", "source": "intuition"}],
+        behavioural=[{"name": "Production incident ownership", "source": "jd"}],
     )
     jd_only = _draft_answer(
-        must_have=[{"name": "Kafka stream processing", "source": "jd", "swot_quote": ""}],
-        behavioural=[{"name": "Production incident ownership", "source": "jd", "swot_quote": ""}],
+        must_have=[{"name": "Kafka stream processing", "source": "jd"}],
+        behavioural=[{"name": "Production incident ownership", "source": "jd"}],
     )
-    router = fx.install(monkeypatch, fx.FakeRouter(claims_swot, jd_only))
+    router = fx.install(monkeypatch, fx.FakeRouter(claims_other, jd_only))
     await _request(w)
 
     await _run_draft_task()
 
     assert len(router.calls) == 2
-    assert "no SWOT was given" in router.calls[1][1][-1]["content"]
+    assert 'must be "jd" or "company"' in router.calls[1][1][-1]["content"]
     assert fx.active(await fx.committed_skills(w), MUST) == ["Kafka stream processing"]
 
 
 async def test_a_jd_save_never_redrafts_skills_that_exist(world) -> None:
     w = await world(
         skills=[(MUST, "Kafka", True, "sutra", None, None)],
-        draft_status="drafted", drafted_swot_version=1, swot_version=2,
+        draft_status="drafted",
     )
 
     handle = await fx.run_as(w, _after_jd(w))
 
     assert handle is None and _drafts() == []
-
-
-async def test_a_swot_save_only_offers_a_redraft(world) -> None:
-    """A SWOT save never drafts (CONTRACT v10): a SWOT newer than the draft is
-    an OFFER the team accepts by asking, and `skills` has no SWOT hook left."""
-    w = await world(
-        skills=[(MUST, "Kafka", True, "sutra", None, None)],
-        draft_status="drafted", drafted_swot_version=1, swot_version=2,
-    )
-
-    async def _offer(session, job):
-        swot = await swot_analysis.get(session, job)
-        return skills.redraft_available(job, swot, locked=False, any_row=True)
-
-    assert await fx.run_as(w, _offer, commit=False) is True
-    assert not hasattr(skills, "after_swot_saved")
 
 
 async def test_an_emptied_set_is_never_redrafted_by_a_jd_save(world) -> None:
@@ -255,39 +202,23 @@ async def test_a_draft_writes_sutras_skills_with_their_provenance(world, monkeyp
     assert fx.active(rows, BEHAV) == ["Production incident ownership"]
     by_name = {row["name"]: row for row in rows}
     assert all(row["authored_by"] == "sutra" for row in rows)
-    assert by_name["Kafka stream processing"]["swot_origin"] == fx.SWOT["weaknesses"]
     assert by_name["Kafka stream processing"]["force_rank"] == 1
     assert by_name["Python data engineering"]["force_rank"] == 2
     assert by_name["Python data engineering"]["provenance_json"]["source"] == "jd"
     job = await fx.committed_job(w)
     assert job["skills_draft_status"] == "drafted"
-    assert job["skills_drafted_swot_version"] == 2
     assert job["framework_approved_at"] is None, "a draft is never a saved set"
     (audit,) = await fx.committed_audit(w, "job_skills_drafted")
     assert audit["agent_name"] == "sutra"
     assert str(audit["actor_user_id"]) == str(w.client)
 
 
-async def test_a_quote_not_in_the_saved_swot_is_dropped_not_stored(world, monkeypatch) -> None:
-    """A fabricated citation is worse than a missing one: it reads as provenance."""
-    w = await world()
-    answer = _draft_answer()
-    answer[MUST][0]["swot_quote"] = "The team has never shipped anything on time."
-    fx.install(monkeypatch, fx.FakeRouter(answer))
-    await _request(w)
-
-    await _run_draft_task()
-
-    by_name = {row["name"]: row for row in await fx.committed_skills(w)}
-    assert by_name["Kafka stream processing"]["swot_origin"] is None
-
-
-async def test_the_jd_skills_and_the_swot_weaknesses_both_reach_must_have(world, monkeypatch) -> None:
+async def test_the_jd_skills_reach_must_have(world, monkeypatch) -> None:
     """D1, enforced rather than requested: an answer whose Must-have ignores the
-    JD's required skills and the SWOT gap is reflected on and asked again."""
+    JD's required skills is reflected on and asked again."""
     w = await world()
     ignoring = _draft_answer(
-        must_have=[{"name": "Stakeholder management", "source": "company", "swot_quote": ""}]
+        must_have=[{"name": "Stakeholder management", "source": "company"}]
     )
     router = fx.install(monkeypatch, fx.FakeRouter(ignoring, _draft_answer()))
     await _request(w)
@@ -296,16 +227,15 @@ async def test_the_jd_skills_and_the_swot_weaknesses_both_reach_must_have(world,
 
     assert len(router.calls) == 2
     reflection = router.calls[1][1][-1]["content"]
-    assert "required skills" in reflection and "Weaknesses" in reflection
+    assert "required skills" in reflection
     payload = router.payload(0)
     assert payload["jd_required_skills"] == fx.JD_SKILLS
-    assert payload["swot"]["weaknesses"] == fx.SWOT["weaknesses"]
     assert "Kafka stream processing" in fx.active(await fx.committed_skills(w), MUST)
 
 
 async def test_more_than_five_in_a_bucket_is_never_written(world, monkeypatch) -> None:
     w = await world()
-    six = [{"name": f"Skill number {n}", "source": "jd", "swot_quote": ""} for n in range(6)]
+    six = [{"name": f"Skill number {n}", "source": "jd"} for n in range(6)]
     fx.install(monkeypatch, fx.FakeRouter(
         _draft_answer(nice_to_have=six), _draft_answer(nice_to_have=six),
         _draft_answer(nice_to_have=six),
@@ -360,8 +290,8 @@ async def test_a_redelivered_first_draft_is_a_no_op(world, monkeypatch) -> None:
 async def test_a_redraft_over_the_teams_skills_needs_their_confirmation(world, monkeypatch) -> None:
     w = await world(skills=[
         (MUST, "Typed by the team", True, "human", None, None),
-        (MUST, "Kafka stream processing", False, "sutra", "old quote", "Ran Kafka."),
-    ], draft_status="drafted", drafted_swot_version=1)
+        (MUST, "Kafka stream processing", False, "sutra", None, "Ran Kafka."),
+    ], draft_status="drafted")
 
     with pytest.raises(skills.HumanSkillsWouldBeReplaced) as refused:
         await _request(w)
@@ -376,10 +306,9 @@ async def test_a_redraft_over_the_teams_skills_needs_their_confirmation(world, m
     by_name = {row["name"]: row for row in rows}
     assert by_name["Typed by the team"]["is_active"] is False
     # The removed row of the same name was REVIVED, never re-inserted onto its
-    # live unique key, and it carries the new draft's quotation.
+    # live unique key, and it is Sutra's again.
     assert by_name["Kafka stream processing"]["id"] == w.skills["Kafka stream processing"]
     assert by_name["Kafka stream processing"]["is_active"] is True
-    assert by_name["Kafka stream processing"]["swot_origin"] == fx.SWOT["weaknesses"]
     assert by_name["Kafka stream processing"]["authored_by"] == "sutra"
 
 
@@ -414,7 +343,7 @@ async def test_leadership_input_never_reaches_the_draft(world, monkeypatch) -> N
     await lf.save(w, head, requirements=lf.FH_LINE)
     claims_ceo = _draft_answer(
         behavioural=[
-            {"name": "Production incident ownership", "source": "leadership_ceo", "swot_quote": ""}
+            {"name": "Production incident ownership", "source": "leadership_ceo"}
         ],
     )
     router = fx.install(monkeypatch, fx.FakeRouter(claims_ceo, _draft_answer()))

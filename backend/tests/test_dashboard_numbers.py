@@ -38,12 +38,8 @@ COUNT_FIELDS = frozenset(
         "page_size",
         "team_review_count",
         "scorecard_version",
-        "databank_matched",
-        "fresh_sourced",
-        "shortlisted",
-        "offered",
-        "joined",
-        "total_jobs_worked",
+        # People per pipeline stage on the dashboard's stage table.
+        "count",
     }
 )
 

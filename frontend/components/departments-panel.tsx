@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The company's departments, on the Departments and Staff page (W-55).
+ * The company's departments, on the Hiring Team page (W-55).
  *
  * Departments come first: a job is placed in one and a department head is
  * given one, so this is the only place they are added, renamed or removed. A

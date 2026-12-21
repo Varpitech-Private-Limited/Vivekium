@@ -35,7 +35,8 @@ COMPLETE_ANSWERS = {
     "total_experience": "4 Years 0 Months",
     "current_ctc": "12 LPA",
     "expected_ctc": "18 LPA",
-    "notice_period": "Maximum of 30 Days",
+    "notice_period": "30 days",
+    "joining_date": "2026-09-01",
     "shift_preference": ["Day Shift"],
     "declaration_accepted": True,
     "declaration_full_name": "Consent Applicant",
@@ -329,7 +330,7 @@ async def test_a_stage_b_key_is_refused_by_the_registration_route() -> None:
                         await portal_mod.save_profile_form(
                             portal_mod.ProfileFormIn(
                                 answers=dict(PARTIAL_ANSWERS),
-                                consent_keys=[consent_catalog.STAGE_B_KEYS[0]],
+                                consent_keys=["accuracy_declaration"],
                             ),
                             user=user, session=s,
                         )
@@ -350,36 +351,30 @@ async def test_a_stage_b_key_is_refused_by_the_registration_route() -> None:
         await engine.dispose()
 
 
-# ── Stage B, every item or none ─────────────────────────────────────────────
+# ── One agreement before the assessment (owner, 2026-12-21) ──────────────────
 
 
-def test_a_short_stage_b_list_is_refused() -> None:
-    """No database needed: the refusal is decided on the KEYS alone, which is
-    why it is a separate pure function and why `record_consent` runs it before
-    the idempotent shortcut reads a row."""
-    from app.services import assessment_consent, consent_catalog
+def test_an_unticked_agreement_is_refused() -> None:
+    """The refusal is decided before any row is read, which is why
+    `record_consent` runs it before the idempotent shortcut."""
+    import asyncio
 
-    partial = list(consent_catalog.STAGE_B_KEYS)[:-1]
-    stage_a_smuggled = [*consent_catalog.STAGE_B_KEYS, "profile_retention"]
-    for keys in ([], partial, stage_a_smuggled):
-        with pytest.raises(HTTPException) as refused:
-            assessment_consent.assert_all_items_ticked(list(keys))
-        assert refused.value.status_code == 422
-        assert refused.value.detail == assessment_consent.ITEMS_REQUIRED_DETAIL
+    from app.services import assessment_consent
 
-
-def test_the_whole_stage_b_set_is_accepted() -> None:
-    """The negative test above is only meaningful beside this one: a refusal
-    that fired on everything would pass it and protect nothing."""
-    from app.services import assessment_consent, consent_catalog
-
-    assessment_consent.assert_all_items_ticked(list(consent_catalog.STAGE_B_KEYS))
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(
+            assessment_consent.record_consent(
+                None, None, candidate_id=None, agreed=False  # type: ignore[arg-type]
+            )
+        )
+    assert refused.value.status_code == 422
+    assert refused.value.detail == assessment_consent.AGREEMENT_REQUIRED_DETAIL
 
 
 def test_the_catalogue_is_the_only_author_of_consent_copy() -> None:
     """Every sentence a consent screen shows comes from `consent_catalog`.
 
-    The two screens render `stage_payload(...)`, so this asserts the source of
+    The registration screen renders `items_for(...)`, so this asserts the source of
     the copy rather than its words: a screen that hardcoded a sentence would
     be able to promise something the record does not say.
     """
@@ -394,7 +389,7 @@ def test_the_catalogue_is_the_only_author_of_consent_copy() -> None:
     served = (backend / "api" / "assessment_conversation.py").read_text(
         encoding="utf-8"
     )
-    assert "stage_payload(consent_catalog.STAGE_ASSESSMENT)" in served
+    assert "consent_catalog" not in served
     portal = (backend / "api" / "portal.py").read_text(encoding="utf-8")
     assert "consent_catalog.items_for(session, candidate.id)" in portal
 
@@ -417,7 +412,7 @@ def test_the_catalogue_is_the_only_author_of_consent_copy() -> None:
 
 
 async def test_each_item_carries_its_own_stamp_even_in_one_operation() -> None:
-    """Stage B is recorded in ONE transaction, and the brief still requires
+    """Stage A is recorded in ONE transaction, and the brief still requires
     each item timestamped individually. One row per item is what delivers it;
     this pins the row count so a future "one row per acceptance" shortcut
     cannot pass."""
@@ -433,8 +428,8 @@ async def test_each_item_carries_its_own_stamp_even_in_one_operation() -> None:
                 async with superadmin_scope(s):
                     await consent_catalog.record_items(
                         s, candidate_id=fx.cand_id,
-                        keys=consent_catalog.STAGE_B_KEYS,
-                        source=consent_catalog.SOURCE_ASSESSMENT,
+                        keys=consent_catalog.STAGE_A_KEYS,
+                        source=consent_catalog.SOURCE_REGISTRATION,
                     )
         async with factory() as s:
             async with superadmin_scope(s):
@@ -456,8 +451,8 @@ async def test_each_item_carries_its_own_stamp_even_in_one_operation() -> None:
         await _cleanup(factory, fx)
         await engine.dispose()
 
-    assert len(rows) == len(consent_catalog.STAGE_B_KEYS)
-    assert events == len(consent_catalog.STAGE_B_KEYS)
+    assert len(rows) == len(consent_catalog.STAGE_A_KEYS)
+    assert events == len(consent_catalog.STAGE_A_KEYS)
     assert all(
         isinstance(stamp, datetime) and stamp.tzinfo is not None
         for _key, stamp in rows

@@ -1,9 +1,9 @@
 /**
- * The four ways in, side by side, so nobody has to hunt for theirs: candidates,
- * company teams, the Provider and business development.
+ * The three ways in, side by side, so nobody has to hunt for theirs: company
+ * teams, candidates and Vivekium Staff (owner 2026-12-21, W-73).
  */
 import Link from "next/link";
-import { Briefcase, Building2, ShieldCheck, UserRound } from "lucide-react";
+import { Building2, ShieldCheck, UserRound } from "lucide-react";
 
 import type { SignInSurface } from "@/components/login-flow";
 import { cn } from "@/lib/utils";
@@ -11,15 +11,14 @@ import { cn } from "@/lib/utils";
 const PORTALS = [
   { surface: "company", label: "Company", name: "Company login", href: "/company/login", icon: Building2 },
   { surface: "candidate", label: "Candidate", name: "Candidate sign in", href: "/login", icon: UserRound },
-  { surface: "provider", label: "Provider", name: "Provider sign in", href: "/login?portal=owner", icon: ShieldCheck },
-  { surface: "bd", label: "Business dev", name: "Business development sign in", href: "/login?portal=bd", icon: Briefcase },
+  { surface: "staff", label: "Vivekium Staff", name: "Vivekium Staff sign in", href: "/login?portal=staff", icon: ShieldCheck },
 ] as const;
 
 export function PortalSwitch({ current }: { current: SignInSurface }) {
   return (
     <nav
       aria-label="Choose how you sign in"
-      className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-canvas p-1.5 sm:grid-cols-4"
+      className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border bg-canvas p-1.5"
     >
       {PORTALS.map((portal) => (
         <Link

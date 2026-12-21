@@ -638,6 +638,7 @@ KIND_VIDEO_RAW = "assessment_video_raw"
 KIND_VIDEO_COMPRESSED = "assessment_video_compressed"
 KIND_PROJECT_INTAKE = "project_intake_original"
 KIND_CONVERSATION_ATTACHMENT = "conversation_attachment"
+KIND_CANDIDATE_PHOTO = "candidate_photo"
 
 
 class LegacyObjectNotDeletable(RuntimeError):
@@ -767,6 +768,17 @@ async def candidate_object_keys(
     )
     for (key,) in attachments.all():
         found.append({"key": str(key), "kind": KIND_CONVERSATION_ATTACHMENT})
+
+    # 5. The candidate's own photo (migration 0155). One key, on the row.
+    photo = await session.execute(
+        text(
+            "SELECT photo_key FROM candidates WHERE id = :candidate_id "
+            "AND photo_key IS NOT NULL AND btrim(photo_key) <> ''"
+        ),
+        params,
+    )
+    for (key,) in photo.all():
+        found.append({"key": str(key), "kind": KIND_CANDIDATE_PHOTO})
 
     # Deduplicated on (key, kind) while KEEPING ORDER. Two profiles holding the
     # same resume object is the normal case for a candidate who reuses a

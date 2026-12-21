@@ -175,7 +175,6 @@ TaskType = Literal[
     "conversation_turn",
     # ── Job setup ──
     "jd_generation",
-    "swot_analysis",
     "skills_drafting",
     "leadership_draft",
     "assessment_context",
@@ -239,10 +238,8 @@ MODEL_FOR_TASK: dict[str, str] = {
     # Vaada. "Human-quality dialogue is a stated product bar" (§B.3).
     "conversation_turn": MODEL_TERRA,
     "jd_generation": MODEL_TERRA,
-    # The recruitment-facing SWOT document: writing, and evidence-bounded.
-    "swot_analysis": MODEL_TERRA,
     # Sutra (Vivekium release). The skills draft JUDGES what a role needs from
-    # its JD and SWOT, and the hidden assessment context WRITES the evidence
+    # its JD, and the hidden assessment context WRITES the evidence
     # line every candidate is assessed against. Both sides of the Terra half.
     "skills_drafting": MODEL_TERRA,
     # Leadership Intelligence (2026-09-29, spec 17): the draft a leader reviews
@@ -421,10 +418,6 @@ TASK_TIMEOUTS: dict[str, float] = {
     # the same transaction as the human's save (skills.save). A short JSON
     # document, so it sits under the same cap as Generate JD.
     "assessment_context": 25.0,
-    # BACKGROUND since the Vivekium release. The SWOT used to be generated in
-    # the request, which rule 4 forbids; it is dispatched now
-    # (pickready.generate_job_swot) and nobody is blocked on it.
-    "swot_analysis": 60.0,
     # Background: the skills draft runs in pickready.draft_job_skills.
     "skills_drafting": 60.0,
     # Background: the leader's draft runs in pickready.draft_leadership and the
@@ -499,7 +492,6 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     # The generative-interactive exception. See TASK_TIMEOUTS above.
     "jd_generation": 50.0,
     "assessment_context": 50.0,
-    "swot_analysis": 120.0,
     "skills_drafting": 120.0,
     "leadership_draft": 120.0,
     "behavioral_assessment": 140.0,
@@ -555,8 +547,7 @@ def total_budget_for(task_type: str) -> float:
 TASK_MAX_TOKENS: dict[str, int] = {
     "conversation_turn": 2048,
     "jd_generation": 4096,
-    "swot_analysis": 1536,
-    # Fifteen short names with their source and a quotation.
+    # Fifteen short names, each with its source.
     "skills_drafting": 3072,
     # Up to three fields of two to five sentences, or a company-wide field and
     # one short entry per department.
@@ -650,7 +641,6 @@ NEVER_COMPRESSED_TASKS: frozenset[str] = frozenset(
 TASK_RETRY_BUDGET: dict[str, int] = {
     "conversation_turn": 2,
     "jd_generation": 3,
-    "swot_analysis": 3,
     "skills_drafting": 3,
     "leadership_draft": 3,
     # Interactive: a person pressed Save and is waiting.

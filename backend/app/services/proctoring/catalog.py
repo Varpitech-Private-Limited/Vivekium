@@ -8,9 +8,9 @@ Phase 3 for the fourth), decided HERE and only here:
         camera or heard by the microphone is on this path.
     B   a malpractice attempt (P-33, 2026-11-30): the shared counter of
         three. Only the five browser-detected acts are on it, and one act
-        counts once (`ingestion`, the merge window). The third holds the exam
-        until the recruiter chooses continue or stop (`hold.py`); nothing
-        ends an exam at the third attempt on its own.
+        counts once (`ingestion`, the merge window). The first three are
+        warnings and nothing on this path pauses or ends an exam (owner,
+        2026-12-21): every attempt is recorded for the hiring team.
     C   logged only. Never a warning, never a termination.
     P   a PAUSE (2026-09-24). The camera or the microphone stopped. The
         assessment and its clock stop, the candidate is told what to fix and
@@ -184,7 +184,9 @@ _ENTRIES: tuple[EventSpec, ...] = (
     EventSpec("DEVICE_RECOVERED", PATH_C, GROUP_SYSTEM, client_emittable=True),
     EventSpec("SPEECH_DURING_NON_AUDIO_QUESTION", PATH_C, GROUP_AUDIO, client_emittable=False),
     EventSpec("SUSTAINED_HIGH_SOUND_LEVEL", PATH_C, GROUP_AUDIO, client_emittable=False),
-    # The recruiter's decision on a held exam (P-33, `hold.py`). Server only.
+    # HISTORICAL: the recruiter's decision on an exam held after the third
+    # attempt. The hold was removed on 2026-12-21; nothing writes these, and
+    # they stay so the reports of sessions from before still read.
     EventSpec("RECRUITER_CONTINUED", PATH_C, GROUP_SYSTEM, client_emittable=False),
     EventSpec("RECRUITER_STOPPED", PATH_C, GROUP_SYSTEM, client_emittable=False),
     EventSpec("HOLD_ENDED_AT_CLOSURE", PATH_C, GROUP_SYSTEM, client_emittable=False),

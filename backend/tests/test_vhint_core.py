@@ -78,7 +78,6 @@ def test_the_migration_carries_the_same_words_as_the_code() -> None:
         found := importlib.util.spec_from_file_location("m0140", path)
     )
     found.loader.exec_module(module)
-    assert module.JOB_GRADES == spec.JOB_GRADES
     assert module.WORK_MODES == spec.WORK_MODES
     assert module.PHRASES == rating.GRADES
     assert module.RECOMMENDATIONS == rating.NEXT_ROUND_LABELS
@@ -94,7 +93,7 @@ def test_a_text_over_the_limit_is_a_defect_and_never_truncated(limit: int) -> No
 
 def test_a_must_have_not_shown_caps_the_phrase() -> None:
     items = [grading.Item("Python", spec.MUST_HAVE_SUB, 95.0)]
-    kwargs = dict(job_grade="Mid", items=items, outcome_statuses=["Reached"] * 5)
+    kwargs = dict(job_grade="Junior", items=items, outcome_statuses=["Reached"] * 5)
     assert grading.compute(must_have_failed=False, **kwargs).phrase == "Highly Matching"
     capped = grading.compute(must_have_failed=True, **kwargs)
     assert capped.phrase == "Partly Matching"
@@ -104,7 +103,7 @@ def test_a_must_have_not_shown_caps_the_phrase() -> None:
 def test_facts_compare_in_words() -> None:
     out = facts.compute(
         application={"expected_ctc": "12 LPA", "notice_period": "90 days", "current_ctc": None},
-        profile={"work_mode": ["Work From Home (WFH)"], "doc_pan": "Yes"},
+        profile={"work_mode": ["Work From Home (WFH)"], "documents_available": ["PAN card"]},
         pay_min_inr=None,
         pay_max_inr=1_000_000,
         joining_window_days=30,
@@ -255,10 +254,10 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
     async with http.api(w) as api:
         # The Recruiter may not set the grade or lock (HM-controlled).
         api.acting_as("recruiter", Role.recruiter)
-        assert (await api.http.put(_settings_url(w), json={"job_grade": "Mid"})).status_code == 403
+        assert (await api.http.put(_settings_url(w), json={"job_grade": "Junior"})).status_code == 403
         api.acting_as("client", Role.client)
         assert (await api.http.post(_settings_url(w, "/lock"))).status_code == 409
-        graded = await api.http.put(_settings_url(w), json={"job_grade": "Mid"})
+        graded = await api.http.put(_settings_url(w), json={"job_grade": "Junior"})
         assert graded.status_code == 200, graded.text
         monkeypatch.setattr(llm_router, "invoke_llm", Model())
         await asyncio.to_thread(tasks.suggest_vhint_outcomes, str(w.job))
@@ -297,7 +296,7 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
         assert [name for name, *_ in _recorded()][-1] == "pickready.generate_vhint_analysis"
         assert (await api.http.post(_settings_url(w, "/suggest-join-stay"))).status_code == 409
         # A grade or Join and Stay change after lock needs a reason.
-        refused = await api.http.put(_settings_url(w), json={"job_grade": "Senior"})
+        refused = await api.http.put(_settings_url(w), json={"job_grade": "Managerial"})
         assert refused.status_code == 422, refused.text
         refused = await api.http.put(
             _settings_url(w), json={"join_stay": {"stay_horizon_years": 5}}
@@ -363,7 +362,7 @@ async def test_lock_then_generate_then_decide(world, monkeypatch) -> None:
 
         # With a reason the locked grade changes, as a new version.
         changed = await api.http.put(
-            _settings_url(w), json={"job_grade": "Senior", "reason": "The role grew."}
+            _settings_url(w), json={"job_grade": "Managerial", "reason": "The role grew."}
         )
         assert changed.status_code == 200, changed.text
 
@@ -498,7 +497,7 @@ async def test_a_draft_that_never_fits_writes_nothing(world, monkeypatch) -> Non
         await job_settings.save(
             session, job=job, user_id=None,
             change=job_settings.SettingsInput(
-                job_grade="Mid", outcomes=OUTCOMES, **PAY,
+                job_grade="Junior", outcomes=OUTCOMES, **PAY,
                 join_stay=JOIN_STAY | {"role_offer": ROLE_OFFER},
             ),
         )
@@ -513,7 +512,7 @@ async def test_a_draft_that_never_fits_writes_nothing(world, monkeypatch) -> Non
 async def test_suggested_outcomes_are_five_plain_lines(monkeypatch) -> None:
     monkeypatch.setattr(llm_router, "invoke_llm", Model())
     job = type("J", (), {"title": "Data Engineer", "jd_markdown": "Run pipelines."})()
-    texts = await generation.suggest_outcomes(None, job=job, job_grade="Mid")
+    texts = await generation.suggest_outcomes(None, job=job, job_grade="Junior")
     assert texts == [o["text"] for o in OUTCOMES]
 
 

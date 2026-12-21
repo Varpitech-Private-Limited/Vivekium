@@ -25,7 +25,7 @@ from app.main import app
 from app.models.enums import Role
 from app.services import auth_sessions
 from app.services import capabilities as caps
-from app.services.role_hierarchy import LEAF_ROLES, ROLE_LABELS, can_manage, can_report_to
+from app.services.role_hierarchy import LEAF_ROLES, ROLE_LABELS, can_manage
 
 STAFF = "/api/v1/companies/me/staff"
 COMPANY_ROLES = caps.CLIENT_ROLES
@@ -41,19 +41,6 @@ AUDITORS = MANAGERS
 
 
 # ── Pure rules ───────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("report", COMPANY_ROLES)
-@pytest.mark.parametrize("manager", COMPANY_ROLES)
-def test_a_manager_ranks_at_or_above_the_report(report: Role, manager: Role) -> None:
-    if report == Role.client:
-        expected = False
-    elif report in LEAF_ROLES:
-        expected = manager == Role.client
-    else:
-        # At or above is "not beneath": the report must not outrank the manager.
-        expected = manager not in LEAF_ROLES and not can_manage(report, manager)
-    assert can_report_to(report, manager) is expected
 
 
 def test_ownership_belongs_to_the_owner_alone() -> None:
@@ -252,7 +239,8 @@ def test_every_role_against_every_endpoint_class(world: World, role: Role) -> No
         )
 
     expect(READERS, world.call("GET"))
-    expect(READERS, world.call("GET", "/org-chart"))
+    # The org chart is removed (W-72): its route is gone for every role.
+    assert world.call("GET", "/org-chart").status_code in (404, 405, 422)
     expect(AUDITORS, world.call("GET", "/audit"))
     expect(MANAGERS, world.call("POST", json=create), ok=201)
     expect(MANAGERS, world.put(world.target, Role.interview_manager))
@@ -350,11 +338,6 @@ def test_another_company_is_not_found(world: World) -> None:
     assert world.call("DELETE", path).status_code == 404
     assert world.call("GET", f"{path}/permissions").status_code == 404
     assert world.call("POST", f"{path}/transfer-ownership").status_code == 404
-    refused = world.put(
-        world.target, Role.interview_manager, reports_to_id=str(world.foreigner)
-    )
-    assert refused.status_code == 404
-    assert str(world.foreigner) not in world.call("GET", "/org-chart").text
 
 
 # ── The Company Owner seat ───────────────────────────────────────────────────
@@ -380,10 +363,6 @@ def test_ownership_moves_in_one_step(world: World) -> None:
         "UPDATE users SET permissions_json = '{\"manage_staff\": false}'::jsonb "
         "WHERE id = :id", id=heir,
     ))
-    _run(_sql(
-        "UPDATE users SET reports_to_id = :o WHERE id IN (:a, :b)",
-        o=world.owner, a=heir, b=world.people[Role.ceo],
-    ))
     old_sid, new_sid = _sign_in(world.owner), _sign_in(heir)
 
     world.act_as(Role.client)
@@ -396,9 +375,6 @@ def test_ownership_moves_in_one_step(world: World) -> None:
         "client", None, None,
     )
     assert old["role"] == "recruitment_manager" and old["status"] == "active"
-    assert new["reports_to_id"] is None
-    assert old["reports_to_id"] == heir
-    assert _person(world.people[Role.ceo])["reports_to_id"] == heir
     assert not _signed_in(old_sid, world.owner) and not _signed_in(new_sid, heir)
     (row,) = _audit_rows(world, "ownership_transferred")
     assert row["actor_user_id"] == world.owner and row["target_id"] == str(heir)
@@ -433,7 +409,7 @@ def test_a_pinned_capability_does_not_make_an_owner(world: World) -> None:
     assert _person(world.owner)["role"] == "client"
 
 
-# ── Role changes, reporting lines, the chart and the log ─────────────────────
+# ── Role changes and the log ─────────────────────────────────────────────────
 
 
 def test_a_role_change_signs_the_person_out_and_is_recorded(world: World) -> None:
@@ -448,59 +424,6 @@ def test_a_role_change_signs_the_person_out_and_is_recorded(world: World) -> Non
     (row,) = _audit_rows(world, "staff_role_changed")
     assert row["target_id"] == str(world.target)
     assert row["metadata_json"] == {"old": "interview_manager", "new": "recruiter"}
-
-
-def test_reporting_lines_refuse_loops_and_lower_ranks(world: World) -> None:
-    world.act_as(Role.client)
-    recruiter, peer = world.people[Role.recruiter], world.invited
-    admin, ceo = world.people[Role.recruitment_manager], world.people[Role.ceo]
-
-    def line(member: uuid.UUID, role: Role, manager: uuid.UUID | None):
-        value = str(manager) if manager else None
-        return world.put(member, role, reports_to_id=value).status_code
-
-    assert line(recruiter, Role.recruiter, recruiter) == 409
-    assert line(recruiter, Role.recruiter, peer) == 200
-    assert line(peer, Role.recruiter, recruiter) == 409
-    assert line(recruiter, Role.recruiter, world.target) == 422
-    assert line(recruiter, Role.recruiter, ceo) == 422
-    assert line(ceo, Role.ceo, admin) == 422
-    assert line(ceo, Role.ceo, world.owner) == 200
-    assert _person(recruiter)["reports_to_id"] == peer
-    # Omitting the field keeps the line; null clears it.
-    assert world.put(recruiter, Role.recruiter).status_code == 200
-    assert _person(recruiter)["reports_to_id"] == peer
-    assert line(recruiter, Role.recruiter, None) == 200
-    assert _person(recruiter)["reports_to_id"] is None
-    assert len(_audit_rows(world, "staff_reports_to_changed")) == 3
-
-
-def test_a_demotion_clears_the_lines_it_breaks(world: World) -> None:
-    recruiter, lead = world.people[Role.recruiter], world.invited
-    _run(_sql("UPDATE users SET reports_to_id = :m WHERE id = :id", m=lead, id=recruiter))
-    world.act_as(Role.client)
-    assert world.put(lead, Role.interview_manager).status_code == 200
-    assert _person(recruiter)["reports_to_id"] is None
-    (row,) = _audit_rows(world, "staff_reports_to_changed")
-    assert row["target_id"] == str(recruiter)
-
-
-def test_the_org_chart_is_the_whole_company_as_a_tree(world: World) -> None:
-    head = world.people[Role.functional_head]
-    _run(_sql("UPDATE users SET reports_to_id = :m WHERE id = :id", m=world.owner, id=head))
-    world.act_as(Role.recruiter)
-    chart = world.call("GET", "/org-chart").json()
-    owner = chart[0]
-    assert owner["id"] == str(world.owner) and owner["role_label"] == "Company Owner"
-    assert [(n["id"], n["title"]) for n in owner["reports"]] == [
-        (str(head), "Functional Head, Engineering")
-    ]
-    # Everyone else has no manager set, and each appears exactly once.
-    assert len(chart) == len(COMPANY_ROLES) + 2 - 1
-
-    world.act_as(Role.client)
-    assert world.call("DELETE", f"/{world.target}").status_code == 200
-    assert str(world.target) not in world.call("GET", "/org-chart").text
 
 
 def test_a_role_title_is_shown_everywhere_and_grants_nothing(world: World) -> None:
@@ -525,9 +448,7 @@ def test_a_role_title_is_shown_everywhere_and_grants_nothing(world: World) -> No
     listed = {row["id"]: row for row in world.call("GET").json()}
     assert listed[str(person)]["role_title"] == "Founder"
     assert listed[str(person)]["role"] == "ceo"
-    chart = world.call("GET", "/org-chart").json()
-    nodes = {node["id"]: node for root in chart for node in (root, *root["reports"])}
-    assert nodes[str(person)]["title"] == nodes[str(person)]["role_label"] == "Founder"
+    assert world.call("GET", f"/{person}/permissions").json()["role_label"] == "Founder"
 
     # Renamed, kept by an edit that does not mention it, then cleared: the same
     # access throughout.
@@ -595,7 +516,7 @@ async def _may_create_jobs(world: World) -> None:
 
 def _new_job(world: World, **extra):
     return world.http.post("/api/v1/jobs", json={
-        "title": "Analyst", "grade": "managerial", "experience_min_years": 2,
+        "title": "Analyst", "grade": "Managerial", "experience_min_years": 2,
         "experience_max_years": 5,
         "jd_markdown": "## Description\nReconciles the ledger each day.", **extra,
     })

@@ -2,8 +2,9 @@
 
 // Email composition (spec §6.2). Two branches:
 //
-//   AI drafts, personalised per candidate, one draft each, referencing that
-//   person's own evidence. The recruiter steps through them and edits any.
+//   Standard email, one per candidate, from the reviewed template for the
+//   type (name, role, company and links filled in by the server, never a
+//   model, never a remark about the candidate). The recruiter can edit any.
 //
 //   Write it myself, one template, sent to everyone selected, with
 //   {{candidate_name}} / {{job_title}} / {{company}} placeholders substituted
@@ -18,9 +19,8 @@
 // mailbox the server refuses the send and says to connect one.
 
 import * as React from "react";
-import { Loader2, Send, Sparkles, PenLine, AlertTriangle } from "lucide-react";
+import { Loader2, Send, FileText, PenLine } from "lucide-react";
 
-import { VivekiumAiMark } from "@/components/brand";
 import { apiPost } from "@/lib/api";
 import {
   EMAIL_TYPE_LABELS,
@@ -57,10 +57,10 @@ import {
  *  reminder targets a colleague, so none of them belong on this menu. */
 const SELECTABLE_TYPES: EmailType[] = ["shortlist", "rejected", "hold"];
 
-type Mode = "ai" | "manual";
+type Mode = "standard" | "manual";
 
 interface Editable extends EmailDraft {
-  /** The AI's original text, so an edit can be detected rather than assumed. */
+  /** The template's original text, so an edit can be detected rather than assumed. */
   originalSubject: string;
   originalBody: string;
 }
@@ -93,7 +93,7 @@ export function EmailCompositionModal({
   onSent?: () => void;
 }) {
   const { toast } = useToast();
-  const [mode, setMode] = React.useState<Mode>("ai");
+  const [mode, setMode] = React.useState<Mode>("standard");
   const [emailType, setEmailType] = React.useState<EmailType>("shortlist");
   const [drafting, setDrafting] = React.useState(false);
   const [sending, setSending] = React.useState(false);
@@ -105,7 +105,7 @@ export function EmailCompositionModal({
     body:
       "Hi {{candidate_name}},\n\n" +
       "Thank you for your interest in the {{job_title}} role at {{company}}.\n\n" +
-      ", The {{company}} team",
+      "Best regards,\n{{company}} Hiring Team",
   });
 
   // Reset whenever the modal opens on a new selection, so a previous batch's
@@ -115,7 +115,7 @@ export function EmailCompositionModal({
     setDrafts([]);
     setSkipped([]);
     setIndex(0);
-    setMode("ai");
+    setMode("standard");
   }, [open, candidates]);
 
   const generate = async () => {
@@ -136,14 +136,14 @@ export function EmailCompositionModal({
       setIndex(0);
       if (res.drafts.length === 0) {
         toast({
-          title: "Nothing to draft",
+          title: "No emails to prepare",
           description: "None of the selected candidates has an email address on file.",
           variant: "destructive",
         });
       }
     } catch (e) {
       toast({
-        title: "Couldn't draft the emails",
+        title: "Couldn't prepare the emails",
         description: e instanceof Error ? e.message : undefined,
         variant: "destructive",
       });
@@ -154,14 +154,14 @@ export function EmailCompositionModal({
 
   const send = async () => {
     const messages =
-      mode === "ai"
+      mode === "standard"
         ? drafts.map((d) => ({
             link_id: d.link_id,
             subject: d.subject,
             body: d.body,
             edited_by_human:
               d.subject !== d.originalSubject || d.body !== d.originalBody,
-            generated_by_ai: d.generated_by_ai,
+            generated_by_ai: false,
           }))
         : candidates.map((c) => ({
             link_id: c.link_id,
@@ -206,7 +206,7 @@ export function EmailCompositionModal({
     );
 
   const manualValid = manual.subject.trim().length > 0 && manual.body.trim().length > 0;
-  const canSend = mode === "ai" ? drafts.length > 0 : manualValid;
+  const canSend = mode === "standard" ? drafts.length > 0 : manualValid;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -244,19 +244,19 @@ export function EmailCompositionModal({
           </FormField>
 
           <p className="text-xs">
-            Sent from your company&apos;s connected mailbox. Connect one in
-            Settings, Company email, before sending.
+            Sent from your own connected mailbox, or from the Vivekium address
+            under your company&apos;s name if you have not connected one.
           </p>
 
           <div className="flex gap-2">
             <Button
               type="button"
-              variant={mode === "ai" ? "default" : "outline"}
+              variant={mode === "standard" ? "default" : "outline"}
               size="sm"
               className="gap-1.5"
-              onClick={() => setMode("ai")}
+              onClick={() => setMode("standard")}
             >
-              <Sparkles className="h-4 w-4" /> AI drafts, one per candidate
+              <FileText className="h-4 w-4" /> Standard email
             </Button>
             <Button
               type="button"
@@ -269,12 +269,13 @@ export function EmailCompositionModal({
             </Button>
           </div>
 
-          {mode === "ai" ? (
+          {mode === "standard" ? (
             drafts.length === 0 ? (
               <div className="rounded-lg border border-dashed p-6 text-center">
                 <p className="mb-3 text-sm">
-                  Each candidate gets their own email, written from the evidence in
-                  their assessment.
+                  Each candidate gets the standard email for this type, addressed to
+                  them. It states the decision and where to see updates, and nothing
+                  about their assessment.
                 </p>
                 <Button
                   onClick={() => void generate()}
@@ -282,18 +283,18 @@ export function EmailCompositionModal({
                   className="gap-1.5"
                 >
                   {drafting ? (
-                    <VivekiumAiMark size={16} thinking />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Sparkles className="h-4 w-4" />
+                    <FileText className="h-4 w-4" />
                   )}
-                  {drafting ? "Drafting" : "Generate drafts"}
+                  {drafting ? "Preparing" : "Prepare emails"}
                 </Button>
               </div>
             ) : (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-medium">
-                    {current?.candidate_name || current?.recipient_email}, draft{" "}
+                    {current?.candidate_name || current?.recipient_email}, email{" "}
                     {index + 1} of {drafts.length}
                   </p>
                   <div className="flex items-center gap-2">
@@ -316,14 +317,6 @@ export function EmailCompositionModal({
                   </div>
                 </div>
 
-                {current && !current.generated_by_ai ? (
-                  <p className="flex items-start gap-1.5 rounded-md border border-amber-600 bg-amber-50 p-2 text-xs text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    The AI service was unavailable, so this is a standard template.
-                    Read it before sending.
-                  </p>
-                ) : null}
-
                 <FormField label="Subject" htmlFor="draft-subject" required>
                   <Input
                     id="draft-subject"
@@ -335,7 +328,6 @@ export function EmailCompositionModal({
                   label="Body"
                   htmlFor="draft-body"
                   required
-                  hint={`${(current?.body ?? "").trim().split(/\s+/).filter(Boolean).length} words · ${(current?.body ?? "").length} characters`}
                 >
                   <Textarea
                     id="draft-body"
@@ -364,7 +356,6 @@ export function EmailCompositionModal({
                 label="Body"
                 htmlFor="manual-body"
                 required
-                hint={`${manual.body.trim().split(/\s+/).filter(Boolean).length} words · ${manual.body.length} characters`}
               >
                 <Textarea
                   id="manual-body"
@@ -408,7 +399,7 @@ export function EmailCompositionModal({
             )}
             {sending
               ? "Sending"
-              : `Send ${mode === "ai" ? drafts.length : candidates.length}`}
+              : `Send ${mode === "standard" ? drafts.length : candidates.length}`}
           </Button>
         </DialogFooter>
       </DialogContent>

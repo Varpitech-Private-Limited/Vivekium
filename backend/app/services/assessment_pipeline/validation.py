@@ -6,7 +6,7 @@ the candidate's answer to "Why does this role interest you?" reaches the
 recruiter exactly as written, and the recruiter, not any agent, decides
 whether the stated interest is genuine.
 
-The six application fields come first, then the candidate's full profile
+The application snapshot comes first, then the candidate's full profile
 questionnaire under the same `fields` list the renderers already read.
 """
 from __future__ import annotations
@@ -16,7 +16,11 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.candidate import Candidate
-from app.services.application_validation import MANDATORY_KEYS, VALIDATION_FIELDS
+from app.services.application_validation import (
+    MANDATORY_KEYS,
+    VALIDATION_FIELDS,
+    display_value,
+)
 
 __all__ = ["validation_section"]
 
@@ -49,7 +53,7 @@ async def validation_section(session: AsyncSession, link: Any) -> dict[str, Any]
             {
                 "key": field["key"],
                 "label": field["label"],
-                "value": submitted.get(field["key"]),
+                "value": display_value(submitted.get(field["key"])),
                 "group": "Application",
             }
             for field in VALIDATION_FIELDS

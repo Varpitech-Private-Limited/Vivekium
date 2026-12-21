@@ -8,8 +8,8 @@ resulting WORD travels further, into the provenance, where the projection's
 "Application answers" line reads it.
 
 ONE IMPLEMENTATION PER COMPARISON. The three answers are read through
-`recruiter_columns` (`ctc_match`, `notice_period_bucket`) and the application
-form's own document-readiness options, so the recruiter's table and this line
+`recruiter_columns` (`ctc_match`, `notice_period_bucket`) and the onboarding
+document list the candidate ticks, so the recruiter's table and this line
 can never disagree about what an answer means. A missing or unreadable answer
 is simply absent.
 """
@@ -25,22 +25,19 @@ __all__ = ["words"]
 
 
 def _document_word(raw: Any) -> str | None:
-    """The form's own option for a readiness answer, matched exactly after
-    trimming and casefolding, or None."""
-    if raw is None:
+    """A word for the documents the candidate ticked, or None when the list
+    was never answered. Never a count."""
+    if not isinstance(raw, list):
         return None
-    wanted = " ".join(str(raw).split()).casefold()
-    if not wanted:
-        return None
-    for option in application_validation.DOCUMENT_READINESS_OPTIONS:
-        if option.casefold() == wanted:
-            return option
-    return None
+    held = [name for name in application_validation.DOCUMENTS if name in raw]
+    if len(held) == len(application_validation.DOCUMENTS):
+        return "All documents available"
+    return "Some documents available" if held else "No documents available"
 
 
 def words(validation_json: Any, compensation_json: Any) -> Mapping[str, str]:
     """Each answered part mapped to the WORD it produced ("Within range",
-    "Within 30 days", "All documents ready"): never the stated amount, never
+    "Within 30 days", "All documents available"): never the stated amount, never
     the job's range."""
     if not isinstance(validation_json, dict):
         return MappingProxyType({})
@@ -51,7 +48,7 @@ def words(validation_json: Any, compensation_json: Any) -> Mapping[str, str]:
     notice = recruiter_columns.notice_period_bucket(validation_json.get("notice_period"))
     if notice is not None:
         found[config.VALIDATION_NOTICE] = notice
-    documents = _document_word(validation_json.get("document_readiness"))
+    documents = _document_word(validation_json.get(application_validation.DOCUMENTS_KEY))
     if documents is not None:
         found[config.VALIDATION_DOCUMENTS] = documents
     return MappingProxyType(found)

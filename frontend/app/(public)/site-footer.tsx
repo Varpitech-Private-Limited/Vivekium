@@ -3,7 +3,7 @@ import { Mail, MapPin } from "lucide-react";
 
 import { Logo } from "@/components/brand";
 import { ThemeSwitch } from "@/components/landing/theme-switch";
-import { REQUEST_ACCESS_HREF } from "@/lib/site";
+import { COMPANY_ADDRESS, REQUEST_ACCESS_HREF } from "@/lib/site";
 
 const COLUMNS = [
   {
@@ -51,10 +51,10 @@ export function SiteFooter() {
           <div>
             <Logo variant="full" height={42} href="/" />
             <p className="mt-6 font-display text-3xl leading-tight text-ink">
-              Acquire Human Intelligence. Autonomously.
+              Acquire Human Intelligence, autonomously
             </p>
             <p className="mt-2 text-base font-medium text-teal-700">
-              Evidence-based. Business-matched. Applied agentic AI.
+              By Applied Agentic AI
             </p>
 
             <address className="mt-8 space-y-3 not-italic">
@@ -62,7 +62,7 @@ export function SiteFooter() {
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" aria-hidden="true" />
                 <span>
                   <span className="block font-semibold text-ink">Varpitech Private Limited</span>
-                  WeWork, Raheja Mindspace, Hitec City, Hyderabad
+                  {COMPANY_ADDRESS}
                 </span>
               </p>
               <p className="flex items-center gap-3">

@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.workers import dispatch as dispatch_mod
-from tests.application_fixtures import VALIDATION_PAYLOAD
+from tests.application_fixtures import COMPLETE_PROFILE, VALIDATION_PAYLOAD, complete_profile
 from tests.candidate_session import close_candidate_session, create_candidate_session
 from tests.portal_fixtures import (
     drop_employer,
@@ -49,12 +49,10 @@ async def world(monkeypatch):
     engine, factory = engine_and_factory()
     employer = await seed_employer(factory)
     candidate = await create_candidate_session(factory, full_name="Unified Applicant")
+    await complete_profile(factory, candidate.candidate_id)
     await scalar(
-        factory,
-        "UPDATE candidates SET consent_databank = true, city = 'Pune', "
-        "profile_form_json = CAST(:form AS jsonb) WHERE id = :c RETURNING id",
+        factory, "UPDATE candidates SET city = 'Pune' WHERE id = :c RETURNING id",
         c=str(candidate.candidate_id),
-        form=json.dumps({"current_city": "Pune", "declaration_accepted": True}),
     )
     try:
         yield factory, employer, candidate
@@ -115,7 +113,7 @@ async def test_the_retired_fields_are_ignored_and_nothing_is_rewritten(world) ->
         "SELECT aspects_json FROM profiles WHERE id = :p",
         p=body["profile_id"],
     )
-    assert snapshot == {"current_city": "Pune", "declaration_accepted": True}, (
+    assert snapshot == COMPLETE_PROFILE, (
         "the application must snapshot My Profile and nothing the request posted"
     )
 

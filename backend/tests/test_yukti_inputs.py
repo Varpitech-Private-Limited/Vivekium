@@ -1,11 +1,10 @@
 """What Yukti's model may read: the job context and one candidate's resume.
 
 The pure builders are tested directly; `job_context` is tested over a real
-database, because what it must NOT read (an unsaved SWOT, compensation) is a
-property of which rows and columns it touches.
+database, because what it must NOT read (compensation) is a property of which
+rows and columns it touches.
 
-Mutation checks recorded in the Phase 2 report: dropping the `is_saved` check
-in `job_context` fails `test_an_unsaved_swot_names_no_need`; cutting
+Mutation checks recorded in the Phase 2 report: cutting
 `cut_on_line` mid-line (`text[:limit]`) fails
 `test_a_resume_is_cut_on_a_line_boundary_and_never_mid_line`.
 """
@@ -55,36 +54,44 @@ def test_a_single_overlong_first_line_is_cut_on_a_word() -> None:
     assert cut == "word word word word"
 
 
-def test_needs_come_from_weaknesses_then_opportunities_then_threats() -> None:
-    needs = inputs.needs_from_swot(
-        "Nobody on the team runs streaming.",
-        "Analysts could grow into this role.",
-        "Competitors hire the same profile.",
+def _leadership(*lines: tuple[str, str]) -> SimpleNamespace:
+    return SimpleNamespace(
+        context=SimpleNamespace(
+            lines=[SimpleNamespace(source=source, text=body) for source, body in lines]
+        )
     )
-    assert [n.source for n in needs] == ["weakness", "opportunity", "threat"]
-    assert [n.ref for n in needs] == ["n1", "n2", "n3"]
 
 
-def test_a_need_is_a_whole_sentence_and_never_a_fragment_or_pay() -> None:
-    long_sentence = "word " * (config.MAX_NEED_CHARS // 5 + 5)
-    needs = inputs.needs_from_swot(
-        "- Nobody runs streaming in production.\n"
-        "* Too short.\n"
-        f"{long_sentence.strip()}.\n"
-        "The salary budget is capped at 18 LPA for this role. "
-        "Nobody runs streaming in production.",
-        None,
-        None,
+def test_needs_come_only_from_the_frozen_leadership_lines_in_order() -> None:
+    needs = inputs.needs_from_leadership(
+        _leadership(
+            ("leadership_functional_head", "Nobody on the team runs streaming."),
+            ("leadership_ceo", "We are entering two new markets this year."),
+        )
     )
-    assert [n.text for n in needs] == ["Nobody runs streaming in production."], (
-        "the bullet is stripped, a fragment and an overlong sentence are "
-        "dropped whole, a pay sentence is dropped and a duplicate is merged"
+    assert [n.source for n in needs] == ["leadership_functional_head", "leadership_ceo"]
+    assert [n.ref for n in needs] == ["n1", "n2"]
+    assert inputs.needs_from_leadership(None) == ()
+
+
+def test_a_need_is_a_whole_line_and_never_a_fragment_or_pay_or_a_duplicate() -> None:
+    long_line = ("word " * (config.MAX_NEED_CHARS // 5 + 5)).strip()
+    needs = inputs.needs_from_leadership(
+        _leadership(
+            ("leadership_ceo", "Too short."),
+            ("leadership_ceo", long_line),
+            ("leadership_md", "The salary budget is capped at 18 LPA for this role."),
+            ("leadership_md", "Nobody runs streaming in production."),
+            ("leadership_ceo", "nobody runs streaming in production."),
+            ("not_a_leader", "A line from a source that is not a leader."),
+        )
     )
+    assert [n.text for n in needs] == ["Nobody runs streaming in production."]
 
 
 def test_needs_are_capped() -> None:
-    body = "\n".join(f"Need number {chr(97 + i)} is real work." for i in range(20))
-    assert len(inputs.needs_from_swot(body, body, body)) == config.MAX_NEEDS
+    lines = [("leadership_ceo", f"Need number {chr(97 + i)} is real work.") for i in range(20)]
+    assert len(inputs.needs_from_leadership(_leadership(*lines))) == config.MAX_LEADERSHIP_NEEDS
 
 
 def test_the_embedding_text_reads_no_level_no_reportees_and_no_pay() -> None:
@@ -203,7 +210,7 @@ async def _context(w: fx.World) -> inputs.JobContext:
                 return await inputs.job_context(session, job)
 
 
-async def test_the_context_judges_must_have_and_nice_to_have_and_names_saved_needs() -> None:
+async def test_the_context_judges_must_have_and_nice_to_have() -> None:
     w = await fx.seed(skills=SKILLS, saved=True)
     try:
         ctx = await _context(w)
@@ -211,17 +218,7 @@ async def test_the_context_judges_must_have_and_nice_to_have_and_names_saved_nee
         await fx.drop(w)
     assert [s.name for s in ctx.skills] == ["Kafka stream processing", "Airflow orchestration"]
     assert "Incident ownership" in ctx.all_skill_names, "the scrub still protects every skill name"
-    assert [n.text for n in ctx.needs][0] == fx.SWOT["weaknesses"]
-    assert fx.SWOT["strengths"] not in [n.text for n in ctx.needs]
+    # No leadership input on this job, so no named need.
+    assert ctx.needs == ()
     assert len(ctx.contract_digest) == 64
     assert "streaming pipelines" in ctx.jd_text
-
-
-async def test_an_unsaved_swot_names_no_need() -> None:
-    """A model draft nobody saved is not the team's statement of need."""
-    w = await fx.seed(skills=SKILLS, saved=True, swot_saved=False)
-    try:
-        ctx = await _context(w)
-    finally:
-        await fx.drop(w)
-    assert ctx.needs == ()

@@ -229,7 +229,7 @@ JD = "## Role\n\nOwn APIs.\n\n## Skills\n\n- Python\n"
 
 
 def _job_create_body() -> JobCreateIn:
-    return JobCreateIn(title="Backend Engineer", grade="non_managerial", jd_markdown=JD)
+    return JobCreateIn(title="Backend Engineer", grade="Junior", jd_markdown=JD)
 
 
 # ── the create body: a document, never sections, never `level` ───────────────
@@ -244,11 +244,11 @@ def test_create_takes_the_document_and_neither_sections_nor_level() -> None:
 def test_create_refuses_a_document_that_is_only_headings() -> None:
     with pytest.raises(ValidationError) as caught:
         JobCreateIn.model_validate(
-            {"title": "X", "grade": "cxo", "jd_markdown": "## Role\n\n## Skills\n"}
+            {"title": "X", "grade": "CXO", "jd_markdown": "## Role\n\n## Skills\n"}
         )
     assert "Write the job description" in str(caught.value)
     with pytest.raises(ValidationError):
-        JobCreateIn.model_validate({"title": "X", "grade": "cxo"})
+        JobCreateIn.model_validate({"title": "X", "grade": "CXO"})
 
 
 def test_create_refuses_publish_true_naming_the_new_flow() -> None:
@@ -257,21 +257,21 @@ def test_create_refuses_publish_true_naming_the_new_flow() -> None:
     the mislabel this release removes."""
     with pytest.raises(ValidationError) as caught:
         JobCreateIn.model_validate(
-            {"title": "X", "grade": "cxo", "jd_markdown": JD, "publish": True}
+            {"title": "X", "grade": "CXO", "jd_markdown": JD, "publish": True}
         )
     assert "Publishing is a separate step" in str(caught.value)
     assert JobCreateIn.model_validate(
-        {"title": "X", "grade": "cxo", "jd_markdown": JD, "publish": False}
+        {"title": "X", "grade": "CXO", "jd_markdown": JD, "publish": False}
     ).publish is False
 
 
-# ── grade: required on create, four literals only ────────────────────────────
+# ── grade: the job level, required on create, five names only ────────────────
 
 
 @pytest.mark.parametrize(
-    "grade", ["non_managerial", "managerial", "leadership", "cxo"]
+    "grade", ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"]
 )
-def test_grade_accepts_the_four_contract_values(grade) -> None:
+def test_grade_accepts_the_five_job_levels(grade) -> None:
     body = JobCreateIn.model_validate({"title": "X", "grade": grade, "jd_markdown": JD})
     assert body.grade == grade
 
@@ -281,7 +281,9 @@ def test_grade_is_required_on_job_create() -> None:
         JobCreateIn.model_validate({"title": "X", "jd_markdown": JD})
 
 
-@pytest.mark.parametrize("bad", ["NON_MANAGERIAL", "senior", "", None, 3, "cxo "])
+@pytest.mark.parametrize(
+    "bad", ["non_managerial", "managerial", "Mid", "Senior", "", None, 3, "CXO "]
+)
 def test_invalid_grade_is_rejected(bad) -> None:
     with pytest.raises(ValidationError):
         JobCreateIn.model_validate({"title": "X", "grade": bad, "jd_markdown": JD})
@@ -291,7 +293,7 @@ def test_patch_takes_metadata_only_and_refuses_the_jd_loudly() -> None:
     """One JD edit path (`PATCH /jobs/{id}/jd`). An old client sending the JD,
     its sections or `level` to the metadata PATCH gets a 422, never a
     silently ignored field."""
-    assert JobPatchIn.model_validate({"grade": "cxo"}).grade == "cxo"
+    assert JobPatchIn.model_validate({"grade": "CXO"}).grade == "CXO"
     for stale in ({"jd": {}}, {"jd_markdown": "## Role\n\nX"}, {"level": "Senior"}):
         with pytest.raises(ValidationError):
             JobPatchIn.model_validate(stale)
@@ -309,17 +311,19 @@ def _job(**kwargs) -> Job:
     return Job(**base)
 
 
-def test_grade_is_present_and_never_null_on_every_job_response() -> None:
-    graded = _job(assessment_grade="leadership", compensation_json=None)
-    legacy = _job(assessment_grade=None, compensation_json=None)
+def test_grade_on_every_job_response_is_the_level_from_the_settings() -> None:
+    from app.models.vhint import JobVHintSettings
 
-    for model in (JobOut, JobDetailOut):
-        assert model.model_validate(graded).model_dump()["grade"] == "leadership"
-        assert model.model_validate(legacy).model_dump()["grade"] == "non_managerial"
+    graded = _job(assessment_grade="leadership", compensation_json=None,
+                  vhint_settings=JobVHintSettings(job_grade="Leadership"))
+    # A job created before levels were asked has none; nothing is invented
+    # from the assessment grade.
+    legacy = _job(assessment_grade="non_managerial", compensation_json=None)
 
-    public = PublicJobOut.model_validate(graded).model_dump()
-    assert public["grade"] == "leadership"
-    assert PublicJobOut.model_validate(legacy).model_dump()["grade"] == "non_managerial"
+    for model in (JobOut, JobDetailOut, PublicJobOut):
+        assert model.model_validate(graded).model_dump()["grade"] == "Leadership"
+        assert model.model_validate(legacy).model_dump()["grade"] is None
+    assert "assessment_grade" not in PublicJobOut.model_fields
 
 
 def test_jd_and_compensation_mirrors_always_agree_with_canonical_columns() -> None:
@@ -352,15 +356,19 @@ async def test_create_job_saves_a_draft_and_starts_nothing(monkeypatch) -> None:
     job = session.added[0]
     assert job.lifecycle_state == "DRAFT"
     # Nothing is dispatched at creation: matching starts at publication and the
-    # skills draft at the first SWOT save.
+    # skills draft is dispatched by `services/skills`, pinned by
+    # `test_job_publish_gate.py`.
     assert calls["dispatched"] == []
     assert calls["audit"]["action"] == "job_created"
     assert calls["audit"]["new_state"] == {"lifecycle_state": "DRAFT"}
     # The creator is assigned (the SCOPED cells read nothing else).
     assert calls["assigned"] == (job.id, user.user_id, user.role)
-    # The form's required grade is stored on the canonical column and echoed back.
+    # The level goes to the V-HINT settings and derives the assessment grade.
+    from app.models.vhint import JobVHintSettings
+
+    settings = [o for o in session.added if isinstance(o, JobVHintSettings)]
+    assert [row.job_grade for row in settings] == ["Junior"]
     assert job.assessment_grade == "non_managerial"
-    assert out.grade == "non_managerial"
 
 
 @pytest.mark.asyncio
@@ -375,7 +383,7 @@ async def test_create_stores_the_reporting_line_beside_the_derived_sections(
     body = JobCreateIn.model_validate(
         {
             "title": "Backend Engineer",
-            "grade": "non_managerial",
+            "grade": "Junior",
             "jd_markdown": JD,
             "reporting_to": "  Engineering Director  ",
         }
@@ -409,7 +417,7 @@ async def test_a_document_edit_keeps_the_reporting_line(monkeypatch) -> None:
     async def _invalidate(job_id):
         seen["invalidated"] = job_id
 
-    async def _detail(session, value):
+    async def _detail(session, value, user):
         return value
 
     monkeypatch.setattr(jobs_api, "_get_visible_job", _visible)
@@ -451,7 +459,14 @@ class _PublicSession:
         # Two different queries land here: the tenant-name lookup (read via
         # scalar_one_or_none) and the company-profile lookup (read via
         # scalars().first()). There is no companies row, so the narrative
-        # sections resolve to None.
+        # sections resolve to None. The tenant read is a (name, logo) row
+        # since the company logo (2026-12-21), read with `.first()`, and it is
+        # the first query the public read makes.
+        self._calls = getattr(self, "_calls", 0) + 1
+        if self._calls == 1:
+            from types import SimpleNamespace
+
+            return _Result(entity=SimpleNamespace(name=self._company, logo_sha256=None))
         return _Result(scalar=self._company)
 
 
@@ -566,7 +581,7 @@ def test_experience_band_rejects_min_above_max() -> None:
         JobCreateIn.model_validate(
             {
                 "title": "Backend Engineer",
-                "grade": "managerial",
+                "grade": "Managerial",
                 "jd_markdown": JD,
                 "experience_min_years": 8,
                 "experience_max_years": 3,
@@ -577,7 +592,7 @@ def test_experience_band_rejects_min_above_max() -> None:
 def test_experience_band_accepts_equal_bounds_and_blanks() -> None:
     equal = JobCreateIn.model_validate(
         {
-            "title": "X", "grade": "cxo", "jd_markdown": JD,
+            "title": "X", "grade": "CXO", "jd_markdown": JD,
             "experience_min_years": 5, "experience_max_years": 5,
         }
     )
@@ -586,7 +601,7 @@ def test_experience_band_accepts_equal_bounds_and_blanks() -> None:
     # A blank string from an untouched form field is an absence, not a zero.
     blank = JobCreateIn.model_validate(
         {
-            "title": "X", "grade": "cxo", "jd_markdown": JD,
+            "title": "X", "grade": "CXO", "jd_markdown": JD,
             "experience_min_years": "", "experience_max_years": "",
         }
     )
@@ -650,7 +665,7 @@ async def test_create_derives_jd_json_from_the_document(monkeypatch) -> None:
     session = _FakeSession()
     body = JobCreateIn.model_validate(
         {
-            "title": "Backend Engineer", "grade": "non_managerial",
+            "title": "Backend Engineer", "grade": "Junior",
             "jd_markdown": "## Skills\n\n- Python\n- Go\n\n## Role\n\nOwn APIs.\n",
         }
     )
@@ -730,7 +745,7 @@ def _stub_publish_deps(monkeypatch) -> dict:
     monkeypatch.setattr(jobs_api.rbac, "load_job_resource", _finalized)
     monkeypatch.setattr(jobs_api.rbac, "authorize", _allowed)
     # The skills half of the gate is a real-table question, pinned by
-    # `test_job_publish_gate.py` (the SWOT is no step since CONTRACT v10); here
+    # `test_job_publish_gate.py`; here
     # it answers "saved" so these tests stay about the JD half and the
     # response. The freeze and the draft request are real-table questions too,
     # pinned by `test_grade_lock.py` and `test_job_skills_draft.py`; here they

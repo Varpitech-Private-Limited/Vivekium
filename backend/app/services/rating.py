@@ -101,6 +101,18 @@ PROBE_THRESHOLD = 75
 PARTLY_CEILING = PROBE_THRESHOLD - 1
 
 
+#: The inclusive floor of each grade word on the internal 0-100 scale, best
+#: first. ONE table read by `grade_for_percent` and by the candidate table's
+#: grade filter (`yukti.ranking.grade_filter_sql`), so the word a row shows and
+#: the filter that finds it cannot disagree. Anything below the last floor is
+#: `GRADE_NOT`.
+GRADE_FLOORS: tuple[tuple[str, int], ...] = (
+    (GRADE_HIGHLY, 90),
+    (GRADE_MATCHING, 75),
+    (GRADE_PARTLY, 60),
+)
+
+
 def grade_for_percent(score: int | float | None) -> str | None:
     """Grade for an internal 0-100 score. None in, None out.
 
@@ -114,12 +126,9 @@ def grade_for_percent(score: int | float | None) -> str | None:
         percent = float(score)
     except (TypeError, ValueError):
         return None
-    if percent >= 90:
-        return GRADE_HIGHLY
-    if percent >= 75:
-        return GRADE_MATCHING
-    if percent >= 60:
-        return GRADE_PARTLY
+    for grade, floor in GRADE_FLOORS:
+        if percent >= floor:
+            return grade
     return GRADE_NOT
 
 

@@ -61,7 +61,7 @@ def no_drafting_in_the_request(monkeypatch):
     """The invitation is drafted by a worker. A draft inside the request is
     the defect, so it fails the test rather than calling a model."""
 
-    async def _refuse(*_args, **_kwargs):
+    def _refuse(*_args, **_kwargs):
         raise AssertionError("an invitation email was drafted inside the request")
 
     monkeypatch.setattr(lifecycle_email, "draft", _refuse)

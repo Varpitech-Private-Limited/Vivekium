@@ -351,7 +351,7 @@ async def test_a_job_is_created_while_hygiene_items_exist(monkeypatch) -> None:
     out = await jobs_api.create_job(
         JobCreateIn(
             title="Backend Engineer",
-            grade="non_managerial",
+            grade="Entry Level",
             jd_markdown="## Role\n\nOwn APIs.\n\n## Skills\n\n- Python\n",
         ),
         user=user,

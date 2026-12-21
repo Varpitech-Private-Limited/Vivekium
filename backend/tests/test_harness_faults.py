@@ -591,13 +591,13 @@ def test_every_named_clock_seam_exists_and_is_callable() -> None:
 
 
 def test_clock_at_freezes_every_seam_and_honours_an_explicit_instant() -> None:
-    from app.services import bd_leads, swot_analysis
+    from app.services import approval_fsm, bd_leads
 
     frozen = datetime(2026, 3, 1, 12, 30, tzinfo=timezone.utc)
     caller_supplied = datetime(2019, 5, 5, tzinfo=timezone.utc)
 
     with faults.clock_at(frozen):
-        assert swot_analysis._now() == frozen
+        assert approval_fsm._now() == frozen
         # A caller passing an instant is passing DATA, not asking the clock.
         assert bd_leads._now(caller_supplied) == caller_supplied
         assert bd_leads._now() == frozen
@@ -605,19 +605,19 @@ def test_clock_at_freezes_every_seam_and_honours_an_explicit_instant() -> None:
         assert active is not None and active.instant == frozen
 
     assert faults.active_clock() is None
-    assert swot_analysis._now() != frozen
+    assert approval_fsm._now() != frozen
 
 
 def test_clock_advance_composes_with_clock_at_and_leaves_it_where_it_was() -> None:
-    from app.services import swot_analysis
+    from app.services import approval_fsm
 
     frozen = datetime(2026, 3, 1, tzinfo=timezone.utc)
 
     with faults.clock_at(frozen):
-        assert swot_analysis._now() == frozen
+        assert approval_fsm._now() == frozen
         with faults.clock_advance(3600):
-            assert swot_analysis._now() == frozen + timedelta(hours=1)
-        assert swot_analysis._now() == frozen
+            assert approval_fsm._now() == frozen + timedelta(hours=1)
+        assert approval_fsm._now() == frozen
 
 
 def test_the_clock_double_keeps_monotonic_time_monotonic() -> None:
@@ -770,7 +770,7 @@ async def test_the_double_and_a_real_redis_agree_on_the_commands_the_product_use
     The double's whole value is that its answers can be substituted for Redis's,
     and the only way to know that is to ask both the same questions. Skipped
     rather than faked when the stack is not up: a parity test with one side
-    missing asserts nothing, which is the same argument that deleted the SWOT
+    missing asserts nothing, which is the same argument that deleted the
     intake parity assertion when its module went.
     """
     redis_asyncio = pytest.importorskip("redis.asyncio")

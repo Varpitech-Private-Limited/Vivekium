@@ -1,8 +1,9 @@
 "use client";
 
-// The candidate's advanced profile form, the 40 validation aspects, answered
-// ONCE here instead of being re-asked inside every job's assessment
-// conversation (client decision, 2026-07-27).
+// The candidate's profile form, answered ONCE here and reused on every
+// application (client decision, 2026-07-27). Since 2026-12-21 it also holds
+// the facts an application used to ask (pay, notice period, joining date,
+// documents held), and an "Autofill from resume" section sits at the top.
 //
 // The form is entirely SERVER-DEFINED: the shape, wording, ordering and option
 // lists come from `GET /portal/me/profile-form` (backed by the fixed Python
@@ -16,6 +17,7 @@ import { Save } from "lucide-react";
 import { apiGet, apiPut } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import type { ConsentItemStatus } from "@/lib/types";
+import { ResumeAutofill, mergeSuggested } from "@/components/resume-autofill";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -410,6 +412,12 @@ export function CandidateProfileForm({
 
   return (
     <form onSubmit={save} noValidate className="space-y-6">
+      <ResumeAutofill
+        onSuggested={(suggested) => {
+          setAnswers((current) => mergeSuggested(current, suggested));
+          setDirty(true);
+        }}
+      />
       <Card>
         <CardHeader>
           <CardTitle>Profile details</CardTitle>

@@ -7,10 +7,13 @@
 // and a forty-item questionnaire the portal never asked for.
 //
 // WHAT IT ASKS FOR, AND NOTHING ELSE
-// A resume (the main one on the profile, or a fresh upload) and the six
-// validation fields, whose definitions the server serves so the form and the
-// report's Validation section cannot drift apart. Personal details live on My
-// Profile; they are not re-asked per job.
+// A resume (the main one on the profile, or a fresh upload) and the per-job
+// questions the server serves. Pay, notice period, joining date and documents
+// are answered once on My Profile and copied onto the application by the
+// server (owner 2026-12-21).
+//
+// A COMPLETE PROFILE COMES FIRST. While it is incomplete the form does not
+// render: the candidate is sent to complete it, with this job remembered.
 //
 // ALREADY APPLIED IS DECIDED BEFORE ANY FIELD RENDERS
 // `apply-context` answers it up front. A form that only learned it from a 409
@@ -56,9 +59,8 @@ export interface ApplyContext {
   resume: StoredResume;
   profile_complete: boolean;
   profile_missing: string[];
-  validation_fields?: ValidationFieldSpec[];
-  validation_intro?: string;
-  validation_values?: ValidationValues;
+  /** The per-job questions (`application_validation.APPLICATION_FIELDS`). */
+  application_fields?: ValidationFieldSpec[];
 }
 
 /** Mirrors `schemas.portal.ApplyOut`. Says nothing about an assessment. */
@@ -117,12 +119,6 @@ export function ApplyForm({
         if (!active) return;
         setState({ kind: "ready", context });
         setResumeMode(context.resume.has_resume ? "reuse" : "upload");
-        // Carried forward from the last application. Merged UNDER anything
-        // already typed, so a late answer cannot overwrite an edit.
-        const carried = context.validation_values ?? {};
-        if (Object.keys(carried).length > 0) {
-          setValidation((current) => ({ ...carried, ...current }));
-        }
       })
       .catch((failure) => {
         // Said, never papered over: without the context the form cannot know
@@ -184,7 +180,11 @@ export function ApplyForm({
     );
   }
 
-  const fields = context.validation_fields ?? [];
+  if (!context.profile_complete) {
+    return <CompleteProfileFirst jobId={jobId} missing={context.profile_missing} />;
+  }
+
+  const fields = context.application_fields ?? [];
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -245,23 +245,6 @@ export function ApplyForm({
 
   return (
     <form className="space-y-6" onSubmit={submit} noValidate>
-      {!context.profile_complete ? (
-        <div className="rounded-xl border border-border bg-brand-100/50 p-4 text-sm">
-          <p className="font-semibold">Your profile is not complete yet.</p>
-          <p className="mt-1">
-            Employers see your profile answers alongside this application. You
-            can still apply now, then{" "}
-            <Link
-              className="font-semibold text-brand-600 underline underline-offset-4"
-              href="/portal/profile"
-            >
-              complete My Profile
-            </Link>
-            .
-          </p>
-        </div>
-      ) : null}
-
       <ResumeChoice
         id={`apply-resume-${jobId}`}
         mode={resumeMode}
@@ -283,7 +266,6 @@ export function ApplyForm({
         values={validation}
         onChange={setValidation}
         disabled={busy}
-        intro={context.validation_intro}
       />
 
       {submitError ? <InlineError>{submitError}</InlineError> : null}
@@ -296,6 +278,27 @@ export function ApplyForm({
           : "Submit application"}
       </Button>
     </form>
+  );
+}
+
+/** Where an applicant completes their profile, with this job remembered. */
+export function completeProfileHref(jobId: string): string {
+  return `/portal/apply/${encodeURIComponent(jobId)}`;
+}
+
+function CompleteProfileFirst({ jobId, missing }: { jobId: string; missing: string[] }) {
+  return (
+    <div role="status" className="space-y-3 rounded-xl border border-border p-5">
+      <h3 className="text-subheading font-semibold">Complete your profile to apply</h3>
+      <p className="text-sm">
+        Employers read your profile with every application, so it is needed
+        before you apply.
+        {missing.length > 0 ? ` Still needed: ${missing.join(", ")}.` : null}
+      </p>
+      <Button asChild>
+        <Link href={completeProfileHref(jobId)}>Complete your profile</Link>
+      </Button>
+    </div>
   );
 }
 

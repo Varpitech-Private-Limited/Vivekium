@@ -1,0 +1,62 @@
+// @vitest-environment jsdom
+//
+// The signed-in shell (W-71, W-72): grouped navigation, one clear active item,
+// a header search, and page headers with no label above the title.
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { Briefcase, FileText, Users } from "lucide-react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/org/hiring-team",
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("@/lib/auth-context", () => ({
+  useAuth: () => ({
+    user: { full_name: "Asha Rao", email: "asha@acme.example", workspace_name: "Acme" },
+    loading: false,
+    logout: vi.fn(),
+  }),
+}));
+vi.mock("@/components/workspace-switcher", () => ({ WorkspaceSwitcher: () => null }));
+vi.mock("@/components/workspace-boundary", () => ({
+  WorkspaceContentBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock("@/lib/api", () => ({ apiGet: vi.fn() }));
+
+import { AppShell, PageHeader } from "./app-shell";
+
+const NAV = [
+  { href: "/org/profile", label: "Company Profile", icon: FileText, group: "Company" },
+  { href: "/org/hiring-team", label: "Hiring Team", icon: Users, group: "Company" },
+  { href: "/org/jobs", label: "Jobs", icon: Briefcase, group: "Hiring" },
+];
+
+afterEach(cleanup);
+
+describe("AppShell", () => {
+  it("prints each group once, marks one page current, and has a search field and no Ctrl K", () => {
+    render(
+      <AppShell title="Company Workspace" nav={NAV} searchRecords>
+        <p>content</p>
+      </AppShell>
+    );
+    const rail = screen.getAllByRole("navigation", { name: "Company Workspace" })[0];
+    expect(within(rail).getAllByText("Company")).toHaveLength(1);
+    expect(within(rail).getByText("Hiring")).toBeTruthy();
+    const current = within(rail).getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
+    expect(current.map((link) => link.textContent)).toEqual(["Hiring Team"]);
+    expect(screen.getByRole("combobox", { name: "Search pages, jobs and candidates" })).toBeTruthy();
+    expect(screen.queryByText(/Ctrl K|Search pages$/)).toBeNull();
+    expect(screen.getByText("asha@acme.example")).toBeTruthy();
+  });
+});
+
+describe("PageHeader", () => {
+  it("renders the title alone, with nothing above it", () => {
+    const { container } = render(<PageHeader title="Company Profile" description="What the company does" />);
+    const heading = screen.getByRole("heading", { level: 1, name: "Company Profile" });
+    expect(heading.previousElementSibling).toBeNull();
+    expect(container.querySelector(".type-eyebrow")).toBeNull();
+  });
+});

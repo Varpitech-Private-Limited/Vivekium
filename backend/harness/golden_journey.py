@@ -85,16 +85,6 @@ JD_MARKDOWN = (
     "- Python\n- PostgreSQL\n- Payments reconciliation\n"
 )
 
-SWOT = {
-    "strengths": "The team ships settlement changes weekly with no data loss.",
-    "weaknesses": (
-        "Nobody on the team has reconciled a multi-bank settlement break alone. "
-        "Incident reviews stall for want of an owner."
-    ),
-    "opportunities": "Two new partner banks go live next quarter.",
-    "threats": "A regulator audit lands in six months.",
-}
-
 #: What the company's leaders saved before the job was created (Leadership
 #: Intelligence, W-54): three fields each, in the save route's own keys.
 #: Observable, job-related lines, so the compiler keeps them and they reach the
@@ -124,7 +114,7 @@ DEPARTMENT = "Settlements"
 #: The ordered gates. The pytest module judges state at every one of these,
 #: the harness records each as a trajectory stage. The leaders save first
 #: (2026-09-29); then CONTRACT v10's order: the JD, the skills drafted from it,
-#: the SWOT as separate intelligence (its save drafts nothing), Save Skills,
+#: Save Skills,
 #: the Final Job Posting preview, publish, and the first genuine application
 #: FREEZES the JD and skills; the start binds the snapshot the application took.
 GATES = (
@@ -132,7 +122,6 @@ GATES = (
     "job_created",
     "jd_saved",
     "skills_drafted",
-    "swot_saved",
     "skills_saved",
     "posting_previewed",
     "job_published",
@@ -222,17 +211,28 @@ TYPED_ANSWERS = (
     "the change when the two agree exactly.",
 )
 
-#: The six mandatory application fields, answered in full.
+#: The per-job answer an application posts (owner 2026-12-21).
 VALIDATION = {
-    "current_ctc": "18,00,000",
-    "expected_ctc": "24,00,000",
-    "notice_period": "30 days",
-    "joining_date": "2026-11-03",
-    "document_readiness": "All documents ready",
     "role_interest": (
         "The role pairs settlement engineering with direct ownership of the "
         "reconciliation platform, which is the work I want to do next."
     ),
+}
+
+#: A complete My Profile (owner 2026-12-21: applying needs one).
+PROFILE_FORM = {
+    "answers": {
+        "current_city": "Bengaluru",
+        "total_experience": "6 Years",
+        "current_ctc": "18,00,000",
+        "expected_ctc": "24,00,000",
+        "notice_period": "30 days",
+        "joining_date": "2026-11-03",
+        "documents_available": ["Aadhaar card", "PAN card", "Provident Fund account number or UAN"],
+        "declaration_accepted": True,
+        "declaration_full_name": "Journey Candidate",
+    },
+    "consent_keys": ["profile_retention", "media_and_records_access"],
 }
 
 #: A system check every browser passed.
@@ -494,6 +494,10 @@ def _apply(
     _expect(f"upload_resume_{who}", status, body, 200)
     _run_dispatched(state, "pickready.parse_resume")
     status, body = client.call(
+        f"complete_profile_{who}", "PUT", f"{V1}/portal/me/profile-form", json=PROFILE_FORM
+    )
+    _expect(f"complete_profile_{who}", status, body, 200)
+    status, body = client.call(
         f"apply_{who}",
         "POST",
         f"{V1}/portal/jobs/{state.job}/apply",
@@ -647,7 +651,7 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
         f"{V1}/jobs",
         json={
             "title": "Settlement Platform Engineer",
-            "grade": "non_managerial",
+            "grade": "Entry Level",
             "jd_markdown": JD_MARKDOWN,
             "experience_min_years": 4,
             "experience_max_years": 8,
@@ -665,7 +669,7 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
     gate("jd_saved", state)
 
     # Create asked Sutra for a draft from the JD, after its commit; the JD save
-    # found it already running and asked for nothing more. No SWOT exists yet.
+    # found it already running and asked for nothing more.
     _run_dispatched(state, "pickready.draft_job_skills")
     status, body = client.call("read_skills", "GET", f"{ASSESS}/jobs/{state.job}/skills")
     _expect("read_skills", status, body, 200)
@@ -673,21 +677,6 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
         raise JourneyError(f"the skills draft did not land: {body}")
     state.responses["skills_drafted"] = body
     gate("skills_drafted", state)
-
-    # The SWOT: separate internal intelligence, saved independently. Its save
-    # drafts nothing; it may only OFFER a re-draft, which nobody asks for here.
-    status, body = client.call("read_swot", "GET", f"{ASSESS}/jobs/{state.job}/swot-analysis")
-    _expect("read_swot", status, body, 200)
-    status, body = client.call(
-        "save_swot",
-        "PUT",
-        f"{ASSESS}/jobs/{state.job}/swot-analysis",
-        json={**SWOT, "expected_version": int(body.get("version") or 0)},
-    )
-    _expect("save_swot", status, body, 200)
-    if dispatch_mod.recorded_names().count("pickready.draft_job_skills") != 1:
-        raise JourneyError("a SWOT save asked for a skills draft")
-    gate("swot_saved", state)
 
     status, body = client.call("save_skills", "POST", f"{ASSESS}/jobs/{state.job}/skills/save")
     _expect("save_skills", status, body, 200)
@@ -759,12 +748,12 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
         "read_consent", "GET", f"{ASSESS}/conversations/links/{state.link}/consent"
     )
     _expect("read_consent", status, body, 200)
-    keys = [str(item["key"]) for item in body["consent"]["items"]]
+    # One agreement to the Terms and the Privacy Policy (owner, 2026-12-21, W-60).
     status, body = client.call(
         "accept_consent",
         "POST",
         f"{ASSESS}/conversations/links/{state.link}/consent",
-        json={"consent_keys": keys},
+        json={"agreed": True},
     )
     _expect("accept_consent", status, body, 200)
     gate("proctoring_opened", state)

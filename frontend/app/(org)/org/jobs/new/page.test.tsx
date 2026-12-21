@@ -95,7 +95,7 @@ async function fillPosition() {
     target: { value: "dept-eng" },
   });
   fireEvent.change(screen.getAllByLabelText("choice")[1], {
-    target: { value: "managerial" },
+    target: { value: "Managerial" },
   });
   fireEvent.change(screen.getByLabelText("Min"), { target: { value: "3" } });
   fireEvent.change(screen.getByLabelText("Max"), { target: { value: "6" } });
@@ -104,6 +104,21 @@ async function fillPosition() {
   });
   await screen.findByRole("option", { name: "CTO" });
   fireEvent.change(screen.getAllByLabelText("choice")[2], { target: { value: "CTO" } });
+  fireEvent.change(screen.getByLabelText(/^Annual pay from/), { target: { value: "1800000" } });
+  fireEvent.change(screen.getByLabelText(/^Annual pay to/), { target: { value: "2400000" } });
+  fireEvent.change(screen.getAllByLabelText("choice")[3], { target: { value: "Hybrid" } });
+  fireEvent.change(screen.getByLabelText(/^Job location/), { target: { value: "Pune" } });
+  for (const [label, name] of [
+    ["Recruiter", "Arjun Mehta"],
+    ["Hiring Manager", "Leela Nair"],
+    ["HR Head", "Farah Khan"],
+    ["Functional Head", "Kavya Rao"],
+  ]) {
+    fireEvent.change(screen.getByLabelText(`${label} name`), { target: { value: name } });
+    fireEvent.change(screen.getByLabelText(`${label} email`), {
+      target: { value: `${name.split(" ")[0].toLowerCase()}@example.com` },
+    });
+  }
 }
 
 async function generate(generatedByAi: boolean) {
@@ -187,7 +202,11 @@ describe("Create Job", () => {
     expect(body).toMatchObject({
       title: "Backend Engineer",
       department_id: "dept-eng",
-      grade: "managerial",
+      grade: "Managerial",
+      pay_min_inr: 1800000,
+      pay_max_inr: 2400000,
+      work_mode: "Hybrid",
+      work_location: "Pune",
       experience_min_years: 3,
       experience_max_years: 6,
       jd_markdown: "## Role\nOwn the payments platform.",
@@ -198,5 +217,46 @@ describe("Create Job", () => {
       false
     );
     expect(screen.queryByRole("button", { name: /Publish/ })).toBeNull();
+    expect(body.hiring_team.map((m: { role: string }) => m.role)).toEqual([
+      "recruiter", "hiring_manager", "hr_head", "functional_head",
+    ]);
+  });
+
+  it("offers exactly the five job levels, in order", () => {
+    render(<CreateJobPage />);
+    const level = screen.getAllByLabelText("choice")[1];
+    expect(Array.from(level.querySelectorAll("option")).map((o) => o.textContent)).toEqual([
+      "Choose", "Entry Level", "Junior", "Managerial", "Leadership", "CXO",
+    ]);
+  });
+
+  it("refuses to save without the pay range or the whole hiring team", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<CreateJobPage />);
+    await fillPosition();
+    await generate(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    apiPost.mockClear();
+    fireEvent.change(screen.getByLabelText(/^Annual pay to/), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByText("The lowest pay cannot be more than the highest.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^Annual pay to/), { target: { value: "2400000" } });
+    fireEvent.change(screen.getByLabelText("HR Head email"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByText("Name all four people and give each an email.")).toBeTruthy();
+    expect(apiPost).not.toHaveBeenCalled();
+  });
+
+  it("carries no helper lines that restate a label", () => {
+    render(<CreateJobPage />);
+    for (const gone of [
+      /Draft with AI/,
+      /The AI writes the description/,
+      /Comma-separated/,
+      /Decides the assessment/,
+      /Company Workspace/,
+    ]) {
+      expect(screen.queryByText(gone)).toBeNull();
+    }
   });
 });

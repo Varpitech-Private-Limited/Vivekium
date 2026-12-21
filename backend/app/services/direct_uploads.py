@@ -41,7 +41,7 @@ from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from app.core import kv
-from app.services import document_storage, object_storage, resume_storage
+from app.services import company_logo, document_storage, object_storage, resume_storage
 from app.services.projects import intake as project_intake
 from app.services.projects import limits as project_limits
 
@@ -133,6 +133,37 @@ def _check_kpi(data: bytes, filename: str, _content_type: str) -> str:
     return KPI_TYPES[extension]
 
 
+#: The candidate's own photo (owner 2026-12-21). Three image types, checked
+#: by their first bytes on arrival, never by the declared type alone.
+MAX_PHOTO_BYTES = 2 * 1024 * 1024
+PHOTO_TYPES: dict[str, bytes] = {
+    "image/jpeg": b"\xff\xd8\xff",
+    "image/png": b"\x89PNG\r\n\x1a\n",
+    "image/webp": b"RIFF",
+}
+
+
+def _declare_photo(filename: str | None, content_type: str | None, size: int) -> str:
+    if _media_type(content_type) not in PHOTO_TYPES:
+        raise HTTPException(status_code=415, detail="Upload the photo as a JPEG, PNG or WebP image.")
+    if size > MAX_PHOTO_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Photos are limited to {MAX_PHOTO_BYTES // (1024 * 1024)}MB.",
+        )
+    return os.path.basename((filename or "").strip())[:300] or "photo"
+
+
+def check_photo(data: bytes, _filename: str, content_type: str) -> str:
+    """The recorded MIME type, when the bytes are the image they claim to be."""
+    media_type = _media_type(content_type)
+    signature = PHOTO_TYPES.get(media_type)
+    webp_ok = media_type != "image/webp" or data[8:12] == b"WEBP"
+    if signature is None or not data.startswith(signature) or not webp_ok:
+        raise HTTPException(status_code=422, detail="The file is not a readable JPEG, PNG or WebP image.")
+    return media_type
+
+
 @dataclass(frozen=True)
 class Kind:
     """One kind of upload: its checks before signing, on arrival, and its key."""
@@ -191,6 +222,20 @@ KINDS: dict[str, Kind] = {
             durable_key=lambda record: (
                 f"conversations/{record['tenant_id']}/{record['sha256']}"
             ),
+        ),
+        Kind(
+            name="company-logo",
+            declare=company_logo.declare_upload,
+            check=lambda data, filename, _ct: company_logo.check_upload(data, filename),
+            durable_key=lambda record: company_logo.durable_key(
+                record["tenant_id"], record["sha256"]
+            ),
+        ),
+        Kind(
+            name="candidate-photo",
+            declare=_declare_photo,
+            check=check_photo,
+            durable_key=lambda record: f"candidate-photos/{record['id']}",
         ),
         Kind(
             name="kpi-file",

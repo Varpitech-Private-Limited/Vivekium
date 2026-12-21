@@ -13,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { EmptyState, ErrorState, LoadingCards } from "@/components/page-primitives";
-import { FadeIn, Stagger, StaggerItem } from "@/components/motion";
 
 /** Mirrors `schemas.employer_pages.EmployerCardOut`. */
 interface EmployerCard {
@@ -82,18 +81,15 @@ export function EmployerDirectory() {
 
   return (
     <section className="mx-auto max-w-5xl px-6 py-14 lg:px-10 lg:py-20">
-      <FadeIn>
-        <p className="type-eyebrow text-teal-700">
-          Employer directory
-        </p>
-        <h1 className="mt-3 type-section-title">
+      <div>
+        <h1 className="type-section-title">
           Companies hiring on Vivekium
         </h1>
         <p className="mt-4 type-lead">
           Read about a company, visit its website, and apply to its open roles
           from one place.
         </p>
-      </FadeIn>
+      </div>
 
       <div className="mt-8 max-w-md">
         <div className="relative">
@@ -161,9 +157,9 @@ export function EmployerDirectory() {
           />
         ) : (
           <>
-            <Stagger className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {data.employers.map((employer) => (
-                <StaggerItem key={employer.slug}>
+                <div key={employer.slug}>
                   <Link
                     href={`/employers/${employer.slug}`}
                     className="block h-full rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -196,9 +192,9 @@ export function EmployerDirectory() {
                       </CardContent>
                     </Card>
                   </Link>
-                </StaggerItem>
+                </div>
               ))}
-            </Stagger>
+            </div>
 
             {totalPages > 1 ? (
               <nav

@@ -13,7 +13,6 @@ from app.schemas.companies import StaffAuditEntry, StaffAuditPage
 from app.services.role_hierarchy import ROLE_LABELS
 
 ROLE_CHANGED = "staff_role_changed"
-REPORTS_TO_CHANGED = "staff_reports_to_changed"
 OWNERSHIP_TRANSFERRED = "ownership_transferred"
 #: Written by the Provider console (`api/admin.transfer_super_admin`).
 _PROVIDER_TRANSFER = "super_admin_transferred"
@@ -28,7 +27,6 @@ _SENTENCES: dict[str, str] = {
     "staff_deactivated": "Account deactivated",
     "staff_reactivated": "Account reactivated",
     ROLE_CHANGED: "Role changed",
-    REPORTS_TO_CHANGED: "Reporting line changed",
     OWNERSHIP_TRANSFERRED: "Became the Company Owner",
     _PROVIDER_TRANSFER: "Ownership transferred by Vivekium",
 }
@@ -56,11 +54,6 @@ def summarise(
             f"Role changed from {_role_label(metadata.get('old'))} "
             f"to {_role_label(metadata.get('new'))}"
         )
-    if action == REPORTS_TO_CHANGED:
-        manager_id = metadata.get("new")
-        if manager_id is None:
-            return "No longer reports to anyone"
-        return f"Now reports to {names.get(_as_uuid(manager_id), 'a former team member')}"
     return _SENTENCES[action]
 
 

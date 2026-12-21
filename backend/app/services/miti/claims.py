@@ -162,7 +162,7 @@ class Claim:
     #: a claim is not the claim, and a scorer reading a paraphrase is scoring
     #: the paraphraser.
     text: str
-    #: Where it came from: resume | answer | validation | jd | swot.
+    #: Where it came from: resume | answer | validation | jd.
     source_kind: str
     #: The ledger row this claim was extracted from.
     source_ref: str

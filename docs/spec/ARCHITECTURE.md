@@ -26,7 +26,7 @@ evidence ledger (`evidence_items` and its claims), the evaluation working
 its dimension rows), the proctoring record and the credit ledger.
 
 An A2A artifact (`services/agents/artifacts.Artifact`; the typed shapes defined there include `tatva_matrix`,
-`ai_score`, `swot_evidence`, `answer_event`, `scoring_state`, `evidence_gap`,
+`ai_score`, `answer_event`, `scoring_state`, `evidence_gap`,
 `vhint_report`) is a TYPED, VERSIONED, TENANT-SCOPED DESCRIPTION of rows that
 already exist. It exists for two jobs and no third:
 
@@ -72,7 +72,7 @@ already exist. It exists for two jobs and no third:
 - **One source of truth per fact (rule 5).** An artifact store beside the
   tables would be a second answer to "what are this job's criteria", and the
   two would disagree exactly when it matters: after a human edit, a revive, a
-  rename or a re-freeze. The Skills rules (rename clears `swot_origin`, revive
+  rename or a re-freeze. The Skills rules (rename clears the evidence line, revive
   keeps it, the first application freezes the saved skills) are written against
   rows; a stored payload would carry the pre-edit version.
 - **Tenant isolation lives in RLS (rule 3).** A table read goes through the

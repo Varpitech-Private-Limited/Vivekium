@@ -1,7 +1,7 @@
 """The pure input helpers of the Skills draft (`services/hiring/sutra.py`).
 
 They decide what the model is shown, so each arm is pinned: what a half-filled
-job gives and what a SWOT with blank sections gives. They also carry the branch floor for the hiring package.
+job gives. They also carry the branch floor for the hiring package.
 """
 
 from types import SimpleNamespace
@@ -32,11 +32,6 @@ def test_jd_skills_split_a_string_dedupe_and_cap():
     assert sutra._jd_skills(_job()) == []
     many = _job(jd_json={"skills": [f"s{i}" for i in range(sutra.JD_SKILLS_LIMIT + 10)]})
     assert len(sutra._jd_skills(many)) == sutra.JD_SKILLS_LIMIT
-
-
-def test_swot_sections_drop_blank_and_flatten_whitespace():
-    assert sutra.swot_sections({"strengths": " a \n b ", "weaknesses": "  "}) == {"strengths": "a b"}
-    assert sutra.swot_sections(None) == {}
 
 
 def test_leadership_lines_accept_none_or_plain_lines():

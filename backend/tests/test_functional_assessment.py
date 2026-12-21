@@ -172,7 +172,7 @@ async def test_validation_node_carries_the_application_fields_verbatim() -> None
         "current_ctc": "18 LPA",
         "expected_ctc": "26 LPA",
         "notice_period": "60 days",
-        "document_readiness": "All documents ready",
+        "documents_available": ["PAN card"],
         "role_interest": "I want to work on larger distributed systems.",
     }
     out = {
@@ -267,26 +267,14 @@ def test_the_earliest_joining_date_is_mandatory_again() -> None:
     )
 
 
-def test_the_ctc_fields_carry_a_rupee_example(monkeypatch) -> None:
-    """Spec §15: a worked example beside the box, and values in rupees.
+def test_the_ctc_fields_on_the_profile_carry_a_rupee_example() -> None:
+    """Spec section 15: a worked example beside the box, and values in rupees.
+    The CTC is answered on My Profile since 2026-12-21."""
+    from app.services.candidate_profile_form import ALL_FIELDS
 
-    Held on the FIELD rather than in the form component for the same reason the
-    field list is: the report renders the fields the form collected, and an
-    example that exists only in the frontend is one the report cannot explain.
-    """
-    ctc = [
-        field
-        for field in application_validation.VALIDATION_FIELDS
-        if field["key"] in {"current_ctc", "expected_ctc"}
-    ]
-    assert len(ctc) == 2
-    for field in ctc:
-        assert field["placeholder"] == application_validation.CTC_EXAMPLE
-        assert field["currency"] == "INR"
-        assert "rupees" in field["hint"].lower()
-        assert application_validation.CTC_EXAMPLE in field["hint"]
-    # Indian digit grouping, which is the client's own example.
-    assert application_validation.CTC_EXAMPLE == "4,00,000"
+    assert "4,00,000" in ALL_FIELDS["current_ctc"].hint
+    assert "rupees" in ALL_FIELDS["current_ctc"].hint.lower()
+    assert ALL_FIELDS["current_ctc"].required and ALL_FIELDS["expected_ctc"].required
 
 
 def test_a_ctc_answer_is_never_refused_over_its_punctuation() -> None:
@@ -300,40 +288,27 @@ def test_a_ctc_answer_is_never_refused_over_its_punctuation() -> None:
         stored = application_validation.normalise({"current_ctc": typed})
         assert stored["current_ctc"] == typed
 
-def test_document_readiness_names_the_documents_it_refers_to() -> None:
-    """A readiness answer that lists nothing asks the candidate to attest to a
-    set they cannot see (client report, 2026-08-09)."""
-    field = next(
-        f
-        for f in application_validation.VALIDATION_FIELDS
-        if f["key"] == "document_readiness"
-    )
-    assert len(field["documents"]) >= 5
-    joined = " ".join(field["documents"]).lower()
-    for expected in ("pan", "identity", "pay slip"):
-        assert expected in joined
 
 
-def test_the_mandatory_fields_carry_forward_to_the_next_application() -> None:
-    """Filled once, reused, still snapshotted per application."""
-    previous = {
-        "current_ctc": " 18 LPA ",
-        "notice_period": "60 days",
-        "unknown_key": "dropped",
+def test_the_documents_held_are_a_tick_per_named_document() -> None:
+    """Owner 2026-12-21: the candidate ticks the documents they hold on My
+    Profile; the names are stored, never a level."""
+    from app.services.candidate_profile_form import ALL_FIELDS, clean_answers
+
+    field = ALL_FIELDS[application_validation.DOCUMENTS_KEY]
+    assert field.type == "checkbox_group"
+    assert field.options == application_validation.DOCUMENTS
+    stored = clean_answers({application_validation.DOCUMENTS_KEY: ["PAN card", "made up"]})
+    assert stored[application_validation.DOCUMENTS_KEY] == ["PAN card"]
+    # An empty list is an answer (none held) and is kept.
+    assert clean_answers({application_validation.DOCUMENTS_KEY: []}) == {
+        application_validation.DOCUMENTS_KEY: []
     }
-    defaults = application_validation.reusable_defaults(previous)
-    assert defaults["current_ctc"] == "18 LPA"
-    assert defaults["notice_period"] == "60 days"
-    assert "unknown_key" not in defaults
-    # A candidate with no history starts empty rather than erroring.
-    assert application_validation.reusable_defaults(None) == {}
 
 
-def test_the_intro_states_the_reuse_behaviour_and_breaks_no_copy_rule() -> None:
-    intro = application_validation.SECTION_INTRO
-    assert "mandatory" in intro
-    assert "only one time" in intro
-    assert chr(8212) not in intro  # no em dash in any string (platform audit)
+def test_only_the_per_job_question_is_asked_at_apply() -> None:
+    assert [f["key"] for f in application_validation.APPLICATION_FIELDS] == ["role_interest"]
+    assert application_validation.missing_fields({}) == ["Why does this role interest you?"]
 
 
 @pytest.mark.asyncio

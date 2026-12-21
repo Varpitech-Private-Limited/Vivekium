@@ -8,7 +8,7 @@ the other rows were carried over from the 2026-08-29 mapping and its conformance
 test; the approval chain's capabilities and states were deleted on 2026-09-25 and
 are not listed).
 **Decided 2026-10-14, not built:** an HR approval step before publish, Recruiter-only
-publishing, SWOT timing, and independent approval (register J-10 to J-16); they add
+publishing and independent approval (register J-10 to J-15); they add
 capabilities and lifecycle states that this table does not have yet, and amend the
 specification's Publish cell and section 17 lifecycle. See
 [../decisions/REGISTER.md](../decisions/REGISTER.md).
@@ -147,7 +147,6 @@ Column order matches RBAC 24. `SA` = Client Super Admin (`Role.client`).
 | Edit Nice-to-Have skills | `edit_nice_to_have_skills` | ALLOW | ALLOW | **NEVER** | SCOPED | DENY |
 | Edit behavioural competencies | `edit_behavioural_competencies` | ALLOW | ALLOW | **NEVER** | SCOPED | DENY |
 | Edit job philosophy | `edit_job_philosophy` | ALLOW | ALLOW | **NEVER** | SCOPED | DENY |
-| Edit SWOT | `edit_swot` | ALLOW | ALLOW | **NEVER** | SCOPED | DENY |
 | Edit evaluation rubrics | `edit_evaluation_rubrics` | ALLOW | ALLOW | **NEVER** | SCOPED | DENY |
 | Finalize role definition | `finalize_role_definition` | ALLOW | ALLOW | **NEVER** | SCOPED | DENY |
 | Reject JD | `reject_jd` | ALLOW | ALLOW | DENY | **NEVER** | DENY |
@@ -382,7 +381,7 @@ State rules the lifecycle drives:
   genuine application for everyone including the Hiring Manager: the skills
   lock replaced the finalization freeze on 2026-09-25 (`Resource.skills_locked`
   is read from the snapshot table, and only the skill capabilities are refused
-  with it). The SWOT and the job philosophy are not lifecycle-gated today.
+  with it). The job philosophy is not lifecycle-gated today.
 
 ---
 
@@ -510,7 +509,7 @@ this phase.
 |---|---|
 | `rbac.require_authorized` on `api/jobs.py`, `api/pipeline.py`, `api/candidates.py` | **Not wired.** Those routers still gate on `require_capability` alone, so tenant is enforced by RLS and scope/state are not enforced at all. `test_rbac_conformance.py` mounts RBAC 32's route surface with the real dependency and is what the wiring must satisfy. |
 | `jobs.lifecycle_state` writers | Column added and backfilled; no handler transitions it yet. |
-| `job_assignments` writers | Table added; no route assigns anybody yet. **This is load-bearing for more than scope now:** every SCOPED cell in the matrix resolves to `not_assigned` in production, so the three scoped roles hold no scoped capability in practice. The Job SWOT Analysis read (2026-09-13) gates on `require_capability` rather than `require_authorized` for exactly this reason, and says so at the route. |
+| `job_assignments` writers | Table added; no route assigns anybody yet. **This is load-bearing for more than scope now:** every SCOPED cell in the matrix resolves to `not_assigned` in production, so the three scoped roles hold no scoped capability in practice. |
 | Client Super Admin activity view | The reader (`audit.activity`) and the Provider-side route exist. The client-facing route belongs in `api/companies.py`, which this work did not own. |
 | RBAC 35 per-application criteria version | `jobs.criteria_version` exists as a counter. Referencing it from each application's evaluation context is not built. |
 | RBAC 12/22 post-finalization revision workflow | Does not exist, so post-finalization criteria edits are REFUSED rather than allowed-and-versioned. That is the restrictive reading and it is deliberate. |
@@ -576,5 +575,4 @@ rather than a person's sign-in.
 | Agent dual attribution | `Principal.__post_init__`, `audit.record_action`, DB CHECK |
 | Two stage concepts stay separate | `test_stage_enum_separation.py` AST walk |
 | Permission COMBINATIONS, not roles | `test_permission_combinations.py` (section 10 of the 2026-09-13 spec: the same role, different grants, different answers) |
-| The Job SWOT Analysis invents no authorization of its own | `test_swot_analysis_authorization.py` |
 | The interface never contradicts the grant | `frontend/lib/read-only-messaging.test.ts`, `frontend/components/permission-notice.test.tsx` |

@@ -333,8 +333,8 @@ CLASSIFICATION: tuple[TableRule, ...] = (
         "step's own state goes with the rows it describes: the hidden context "
         "(without it the skills do not read as saved) and the draft state, "
         "back to `not_started`, which is what lets "
-        "`pickready.reconcile_job_setup` draft the job again from its saved "
-        "SWOT. `matching_categories_finalized_at` is read by nothing since the "
+        "`pickready.reconcile_job_setup` draft the job again from its JD. "
+        "`matching_categories_finalized_at` is read by nothing since the "
         "Vivekium release and is cleared as history.",
         resets=(
             ("framework_generated_at", "NULL"),
@@ -395,7 +395,7 @@ CLASSIFICATION: tuple[TableRule, ...] = (
     TableRule(
         "job_swot_intakes",
         PRESERVE,
-        "The reporting authority's own answers in the SWOT session. Human "
+        "The reporting authority's own answers in the retired intake. Human "
         "authorship. The matrix DERIVED from it is purged; erasing the "
         "conversation as well would delete evidence of work a person did.",
         named_by_d2=False,

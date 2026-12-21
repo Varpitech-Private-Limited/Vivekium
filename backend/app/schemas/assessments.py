@@ -39,12 +39,8 @@ class SkillOut(BaseModel):
 
     id: uuid.UUID
     name: str
-    #: `swot` | `jd` | `company` | `team`. `team` means the hiring team wrote it.
+    #: `jd` | `company` | `team`. `team` means the hiring team wrote it.
     source: str
-    #: The SWOT sentence this skill answers, VERBATIM, or None. Cleared by a
-    #: rename, because a quotation carried onto a different skill is a
-    #: fabricated citation (2026-09-23).
-    from_swot: str | None = None
 
 
 class SkillBucketsOut(BaseModel):
@@ -74,9 +70,6 @@ class SkillsOut(BaseModel):
     locked: bool
     #: The most a bucket may hold. A limit the reviewer is told, not a score.
     max_per_bucket: int
-    #: The saved SWOT is newer than the one the skills were drafted from. An
-    #: OFFER only: nothing is re-drafted without a person asking.
-    redraft_available: bool = False
     #: Active skills the team wrote, named so a redraft confirmation can say
     #: exactly what it would replace.
     human_authored_names: list[str] = []
@@ -123,19 +116,13 @@ class SkillsDraftIn(BaseModel):
 class JobSetupOut(BaseModel):
     """The job-setup checklist (PLAN-p1 section 3.12, CONTRACT v10). States only.
 
-    Every flag is DERIVED from the tables on read: `swot_saved` from the SWOT
-    row's own status, `skills_saved` from the saved stamp AND the hidden
+    Every flag is DERIVED from the tables on read: `skills_saved` from the saved stamp AND the hidden
     context, `frozen` from the existence of a snapshot row. A timestamp is not
     evidence that work happened (rule 8).
     """
 
     job_id: uuid.UUID
     jd_ready: bool
-    #: The SWOT document's state as a reader sees it (a lost generation reads
-    #: `failed`). Informational: the SWOT is internal hiring intelligence and
-    #: never a publication step (CONTRACT v10).
-    swot_status: str
-    swot_saved: bool
     skills_draft_status: str
     skills_saved: bool
     #: Equal to `frozen`; kept for the readers that already ask it.
@@ -168,10 +155,13 @@ class PostingPreviewOut(BaseModel):
     job_id: uuid.UUID
     title: str
     department: str | None = None
-    #: The grade code, for a reader that keys on it.
-    grade: str
-    #: The grade as the posting prints it.
-    grade_label: str
+    #: The job level (Entry Level to CXO), None when never set.
+    job_level: str | None = None
+    #: The public JD's facts row: compensation and location.
+    pay_min_inr: int | None = None
+    pay_max_inr: int | None = None
+    work_mode: str | None = None
+    work_location: str | None = None
     #: "3 to 5 years", "at least 3 years", or None when no band is set.
     experience_band: str | None = None
     jd_markdown: str | None = None
@@ -678,69 +668,3 @@ class TranscriptOut(BaseModel):
 # `schemas/assessment_conversation.py` on 2026-09-24. The mode-choice shapes
 # are DELETED with the mode choice: there is one assessment mode (Appendix B
 # section 1).
-
-
-# ── The AI-assisted Job SWOT Analysis (2026-09-13 spec, sections 23 to 33) ───
-
-class SwotAnalysisSectionsIn(BaseModel):
-    """A human's four sections. Every one is optional and may be empty: a team
-    that wants to clear a section they disagree with must be able to, and a
-    required field would force them to keep the model's paragraph."""
-
-    strengths: str = Field(default="", max_length=4000)
-    weaknesses: str = Field(default="", max_length=4000)
-    opportunities: str = Field(default="", max_length=4000)
-    threats: str = Field(default="", max_length=4000)
-    #: The version the editor loaded. Sent back so a save that would overwrite
-    #: somebody else's newer save is refused instead of silently winning.
-    expected_version: int = Field(ge=0)
-
-
-class SwotAnalysisGenerateIn(BaseModel):
-    """Section 32: regeneration over human-edited content is an explicit act.
-
-    Defaults to False so the destructive path is never the one a caller
-    reaches by omission."""
-
-    confirm_overwrite: bool = False
-
-
-class SwotAnalysisOut(BaseModel):
-    """The SWOT document plus everything the UI needs to render the right state.
-
-    `can_edit` is included deliberately. The frontend could resolve it from
-    the capability list it already holds, and for `edit_swot` alone that would
-    be right; it could not resolve the per-JOB half of the same question,
-    because assignment scope and lifecycle state are properties of this job
-    and not of the person. So the server answers the whole question once, on
-    the resource, and the UI renders from the answer. It is not a security
-    boundary: the write routes re-authorize independently.
-    """
-
-    job_id: uuid.UUID
-    #: not_generated | generating | generated | failed | edited. A generation
-    #: past its stale window is served as `failed` (derived, never written).
-    status: str
-    strengths: str | None = None
-    weaknesses: str | None = None
-    opportunities: str | None = None
-    threats: str | None = None
-    #: "ai" once a generation has succeeded, null for a hand-written document.
-    generated_by: str | None = None
-    last_generated_at: datetime | None = None
-    #: Why the last generation failed. Rendered only in the `failed` state.
-    generation_error: str | None = None
-    human_edited: bool = False
-    last_modified_at: datetime | None = None
-    last_modified_by_name: str | None = None
-    version: int = 0
-    #: True when a confirmed regeneration replaced human content that can
-    #: still be put back.
-    can_restore_previous: bool = False
-    #: The effective answer for THIS user on THIS job.
-    can_edit: bool = False
-    #: The saved SWOT is newer than the one the skills were drafted from and
-    #: the skills are not locked, so the team may be OFFERED "Re-draft skills
-    #: from the updated SWOT". An offer only: nothing is re-drafted without the
-    #: team asking (`services/skills.redraft_available`).
-    skills_redraft_available: bool = False

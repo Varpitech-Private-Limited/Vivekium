@@ -113,89 +113,55 @@ export default function OrgLayout({
 }) {
   const { can: hasCapability } = usePermissions();
 
-  // First for a leader, whose own page it is (W-54). Both capabilities are in
-  // ALL_CAPABILITIES, so /auth/me returns them and `hasCapability` sees them.
-  const leadership = {
-    href: "/org/leadership",
-    label: "Leadership Intelligence",
-    icon: Compass,
-  };
+  // Company Profile first, then the Hiring Team, then the rest (owner
+  // 2026-12-21, W-72). Groups are what the sidebar prints as headings.
+  const leaders =
+    hasCapability(CAP.authorLeadershipIntelligence) ||
+    hasCapability(CAP.viewLeadershipIntelligence);
 
   const nav = [
-    hasCapability(CAP.authorLeadershipIntelligence) ? leadership : null,
-    // The team list is a READ (view_staff) since the leadership release: a
-    // CEO or MD reads the whole team, and only a holder of manage_staff sees
-    // the controls on it.
+    // Company Profile (2026-07-27 spec section 3.2): the About, Work Life and
+    // Benefits sections every new job snapshots into its JD.
+    { href: "/org/profile", label: "Company Profile", icon: FileText, group: "Company" },
+    // The team list is a READ (view_staff): a CEO or MD reads the whole team,
+    // and only a holder of manage_staff sees the controls on it.
     hasCapability(CAP.viewStaff)
-      ? { href: "/org/staff", label: "Departments and Staff", icon: Users }
+      ? { href: "/org/hiring-team", label: "Hiring Team", icon: Users, group: "Company" }
       : null,
-    // Compliance & legal records (Provider Portal spec §3). Capability-gated
-    // to the Company Admin by default, a GSTIN certificate and a signed
-    // agreement are the company's legal instruments, not recruitment data, so
-    // this is the one surface the flat staff model deliberately does not share.
-    // A READ since the leadership release (view_compliance_documents): the
-    // CEO and MD read the records, and filing one still takes the manage.
+    // A GSTIN certificate and a signed agreement are the company's legal
+    // instruments, not recruitment data. A read (view_compliance_documents).
     hasCapability(CAP.viewComplianceDocuments)
-      ? { href: "/org/compliance", label: "Compliance", icon: ShieldCheck }
+      ? { href: "/org/compliance", label: "Compliance", icon: ShieldCheck, group: "Company" }
       : null,
-    // Shared staff surface, identical for every staff role (flat).
-    { href: "/org/jobs", label: "Jobs", icon: Briefcase },
-    // The Candidate Dashboard, the client's daily working surface. NOT gated
-    // on a capability here, and deliberately: the route is authorized by
-    // `view_candidate_ratings`, which is one of the RBAC 24 grants the engine
-    // resolves server-side and which is not in the client-side
-    // `ALL_CAPABILITIES` list, so `hasCapability` cannot see it. A nav item
-    // hidden by a stale client-side list is a page somebody is told does not
-    // exist. The page itself asks the server what this person may do and
-    // renders scoped or full accordingly, which is the more honest
-    // arrangement in any case.
-    { href: "/org/candidates", label: "Candidates", icon: Users2 },
-    // Company Profile (2026-07-27 spec §3.2): the About / Work Life / Benefits
-    // sections every new job snapshots into its JD.
-    { href: "/org/profile", label: "Company Profile", icon: FileText },
-    // For somebody who reads it and does not write it: the Super Admin.
-    hasCapability(CAP.viewLeadershipIntelligence) &&
-    !hasCapability(CAP.authorLeadershipIntelligence)
-      ? leadership
+    // A leader writes their own (author); a company-wide reader reads (view).
+    leaders
+      ? { href: "/org/leadership", label: "Leadership Intelligence", icon: Compass, group: "Hiring" }
       : null,
-    { href: "/org/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    // Talent Intelligence (2026-09-05 spec): the 18 operational dashboards.
-    // Gated on view_intelligence_dashboards, which the RBAC engine resolves
-    // server-side and /auth/me returns because the capability is in
-    // ALL_CAPABILITIES (seeded by migration 0082).
+    { href: "/org/jobs", label: "Jobs", icon: Briefcase, group: "Hiring" },
+    // NOT gated here, deliberately: the route is authorized by
+    // `view_candidate_ratings`, which the client-side `ALL_CAPABILITIES` list
+    // does not carry, so `hasCapability` cannot see it. The page asks the
+    // server what this person may do and renders scoped or full.
+    { href: "/org/candidates", label: "Candidates", icon: Users2, group: "Hiring" },
+    { href: "/org/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Insights" },
+    // Talent Intelligence (2026-09-05 spec), seeded by migration 0082.
     hasCapability(CAP.viewIntelligenceDashboards)
-      ? { href: "/org/intelligence", label: "Intelligence", icon: Gauge }
+      ? { href: "/org/intelligence", label: "Intelligence", icon: Gauge, group: "Insights" }
       : null,
-    // The AI Dashboard was REMOVED from the Company Workspace (spec 30, client
-    // instruction). Deleted rather than hidden: a nav entry behind a flag is a
-    // page that comes back, and the route, the component and its API handler
-    // all went with it.
-    // Billing. Gated on `view_billing`, which the three staff roles hold as
-    // read-only: a recruiter whose assessment invitations have stopped sending
-    // has to be able to SEE that the report balance is in deficit. Only the
-    // Company Admin also holds `manage_billing` and can change the plan.
+    // Read-only for the staff roles, so a recruiter whose invitations stopped
+    // sending can SEE the report balance; only `manage_billing` changes it.
     hasCapability(CAP.viewBilling)
-      ? { href: "/org/billing", label: "Billing", icon: CreditCard }
+      ? { href: "/org/billing", label: "Billing", icon: CreditCard, group: "Account" }
       : null,
-    // Settings keeps ONLY the theme toggle and account controls (claude.md
-    // rule 10). The Review Screen and the Email Templates builder are gone, 
-    // candidates are reviewed inline on the job page, and all six lifecycle
-    // emails are AI-drafted and edited at send time rather than pre-authored.
-    // Support (2026-09-10). Gated on `open_support_threads`, which every
-    // customer role holds by default and a tenant Super Admin can revoke; the
-    // capability is in ALL_CAPABILITIES so /auth/me returns it and
-    // `hasCapability` can actually see it. That last part is not incidental:
-    // the Candidates entry above is deliberately ungated precisely because its
-    // capability is NOT in that list, and a nav item hidden by a stale
-    // client-side list is a page somebody is told does not exist.
+    // Support (2026-09-10), `open_support_threads`, revocable per tenant.
     hasCapability("open_support_threads")
-      ? { href: "/org/support", label: "Support", icon: LifeBuoy }
+      ? { href: "/org/support", label: "Support", icon: LifeBuoy, group: "Account" }
       : null,
-    { href: "/org/settings", label: "Settings", icon: Settings },
+    { href: "/org/settings", label: "Settings", icon: Settings, group: "Account" },
   ].filter((item) => item !== null) as NavItem[];
 
   return (
-    <AppShell title="Company Workspace" nav={nav}>
+    <AppShell title="Company Workspace" nav={nav} searchRecords>
       <CreditStatusAlert />
       {children}
     </AppShell>

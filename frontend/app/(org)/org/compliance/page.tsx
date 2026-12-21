@@ -66,7 +66,7 @@ export default function CompliancePage() {
       // Straight to storage, checked on arrival (task 3.7); filing names it.
       form.append("upload_id", await uploadDirect("compliance-document", file));
       // The endpoint returns the whole slot list, so the page never has to
-      // merge a single row back into the seven.
+      // merge a single row back into the six.
       setSlots(
         await apiUpload<ComplianceSlot[]>("/companies/me/compliance-documents", form)
       );
@@ -105,7 +105,6 @@ export default function CompliancePage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Company Workspace"
         title="Compliance and legal documents"
         description="Your company's tax and commercial records. Vivekium can view these; only your company can upload or replace them."
       />

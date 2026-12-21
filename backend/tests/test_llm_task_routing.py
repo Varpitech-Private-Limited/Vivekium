@@ -112,10 +112,8 @@ SPEC_B3_ASSIGNMENT = {
     # hiring team later reads as criteria, so the Terra half.
     "leadership_draft": llm_providers.MODEL_TERRA,
     "assessment_context": llm_providers.MODEL_TERRA,
-    # Bodha -- the Job SWOT document -> the reasoning tier (writing)
-    "swot_analysis": llm_providers.MODEL_TERRA,
     # Yukti (Vivekium release) -- reads resumes against the saved skills and
-    # the named SWOT needs and returns a verdict and a quote per item. That is
+    # the named leadership needs and returns a verdict and a quote per item. That is
     # JUDGING, so the reasoning tier: stated here a second time, independently
     # of the table, because moving off `rerank` is exactly the change during
     # which a task could land on the wrong tier unnoticed. (`rerank`, and the

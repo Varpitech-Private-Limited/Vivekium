@@ -13,7 +13,7 @@ THE FIVE PARTS (register S-21, owner-approved: 45/15/20/15/5)
 2. nice_to_have_evidenced  the job's Nice-to-have skills, judged likewise
 3. experience_level        the resume against the job's grade and band
 4. role_fit                the resume against what the role actually does
-5. company_need_fit        the resume against a NAMED need from the saved SWOT
+5. company_need_fit        the resume against a NAMED need from the leadership context
 
 All five come from ONE model reading per batch (`judge.py`), every claim of
 evidence grounded deterministically in the resume text (`grounding.py`).
@@ -25,8 +25,8 @@ has it carried by Sutra as a Must-have skill.
 
 WHAT A MISSING PART MEANS
 -------------------------
-A part with nothing to judge (a job with no Nice-to-have skills, a job whose
-SWOT names no need) is EXCLUDED and the remaining weights renormalise. It is
+A part with nothing to judge (a job with no Nice-to-have skills, a job with no
+leadership input) is EXCLUDED and the remaining weights renormalise. It is
 never scored zero, because a zero is arithmetically identical to negative
 evidence. Every exclusion is recorded in words in the provenance.
 
@@ -118,17 +118,13 @@ RESUME_CHARS = 6000
 #: The job description a model reads, cut the same way.
 JD_CHARS = 6000
 
-#: Needs read from the saved SWOT: Weaknesses first, then Opportunities, then
-#: Threats. A sentence longer than the cap is dropped WHOLE rather than cut,
-#: because a model handed half a sentence completes it from its own priors.
-MAX_NEEDS = 12
+#: A need longer than the cap is dropped WHOLE rather than cut, because a model
+#: handed half a sentence completes it from its own priors.
 MAX_NEED_CHARS = 320
-SWOT_NEED_SOURCES: tuple[str, ...] = ("weakness", "opportunity", "threat")
 #: Needs read from the CONTRACT's frozen leadership context (Leadership
-#: Intelligence, 2026-09-29, spec 22.4): the same part (company-need fit) and
-#: the same weight, never a bonus of their own. At most this many, so leadership
-#: lines cannot crowd the team's own SWOT out of `MAX_NEEDS`; the SWOT takes the
-#: rest. The strings are `services/leadership/context.SOURCES`, and the retired
+#: Intelligence, 2026-09-29, spec 22.4), the only source of named needs since
+#: the owner retired the other source (2026-12-21). At most `MAX_LEADERSHIP_NEEDS`.
+#: The strings are `services/leadership/context.SOURCES`, and the retired
 #: role brief that contracts frozen before 2026-12-20 still carry, restated
 #: because this module is data and imports no service.
 LEADERSHIP_NEED_SOURCES: tuple[str, ...] = (
@@ -138,7 +134,7 @@ LEADERSHIP_NEED_SOURCES: tuple[str, ...] = (
     "leadership_functional_head",
 )
 MAX_LEADERSHIP_NEEDS = 4
-NEED_SOURCES: tuple[str, ...] = SWOT_NEED_SOURCES + LEADERSHIP_NEED_SOURCES
+NEED_SOURCES: tuple[str, ...] = LEADERSHIP_NEED_SOURCES
 
 # ── Grounding and tags ───────────────────────────────────────────────────────
 

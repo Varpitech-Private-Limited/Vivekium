@@ -112,18 +112,7 @@ from app.models.enums import (
 )
 from app.models.job import JDDraft, Job, JobApproval  # noqa: F401  registers the tables
 from app.models.job_setup import (
-    SWOT_ANALYSIS_EDITED,
-    SWOT_ANALYSIS_FAILED,
-    SWOT_ANALYSIS_GENERATED,
-    SWOT_ANALYSIS_GENERATING,
-    SWOT_ANALYSIS_NOT_GENERATED,
-    SWOT_ANALYSIS_SECTIONS,
-    SWOT_AREAS,
-    SWOT_STATUS_ACTIVE,
-    SWOT_STATUS_COMPLETE,
     JobMatchingCategory,
-    JobSwotAnalysis,
-    JobSwotIntake,
 )
 # The pause record the turn timer subtracts (migration 0125). Written by
 # proctoring and the voice answer route; read by the conversation engine.
@@ -222,17 +211,6 @@ __all__ = [
     "Job",
     "JobApproval",
     "JobMatchingCategory",
-    "JobSwotAnalysis",
-    "JobSwotIntake",
-    "SWOT_ANALYSIS_EDITED",
-    "SWOT_ANALYSIS_FAILED",
-    "SWOT_ANALYSIS_GENERATED",
-    "SWOT_ANALYSIS_GENERATING",
-    "SWOT_ANALYSIS_NOT_GENERATED",
-    "SWOT_ANALYSIS_SECTIONS",
-    "SWOT_AREAS",
-    "SWOT_STATUS_ACTIVE",
-    "SWOT_STATUS_COMPLETE",
     "JobCandidateLink",
     "JobCompetency",
     "JobStatus",

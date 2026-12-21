@@ -65,7 +65,6 @@ _NAMES: Tuple[str, ...] = (
     "evidence_tiers",
     "precedence",
     "situation_types",
-    "swot_instrument",
 )
 
 
@@ -213,14 +212,6 @@ def situation_types() -> Dict[str, Any]:
     return load("situation_types")
 
 
-def swot_instrument() -> Dict[str, Any]:
-    """The Role SWOT instrument, its probes and the scorecard rules (Layer 3).
-
-    Runbook sections 18, 18.1 to 18.5, 19, 19.5, 20.2 to 20.5 and Appendix B.
-    """
-    return load("swot_instrument")
-
-
 __all__ = [
     "DOCUMENT_ID",
     "META_KEY",
@@ -235,5 +226,4 @@ __all__ = [
     "load",
     "precedence",
     "situation_types",
-    "swot_instrument",
 ]

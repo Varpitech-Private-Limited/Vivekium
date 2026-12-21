@@ -22,7 +22,7 @@ from tests import skills_fixtures as fx
 MUST, BEHAV = "must_have", "behavioural"
 
 SKILLS = [
-    (MUST, "Kafka stream processing", True, "sutra", fx.SWOT["weaknesses"], None),
+    (MUST, "Kafka stream processing", True, "sutra", None, None),
     (BEHAV, "Production incident ownership", True, "sutra", None, None),
 ]
 ACTIVE = [(bucket, name) for bucket, name, active, *_ in SKILLS if active]

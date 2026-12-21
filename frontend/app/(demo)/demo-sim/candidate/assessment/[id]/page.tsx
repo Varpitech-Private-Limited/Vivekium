@@ -19,12 +19,8 @@ import { cn } from "@/lib/utils";
 import { DemoPage } from "../../../_components/demo-shell";
 import { useCandidate } from "../../../_components/use-candidate";
 
-// The product's own consent wording (backend/app/services/consent_catalog.py).
-const CONSENTS = [
-  "The assessment report for this job is tied to this job only. When the employer closes the position it is automatically and permanently removed.",
-  "My assessment recordings will be stored and may be accessed by this employer for its hiring decision.",
-  "All information I have provided is accurate and complete.",
-];
+// The product's one agreement (backend/app/core/config.py, assessment_consent_text).
+const AGREEMENT = "I agree to Vivekium's Terms of Service and Privacy Policy.";
 const sentence = (refused: unknown) => (refused instanceof Error ? refused.message : "That did not work. Please try again.");
 const JOIN_STAY = ["How soon could you join?", "What would make you stay in a role for several years?", "Is there anything that could stop you from joining?"];
 
@@ -56,7 +52,7 @@ export default function AssessmentPage() {
         ) : stage !== "Action needed" ? (
           <EmptyState icon={ClipboardCheck} title="There is no assessment to take" description="The company invites each candidate itself. You will be told here and by email." action={<Back />} />
         ) : !assessment.consentedAt ? (
-          <ConsentStep application={application} company={company.name} />
+          <ConsentStep application={application} />
         ) : assessment.joinStay === null ? (
           <JoinStayStep application={application} />
         ) : (
@@ -73,16 +69,15 @@ const Back = () => (
   </Button>
 );
 
-function ConsentStep({ application, company }: { application: Application; company: string }) {
-  const [ticked, setTicked] = React.useState<string[]>([]);
-  const [copy, setCopy] = React.useState(false);
+function ConsentStep({ application }: { application: Application }) {
+  const [agreed, setAgreed] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
   const begin = async () => {
     setBusy(true);
     try {
-      await act((draft) => agreeToAssessment(draft, application.id, CONSENTS, copy));
+      await act((draft) => agreeToAssessment(draft, application.id, [AGREEMENT], true));
     } catch (refused) {
       setError(sentence(refused));
       setBusy(false);
@@ -92,39 +87,18 @@ function ConsentStep({ application, company }: { application: Application; compa
   return (
     <Section title="Before your assessment">
       <div className="space-y-5 text-sm leading-6">
-        <p>
-          You will have a written conversation about your experience. Your answers are used to prepare a V-HINT Analysis
-          for {company}, graded in words. AI helps to ask and to summarise. A person makes the hiring decision.
-        </p>
-        <p>
-          Your personal data is used for this purpose only, under India&apos;s Digital Personal Data Protection Act, 2023.
-          You may withdraw this consent later from Privacy and consent.
-        </p>
         <p className="font-medium">
           In the product the camera and microphone are on during the assessment. This demo does not use either.
         </p>
-        <fieldset className="space-y-3 rounded-md border border-border bg-muted/40 p-4">
-          <legend className="px-1 font-medium">Please agree to each of these</legend>
-          {CONSENTS.map((text) => (
-            <label key={text} className="flex cursor-pointer gap-3">
-              <input
-                type="checkbox"
-                className="mt-1 h-4 w-4 shrink-0"
-                checked={ticked.includes(text)}
-                onChange={(event) => setTicked(event.target.checked ? [...ticked, text] : ticked.filter((item) => item !== text))}
-              />
-              <span>{text}</span>
-            </label>
-          ))}
-        </fieldset>
-        <label className="flex cursor-pointer gap-3 rounded-md border border-border p-4">
-          <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={copy} onChange={(event) => setCopy(event.target.checked)} />
-          <span>I would like a copy of my analysis once the decision is made. This is optional.</span>
+        <label className="flex cursor-pointer gap-3">
+          <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
+          {/* The demo links only inside itself, so the two documents are named, not linked. */}
+          <span>{AGREEMENT}</span>
         </label>
         {error ? <p role="alert" className="font-medium text-destructive">{error}</p> : null}
         <div className="flex flex-wrap gap-3">
-          <Button size="lg" disabled={busy || ticked.length < CONSENTS.length} onClick={() => void begin()}>
-            {busy ? "Recording" : "I agree to each of these"}
+          <Button size="lg" disabled={busy || !agreed} onClick={() => void begin()}>
+            {busy ? "Recording" : "Continue"}
           </Button>
           <Button asChild size="lg" variant="outline">
             <Link href="/demo-sim/candidate/applications">Not now</Link>

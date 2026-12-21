@@ -53,7 +53,7 @@ def _report() -> dict:
     return {
         "date": "2026-12-12",
         "lock_status": "Locked",
-        "job": {"title": "Engineer", "grade": "Mid"},
+        "job": {"title": "Engineer", "grade": "Junior"},
         "candidate": {"name": "Asha <Rao>"},
         "overall": {
             "phrase": "Matching",

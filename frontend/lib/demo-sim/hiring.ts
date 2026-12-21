@@ -6,7 +6,7 @@ import { advance, findCandidate, findCompany, findJob, finishAssessment, moveSta
 import { nextTurn } from "./assessment";
 import { day } from "./format";
 import { JOHN } from "./seed";
-import { CHECK_ITEMS, newSetup, type AnalysisSettings, type JobSetup, type SwotKey } from "./seed-hiring";
+import { CHECK_ITEMS, newSetup, type AnalysisSettings, type JobSetup } from "./seed-hiring";
 import { newId } from "./store";
 import type { Application, Candidate, Company, DemoEmail, DemoState, Grade, Job, JobFamily } from "./types";
 import { acceptInvite, addOwner, buyPlan, departmentsOf, findStaff, holds, type StaffMember } from "./workspace";
@@ -92,7 +92,7 @@ export const familyFor = (title: string, department: string): JobFamily =>
 /** Picked from the company's list, never typed in. A job keeps a department removed since. */
 function pickDepartment(draft: DemoState, companyId: string, name: string, current?: string): void {
   if (name !== current && !departmentsOf(draft, companyId).includes(name)) {
-    throw new Error("Choose one of your company's departments. Your Super Admin adds them on the Departments and Staff page.");
+    throw new Error("Choose one of your company's departments. Your Super Admin adds them on the Hiring Team page.");
   }
 }
 
@@ -151,10 +151,6 @@ export function saveSkills(draft: DemoState, jobId: string, skills: JobSetup["sk
   setup.skillsSaved = true;
 }
 
-export function saveSwot(draft: DemoState, jobId: string, swot: JobSetup["swot"]): void {
-  edit(draft, jobId).setup.swot = swot;
-}
-
 // Simulated drafting: written from what was typed, with no model behind it. ---
 
 const sentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
@@ -183,16 +179,6 @@ export const draftSkills = (job: Job): JobSetup["skills"] => ({
   nice: job.jd.skills.slice(3, 8),
   behavioural: ["Ownership", "Clear writing", "Listening before deciding"],
 });
-
-export function draftSwot(job: Job, setup: JobSetup): Record<SwotKey, string> {
-  const [first = "the main skill"] = setup.skills.must;
-  return {
-    strengths: `The ${job.title} role has clear ownership inside ${job.department}.\n${job.mode === "Office" ? "The whole team works in one place." : `${job.mode} working widens the places people can apply from.`}`,
-    weaknesses: `The brief asks for ${first} together with the stated experience, which narrows the field.`,
-    opportunities: `People who used ${first} in a neighbouring industry could move across quickly.\nCurrent employees may know someone who fits.`,
-    threats: "Good candidates often hold more than one offer.\nA slow decision would lose them.",
-  };
-}
 
 // Publishing ------------------------------------------------------------------
 
@@ -280,7 +266,7 @@ export function missingForLock({ grade, outcomes, payMin, payMax, joinStay }: An
     joinStay.stay_horizon_years && joinStay.needed_by_date && joinStay.max_notice_days && joinStay.notice_buyout_allowed !== undefined &&
     joinStay.decision_days_after_final_round && Object.keys(joinStay.role_offer ?? {}).length === 6;
   return [
-    grade ? "" : "the job grade",
+    grade ? "" : "the job level",
     outcomes.every((text) => text.trim()) ? "" : "all five performance outcomes",
     payMin && payMax ? "" : "the pay range",
     complete ? "" : "every required Join and Stay answer",

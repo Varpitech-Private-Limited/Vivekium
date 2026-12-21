@@ -98,12 +98,6 @@ export interface SessionOut {
    *  reloaded in the middle of a pause shows the pause screen at once rather
    *  than a question the server will refuse to accept an answer to. */
   pause?: PauseState | null;
-  /** Present while the exam waits for the hiring team (P-33). */
-  hold?: HoldState | null;
-}
-
-export interface HoldState {
-  message: string;
 }
 
 export interface EventIn {
@@ -138,8 +132,6 @@ export interface IngestOut {
   /** Absent means the response said nothing about the pause, which is not
    *  the same as "not paused": the last statement stands. */
   pause?: PauseState | null;
-  /** Present while the exam waits for the hiring team (P-33). */
-  hold?: HoldState | null;
 }
 
 export interface MonitoringStatus {
@@ -159,8 +151,6 @@ export interface HeartbeatOut {
   interval_seconds: number;
   termination: TerminationOut | null;
   pause?: PauseState | null;
-  /** Present while the exam waits for the hiring team (P-33). */
-  hold?: HoldState | null;
 }
 
 /**

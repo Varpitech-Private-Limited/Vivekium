@@ -2,7 +2,9 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.models.enums import APPROVAL_CHAIN
 
@@ -23,23 +25,86 @@ class CompanyProfileIn(BaseModel):
     benefits: str | None = Field(default=None, max_length=_PROFILE_MAX)
 
 
-class CompanyProfileOut(BaseModel):
-    """The Company Profile page's read model.
+#: The company-size bands the profile form offers (owner 2026-12-21).
+EMPLOYEE_BANDS: tuple[str, ...] = (
+    "1 to 10",
+    "11 to 50",
+    "51 to 200",
+    "201 to 500",
+    "501 to 1,000",
+    "1,001 to 5,000",
+    "More than 5,000",
+)
+EmployeeBand = Literal[
+    "1 to 10",
+    "11 to 50",
+    "51 to 200",
+    "201 to 500",
+    "501 to 1,000",
+    "1,001 to 5,000",
+    "More than 5,000",
+]
 
-    `company_name` and `industry` are read-only identity, sourced from the
-    tenant rather than the company row — they are not editable here.
+
+def _clean_text(value: str | None) -> str | None:
+    text = " ".join((value or "").split())
+    return text or None
+
+
+class CompanyFactsIn(BaseModel):
+    """The facts the Company Profile form collects before "Research company".
+
+    Saved on the tenant by POST /me/profile/research, then read by the
+    research. Every field but the name may be blank.
     """
+    company_name: str = Field(min_length=1, max_length=255)
+    website: str | None = Field(default=None, max_length=255)
+    headquarters: str | None = Field(default=None, max_length=200)
+    industry: str | None = Field(default=None, max_length=100)
+    branches: str | None = Field(default=None, max_length=1000)
+    employee_band: EmployeeBand | None = None
+
+    @field_validator("company_name", "headquarters", "industry", "branches")
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        return _clean_text(value)
+
+    @field_validator("company_name")
+    @classmethod
+    def _named(cls, value: str | None) -> str:
+        if not value:
+            raise ValueError("Enter the company name.")
+        return value
+
+    @field_validator("website")
+    @classmethod
+    def _host(cls, value: str | None) -> str | None:
+        """Stored as the bare host ("acme.in"); refused when it is not one."""
+        from app.services.company_research import site_host
+
+        if not _clean_text(value):
+            return None
+        host = site_host(value)
+        if host is None:
+            raise ValueError("Enter the website as a web address, for example acme.in.")
+        return host
+
+
+class CompanyProfileOut(BaseModel):
+    """The Company Profile page's read model: the facts, the logo and the
+    three narrative sections."""
     tenant_id: uuid.UUID
     company_name: str
     industry: str | None = None
+    website: str | None = None
+    headquarters: str | None = None
+    branches: str | None = None
+    employee_band: str | None = None
+    #: Relative to the API base, versioned by content; None without a logo.
+    logo_url: str | None = None
     about_company: str | None = None
     work_life: str | None = None
     benefits: str | None = None
-    #: Advisory only — the UI shows a soft hint, the API does not reject short
-    #: or long text. Blocking a save because a paragraph is 480 characters
-    #: would lose the recruiter's work for no real benefit.
-    recommended_min_chars: int = 500
-    recommended_max_chars: int = 1000
 
 
 # ── Per-user permission matrix (spec §7.1) ───────────────────────────────────
@@ -70,7 +135,7 @@ class StaffPermissionsOut(BaseModel):
     #: What actually applies: role defaults with the overlay on top.
     effective: list[str]
     #: The role's display name in the hierarchy (spec §29), so the screen names
-    #: it the same way the org chart does.
+    #: it the same way the team list does.
     role_label: str | None = None
     #: What the CALLER may grant: exactly what the caller holds. A hierarchy
     #: whose managers can grant what they do not hold is a ladder, not a
@@ -115,9 +180,6 @@ class StaffUpdateIn(BaseModel):
     approval_level: str | None = None
     #: As on create: required for a Functional Head, refused otherwise.
     department_id: uuid.UUID | None = None
-    #: Who this person reports to. OMITTED leaves the line as it is; an explicit
-    #: null clears it. Checked by `services/reporting_lines`.
-    reports_to_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _valid_level(self) -> "StaffUpdateIn":
@@ -126,17 +188,6 @@ class StaffUpdateIn(BaseModel):
             if self.approval_level not in valid:
                 raise ValueError(f"approval_level must be one of {sorted(valid)}")
         return self
-
-
-class OrgChartNode(BaseModel):
-    """One person on GET /companies/me/staff/org-chart, with their reports."""
-    id: uuid.UUID
-    name: str
-    role: str
-    role_label: str
-    #: The title in words: the role, and the department where there is one.
-    title: str
-    reports: list["OrgChartNode"] = []
 
 
 class StaffAuditEntry(BaseModel):
@@ -175,7 +226,6 @@ class StaffOut(BaseModel):
     #: A Functional Head's department, by id and by its display name.
     department_id: uuid.UUID | None = None
     department_name: str | None = None
-    reports_to_id: uuid.UUID | None = None
     #: Whether THE CALLER may edit, re-invite, deactivate or re-permission
     #: this person: they hold `manage_staff` and this person sits beneath
     #: them (`role_hierarchy.can_manage`). A view-only reader (a CEO or MD
@@ -214,6 +264,12 @@ class InviteAcceptOut(BaseModel):
     company_name: str
 
 
+class CompanyProfileResearchStartOut(BaseModel):
+    """The research was dispatched; poll `GET /me/profile/research/{task_id}`."""
+    task_id: str
+    profile: CompanyProfileOut
+
+
 class CompanyProfileResearchOut(BaseModel):
     """A researched DRAFT of the three profile sections (spec §30).
 
@@ -233,6 +289,9 @@ class CompanyProfileResearchOut(BaseModel):
     #: would reopen that by a different door. Empty when every section had
     #: enough material, so an older client simply sees nothing new.
     empty_state_keys: dict[str, str] = {}
+    #: Section name -> the catalogue sentence for that key, said beside the
+    #: field: the research found too little to write it.
+    section_messages: dict[str, str] = {}
     #: The pages the sections were written from, so a recruiter can check them.
     #: Never a social-media host: `company_research.is_allowed_source` refuses
     #: Facebook, X, Reddit and Instagram on the URL rather than only in the
@@ -242,6 +301,8 @@ class CompanyProfileResearchOut(BaseModel):
     #: `message` instead of an empty form that looks like a finished draft.
     degraded: bool = False
     message: str | None = None
+    #: pending | ready | failed. A pending poll carries no sections.
+    status: Literal["pending", "ready", "failed"] = "ready"
 
 
 class DepartmentOut(BaseModel):

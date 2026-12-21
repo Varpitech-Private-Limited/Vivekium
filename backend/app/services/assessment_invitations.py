@@ -36,10 +36,9 @@ THREE PASSES, AND NOTHING IS WRITTEN UNTIL THE LAST
 
 THE EMAIL IS DRAFTED BY A WORKER, NEVER BY THE CLICK
 ----------------------------------------------------
-`lifecycle_email.draft` is a model call bounded at thirty seconds. The route
-used to draft every invitation inline, so a batch of forty held one request
-open for as long as forty model calls take. `pickready.send_assessment_invitation`
-drafts it from a worker, through `email_outbox.queue_transition_email`, which
+A batch of invitations is a row and a send per candidate, so the email stays
+off the request: `pickready.send_assessment_invitation` drafts it from a
+worker, through `email_outbox.queue_transition_email`, which
 records the tenant's sender and dispatches the send after ITS commit. A lost
 invoke is repaired by `credit_reconciliation.reconcile`, which asks the TABLE
 for invited applications with no invitation email.

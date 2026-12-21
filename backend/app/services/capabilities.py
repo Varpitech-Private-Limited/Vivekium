@@ -114,12 +114,12 @@ VIEW_COMPANY_JOBS = "view_company_jobs"
 # Migration 0119 deletes its `role_permissions` rows: a capability and its
 # seeding are one change, and so is its removal.
 
-# The six Hiring-Manager-controlled fields (10.4).
+# The five Hiring-Manager-controlled fields (10.4; a sixth field was
+# removed by the owner on 2026-12-21, migration 0155).
 EDIT_MUST_HAVE_SKILLS = "edit_must_have_skills"
 EDIT_NICE_TO_HAVE_SKILLS = "edit_nice_to_have_skills"
 EDIT_BEHAVIOURAL_COMPETENCIES = "edit_behavioural_competencies"
 EDIT_JOB_PHILOSOPHY = "edit_job_philosophy"
-EDIT_SWOT = "edit_swot"
 EDIT_EVALUATION_RUBRICS = "edit_evaluation_rubrics"
 
 #: 12 / 20: the explicit transition from role definition to publication
@@ -166,7 +166,6 @@ HIRING_MANAGER_CONTROLLED: frozenset[str] = frozenset(
         EDIT_NICE_TO_HAVE_SKILLS,
         EDIT_BEHAVIOURAL_COMPETENCIES,
         EDIT_JOB_PHILOSOPHY,
-        EDIT_SWOT,
         EDIT_EVALUATION_RUBRICS,
         FINALIZE_ROLE_DEFINITION,
     }
@@ -188,9 +187,9 @@ SKILL_BUCKET_CAPABILITY: dict[str, str] = {
 #: What the skills LOCK refuses (D5): the three bucket capabilities, the
 #: rubric capability and Save Skills itself. Once a candidate has started the
 #: assessment these are the contract every candidate on the job is assessed
-#: against. The SWOT and the job philosophy are deliberately NOT here: editing
-#: them after the lock changes no contract, because the contract is the
-#: immutable snapshot, not the documents it was drafted from.
+#: against. The job philosophy is deliberately NOT here: editing it after
+#: the lock changes no contract, because the contract is the immutable
+#: snapshot, not the documents it was drafted from.
 SKILL_CAPABILITIES: frozenset[str] = frozenset(
     {
         EDIT_MUST_HAVE_SKILLS,
@@ -259,7 +258,7 @@ ALL_CAPABILITIES = [
     # order and an existing response's field order should not shuffle.
     VIEW_COMPANY_JOBS,
     EDIT_MUST_HAVE_SKILLS, EDIT_NICE_TO_HAVE_SKILLS,
-    EDIT_BEHAVIOURAL_COMPETENCIES, EDIT_JOB_PHILOSOPHY, EDIT_SWOT,
+    EDIT_BEHAVIOURAL_COMPETENCIES, EDIT_JOB_PHILOSOPHY,
     EDIT_EVALUATION_RUBRICS, FINALIZE_ROLE_DEFINITION, REJECT_JD,
     ADD_TEAM_REVIEW_REMARK, VIEW_CANDIDATE_REPORTS, VIEW_CANDIDATE_RATINGS,
     ASSIGN_ROLES, INTEGRITY_DISPOSITION,
@@ -552,10 +551,6 @@ RBAC_INVARIANTS: dict[str, dict[Role, Invariant]] = {
         Role.client: _A, Role.hr_manager: _A, Role.recruiter: _N,
         Role.hiring_manager: _S, Role.interview_manager: _D,
     },
-    EDIT_SWOT: {
-        Role.client: _A, Role.hr_manager: _A, Role.recruiter: _N,
-        Role.hiring_manager: _S, Role.interview_manager: _D,
-    },
     EDIT_EVALUATION_RUBRICS: {
         Role.client: _A, Role.hr_manager: _A, Role.recruiter: _N,
         Role.hiring_manager: _S, Role.interview_manager: _D,
@@ -713,7 +708,6 @@ _SPEC_GRANTS_ORG_WIDE: dict[str, bool] = {
     EDIT_NICE_TO_HAVE_SKILLS: True,
     EDIT_BEHAVIOURAL_COMPETENCIES: True,
     EDIT_JOB_PHILOSOPHY: True,
-    EDIT_SWOT: True,
     EDIT_EVALUATION_RUBRICS: True,
     FINALIZE_ROLE_DEFINITION: True,
     REJECT_JD: True,
@@ -733,7 +727,6 @@ _SPEC_GRANTS_RECRUITER: dict[str, bool] = {
     EDIT_NICE_TO_HAVE_SKILLS: False,
     EDIT_BEHAVIOURAL_COMPETENCIES: False,
     EDIT_JOB_PHILOSOPHY: False,
-    EDIT_SWOT: False,
     EDIT_EVALUATION_RUBRICS: False,
     FINALIZE_ROLE_DEFINITION: False,
     REJECT_JD: False,
@@ -750,7 +743,6 @@ _SPEC_GRANTS_HIRING_MANAGER: dict[str, bool] = {
     EDIT_NICE_TO_HAVE_SKILLS: True,
     EDIT_BEHAVIOURAL_COMPETENCIES: True,
     EDIT_JOB_PHILOSOPHY: True,
-    EDIT_SWOT: True,
     EDIT_EVALUATION_RUBRICS: True,
     FINALIZE_ROLE_DEFINITION: True,
     REJECT_JD: False,
@@ -767,7 +759,6 @@ _SPEC_GRANTS_INTERVIEW_MANAGER: dict[str, bool] = {
     EDIT_NICE_TO_HAVE_SKILLS: False,
     EDIT_BEHAVIOURAL_COMPETENCIES: False,
     EDIT_JOB_PHILOSOPHY: False,
-    EDIT_SWOT: False,
     EDIT_EVALUATION_RUBRICS: False,
     FINALIZE_ROLE_DEFINITION: False,
     REJECT_JD: False,
@@ -801,41 +792,13 @@ DEFAULT_PERMISSION_MATRIX[Role.interview_manager] = {
     OPEN_SUPPORT_THREADS: True,
 }
 
-# ── Corporate email senders (Corporate Email System spec, 2026-09-05) ────────
+# ── Email senders are retired (owner 2026-12-21, register W-70) ─────────────
 #
-# Two capabilities, because the spec's section 10 separates them explicitly:
-# registering and verifying a mailbox is operational work, while ACTIVATING it
-# as an official automated sender is the client Super Admin's decision and
-# "unauthorized client users" must not be able to make it. Seeded by migration
-# 0080 (a capability constant is only half a change).
-
-#: Add a sender, resend / enter its verification OTP, list senders.
-MANAGE_EMAIL_SENDERS = "manage_email_senders"
-#: Authorize (activate), disable, re-enable and revoke a verified sender.
-AUTHORIZE_EMAIL_SENDERS = "authorize_email_senders"
-
-# Appended, never interleaved: resolve_capability_set returns capabilities in
-# ALL_CAPABILITIES order and an existing response's field order must not
-# shuffle (same reasoning as the 2026-08-29 batch above).
-ALL_CAPABILITIES.extend([MANAGE_EMAIL_SENDERS, AUTHORIZE_EMAIL_SENDERS])
-
-# The grant layer, mirrored row for row by migration 0080's SEED_ROWS and
-# compared against the migrated database by tests/test_capability_seed_parity.
-DEFAULT_PERMISSION_MATRIX[Role.client].update(
-    {MANAGE_EMAIL_SENDERS: True, AUTHORIZE_EMAIL_SENDERS: True}
-)
-# hr_manager receives the SAME grant as recruitment_manager: the legacy role
-# "ranks beside Recruitment Manager until existing accounts are migrated
-# deliberately" (claude.md, spec v4), and tests/test_rbac.py pins the two
-# organisation-wide roles as identical grant-for-grant.
-for _role in (Role.recruitment_manager, Role.hr_manager):
-    DEFAULT_PERMISSION_MATRIX[_role].update(
-        {MANAGE_EMAIL_SENDERS: True, AUTHORIZE_EMAIL_SENDERS: False}
-    )
-for _role in (Role.recruiter, Role.hiring_manager, Role.interview_manager):
-    DEFAULT_PERMISSION_MATRIX[_role].update(
-        {MANAGE_EMAIL_SENDERS: False, AUTHORIZE_EMAIL_SENDERS: False}
-    )
+# `manage_email_senders`, `authorize_email_senders` and `view_email_senders`
+# made connecting the company mailbox a Super Admin decision. Every company
+# user now connects their OWN mailbox (`CONNECT_OWN_MAILBOX`, at the end of
+# this module). Their global rows stay in the database for the release that is
+# still running during a rollout; nothing in this code asks for them.
 
 # ── Talent Intelligence dashboards (2026-09-05 spec, sections 2-5) ──────────
 #
@@ -941,14 +904,12 @@ for _role in (Role.recruiter, Role.hiring_manager, Role.interview_manager):
 # the day before. A route never asks "view OR manage": one capability per gate.
 VIEW_STAFF = "view_staff"
 VIEW_COMPLIANCE_DOCUMENTS = "view_compliance_documents"
-VIEW_EMAIL_SENDERS = "view_email_senders"
 
 #: The VIEW twin of each split MANAGE capability. Read by migration 0133's
 #: mirror (as literals) and by the tests that pin the mirror.
 VIEW_FOR_MANAGE: dict[str, str] = {
     MANAGE_STAFF: VIEW_STAFF,
     MANAGE_COMPLIANCE_DOCUMENTS: VIEW_COMPLIANCE_DOCUMENTS,
-    MANAGE_EMAIL_SENDERS: VIEW_EMAIL_SENDERS,
 }
 
 # ── Leadership Intelligence (the leadership release, 2026-09-29, spec 2.13) ──
@@ -970,7 +931,6 @@ ALL_CAPABILITIES.extend(
     [
         VIEW_STAFF,
         VIEW_COMPLIANCE_DOCUMENTS,
-        VIEW_EMAIL_SENDERS,
         AUTHOR_LEADERSHIP_INTELLIGENCE,
         VIEW_LEADERSHIP_INTELLIGENCE,
     ]
@@ -1020,7 +980,6 @@ CEO_MD_GRANTS: frozenset[str] = _LEADERSHIP_READS | frozenset(
         VIEW_BILLING,
         VIEW_COMPLIANCE_DOCUMENTS,
         VIEW_STAFF,
-        VIEW_EMAIL_SENDERS,
         # Read-only background verification status. MANAGE_BGV stays refused.
         VIEW_BGV,
         AUTHOR_LEADERSHIP_INTELLIGENCE,
@@ -1029,7 +988,7 @@ CEO_MD_GRANTS: frozenset[str] = _LEADERSHIP_READS | frozenset(
 )
 
 #: Functional Head: one department's hiring, read (spec 2.11, 27.2). No
-#: billing, staff, compliance, email senders or intelligence dashboards: each
+#: billing, staff, compliance or intelligence dashboards: each
 #: of those is tenant-wide and cannot be narrowed to one department.
 FUNCTIONAL_HEAD_GRANTS: frozenset[str] = _LEADERSHIP_READS | frozenset(
     {AUTHOR_LEADERSHIP_INTELLIGENCE}
@@ -1098,7 +1057,7 @@ for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
 # ── Departments (migration 0154, owner 2026-12-20, register W-55) ────────────
 #
 # A company's departments exist BEFORE its jobs and its Functional Heads, and
-# the Super Admin creates them on the Departments and Staff page. Anybody who
+# the Super Admin creates them on the Hiring Team page. Anybody who
 # may create a job still picks from the list; nobody else adds to it.
 MANAGE_DEPARTMENTS = "manage_departments"
 
@@ -1108,3 +1067,20 @@ ALL_CAPABILITIES.append(MANAGE_DEPARTMENTS)
 for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
     if _role is not Role.bd:
         _grants[MANAGE_DEPARTMENTS] = _role is Role.client
+
+
+# ── Own mailbox (owner 2026-12-21, register W-70) ────────────────────────────
+#
+# Connect, reconnect and disconnect YOUR OWN Google or Microsoft mailbox. The
+# connection belongs to the person who signed in to the provider, inside their
+# company; nobody connects or removes somebody else's. Every company role holds
+# it, the read-only leaders included: the mailbox is theirs, not the company's
+# record. Seeded by migration 0155.
+CONNECT_OWN_MAILBOX = "connect_own_mailbox"
+
+# Appended, never interleaved (see the notes above).
+ALL_CAPABILITIES.append(CONNECT_OWN_MAILBOX)
+
+for _role, _grants in DEFAULT_PERMISSION_MATRIX.items():
+    if _role is not Role.bd:
+        _grants[CONNECT_OWN_MAILBOX] = True

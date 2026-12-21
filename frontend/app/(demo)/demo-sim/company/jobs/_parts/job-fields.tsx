@@ -40,7 +40,7 @@ export function JobDetailsFields({ details, onChange, checked }: { details: JobD
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {text("title", "Job title")}
-      <FormField label="Department" htmlFor="job-department" required hint="Your Super Admin adds departments on the Departments and Staff page." error={checked ? missing(details, "department") : null}>
+      <FormField label="Department" htmlFor="job-department" required hint="Your Super Admin adds departments on the Hiring Team page." error={checked ? missing(details, "department") : null}>
         <select id="job-department" className={SELECT} value={details.department} onChange={(event) => onChange({ ...details, department: event.target.value })}>
           <option value="" disabled>{departments.length ? "Choose a department" : "No departments yet"}</option>
           {departments.map((name) => <option key={name}>{name}</option>)}
@@ -48,7 +48,7 @@ export function JobDetailsFields({ details, onChange, checked }: { details: JobD
       </FormField>
       {text("location", "Location")}
       {choose("mode", "Way of working", MODES)}
-      {choose("grade", "Grade", JOB_GRADES)}
+      {choose("grade", "Job level", JOB_GRADES)}
       {choose("period", "Requirement period", PERIODS)}
       {text("reportingTo", "Reporting to")}
     </div>

@@ -25,8 +25,11 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [removal-dead-code-2026-12-14.md](removal-dead-code-2026-12-14.md) | `services/coalescing.py`, `workers/entrypoints/agents.py`, `RequestTrace.add_cost`, the `lambda/` residue (Q-26) |
 | [removal-registered-email-senders-2026-12-16.md](removal-registered-email-senders-2026-12-16.md) | The registered company email sender, its pages and routes (W-45); the SES webhook and the table are kept |
 | [removal-yukti-six-part-2026-12-14.md](removal-yukti-six-part-2026-12-14.md) | Yukti's sixth part, `validation_fit`, and the 40/15/15/15/5/10 weights (register row 6, S-21) |
-| [removal-codex-graphify-hooks-2026-12-14.md](removal-codex-graphify-hooks-2026-12-14.md) | The Graphify hooks in `.codex/hooks.json` (register row 5) |
+| [removal-codex-graphify-hooks-2026-12-14.md](removal-codex-graphify-hooks-2026-12-14.md) | The Graphify hooks in `.codex/hooks.json` (register row 5) |
 | [removal-job-leaders-2026-12-20.md](removal-job-leaders-2026-12-20.md) | The per-job Leaders tab, guest links, role brief, role gate and reminders (F-04, F-05, F-10; replaced by W-54) |
+| [removal-public-site-rebuild-2026-12-21.md](removal-public-site-rebuild-2026-12-21.md) | The home city drawing (U-11), the explore list, the seven-purpose wheel and the old public sections (founder walkthrough, 2026-12-21) |
+| [removal-org-chart-and-sender-grants-2026-12-21.md](removal-org-chart-and-sender-grants-2026-12-21.md) | The org chart and reporting lines, the Super Admin-only mailbox and its grants, the Ctrl K box, the four sign-in tabs (replaced by W-70 to W-73) |
+| [removal-generated-candidate-email-2026-12-21.md](removal-generated-candidate-email-2026-12-21.md) | The model path for candidate lifecycle email, its prompts and the `/outreach` composer (owner walkthrough 2026-12-21) |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
 | [LEGACY_RESET_SURVEY.md](LEGACY_RESET_SURVEY.md) | Brief record kept at the path the reset script writes to |
 | [DEVOPS_UPGRADE_2026-12-15.md](DEVOPS_UPGRADE_2026-12-15.md) | The owner's DevOps upgrade brief (findings, target, four phases) and what replaced it |
@@ -95,3 +98,5 @@ Code comments and older documents cite these paths. Use this table to find where
 ## Writing a record
 
 Follow [../engineering/documentation-policy.md](../engineering/documentation-policy.md): a few lines per item, no instructions, no copied bodies, always the retrieval command. A superseded design that still explains something visible in code gets a record; a statement that was simply wrong or is fully captured by Git history does not.
+| [removal-assessment-hold-2026-12-21.md](removal-assessment-hold-2026-12-21.md) | The recruiter's hold after the third attempt, its card, email and task, and the per-item consent checklist (replaced by W-57, W-58) |
+| [removal-swot-2026-12-21.md](removal-swot-2026-12-21.md) | The Job SWOT Analysis, its routes, task, capability and the Bodha agent (replaced by nothing, W-57) |

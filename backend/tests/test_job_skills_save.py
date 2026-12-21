@@ -29,7 +29,7 @@ from tests import skills_fixtures as fx
 MUST, NICE, BEHAV = "must_have", "nice_to_have", "behavioural"
 
 SKILLS = [
-    (MUST, "Kafka stream processing", True, "sutra", fx.SWOT["weaknesses"], None),
+    (MUST, "Kafka stream processing", True, "sutra", None, None),
     (MUST, "SQL query optimisation", True, "human", None, None),
     (NICE, "Airflow orchestration", True, "sutra", None, None),
     (BEHAV, "Production incident ownership", True, "sutra", None, None),

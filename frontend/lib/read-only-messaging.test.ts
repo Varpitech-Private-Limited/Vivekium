@@ -95,9 +95,11 @@ describe("the read-only restriction has exactly one author", () => {
       join(frontendRoot, "app/(org)/org/profile/page.tsx"),
       "utf8"
     );
-    // The regression in one line: the Save control may be gated on the edit
-    // MODE, but the restriction copy may not be the else-branch of it.
+    // The regression: an editor was shown the restriction instead of a form.
+    // Since 2026-12-21 there is no edit mode at all; the fields are read-only
+    // only for someone without the capability.
     expect(src).toContain("<ReadOnlyNotice");
-    expect(src).toMatch(/canEdit\s*&&\s*!editing/);
+    expect(src).toMatch(/readOnly=\{!canEdit\}/);
+    expect(src).not.toMatch(/setEditing/);
   });
 });

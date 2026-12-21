@@ -246,6 +246,20 @@ jobs:
           expected="$(pytest --collect-only -q -p no:cacheprovider --ignore=tests/test_golden_journey.py | grep -oE '^[0-9]+ tests? collected' | grep -oE '^[0-9]+')"
           python scripts/merge_shard_results.py --expected "$expected" shards/*/junit.xml
 
+      # The shard balancer weighs files by `tests/shard_durations.json`. This
+      # run's measured durations, ready to commit when the shards drift apart.
+      - name: Measured file durations for the shard balancer
+        if: needs.changes.outputs.backend == 'true'
+        working-directory: backend
+        run: python scripts/shard_tests.py --record shards/*/junit.xml
+
+      - if: needs.changes.outputs.backend == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shard-durations
+          path: backend/tests/shard_durations.json
+          retention-days: 14
+
       - name: Coverage floors, per package, on the combined data
         if: needs.changes.outputs.backend == 'true'
         working-directory: backend

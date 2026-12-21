@@ -31,8 +31,11 @@ function preview(overrides: Partial<PostingPreview> = {}): PostingPreview {
     job_id: "job-1",
     title: "Backend Engineer",
     department: "Platform",
-    grade: "managerial",
-    grade_label: "Managerial",
+    job_level: "Managerial",
+    pay_min_inr: 1800000,
+    pay_max_inr: 2400000,
+    work_mode: "Hybrid",
+    work_location: "Pune",
     experience_band: "3 to 6 years",
     jd_markdown: "Build the ingestion services.\n\nOwn the event pipeline.",
     company_name: "Acrm Corp",
@@ -69,8 +72,8 @@ describe("FinalJobPostingPreview", () => {
       "/api/v2/assessments/jobs/job-1/posting-preview"
     );
     expect(within(posting).getByText("Backend Engineer")).toBeTruthy();
-    expect(within(posting).getByText("Acrm Corp")).toBeTruthy();
-    expect(within(posting).getByText("Platform · 3 to 6 years")).toBeTruthy();
+    expect(within(posting).getByText("Acrm Corp · Platform")).toBeTruthy();
+    expect(within(posting).getByText("3 to 6 years")).toBeTruthy();
     expect(within(posting).getByText(/Build the ingestion services\./)).toBeTruthy();
     expect(within(posting).getByText("About the company")).toBeTruthy();
     expect(within(posting).getByText("Hybrid, three days in the office.")).toBeTruthy();
@@ -78,16 +81,16 @@ describe("FinalJobPostingPreview", () => {
     expect(within(posting).queryByText("Benefits")).toBeNull();
   });
 
-  it("says the grade sets the assessment and keeps it OUT of the posting", async () => {
+  it("shows the level, the pay and the workplace in one facts row, as the public JD does", async () => {
     http.apiGet.mockResolvedValue(preview());
     render(<FinalJobPostingPreview jobId="job-1" />);
 
     const posting = await screen.findByRole("article", { name: "Posting preview" });
-    expect(
-      screen.getByText(/It sets the assessment and is not shown on the posting\./)
-    ).toBeTruthy();
-    expect(within(posting).queryByText(/Managerial/)).toBeNull();
-    expect(posting.textContent).not.toMatch(/Grade/);
+    const facts = within(posting).getByLabelText("Job facts");
+    expect(facts?.textContent).toContain("Managerial");
+    expect(facts?.textContent).toContain("₹18,00,000 to ₹24,00,000 a year");
+    expect(facts?.textContent).toContain("Hybrid, Pune");
+    expect(posting.textContent).not.toMatch(/At a glance/);
   });
 
   it("never shows the skill matrix, whatever the payload carries", async () => {

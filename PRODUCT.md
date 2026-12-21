@@ -74,8 +74,8 @@ Structural facts that shape the surfaces:
 
 - Every job posting runs a fixed 30-day live window plus a 5-day edit-only
   grace period — never configurable, never extendable by a recruiter.
-- A company's compliance record is seven fixed slots (GSTIN, PAN, TAN, bank
-  details, signed agreement, PO, MSME), always all seven, present or not.
+- A company's compliance record is six fixed slots (GSTIN, PAN, TAN, signed
+  agreement, PO, MSME), always all six, present or not.
 - Billing sells plans of a fixed number of reports (Razorpay) read from an append-only credit
   ledger; three named tenants are demo-exempt from billing refusals, never
   from billing records.

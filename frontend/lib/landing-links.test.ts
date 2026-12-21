@@ -184,7 +184,7 @@ describe("the landing page's links", () => {
     expect(links.filter(({ target }) => target.includes("#pricing"))).toEqual([]);
     const hero = read(join(landingComponentsDir, "landing-hero.tsx"));
     expect(hero).toContain('href="/demo"');
-    // V-15 (replaces the 2026-11-26 ruling): the cover offers a fictional sample.
+    // The cover offers a demo and the V-HINT Analysis page (owner, 2026-12-21).
     expect(hero).toContain('href="/report"');
     const header = read(join(publicDir, "site-header.tsx"));
     for (const target of ["/login", "/demo"]) {

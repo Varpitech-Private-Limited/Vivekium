@@ -1,6 +1,6 @@
 "use client";
 
-// The seven compliance & legal records, in two groups (Provider Portal §3.2).
+// The six compliance & legal records, in two groups (Provider Portal §3.2).
 //
 // ONE component serves both portals, because the two views must never disagree
 // about what is on file. The Provider renders it read-only; the customer's HR

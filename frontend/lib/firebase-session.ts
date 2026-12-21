@@ -19,16 +19,16 @@ export type FirebaseExchangeResult = AuthSession | AuthContextsResponse;
 /**
  * The surfaces that may open a session. The purpose IS the portal: a
  * candidate sign-in opens the candidate workspace, a company sign-in (or an
- * invitation) the company one, and the Provider and business development
- * sign-ins their consoles. The wire name is still `captcha_purpose`.
+ * invitation) the company one, and a Vivekium Staff sign-in the Provider or
+ * business development console, whichever the account holds. The wire name is
+ * still `captcha_purpose`.
  */
 export type ExchangePurpose =
   | "candidate_login"
   | "candidate_register"
   | "company_login"
   | "invite_join"
-  | "provider_login"
-  | "bd_login";
+  | "staff_login";
 
 export { isContextsResponse };
 

@@ -10,8 +10,10 @@ only way to show the difference is to vary the GRANTS under a fixed role and
 assert that the answer follows the grant.
 
 So these tests take one role, hand it every combination of Company Profile,
-Job Description and Job SWOT permissions section 10 enumerates, and check the
-resolved answer each time. A role branch anywhere in the resolution path fails
+Job Description and Job Philosophy permissions (the third resource section
+10 enumerated was removed by the owner on 2026-12-21; the job philosophy, held
+under the same RBAC 24 cells, stands in), and check the resolved answer each
+time. A role branch anywhere in the resolution path fails
 them; the data-driven engine passes them without knowing they exist.
 
 THE TWO LAYERS ARE BOTH EXERCISED
@@ -34,11 +36,11 @@ from app.models.enums import Role
 from app.services import capabilities as caps
 from app.services import rbac
 
-#: The three resources section 10 tabulates, by the capability that edits each.
+#: Three resources, by the capability that edits each.
 EDIT_CAPABILITIES = {
     "company_profile": caps.EDIT_COMPANY_PROFILE,
     "job_description": caps.EDIT_JOB_DESCRIPTION,
-    "job_swot": caps.EDIT_SWOT,
+    "job_philosophy": caps.EDIT_JOB_PHILOSOPHY,
 }
 
 
@@ -120,14 +122,14 @@ def test_an_administrative_revocation_downgrades_edit_to_view() -> None:
 
 def test_a_tenant_row_beats_the_global_template_in_both_directions() -> None:
     assert _resolved(
-        caps.EDIT_SWOT,
-        global_rows={caps.EDIT_SWOT: False},
-        tenant_rows={caps.EDIT_SWOT: True},
+        caps.EDIT_JOB_PHILOSOPHY,
+        global_rows={caps.EDIT_JOB_PHILOSOPHY: False},
+        tenant_rows={caps.EDIT_JOB_PHILOSOPHY: True},
     ) is True
     assert _resolved(
-        caps.EDIT_SWOT,
-        global_rows={caps.EDIT_SWOT: True},
-        tenant_rows={caps.EDIT_SWOT: False},
+        caps.EDIT_JOB_PHILOSOPHY,
+        global_rows={caps.EDIT_JOB_PHILOSOPHY: True},
+        tenant_rows={caps.EDIT_JOB_PHILOSOPHY: False},
     ) is False
 
 
@@ -161,12 +163,12 @@ def _principal(role: Role, tenant_id, user_id=None) -> rbac.Principal:
 
 def test_a_grant_cannot_open_a_cell_the_ceiling_marks_never() -> None:
     """Section 37: a permission the architecture forbids must not be reachable
-    by configuration. RBAC 24 gives the Recruiter NEVER on the SWOT, so a
+    by configuration. RBAC 24 gives the Recruiter NEVER on the job philosophy, so a
     tenant row granting it changes the grant and not the answer."""
     tenant = uuid.uuid4()
     decision = rbac.decide(
         _principal(Role.recruiter, tenant),
-        caps.EDIT_SWOT,
+        caps.EDIT_JOB_PHILOSOPHY,
         rbac.Resource(kind="job", tenant_id=tenant, job_id=uuid.uuid4()),
         granted=True,
     )
@@ -182,7 +184,7 @@ def test_a_scoped_role_holding_the_grant_still_needs_the_assignment() -> None:
 
     unassigned = rbac.decide(
         _principal(Role.hiring_manager, tenant, user),
-        caps.EDIT_SWOT,
+        caps.EDIT_JOB_PHILOSOPHY,
         rbac.Resource(kind="job", tenant_id=tenant, job_id=job, lifecycle_state="draft"),
         granted=True,
     )
@@ -191,7 +193,7 @@ def test_a_scoped_role_holding_the_grant_still_needs_the_assignment() -> None:
 
     assigned = rbac.decide(
         _principal(Role.hiring_manager, tenant, user),
-        caps.EDIT_SWOT,
+        caps.EDIT_JOB_PHILOSOPHY,
         rbac.Resource(
             kind="job",
             tenant_id=tenant,
@@ -208,7 +210,7 @@ def test_an_organisation_wide_role_reaches_every_job_in_its_own_tenant() -> None
     tenant = uuid.uuid4()
     decision = rbac.decide(
         _principal(Role.hr_manager, tenant),
-        caps.EDIT_SWOT,
+        caps.EDIT_JOB_PHILOSOPHY,
         rbac.Resource(kind="job", tenant_id=tenant, job_id=uuid.uuid4(), lifecycle_state="draft"),
         granted=True,
     )
@@ -220,7 +222,7 @@ def test_a_cross_tenant_edit_is_answered_as_a_missing_resource() -> None:
     tenant boundary answers "that job exists"."""
     decision = rbac.decide(
         _principal(Role.hr_manager, uuid.uuid4()),
-        caps.EDIT_SWOT,
+        caps.EDIT_JOB_PHILOSOPHY,
         rbac.Resource(kind="job", tenant_id=uuid.uuid4(), job_id=uuid.uuid4()),
         granted=True,
     )

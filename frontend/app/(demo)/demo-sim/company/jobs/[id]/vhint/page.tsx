@@ -25,7 +25,7 @@ import { SELECT, useAction } from "../../_parts/use-action";
 import { JobNotFound, useJob } from "../../_parts/use-job";
 
 /** The levels the analysis settings use. Not the words an analysis is graded in. */
-const JOB_LEVELS = ["Junior", "Mid", "Senior", "Leadership", "CXO"];
+const JOB_LEVELS = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"];
 const WORK_MODES = ["Work from office", "Work from home", "Hybrid"];
 const NUMBERS = ["one", "two", "three", "four", "five"];
 
@@ -100,7 +100,7 @@ function SettingsCard({ job, setup, mayEdit }: { job: Job; setup: JobSetup; mayE
       <ReadOnlyNotice canEdit={mayEdit} resource="the settings of this analysis" />
       {locked ? <p className="text-sm" role="status">These settings are locked. The lock cannot be removed.</p> : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        {choose("grade", "Job grade", JOB_LEVELS)}
+        {choose("grade", "Job level", JOB_LEVELS)}
         {text("joiningDays", "Joining window (days)", "number")}
         {choose("workMode", "Work mode", WORK_MODES)}
         {text("location", "Work location")}

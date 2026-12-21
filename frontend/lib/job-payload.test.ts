@@ -25,18 +25,26 @@ const completeForm: JobFormValues = {
   title: "Senior Backend Engineer",
   department_id: "11111111-2222-4333-8444-555555555555",
   department: "Engineering",
-  grade: "managerial",
+  grade: "Managerial",
   requirement_period: "Q4 2026",
   reporting_to: "Engineering Director",
   experience_min_years: "5",
   experience_max_years: "9",
   skills: "Python, FastAPI, PostgreSQL",
   jd_markdown: JD,
+  pay_min_inr: "1800000",
+  pay_max_inr: "2400000",
+  work_mode: "Hybrid",
+  work_location: " Pune ",
+  hiring_team: [
+    { role: "recruiter", name: " Arjun Mehta ", email: "arjun@example.com" },
+    { role: "hiring_manager", name: "", email: "" },
+  ],
 };
 
 describe("buildJobCreatePayload", () => {
   it("creates a draft and carries no way to publish from the create call", () => {
-    // Publishing is its own gated step (PUBLISH_JOB plus saved JD, SWOT and
+    // Publishing is its own gated step (PUBLISH_JOB plus saved JD and
     // skills). A create body that could still ask for it is how a job went
     // live with no skills and no index.
     const payload = buildJobCreatePayload(completeForm);
@@ -47,7 +55,7 @@ describe("buildJobCreatePayload", () => {
     const payload = buildJobCreatePayload(completeForm);
     expect(payload.experience_min_years).toBe(5);
     expect(payload.experience_max_years).toBe(9);
-    expect(payload.grade).toBe("managerial");
+    expect(payload.grade).toBe("Managerial");
     expect(payload).not.toHaveProperty("level");
   });
 
@@ -71,8 +79,17 @@ describe("buildJobCreatePayload", () => {
     expect(buildJdGeneratePayload(completeForm, "brief").department).toBe("Engineering");
   });
 
-  it("sends the grade as the API's literal, not a trimmed display label", () => {
-    expect(buildJobCreatePayload({ ...completeForm, grade: "cxo" }).grade).toBe("cxo");
+  it("sends the level by its name", () => {
+    expect(buildJobCreatePayload({ ...completeForm, grade: "Entry Level" }).grade).toBe("Entry Level");
+  });
+
+  it("sends the pay range, the workplace and only the filled hiring team seats", () => {
+    const payload = buildJobCreatePayload(completeForm);
+    expect([payload.pay_min_inr, payload.pay_max_inr]).toEqual([1800000, 2400000]);
+    expect([payload.work_mode, payload.work_location]).toEqual(["Hybrid", "Pune"]);
+    expect(payload.hiring_team).toEqual([
+      { role: "recruiter", name: "Arjun Mehta", email: "arjun@example.com" },
+    ]);
   });
 
   it("blank experience and a blank document serialize to null", () => {

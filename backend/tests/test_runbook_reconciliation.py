@@ -19,8 +19,9 @@ The eight sites this covers, and the section each was checked against:
 
     situations.py:37          §18.4   six situation types' weight consequences
     the SWOT probes module    §18.3 and §18.5, DELETED in the Vivekium release
-                              with the SWOT intake and the matrix they served;
-                              the Job SWOT is a team-owned document now
+                              with the intake and the matrix they served;
+                              the Job SWOT itself was removed by the owner
+                              on 2026-12-21
     layers.py:47              §3.5    precedence and conflict resolution
     layers.py:177             §11.4   normalisation and clamping
     department_models.py:41   Part VI department models, §11.1 baselines
@@ -559,7 +560,6 @@ def test_every_axis_reaches_the_two_explanation_floor(runbook: str) -> None:
         "resume_vs_answers",
         "answers_across_turns",
         "conclusions_vs_evidence",
-        "jd_vs_swot",
         "draft_vs_state",
         "an_axis_nobody_has_written_yet",
     ):

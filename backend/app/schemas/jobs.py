@@ -4,7 +4,8 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import (
-    BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator,
+    AliasChoices, BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator,
+    model_validator,
 )
 
 from app.models.enums import JobStatus
@@ -15,6 +16,48 @@ from app.models.job import REPORTING_TO_OPTIONS
 # Drives the technical question count (20/17/15/12) and the PPI question count
 # (25/20/15/10). The PPI framework itself comes from the JD, not the grade.
 JobGrade = Literal["non_managerial", "managerial", "leadership", "cxo"]
+
+#: The job level a recruiter picks (owner 2026-12-21), the V-HINT `job_grade`.
+#: `assessment_grade` above is derived from it (spec.ASSESSMENT_GRADE_FOR_LEVEL).
+#: Pinned to `spec.JOB_GRADES` by tests/test_job_levels.py.
+JobLevel = Literal["Entry Level", "Junior", "Managerial", "Leadership", "CXO"]
+WorkMode = Literal["Work from office", "Work from home", "Hybrid"]
+
+#: The hiring team's seats, in the order every screen shows them.
+HIRING_TEAM_ROLES: tuple[str, ...] = ("recruiter", "hiring_manager", "hr_head", "functional_head")
+HiringTeamRole = Literal["recruiter", "hiring_manager", "hr_head", "functional_head"]
+
+
+class HiringTeamMember(BaseModel):
+    """One seat of a job's hiring team. INTERNAL to the company: never on a
+    public or candidate payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: HiringTeamRole
+    name: str = Field(min_length=1, max_length=200)
+    email: EmailStr
+
+
+def _clean_hiring_team(team: list[HiringTeamMember] | None) -> list[HiringTeamMember] | None:
+    """One person per seat, returned in seat order."""
+    if team is None:
+        return None
+    roles = [member.role for member in team]
+    if len(set(roles)) != len(roles):
+        raise ValueError("Name one person for each hiring team role.")
+    return sorted(team, key=lambda member: HIRING_TEAM_ROLES.index(member.role))
+
+
+class JobFactsMixin(BaseModel):
+    """Compensation and location, captured on the Create Job form and stored
+    on the job's V-HINT settings (`services/vhint/job_settings.save`, the one
+    writer, which also validates them). Shown on the public JD."""
+
+    pay_min_inr: int | None = Field(default=None, ge=0)
+    pay_max_inr: int | None = Field(default=None, ge=0)
+    work_mode: WorkMode | None = None
+    work_location: str | None = Field(default=None, max_length=200)
 
 
 # `JDIn`, the per-section JD input, is DELETED (Vivekium release). The
@@ -159,8 +202,8 @@ class AssessmentRetentionOut(BaseModel):
 #: The refusal a create call carrying `publish: true` gets. Server-authored so
 #: the screen renders it verbatim.
 PUBLISH_IS_SEPARATE_DETAIL = (
-    "Publishing is a separate step. Save the draft, finish the SWOT and "
-    "skills, then publish."
+    "Publishing is a separate step. Save the draft, save the skills, "
+    "then publish."
 )
 #: The refusal for a create call with no job description in it.
 JD_REQUIRED_DETAIL = (
@@ -180,11 +223,11 @@ def jd_body_is_empty(document: str | None) -> bool:
     return not body.strip()
 
 
-class JobCreateIn(ExperienceBandMixin):
+class JobCreateIn(JobFactsMixin, ExperienceBandMixin):
     """Create Job saves a DRAFT, always (Vivekium release).
 
     The job goes live only through `POST /jobs/{id}/publish`, which checks the
-    JD, the saved SWOT and the saved skills. Two inputs are GONE: the free-text
+    JD and the saved skills. Two inputs are GONE: the free-text
     `level` (the experience band and the grade replaced it on 2026-07-28, and
     nothing reads it now) and the per-section `jd` (the document is the one
     canonical JD; the sections are derived from it).
@@ -202,8 +245,10 @@ class JobCreateIn(ExperienceBandMixin):
     #: the document does not carry as its own section, so it is stored into
     #: `jd_json.reporting_to` beside the sections derived from the document.
     reporting_to: str | None = Field(default=None, max_length=255)
-    # REQUIRED (Create Job form dropdown). Anything outside the four literals → 422.
-    grade: JobGrade
+    #: REQUIRED: the job level. Anything outside the five names is a 422.
+    grade: JobLevel
+    #: Optional: the four seats, each at most once.
+    hiring_team: list[HiringTeamMember] = []
     #: The unified JD document, REQUIRED and never only headings. The
     #: per-section `jd_json` is derived from it by the handler.
     jd_markdown: str = Field(max_length=60000)
@@ -239,6 +284,11 @@ class JobCreateIn(ExperienceBandMixin):
             raise ValueError(JD_REQUIRED_DETAIL)
         return value
 
+    @field_validator("hiring_team")
+    @classmethod
+    def _one_per_seat(cls, value: list[HiringTeamMember]) -> list[HiringTeamMember]:
+        return _clean_hiring_team(value) or []
+
 
 class JobOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -259,12 +309,9 @@ class JobOut(BaseModel):
     experience_max_years: int | None = None
     created_at: datetime
 
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def grade(self) -> str:
-        """Canonical job grade, mirrored from assessment_grade. Never null —
-        legacy rows without a stored grade read as non_managerial."""
-        return self.assessment_grade or "non_managerial"
+    #: The job level (Entry Level to CXO), read from the V-HINT settings. None
+    #: for a job created before levels were asked at creation and never set.
+    grade: str | None = Field(default=None, validation_alias=AliasChoices("job_level", "grade"))
     # Public application link (FR-3.4) — app.vivekium.com/apply/{job_uuid}. Populated by
     # the endpoint (not a DB column); None when the job isn't published.
     public_url: str | None = None
@@ -323,6 +370,21 @@ class JobOut(BaseModel):
 class JobDetailOut(JobOut):
     jd_json: dict
     compensation_json: dict | None
+    #: INTERNAL: the hiring team. Never on `PublicJobOut` or a candidate read.
+    hiring_team: list[HiringTeamMember] = Field(
+        default=[], validation_alias=AliasChoices("hiring_team_json", "hiring_team")
+    )
+    @field_validator("hiring_team", mode="before")
+    @classmethod
+    def _unflushed_team_is_empty(cls, value: object) -> object:
+        # An unflushed ORM instance has not had the column default applied.
+        return [] if value is None else value
+
+    #: The facts from the V-HINT settings, filled by the endpoint.
+    pay_min_inr: int | None = None
+    pay_max_inr: int | None = None
+    work_mode: str | None = None
+    work_location: str | None = None
 
     # ── Company-narrative JD sections (spec §3.1) ────────────────────────────
     # Resolved by the endpoint: the job's own per-job override when it has one,
@@ -367,8 +429,18 @@ class PublicJobOut(BaseModel):
     jd_markdown: str | None = None
     experience_min_years: int | None = None
     experience_max_years: int | None = None
-    assessment_grade: str | None = None
+    #: The job level (Entry Level to CXO).
+    grade: str | None = Field(default=None, validation_alias=AliasChoices("job_level", "grade"))
+    #: The facts row of the public JD, filled by the endpoint from the V-HINT
+    #: settings (owner 2026-12-21: compensation and location on every JD).
+    pay_min_inr: int | None = None
+    pay_max_inr: int | None = None
+    work_mode: str | None = None
+    work_location: str | None = None
     company_name: str | None = None
+    #: The company logo, relative to the API base (`company_logo.public_path`);
+    #: None without one, and the page shows the company's initials instead.
+    company_logo_url: str | None = None
     # The narrative sections are candidate-facing by design — they are the part
     # of the JD written FOR the applicant — so the public page gets them too,
     # resolved through the same override -> company-profile chain.
@@ -376,7 +448,7 @@ class PublicJobOut(BaseModel):
     work_life: str | None = None
     benefits: str | None = None
     #: No skill tiers here. Must-have, nice-to-have and behavioural skills are
-    #: the hiring team's own, like the SWOT (W-56).
+    #: the hiring team's own (W-56).
     created_at: datetime
 
     @computed_field  # type: ignore[prop-decorator]
@@ -384,11 +456,6 @@ class PublicJobOut(BaseModel):
     def jd(self) -> dict:
         """Mirror of jd_json — the public /apply page reads `jd`."""
         return self.jd_json
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def grade(self) -> str:
-        return self.assessment_grade or "non_managerial"
 
 
 # ── AI JD generation (FR-3.3 Path A) ─────────────────────────────────────────
@@ -412,9 +479,9 @@ class JDGenerateIn(ExperienceBandMixin):
     #: DEPRECATED alias for `skills`, accepted so an older client keeps working.
     key_requirements: list[str] | str | None = None
     department: str | None = Field(default=None, max_length=255)
-    #: Required on the form. Kept separate from the experience band: grade
+    #: The job level. Kept separate from the experience band: the level
     #: drives the assessment, experience describes the candidate.
-    grade: JobGrade | None = None
+    grade: JobLevel | None = None
     #: Whatever the recruiter picked from the dropdown or typed under "Others".
     reporting_to: str | None = Field(default=None, max_length=255)
     #: Required on the Create JD form, unlike on JobCreateIn where a draft may
@@ -618,7 +685,7 @@ class CompensationIn(BaseModel):
         return v
 
 
-class JobPatchIn(ExperienceBandMixin):
+class JobPatchIn(JobFactsMixin, ExperienceBandMixin):
     """PARTIAL edit of a job's METADATA (spec §3.1): every field optional.
 
     PATCH semantics, honestly implemented: a field that is ABSENT is left
@@ -646,12 +713,20 @@ class JobPatchIn(ExperienceBandMixin):
     department: str | None = Field(default=None, max_length=255)
     department_id: uuid.UUID | None = None
     requirement_period: str | None = Field(default=None, max_length=100)
-    #: Refused with 409 once the skills are locked: the grade decides the
-    #: question budget every candidate on the job receives (D5).
-    grade: JobGrade | None = None
+    #: The job level. Written through the V-HINT settings (a locked job needs
+    #: a reason, on the V-HINT panel). Refused with 409 once the skills are
+    #: locked when it changes the derived assessment grade (D5).
+    grade: JobLevel | None = None
     about_company: str | None = Field(default=None, max_length=4000)
     work_life: str | None = Field(default=None, max_length=4000)
     benefits: str | None = Field(default=None, max_length=4000)
+    #: The whole team, replacing what was stored. `[]` clears it.
+    hiring_team: list[HiringTeamMember] | None = None
+
+    @field_validator("hiring_team")
+    @classmethod
+    def _one_per_seat(cls, value: list[HiringTeamMember] | None) -> list[HiringTeamMember] | None:
+        return _clean_hiring_team(value)
 
 
 # The inline candidate ranking table's row and page live in

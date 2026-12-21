@@ -23,8 +23,9 @@ This table lists every real page and the demo page that stands in for it. `node 
 | `/portal/assessments/[link_id]` | built | `/demo-sim/candidate/assessment/[id]` | Consent, Join and Stay questions, scripted conversation, completion |
 | `/portal/messages` | built | `/demo-sim/candidate/messages` | Conversations with scripted company replies |
 | `/portal/updates` | built | `/demo-sim/candidate/updates` | Notifications, read and unread |
-| `/portal/profile` | built | `/demo-sim/candidate/profile` | Resume, every profile section, background verification. Account, theme, retention and deletion are in `/demo-sim/candidate/settings`; consents, data copy, nominee and requests are in `/demo-sim/candidate/privacy` |
+| `/portal/profile` | built | `/demo-sim/candidate/profile` | Resume, every profile section, background verification. Account, theme, retention and deletion are in `/demo-sim/candidate/settings`; consents and the data copy are in `/demo-sim/candidate/privacy` (Privacy Consent) |
 | `/apply/[job_uuid]` | built | `/demo-sim/candidate/jobs/[id]` | JD, company, resume step, confirm and submit |
+| `/portal/apply/[job_uuid]` | built | `/demo-sim/candidate/jobs/[id]` | Profile-first apply: complete the profile (autofill from the resume), then apply |
 | `/assessments/invite/[token]` | built | `/demo-sim/candidate/assessment/[id]` | The link in the Action needed email opens the assessment |
 | `/keep-profile/[token]` | built | `/demo-sim/candidate/settings` | Keep my profile, and confirm again today |
 
@@ -49,23 +50,24 @@ The demo adds `/demo-sim/company/emails`, the inbox of whoever is viewing.
 | `/company/register` | built | `/demo-sim/company/register` | Details, sample security code, a simulated Trial plan, new workspace with its reports |
 | `/join` | built | `/demo-sim/company/join` | Accept a staff invitation from its email and enter as that person |
 | `/org` | built | `/demo-sim/company` | Workspace entry |
-| `/org/dashboard` | built | `/demo-sim/company/dashboard` | Counts by job and stage, sorting, jobs worth a look first, export |
+| `/org/dashboard` | built | `/demo-sim/company/dashboard` | People per stage: every job with a totals row by default, one job from the selector, export |
 | `/org/jobs` | built | `/demo-sim/company/jobs` | Search, filter by status, create, duplicate, archive, restore |
 | `/org/jobs/new` | built | `/demo-sim/company/jobs/new` | Details, skills and a brief, a simulated draft, edit, save |
-| `/org/jobs/[id]` | built | `/demo-sim/company/jobs/[id]` | JD, details, Skills, posting, publish gate, application link, close, SWOT, candidate pipeline. Leaders write only on Leadership Intelligence (W-54). Databank upload and the AI matching run are not simulated; AI Match is shown on each candidate |
+| `/org/jobs/[id]` | built | `/demo-sim/company/jobs/[id]` | JD, details, Skills, posting, publish gate, application link, close, candidate pipeline. Leaders write only on Leadership Intelligence (W-54). Databank upload and the AI matching run are not simulated; AI Match is shown on each candidate |
 | `/org/jobs/[id]/vhint` | built | `/demo-sim/company/jobs/[id]/vhint` | Settings with a one-way lock, analyses in words |
 | `/org/jobs/[id]/vhint/[linkId]` | built | `/demo-sim/company/jobs/[id]/vhint/[applicationId]` | The product's own report view, evidence by source, next step, decision, background verification |
-| `/org/candidates` | built | `/demo-sim/company/candidates` | Everyone across jobs, with filters, stages, messages and decisions |
+| `/org/candidates` | built | `/demo-sim/company/candidates` | One job at a time from a job selector: upload, AI matching, filters, invitations and the candidate table |
 | `/org/intelligence` | built | `/demo-sim/company/intelligence` | Eighteen dashboards in four tiers and the alerts, all sample data |
 | `/org/intelligence/[key]` | built | `/demo-sim/company/intelligence/[key]` | One dashboard: sample readings, formula and bands, or why there is no data |
 | `/org/leadership` | built | `/demo-sim/company/leadership` | A leader's three fields (goals, requirements, the ideal person) for the company or one department, sample draft, versions, lines not used, every leader's latest |
-| `/org/staff` | built | `/demo-sim/company/staff` | Departments (add, rename, remove, refused while somebody heads one), team, org chart and audit log. Invite with a role and a title in the company's own words, accept, edit, role, reports to, permissions, deactivate, reactivate, transfer ownership. A role without the permission sees why |
+| `/org/hiring-team` | built | `/demo-sim/company/hiring-team` | Hiring Team: departments (add, rename, remove, refused while somebody heads one), team and audit log. Invite with a role and a title in the company's own words, accept, edit, role, permissions, deactivate, reactivate, transfer ownership. A role without the permission sees why |
+| `/org/staff` | built | `/demo-sim/company/hiring-team` | Redirects to the Hiring Team page (renamed 2026-12-21) |
 | `/org/profile` | built | `/demo-sim/company/profile` | Company details, JD sections, research with an invented draft, branding |
 | `/org/billing` | built | `/demo-sim/company/billing` | Balance, three month rollover, five plans with a simulated purchase, Trial once, usage statement, invoice view, a control that lets a month pass |
-| `/org/compliance` | built | `/demo-sim/company/compliance` | Seven document slots. Any chosen file becomes a sample page |
+| `/org/compliance` | built | `/demo-sim/company/compliance` | Six document slots. Any chosen file becomes a sample page |
 | `/org/support` | built | `/demo-sim/company/support` | Start and continue conversations that the Provider portal answers |
 | `/org/settings` | built | `/demo-sim/company/settings` | Account, role, company email, theme. The demo has no passwords to change |
-| `/org/settings/email` | built | `/demo-sim/company/settings/email` | Connect and disconnect a hiring mailbox, approval simulated |
+| `/org/settings/email` | built | `/demo-sim/company/settings/email` | Your mailbox: each person connects and disconnects their own Google or Microsoft mailbox, approval simulated |
 | `/verify-employment/[token]` | built | `/demo-sim/verify-employment/[token]` | Previous employer's form; the answers appear in the analysis |
 
 ## Provider
@@ -91,7 +93,8 @@ The demo adds `/demo-sim/company/emails`, the inbox of whoever is viewing.
 | `/employers/[slug]` | public | | As above |
 | `/insights` | public | | Reading only |
 | `/investment` | public | | Reading only |
-| `/privacy` | built | `/demo-sim/candidate/privacy` | The notice in short form, with the candidate's own choices |
+| `/portal/privacy` | built | `/demo-sim/candidate/privacy` | Privacy Consent: Accept or Reject per consent, and a PDF copy of the candidate's data |
 | `/report` | public | | Reading only |
 | `/terms` | public | | Legal text that applies to the real service only |
+| `/privacy` | public | | Legal text that applies to the real service only |
 | `/why` | public | | Reading only |

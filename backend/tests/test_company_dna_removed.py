@@ -20,7 +20,7 @@ WHAT DELIBERATELY SURVIVED
 ----------------------------
 `services/hiring/observable` holds the observable-evidence detector and the
 protected-attribute detector, which were defined inside the instrument and are
-not Company DNA concepts: the SWOT and Sutra's evidence lines are held to
+not Company DNA concepts: Sutra's evidence lines are held to
 them. `job_scorecard_bindings` survived under a new name with its
 rows intact, because it answers "what was this job built on when I applied"
 for every candidate already assessed.

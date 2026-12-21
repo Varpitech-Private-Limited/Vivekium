@@ -196,7 +196,6 @@ function build(session: SessionOut = SESSION) {
       onTermination: () => undefined,
       onSessionEnded: (message) => ended.push(message),
       onPauseChange: (view) => views.push(view),
-      onHold: () => undefined,
     },
     RECORDING
   );

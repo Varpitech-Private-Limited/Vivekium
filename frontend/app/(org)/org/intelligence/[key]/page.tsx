@@ -147,7 +147,6 @@ export default function IntelligenceDashboardPage() {
       ) : (
         <>
           <PageHeader
-            eyebrow={`Tier ${detail.tier}: ${detail.tier_title}`}
             title={detail.title}
             description={
               <>

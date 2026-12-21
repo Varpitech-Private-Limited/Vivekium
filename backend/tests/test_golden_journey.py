@@ -3,7 +3,7 @@
 One customer, one job, two applicants (one assessed, one rival who only
 applies), from an empty funded tenant to the recruiter reading the executive
 profile, over the real routes, in CONTRACT v10's order (JD, skills drafted
-from it, the SWOT as separate intelligence, Save Skills, the Final Job Posting
+from it, Save Skills, the Final Job Posting
 preview, publish, and the first application freezing the JD and skills), with exactly three services faked at their
 boundaries: the model (at the router), the code execution provider
 (`override_provider(FakeProvider())`) and speech to text
@@ -197,31 +197,17 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
             j=job,
         )
         assert {row.category for row in rows} >= {"must_have", "behavioural"}
-        # CONTRACT v10: drafted from the JD, before any SWOT existed.
+        # CONTRACT v10: drafted from the JD.
         drafted = await _rows(
-            "SELECT skills_draft_status, skills_drafted_swot_version FROM jobs WHERE id = :j",
-            j=job,
+            "SELECT skills_draft_status FROM jobs WHERE id = :j", j=job
         )
         assert drafted[0].skills_draft_status == "drafted"
-        assert drafted[0].skills_drafted_swot_version is None
-        assert not await _rows("SELECT id FROM job_swot_analyses WHERE job_id = :j", j=job)
         # The leaders' input shapes no job's draft (W-54).
         sourced = await _rows(
             "SELECT provenance_json FROM job_competencies WHERE job_id = :j AND is_active",
             j=job,
         )
         assert not [row for row in sourced if "leadership" in str(row.provenance_json)]
-    elif name == "swot_saved":
-        rows = await _rows(
-            "SELECT weaknesses, version FROM job_swot_analyses WHERE job_id = :j", j=job
-        )
-        assert rows and rows[0].weaknesses == journey.SWOT["weaknesses"]
-        # The save drafted nothing: the skills are exactly what the JD drafted.
-        still = await _rows(
-            "SELECT skills_draft_status, skills_drafted_swot_version FROM jobs WHERE id = :j",
-            j=job,
-        )
-        assert tuple(still[0]) == ("drafted", None)
     elif name == "skills_saved":
         rows = await _rows(
             "SELECT framework_approved_at FROM jobs WHERE id = :j", j=job

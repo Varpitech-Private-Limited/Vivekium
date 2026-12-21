@@ -93,8 +93,10 @@ EXCHANGE_PURPOSE_PORTAL: dict[str, str] = {
     "candidate_register": "candidate",
     "company_login": "org",
     "invite_join": "org",
-    "provider_login": "owner",
-    "bd_login": "bd",
+    # One surface for everybody who works at Vivekium (owner 2026-12-21,
+    # W-73): the Provider and business development. The account's own role
+    # decides which console opens.
+    "staff_login": "staff",
 }
 
 #: How a refusal names the portal a person tried to enter. The words are the
@@ -102,7 +104,7 @@ EXCHANGE_PURPOSE_PORTAL: dict[str, str] = {
 _PORTAL_LABEL = {
     "candidate": "candidate",
     "org": "company",
-    "owner": "Provider",
+    "staff": "Vivekium Staff",
     "bd": "business development",
 }
 
@@ -124,8 +126,9 @@ PORTAL_ROLES = {
         Role.md,
         Role.functional_head,
     },
+    "staff": {Role.super_admin, Role.bd},
+    #: The public demo's staff seat: it has no Provider (`demo_access`).
     "bd": {Role.bd},
-    "owner": {Role.super_admin},
 }
 
 
@@ -318,7 +321,7 @@ async def firebase_session(
     # via this endpoint (the general lookup below only ever creates candidates,
     # and eligible_login_users / the ORM guard reject any impostor super_admin).
     if _is_owner_email(identity.email, settings.owner_email):
-        if portal != "owner":
+        if portal != "staff":
             raise HTTPException(
                 status_code=403,
                 detail=f"No {_PORTAL_LABEL[portal]} workspace is linked to this account",
@@ -538,11 +541,6 @@ async def demo_session(
     if _is_owner_email(email, settings.owner_email):
         raise HTTPException(status_code=403, detail=_DEMO_OWNER_REFUSED)
     portal = demo_access.PORTAL_TO_FILTER[body.portal]
-    if portal == "owner":
-        raise HTTPException(
-            status_code=403,
-            detail=f"No {_PORTAL_LABEL[portal]} workspace is linked to this account",
-        )
     # Tenantless users have no unique key, so two parallel first logins would
     # otherwise create two accounts. One first login at a time per email and portal.
     await session.execute(

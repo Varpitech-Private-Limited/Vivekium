@@ -4,8 +4,7 @@ THE FLOW (CONTRACT v10, 2026-09-28): JD, then Skills, then the Final Job
 Posting, then Publish. Create Job saves a DRAFT, always, and asks Sutra for a
 skills draft from its JD after the commit. The JD has one edit path
 (`PATCH /jobs/{id}/jd`). The job goes live only through
-`POST /jobs/{id}/publish`, which needs the JD and saved skills; the SWOT is
-internal hiring intelligence and never a publication step. The FIRST GENUINE
+`POST /jobs/{id}/publish`, which needs the JD and saved skills. The FIRST GENUINE
 APPLICATION freezes the JD, the title, the experience band, the grade and the
 skills (`assessment_contract.freeze_at_application`); every edit of a frozen
 field answers 409 with the frozen sentence.
@@ -79,6 +78,7 @@ from uuid import uuid4 as _uuid4
 from app.services import approval_fsm as fsm
 from app.services import assessment_contract
 from app.services import capabilities as caps
+from app.services import company_logo
 from app.services import credits
 from app.services import department_access
 from app.services import departments
@@ -95,6 +95,8 @@ from app.services import skills
 from app.services import status_hygiene
 from app.services import telemetry_events
 from app.services.audit import audit, record_action
+from app.services.vhint import job_settings as vhint_job_settings
+from app.services.vhint import spec as vhint_spec
 from app.workers.dispatch import dispatch_after_commit
 
 logger = logging.getLogger(__name__)
@@ -291,9 +293,62 @@ def resolve_jd_sections(
     return resolved, overridden
 
 
-async def _job_detail_out(session: AsyncSession, job: Job) -> JobDetailOut:
+_FACT_FIELDS: tuple[str, ...] = ("pay_min_inr", "pay_max_inr", "work_mode", "work_location")
+
+
+def _attach_facts(out: JobDetailOut | PublicJobOut, job: Job, *, show_pay: bool = True) -> None:
+    """Compensation and location from the V-HINT settings, the one store.
+    `show_pay=False` leaves the pay out, as the V-HINT panel does for anyone
+    who may not edit the job's settings; the published JD always shows it."""
+    row = job.vhint_settings
+    for name in _FACT_FIELDS:
+        setattr(out, name, getattr(row, name) if row is not None else None)
+    if not show_pay:
+        out.pay_min_inr = out.pay_max_inr = None
+
+
+async def _may_edit_settings(session: AsyncSession, user: CurrentUser, job: Job) -> bool:
+    from app.api.job_setup import _decide, _resource  # noqa: PLC0415  (job_setup imports this module)
+
+    return (await _decide(session, user, caps.EDIT_JOB_PHILOSOPHY, await _resource(session, job))).allowed
+
+
+async def _write_level_and_facts(
+    session: AsyncSession,
+    job: Job,
+    user: CurrentUser,
+    body: JobCreateIn | JobPatchIn,
+    *,
+    gate: bool = True,
+) -> None:
+    """Write the level and the facts the body SENT through the V-HINT settings'
+    one writer (which also derives the assessment grade). A refusal is a 422
+    with the writer's sentence; a locked level change is refused there (it
+    needs a reason, which the V-HINT panel asks for)."""
+    sent = body.model_fields_set
+    level = body.grade if "grade" in sent else None
+    fields = {name: getattr(body, name) for name in _FACT_FIELDS if name in sent}
+    if level is not None:
+        fields["job_grade"] = level
+    if not fields:
+        return
+    # The same gate as the V-HINT settings route: the level and the pay are
+    # job settings, and editing the description does not grant them.
+    if gate and not await _may_edit_settings(session, user, job):
+        raise HTTPException(status_code=403, detail="You may not change this job's level, pay or location")
+    change = vhint_job_settings.SettingsInput(**fields)
+    try:
+        await vhint_job_settings.save(session, job=job, user_id=user.user_id, change=change)
+    except vhint_job_settings.SettingsRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    await session.flush()
+    await session.refresh(job, ["vhint_settings"])
+
+
+async def _job_detail_out(session: AsyncSession, job: Job, user: CurrentUser) -> JobDetailOut:
     """JobDetailOut with the public URL and the resolved narrative sections."""
     out = JobDetailOut.model_validate(job)
+    _attach_facts(out, job, show_pay=await _may_edit_settings(session, user, job))
     out.jd_markdown = jd_markdown_for(job) or None
     _attach_public_url(out, job)
     _apply_posting_window(out, job)
@@ -477,10 +532,11 @@ async def create_job(
         about_company=seeded["about_company"],
         work_life=seeded["work_life"],
         benefits=seeded["benefits"],
-        # `grade` is a required Create Job field; assessment_grade is its
-        # canonical store. It locks with the skills at the first candidate
-        # start (D5), see `patch_job`.
-        assessment_grade=body.grade,
+        # Derived from the job level (written to the V-HINT settings below).
+        # It locks with the skills at the first candidate start (D5), see
+        # `patch_job`.
+        assessment_grade=vhint_spec.ASSESSMENT_GRADE_FOR_LEVEL[body.grade],
+        hiring_team_json=[member.model_dump(mode="json") for member in body.hiring_team],
         assessment_status="questions_pending_review",
         # RBAC 17's first state, written rather than left to the column default.
         # A row whose lifecycle_state is NULL is refused every state-gated
@@ -488,7 +544,7 @@ async def create_job(
         # also an unhelpful one for a job that was just created correctly.
         lifecycle_state=hiring_pipeline.JobLifecycleState.DRAFT.value,
         # spec-doc6 4.1: ONE correlation id, issued at job creation, traceable
-        # through Bodha, Sutra, Yukti, Vaada, Miti and Siddhi, and present on
+        # through Sutra, Yukti, Vaada, Miti and Siddhi, and present on
         # every audit row and log line for that flow. Issued here because this
         # is where the flow starts; nothing rewrites it afterwards.
         correlation_id=f"job-{_uuid4().hex}",
@@ -505,6 +561,7 @@ async def create_job(
     )
     session.add(job)
     await session.flush()
+    await _write_level_and_facts(session, job, user, body, gate=False)  # owner W-61: the recruiter who creates the job states its pay and location; later edits are gated and the settings lock at the hiring manager's confirmation
 
     # Master Directive Part 2 section 5.1: EV_REQ_CREATED, emitted the moment
     # the requisition exists. Never allowed to fail the create (emit swallows).
@@ -627,7 +684,7 @@ async def save_jd_markdown(
     )
     await skills.after_jd_saved(session, job, actor_user_id=user.user_id)
     await invalidate_public_job(job.id)
-    return await _job_detail_out(session, job)
+    return await _job_detail_out(session, job, user)
 
 
 @router.post("/{job_id}/publish", response_model=PublishJobOut)
@@ -642,8 +699,7 @@ async def publish_job(
     naming the fix: an archived job, a job already live (re-stamping
     `posting_start_date` would quietly restart the fixed 30-day window), and a
     job missing any setup step: the JD and the saved skills
-    (`_publication_blocked` names every missing one, in order). The SWOT is
-    NOT a step (CONTRACT v10): it is internal hiring intelligence.
+    (`_publication_blocked` names every missing one, in order).
 
     Matching and the JD index are dispatched AFTER the commit, so a publish
     that rolls back starts nothing.
@@ -748,9 +804,7 @@ async def publish_job(
 
 
 #: The setup steps publication waits for, in the order the job page walks
-#: them. Each is the sentence the checklist and the 409 both render. The SWOT
-#: step is DELETED (CONTRACT v10): the SWOT is internal hiring intelligence,
-#: editable at any time and never a prerequisite of publication.
+#: them. Each is the sentence the checklist and the 409 both render.
 PUBLISH_STEP_JD = "write and save the job description"
 PUBLISH_STEP_SKILLS = "save the skills"
 
@@ -1292,7 +1346,7 @@ async def get_job(
     """Full JD for the job detail page, including the three narrative sections
     resolved through the per-job override -> company profile chain (spec §3.1)."""
     job = await _get_visible_job(session, user, job_id)
-    return await _job_detail_out(session, job)
+    return await _job_detail_out(session, job, user)
 
 
 #: The metadata fields frozen with the JD at the first genuine application
@@ -1333,12 +1387,18 @@ def _frozen_changes(job: Job, body: JobPatchIn) -> list[str]:
         "grade": job.assessment_grade,
     }
     sent = body.model_fields_set
+    # The frozen thing is the assessment grade the level implies: Entry Level
+    # to Junior changes no candidate's question budget.
+    asked = {
+        name: getattr(body, name) for name in FROZEN_METADATA_FIELDS if name in sent
+    }
+    if asked.get("grade") is not None:
+        asked["grade"] = vhint_spec.ASSESSMENT_GRADE_FOR_LEVEL[asked["grade"]]
     return [
         name
-        for name in FROZEN_METADATA_FIELDS
-        if name in sent
-        and not (name in ("title", "grade") and getattr(body, name) is None)
-        and getattr(body, name) != current[name]
+        for name, value in asked.items()
+        if not (name in ("title", "grade") and value is None)
+        and value != current[name]
     ]
 
 
@@ -1389,8 +1449,11 @@ async def patch_job(
     for field in ("experience_min_years", "experience_max_years"):
         if field in sent:
             setattr(job, field, getattr(body, field))
-    if "grade" in sent and body.grade is not None:
-        job.assessment_grade = body.grade
+    await _write_level_and_facts(session, job, user, body)
+    if "hiring_team" in sent:
+        job.hiring_team_json = [
+            member.model_dump(mode="json") for member in (body.hiring_team or [])
+        ]
     for key in _JD_SECTIONS:
         if key in sent:
             setattr(job, key, getattr(body, key))
@@ -1406,7 +1469,7 @@ async def patch_job(
         metadata={"fields": sorted(sent), "grade": job.assessment_grade},
     )
     await invalidate_public_job(job.id)
-    return await _job_detail_out(session, job)
+    return await _job_detail_out(session, job, user)
 
 
 @router.get("/{job_id}/candidates", response_model=RankedCandidatesOut)
@@ -1427,6 +1490,25 @@ async def list_job_candidates(
             "Narrow to the New Candidates section (people who applied after "
             "the last assessment round on this job) or to everyone else."
         ),
+    ),
+    source_type: str | None = Query(
+        default=None,
+        pattern="^(applied|sourced|databank)$",
+        description="Narrow to one Type of Procurement.",
+    ),
+    stage: str | None = Query(
+        default=None,
+        alias="status",
+        description="Narrow to one pipeline stage (a status from the pipeline order).",
+    ),
+    ai_match: str | None = Query(
+        default=None,
+        description="Narrow to one AI Match grade word.",
+    ),
+    search: str | None = Query(
+        default=None,
+        max_length=100,
+        description="Narrow to candidates whose name contains this text (the header search's link).",
     ),
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
     session: AsyncSession = Depends(get_tenant_db),
@@ -1449,6 +1531,12 @@ async def list_job_candidates(
     `new_candidate_count` (workflow section 32), computed over the WHOLE job
     rather than over the rows on this page.
     """
+    from app.services import hiring_pipeline, rating
+
+    if stage is not None and stage not in hiring_pipeline.PIPELINE_ORDER:
+        raise HTTPException(status_code=422, detail="Unknown pipeline stage.")
+    if ai_match is not None and ai_match not in rating.GRADES:
+        raise HTTPException(status_code=422, detail="Unknown AI Match grade.")
     job = await _get_visible_job(session, user, job_id)
     grade = job.assessment_grade or "non_managerial"
     result = await job_candidates.ranked_candidates(
@@ -1459,6 +1547,10 @@ async def list_job_candidates(
         include_archived=include_archived,
         profile_age_filter=profile_age,
         arrival_filter=arrival,
+        source_type_filter=source_type,
+        status_filter=stage,
+        grade_filter=ai_match,
+        name_filter=search,
     )
     return RankedCandidatesOut(
         job_id=job.id,
@@ -1559,7 +1651,7 @@ async def set_compensation(
     await session.flush()
     await audit(session, tenant_id=user.tenant_id, actor_user_id=user.user_id,
                 action="job_compensation_set", target_type="job", target_id=job.id)
-    return await _job_detail_out(session, job)
+    return await _job_detail_out(session, job, user)
 
 
 # ── AI JD generation (FR-3.3 Path A) ─────────────────────────────────────────
@@ -2072,7 +2164,7 @@ async def _queue_databank_invitation(
     from app.models.email_log import EMAIL_TYPE_DATABANK_INVITATION  # noqa: PLC0415
     from app.services import email_outbox, lifecycle_email  # noqa: PLC0415
 
-    draft = await lifecycle_email.draft(
+    draft = lifecycle_email.draft(
         EMAIL_TYPE_DATABANK_INVITATION,
         {
             "candidate_name": candidate.full_name or "there",
@@ -2080,7 +2172,6 @@ async def _queue_databank_invitation(
             "company_name": company_name,
             "application_link": application_link,
         },
-        session=session,
     )
     log = await email_outbox.queue_candidate_email(
         session,
@@ -2166,11 +2257,17 @@ async def get_public_job(
         raise HTTPException(
             status_code=404, detail="This job posting has expired"
         )
-    company_name = (
-        await session.execute(select(Tenant.name).where(Tenant.id == job.tenant_id))
-    ).scalar_one_or_none()
+    company = (
+        await session.execute(
+            select(Tenant.name, Tenant.logo_sha256).where(Tenant.id == job.tenant_id)
+        )
+    ).first()
     out = PublicJobOut.model_validate(job)
-    out.company_name = company_name
+    _attach_facts(out, job)
+    out.company_name = company.name if company else None
+    out.company_logo_url = company_logo.public_path(
+        job.tenant_id, company.logo_sha256 if company else None
+    )
     # The unified document is what the candidate reads. A job written before
     # 2026-07-28 has none stored, so one is rendered from its sections rather
     # than showing an applicant a blank description.

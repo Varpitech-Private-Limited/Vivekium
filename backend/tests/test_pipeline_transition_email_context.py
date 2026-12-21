@@ -2,11 +2,8 @@
 (reported 2026-08-16).
 
 `_queue_transition_email` was called on the `ASSESSMENT_INVITED` transition
-with no `extra_context`, so `assessment_link` fell back to the empty string
-in `lifecycle_email.draft`'s per-type defaults, and the last-line-of-defence
-`repair_link` guard is a no-op when `expected` is empty
-(`services/lifecycle_email.py:repair_link`). Candidates got an email with no
-working link to the candidate portal.
+with no `extra_context`, so `assessment_link` was the empty string.
+Candidates got an email with no working link to the candidate portal.
 
 `email_outbox.transition_context` is the fix: the one thing that actually
 needs to vary per email type, testable without a database, mirroring the two

@@ -12,6 +12,11 @@ and the unique index on (provider, provider_subject) means a mailbox can be
 live in one tenant only, so company B can never connect, and so never send
 through, company A's mailbox.
 
+A CONNECTION BELONGS TO ONE PERSON (owner 2026-12-21, W-70): `connected_by`
+is whoever signed in to the provider, each person holds at most one live
+connection, nobody connects or disconnects another person's, and a person's
+own mail leaves through their own connection (`sending_connection`).
+
 THE FROM ADDRESS IS NEVER CHOSEN BY A CALLER. `send` takes an OutboundMessage
 that has no From field; the provider sends as the authenticated account.
 """
@@ -43,7 +48,6 @@ from app.models.mailbox import (
 )
 from app.models.tenant import Tenant
 from app.services.audit import audit
-from app.services.mailbox.address import AddressDomainBlocked, AddressInvalid, validate_business_email
 from app.services.mailbox import crypto
 from app.services.mailbox.base import (
     AuthRevoked,
@@ -101,10 +105,20 @@ def _domain(email: str) -> str:
     return email.rsplit("@", 1)[-1].lower()
 
 
-def _assert_company_domain(tenant: Tenant, email: str) -> None:
-    """The mailbox must be on a domain the company registered with. Without
-    this, a company could connect any work mailbox it can sign in to."""
+#: Personal Gmail mailboxes (owner, 2026-12-21, W-64: "Google Workspace and
+#: Gmail accounts"). Google only: Google verifies the address it returns, while
+#: a Microsoft work tenant can set any `mail` value, and the Microsoft path
+#: refuses consumer accounts outright.
+PERSONAL_GOOGLE_DOMAINS: frozenset[str] = frozenset({"gmail.com", "googlemail.com"})
+
+
+def _assert_company_domain(tenant: Tenant, email: str, provider: str) -> None:
+    """The mailbox must be on a domain the company registered with, or be the
+    person's own Gmail or Outlook account. Without this, a company could
+    connect any other organisation's work mailbox it can sign in to."""
     allowed = {d.lower() for d in (tenant.domain, tenant.website_domain) if d}
+    if provider == "google":
+        allowed |= PERSONAL_GOOGLE_DOMAINS
     if _domain(email) not in allowed:
         raise MailboxRefused(
             "That mailbox is not on your company's domain. Use an address at "
@@ -112,28 +126,23 @@ def _assert_company_domain(tenant: Tenant, email: str) -> None:
         )
 
 
-def normalise_email(email: str) -> str:
-    try:
-        return validate_business_email(email)
-    except (AddressInvalid, AddressDomainBlocked) as exc:
-        raise MailboxRefused(str(exc)) from exc
-
-
-def begin_connect(*, tenant: Tenant, user_id: uuid.UUID, email: str, provider: str) -> str:
+def begin_connect(
+    *, tenant: Tenant, user_id: uuid.UUID, login_hint: str | None, provider: str
+) -> str:
     """The provider's consent URL. Nothing is stored: everything the callback
-    needs is in the encrypted `state`."""
-    email = normalise_email(email)
-    _assert_company_domain(tenant, email)
+    needs is in the encrypted `state`. No address is typed: the mailbox is the
+    account the person signs in to, read from the provider in the callback.
+    `login_hint` (their own sign-in address) only pre-selects that account."""
     impl = get_provider(provider)
     verifier, challenge = new_pkce()
     state = crypto.seal_state(
-        {"t": str(tenant.id), "u": str(user_id), "p": provider, "e": email, "v": verifier},
+        {"t": str(tenant.id), "u": str(user_id), "p": provider, "v": verifier},
         purpose=STATE_PURPOSE,
     )
     return impl.authorization_url(
         state=state,
         redirect_uri=redirect_uri(provider),
-        login_hint=email,
+        login_hint=login_hint,
         include_read=get_settings().mailbox_request_read_scope,
         code_challenge=challenge,
     )
@@ -193,13 +202,9 @@ async def complete_connect(
         logger.warning("mailbox.connect_failed provider=%s code=%s", provider, exc.code)
         raise MailboxRefused("We could not verify that mailbox. Try again.") from exc
 
-    if identity.email != claims["e"]:
-        # The person signed in as a different account than the one named.
-        raise MailboxRefused(
-            "You signed in with a different account than the address you entered. "
-            "Sign in with the same address."
-        )
-    _assert_company_domain(tenant, identity.email)
+    # The address is the account the person signed in to; it is never typed,
+    # so there is nothing for it to mismatch. It must still be the company's.
+    _assert_company_domain(tenant, identity.email, provider)
 
     granted = _normalised_scopes(tokens)
     send_scope = next(s for s in impl.send_scopes if s.lower().endswith(("gmail.send", "mail.send")))
@@ -263,12 +268,28 @@ async def _save(
             )
         )
     ).scalar_one_or_none()
-    # Only one default at a time, and a reconnect keeps the row's identity.
-    await session.execute(
-        update(MailboxConnection)
-        .where(MailboxConnection.tenant_id == tenant.id, MailboxConnection.is_default.is_(True))
-        .values(is_default=False)
-    )
+    if existing is not None and existing.connected_by not in (None, user_id):
+        # A shared address somebody else in the company connected stays theirs:
+        # a connection is never taken over, only disconnected by its owner. A
+        # row whose owner's account is gone (NULL) goes to whoever proves the
+        # mailbox at the provider; the subject check below still holds.
+        raise MailboxRefused(
+            "Someone else in your company has already connected this mailbox."
+        )
+    # One mailbox per person: connecting a different address replaces theirs,
+    # and a reconnect of the same address keeps the row's identity.
+    previous = (
+        await session.execute(
+            select(MailboxConnection).where(
+                MailboxConnection.tenant_id == tenant.id,
+                MailboxConnection.connected_by == user_id,
+                MailboxConnection.email != identity.email,
+                MailboxConnection.status != MAILBOX_DISCONNECTED,
+            )
+        )
+    ).scalars().all()
+    for old in previous:
+        await disconnect(session, old, actor_user_id=user_id)
     if existing is None:
         existing = MailboxConnection(
             id=uuid.uuid4(),
@@ -289,7 +310,6 @@ async def _save(
     existing.display_name = identity.display_name
     existing.organisation = identity.organisation
     existing.status = MAILBOX_ACTIVE
-    existing.is_default = True
     existing.granted_scopes = scopes
     existing.can_read = can_read
     existing.sealed_refresh_token = crypto.seal(refresh_token, binding=str(existing.id))
@@ -357,7 +377,6 @@ async def disconnect(
             # Best effort: our copy is destroyed below either way.
             logger.warning("mailbox.disconnect_provider_call error=%s", type(exc).__name__)
     connection.status = MAILBOX_DISCONNECTED
-    connection.is_default = False
     connection.sealed_refresh_token = ""
     connection.sync_cursor = None
     connection.watch_external_id = None
@@ -385,7 +404,6 @@ async def mark_needs_reauth(
     if connection.status == MAILBOX_NEEDS_REAUTH:
         return
     connection.status = MAILBOX_NEEDS_REAUTH
-    connection.is_default = False
     connection.last_error_code = code
     connection.last_error_at = datetime.now(timezone.utc)
     _token_cache.pop(connection.id, None)
@@ -415,33 +433,23 @@ async def access_token(connection: MailboxConnection, *, refresh: str | None = N
     return tokens.access_token
 
 
-async def active_connection(
-    session: AsyncSession, tenant_id: uuid.UUID, connection_id: uuid.UUID | None = None
+async def sending_connection(
+    session: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID | None
 ) -> MailboxConnection | None:
-    """The tenant's connection to send through. With an id, THAT one must be
-    this tenant's and active; without, the tenant's default."""
-    query = select(MailboxConnection).where(
-        MailboxConnection.tenant_id == tenant_id,
-        MailboxConnection.status == MAILBOX_ACTIVE,
-    )
-    if connection_id is not None:
-        query = query.where(MailboxConnection.id == connection_id)
-    else:
-        query = query.where(MailboxConnection.is_default.is_(True))
-    return (await session.execute(query)).scalar_one_or_none()
-
-
-async def sending_connection(session: AsyncSession, tenant_id: uuid.UUID) -> MailboxConnection | None:
-    """The connection a NEW company email is stamped with: the active default,
-    else the tenant's most recent connection that needs reconnecting. The worker
-    then fails that email visibly as `mailbox_reauth_required` (and a reconnect
-    re-queues it) instead of mail quietly leaving from the platform address,
-    which would present Vivekium as the company."""
+    """The connection a NEW company email is stamped with: the ACTING person's
+    own mailbox (owner 2026-12-21, W-70). None (no person, as for an automatic
+    notice, or a person with no mailbox) means the platform sender. A person
+    whose mailbox needs reconnecting gets it anyway: the worker then fails that
+    email visibly as `mailbox_reauth_required` (and a reconnect re-queues it)
+    instead of it quietly leaving from another address."""
+    if user_id is None:
+        return None
     return (
         await session.execute(
             select(MailboxConnection)
             .where(
                 MailboxConnection.tenant_id == tenant_id,
+                MailboxConnection.connected_by == user_id,
                 MailboxConnection.status.in_((MAILBOX_ACTIVE, MAILBOX_NEEDS_REAUTH)),
             )
             .order_by(

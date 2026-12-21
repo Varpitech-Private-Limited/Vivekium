@@ -53,6 +53,7 @@ from app.schemas.candidates import (
     TeamReviewsOut,
     UploadResumeOut,
     )
+from app.services import consent_catalog
 from app.services import candidate_identity, hiring_pipeline
 from app.services import capabilities as caps
 from app.services import department_access
@@ -315,6 +316,44 @@ async def get_profile(
         parsed_fields_json=profile.parsed_fields_json,
         aspects_completed_at=profile.aspects_completed_at,
     )
+
+
+@router.get("/{candidate_id}/photo")
+async def candidate_photo(
+    candidate_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    session: AsyncSession = Depends(get_tenant_db),
+) -> Response:
+    """The candidate's photo for the hiring team (owner 2026-12-21).
+
+    Bounded exactly as the profile is: the candidate must be in the caller's
+    department scope and linked to a job in THIS tenant, and their consent to
+    hiring teams accessing their photos and records must stand, or the answer
+    is 404.
+    """
+    from app.api.portal import photo_response  # noqa: PLC0415 -- one reader of the object
+
+    candidate = await session.get(Candidate, candidate_id)
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    await department_access.require_candidate_in_scope(session, user, candidate_id)
+    linked = await session.execute(
+        select(JobCandidateLink.id)
+        .where(
+            JobCandidateLink.candidate_id == candidate_id,
+            JobCandidateLink.tenant_id == user.tenant_id,
+        )
+        .limit(1)
+    )
+    if linked.first() is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    # The photo is shown to hiring teams only while the candidate's consent to
+    # their photos and records being accessed stands.
+    if not await consent_catalog.stands(
+        session, candidate_id, consent_catalog.MEDIA_AND_RECORDS_KEY
+    ):
+        raise HTTPException(status_code=404, detail="No photo")
+    return await photo_response(candidate)
 
 
 @router.get("/{candidate_id}/project-evidence")
@@ -792,7 +831,11 @@ async def schedule_interview(
                 "candidate_name": candidate.full_name or "there",
                 "job_title": job_title,
                 "company_name": tenant.name,
-                "scheduled_at": body.scheduled_at.isoformat(),
+                # Verbatim, never converted: a reformatted timezone is how
+                # somebody misses their interview.
+                "scheduled_at": body.scheduled_at.strftime(
+                    "%A %d %B %Y at %H:%M %Z"
+                ).strip(),
                 "notes": body.notes,
                 "ics_uid": ics_uid,
                 "interview_id": str(interview.id),

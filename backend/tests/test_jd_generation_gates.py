@@ -28,7 +28,7 @@ from tests import skills_fixtures as fx
 BRIEF = {
     "title": "Platform Engineer",
     "skills": ["Python", "Kafka"],
-    "grade": "managerial",
+    "grade": "Managerial",
     "experience_min_years": 4,
     "experience_max_years": 8,
 }

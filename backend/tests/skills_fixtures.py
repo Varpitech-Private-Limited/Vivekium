@@ -30,7 +30,7 @@ from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
 
-#: A JD long enough for the SWOT sufficiency gate, with required skills.
+#: A JD long enough for the skills draft sufficiency gate, with required skills.
 JD_MARKDOWN = "## Description\n" + " ".join(
     (
         "The data platform team builds the streaming pipelines behind every "
@@ -40,14 +40,6 @@ JD_MARKDOWN = "## Description\n" + " ".join(
     * 3
 )
 JD_SKILLS = ["Python", "Apache Kafka", "SQL"]
-
-SWOT = {
-    "strengths": "The team already owns a well run warehouse.",
-    "weaknesses": "Nobody on the team has run streaming pipelines in production.",
-    "opportunities": "Analytics engineers could grow into the role.",
-    "threats": "Three competitors are hiring the same profile.",
-}
-
 
 def sessions():
     return async_sessionmaker(
@@ -65,32 +57,26 @@ class World:
     skills: dict[str, uuid.UUID] = field(default_factory=dict)
 
 
-#: (bucket, name, active, authored_by, swot_origin, evidence)
-Skill = tuple[str, str, bool, str, str | None, str | None]
+#: (bucket, name, active, authored_by, retired, evidence). The fifth slot held
+#: a quotation the 2026-12-21 removal retired; it must be None.
+# shortcut: kept so the many seed tuples across the suites do not all move; drop the slot when they are next edited.
+Skill = tuple[str, str, bool, str, None, str | None]
 
 
 async def seed(
     *,
     skills: Sequence[Skill] = (),
-    swot_saved: bool = True,
-    swot_version: int = 2,
-    swot_row: bool = True,
     jd_markdown: str = JD_MARKDOWN,
     saved: bool = False,
     draft_status: str = "not_started",
     draft_requested_at: datetime | None = None,
     drafted_at: datetime | None = None,
-    drafted_swot_version: int | None = None,
     compensation: dict | None = None,
     department: str | None = None,
     extra_users: Sequence[tuple[str, str]] = (),
     lifecycle_state: str = "DRAFT",
 ) -> World:
-    """One tenant, one client super admin, one job, its SWOT and skills.
-
-    `swot_row=False` seeds a job with NO SWOT at all, which is a normal state
-    since CONTRACT v10: the SWOT is optional context for the skills draft.
-    """
+    """One tenant, one client super admin, one job and its skills."""
     w = World()
     async with sessions()() as session:
         async with session.begin():
@@ -121,11 +107,11 @@ async def seed(
                         "about_company, experience_min_years, experience_max_years, "
                         "compensation_json, framework_approved_at, assessment_context_json, "
                         "skills_draft_status, skills_draft_requested_at, skills_drafted_at, "
-                        "skills_drafted_swot_version, created_by) VALUES (:j, :t, "
+                        "created_by) VALUES (:j, :t, "
                         "'Senior Data Engineer', :dept, CAST(:jd AS jsonb), :md, 'draft', "
                         "'managerial', :life, 'We run payment rails for small lenders.', "
                         "5, 9, CAST(:comp AS jsonb), :approved, CAST(:ctx AS jsonb), :ds, "
-                        ":dra, :dat, :dsv, :creator)"
+                        ":dra, :dat, :creator)"
                     ),
                     {
                         "j": w.job, "t": w.tenant, "dept": department,
@@ -138,42 +124,24 @@ async def seed(
                             if saved else None
                         ),
                         "ds": draft_status, "dra": draft_requested_at, "dat": drafted_at,
-                        "dsv": drafted_swot_version, "creator": w.client,
+                        "creator": w.client,
                     },
                 )
-                if swot_row:
-                    await session.execute(
-                        text(
-                            "INSERT INTO job_swot_analyses (id, tenant_id, job_id, status, "
-                            "strengths, weaknesses, opportunities, threats, human_edited, "
-                            "version, last_modified_at, last_modified_by) VALUES (:i, :t, :j, "
-                            ":s, :st, :we, :op, :th, :he, :v, :lm, :lb)"
-                        ),
-                        {
-                            "i": uuid.uuid4(), "t": w.tenant, "j": w.job,
-                            "s": "edited" if swot_saved else "generated",
-                            "st": SWOT["strengths"], "we": SWOT["weaknesses"],
-                            "op": SWOT["opportunities"], "th": SWOT["threats"],
-                            "he": swot_saved, "v": swot_version,
-                            "lm": datetime.now(timezone.utc) if swot_saved else None,
-                            "lb": w.client if swot_saved else None,
-                        },
-                    )
-                for ordinal, (bucket, name, active, authored, origin, evidence) in enumerate(
+                for ordinal, (bucket, name, active, authored, retired, evidence) in enumerate(
                     skills, 1
                 ):
+                    assert retired is None, f"{name}: the fifth seed slot is retired"
                     skill_id = uuid.uuid4()
                     w.skills[name] = skill_id
                     await session.execute(
                         text(
                             "INSERT INTO job_competencies (id, tenant_id, job_id, category, "
                             "name, required_level, ordinal, is_active, authored_by, "
-                            "swot_origin, observable_evidence, description) VALUES (:i, :t, "
-                            ":j, :c, :n, 82, :o, :a, :ab, :so, :e, :e)"
+                            "observable_evidence, description) VALUES (:i, :t, "
+                            ":j, :c, :n, 82, :o, :a, :ab, :e, :e)"
                         ),
                         {"i": skill_id, "t": w.tenant, "j": w.job, "c": bucket, "n": name,
-                         "o": ordinal, "a": active, "ab": authored, "so": origin,
-                         "e": evidence},
+                         "o": ordinal, "a": active, "ab": authored, "e": evidence},
                     )
     return w
 
@@ -212,7 +180,7 @@ async def committed_skills(w: World) -> list[dict]:
             rows = (
                 await session.execute(
                     text(
-                        "SELECT id, category, name, is_active, authored_by, swot_origin, "
+                        "SELECT id, category, name, is_active, authored_by, "
                         "observable_evidence, description, force_rank, ordinal, provenance_json "
                         "FROM job_competencies WHERE job_id = :j ORDER BY category, ordinal, name"
                     ),
@@ -230,7 +198,7 @@ async def committed_job(w: World) -> dict:
                     text(
                         "SELECT framework_approved_at, assessment_status, lifecycle_state, "
                         "assessment_context_json, skills_draft_status, skills_draft_error, "
-                        "skills_drafted_swot_version, criteria_version, finalized_by, "
+                        "criteria_version, finalized_by, "
                         "question_reminder_sent_at FROM jobs WHERE id = :j"
                     ),
                     {"j": w.job},

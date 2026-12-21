@@ -215,7 +215,13 @@ async def _send_email_async(
         subject, body = await email_render.render(
             session, tenant.id if tenant is not None else None, template_name, context
         )
-        html_body = email_render.text_to_html(body)
+        html_body = email_render.text_to_html(
+            body,
+            tenant.name
+            if tenant is not None
+            and template_name in email_render.COMPANY_VOICE_TEMPLATES
+            else None,
+        )
         message_id = await _deliver_email(
             to=to,
             subject=subject,
@@ -397,7 +403,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
         EmailLog,
     )
     from app.services import conversations, email_outbox
-    from app.services.lifecycle_email import to_html
+    from app.services.email_render import text_to_html
 
     row_id = uuid.UUID(str(email_log_id))
     claimed = await email_outbox.claim(session, row_id)
@@ -456,7 +462,7 @@ async def _send_lifecycle_email_async(session: AsyncSession, email_log_id: str) 
         provider_message_id = await _deliver_email(
             to=row.recipient_email,
             subject=row.subject,
-            html=to_html(row.body),
+            html=text_to_html(row.body, tenant.name),
             text=row.body,
             identity=identity,
             reply_to=reply_to,
@@ -621,7 +627,8 @@ async def _autosend_lifecycle_email(
     context = {
         "candidate_name": candidate.full_name or "there",
         "job_title": job.title,
-        "company_name": tenant.name if tenant else "our team",
+        "company_name": tenant.name if tenant else "",
+        "link_id": link.id,
         # Same signed link as the recruiter-drafted path. Built through the
         # one builder so a reminder and an invitation can never point at
         # different things (services/assessment_invite).
@@ -630,7 +637,7 @@ async def _autosend_lifecycle_email(
         ),
         **(extra_context or {}),
     }
-    draft = await lifecycle_email.draft(email_type, context, session=session)
+    draft = lifecycle_email.draft(email_type, context)
 
     row = await email_outbox.queue_candidate_email(
         session,
@@ -726,7 +733,6 @@ def send_assessment_reminder(
                 session,
                 link_id,
                 "assessment_reminder",
-                {"hours_elapsed": str(hours_elapsed)},
                 dedupe_key=email_outbox.reminder_key(link_id, stage),
             )
 
@@ -857,92 +863,6 @@ def run_matching(ctx: TaskContext, job_id: str):
 
 
 @task(
-    name="pickready.generate_job_swot",
-    queue=Queue.WAITING_PERSON,
-    rls="bypass",
-    rls_reason=(
-        "one tenant's work, not yet proven under tenant_worker_session (PLAN-p7 3.3 "
-        "converts only with a real-Postgres read-back test)"
-    ),
-)
-def generate_job_swot(
-    job_id: str,
-    confirm_overwrite: bool = False,
-    requested_by: str = "",
-    requested_version: int = 0,
-):
-    """Bodha: draft one job's SWOT document, dispatched after the request commits.
-
-    The request (`swot_analysis.request_generation`) has already refused over
-    the team's edits and over a JD too thin to draft from, and left the row
-    `generating`. This body calls the model with no lock held, then writes only
-    if the row is still the one that was asked about: a human save meanwhile
-    wins, and the generation stands down at INFO.
-
-    ONE attempt. A failed generation is a STATE the team retries from the tab;
-    retrying here would spend a second model call on a row the failure already
-    moved to `failed`. The failure is committed, then re-raised, so the
-    function's error metric moves. A lost invoke needs no sweep: a
-    `generating` row past `swot_generation_stale_minutes` reads as failed.
-
-    RLS: registered `rls="bypass"` until a real-Postgres read-back test proves
-    it under `tenant_worker_session`; it reads and writes one tenant's job and
-    SWOT row, so it is the next candidate for conversion.
-    """
-    from app.models.job import Job
-    from app.services import swot_analysis
-    from app.services.audit import record_agent_action
-
-    async def _task():
-        async with _worker_session() as session:
-            job = await session.get(Job, uuid.UUID(str(job_id)))
-            if job is None:
-                logger.info("job_setup.swot_job_gone job_id=%s", job_id)
-                return
-            try:
-                row = await swot_analysis.run_generation(
-                    session,
-                    job,
-                    confirm_overwrite=bool(confirm_overwrite),
-                    requested_version=int(requested_version),
-                )
-            except swot_analysis.SwotAnalysisError:
-                await session.commit()
-                raise
-            if row is None:
-                await session.commit()
-                return
-            if requested_by:
-                from app.models.user import User
-
-                principal = await session.get(User, uuid.UUID(str(requested_by)))
-                # RBAC 34: an AI-initiated mutation names BOTH the human who
-                # asked for it and the agent that did it, in ONE insert.
-                await record_agent_action(
-                    session,
-                    action="job_swot_analysis_generated",
-                    agent_name="bodha",
-                    principal_user_id=uuid.UUID(str(requested_by)),
-                    principal_role=(
-                        None if principal is None
-                        else getattr(principal.role, "value", principal.role)
-                    ),
-                    tenant_id=job.tenant_id,
-                    resource_type="job",
-                    resource_id=job.id,
-                    job_id=job.id,
-                    correlation_id=job.correlation_id,
-                    metadata={
-                        "version": row.version,
-                        "replaced_human_edits": bool(confirm_overwrite and row.human_edited),
-                    },
-                )
-            await session.commit()
-            logger.info("job_setup.swot_generated job_id=%s version=%d", job_id, row.version)
-    _run(_task())
-
-
-@task(
     name="pickready.draft_job_skills",
     queue=Queue.WAITING_PERSON,
     rls="bypass",
@@ -955,19 +875,16 @@ def generate_job_swot(
 )
 def draft_job_skills(
     job_id: str,
-    requested_swot_version: int | None = None,
     mode: str = "initial",
     confirm_overwrite: bool = False,
     requested_by: str | None = None,
 ):
-    """Sutra: draft a job's skills from its JD, with the saved SWOT as
-    optional context (CONTRACT v10).
+    """Sutra: draft a job's skills from its JD (CONTRACT v10).
 
     Dispatched after the commit by `skills.request_draft`: a job created with
     a JD, a JD saved while the job has no skill rows of any kind, the "Draft
     skills" action (or a re-draft the team confirmed), or
-    `pickready.reconcile_job_setup` repairing a lost one. A SWOT save never
-    dispatches it.
+    `pickready.reconcile_job_setup` repairing a lost one.
 
     ONE model call, no lock held across it, then the writes under the skills
     lock after re-checking everything the call may have raced (a candidate
@@ -978,8 +895,8 @@ def draft_job_skills(
     and the commit; a second attempt after a recorded failure stands down,
     because the state is no longer `drafting`.
 
-    RLS: bypass, like every task today; it reads and writes one tenant's job,
-    SWOT and skills.
+    RLS: bypass, like every task today; it reads and writes one tenant's job
+    and skills.
     """
     from app.models.job import Job
     from app.services import skills
@@ -996,7 +913,6 @@ def draft_job_skills(
                     session,
                     job,
                     mode=mode,
-                    requested_swot_version=requested_swot_version,
                     confirm_overwrite=bool(confirm_overwrite),
                     requested_by=uuid.UUID(str(requested_by)) if requested_by else None,
                 )
@@ -1031,8 +947,7 @@ def reconcile_job_setup():
     neither is the ABSENCE of rows, because deletion here is soft.
 
     It selects a job only when it HAS A JD (CONTRACT v10: the skills are
-    drafted from the JD, and the SWOT is optional context, so a saved SWOT is
-    no longer asked for) and either
+    drafted from the JD) and either
 
       * no draft was ever asked for (`skills_draft_status = 'not_started'`) and
         it has ZERO `job_competencies` rows of ANY kind, active or not; or
@@ -1771,11 +1686,15 @@ def remind_unsaved_skills():
     max_attempts=3,
 )
 def parse_resume(profile_id: str):
+    from app.core.db import commit_before_model_calls
     from app.services import resume_parsing
 
     async def _task():
         async with _worker_session() as session:
-            await resume_parsing.parse_resume(session, profile_id)
+            # REL-D12: the profile read is not held open across the extraction
+            # call (or the embedding after it); the writes stand on their own.
+            async with commit_before_model_calls(session):
+                await resume_parsing.parse_resume(session, profile_id)
             logger.info("resume.parsed profile_id=%s", profile_id)
     _run(_task())
     # AFTER the parse, and as a SEPARATE dispatch. `resume_parsing` commits its
@@ -1862,13 +1781,19 @@ def index_document(source_type: str, source_id: str):
     draft, the resume may not be parsed yet. Raising on those would spend three
     attempts against a state that is not going to change on its own.
     """
+    from app.core.db import commit_before_model_calls
     from app.services.rag import index as rag_index
 
     async def _task():
         async with _worker_session() as session:
-            result = await rag_index.index_source(
-                session, source_type=source_type, source_id=uuid.UUID(str(source_id))
-            )
+            # REL-D12: the prefixes and the embeddings are model calls made
+            # after the run read the existing chunks. Holding that read open
+            # across a long document was killed by the idle-in-transaction
+            # timeout (incident 2026-12-20); the writes run in a fresh one.
+            async with commit_before_model_calls(session):
+                result = await rag_index.index_source(
+                    session, source_type=source_type, source_id=uuid.UUID(str(source_id))
+                )
             if result is None:
                 logger.info(
                     "rag.index.nothing_to_index source_type=%s source_id=%s",
@@ -2989,10 +2914,10 @@ def send_credit_invoice_email(purchase_id: str):
                         # issued.
                         "validity_sentence": (
                             "These reports never expire."
-                            if purchase.credit_validity_months is None
+                            if credit_packs.validity_phrase(purchase) is None
                             else (
                                 "These reports are valid for "
-                                f"{purchase.credit_validity_months} months "
+                                f"{credit_packs.validity_phrase(purchase)} "
                                 "from the date of this invoice."
                             )
                         ),
@@ -3437,6 +3362,8 @@ from app.workers import tasks_security_email  # noqa: E402,F401
 # The Leadership Intelligence draft (2026-09-29, spec 17), registered the
 # same way.
 from app.workers import tasks_leadership  # noqa: E402,F401
+# The Company Profile research (2026-12-21), the same way.
+from app.workers import tasks_company  # noqa: E402,F401
 # The closed-role emails (2026-12-19), the same way.
 from app.workers import tasks_closure  # noqa: E402,F401
 # The job-ledger sweep (2026-11-01), registered by the same import rule.

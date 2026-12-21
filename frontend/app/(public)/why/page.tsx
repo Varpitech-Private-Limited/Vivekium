@@ -1,22 +1,24 @@
 import type { Metadata } from "next";
 
-import { ContrastSection } from "@/components/landing/contrast-section";
-import { ParametersSection } from "@/components/landing/parameters-section";
-import { WhyWheel } from "@/components/landing/why-wheel";
+import { CtaBand } from "@/components/landing/home-sections";
+import { Differentiators, LevelsSection, TeamSection, WhyIntro } from "@/components/landing/why-sections";
 import { publicPageMetadata } from "@/lib/site";
 
 export const metadata: Metadata = publicPageMetadata({
   path: "/why",
   title: "Why Vivekium",
-  description: "Most systems rank people. You still have to know them.",
+  description:
+    "Why companies choose Vivekium: a V-HINT Analysis for every candidate, built around what your business needs, for every level from Entry Level to CXO.",
 });
 
 export default function WhyPage() {
   return (
     <main id="main">
-      <ContrastSection />
-      <ParametersSection />
-      <WhyWheel />
+      <WhyIntro />
+      <Differentiators />
+      <LevelsSection />
+      <TeamSection />
+      <CtaBand />
     </main>
   );
 }

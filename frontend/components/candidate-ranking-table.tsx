@@ -1,37 +1,21 @@
 "use client";
 
-// The inline candidate ranking table (spec §2). Lives ON the job page, there
-// is no separate review screen any more.
+// The candidate table. Lives on the Candidates page (owner, 2026-12-21), for
+// the job chosen in that page's selector.
 //
-// Columns (new spec, 2026-07-28; Assessment added by the 2026-09-05
-// dashboard/video spec; AI Match replaced the Match percentage and the
-// AI Rating & Report column in the ReadyPick release):
-//   Name | AI Match | CTC Match | Notice Period | Education | BGV Status |
-//   Type of Procurement | Status | Assessment | Resume | V-HINT Analysis | Q&A |
-//   Validation | Team review | Decision
+// Columns (owner walkthrough, 2026-12-21):
+//   [tick] | Candidate (name, reference, source) | AI Match | CTC Match |
+//   Notice Period | Education | BGV Status | Status | Resume |
+//   Reports (V-HINT Analysis, Q&A, Validation, Candidate Evidence) |
+//   Actions (Review, Integrity review, Decision)
 //
-// AI Match (ReadyPick release, PLAN-p2 WP-D) is ONE column: the grade WORD the
-// server derives from the resume check (and, once there is one, the Tatva
-// Assessment), the evidence tags the server flagged for the row, and a
-// Details button. It replaced two things that each broke a rule: the Match
-// percentage, which was the one number this table ever showed a client, and
-// the AI Rating cell, whose five sections were the retired matcher's weighted
-// parameters. The one sentence above the table is the server's, verbatim: it
-// says how the order was made, so nobody has to infer it from a number.
-//
-// Changes the client asked for on 2026-07-28:
-//   * Level column removed. The grade is a property of the JOB, so printing it
-//     on every candidate row repeated one value down the whole table.
-//   * "Rating & comments" became "AI Rating & Report": the cell now shows the
-//     Overall tag only, behind an AI Report button that opens the full
-//     reasoning in a large document view. The five comments used to be printed
-//     inline, which made rows tall enough to see only about four candidates.
-//   * Type of Procurement added, so a recruiter can tell an applicant from a
-//     sourced or bulk-uploaded one. ASSUMPTION: the spec gives the column
-//     order as Name, Status, Resume, AI Rating, PPI, Decision and separately
-//     asks for a procurement column without placing it. It sits right after
-//     Name, where a "who is this and where did they come from" pair reads
-//     naturally and stays visible when the table scrolls sideways.
+// Fixed widths from one list (`COLUMN_WIDTHS`), so headers sit over their
+// cells; text wraps inside a cell instead of widening the table; the header
+// is sticky inside the table's own scroll box; below `md` each row stacks
+// into a card whose cells name their column. Source sits under the name
+// because "who is this and where did they come from" is one question. The
+// server's ordering sentence is no longer shown above the table (owner: the
+// line read as noise); the order itself is unchanged.
 //
 // Two rules this component exists to honour:
 //   * NO NUMBERS. Every rating is a word label supplied by the backend; this
@@ -51,6 +35,7 @@ import {
   Mail,
   MessageSquareText,
   MessagesSquare,
+  ShieldCheck,
   Users,
 } from "lucide-react";
 
@@ -71,7 +56,6 @@ import { ProcurementBadge } from "@/components/procurement-badge";
 import { StageBadge, StatusActions } from "@/components/pipeline-status";
 import { resumeTabUrl } from "@/components/resume-viewer";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -90,6 +74,46 @@ import {
 export interface CandidateRankingTableHandle {
   reload: () => void;
 }
+
+/** The compact filters above the table. Each narrows the SERVER's query, so
+ *  the count and the pages describe the filtered list, never one page of it. */
+export interface CandidateFilters {
+  /** An AI Match grade word. */
+  aiMatch?: string;
+  /** A Type of Procurement: applied, sourced or databank. */
+  sourceType?: string;
+  /** A pipeline stage. */
+  status?: string;
+  /** Part of a candidate's name, from the header search's link. */
+  search?: string;
+}
+
+/**
+ * The column widths, ONE list read by the `<colgroup>` and nothing else, so
+ * every header sits over its cells. `table-fixed` makes the browser honour
+ * them; text wraps inside a cell instead of widening the table.
+ */
+const COLUMN_WIDTHS = {
+  select: "w-10",
+  candidate: "w-[15%]",
+  ai_match: "w-[16%]",
+  ctc: "w-[8%]",
+  notice: "w-[8%]",
+  education: "w-[8%]",
+  bgv: "w-[8%]",
+  status: "w-[9%]",
+  resume: "w-[8%]",
+  reports: "w-[11%]",
+  actions: "w-[10%]",
+} as const;
+
+/** At narrow widths a row becomes a card: every cell is a block that names
+ *  its own column, so no field is dropped and nothing scrolls sideways. */
+/** A row action: wraps its label rather than widening the column. */
+const ROW_ACTION = "h-auto min-h-8 justify-start gap-1 whitespace-normal py-1 text-left";
+
+const STACKED_CELL =
+  "max-md:flex max-md:gap-3 max-md:px-0 max-md:py-1.5 max-md:before:w-32 max-md:before:shrink-0 max-md:before:font-semibold max-md:before:content-[attr(data-label)]";
 
 function ValidationAnswersModal({
   row,
@@ -242,11 +266,14 @@ export function CandidateRankingTable({
   jobId,
   onOpenReport,
   onOpenTranscript,
+  onOpenEvidence,
+  onOpenIntegrity,
   onEmail,
   onSelectionChange,
   canDecide = false,
   canReview = false,
   reloadKey = 0,
+  filters,
 }: {
   jobId: string;
   onOpenReport: (row: RankedCandidate) => void;
@@ -257,6 +284,12 @@ export function CandidateRankingTable({
    * they finish. A recruiter chasing a stalled assessment needs the former.
    */
   onOpenTranscript: (row: RankedCandidate) => void;
+  /** Open the Candidate Evidence panel. Omit to hide it (caller lacks
+   *  view_candidate_reports). */
+  onOpenEvidence?: (row: RankedCandidate) => void;
+  /** Open the stage and integrity disposition panel. Omit to hide it
+   *  (caller lacks integrity_disposition). */
+  onOpenIntegrity?: (row: RankedCandidate) => void;
   /** Omit to hide the email action (caller lacks send_outreach). */
   onEmail?: (rows: RankedCandidate[]) => void;
   /** Show the status-action column (caller has decide_profile). */
@@ -269,7 +302,13 @@ export function CandidateRankingTable({
   onSelectionChange?: (rows: RankedCandidate[]) => void;
   /** Bump to force a refetch, e.g. after a matching run finishes. */
   reloadKey?: number;
+  /** Grade, source and stage filters, applied by the server. */
+  filters?: CandidateFilters;
 }) {
+  const aiMatch = filters?.aiMatch ?? "";
+  const sourceType = filters?.sourceType ?? "";
+  const stageFilter = filters?.status ?? "";
+  const search = filters?.search ?? "";
   const [page, setPage] = React.useState(1);
   // Old Profiles vs New Profiles (spec §4.2). Only meaningful once a job has
   // been renewed; the tabs render regardless so the distinction is discoverable
@@ -299,6 +338,10 @@ export function CandidateRankingTable({
       const query = new URLSearchParams({ page: String(page) });
       if (profileAge !== "all") query.set("profile_age", profileAge);
       if (arrival !== "all") query.set("arrival", arrival);
+      if (aiMatch) query.set("ai_match", aiMatch);
+      if (sourceType) query.set("source_type", sourceType);
+      if (stageFilter) query.set("status", stageFilter);
+      if (search) query.set("search", search);
       const res = await apiGet<RankedCandidatesResponse>(
         `/jobs/${jobId}/candidates?${query.toString()}`
       );
@@ -311,7 +354,7 @@ export function CandidateRankingTable({
     } finally {
       setLoading(false);
     }
-  }, [jobId, page, profileAge, arrival]);
+  }, [jobId, page, profileAge, arrival, aiMatch, sourceType, stageFilter, search]);
 
   React.useEffect(() => {
     void load();
@@ -321,10 +364,13 @@ export function CandidateRankingTable({
   // read would let a recruiter email people they never looked at.
   React.useEffect(
     () => setSelected(new Set()),
-    [page, profileAge, arrival, reloadKey],
+    [jobId, page, profileAge, arrival, aiMatch, sourceType, stageFilter, search, reloadKey],
   );
-  // Changing the filter changes what page 1 even means, so go back to it.
-  React.useEffect(() => setPage(1), [profileAge, arrival]);
+  // Changing the job or a filter changes what page 1 even means, so go back.
+  React.useEffect(
+    () => setPage(1),
+    [jobId, profileAge, arrival, aiMatch, sourceType, stageFilter, search],
+  );
 
   const rows = data?.results ?? [];
   const newCandidateCount = data?.new_candidate_count ?? 0;
@@ -340,9 +386,10 @@ export function CandidateRankingTable({
   // Keep the empty-state cell spanning the WHOLE table as columns come and go
   // with the caller's capabilities, a hardcoded span leaves a ragged row.
   const selectable = Boolean(onEmail || onSelectionChange);
-  // Name, AI Match, CTC Match, Notice Period, Education, BGV Status, Type of
-  // Procurement, Status, Resume, V-HINT Analysis, Q&A, Validation.
-  const columnCount = 12 + (selectable ? 1 : 0) + (canReview ? 1 : 0) + (canDecide ? 1 : 0);
+  const hasActions = canReview || canDecide || Boolean(onOpenIntegrity);
+  // Candidate, AI Match, CTC Match, Notice Period, Education, BGV Status,
+  // Status, Resume, Reports; then the tick box and the actions when present.
+  const columnCount = 9 + (selectable ? 1 : 0) + (hasActions ? 1 : 0);
   const selectedRows = rows.filter((r) => selected.has(r.link_id));
 
   /**
@@ -468,14 +515,6 @@ export function CandidateRankingTable({
           ) : null}
         </div>
       </div>
-      {/* The server's one sentence about how this table is ordered. Rendered
-          verbatim: the server owns it, so the claim and the SQL that orders
-          the rows cannot drift apart. */}
-      {data?.ranking_header ? (
-        <p className="mb-3 text-sm font-medium" data-testid="ranking-header">
-          {data.ranking_header}
-        </p>
-      ) : null}
       {profileAge === "old" ? (
         <p className="mb-3 text-sm">
           These people applied before this job was renewed. Their profiles stay
@@ -483,14 +522,36 @@ export function CandidateRankingTable({
         </p>
       ) : null}
 
-      {/* Horizontal scroll on narrow screens (spec §10), the page body itself
-          must never scroll sideways. */}
-      <div className="overflow-x-auto rounded-lg border">
-        <Table label="Candidate ranking" className="min-w-[1560px]">
-          <TableHeader>
-            <TableRow>
+      {/* Its own scroll box, so the sticky header pins while a long list
+          scrolls. No minimum width: at desktop widths every column fits and
+          text wraps inside its cell; below `md` each row stacks into a card. */}
+      <div
+        role="region"
+        aria-label="Candidate table"
+        tabIndex={0}
+        className="max-h-[75vh] overflow-y-auto rounded-xl border border-border bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <table
+          aria-label="Candidate ranking"
+          className="w-full table-fixed text-table [font-variant-numeric:tabular-nums] max-md:block"
+        >
+          <colgroup className="max-md:hidden">
+            {selectable ? <col className={COLUMN_WIDTHS.select} /> : null}
+            <col className={COLUMN_WIDTHS.candidate} />
+            <col className={COLUMN_WIDTHS.ai_match} />
+            <col className={COLUMN_WIDTHS.ctc} />
+            <col className={COLUMN_WIDTHS.notice} />
+            <col className={COLUMN_WIDTHS.education} />
+            <col className={COLUMN_WIDTHS.bgv} />
+            <col className={COLUMN_WIDTHS.status} />
+            <col className={COLUMN_WIDTHS.resume} />
+            <col className={COLUMN_WIDTHS.reports} />
+            {hasActions ? <col className={COLUMN_WIDTHS.actions} /> : null}
+          </colgroup>
+          <TableHeader className="bg-secondary max-md:sr-only">
+            <TableRow className="hover:bg-transparent">
               {selectable ? (
-                <TableHead className="w-10">
+                <TableHead className="px-3 align-bottom">
                   <input
                     type="checkbox"
                     aria-label="Select all candidates on this page"
@@ -506,43 +567,31 @@ export function CandidateRankingTable({
                   />
                 </TableHead>
               ) : null}
-              <TableHead className="w-[200px]">Name</TableHead>
-              {/* Column 2, where the Match percentage used to be. A word, the
-                  evidence behind it and a Details button; the sentence above
-                  the table says what the word was built from. */}
-              <TableHead className="w-[220px]">AI Match</TableHead>
-              {/* Columns 3-5 and 7: derived words from the server. "Not
-                  stated" is a real state, never hidden: an absent comparison
-                  is information a recruiter should see, not a blank to
-                  paper over. */}
-              <TableHead className="w-[110px]">CTC Match</TableHead>
-              <TableHead className="w-[120px]">Notice Period</TableHead>
-              <TableHead className="w-[110px]">Education</TableHead>
-              <TableHead className="w-[110px]">BGV Status</TableHead>
-              <TableHead className="w-[130px]">Type of Procurement</TableHead>
-              <TableHead className="w-[150px]">Status</TableHead>
-              <TableHead className="w-[110px]">Resume</TableHead>
-              {/* V-HINT Analysis is the document a completed Tatva Assessment
-                  produces (spec doc 4). The column header is the document's
-                  name; the component and route behind it still say "ppi" on
-                  purpose, because already-issued report links quote it. */}
-              <TableHead className="w-[140px]">V-HINT Analysis</TableHead>
-              <TableHead className="w-[110px]">Q&amp;A</TableHead>
-              {/* The validation questionnaire, as its own column (spec 29).
-                  Separate from Q&A on purpose: that one is what the ASSESSMENT
-                  asked, this one is what the APPLICATION FORM asked, and the
-                  two answer different questions about a candidate. Nothing here
-                  is rated or interpreted. */}
-              <TableHead className="w-[110px]">Validation</TableHead>
-              {canReview ? <TableHead className="w-[130px]">Team review</TableHead> : null}
-              {canDecide ? <TableHead className="w-[130px]">Decision</TableHead> : null}
+              {[
+                "Candidate",
+                "AI Match",
+                "CTC Match",
+                "Notice Period",
+                "Education",
+                "BGV Status",
+                "Status",
+                "Resume",
+                "Reports",
+                ...(hasActions ? ["Actions"] : []),
+              ].map((label) => (
+                <TableHead
+                  key={label}
+                  className="h-auto whitespace-normal break-words px-3 py-3 align-bottom leading-snug"
+                >
+                  {label}
+                </TableHead>
+              ))}
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody className="max-md:block">
             {loading && rows.length === 0 ? (
               // Skeleton rows, not a spinner. The table's height stays put
-              // while the page loads, so nothing below it jumps when the data
-              // lands, and the shape tells the eye what is coming.
+              // while the page loads, so nothing below it jumps.
               Array.from({ length: 6 }).map((_, index) => (
                 <TableRow key={`skeleton-${index}`} aria-hidden="true">
                   {Array.from({ length: columnCount }).map((__, cell) => (
@@ -553,11 +602,10 @@ export function CandidateRankingTable({
                 </TableRow>
               ))
             ) : rows.length === 0 ? (
-              <TableRow>
+              <TableRow className="max-md:block">
                 {/* Inside the cell, not instead of the table: the column
-                    headers name what will arrive, which is the useful half of
-                    an empty ranking table. */}
-                <TableCell colSpan={columnCount} className="p-0">
+                    headers name what will arrive. */}
+                <TableCell colSpan={columnCount} className="p-0 max-md:block">
                   {loadError ? (
                     <ErrorState
                       title="Could not load candidates"
@@ -572,8 +620,16 @@ export function CandidateRankingTable({
                   ) : (
                     <EmptyState
                       icon={Users}
-                      title="No candidates yet"
-                      description="Applications appear here as they arrive."
+                      title={
+                        aiMatch || sourceType || stageFilter
+                          ? "No candidates match these filters"
+                          : "No candidates yet"
+                      }
+                      description={
+                        aiMatch || sourceType || stageFilter
+                          ? "Clear a filter to see more of this job's candidates."
+                          : "Applications appear here as they arrive."
+                      }
                       className="border-0"
                     />
                   )}
@@ -581,9 +637,13 @@ export function CandidateRankingTable({
               </TableRow>
             ) : (
               rows.map((row) => (
-                <TableRow key={row.link_id} className="align-top">
+                <TableRow
+                  key={row.link_id}
+                  data-state={selected.has(row.link_id) ? "selected" : undefined}
+                  className="align-top max-md:block max-md:px-4 max-md:py-3"
+                >
                   {selectable ? (
-                    <TableCell className="pt-4">
+                    <TableCell className="px-3 pt-4 max-md:block max-md:px-0">
                       <input
                         type="checkbox"
                         aria-label={`Select ${row.full_name}`}
@@ -593,153 +653,197 @@ export function CandidateRankingTable({
                       />
                     </TableCell>
                   ) : null}
-                  <TableCell className="pt-4 font-medium">
-                    {row.full_name}
-                    {/* COMPANY-JOB-CANDIDATE. Directly under the name, in a
-                        monospace face so the groups line up down the column and
-                        two codes can be compared by eye. Selectable, because
-                        the point of it is being quoted into an email or a
-                        ticket. It is a label, never a permission. */}
-                    {row.reference_code ? (
-                      <span
-                        data-reference-code
-                        className="mt-0.5 block select-all type-ref"
-                        title="Company, job and candidate reference"
-                      >
-                        {row.reference_code}
+                  <TableCell
+                    data-label="Candidate"
+                    className={`break-words px-3 pt-4 align-top font-medium ${STACKED_CELL}`}
+                  >
+                    <div className="min-w-0">
+                      <span className="block">{row.full_name}</span>
+                      {/* COMPANY-JOB-CANDIDATE, monospace so codes line up and
+                          can be compared by eye. A label, never a permission. */}
+                      {row.reference_code ? (
+                        <span
+                          data-reference-code
+                          className="mt-0.5 block select-all break-all type-ref"
+                          title="Company, job and candidate reference"
+                        >
+                          {row.reference_code}
+                        </span>
+                      ) : null}
+                      <span className="mt-1.5 block font-normal">
+                        <ProcurementBadge
+                          type={row.source_type}
+                          label={row.source_type_label}
+                        />
                       </span>
-                    ) : null}
-                    {row.archived_at ? (
-                      <span className="mt-1 block text-xs">
-                        Archived
-                      </span>
-                    ) : null}
-                    {row.profile_age === "old" ? (
-                      <span className="mt-1 block text-xs">
-                        {row.profile_age_label}
-                      </span>
-                    ) : null}
-                    {row.is_new_candidate ? (
-                      <span className="mt-1 block text-xs font-medium">
-                        New candidate
-                      </span>
-                    ) : null}
+                      {/* Somebody AI Matching found in the databank, or a
+                          sourced link, has not asked for this job. */}
+                      {row.applicant_label ? (
+                        <span className="mt-1 block text-xs font-normal">
+                          {row.applicant_label}
+                        </span>
+                      ) : null}
+                      {row.archived_at ? (
+                        <span className="mt-1 block text-xs font-normal">Archived</span>
+                      ) : null}
+                      {row.profile_age === "old" ? (
+                        <span className="mt-1 block text-xs font-normal">
+                          {row.profile_age_label}
+                        </span>
+                      ) : null}
+                      {row.is_new_candidate ? (
+                        <span className="mt-1 block text-xs font-medium">
+                          New candidate
+                        </span>
+                      ) : null}
+                    </div>
                   </TableCell>
-                  <TableCell className="pt-4">
+                  <TableCell
+                    data-label="AI Match"
+                    className={`break-words px-3 pt-4 align-top ${STACKED_CELL}`}
+                  >
                     <AiMatchCell row={row} onOpen={openCandidateDetail} />
                   </TableCell>
-                  <TableCell className="pt-4 text-xs">
-                    {row.ctc_match_label ?? "Not stated"}
-                  </TableCell>
-                  <TableCell className="pt-4 text-xs">
-                    {row.notice_period_label ?? "Not stated"}
-                  </TableCell>
-                  <TableCell className="pt-4 text-xs">
-                    {row.education_match_label ?? "Not stated"}
-                  </TableCell>
-                  <TableCell className="pt-4 text-xs">
-                    {/* Detail (which employer, which reply) lives inside the
-                        candidate's profile only, per the brief. */}
-                    {row.bgv_status_label ?? "Not Started"}
-                  </TableCell>
-                  <TableCell className="pt-4">
-                    <ProcurementBadge
-                      type={row.source_type}
-                      label={row.source_type_label}
-                    />
-                    {/* Somebody AI Matching found in the databank, or a
-                        sourced link, has not asked for this job. The server
-                        says so while it is true and sends null once they
-                        apply. */}
-                    {row.applicant_label ? (
-                      <span className="mt-1 block text-xs">
-                        {row.applicant_label}
-                      </span>
-                    ) : null}
-                  </TableCell>
-                  <TableCell className="pt-4">
+                  {/* Derived words from the server. "Not stated" is a real
+                      state, never hidden. */}
+                  {(
+                    [
+                      ["CTC Match", row.ctc_match_label ?? "Not stated"],
+                      ["Notice Period", row.notice_period_label ?? "Not stated"],
+                      ["Education", row.education_match_label ?? "Not stated"],
+                      // Detail (which employer, which reply) lives inside the
+                      // candidate's profile only, per the brief.
+                      ["BGV Status", row.bgv_status_label ?? "Not Started"],
+                    ] as const
+                  ).map(([label, value]) => (
+                    <TableCell
+                      key={label}
+                      data-label={label}
+                      className={`break-words px-3 pt-4 align-top text-xs ${STACKED_CELL}`}
+                    >
+                      {value}
+                    </TableCell>
+                  ))}
+                  <TableCell
+                    data-label="Status"
+                    className={`break-words px-3 pt-4 align-top ${STACKED_CELL}`}
+                  >
                     <StageBadge status={row.status} short />
                   </TableCell>
-                  <TableCell className="pt-4">
+                  <TableCell
+                    data-label="Resume"
+                    className={`px-3 pt-4 align-top ${STACKED_CELL}`}
+                  >
                     <ResumeLinkCell row={row} />
                   </TableCell>
-                  <TableCell className="pt-4">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1"
-                      disabled={!row.has_report}
-                      title={
-                        row.has_report
-                          ? "Open the V-HINT Analysis"
-                          : "This candidate has not completed their assessment yet"
-                      }
-                      onClick={() => onOpenReport(row)}
-                    >
-                      <FileText className="h-3.5 w-3.5" />
-                      {row.has_report ? "Open" : "Pending"}
-                    </Button>
-                  </TableCell>
-                  <TableCell className="pt-4">
-                    {/* Deliberately NOT disabled on `has_report`. The
-                        transcript is the evidence, not the conclusion: it
-                        exists as soon as the candidate answers anything, and
-                        the case a recruiter most wants it for is the assessment
-                        that stalled halfway and therefore has no report. The
-                        modal states "not opened yet" when there is nothing. */}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1"
-                      title="See the questions this candidate was asked and how they answered"
-                      onClick={() => onOpenTranscript(row)}
-                    >
-                      <MessagesSquare className="h-3.5 w-3.5" />
-                      View
-                    </Button>
-                  </TableCell>
-                  <TableCell className="pt-4">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1"
-                      title="See the mandatory application questions and this candidate's exact answers"
-                      onClick={() => setValidationRow(row)}
-                    >
-                      <ClipboardList className="h-3.5 w-3.5" />
-                      View
-                    </Button>
-                  </TableCell>
-                  {canReview ? (
-                    <TableCell className="pt-4">
+                  <TableCell
+                    data-label="Reports"
+                    className={`px-3 pt-4 align-top ${STACKED_CELL}`}
+                  >
+                    {/* The three documents behind a candidate, grouped so the
+                        row reads as one set of actions rather than three
+                        columns of identical buttons. */}
+                    <div className="flex flex-col items-stretch gap-1.5 max-md:flex-row max-md:flex-wrap">
                       <Button
                         variant="outline"
                         size="sm"
-                        className="gap-1"
-                        onClick={() => setTeamReviewRow(row)}
+                        className={ROW_ACTION}
+                        disabled={!row.has_report}
+                        title={
+                          row.has_report
+                            ? "Open the V-HINT Analysis"
+                            : "This candidate has not completed their assessment yet"
+                        }
+                        onClick={() => onOpenReport(row)}
                       >
-                        <MessageSquareText className="h-3.5 w-3.5" />
-                        Review
+                        <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {row.has_report ? "V-HINT Analysis" : "V-HINT pending"}
                       </Button>
-                    </TableCell>
-                  ) : null}
-                  {canDecide ? (
-                    <TableCell className="pt-4">
-                      <StatusActions
-                        linkId={row.link_id}
-                        status={row.status}
-                        allowed={row.allowed_transitions ?? []}
-                        options={row.allowed_transition_options ?? []}
-                        candidateName={row.full_name}
-                        onChanged={load}
-                      />
+                      {/* Not disabled on `has_report`: the transcript exists as
+                          soon as the candidate answers anything, which is when
+                          a stalled assessment most needs it. */}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className={ROW_ACTION}
+                        title="See the questions this candidate was asked and how they answered"
+                        onClick={() => onOpenTranscript(row)}
+                      >
+                        <MessagesSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Q&amp;A
+                      </Button>
+                      {/* The application form's questionnaire (spec 29), not
+                          the assessment's. Nothing here is rated. */}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className={ROW_ACTION}
+                        title="See the mandatory application questions and this candidate's exact answers"
+                        onClick={() => setValidationRow(row)}
+                      >
+                        <ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Validation
+                      </Button>
+                      {onOpenEvidence ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className={ROW_ACTION}
+                          title="Open the Candidate Evidence"
+                          onClick={() => onOpenEvidence(row)}
+                        >
+                          <FileSearch className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          Candidate Evidence
+                        </Button>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  {hasActions ? (
+                    <TableCell
+                      data-label="Actions"
+                      className={`px-3 pt-4 align-top ${STACKED_CELL}`}
+                    >
+                      <div className="flex flex-col items-stretch gap-1.5 max-md:flex-row max-md:flex-wrap">
+                        {canReview ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className={ROW_ACTION}
+                            onClick={() => setTeamReviewRow(row)}
+                          >
+                            <MessageSquareText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            Review
+                          </Button>
+                        ) : null}
+                        {onOpenIntegrity ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className={ROW_ACTION}
+                            onClick={() => onOpenIntegrity(row)}
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            Integrity review
+                          </Button>
+                        ) : null}
+                        {canDecide ? (
+                          <StatusActions
+                            linkId={row.link_id}
+                            status={row.status}
+                            allowed={row.allowed_transitions ?? []}
+                            options={row.allowed_transition_options ?? []}
+                            candidateName={row.full_name}
+                            onChanged={load}
+                          />
+                        ) : null}
+                      </div>
                     </TableCell>
                   ) : null}
                 </TableRow>
               ))
             )}
           </TableBody>
-        </Table>
+        </table>
       </div>
 
       {/* The AI Match evidence and provenance, from a row's Details button. */}

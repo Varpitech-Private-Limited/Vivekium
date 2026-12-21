@@ -43,7 +43,6 @@ def _item(**overrides) -> scorecard.MatrixItem:
         threshold={},
         disqualifier=None,
         provenance={},
-        swot_origin=None,
         anchor_key="stream_processing",
         force_rank=1,
         required_level="Advanced",
@@ -65,22 +64,20 @@ def test_no_sentence_ever_carries_a_number() -> None:
     the branch nobody built a screen for."""
     key = next(iter(situations.SITUATIONS))
     for anchor in ("stream_processing", None):
-        for origin in ("the last person never owned anything in production", None):
-            for situation in (1.35, 0.8, 1.0, None, "nonsense"):
-                item = _item(
-                    anchor_key=anchor,
-                    swot_origin=origin,
-                    provenance={
-                        "terms": {
-                            "situation_layer3": situation,
-                            "role_layer3": 1.1,
-                        },
-                        "situation_key": key,
-                        "unreachable_sources": ["reference"],
+        for situation in (1.35, 0.8, 1.0, None, "nonsense"):
+            item = _item(
+                anchor_key=anchor,
+                provenance={
+                    "terms": {
+                        "situation_layer3": situation,
+                        "role_layer3": 1.1,
                     },
-                )
-                for line in scorecard.plain_provenance(item):
-                    assert not any(c.isdigit() for c in line), line
+                    "situation_key": key,
+                    "unreachable_sources": ["reference"],
+                },
+            )
+            for line in scorecard.plain_provenance(item):
+                assert not any(c.isdigit() for c in line), line
 
 
 # ── Layer 1: anchored or not ─────────────────────────────────────────────────
@@ -190,56 +187,6 @@ def test_a_situation_that_moved_nothing_is_not_named() -> None:
         _item(provenance={"terms": {"situation_layer3": 1.0}, "situation_key": key})
     )
     assert not any("You confirmed this role is" in line for line in lines)
-
-
-# ── The three ways a SWOT origin is reported ─────────────────────────────────
-
-
-def test_a_swot_sentence_that_moved_the_weight_is_quoted_with_its_effect() -> None:
-    """Quoted verbatim. A paraphrase would ask the manager to confirm our
-    wording of what they said rather than what they said."""
-    said = "the last person never owned anything in production"
-    lines = scorecard.plain_provenance(
-        _item(swot_origin=said, provenance=_provenance(role_layer3=1.1))
-    )
-    assert any(said in line and "moved this criterion" in line for line in lines)
-
-
-def test_a_swot_sentence_that_moved_nothing_is_still_quoted() -> None:
-    """It is where the criterion came from, and dropping it would make an item
-    the manager themselves raised read as one the platform invented."""
-    said = "we need someone who can run the migration alone"
-    lines = scorecard.plain_provenance(
-        _item(swot_origin=said, provenance=_provenance(role_layer3=1.0))
-    )
-    assert any(said in line for line in lines)
-    assert not any("moved this criterion" in line for line in lines)
-
-
-def test_an_item_the_session_never_touched_says_exactly_that() -> None:
-    """Silence about it would leave a hiring manager assuming they had asked
-    for a criterion they never mentioned."""
-    lines = scorecard.plain_provenance(
-        _item(swot_origin=None, provenance=_provenance(role_layer3=1.1))
-    )
-    assert any("Nothing in your SWOT session spoke to this one" in line for line in lines)
-
-
-def test_a_job_analysis_sentence_is_quoted_as_document_evidence() -> None:
-    said = "the team needs incident command experience"
-    lines = scorecard.plain_provenance(
-        _item(swot_origin=said, provenance={"swot_source": "job_analysis"})
-    )
-    assert any(f'The Job SWOT Analysis states: "{said}"' in line for line in lines)
-    assert not any("You said:" in line for line in lines)
-
-
-def test_a_job_analysis_without_this_competency_does_not_invent_a_quote() -> None:
-    lines = scorecard.plain_provenance(
-        _item(swot_origin=None, provenance={"swot_source": "job_analysis"})
-    )
-    assert any("did not name this competency" in line for line in lines)
-    assert not any("You said:" in line for line in lines)
 
 
 # ── Evidence the assessment cannot reach ─────────────────────────────────────

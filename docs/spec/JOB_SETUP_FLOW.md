@@ -1,6 +1,6 @@
 # Job setup: JD, Skills, approval, the Final Job Posting, publish, and the freeze
 
-**Status:** current for what is built (sections 1 to 6, the Vivekium release as amended by CONTRACT v10, 2026-09-28). **Section 7 is decided 2026-10-14 and not built** (register J-10 to J-16); where it differs from sections 1 to 6, section 7 is the intent and the register's Pending change 1 is the work owed. **Reviewed:** 2026-10-14.
+**Status:** current for what is built (sections 1 to 6, the Vivekium release as amended by CONTRACT v10, 2026-09-28). **Section 7 is decided 2026-10-14 and not built** (register J-10 to J-15, J-17, J-19, J-21); where it differs from sections 1 to 6, section 7 is the intent and the register's Pending change 1 is the work owed. **Reviewed:** 2026-10-14.
 The API shapes the frontend builds against: [../reference/JOB_SETUP_API.md](../reference/JOB_SETUP_API.md). Authorization is in [../spec/RBAC_SPECIFICATION.md](RBAC_SPECIFICATION.md) and [../reference/RBAC.md](../reference/RBAC.md). The end-to-end journey is [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md).
 
 ## 1. The flow today
@@ -15,14 +15,12 @@ Create Job (a DRAFT, always, with its JD)
   -> Publish: JD + saved skills                          (section 7 adds approval)
   -> first GENUINE application freezes JD + Skills       immutable snapshot
   -> first candidate start binds the conversation to the snapshot
-SWOT: separate internal hiring intelligence (section 2.2; timing is section 7)
 ```
 
 Every "is it done" question is derived from the tables, never from a stamp:
 
 | Question | Asked of | Code |
 |---|---|---|
-| Is the SWOT saved? | the SWOT row: content, `human_edited`, status `edited` | `swot_analysis.is_saved` |
 | Are the skills saved? | `jobs.framework_approved_at` AND `jobs.assessment_context_json` | `assessment_contract.skills_saved` |
 | Is the job frozen? | a `job_skill_snapshots` row exists | `assessment_contract.is_locked`, `frozen_since` |
 | Ready for candidates? | skills saved | `skills.refresh_setup_status` writes `assessment_status` |
@@ -37,21 +35,13 @@ Every "is it done" question is derived from the tables, never from a stamp:
 
 `POST /api/v1/jobs` saves a DRAFT. `jd_markdown` is required and may not be headings only. `publish: true` is a 422 naming the separate publish step. A Recruiter or Hiring Manager who creates a job is assigned to it (`rbac.assign_creator`), because every scoped cell reads `job_assignments`. The one dispatch is Sutra's skills draft from the JD, after the commit (`skills.after_jd_saved`); a JD too thin to draft from is recorded as the draft's `failed` state with a fixed sentence (the create succeeded, and a recorded state stops the sweep re-selecting the job). `POST /api/v1/jobs/generate-jd` runs the credit gate and the Company Profile gate before the writer.
 
-### 2.2 The SWOT (Bodha)
-
-`/api/v2/assessments/jobs/{id}/swot-analysis`: read, generate, save, restore. The SWOT is internal hiring intelligence: optional context for Sutra's draft and Save Skills and for Yukti's company-need fit when saved; never a publication step; never shown to a candidate. A SWOT save drafts nothing; while the job is unfrozen it only offers a redraft (`skills_redraft_available`).
-
-- Generate answers 202 and dispatches `pickready.generate_job_swot` after the commit. The deterministic gate (`swot_input_state`) refuses before dispatch; a generation that never reports back reads as failed after `SWOT_GENERATION_STALE_MINUTES`.
-- A human save wins a race with a generation (the model runs without the row lock). A regeneration over human-edited content is refused unless confirmed, and a confirmed replacement snapshots what it replaced.
-- **When the SWOT freezes is decided (J-16) and not built:** today a SWOT edit is never refused.
-
 ### 2.3 The Skills step
 
 `/api/v2/assessments/jobs/{id}/skills`: read, add, paste (`/bulk`), edit (`PATCH /{skill_id}`), remove, draft, save.
 
-- **Sutra's draft** (`pickready.draft_job_skills`, task type `skills_drafting`, prompt version 2): at most five per bucket, at least one Must-have and one Behavioural, from the JD and its required skills, with the saved SWOT as optional context (with none, the `swot` key is absent). A SWOT quotation is kept only if verbatim in the saved SWOT. A failed draft is the `failed` state with zero rows: there is no template draft. A redraft over the team's own skills needs their confirmation.
+- **Sutra's draft** (`pickready.draft_job_skills`, task type `skills_drafting`, prompt version 3): at most five per bucket, at least one Must-have and one Behavioural, from the JD and its required skills (each skill's source is `jd` or `company`). A failed draft is the `failed` state with zero rows: there is no template draft. A redraft over the team's own skills needs their confirmation.
 - **Authorization is per bucket** (`capabilities.SKILL_BUCKET_CAPABILITY`): the target bucket for an add or paste, the row's bucket for a rename or remove, both for a move, all three for a draft, and `finalize_role_definition` plus all three for a save. `can_edit` per bucket and `can_save` ride the payload from the same `rbac.authorize` calls.
-- **Soft delete under a unique key.** Re-adding a removed name revives the row; a rename onto any occupant, visible or not, is a 409 naming it; a move onto a removed row revives it; a rename clears the SWOT sentence and marks the row the team's. A paste past five in a bucket is refused whole.
+- **Soft delete under a unique key.** Re-adding a removed name revives the row; a rename onto any occupant, visible or not, is a 409 naming it; a move onto a removed row revives it; a rename clears the evidence line and marks the row the team's. A paste past five in a bucket is refused whole.
 - Any edit un-saves the set; a published job keeps taking applications and cannot invite until re-saved.
 
 ### 2.4 Save Skills
@@ -60,7 +50,7 @@ Every "is it done" question is derived from the tables, never from a stamp:
 
 ### 2.5 The Final Job Posting
 
-`GET /api/v2/assessments/jobs/{id}/posting-preview` (reads only): title, grade as a word, experience band in words, the JD and the company narrative (the job's override, else the Company Profile). The Must-have, Nice-to-have and Behavioural skill matrix is internal, like the SWOT (W-56): the preview, the public apply page, the portal job payloads and the employer page carry no skill name or tier, only `skills_saved`. The public JD keeps its own AI-written Skills section. Never an evidence line, a priority or the role summary.
+`GET /api/v2/assessments/jobs/{id}/posting-preview` (reads only): title, grade as a word, experience band in words, the JD and the company narrative (the job's override, else the Company Profile). The Must-have, Nice-to-have and Behavioural skill matrix is internal (W-56): the preview, the public apply page, the portal job payloads and the employer page carry no skill name or tier, only `skills_saved`. The public JD keeps its own AI-written Skills section. Never an evidence line, a priority or the role summary.
 
 ### 2.6 Publish
 
@@ -70,7 +60,7 @@ Every "is it done" question is derived from the tables, never from a stamp:
 
 The first genuine application freezes the job: the candidate's own application through the one apply path (including a sourced link converted by applying). In that application's transaction `assessment_contract.freeze_at_application` writes an immutable `job_skill_snapshots` row (`source='application'`, `locked_by_link_id`) with the skills, the hidden context and the grade, under the SKILLS advisory lock. A rolled-back application leaves none. Not a freeze: a sourced upload, a databank link, the matching run's links, an invitation. A legacy job with no saved skills takes the application and freezes nothing; the next genuine application after the skills are saved does.
 
-Frozen means the JD, title, experience band, grade and skills are read-only; each refusal is 409 with one dated server sentence (`FROZEN_DETAIL`: "The job description and skills are frozen because a candidate has applied. Frozen since 28 Sep 2026."). The company narrative, proctoring policy, department, requirement period and (until J-16 is built) the SWOT stay editable. `/setup` reports `frozen`, `frozen_at` and `frozen_reason`.
+Frozen means the JD, title, experience band, grade and skills are read-only; each refusal is 409 with one dated server sentence (`FROZEN_DETAIL`: "The job description and skills are frozen because a candidate has applied. Frozen since 28 Sep 2026."). The company narrative, proctoring policy, department, requirement period stay editable. `/setup` reports `frozen`, `frozen_at` and `frozen_reason`.
 
 The first candidate start calls `lock_contract`, the idempotent backstop: it binds the conversation to the existing snapshot and writes one (`source='lock'`) only for a job whose first application predated its saved skills. The snapshot is immutable twice (UPDATE revoked; a trigger refusing every UPDATE and DELETE not driven by a tenant or job cascade). Migration 0131 admits exactly one update: the nested `ON DELETE SET NULL` of `locked_by_link_id` when the application is erased, changing no other column.
 
@@ -78,7 +68,6 @@ The first candidate start calls `lock_contract`, the idempotent backstop: it bin
 
 | Task | Route | Trigger | What it may never do |
 |---|---|---|---|
-| `pickready.generate_job_swot` | Lambda | SWOT generate, after commit | overwrite a human save made while it ran |
 | `pickready.draft_job_skills` | Lambda | create with a JD, a JD save with no skill rows, "Draft skills" or a confirmed redraft, the sweep | write a template, or replace the team's skills without confirmation |
 | `pickready.reconcile_job_setup` | worker-long, nightly | schedule | select a job whose rows the team emptied |
 | `pickready.remind_unsaved_skills` | worker-long, nightly, plus a one-time schedule when a skills draft lands | schedule | mail anybody who cannot save (recipients by capability) |
@@ -113,7 +102,7 @@ Harness worlds: `job_with_drafted_skills`, `job_with_team_written_skills`, `job_
 
 ## 6. Roles today
 
-The RBAC cells read by job preparation: Recruiter creates and edits an assigned draft JD but cannot edit a skill; Hiring Manager edits skills and the SWOT on an assigned job; HR and Recruitment Managers edit everything and finalize; publishing is a scoped capability (`PUBLISH_JOB`) held by the Recruiter in scope and the Super Admin as an audited exception; there is no assignment screen, so only a Hiring Manager who created a job holds skill-edit scope on it. The HR Manager can no longer publish (the flag in Create Job that gave it that right is gone).
+The RBAC cells read by job preparation: Recruiter creates and edits an assigned draft JD but cannot edit a skill; Hiring Manager edits skills on an assigned job; HR and Recruitment Managers edit everything and finalize; publishing is a scoped capability (`PUBLISH_JOB`) held by the Recruiter in scope and the Super Admin as an audited exception; there is no assignment screen, so only a Hiring Manager who created a job holds skill-edit scope on it. The HR Manager can no longer publish (the flag in Create Job that gave it that right is gone).
 
 ## 7. Decided 2026-10-14, not built (J-10 to J-21)
 
@@ -123,36 +112,32 @@ The RBAC cells read by job preparation: Recruiter creates and edits an assigned 
 
 ```
 Recruiter      creates the job, prepares the JD, assigns a Hiring Manager      (Draft)
-Hiring Manager reviews the JD, prepares Skills and the SWOT, submits    (Technical Review)
+Hiring Manager reviews the JD, prepares Skills, submits                 (Technical Review)
 HR / Recruitment Manager   approves, or returns it with a reason        (HR Review, then Approved)
 Recruiter      publishes ONLY an approved job                           (Published)
 ```
 
-Publish requires a completed JD, saved Skills and HR approval of the exact revision published. The SWOT is not a publication blocker. "Skills Matrix" in the owner's wording is the Skills step; there is no matrix. The five states are Draft, Technical Review, HR Review, Approved and Published (J-17); a returned job is corrected and resubmitted. The database states, transitions and migration are unresolved (OPEN T-01).
+Publish requires a completed JD, saved Skills and HR approval of the exact revision published. "Skills Matrix" in the owner's wording is the Skills step; there is no matrix. The five states are Draft, Technical Review, HR Review, Approved and Published (J-17); a returned job is corrected and resubmitted. The database states, transitions and migration are unresolved (OPEN T-01).
 
 ### 7.2 Who may do what
 
 | Role | May | May not |
 |---|---|---|
 | Company Super Admin | Everything below, including assigning and reassigning Hiring Managers; overrides are audited | Skip the steps (approval still required); may approve when no independent approver exists (7.4) |
-| HR or Recruitment Manager | Create jobs; edit JD, Skills and SWOT; reassign Hiring Managers; approve or return (the HR Manager and the Recruitment Manager both approve) | Publish |
-| Recruiter | Create jobs; edit assigned draft JDs; assign the Hiring Manager during job creation; cannot reassign afterwards; publish assigned approved jobs | Edit Skills or SWOT; approve |
-| Hiring Manager | Edit assigned JD, Skills and SWOT; submit | Publish; approve |
+| HR or Recruitment Manager | Create jobs; edit JD and Skills; reassign Hiring Managers; approve or return (the HR Manager and the Recruitment Manager both approve) | Publish |
+| Recruiter | Create jobs; edit assigned draft JDs; assign the Hiring Manager during job creation; cannot reassign afterwards; publish assigned approved jobs | Edit Skills; approve |
+| Hiring Manager | Edit assigned JD and Skills; submit | Publish; approve |
 | Interview Manager | Nothing in job preparation or publishing | Anything above |
 
 Server-side enforcement includes tenant isolation and job assignments. This amends the RBAC specification's publish cell for the HR Manager ("YES*" becomes no) and adds a step to its section 17 lifecycle; the filed specification text is not edited.
 
 ### 7.3 Return and re-approval
 
-HR returns a job to the Recruiter (JD problems) or the Hiring Manager (Skills problems), choosing the recipient and writing a reason. A **material change** to the JD, hiring requirements, Skills, compensation or hiring-relevant SWOT after approval invalidates the pre-publication approval and needs fresh HR review before publishing; cosmetic formatting and internal notes do not. Approval history is preserved, every change is recorded, and publication uses the exact approved revision. Compensation counts as material; cosmetic edits do not. The exact field list is unresolved (OPEN T-08).
+HR returns a job to the Recruiter (JD problems) or the Hiring Manager (Skills problems), choosing the recipient and writing a reason. A **material change** to the JD, hiring requirements, Skills or compensation after approval invalidates the pre-publication approval and needs fresh HR review before publishing; cosmetic formatting and internal notes do not. Approval history is preserved, every change is recorded, and publication uses the exact approved revision. Compensation counts as material; cosmetic edits do not. The exact field list is unresolved (OPEN T-08).
 
 ### 7.4 Independence
 
-By default an independent HR or Recruitment Manager approves: anyone who materially prepared the JD, Skills, SWOT or requirements of a revision cannot ordinarily approve that revision. If no independent approver exists, the Super Admin may approve, including an audited self-approval exception for small companies. Record approver identity, justification, revision and audit history. Cosmetic edits do not count as preparation. An unauthorised role never approves.
-
-### 7.5 SWOT timing
-
-The SWOT may be written and edited before or after publishing and is never shown to a candidate. It must be complete before assessment invitations are sent (J-20) and freezes when the first assessment begins, with no change afterwards (J-19). The JD and Skills freeze at the first genuine application (2.7). A SWOT change after publication does not unpublish the job and earlier assessment snapshots are preserved (J-18); a material SWOT change after publication needs HR review before it affects future assessments (J-18). How that review gates future assessments, and concurrent edits and snapshot consistency, are unresolved (T-06).
+By default an independent HR or Recruitment Manager approves: anyone who materially prepared the JD, Skills or requirements of a revision cannot ordinarily approve that revision. If no independent approver exists, the Super Admin may approve, including an audited self-approval exception for small companies. Record approver identity, justification, revision and audit history. Cosmetic edits do not count as preparation. An unauthorised role never approves.
 
 ### 7.6 What stays
 

@@ -53,7 +53,6 @@ import {
   postHeartbeat,
   uploadRecordingPart,
   type HeartbeatOut,
-  type HoldState,
   type MonitoringStatus,
   type PauseState,
   type SessionMediaStartOut,
@@ -135,8 +134,6 @@ export interface SessionCallbacks {
   onSessionEnded: (message: string) => void;
   /** The pause picture changed. */
   onPauseChange: (view: PauseView) => void;
-  /** The exam is held for the hiring team's decision, or (null) released. */
-  onHold: (hold: HoldState | null) => void;
 }
 
 export class SessionRuntime {
@@ -193,7 +190,6 @@ export class SessionRuntime {
       onTermination: (termination) => this.terminated(termination),
       onSessionEnded: (message) => this.ended(message),
       onPause: (pause) => this.serverSaid(pause),
-      onHold: callbacks.onHold,
     });
     this.devices = new DeviceWatch({
       glitchMs: seconds(config.device_glitch_seconds),
@@ -273,7 +269,6 @@ export class SessionRuntime {
     // passed), so the resume check below lifts the pause at once rather than
     // leaving it to run out.
     if (this.session.pause) this.serverSaid(this.session.pause);
-    if (this.session.hold) this.callbacks.onHold(this.session.hold);
   }
 
   /** What each part of the machinery says about itself, device loss included:
@@ -432,9 +427,6 @@ export class SessionRuntime {
       this.clockOffsetMs = serverNow - (sentAt + receivedAt) / 2;
     }
     if (result.pause) this.serverSaid(result.pause);
-    // Every beat says whether the exam is still held, so a "continue" lifts
-    // the waiting screen without a reload.
-    if (!this.stopped) this.callbacks.onHold(result.hold ?? null);
   }
 
   private serverSaid(pause: PauseState): void {

@@ -729,12 +729,7 @@ EMPLOYERS: list[str] = [
     "Hexaware Technologies", "Mphasis", "Thoughtworks India",
 ]
 
-NOTICE_OPTIONS = [
-    "Immediately Available (0 days)",
-    "Maximum of 15 Days",
-    "Maximum of 30 Days",
-    "Maximum of 45 Days",
-]
+NOTICE_OPTIONS = ["Immediate", "15 days", "30 days", "45 days"]
 
 SEEKING_OPTIONS = [
     ["Actively Looking for a New Role"],
@@ -848,10 +843,15 @@ def build_profile_form(
         "work_mode": _pick(WORK_MODES, candidate_id, "mode"),
         "job_seeking_status": _pick(SEEKING_OPTIONS, candidate_id, "seeking"),
         "bgv_consent": "Yes, I consent to a Background Verification check",
-        "doc_aadhaar": "Available for Verification",
-        "doc_pf_account": "Available",
-        "doc_pay_slip": "Available for Verification",
-        "doc_academic_certificates": "Available for Verification",
+        "joining_date": "2026-09-01",
+        "documents_available": [
+            "Aadhaar card",
+            "PAN card",
+            "Class X and Class XII certificates",
+            "Degree certificates and consolidated marksheets",
+            "Latest three months of pay slips",
+            "Provident Fund account number or UAN",
+        ],
         "resignation_acceptance": "Yes",
         "cv_updated_recently": True,
         "declaration_accepted": True,
@@ -1667,20 +1667,20 @@ def technical_dimensions(
 
 
 def build_validation(form: dict[str, Any], candidate_name: str) -> dict[str, Any]:
-    """The report's Validation section: the six mandatory application fields.
+    """The report's Validation section: the application snapshot fields.
 
     Captured, never scored (spec §7). The shape mirrors what
     `functional_assessment.validation_node` produces from a real application, so
     a seeded report and a genuine one render identically.
     """
-    from app.services.application_validation import VALIDATION_FIELDS
+    from app.services.application_validation import VALIDATION_FIELDS, display_value
 
     submitted = {
         "current_ctc": form.get("current_ctc") or "Not stated",
         "expected_ctc": form.get("expected_ctc") or "Not stated",
         "notice_period": form.get("notice_period") or "Not stated",
-        "joining_date": form.get("notice_period") or "Not stated",
-        "document_readiness": "All documents ready",
+        "joining_date": form.get("joining_date") or "Not stated",
+        "documents_available": list(form.get("documents_available") or []),
         "role_interest": (
             f"{candidate_name} described the role as a close fit for the direction "
             "they want their next few years to take, and was specific about which "
@@ -1691,7 +1691,7 @@ def build_validation(form: dict[str, Any], candidate_name: str) -> dict[str, Any
         "captured": True,
         **submitted,
         "fields": [
-            {"key": field["key"], "label": field["label"], "value": submitted.get(field["key"])}
+            {"key": field["key"], "label": field["label"], "value": display_value(submitted.get(field["key"]))}
             for field in VALIDATION_FIELDS
         ],
     }
@@ -2168,7 +2168,7 @@ async def fill_email_log(session: AsyncSession, dry_run: bool) -> dict[str, int]
     email only ever goes to someone whose assessment is complete  -  so the two
     screens agree with each other.
     """
-    from app.services.lifecycle_email import fallback_draft
+    from app.services import lifecycle_email
 
     existing = (
         await session.execute(text("SELECT count(*) FROM email_log"))
@@ -2223,7 +2223,8 @@ async def fill_email_log(session: AsyncSession, dry_run: bool) -> dict[str, int]
             "job_title": row["title"],
             "company_name": row["company"],
         }
-        subject, body = fallback_draft(email_type, context)
+        draft = lifecycle_email.draft(email_type, context)
+        subject, body = draft["subject"], draft["body"]
         sent_at = NOW - timedelta(
             hours=_spread(row["link_id"], "sent", buckets=600) + 2
         )

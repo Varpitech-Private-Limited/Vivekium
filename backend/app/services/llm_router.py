@@ -1370,11 +1370,14 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
                     "llm_router.request_hazard task=%s model=%s hazard=%s",
                     ctx.task_type, ctx.model, hazard,
                 )
+        # `vendor_code` is the vendor's short error code (an allowlisted enum,
+        # never the message): a repeated 400 with no code in the log could not
+        # be traced to its parameter (context_prefix, 2026-12-20).
         logger.warning(
             "llm_router.attempt_failed task=%s model=%s key=%s kind=%s status=%s "
-            "attempt=%d latency_ms=%.0f",
+            "vendor_code=%s attempt=%d latency_ms=%.0f",
             ctx.task_type, ctx.model, ctx.key.fingerprint, kind, status,
-            attempts, elapsed * 1000,
+            vendor_error_code(exc), attempts, elapsed * 1000,
         )
         if not retryable:
             return {"attempts": attempts, "error": "__terminal__"}

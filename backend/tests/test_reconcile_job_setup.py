@@ -4,8 +4,7 @@ emptied set.
 Audit #8: the previous sweep selected jobs with no ACTIVE competency, so a
 hiring manager who removed every generated item had Sutra put them back fifteen
 minutes later. The rewrite selects a job only when it HAS A JD (CONTRACT v10:
-the skills are drafted from the JD; it asked for a saved SWOT until
-2026-09-28) and is not frozen, and either no draft was ever asked for and it
+the skills are drafted from the JD) and is not frozen, and either no draft was ever asked for and it
 has ZERO rows of ANY kind, or a draft was asked for and never reported back.
 
 The real task body runs against Postgres under the `record` dispatch backend,
@@ -63,13 +62,9 @@ async def test_an_emptied_set_is_never_redrafted_and_nothing_is_dispatched(world
     assert (await fx.committed_job(w))["skills_draft_status"] == "not_started"
 
 
-@pytest.mark.parametrize(
-    "swot", [{}, {"swot_saved": False}, {"swot_row": False}],
-    ids=["saved_swot", "unsaved_swot", "no_swot"],
-)
-async def test_a_never_drafted_job_with_a_jd_is_drafted_whatever_its_swot(world, swot) -> None:
-    """The JD is the input; a saved SWOT is no longer asked for."""
-    w = await world(**swot)
+async def test_a_never_drafted_job_with_a_jd_is_drafted(world) -> None:
+    """The JD is the input."""
+    w = await world()
 
     await _sweep()
 

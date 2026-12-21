@@ -74,8 +74,7 @@ CaptchaPurpose = Literal[
     "company_login",
     "company_register",
     "invite_join",
-    "provider_login",
-    "bd_login",
+    "staff_login",
     "password_change",
     "password_reset",
 ]
@@ -89,8 +88,7 @@ ExchangePurpose = Literal[
     "candidate_register",
     "company_login",
     "invite_join",
-    "provider_login",
-    "bd_login",
+    "staff_login",
 ]
 
 
@@ -105,7 +103,7 @@ class DemoSessionIn(BaseModel):
 
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=1, max_length=256)
-    portal: Literal["candidate", "company", "provider", "bd"]
+    portal: Literal["candidate", "company", "staff"]
     full_name: str | None = Field(default=None, max_length=200)
 
     @field_validator("password")

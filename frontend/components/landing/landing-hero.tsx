@@ -1,54 +1,42 @@
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
-import SketchCityHero from "@/components/ui/sketch-city-hero";
 
-import { KiteChart } from "./grade-visuals";
-import { type SampleCandidate } from "./sample-analysis";
+import { ReportPreview } from "./report-preview";
 
-/** The Overall analysis card: kite, phrase and next-round suggestion, all in words. */
-export function OverallCard({ candidate, label }: { candidate: SampleCandidate; label: string }) {
-  return (
-    <article className="rounded-xl border border-border bg-surface p-5 sm:p-6">
-      <p className="type-eyebrow text-teal-700">{label}</p>
-      <h3 className="mt-3 font-display text-title text-ink">{candidate.name}</h3>
-      <p className="text-sm text-muted-foreground">{candidate.role}</p>
-      <div className="mt-4">
-        <KiteChart grades={candidate.grades} />
-      </div>
-      <dl className="mt-4 grid gap-3 border-t border-border pt-4 text-sm">
-        <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
-          <dt className="text-muted-foreground">Overall analysis</dt>
-          <dd className="font-semibold text-ink">{candidate.overall}</dd>
-        </div>
-        <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
-          <dt className="text-muted-foreground">Next round</dt>
-          <dd className="font-semibold text-ink">{candidate.nextRound}</dd>
-        </div>
-      </dl>
-    </article>
-  );
-}
-
-/** The cover of `/`: the rule book's promise over the city drawing. */
+/**
+ * The cover of `/`: the promise, what Vivekium is, two actions and the
+ * product itself. No drawing and nothing that moves (owner, 2026-12-21,
+ * withdrawing U-11).
+ */
 export function LandingHero() {
   return (
-    <SketchCityHero
-      eyebrow="Humalligence · For the leaders who own the hire"
-      headline={["Acquire Human Intelligence.", "Autonomously."]}
-      tagline="Evidence-based. Business-matched. Applied agentic AI."
-      note="Nothing is assessed until your team has locked the role."
-      height="max(100svh, 46rem)"
-      actions={
-        <>
-          <Button asChild size="xl">
-            <Link href="/demo">Book Demo</Link>
-          </Button>
-          <Button asChild size="xl" variant="outline">
-            <Link href="/report">See a sample analysis</Link>
-          </Button>
-        </>
-      }
-    />
+    <section aria-labelledby="hero-title" className="px-4 pb-14 pt-28 sm:px-6 md:pb-20 lg:pb-28 lg:pt-36">
+      <div className="mx-auto grid max-w-[1180px] gap-12 min-[1024px]:grid-cols-[minmax(0,1.05fr)_minmax(0,.95fr)] min-[1024px]:items-center min-[1024px]:gap-16">
+        <div>
+          <h1 id="hero-title" className="type-display text-ink">
+            Acquire Human Intelligence, autonomously
+          </h1>
+          <p className="mt-6 text-lead-sm text-ink sm:text-lead [text-wrap:pretty]">
+            Vivekium tells you who a candidate really is before you meet them. For every applicant who moves
+            forward, your leaders receive a V-HINT Analysis (Vivekium&apos;s Human Intelligence Analysis): a
+            clear account of how well the person matches the role, your function and your business, with the
+            facts you need to decide.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button asChild size="xl">
+              <Link href="/demo">Book a demo</Link>
+            </Button>
+            <Button asChild size="xl" variant="outline">
+              <Link href="/report">See the V-HINT Analysis</Link>
+            </Button>
+          </div>
+          <p className="mt-8 text-sm text-ink">
+            By Applied Agentic AI · For Entry Level to CXO roles
+          </p>
+        </div>
+        <ReportPreview />
+      </div>
+    </section>
   );
 }

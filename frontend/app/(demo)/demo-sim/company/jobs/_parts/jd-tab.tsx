@@ -1,7 +1,7 @@
 "use client";
 
 // The Job description tab: the JD, its details, the Skills, the posting as a
-// candidate reads it, the one Publish action, and the internal SWOT.
+// candidate reads it, and the one Publish action.
 import * as React from "react";
 import { Lock, Pencil, Plus, Sparkles, X } from "lucide-react";
 
@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { draftSkills, draftSwot, saveDetails, saveJd, saveSkills, saveSwot, type JobDetails } from "@/lib/demo-sim/hiring";
-import { BUCKETS, SWOT, type Bucket, type JobSetup, type SwotKey } from "@/lib/demo-sim/seed-hiring";
+import { draftSkills, saveDetails, saveJd, saveSkills, type JobDetails } from "@/lib/demo-sim/hiring";
+import { BUCKETS, type Bucket, type JobSetup } from "@/lib/demo-sim/seed-hiring";
 import { latency } from "@/lib/demo-sim/store";
 import type { Company, Job } from "@/lib/demo-sim/types";
 import { holds, type StaffMember } from "@/lib/demo-sim/workspace";
@@ -55,13 +55,6 @@ export function JdTab(props: JobProps) {
         </div>
       </Section>
       <PublishCard {...props} />
-      <section aria-labelledby="hiring-intelligence" className="space-y-4 border-t border-border pt-8">
-        <div className="space-y-1">
-          <h2 id="hiring-intelligence" className="text-heading">Hiring intelligence (internal)</h2>
-          <p className="max-w-prose text-sm">Candidates never see this section, and it can be edited at any time, including after the job is frozen.</p>
-        </div>
-        <SwotCard {...props} />
-      </section>
     </div>
   );
 }
@@ -264,73 +257,5 @@ function SkillList({ bucket, skills, editable, onChange }: { bucket: Bucket; ski
         </form>
       ) : null}
     </section>
-  );
-}
-
-const SWOT_HINT: Record<SwotKey, string> = {
-  strengths: "What gives this role an advantage in the market.",
-  weaknesses: "What makes this role harder to fill, or harder to succeed in.",
-  opportunities: "What the recruitment team can act on to reach more people.",
-  threats: "What could stall this hire or cost you the candidate.",
-};
-const SWOT_KEYS = Object.keys(SWOT) as SwotKey[];
-
-function SwotCard({ job, setup, me }: JobProps) {
-  const { busy, error, run } = useAction();
-  const [draft, setDraft] = React.useState<JobSetup["swot"] | null>(null);
-  const [drafting, setDrafting] = React.useState(false);
-  const swot = draft ?? setup.swot;
-  const editable = holds(me, "edit_swot");
-
-  const generate = async (keys: SwotKey[]) => {
-    setDrafting(true);
-    await latency();
-    await latency();
-    const next = draftSwot(job, setup);
-    setDraft((current) => ({ ...(current ?? setup.swot), ...Object.fromEntries(keys.map((key) => [key, next[key]])) }));
-    setDrafting(false);
-  };
-
-  return (
-    <Section
-      title="SWOT analysis"
-      description="Drafted from the JD, then edited by your team."
-      actions={
-        editable ? (
-          <Button size="sm" variant="outline" disabled={drafting} onClick={() => void generate(SWOT_KEYS)}>
-            <Sparkles aria-hidden="true" /> {drafting ? "Generating" : "Generate with AI"}
-          </Button>
-        ) : null
-      }
-      contentClassName="space-y-5"
-    >
-      <ReadOnlyNotice canEdit={editable} resource="this SWOT" />
-      <div className="grid gap-5 lg:grid-cols-2">
-        {SWOT_KEYS.map((key) =>
-          editable ? (
-            <div key={key} className="space-y-2">
-              <FormField label={SWOT[key]} htmlFor={`swot-${key}`} hint={SWOT_HINT[key]}>
-                <Textarea id={`swot-${key}`} rows={4} maxLength={2000} disabled={drafting} value={swot[key]} onChange={(event) => setDraft({ ...swot, [key]: event.target.value })} />
-              </FormField>
-              <Button size="sm" variant="ghost" disabled={drafting} aria-label={`Generate ${SWOT[key]} with AI`} onClick={() => void generate([key])}>Generate this part</Button>
-            </div>
-          ) : (
-            <div key={key} className="text-sm">
-              <h3 className="font-semibold">{SWOT[key]}</h3>
-              <p className="whitespace-pre-line">{swot[key] || "Nothing written yet."}</p>
-            </div>
-          ),
-        )}
-      </div>
-      <InlineError>{error}</InlineError>
-      {editable ? (
-        <Button
-          disabled={busy !== null || !draft}
-          onClick={() => void run("swot", "SWOT saved", (state) => saveSwot(state, job.id, swot)).then((saved) => saved && setDraft(null))}
-        >
-          {busy ? "Saving" : "Save SWOT Analysis"}
-        </Button>
-      ) : null}
-    </Section>
   );
 }

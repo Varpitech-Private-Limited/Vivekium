@@ -105,14 +105,13 @@ def _every_recruiter_sentence() -> list[tuple[str, str]]:
 def _every_candidate_sentence() -> list[tuple[str, str]]:
     produced: list[tuple[str, str]] = []
     for event_type in WARNABLE:
-        for number in (1, 2):
+        for number in (1, 2, 3):
             produced.append(
                 (
                     f"warning:{event_type}:{number}",
                     phrasing.warning_message(event_type, number=number, max_warnings=3),
                 )
             )
-    produced.append(("hold", phrasing.HOLD_MESSAGE))
     for reason in sorted(catalog.TERMINATING):
         produced.append(
             (
@@ -296,15 +295,24 @@ def test_a_first_warning_says_what_happened_and_what_to_do(event_type: str) -> N
 
 
 @pytest.mark.parametrize("event_type", WARNABLE)
-def test_a_second_warning_says_the_next_one_pauses_for_the_hiring_team(event_type: str) -> None:
+def test_a_second_warning_says_every_attempt_is_recorded(event_type: str) -> None:
     message = phrasing.warning_message(event_type, number=2, max_warnings=3)
     assert "second of three warnings" in message, message
-    assert "one more and your assessment will be paused" in message, message
+    assert "recorded for the hiring team" in message, message
+    assert "will be paused" not in message and "is paused" not in message, message
 
 
-def test_the_last_attempt_is_a_hold_and_never_a_warning() -> None:
+@pytest.mark.parametrize("event_type", WARNABLE)
+def test_the_third_attempt_is_the_last_warning_and_the_assessment_goes_on(event_type: str) -> None:
+    """Owner 2026-12-21: never paused, never stopped for a warning."""
+    message = phrasing.warning_message(event_type, number=3, max_warnings=3)
+    assert "last warning" in message and "You can finish the assessment" in message, message
+    assert "will be paused" not in message and "is paused" not in message, message
+
+
+def test_an_attempt_past_the_last_warning_is_not_warned() -> None:
     with pytest.raises(ValueError):
-        phrasing.warning_message(WARNABLE[0], number=3, max_warnings=3)
+        phrasing.warning_message(WARNABLE[0], number=4, max_warnings=3)
 
 
 def test_an_event_with_no_candidate_message_raises_rather_than_inventing_one() -> None:

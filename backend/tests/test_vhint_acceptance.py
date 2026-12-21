@@ -53,7 +53,7 @@ async def world():
     await http.drop(w)
 
 
-async def _lock(w: fx.World, grade: str = "Mid", outcomes: list | None = None) -> None:
+async def _lock(w: fx.World, grade: str = "Junior", outcomes: list | None = None) -> None:
     async def _settings(session, job):
         await job_settings.save(
             session, job=job, user_id=None,
@@ -162,7 +162,7 @@ async def test_a_kpi_file_is_condensed_into_the_outcomes_then_deleted_at_the_loc
         api.acting_as("client", Role.client)
         # The grade comes first: the suggestion is written for a grade.
         assert (await api.http.post(attach, json={"upload_id": upload_id})).status_code == 409
-        assert (await api.http.put(_settings_url(w), json={"job_grade": "Mid"})).status_code == 200
+        assert (await api.http.put(_settings_url(w), json={"job_grade": "Junior"})).status_code == 200
         api.acting_as("recruiter", Role.recruiter)
         assert (await api.http.post(attach, json={"upload_id": upload_id})).status_code == 403
         api.acting_as("client", Role.client)

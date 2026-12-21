@@ -20,11 +20,11 @@ describe("store", () => {
     let calls = 0;
     const stop = subscribe(() => (calls += 1));
     const before = getState();
-    update((draft) => void (draft.candidateSettings.nominee = "Jane Roe"));
+    update((draft) => void (draft.candidateSettings.emailUpdates = false));
     stop();
     expect(calls).toBe(1);
-    expect(before.candidateSettings.nominee).toBe("");
-    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}").candidateSettings.nominee).toBe("Jane Roe");
+    expect(before.candidateSettings.emailUpdates).toBe(true);
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}").candidateSettings.emailUpdates).toBe(false);
   });
 
   it("reset brings the seed back", () => {

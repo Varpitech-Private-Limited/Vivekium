@@ -7,6 +7,8 @@ import type { AuditEntry, Kind, Ledger, Lot, Purchase, StaffMember, Workspace, W
 export const GST_PERCENT = 18;
 /** Unused reports roll over for this long after they are bought. */
 export const ROLLOVER_MONTHS = 3;
+/** The Trial's reports last 30 days, not three months. */
+export const TRIAL_DAYS = 30;
 
 export interface Plan {
   id: string;
@@ -38,6 +40,10 @@ export function addMonths(iso: string, months: number): string {
   return date.toISOString();
 }
 
+/** When a plan's reports stop being spendable. */
+export const planExpiry = (plan: Plan, at: string): string =>
+  plan.oneTime ? new Date(Date.parse(at) + TRIAL_DAYS * 86_400_000).toISOString() : addMonths(at, ROLLOVER_MONTHS);
+
 export const blankWorkspace = (companyId: string, createdAt: string): Workspace => ({
   companyId,
   website: "",
@@ -52,7 +58,6 @@ export const blankWorkspace = (companyId: string, createdAt: string): Workspace 
   purchases: [],
   ledger: [],
   documents: [],
-  mailbox: null,
 });
 
 const northwind = "Northwind Example Pvt Ltd";
@@ -68,7 +73,6 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
     id: string,
     name: string,
     role: StaffMember["role"],
-    reportsTo: string | null,
     extra: Partial<StaffMember> = {},
   ): StaffMember => ({
     id,
@@ -78,7 +82,6 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
     phone: "+91 90000 00000",
     role,
     department: null,
-    reportsTo,
     status: "active",
     joined: true,
     pins: {},
@@ -91,7 +94,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
     const plan = PLANS.find((item) => item.id === planId) as Plan;
     const at = daysAgo(age);
     return {
-      lot: { id: `lot-${invoice}`, name: `${plan.name} plan`, left: plan.reports - used, at, expiresAt: addMonths(at, ROLLOVER_MONTHS) },
+      lot: { id: `lot-${invoice}`, name: `${plan.name} plan`, left: plan.reports - used, at, expiresAt: planExpiry(plan, at) },
       purchase: { id: `buy-${invoice}`, planId, name: plan.name, reports: plan.reports, price: plan.price, gst: gstOn(plan.price), at, invoice },
       row: { id: `led-${invoice}`, at, event: "added", delta: plan.reports, note: `${plan.name} plan` },
     };
@@ -100,7 +103,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
     days.map((age) => ({ id: `led-${company}-${age}`, at: daysAgo(age), event: "used", delta: -1, note: "", kind }));
   const newestFirst = (rows: Ledger[]) => rows.sort((a, b) => b.at.localeCompare(a.at));
 
-  const trial = bought("trial", "DEMO-0001", 75, 16);
+  const trial = bought("trial", "DEMO-0001", 25, 16);
   const starter = bought("starter", "DEMO-0002", 40, 0);
   const oldTrial = bought("trial", "DEMO-0003", 100, 20);
   const growth = bought("growth", "DEMO-0004", 20, 4);
@@ -125,21 +128,21 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
 
   return {
     staff: [
-      member("p-owner", "Asha Sample", "client", null),
-      member("p-admin", "Vikram Sample", "recruitment_manager", "p-owner"),
-      member("p-hr", "Meera Sample", "hr_manager", "p-owner"),
-      member("p-recruiter", "Arjun Sample", "recruiter", "p-hr"),
-      member("p-manager", "Divya Sample", "hiring_manager", "p-hr"),
-      member("p-interviewer", "Leela Sample", "interview_manager", "p-manager"),
-      member("p-staff-ceo", "Gita Sample", "ceo", "p-owner"),
-      member("p-staff-md", "Dev Sample", "md", "p-owner"),
-      member("p-functional", "Rahul Sample", "functional_head", "p-owner", { department: "Engineering" }),
-      member("staff-nila", "Nila Sample", "recruiter", null, { status: "invited", joined: false }),
-      member("staff-omkar", "Omkar Sample", "hiring_manager", "p-hr", { status: "disabled" }),
-      member("staff-kiran", "Kiran Sample", "client", null, { ...bluefinch, email: "kiran.sample@bluefinch.example" }),
-      member("staff-tanvi", "Tanvi Sample", "hr_manager", "staff-kiran", { ...bluefinch, email: "tanvi.sample@bluefinch.example" }),
-      member("staff-farah", "Farah Sample", "client", null, { ...saffron, email: "farah.sample@saffron.example" }),
-      member("staff-imran", "Imran Sample", "recruitment_manager", "staff-farah", { ...saffron, email: "imran.sample@saffron.example" }),
+      member("p-owner", "Asha Sample", "client"),
+      member("p-admin", "Vikram Sample", "recruitment_manager"),
+      member("p-hr", "Meera Sample", "hr_manager"),
+      member("p-recruiter", "Arjun Sample", "recruiter"),
+      member("p-manager", "Divya Sample", "hiring_manager"),
+      member("p-interviewer", "Leela Sample", "interview_manager"),
+      member("p-staff-ceo", "Gita Sample", "ceo"),
+      member("p-staff-md", "Dev Sample", "md"),
+      member("p-functional", "Rahul Sample", "functional_head", { department: "Engineering" }),
+      member("staff-nila", "Nila Sample", "recruiter", { status: "invited", joined: false }),
+      member("staff-omkar", "Omkar Sample", "hiring_manager", { status: "disabled" }),
+      member("staff-kiran", "Kiran Sample", "client", { ...bluefinch, email: "kiran.sample@bluefinch.example" }),
+      member("staff-tanvi", "Tanvi Sample", "hr_manager", { ...bluefinch, email: "tanvi.sample@bluefinch.example" }),
+      member("staff-farah", "Farah Sample", "client", { ...saffron, email: "farah.sample@saffron.example" }),
+      member("staff-imran", "Imran Sample", "recruitment_manager", { ...saffron, email: "imran.sample@saffron.example" }),
     ],
     audit: [
       change("aud-5", 3, "Nila Sample", "Invited as Recruiter."),
@@ -173,7 +176,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         ledger: newestFirst([
           oldTrial.row,
           ...used("bf", "NON_STEM", beforeItLapsed),
-          { id: "led-bf-expired", at: addMonths(daysAgo(100), ROLLOVER_MONTHS), event: "expired", delta: -7, note: "Trial plan, unused after three months" },
+          { id: "led-bf-expired", at: planExpiry(PLANS[0], daysAgo(100)), event: "expired", delta: -7, note: "Trial plan, unused after 30 days" },
         ]),
       },
       {
@@ -226,7 +229,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         assignedTo: "Priya Sample",
         messages: [
           message("sm-1", "customer", "Vikram Sample", "Where do we change the address candidates see?", 6),
-          message("sm-2", "staff", "Priya Sample", "Open Settings, then Company email. Your Company Owner can connect the address there.", 5),
+          message("sm-2", "staff", "Priya Sample", "Open Settings, then Your mailbox. Each person connects their own there.", 5),
         ],
       },
       {

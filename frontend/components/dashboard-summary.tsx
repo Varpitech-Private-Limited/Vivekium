@@ -1,506 +1,276 @@
 "use client";
 
-// Shared HR/Recruiter dashboard (FR-10.1/10.2): per-job funnel volumes, scoped
-// by the backend to the caller's assignments.
+// The Company Workspace dashboard (FR-10.x): how many people sit in each
+// pipeline stage, as tables (owner, 2026-12-21).
 //
-// THE COUNTS HERE ARE PIPELINE VOLUMES, not rated output. The "no numbers reach
-// a client" rule covers scores, ranks and percentages for an assessment or a
-// match; it does not cover "four shortlisted". Nothing on this page is derived
-// from a grade, and nothing here may ever be.
+// Default view is the total across every job the caller may see: one row per
+// job, one column per stage, and a totals row. Choosing a job in the selector
+// (`?job=<id>`, linkable) shows that job alone as a stage-by-stage table.
 //
-// WHAT THIS REPLACED, AND WHY. The previous version was six metric tiles above
-// a table: a generic SaaS dashboard, and the exact shape DESIGN.md argues
-// against. Three concrete faults, all fixed here:
-//
-//  1. EVERY NUMBER CARRIED EQUAL WEIGHT. Five of the six tiles were just the
-//     table's column totals restated, so the page showed the same five facts
-//     twice at two altitudes with no ranking between them. A recruiter opening
-//     it could not tell in two seconds what needed them.
-//  2. IT WAS A TERMINAL NODE. The job title was plain text, not a link, so the
-//     one screen that tells you which job is stuck gave you no way to go and
-//     unstick it.
-//  3. EACH TILE CARRIED A ROUNDED ICON TILE, which DESIGN.md section 4 names
-//     specifically as decoration that adds a shape without adding information.
-//
-// WHAT IT DELIBERATELY DOES NOT DO. There is no trend, no delta, no "since last
-// week" and no date range, because `DashboardJobMetrics` carries five integers
-// and no time dimension at all. Inventing a sparkline here would mean inventing
-// the data under it. The honest move is to say more about the numbers that do
-// exist, which is what the funnel and the attention list below do.
-//
-// There is also NO TEAL on this page. Teal means evidence in this system and
-// nothing here is evidence; spending it on a volume chart would cost the one
-// colour that carries meaning the thing that makes it mean something.
+// THE COUNTS HERE ARE NUMBERS OF PEOPLE, not rated output. The no-numbers rule
+// covers scores, ranks and percentages; it does not cover "four shortlisted".
+// Nothing on this page is derived from a grade. The server computes every
+// count and the totals row (`GET /dashboard/summary`); this file adds nothing.
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowUpDown, LayoutDashboard } from "lucide-react";
+import { LayoutDashboard } from "lucide-react";
 
 import { ApiError, apiGet } from "@/lib/api";
-import type { DashboardJobMetrics, DashboardSummary } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import {
+  PIPELINE_SHORT_LABELS,
+  type DashboardStageCount,
+  type DashboardSummary,
+  type PipelineStage,
+} from "@/lib/types";
 import { PageHeader } from "@/components/app-shell";
-import { AnimatedList, AnimatedListItem } from "@/components/motion";
+import { EmptyState, ErrorState, LoadingRows } from "@/components/page-primitives";
 import {
-  EmptyState,
-  ErrorState,
-  LoadingCards,
-  RowCard,
-} from "@/components/page-primitives";
-import {
-  Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
 import { ExportXlsxButton } from "@/components/export-xlsx-button";
+import {
+  JobSelector,
+  useJobParam,
+  useVisibleJobs,
+} from "@/components/candidate-dashboard/job-selector";
 
-/* -------------------------------------------------------------------------- */
-/*  The funnel                                                                 */
-/* -------------------------------------------------------------------------- */
-
-/**
- * The five volumes are a SEQUENCE, not five independent facts, and rendering
- * them as five identical tiles threw that away. Sourced people get shortlisted,
- * shortlisted people get offered, offered people join. Laid out in order, each
- * with its figure. No bar is drawn (owner, 2026-11-27).
- */
-const FUNNEL_STAGES = [
-  {
-    key: "sourced" as const,
-    label: "Sourced",
-    hint: "Databank matches and freshly sourced candidates",
-  },
-  {
-    key: "shortlisted" as const,
-    label: "Shortlisted",
-    hint: "Taken forward by your team",
-  },
-  { key: "offered" as const, label: "Offered", hint: "Offer extended" },
-  { key: "joined" as const, label: "Joined", hint: "Started in the role" },
-];
-
-type FunnelTotals = {
-  databank_matched: number;
-  fresh_sourced: number;
-  sourced: number;
-  shortlisted: number;
-  offered: number;
-  joined: number;
-};
-
-function funnelTotals(jobs: DashboardJobMetrics[]): FunnelTotals {
-  return jobs.reduce<FunnelTotals>(
-    (acc, j) => ({
-      databank_matched: acc.databank_matched + (j.databank_matched ?? 0),
-      fresh_sourced: acc.fresh_sourced + (j.fresh_sourced ?? 0),
-      sourced: acc.sourced + (j.databank_matched ?? 0) + (j.fresh_sourced ?? 0),
-      shortlisted: acc.shortlisted + (j.shortlisted ?? 0),
-      offered: acc.offered + (j.offered ?? 0),
-      joined: acc.joined + (j.joined ?? 0),
-    }),
-    {
-      databank_matched: 0,
-      fresh_sourced: 0,
-      sourced: 0,
-      shortlisted: 0,
-      offered: 0,
-      joined: 0,
-    },
-  );
+function stageLabel(stage: DashboardStageCount): string {
+  return PIPELINE_SHORT_LABELS[stage.status as PipelineStage] ?? stage.label;
 }
 
-function Funnel({ totals }: { totals: FunnelTotals }) {
+/** One sheet row per job, plus the totals row, in the table's own order. */
+export function exportRows(summary: DashboardSummary) {
+  const row = (name: string, stages: DashboardStageCount[], total: number) => ({
+    job: name,
+    ...Object.fromEntries(stages.map((stage) => [stageLabel(stage), stage.count])),
+    total,
+  });
+  return [
+    ...summary.jobs.map((job) => row(job.title, job.stages, job.total)),
+    row("All jobs", summary.totals, summary.total),
+  ];
+}
+
+const NUMBER_CELL = "px-2 text-right tabular-nums";
+
+/** Every job against every stage, with the totals row. */
+function AllJobsTable({ summary }: { summary: DashboardSummary }) {
   return (
-    <section
-      aria-label="Pipeline funnel"
-      className="border border-border bg-surface"
+    <div
+      role="region"
+      aria-label="People per stage, every job"
+      tabIndex={0}
+      className="max-h-[75vh] overflow-y-auto rounded-xl border border-border bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <div className="flex flex-col gap-1 border-b border-border px-5 py-4">
-        <h2 className="text-subheading font-semibold">
-          Where your candidates are
-        </h2>
-        <p className="text-sm">
-          Everyone currently in the pipeline across the jobs assigned to you.
-        </p>
-      </div>
-
-      <ol className="divide-y divide-border">
-        {FUNNEL_STAGES.map((stage) => {
-          const value = totals[stage.key];
-          return (
-            <li key={stage.key} className="px-5 py-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <p className="text-sm font-semibold">{stage.label}</p>
-                <p className="text-2xl font-semibold tabular-nums">
-                  {value}
-                </p>
-              </div>
-              <p className="mt-0.5 text-xs">{stage.hint}</p>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/*  Attention                                                                  */
-/* -------------------------------------------------------------------------- */
-
-type Attention = { job: DashboardJobMetrics; reason: string };
-
-/**
- * Turns the same five integers into the only question the page can honestly
- * answer: which job should this person open next.
- *
- * BOTH SIGNALS ARE FACTS ABOUT THE ROW, never a prediction and never a score.
- * "Nobody shortlisted yet" is a statement about a count being zero, which is
- * exactly as true as the count itself. Anything cleverer than this would need
- * data the payload does not carry, and would be invented.
- */
-function needsAttention(jobs: DashboardJobMetrics[]): Attention[] {
-  const out: Attention[] = [];
-  for (const job of jobs) {
-    const inPipeline = (job.databank_matched ?? 0) + (job.fresh_sourced ?? 0);
-    if (inPipeline > 0 && (job.shortlisted ?? 0) === 0) {
-      out.push({
-        job,
-        reason: "Candidates are waiting and none are shortlisted yet",
-      });
-      continue;
-    }
-    const outstanding = (job.offered ?? 0) - (job.joined ?? 0);
-    if (outstanding > 0) {
-      out.push({
-        job,
-        reason:
-          outstanding === 1
-            ? "One offer is still open"
-            : outstanding + " offers are still open",
-      });
-    }
-  }
-  return out;
-}
-
-function AttentionList({ items }: { items: Attention[] }) {
-  if (items.length === 0) return null;
-  return (
-    <section
-      aria-label="Jobs that need attention"
-      className="border border-border bg-surface"
-    >
-      <div className="border-b border-border px-5 py-4">
-        <h2 className="text-subheading font-semibold">
-          Worth a look first
-        </h2>
-        <p className="mt-1 text-sm">
-          Drawn from the same counts below. Nothing here is a judgement about a
-          candidate.
-        </p>
-      </div>
-      <AnimatedList as="ul" className="divide-y divide-border">
-        {items.map(({ job, reason }) => (
-          <AnimatedListItem as="li" key={job.job_id}>
-            <Link
-              href={"/org/jobs/" + job.job_id}
-              className="flex items-center justify-between gap-4 px-5 py-3.5 transition-colors duration-150 hover:bg-navy-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-semibold">
-                  {job.title}
-                </span>
-                <span className="block text-xs">{reason}</span>
-              </span>
-              <span
-                aria-hidden="true"
-                className="shrink-0 text-sm font-semibold"
+      <table
+        aria-label="People per stage, every job"
+        className="w-full table-fixed text-table [font-variant-numeric:tabular-nums]"
+      >
+        <colgroup>
+          <col className="w-[18%]" />
+          {summary.totals.map((stage) => (
+            <col key={stage.status} />
+          ))}
+          <col className="w-[7%]" />
+        </colgroup>
+        <TableHeader className="bg-secondary">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="h-auto px-3 py-3 align-bottom">Job</TableHead>
+            {summary.totals.map((stage) => (
+              <TableHead
+                key={stage.status}
+                title={stage.label}
+                className="h-auto whitespace-normal break-words px-2 py-3 text-right align-bottom leading-snug"
               >
-                Open
-              </span>
-            </Link>
-          </AnimatedListItem>
-        ))}
-      </AnimatedList>
-    </section>
+                {stageLabel(stage)}
+              </TableHead>
+            ))}
+            <TableHead className="h-auto px-2 py-3 text-right align-bottom">Total</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {summary.jobs.map((job) => (
+            <TableRow key={job.job_id}>
+              <TableCell className="break-words px-3 font-semibold">
+                <Link
+                  href={`/org/candidates?job=${job.job_id}`}
+                  className="underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {job.title}
+                </Link>
+              </TableCell>
+              {job.stages.map((stage) => (
+                <TableCell key={stage.status} className={NUMBER_CELL}>
+                  {stage.count}
+                </TableCell>
+              ))}
+              <TableCell className={`${NUMBER_CELL} font-semibold`}>{job.total}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+        <TableFooter className="bg-secondary">
+          <TableRow className="hover:bg-transparent">
+            <TableHead scope="row" className="h-auto px-3 py-3 normal-case">
+              All jobs
+            </TableHead>
+            {summary.totals.map((stage) => (
+              <TableCell key={stage.status} className={`${NUMBER_CELL} font-semibold`}>
+                {stage.count}
+              </TableCell>
+            ))}
+            <TableCell className={`${NUMBER_CELL} font-semibold`}>{summary.total}</TableCell>
+          </TableRow>
+        </TableFooter>
+      </table>
+    </div>
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/*  The table                                                                  */
-/* -------------------------------------------------------------------------- */
-
-type SortKey = keyof Omit<DashboardJobMetrics, "job_id">;
-
-const COLUMNS: { key: SortKey; label: string; numeric: boolean }[] = [
-  { key: "title", label: "Job", numeric: false },
-  { key: "databank_matched", label: "Databank", numeric: true },
-  { key: "fresh_sourced", label: "Fresh", numeric: true },
-  { key: "shortlisted", label: "Shortlisted", numeric: true },
-  { key: "offered", label: "Offered", numeric: true },
-  { key: "joined", label: "Joined", numeric: true },
-];
+/** One job, stage by stage. */
+function OneJobTable({ summary }: { summary: DashboardSummary }) {
+  const job = summary.jobs[0];
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 className="text-subheading font-semibold">{job.title}</h2>
+        <Link
+          href={`/org/candidates?job=${job.job_id}`}
+          className="text-sm font-semibold underline underline-offset-4"
+        >
+          See these candidates
+        </Link>
+      </div>
+      <div className="overflow-hidden rounded-xl border border-border bg-surface">
+        <table
+          aria-label={`People per stage, ${job.title}`}
+          className="w-full table-fixed text-table [font-variant-numeric:tabular-nums]"
+        >
+          <colgroup>
+            <col />
+            <col className="w-32" />
+          </colgroup>
+          <TableHeader className="bg-secondary">
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="px-4">Stage</TableHead>
+              <TableHead className="px-4 text-right">People</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {job.stages.map((stage) => (
+              <TableRow key={stage.status}>
+                <TableCell className="break-words px-4">{stage.label}</TableCell>
+                <TableCell className="px-4 text-right tabular-nums">{stage.count}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+          <TableFooter className="bg-secondary">
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="row" className="px-4 normal-case">
+                Total
+              </TableHead>
+              <TableCell className="px-4 text-right font-semibold tabular-nums">
+                {job.total}
+              </TableCell>
+            </TableRow>
+          </TableFooter>
+        </table>
+      </div>
+    </section>
+  );
+}
 
 export function DashboardSummaryView() {
+  const { jobs } = useVisibleJobs();
+  const [jobId, setJobId] = useJobParam();
   const [summary, setSummary] = React.useState<DashboardSummary | null>(null);
   const [loading, setLoading] = React.useState(true);
-  // GET /dashboard/summary is gated on `view_dashboard`, which the Company
-  // Admin (role `client`) does NOT hold by default. Collapsing that 403 into
-  // the same "could not be loaded" state as a server fault is what made the
-  // dashboard read as broken to the first person who signs a new customer up:
-  // the answer is "not yours to see", and it does not improve on a reload.
+  // GET /dashboard/summary is gated on `view_dashboard`. A 403 is "not yours
+  // to see", which a reload will not fix, so it is said differently from a
+  // server fault.
   const [forbidden, setForbidden] = React.useState(false);
-
-  // SORTING IS CLIENT SIDE HERE, AND THAT IS NOT THE RULE BEING BROKEN.
-  // The house rule that a candidate table is sorted in SQL exists so the order
-  // stays TOTAL across pages; sorting a page of rows in the browser makes rows
-  // duplicate or vanish as you page. This response is the whole set in one
-  // payload with no pagination, so there is no page boundary to desync and no
-  // second request to disagree with. If this endpoint ever grows pagination,
-  // this must move to the server with it.
-  const [sort, setSort] = React.useState<{ key: SortKey; desc: boolean }>({
-    key: "shortlisted",
-    desc: true,
-  });
+  const [missing, setMissing] = React.useState(false);
 
   React.useEffect(() => {
-    apiGet<DashboardSummary>("/dashboard/summary")
-      .then(setSummary)
+    let active = true;
+    setLoading(true);
+    setForbidden(false);
+    setMissing(false);
+    apiGet<DashboardSummary>(
+      jobId ? `/dashboard/summary?job_id=${encodeURIComponent(jobId)}` : "/dashboard/summary"
+    )
+      .then((result) => active && setSummary(result))
       .catch((error: unknown) => {
+        if (!active) return;
         setSummary(null);
         if (error instanceof ApiError && error.status === 403) setForbidden(true);
+        if (error instanceof ApiError && error.status === 404) setMissing(true);
       })
-      .finally(() => setLoading(false));
-  }, []);
-
-  const jobs = React.useMemo(() => summary?.jobs ?? [], [summary]);
-  const totals = React.useMemo(() => funnelTotals(jobs), [jobs]);
-  const attention = React.useMemo(() => needsAttention(jobs), [jobs]);
-
-  const sorted = React.useMemo(() => {
-    const rows = [...jobs];
-    rows.sort((a, b) => {
-      const av = a[sort.key];
-      const bv = b[sort.key];
-      const cmp =
-        typeof av === "string" && typeof bv === "string"
-          ? av.localeCompare(bv)
-          : Number(av) - Number(bv);
-      // The title is compared as text, so its natural direction is A to Z while
-      // a count's natural direction is largest first. Without this the "sort by
-      // job" control would read as reversed.
-      return sort.desc ? -cmp : cmp;
-    });
-    return rows;
-  }, [jobs, sort]);
-
-  function toggleSort(key: SortKey) {
-    setSort((current) =>
-      current.key === key
-        ? { key, desc: !current.desc }
-        : { key, desc: key !== "title" },
-    );
-  }
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [jobId]);
 
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader
-        eyebrow="Company Workspace"
         title="Dashboard"
-        description="Funnel volumes across the jobs assigned to you."
+        description="How many people are in each stage of your hiring, across every job or for one job."
+        className="mb-0"
         actions={
-          summary ? (
+          summary && summary.jobs.length > 0 ? (
             <ExportXlsxButton
-              fileName="vivekium-customer-dashboard"
-              rows={summary.jobs.map((job) => ({
-                job: job.title,
-                databank_matches: job.databank_matched,
-                fresh_sourced: job.fresh_sourced,
-                shortlisted: job.shortlisted,
-                offered: job.offered,
-                joined: job.joined,
-              }))}
+              fileName={jobId ? `vivekium-dashboard-${summary.jobs[0].title}` : "vivekium-dashboard"}
+              rows={exportRows(summary)}
             />
           ) : null
         }
       />
 
-      {loading ? (
-        <LoadingCards
-          count={4}
-          className="lg:grid-cols-2"
-          label="Loading dashboard"
+      {jobs.length > 0 ? (
+        <JobSelector
+          jobs={jobs}
+          value={jobId}
+          onChange={setJobId}
+          allLabel="All jobs"
+          className="max-w-xl"
         />
+      ) : null}
+
+      {loading ? (
+        <LoadingRows rows={4} label="Loading dashboard" />
       ) : forbidden ? (
         <ErrorState
           title="The dashboard is not part of your access"
           description="Ask your Company Admin to grant you dashboard visibility."
+        />
+      ) : missing ? (
+        <ErrorState
+          title="This job is not available"
+          description="It may have been removed, or it belongs to a department you do not see. Choose another job above."
         />
       ) : !summary ? (
         <ErrorState
           title="Dashboard unavailable"
           description="These figures could not be loaded. Reload the page to try again."
         />
-      ) : jobs.length === 0 ? (
+      ) : summary.jobs.length === 0 ? (
         <EmptyState
           icon={LayoutDashboard}
-          title="No jobs assigned yet"
-          description="Once a job is assigned to you its funnel appears here."
+          title="No published jobs yet"
+          description="Once a job is published, its candidates are counted here stage by stage."
         />
+      ) : jobId ? (
+        <OneJobTable summary={summary} />
       ) : (
-        <div className="space-y-6">
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Funnel totals={totals} />
-            <div className="space-y-6">
-              <AttentionList items={attention} />
-              <section className="border border-border bg-surface px-5 py-4">
-                <h2 className="text-subheading font-semibold">
-                  Jobs worked
-                </h2>
-                <p className="mt-1 text-sm">
-                  Roles assigned to you across this period.
-                </p>
-                <p className="mt-2 text-3xl font-semibold tabular-nums">
-                  {summary.total_jobs_worked}
-                </p>
-              </section>
-            </div>
-          </div>
-
-          <section
-            aria-label="Per job volumes"
-            className="border border-border bg-surface"
-          >
-            <div className="border-b border-border px-5 py-4">
-              <h2 className="text-subheading font-semibold">
-                Every job, stage by stage
-              </h2>
-            </div>
-
-            <div className="hidden overflow-x-auto md:block">
-              <Table label="Per job volumes">
-                <TableHeader>
-                  <TableRow>
-                    {COLUMNS.map((col) => (
-                      <TableHead
-                        key={col.key}
-                        className={col.numeric ? "text-right" : undefined}
-                        aria-sort={
-                          sort.key === col.key
-                            ? sort.desc
-                              ? "descending"
-                              : "ascending"
-                            : "none"
-                        }
-                      >
-                        <button
-                          type="button"
-                          onClick={() => toggleSort(col.key)}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 font-semibold transition-colors duration-150 hover:text-navy-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                            col.numeric && "flex-row-reverse",
-                          )}
-                        >
-                          {col.label}
-                          <ArrowUpDown
-                            className={cn(
-                              "h-3.5 w-3.5 transition-opacity duration-150",
-                              sort.key === col.key
-                                ? "opacity-100"
-                                : "opacity-40",
-                            )}
-                            aria-hidden="true"
-                          />
-                          <span className="sr-only">
-                            {sort.key === col.key && !sort.desc
-                              ? ", sorted ascending"
-                              : sort.key === col.key
-                                ? ", sorted descending"
-                                : ", not sorted"}
-                          </span>
-                        </button>
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {sorted.map((j) => (
-                    <TableRow
-                      key={j.job_id}
-                      className="transition-colors duration-150 hover:bg-navy-50"
-                    >
-                      <TableCell className="font-semibold">
-                        {/* The job title was plain text before, which made this
-                            the one screen that tells you a job is stalled and
-                            gives you no way to go and fix it. */}
-                        <Link
-                          href={"/org/jobs/" + j.job_id}
-                          className="underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          {j.title}
-                        </Link>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {j.databank_matched}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {j.fresh_sourced}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {j.shortlisted}
-                      </TableCell>
-                      <TableCell className="text-right">{j.offered}</TableCell>
-                      <TableCell className="text-right">{j.joined}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-
-            <ul className="divide-y divide-border md:hidden">
-              {sorted.map((j) => (
-                <li key={j.job_id} className="p-4">
-                  <RowCard
-                    title={
-                      <Link
-                        href={"/org/jobs/" + j.job_id}
-                        className="underline-offset-4 hover:underline"
-                      >
-                        {j.title}
-                      </Link>
-                    }
-                  >
-                    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-                      <Stat label="Databank" value={j.databank_matched} />
-                      <Stat label="Fresh" value={j.fresh_sourced} />
-                      <Stat label="Shortlisted" value={j.shortlisted} />
-                      <Stat label="Offered" value={j.offered} />
-                      <Stat label="Joined" value={j.joined} />
-                    </dl>
-                  </RowCard>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
+        <AllJobsTable summary={summary} />
       )}
-    </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="flex items-baseline justify-between gap-2">
-      {/* `opacity-80` here used to undo the "text is never grey" token at the
-          call site. The label is separated from the value by weight instead. */}
-      <dt>{label}</dt>
-      <dd className="font-semibold [font-variant-numeric:tabular-nums]">
-        {value}
-      </dd>
     </div>
   );
 }

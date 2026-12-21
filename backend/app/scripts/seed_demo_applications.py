@@ -43,10 +43,8 @@ So this script closes the gaps in dependency order:
     2. Create the applications.
 
 A demo job with NO skills is reported and left alone. Skills are drafted by
-Sutra from a SWOT the team SAVED (`skills.request_draft` refuses otherwise),
-and a seed script has no team to save a SWOT for it. Drafting skills here
-without one would be exactly the criteria-nobody-derived shape the product
-exists to refuse.
+Sutra from the job's JD and reviewed by the hiring team; a seed script has no
+team to review them, so it never drafts any itself.
 
 WHY SAVING IS SAFE HERE, AND ONLY HERE
 --------------------------------------
@@ -119,7 +117,7 @@ from app.models.job import Job
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.services import assessment_contract, ppi, skills
-from app.services.application_validation import MANDATORY_KEYS
+from app.services.application_validation import DOCUMENTS, MANDATORY_KEYS
 from app.services.hiring import pipeline_halt
 from app.workers.dispatch import dispatch
 
@@ -142,7 +140,7 @@ _VALIDATION_SAMPLES: tuple[dict[str, str], ...] = (
         "expected_ctc": "24,00,000 INR",
         "notice_period": "30 days",
         "joining_date": "2026-09-15",
-        "document_readiness": "All documents ready",
+        "documents_available": list(DOCUMENTS),
         "role_interest": (
             "The team owns the product end to end rather than handing work "
             "across a wall, and that is how I want to work at this stage of my "
@@ -154,7 +152,7 @@ _VALIDATION_SAMPLES: tuple[dict[str, str], ...] = (
         "expected_ctc": "17,00,000 INR",
         "notice_period": "60 days",
         "joining_date": "2026-10-01",
-        "document_readiness": "All documents ready",
+        "documents_available": list(DOCUMENTS),
         "role_interest": (
             "I have spent two years on the same stack this role is built on and "
             "want a place where that depth is used rather than treated as "
@@ -166,7 +164,7 @@ _VALIDATION_SAMPLES: tuple[dict[str, str], ...] = (
         "expected_ctc": "32,00,000 INR",
         "notice_period": "90 days",
         "joining_date": "2026-11-01",
-        "document_readiness": "Some documents pending",
+        "documents_available": list(DOCUMENTS[:4]),
         "role_interest": (
             "The scope covers the parts of the system I have only ever "
             "consumed, and I would rather learn them here than read about them."
@@ -177,7 +175,7 @@ _VALIDATION_SAMPLES: tuple[dict[str, str], ...] = (
         "expected_ctc": "14,00,000 INR",
         "notice_period": "Immediate",
         "joining_date": "2026-08-20",
-        "document_readiness": "All documents ready",
+        "documents_available": list(DOCUMENTS),
         "role_interest": (
             "I am looking for a first role where the work is reviewed properly, "
             "and the description is specific enough that I believe it will be."
@@ -307,8 +305,8 @@ async def _save_demo_skills(session, job: Job, dry_run: bool) -> str:
     rows = await ppi.load_framework(session, job.id)
     if not rows:
         return (
-            "NO SKILLS: save the SWOT for this job and let Sutra draft the "
-            "skills. A seed script has no hiring team to save a SWOT for it."
+            "NO SKILLS: let Sutra draft the skills from the JD and have the "
+            "hiring team review them. A seed script has no hiring team."
         )
     problems = skills.validate_for_save(list(rows))
     if problems:

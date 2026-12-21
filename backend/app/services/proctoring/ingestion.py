@@ -12,10 +12,11 @@ THREE THINGS THE BROWSER IS NOT TRUSTED WITH
    atomic store increment (`kv.add`), and is mirrored onto the row afterwards. The browser
    never sends a count and would not be believed if it did. The same holds for
    the pause count, which is the number of pause rows (`device_pause.py`).
-3. THE VERDICT. Nothing ends an exam at the third attempt on its own
-   (P-33). The third attempt HOLDS the exam with its clock stopped and asks
-   the recruiter to continue or stop it (`hold.py`); there is no per-job
-   setting any more.
+3. THE VERDICT. An attempt never pauses or ends the assessment (owner,
+   2026-12-21, which removed P-33's recruiter hold). The first three are
+   warnings, the third the last; every later one is recorded with
+   `NOTE_NO_WARNING_LEFT`. The candidate always finishes, and the report and
+   the recording carry every attempt to the hiring team.
 
 ONE ACT COUNTS ONCE (P-33). Switching tab also leaves full screen, and the
 browser reports both. An attempt-worthy event within
@@ -80,14 +81,13 @@ from app.schemas.proctoring import (
     EventBatchIn,
     EventIn,
     HeartbeatOut,
-    HoldOut,
     IngestOut,
     PauseOut,
     TerminationOut,
     WarningOut,
 )
 from app.services.assessment_conversation import pauses
-from app.services.proctoring import catalog, device_pause, hold, phrasing, state
+from app.services.proctoring import catalog, device_pause, phrasing, state
 from app.services.proctoring.config import ProctoringConfig, get_config
 from app.workers.schedule import schedule_once_after_commit
 
@@ -203,7 +203,7 @@ class Classified:
 @dataclass(frozen=True)
 class WarningDecision:
     number: int
-    #: The last attempt: the exam is held for the recruiter (P-33).
+    #: The last warning; later attempts are recorded without one.
     final: bool
 
 
@@ -242,9 +242,8 @@ def classify(event: EventIn, config: ProctoringConfig) -> Classified:
 
 
 def decide_warning(number: int, max_warnings: int) -> WarningDecision:
-    """What the `number`th attempt means (P-33): a warning below the limit;
-    at the limit, the exam is held for the recruiter's decision. Never an
-    automatic end."""
+    """What the `number`th attempt means: a warning, the last one at the
+    limit. Never a pause and never an end."""
     return WarningDecision(number=number, final=number >= max_warnings)
 
 
@@ -302,7 +301,6 @@ class _Run:
     accepted: int = 0
     warning: WarningOut | None = None
     termination: TerminationOut | None = None
-    hold: HoldOut | None = None
 
     @property
     def ended(self) -> bool:
@@ -355,9 +353,8 @@ async def end_session(
 ) -> None:
     """Close the proctoring session and the conversation under it.
 
-    Shared by every way a session can end early: a Path A event, the
-    recruiter's "stop" after the third attempt (`hold.py`), the end of the
-    device pause, and the reconciler's abandonment sweep. Any pause still open is closed at `now` (or
+    Shared by every way a session can end early: a Path A event, the end of
+    the device pause, and the reconciler's abandonment sweep. Any pause still open is closed at `now` (or
     at its own cap, if that came first): an ended assessment has no clock left
     to stop.
     """
@@ -699,9 +696,8 @@ async def _apply(
         )
         return
     if run.warnings_used >= run.config.max_warnings:
-        # The limit was reached and the recruiter chose to continue (or is
-        # still deciding). Recorded so the report says it kept happening; no
-        # second hold is opened.
+        # Every warning has been given. Recorded so the report says it kept
+        # happening; the assessment carries on.
         _store(
             run, event_type=kind, path=path, occurred_at=occurred_at,
             duration_ms=duration_ms, confidence=confidence, question_id=question_id,
@@ -734,11 +730,6 @@ async def _apply(
         "proctoring.attempt session_id=%s event=%s number=%d final=%s",
         run.ps.id, kind, number, decision.final,
     )
-    if decision.final:
-        await run.session.flush()
-        await hold.open_hold(run.session, run.ps, now=run.now, ref_id=stored.id)
-        run.hold = HoldOut(message=phrasing.HOLD_MESSAGE)
-        return
     await _open_warning_pause(run, stored.id)
     run.warning = WarningOut(
         number=number,
@@ -747,7 +738,7 @@ async def _apply(
         message=phrasing.warning_message(
             kind, number=number, max_warnings=run.config.max_warnings
         ),
-        final=False,
+        final=decision.final,
     )
 
 
@@ -784,7 +775,6 @@ async def _out(run: _Run) -> IngestOut:
         warning=run.warning,
         termination=run.termination,
         pause=await pause_out(run.session, run.ps),
-        hold=run.hold or await hold.hold_out(run.session, run.ps),
     )
 
 
@@ -960,5 +950,4 @@ async def heartbeat(
         interval_seconds=config.heartbeat_interval_seconds,
         termination=None,
         pause=await pause_out(session, ps),
-        hold=await hold.hold_out(session, ps),
     )

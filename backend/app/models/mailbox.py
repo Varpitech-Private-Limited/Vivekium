@@ -74,12 +74,9 @@ class MailboxConnection(Base, UUIDPKMixin, CreatedAtMixin):
             unique=True,
             postgresql_where=text("status <> 'disconnected'"),
         ),
-        Index(
-            "uq_mailbox_default",
-            "tenant_id",
-            unique=True,
-            postgresql_where=text("is_default AND status = 'active'"),
-        ),
+        # Each person holds at most one live connection (W-70); the service
+        # replaces a person's old one when they connect another address.
+        Index("ix_mailbox_owner", "tenant_id", "connected_by"),
         Index("ix_mailbox_sync_due", "status", "last_sync_at"),
     )
 
@@ -95,9 +92,6 @@ class MailboxConnection(Base, UUIDPKMixin, CreatedAtMixin):
     organisation: Mapped[str | None] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=MAILBOX_ACTIVE, server_default=MAILBOX_ACTIVE
-    )
-    is_default: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True, server_default="true"
     )
     sealed_refresh_token: Mapped[str] = mapped_column(Text, nullable=False)
     granted_scopes: Mapped[list] = mapped_column(

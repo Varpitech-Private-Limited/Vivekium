@@ -78,7 +78,6 @@ export type ComplianceDocumentType =
   | "gstin_certificate"
   | "pan_card"
   | "tan_number"
-  | "bank_account_details"
   | "signed_agreement"
   | "purchase_order"
   | "msme_certificate";
@@ -121,7 +120,7 @@ export interface ComplianceDocument {
   uploaded_by_name?: string | null;
 }
 
-/** One of the seven slots. `document: null` renders "Not Available Yet". */
+/** One of the six slots. `document: null` renders "Not Available Yet". */
 export interface ComplianceSlot {
   document_type: ComplianceDocumentType;
   label: string;
@@ -226,7 +225,6 @@ export interface StaffMember {
   /** A Functional Head's one department. */
   department_id?: string | null;
   department_name?: string | null;
-  reports_to_id?: string | null;
   /**
    * Whether THE CALLER may edit, re-invite, deactivate or re-permission this
    * person. The server answers it per row; a view-only reader (a CEO or MD)
@@ -241,15 +239,6 @@ export interface StaffMember {
   email_dispatch?: "queued" | null;
 }
 
-/** One person on GET /companies/me/staff/org-chart, with their reports. */
-export interface OrgChartNode {
-  id: string;
-  name: string;
-  role: StaffRole | "client";
-  role_label: string;
-  title: string;
-  reports: OrgChartNode[];
-}
 
 /** Row from GET /companies/me/staff/audit. `summary` is shown verbatim. */
 export interface StaffAuditEntry {
@@ -327,21 +316,58 @@ export interface JobJD {
 }
 
 /**
- * Job grade (spec §5/§6). Drives the technical question count and the number
- * of PPI questions the candidate is asked (25/20/15/10). Required on
- * create; every job response carries it (never null).
+ * The job level (owner 2026-12-21), in order. Picked on Create Job; the
+ * server derives the assessment budget from it. A job created before levels
+ * were asked may have none.
  */
-export type JobGrade = "non_managerial" | "managerial" | "leadership" | "cxo";
+export const JOB_LEVELS = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"] as const;
+export type JobLevel = (typeof JOB_LEVELS)[number];
 
-export const JOB_GRADES: { value: JobGrade; label: string }[] = [
-  { value: "non_managerial", label: "Non-Managerial" },
-  { value: "managerial", label: "Managerial" },
-  { value: "leadership", label: "Leadership" },
-  { value: "cxo", label: "CXO" },
-];
+export const WORK_MODES = ["Work from office", "Work from home", "Hybrid"] as const;
+export type WorkMode = (typeof WORK_MODES)[number];
 
-export const jobGradeLabel = (grade?: JobGrade | string | null): string =>
-  JOB_GRADES.find((g) => g.value === grade)?.label ?? "-";
+/** The four seats of a job's hiring team, in the order every screen shows them. */
+export const HIRING_TEAM_ROLES = [
+  { role: "recruiter", label: "Recruiter" },
+  { role: "hiring_manager", label: "Hiring Manager" },
+  { role: "hr_head", label: "HR Head" },
+  { role: "functional_head", label: "Functional Head" },
+] as const;
+export type HiringTeamRole = (typeof HIRING_TEAM_ROLES)[number]["role"];
+
+/** One seat of the hiring team. Internal: never on a public or candidate page. */
+export interface HiringTeamMember {
+  role: HiringTeamRole;
+  name: string;
+  email: string;
+}
+
+/** "₹6,00,000 to ₹9,00,000 a year", in Indian digit grouping. */
+export function payRangeLabel(
+  low?: number | null,
+  high?: number | null,
+): string | null {
+  const money = (n: number) =>
+    new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 0,
+    }).format(n);
+  if (low != null && high != null) {
+    return low === high ? `${money(low)} a year` : `${money(low)} to ${money(high)} a year`;
+  }
+  if (low != null) return `From ${money(low)} a year`;
+  if (high != null) return `Up to ${money(high)} a year`;
+  return null;
+}
+
+/** "Hybrid, Pune": the work mode and the location, whichever are set. */
+export function workplaceLabel(
+  mode?: string | null,
+  location?: string | null,
+): string | null {
+  return [mode, location].filter((part) => part && part.trim()).join(", ") || null;
+}
 
 export type JobStatus =
   | "draft"
@@ -374,8 +400,14 @@ export interface Job {
    * published. This is the link a recruiter posts to LinkedIn or Naukri.
    */
   public_application_url?: string | null;
-  /** Assessment grade (spec §5/§6), always present on a job response. */
-  grade: JobGrade;
+  /** The job level, or null for a job created before levels were asked. */
+  grade: JobLevel | null;
+  /** Detail read only: the facts and the internal hiring team. */
+  pay_min_inr?: number | null;
+  pay_max_inr?: number | null;
+  work_mode?: WorkMode | null;
+  work_location?: string | null;
+  hiring_team?: HiringTeamMember[];
   /**
    * STEM / Non-STEM classification (directive Part 3). System-determined,
    * read-only for the client; drives the per-report credit cost shown beside
@@ -587,7 +619,7 @@ export interface ValidationAnswer {
    *  because "never asked" and "did not answer" look identical when a row is
    *  simply missing and only one of them is the candidate's doing. */
   answer: string | null;
-  /** "Application" for the six mandatory fields, or the profile form's own
+  /** "Application" for the application snapshot fields, or the profile form's own
    *  section title (e.g. "Work Experience") for the 38 profile items. Used
    *  only to group the modal into readable sections. */
   group?: string;
@@ -713,7 +745,8 @@ export interface RankedCandidate {
 
 export interface RankedCandidatesResponse {
   job_id: string;
-  grade: JobGrade;
+  /** The assessment budget grade code (internal). */
+  grade: string;
   /** The one line above the table, written by the server. */
   ranking_header: string;
   results: RankedCandidate[];
@@ -767,15 +800,33 @@ export interface TeamReviewRewrite {
 }
 
 /** Company Portal -> Profile (spec §3.2). */
-export interface CompanyProfile {
-  tenant_id: string;
+/** The company-size bands the profile form offers (`EMPLOYEE_BANDS`). */
+export const EMPLOYEE_BANDS = [
+  "1 to 10",
+  "11 to 50",
+  "51 to 200",
+  "201 to 500",
+  "501 to 1,000",
+  "1,001 to 5,000",
+  "More than 5,000",
+] as const;
+
+export interface CompanyFacts {
   company_name: string;
-  industry?: string | null;
+  website: string | null;
+  headquarters: string | null;
+  industry: string | null;
+  branches: string | null;
+  employee_band: string | null;
+}
+
+export interface CompanyProfile extends CompanyFacts {
+  tenant_id: string;
+  /** Relative to the API base, versioned by content; null without a logo. */
+  logo_url?: string | null;
   about_company?: string | null;
   work_life?: string | null;
   benefits?: string | null;
-  recommended_min_chars: number;
-  recommended_max_chars: number;
 }
 
 // ── Lifecycle emails (spec §6) ───────────────────────────────────────────────
@@ -850,12 +901,20 @@ export interface StaffPermissions {
 }
 
 export interface CompanyProfileResearch {
+  status: "pending" | "ready" | "failed";
   about_company: string;
   work_life: string;
   benefits: string;
   sources: string[];
   degraded: boolean;
   message?: string | null;
+  /** Section -> the server's sentence for a section it found too little to write. */
+  section_messages: Record<string, string>;
+}
+
+export interface CompanyProfileResearchStart {
+  task_id: string;
+  profile: CompanyProfile;
 }
 
 /** The JD, whichever field name the backend used. Never undefined. */
@@ -923,8 +982,11 @@ export interface PostingPreview {
   job_id: string;
   title: string;
   department: string | null;
-  grade: string;
-  grade_label: string;
+  job_level: string | null;
+  pay_min_inr: number | null;
+  pay_max_inr: number | null;
+  work_mode: string | null;
+  work_location: string | null;
   experience_band: string | null;
   jd_markdown: string | null;
   company_name: string | null;
@@ -956,19 +1018,26 @@ export interface PortalApplication {
 
 // ---- Dashboard ----
 
+/** People in one pipeline stage. A count of people, never a grade. */
+export interface DashboardStageCount {
+  status: string;
+  label: string;
+  count: number;
+}
+
 export interface DashboardJobMetrics {
   job_id: string;
   title: string;
-  databank_matched: number;
-  fresh_sourced: number;
-  shortlisted: number;
-  offered: number;
-  joined: number;
+  /** Every stage, in pipeline order. */
+  stages: DashboardStageCount[];
+  total: number;
 }
 
+/** `GET /dashboard/summary`: the stage table and its totals row. */
 export interface DashboardSummary {
   jobs: DashboardJobMetrics[];
-  total_jobs_worked: number;
+  totals: DashboardStageCount[];
+  total: number;
 }
 
 // ---- AI Dashboard: REMOVED (spec 30) ----
@@ -1323,6 +1392,8 @@ export interface BgvList {
   inquiries: BgvInquiry[];
   shareable_tenants: BgvShareableTenant[];
   can_add: boolean;
+  /** "fresher", "experienced", or null when not answered yet. */
+  background?: string | null;
 }
 
 // ── The single-mode assessment (2026-09-24, Appendix B section 1) ────────────
@@ -1357,6 +1428,10 @@ export interface ConsentItemStatus extends ConsentCatalogueItem {
   consented_at: string | null;
   consented_version: number | null;
   wording_current: boolean;
+  /** The candidate's standing answer (owner 2026-12-21): accepted, rejected,
+   *  or null when never answered. */
+  decision?: "accepted" | "rejected" | null;
+  decided_at?: string | null;
 }
 
 /** The assessment's consent terms, exactly as the server will stamp them.
@@ -1367,11 +1442,6 @@ export interface AssessmentConsentTerms {
   consent_version: string;
   privacy_policy_version: string;
   terms_version: string;
-  /** The Stage B per-item catalogue, rendered verbatim on the screen;
-   *  acceptance stamps each item individually server-side. */
-  items?: ConsentCatalogueItem[];
-  /** The separate download tick (V-13), never one of the items. */
-  report_download_text?: string;
 }
 
 /** GET and POST /assessments/conversations/links/{id}/consent: whether this
@@ -1506,60 +1576,3 @@ export interface ProviderSupportThreadPage {
   open_total: number;
 }
 
-// ---- The AI-assisted Job SWOT Analysis (2026-09-13 spec, sections 23 to 33) ----
-
-/**
- * not_generated | generating | generated | failed | edited.
- *
- * `generating` (ReadyPick release, Phase 1): generation is DISPATCHED work now,
- * so the document says it is being drafted and the panel polls. A draft that
- * outlives the server's stale window is served as `failed`, never as
- * generating for ever.
- */
-export type SwotAnalysisStatus =
-  | "not_generated"
-  | "generating"
-  | "generated"
-  | "failed"
-  | "edited";
-
-export interface SwotAnalysis {
-  job_id: string;
-  status: SwotAnalysisStatus;
-  strengths: string | null;
-  weaknesses: string | null;
-  opportunities: string | null;
-  threats: string | null;
-  /** "ai" once a generation has succeeded, null for a hand-written document. */
-  generated_by: string | null;
-  last_generated_at: string | null;
-  /** Why the last generation failed. Rendered only in the failed state. */
-  generation_error: string | null;
-  human_edited: boolean;
-  last_modified_at: string | null;
-  last_modified_by_name: string | null;
-  version: number;
-  can_restore_previous: boolean;
-  /**
-   * True when the saved SWOT is newer than the version the skills were drafted
-   * from and the skills are not locked. The panel offers "Re-draft skills from
-   * the updated SWOT"; nothing is re-drafted without that click. Absent on a
-   * backend that predates the Skills step.
-   */
-  skills_redraft_available?: boolean;
-  /**
-   * The effective answer for this user on THIS job: the capability AND the
-   * assignment scope AND the lifecycle state, resolved server-side by the same
-   * call the write routes enforce with. The interface renders from this rather
-   * than from the capability list alone, because the capability list cannot
-   * express the per-job half of the question.
-   */
-  can_edit: boolean;
-}
-
-export interface SwotAnalysisDraft {
-  strengths: string;
-  weaknesses: string;
-  opportunities: string;
-  threats: string;
-}

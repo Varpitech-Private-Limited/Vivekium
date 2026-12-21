@@ -43,10 +43,10 @@
  *
  * RESOURCE-SCOPED ANSWERS COME FROM THE SERVER, NOT FROM HERE
  * -----------------------------------------------------------
- * A capability list can say "this person may edit SWOTs". It cannot say "on
+ * A capability list can say "this person may edit job descriptions". It cannot say "on
  * THIS job", because assignment scope and lifecycle state are properties of
  * the job. Endpoints that carry that answer return it on the resource (the
- * SWOT analysis payload's `can_edit`, for instance) and a component prefers
+ * resource payload's `can_edit`, for instance) and a component prefers
  * that answer where it exists. `resolvePermission` below is how the two are
  * combined without either one being forgotten.
  */
@@ -64,7 +64,6 @@ import type { Capability } from "@/lib/types";
 export const CAP = {
   editCompanyProfile: "edit_company_profile",
   editJobDescription: "edit_job_description",
-  editSwot: "edit_swot",
   createJob: "create_job",
   publishJob: "publish_job",
   viewCompanyJobs: "view_company_jobs",
@@ -84,7 +83,8 @@ export const CAP = {
   manageComplianceDocuments: "manage_compliance_documents",
   manageBilling: "manage_billing",
   viewBilling: "view_billing",
-  authorizeEmailSenders: "authorize_email_senders",
+  /** Connect, reconnect and disconnect your own mailbox (W-70). Every company role. */
+  connectOwnMailbox: "connect_own_mailbox",
   viewIntelligenceDashboards: "view_intelligence_dashboards",
   viewCandidateReports: "view_candidate_reports",
   viewCandidateRatings: "view_candidate_ratings",
@@ -112,14 +112,13 @@ export const CAP = {
    */
   retrieveDisputedAssessment: "retrieve_disputed_assessment",
   /**
-   * The READ halves of three surfaces that used to be read and written under
+   * The READ halves of two surfaces that used to be read and written under
    * one capability (the leadership release, 2026-09-29, spec 15). A CEO or MD
    * holds the view and not the manage; a navigation entry asks the view, and
    * every write control on the page asks the manage.
    */
   viewStaff: "view_staff",
   viewComplianceDocuments: "view_compliance_documents",
-  viewEmailSenders: "view_email_senders",
   /**
    * Leadership Intelligence (spec 2.13): AUTHOR is a leader's own input (a
    * company leader's, or a department head's for their department), VIEW is the

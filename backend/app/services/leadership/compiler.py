@@ -13,7 +13,7 @@ WHAT IS KEPT, AND WHAT IS REFUSED (spec 19.1)
 ---------------------------------------------
 Every sentence is judged on its own, by the product's ONE implementation of
 each rule (`services/hiring/observable`, `ppi.is_forbidden_competency`), so a
-leader, a SWOT and Sutra's own output are held to one bar that cannot drift:
+leader and Sutra's own output are held to one bar that cannot drift:
 
 * `protected_attribute`: it rests on age, gender, religion, caste, family
   status, disability or another protected or sensitive attribute

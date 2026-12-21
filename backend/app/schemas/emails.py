@@ -35,17 +35,16 @@ assert set(EMAIL_TYPES) == set(EmailType.__args__), (
 
 
 class EmailDraftIn(BaseModel):
-    """Ask the AI for a draft, or several.
+    """Ask for the standard email, one per selected candidate.
 
-    `link_ids` are job_candidate_links: one draft is produced PER candidate so
-    each email can reference that person's own evidence (spec §6.2, the
-    "AI will draft (personalized per candidate)" branch). Sending one template
-    to everyone is the other branch — the client simply skips this call and
+    `link_ids` are job_candidate_links: one draft is produced PER candidate
+    from the type's fixed template (name, role, company, links). Writing one
+    message for everyone is the other branch: the client skips this call and
     posts its own subject/body to /send.
     """
     email_type: EmailType
     link_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
-    #: Extra prompt context (e.g. hold_days, next_steps). Merged over defaults.
+    #: Extra template values (stage_name, scheduled_at). Merged over defaults.
     context: dict = {}
 
 
@@ -57,9 +56,9 @@ class EmailDraftOut(BaseModel):
     email_type: str
     subject: str
     body: str
-    #: False when the provider chain was unavailable and a deterministic
-    #: template was used — surfaced so the recruiter knows to read it closely.
-    generated_by_ai: bool
+    #: Always False: drafts come from fixed templates. Kept because the
+    #: email log records it for messages sent before 2026-12-21.
+    generated_by_ai: bool = False
 
 
 class EmailDraftsOut(BaseModel):
@@ -75,9 +74,9 @@ class EmailSendItem(BaseModel):
     link_id: uuid.UUID
     subject: str = Field(min_length=1, max_length=500)
     body: str = Field(min_length=1)
-    #: True when the recruiter changed the AI draft. Recorded on the audit row.
+    #: True when the recruiter changed the draft. Recorded on the audit row.
     edited_by_human: bool = False
-    generated_by_ai: bool = True
+    generated_by_ai: bool = False
 
 
 class EmailSendIn(BaseModel):

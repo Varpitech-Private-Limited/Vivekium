@@ -20,7 +20,7 @@ import graph, which is the question the frontier was standing in for.
 
 That last one is new and is the defect it was added for. Every Part A agent name
 resolved to the module Part A was replacing, while the three-layer framework was
-imported by no route and no worker. Logs and A2A artifacts showed Bodha, Sutra,
+imported by no route and no worker. Logs and A2A artifacts showed Sutra,
 Yukti, Vaada, Miti and Siddhi succeeding; none of them was running. The whole
 unit suite was green throughout, because no test of a module can ask whether a
 request handler can reach it.

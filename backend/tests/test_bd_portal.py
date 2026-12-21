@@ -982,12 +982,15 @@ async def test_a_board_result_is_never_returned_as_the_employers_site(
     assert resolved[0]["company_url"] is None
 
 
-def test_the_company_profile_word_range_meets_the_clients_own_guidance() -> None:
-    """The old range sat BELOW the client's stated floor, which is how a
-    researched profile came out reading like filler."""
+def test_the_company_profile_word_floor_follows_the_evidence() -> None:
+    """A fixed 120-word floor rejected every production draft of a company
+    with a modest web presence (2026-12-16, 2026-12-20). Rich evidence still
+    asks for the full paragraph; thin evidence asks for what it can carry."""
     from app.services import company_research
 
-    assert company_research.WORD_MIN >= 80
+    assert company_research.word_floor(0) == company_research.WORD_FLOOR_MIN == 40
+    assert company_research.word_floor(5_000) == company_research.WORD_FLOOR_MAX == 120
+    assert 40 < company_research.word_floor(600) < 120
     assert company_research.WORD_MAX >= 170
 
 
@@ -997,7 +1000,11 @@ def test_company_research_asks_the_sources_the_client_named() -> None:
     from app.services import company_research
 
     queries = " | ".join(
-        company_research._plan_queries("Acme Systems", "acme.example", "Fintech")
+        company_research._plan_queries(
+            company_research.CompanyFacts(
+                name="Acme Systems", website="acme.example", industry="Fintech"
+            )
+        )
     ).casefold()
     for expected in ("wikipedia", "news", "blog", "careers", "glassdoor", "ambitionbox"):
         assert expected in queries, expected
