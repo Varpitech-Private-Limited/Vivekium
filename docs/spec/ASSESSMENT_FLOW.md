@@ -6,7 +6,7 @@
 
 | Step | Where | Writes | Dispatches (after commit) |
 |---|---|---|---|
-| Apply | `POST /portal/jobs/{id}/apply` | the link, the application's six validation fields | `parse_resume`, the confirmation email |
+| Apply | `POST /portal/jobs/{id}/apply` | the link, a snapshot of the profile facts and the per-job answer (a complete profile is required) | `parse_resume`, the confirmation email |
 | Invite | `select-candidates`, the `change-status` hand move, the dashboard stage control, all through `services/assessment_invitations` | the `assessment_conversations` row (the invitation), the stage | `send_assessment_invitation`, `generate_candidate_questions` |
 | Questions | `workers/tasks_questions.py`, `services/assessment_questions/generate.py` | `candidate_questions` stamped with `questions_contract_digest`; coding keys in `coding_question_keys` | nothing |
 | Consent and rules | `GET/POST .../consent`, `GET /proctoring/config` | the consent act | nothing |

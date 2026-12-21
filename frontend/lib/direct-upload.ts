@@ -21,7 +21,8 @@ export type UploadKind =
   | "project-file"
   | "chat-attachment"
   | "kpi-file"
-  | "company-logo";
+  | "company-logo"
+  | "candidate-photo";
 
 export interface SignedUpload {
   url: string;

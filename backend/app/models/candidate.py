@@ -118,6 +118,17 @@ class Candidate(Base, UUIDPKMixin, CreatedAtMixin):
     # application snapshots this onto its own Profile.aspects_json.
     profile_form_json: Mapped[dict | None] = mapped_column(JSONB)
     profile_form_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: The candidate's own photo (owner 2026-12-21, migration 0155): a private
+    #: object, served only through the portal and the hiring team's candidate
+    #: route, never by URL.
+    photo_key: Mapped[str | None] = mapped_column(String(512))
+    photo_mime: Mapped[str | None] = mapped_column(String(40))
+    photo_uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def has_photo(self) -> bool:
+        return bool(self.photo_key)
+
     #: The candidate's MAIN resume — the one they upload and re-upload on their
     #: profile and reuse across applications (FR-6.2). Points at the Profile row
     #: that owns the file metadata, so nothing about resume storage changes.

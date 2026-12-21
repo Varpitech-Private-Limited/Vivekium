@@ -594,7 +594,7 @@ def validation_answers(
     were never asked" and "they did not answer" look identical when a row is
     simply missing, and only one of those is the candidate's doing.
     """
-    from app.services.application_validation import VALIDATION_FIELDS
+    from app.services.application_validation import VALIDATION_FIELDS, display_value
     from app.services.candidate_profile_form import profile_form_answers
 
     values = submitted if isinstance(submitted, dict) else {}
@@ -602,9 +602,7 @@ def validation_answers(
         {
             "key": field["key"],
             "question": field["label"],
-            "answer": (str(values.get(field["key"])).strip() or None)
-            if values.get(field["key"]) is not None
-            else None,
+            "answer": display_value(values.get(field["key"])),
             "group": "Application",
         }
         for field in VALIDATION_FIELDS

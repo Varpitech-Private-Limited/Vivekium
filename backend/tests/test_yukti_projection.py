@@ -122,7 +122,7 @@ def _all_lines() -> list[str]:
         "contract_digest": "d-now",
         "components_present": list(config.COMPONENTS),
         "validation_parts": {"ctc": "Above range", "notice": "Serving notice",
-                             "documents": "Some documents pending"},
+                             "documents": "Some documents available"},
         "last_attempt_failed": "model_unavailable",
     }
     lines: list[str] = []
@@ -170,12 +170,12 @@ def test_the_answers_line_uses_the_recruiter_columns_words() -> None:
     lines = projection.provenance_words(
         status="scored", failure_reason=None,
         provenance={"validation_parts": {"ctc": "Above range", "notice": "Immediate",
-                                         "documents": "All documents ready"}},
+                                         "documents": "All documents available"}},
         assessed=False, must_have_failed=False, weight_pct=70, applied=True,
     )
     assert (
         "Application answers: expected pay above range, available immediately "
-        "and all documents ready." in lines
+        "and all documents available." in lines
     )
 
 

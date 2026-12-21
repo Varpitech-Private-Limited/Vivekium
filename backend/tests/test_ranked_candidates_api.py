@@ -120,7 +120,7 @@ def test_every_recruiter_column_reaches_the_response_as_its_word(client, tenant_
         validation={
             "expected_ctc": "20,00,000",
             "notice_period": "30 days",
-            "document_readiness": application_validation.DOCUMENT_READINESS_OPTIONS[0],
+            "documents_available": list(application_validation.DOCUMENTS),
         },
         profile_form={"education": {"graduation": {"degree": "B.Tech"}}},
     )

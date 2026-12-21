@@ -6,6 +6,7 @@ import {
   Briefcase,
   ListChecks,
   MessagesSquare,
+  ShieldCheck,
   UserRound,
 } from "lucide-react";
 
@@ -100,6 +101,8 @@ export default function PortalLayout({
           badge: unreadMessages,
         },
         { href: "/portal/profile", label: "My Profile", icon: UserRound },
+        // Owner 2026-12-21: consents and a copy of your data, nothing else.
+        { href: "/portal/privacy", label: "Privacy Consent", icon: ShieldCheck },
       ]}
     >
       {children}

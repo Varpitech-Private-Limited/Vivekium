@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from tests.application_fixtures import VALIDATION_PAYLOAD
+from tests.application_fixtures import complete_profile
 from tests.candidate_session import close_candidate_session, create_candidate_session
 from tests.portal_fixtures import (
     drop_employer,
@@ -95,6 +96,7 @@ async def test_a_verified_applicant_takes_over_the_sourced_link(setting) -> None
     factory, employer, sessions = setting
     applicant = await create_candidate_session(factory, email_verified=True)
     sessions.append(applicant)
+    await complete_profile(factory, applicant.candidate_id)
     # Uploaded AFTER the applicant signed up, in a different letter case: the
     # sign-in link could not have found it, and the match is case-insensitive.
     old_record, link_id = await _sourced_record(
@@ -150,6 +152,7 @@ async def test_an_unverified_applicant_leaves_the_sourced_link_alone(setting) ->
     factory, employer, sessions = setting
     applicant = await create_candidate_session(factory, email_verified=False)
     sessions.append(applicant)
+    await complete_profile(factory, applicant.candidate_id)
     old_record, link_id = await _sourced_record(
         factory, employer, email=applicant.email
     )
@@ -180,6 +183,7 @@ async def test_a_sourced_link_on_the_applicants_own_record_converts_in_place(
     factory, employer, sessions = setting
     applicant = await create_candidate_session(factory, email_verified=False)
     sessions.append(applicant)
+    await complete_profile(factory, applicant.candidate_id)
     link_id = uuid.uuid4()
     await scalar(
         factory,

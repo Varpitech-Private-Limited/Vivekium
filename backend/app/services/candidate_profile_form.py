@@ -24,6 +24,8 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from app.services import application_validation
+
 FieldType = Literal[
     "text", "textarea", "date", "radio", "checkbox_group", "checkbox", "education_table"
 ]
@@ -121,17 +123,6 @@ EDUCATION_COLUMNS: tuple[tuple[str, str], ...] = (
     ("score", "Score / Grade / CGPA"),
 )
 
-NOTICE_PERIOD_OPTIONS: tuple[str, ...] = (
-    "Immediately Available (0 days)",
-    "Maximum of 15 Days",
-    "Maximum of 30 Days",
-    "Maximum of 45 Days",
-    "Maximum of 60 Days",
-    "Maximum of 90 Days",
-    "Other",
-)
-
-_AVAILABLE_FOR_VERIFICATION = ("Available for Verification", "Not Available")
 _YES_NO = ("Yes", "No")
 
 
@@ -182,12 +173,13 @@ FORM_SECTIONS: list[FormSection] = [
         "compensation",
         "Compensation & Availability",
         [
-            FormField("current_ctc", "Present or Last Drawn Annual CTC", display_no=26),
-            FormField("expected_ctc", "Expected Annual CTC", display_no=27),
-            FormField("notice_period", "Notice Period", "radio", display_no=28,
-                      options=NOTICE_PERIOD_OPTIONS),
-            FormField("notice_period_other", "If Other, please specify",
-                      hint="Only needed when Notice Period is set to Other."),
+            FormField("current_ctc", "Current CTC", display_no=26, required=True,
+                      hint="Annual fixed compensation in Indian rupees, for example 4,00,000."),
+            FormField("expected_ctc", "Expected CTC", display_no=27, required=True,
+                      hint="Annual, in Indian rupees."),
+            FormField("notice_period", "Notice period", "radio", display_no=28, required=True,
+                      options=application_validation.NOTICE_PERIOD_OPTIONS),
+            FormField("joining_date", "Earliest joining date", "date", required=True),
             FormField("shift_preference", "Shift Preference", "checkbox_group", display_no=29,
                       options=("Day Shift", "Night Shift", "Rotational Shift", "As per Requirement")),
             FormField("work_mode", "Preferred Work Mode", "checkbox_group", display_no=30,
@@ -204,23 +196,17 @@ FORM_SECTIONS: list[FormSection] = [
     ),
     FormSection(
         "documents",
-        "Document Availability & Onboarding Readiness",
+        "Document readiness",
         [
-            FormField("doc_aadhaar", "Original Aadhaar Card", "radio", display_no=33,
-                      options=_AVAILABLE_FOR_VERIFICATION),
-            FormField("doc_pf_account", "Provident Fund (PF) Account Number", "radio", display_no=34,
-                      options=("Available", "Not Available")),
-            FormField("doc_pay_slip", "Most Recent Pay Slip", "radio", display_no=35,
-                      options=_AVAILABLE_FOR_VERIFICATION),
-            FormField("doc_pan", "Do you have a PAN card?", "radio", display_no=36,
-                      hint="Yes or No only. Never enter the number.", options=_YES_NO),
-            FormField("doc_academic_certificates", "Original Academic Certificates (All levels)", "radio",
-                      display_no=37, options=_AVAILABLE_FOR_VERIFICATION),
+            # Owner 2026-12-21: one tick per document held, the names stored
+            # (never a level). The V-HINT facts read PAN, Aadhaar and PF/UAN
+            # from these ticks.
+            FormField(application_validation.DOCUMENTS_KEY, "Documents you have", "checkbox_group",
+                      display_no=33, options=application_validation.DOCUMENTS),
             FormField("resignation_acceptance",
                       "Can you submit your resignation letter acceptance copy or email upon issuing the offer letter?",
                       "radio", display_no=38, options=_YES_NO),
         ],
-        description="These responses indicate how quickly you can be onboarded once selected. Please answer accurately.",
     ),
     FormSection(
         "resume",
@@ -312,7 +298,9 @@ def clean_answers(raw: Any) -> dict[str, Any]:
         elif field.type == "checkbox_group":
             if isinstance(value, list):
                 chosen = [str(item) for item in value if str(item) in field.options]
-                if chosen:
+                # An empty document list is an answer (none held), so it is
+                # kept; for the other groups an empty list is no answer.
+                if chosen or key == application_validation.DOCUMENTS_KEY:
                     cleaned[key] = chosen
         elif field.type == "radio":
             text = str(value).strip() if value is not None else ""
@@ -349,7 +337,7 @@ def searchable_text(answers: dict[str, Any] | None) -> str:
         return ""
     parts: list[str] = []
     for key, value in answers.items():
-        if key.startswith("declaration") or key.startswith("doc_"):
+        if key.startswith("declaration") or key == application_validation.DOCUMENTS_KEY:
             continue
         if isinstance(value, str):
             parts.append(value)
@@ -401,10 +389,10 @@ def profile_form_answers(answers: dict[str, Any] | None) -> list[dict[str, Any]]
     because only one of them is the candidate's doing.
 
     Keys are prefixed `profile:` because this list is always shown alongside
-    `application_validation.VALIDATION_FIELDS`, and three keys genuinely
-    collide between the two questionnaires (`current_ctc`, `expected_ctc`,
-    `notice_period` — the application asks them again at apply time even
-    though the candidate already answered them on their profile). An
+    `application_validation.VALIDATION_FIELDS`, and the profile facts
+    (`current_ctc`, `expected_ctc`, `notice_period`, `joining_date`,
+    `documents_available`) appear in both: the application carries a snapshot
+    of them taken at apply time (owner 2026-12-21). An
     unprefixed key would duplicate a React list key and silently overwrite a
     dict entry keyed by field key; the prefix keeps the two questionnaires'
     answers distinct without renaming the underlying form field.
@@ -429,4 +417,6 @@ assert len(ALL_FIELDS) == sum(len(section.fields) for section in FORM_SECTIONS),
     "duplicate field key across profile-form sections"
 )
 assert "current_ctc" in ALL_FIELDS and "expected_ctc" in ALL_FIELDS
-assert "notice_period" in ALL_FIELDS
+assert set(application_validation.PROFILE_FACT_KEYS) <= set(ALL_FIELDS), (
+    "every profile fact the application snapshots must be asked on the profile"
+)

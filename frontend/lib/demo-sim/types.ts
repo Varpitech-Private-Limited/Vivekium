@@ -197,8 +197,7 @@ export interface DemoState extends WorkspaceState {
   notices: Notice[];
   emails: DemoEmail[];
   consents: Consent[];
-  candidateSettings: { emailUpdates: boolean; keepProfile: boolean; confirmedAt: string; nominee: string };
-  grievances: { id: string; topic: string; body: string; at: string }[];
+  candidateSettings: { emailUpdates: boolean; keepProfile: boolean; confirmedAt: string };
   leads: BDLead[];
   /** The Company Workspace's hiring pages. */
   hiring: HiringState;

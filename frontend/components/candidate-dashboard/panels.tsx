@@ -10,6 +10,7 @@
  * concluded independently.
  */
 
+import { CandidatePhoto } from "@/components/candidate-photo-card";
 import * as React from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 
@@ -107,6 +108,7 @@ export function ReadyPickProfilePanel({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
         <SheetHeader>
+          {row ? <CandidatePhoto candidateId={row.candidate_id} name={row.full_name} /> : null}
           <SheetTitle>Candidate Evidence</SheetTitle>
           <SheetDescription>
             {row?.full_name}

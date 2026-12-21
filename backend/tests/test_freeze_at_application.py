@@ -54,6 +54,7 @@ from app.main import app
 from app.models.job_skill_snapshot import SNAPSHOT_SOURCES
 from app.services import assessment_contract, assessment_invitations, hiring_pipeline
 from tests.application_fixtures import VALIDATION_PAYLOAD
+from tests.application_fixtures import complete_profile
 from tests.candidate_session import close_candidate_session, create_candidate_session
 from tests.portal_fixtures import (
     drop_employer,
@@ -93,6 +94,7 @@ async def world(monkeypatch):
     async def _candidate(name: str = "Freeze Applicant"):
         candidate = await create_candidate_session(factory, full_name=name)
         sessions.append(candidate)
+        await complete_profile(factory, candidate.candidate_id)
         return candidate
 
     try:

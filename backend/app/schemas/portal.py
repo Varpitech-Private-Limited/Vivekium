@@ -461,6 +461,9 @@ class BGVListOut(BaseModel):
     #: True while the candidate may still add another inquiry (the spec
     #: collects the previous TWO employers).
     can_add: bool
+    #: The candidate's own fresher-or-experienced answer, None when unanswered.
+    #: A fresher gets no verification section at all (owner 2026-12-21).
+    background: str | None = None
 
 
 class BGVConsentIn(BaseModel):

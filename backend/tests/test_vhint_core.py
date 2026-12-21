@@ -103,7 +103,7 @@ def test_a_must_have_not_shown_caps_the_phrase() -> None:
 def test_facts_compare_in_words() -> None:
     out = facts.compute(
         application={"expected_ctc": "12 LPA", "notice_period": "90 days", "current_ctc": None},
-        profile={"work_mode": ["Work From Home (WFH)"], "doc_pan": "Yes"},
+        profile={"work_mode": ["Work From Home (WFH)"], "documents_available": ["PAN card"]},
         pay_min_inr=None,
         pay_max_inr=1_000_000,
         joining_window_days=30,

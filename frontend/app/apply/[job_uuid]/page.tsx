@@ -13,12 +13,11 @@
 // and "Apply", mounted side by side so the candidate can re-read the JD
 // mid-application without losing a single answer (both panels stay mounted).
 //
-// ONE FORM, THE PORTAL'S. The Apply tab is `components/apply-form.tsx`, the
-// same component the portal's New Jobs dialog renders, posting
-// `application_source=external_link`. This page used to assemble a request of
-// its own with a name, a city, a mandatory age and gender and a forty-item
-// questionnaire; the server never needed any of it, and a second form is how
-// the two surfaces came to ask different things of the same person.
+// NO FORM ON THIS PAGE (owner 2026-12-21). The Apply tab signs a visitor in
+// or creates their candidate account (Google allowed), then sends them to
+// `/portal/apply/{job}`, where they complete their profile if it is not
+// complete and then submit `components/apply-form.tsx`. The job travels in the
+// address, so it is remembered through sign-in.
 //
 // NO STAFF ROUTE IS EVER TRIED. The job is read from the public route, then
 // (for a candidate whose session can see a job the public read cannot) from
@@ -26,15 +25,15 @@
 // fallback for a candidate page: it is a different audience's API.
 
 import * as React from "react";
-import { useParams } from "next/navigation";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import { AlertCircle, Clock, Loader2 } from "lucide-react";
 
 import { ApiError, apiGet } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { useAuth } from "@/lib/auth-context";
 import { useWakeOnIntent } from "@/lib/wake-on-intent";
 import { ApplyAuth } from "@/components/apply-auth";
-import { ApplyForm } from "@/components/apply-form";
+import { completeProfileHref } from "@/components/apply-form";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PublicNotice, PublicShell } from "@/components/public-shell";
@@ -224,6 +223,7 @@ function JdBlock({ title, value }: { title: string; value: unknown }) {
 
 export default function PublicApplyPage() {
   const params = useParams<{ job_uuid: string }>();
+  const router = useRouter();
   useWakeOnIntent();
   const jobUuid = params.job_uuid;
   const { user, loading: authLoading, refresh } = useAuth();
@@ -318,6 +318,15 @@ export default function PublicApplyPage() {
       active = false;
     };
   }, [isCandidate, authCheckVersion]);
+
+  // A confirmed candidate who opens the Apply tab goes to the portal, where
+  // the profile is completed first and the application is submitted.
+  const continueTo = job ? completeProfileHref(job.id) : null;
+  React.useEffect(() => {
+    if (tab === "apply" && candidateSessionVerified && continueTo) {
+      router.push(continueTo);
+    }
+  }, [tab, candidateSessionVerified, continueTo, router]);
 
   // ----- Render states -----
 
@@ -481,8 +490,7 @@ export default function PublicApplyPage() {
                 <Separator />
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-sm">
-                    Applying takes a resume and a few questions about your
-                    availability and expectations.
+                    Applying needs a candidate account and a complete profile.
                   </p>
                   <Button type="button" size="lg" onClick={() => setTab("apply")}>
                     Apply for this role
@@ -510,7 +518,7 @@ export default function PublicApplyPage() {
                 description={
                   user && !isCandidate
                     ? "You are signed in with a non-candidate account. Sign in with a candidate account to continue."
-                    : "Reading the job description needs no account. Signing in is only needed to submit."
+                    : "Sign in or create a candidate account. You then complete your profile and submit this application in your candidate portal."
                 }
               >
                 {checkingCandidateSession ? (
@@ -530,15 +538,12 @@ export default function PublicApplyPage() {
               </Section>
             ) : (
               <Section
-                title="Your application"
-                description="Your answers are kept if you switch back to the job description."
+                title="Opening your application"
+                description="Your profile and this application are completed in your candidate portal."
               >
-                <ApplyForm
-                  jobId={job.id}
-                  jobTitle={job.title}
-                  companyName={companyName}
-                  source="external_link"
-                />
+                <Button asChild>
+                  <a href={continueTo ?? "/portal"}>Continue</a>
+                </Button>
               </Section>
             )}
           </TabsContent>

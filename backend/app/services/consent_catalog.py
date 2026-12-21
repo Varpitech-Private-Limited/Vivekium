@@ -71,6 +71,10 @@ STAGE_REGISTRATION = "A"
 SOURCE_REGISTRATION = "registration"
 SOURCE_PORTAL = "portal"
 
+#: What an act decided (migration 0155). Every act before it was an acceptance.
+DECISION_ACCEPTED = "accepted"
+DECISION_REJECTED = "rejected"
+
 
 @dataclass(frozen=True)
 class ConsentItem:
@@ -127,6 +131,18 @@ CONSENT_ITEMS: tuple[ConsentItem, ...] = (
             "decisions."
         ),
     ),
+    # Optional, so it never holds a profile hostage; required by the BGV
+    # routes, which answer 409 until it stands (owner, 2026-12-21).
+    ConsentItem(
+        key="hr_contact_dpdp",
+        stage=STAGE_REGISTRATION,
+        required=False,
+        text=(
+            "I consent to the platform contacting my previous employers' HR "
+            "teams for employment verification."
+        ),
+        version=2,
+    ),
 )
 
 ITEMS_BY_KEY: dict[str, ConsentItem] = {item.key: item for item in CONSENT_ITEMS}
@@ -143,14 +159,15 @@ ITEMS_BY_KEY: dict[str, ConsentItem] = {item.key: item for item in CONSENT_ITEMS
 #: 2026-09-25), so asking for the consent would be asking permission for
 #: something the product does not do.
 #:
-#: The five Stage B items were asked one tick each before the assessment and
-#: are replaced by the single agreement to the Terms (owner, 2026-12-21).
+#: Four of the five Stage B items were asked one tick each before the
+#: assessment and are replaced by the single agreement to the Terms (owner,
+#: 2026-12-21). The fifth, contacting previous employers' HR teams, is its own
+#: purpose: it moved to Privacy Consent, where the candidate accepts or rejects it.
 RETIRED_KEYS: dict[str, str] = {
     "cross_employer_evidence_reuse": "2026-09-25",
     "job_scoped_assessment_data": "2026-12-21",
     "bgv_portability": "2026-12-21",
     "accuracy_declaration": "2026-12-21",
-    "hr_contact_dpdp": "2026-12-21",
     "statutory_identifier_verification": "2026-12-21",
 }
 
@@ -260,9 +277,31 @@ async def items_for(
             )
         ).all()
     }
+    # The latest act per item says whether a consent with no standing row was
+    # rejected or simply never asked.
+    latest = {
+        row[0]: (row[1], row[2])
+        for row in (
+            await session.execute(
+                text(
+                    "SELECT DISTINCT ON (item_key) item_key, decision, recorded_at "
+                    "FROM candidate_consent_events WHERE candidate_id = :cid "
+                    "ORDER BY item_key, recorded_at DESC, id DESC"
+                ),
+                {"cid": str(candidate_id)},
+            )
+        ).all()
+    }
     payload: list[dict[str, Any]] = []
     for item in CONSENT_ITEMS:
         consented_at, consented_version = rows.get(item.key, (None, None))
+        last_decision, decided_at = latest.get(item.key, (None, None))
+        if consented_at is not None:
+            decision, decided_at = DECISION_ACCEPTED, consented_at
+        elif last_decision == DECISION_REJECTED:
+            decision = DECISION_REJECTED
+        else:
+            decision, decided_at = None, None
         payload.append(
             {
                 "key": item.key,
@@ -273,9 +312,58 @@ async def items_for(
                 "consented_at": consented_at,
                 "consented_version": consented_version,
                 "wording_current": consented_version == item.version,
+                "decision": decision,
+                "decided_at": decided_at,
             }
         )
     return payload
+
+
+async def reject_item(
+    session: AsyncSession,
+    *,
+    candidate_id: uuid.UUID,
+    key: str,
+    source: str,
+) -> None:
+    """Record that the candidate REJECTED one item (owner 2026-12-21).
+
+    The standing row is removed, so every reader of `candidate_consents` (the
+    profile gate, the BGV record, the Executive Profile) sees the consent no
+    longer stands. The act is appended with `decision = rejected` and the
+    wording in force, the same record an acceptance leaves.
+    """
+    if key not in ITEMS_BY_KEY:
+        raise ValueError(f"unknown consent item key: {key!r}")
+    item = ITEMS_BY_KEY[key]
+    await session.execute(
+        text(
+            "DELETE FROM candidate_consents "
+            "WHERE candidate_id = :cid AND item_key = :key"
+        ),
+        {"cid": str(candidate_id), "key": key},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO candidate_consent_events "
+            "(id, candidate_id, item_key, stage, source, item_version, "
+            "consent_text, text_sha256, recorded_at, decision) "
+            "VALUES (:id, :cid, :key, :stage, :source, :version, "
+            ":body, :digest, :now, :decision)"
+        ),
+        {
+            "id": str(uuid.uuid4()),
+            "cid": str(candidate_id),
+            "key": key,
+            "stage": item.stage,
+            "source": source,
+            "version": item.version,
+            "body": item.text,
+            "digest": text_digest(item),
+            "now": datetime.now(timezone.utc),
+            "decision": DECISION_REJECTED,
+        },
+    )
 
 
 async def history_for(
@@ -291,7 +379,7 @@ async def history_for(
         await session.execute(
             text(
                 "SELECT item_key, stage, source, item_version, consent_text, "
-                "text_sha256, recorded_at FROM candidate_consent_events "
+                "text_sha256, recorded_at, decision FROM candidate_consent_events "
                 "WHERE candidate_id = :cid ORDER BY recorded_at DESC, id"
             ),
             {"cid": str(candidate_id)},
@@ -306,9 +394,37 @@ async def history_for(
             "text": row[4],
             "text_sha256": row[5],
             "recorded_at": row[6],
+            "decision": row[7],
         }
         for row in rows
     ]
+
+
+async def stands(
+    session: AsyncSession, candidate_id: uuid.UUID, key: str
+) -> bool:
+    """Whether the candidate's consent to `key` stands right now. A rejected
+    consent has no standing row (`reject_item`), so it reads False here, which
+    is what every reader acting on that purpose asks."""
+    if key not in ITEMS_BY_KEY:
+        raise ValueError(f"unknown consent item key: {key!r}")
+    return (
+        await session.execute(
+            text(
+                "SELECT 1 FROM candidate_consents "
+                "WHERE candidate_id = :cid AND item_key = :key"
+            ),
+            {"cid": str(candidate_id), "key": key},
+        )
+    ).first() is not None
+
+
+#: The consent that lets hiring teams see the candidate's photos, videos and
+#: verification records, and the one that lets the platform contact previous
+#: employers' HR teams. Named once for their readers.
+MEDIA_AND_RECORDS_KEY = "media_and_records_access"
+HR_CONTACT_KEY = "hr_contact_dpdp"
+PROFILE_RETENTION_KEY = "profile_retention"
 
 
 async def stage_a_missing(

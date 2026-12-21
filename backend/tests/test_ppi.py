@@ -247,7 +247,7 @@ def _complete() -> dict:
         "expected_ctc": "26 LPA",
         "notice_period": "60 days",
         "joining_date": "2026-09-01",
-        "document_readiness": "All documents ready",
+        "documents_available": ["PAN card"],
         "role_interest": "I want to work on larger distributed systems at scale.",
     }
 
@@ -256,8 +256,8 @@ def test_a_complete_submission_has_nothing_missing() -> None:
     assert av.missing_fields(_complete()) == []
 
 
-@pytest.mark.parametrize("key", av.MANDATORY_KEYS)
-def test_every_field_is_mandatory(key) -> None:
+@pytest.mark.parametrize("key", [field["key"] for field in av.APPLICATION_FIELDS])
+def test_every_application_field_is_mandatory(key) -> None:
     payload = _complete()
     payload.pop(key)
     assert av.missing_fields(payload)

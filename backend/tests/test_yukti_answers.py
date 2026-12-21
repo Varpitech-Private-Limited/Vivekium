@@ -28,10 +28,17 @@ def test_every_notice_option_reads_through_its_bucket(option: str) -> None:
     assert answers.words({"notice_period": option}, None) == {config.VALIDATION_NOTICE: bucket}
 
 
-@pytest.mark.parametrize("option", application_validation.DOCUMENT_READINESS_OPTIONS)
-def test_every_document_option_matches_the_form(option: str) -> None:
-    got = answers.words({"document_readiness": f"  {option.upper()} "}, None)
-    assert got == {config.VALIDATION_DOCUMENTS: option}
+@pytest.mark.parametrize(
+    ("ticked", "word"),
+    [
+        (list(application_validation.DOCUMENTS), "All documents available"),
+        (["PAN card"], "Some documents available"),
+        ([], "No documents available"),
+    ],
+)
+def test_the_ticked_documents_become_a_word(ticked: list, word: str) -> None:
+    got = answers.words({application_validation.DOCUMENTS_KEY: ticked}, None)
+    assert got == {config.VALIDATION_DOCUMENTS: word}
 
 
 @pytest.mark.parametrize("validation", [None, {}, "not a dict", []])
@@ -41,7 +48,7 @@ def test_no_answers_is_no_words(validation) -> None:
 
 def test_unparseable_answers_are_absent() -> None:
     got = answers.words(
-        {"expected_ctc": "negotiable", "notice_period": "", "document_readiness": "soon"},
+        {"expected_ctc": "negotiable", "notice_period": "", "documents_available": "soon"},
         RANGE,
     )
     assert dict(got) == {}

@@ -619,7 +619,7 @@ export interface ValidationAnswer {
    *  because "never asked" and "did not answer" look identical when a row is
    *  simply missing and only one of them is the candidate's doing. */
   answer: string | null;
-  /** "Application" for the six mandatory fields, or the profile form's own
+  /** "Application" for the application snapshot fields, or the profile form's own
    *  section title (e.g. "Work Experience") for the 38 profile items. Used
    *  only to group the modal into readable sections. */
   group?: string;
@@ -1392,6 +1392,8 @@ export interface BgvList {
   inquiries: BgvInquiry[];
   shareable_tenants: BgvShareableTenant[];
   can_add: boolean;
+  /** "fresher", "experienced", or null when not answered yet. */
+  background?: string | null;
 }
 
 // ── The single-mode assessment (2026-09-24, Appendix B section 1) ────────────
@@ -1426,6 +1428,10 @@ export interface ConsentItemStatus extends ConsentCatalogueItem {
   consented_at: string | null;
   consented_version: number | null;
   wording_current: boolean;
+  /** The candidate's standing answer (owner 2026-12-21): accepted, rejected,
+   *  or null when never answered. */
+  decision?: "accepted" | "rejected" | null;
+  decided_at?: string | null;
 }
 
 /** The assessment's consent terms, exactly as the server will stamp them.

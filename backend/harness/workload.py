@@ -69,24 +69,33 @@ class WorkloadError(RuntimeError):
     """A workload step cannot run, with the step and the reason named."""
 
 
-#: A complete, passing answer to the six mandatory application fields (spec 7),
-#: built FROM `application_validation` rather than hand-copied, so a seventh
-#: mandatory field breaks the harness loudly instead of leaving it asserting a
-#: six-field contract that no longer exists. `tests/application_fixtures.py`
-#: makes the same choice for the same reason.
+#: The per-job answer an application posts. The profile facts come from My
+#: Profile (`PROFILE_FORM` below); `tests/application_fixtures.py` matches.
 VALIDATION_PAYLOAD = json.dumps(
     {
-        "current_ctc": "18,00,000",
-        "expected_ctc": "24,00,000",
-        "notice_period": application_validation.NOTICE_PERIOD_OPTIONS[2],
-        "joining_date": "2026-11-03",
-        "document_readiness": application_validation.DOCUMENT_READINESS_OPTIONS[0],
         "role_interest": (
             "The role pairs platform work with direct product ownership, which "
             "is the combination I have been looking for."
         ),
     }
 )
+
+#: A complete My Profile (owner 2026-12-21: applying needs one). The profile
+#: facts every application snapshots are answered here, once.
+PROFILE_FORM = {
+    "answers": {
+        "current_city": "Pune",
+        "total_experience": "4 Years",
+        "current_ctc": "18,00,000",
+        "expected_ctc": "24,00,000",
+        "notice_period": application_validation.NOTICE_PERIOD_OPTIONS[2],
+        "joining_date": "2026-11-03",
+        application_validation.DOCUMENTS_KEY: list(application_validation.DOCUMENTS),
+        "declaration_accepted": True,
+        "declaration_full_name": "Harness Candidate",
+    },
+    "consent_keys": ["profile_retention", "media_and_records_access"],
+}
 
 
 class Application:
@@ -303,6 +312,9 @@ def _create_job(app_client: Application, ctx: ScenarioContext) -> None:
 def _apply_to_job(app_client: Application, ctx: ScenarioContext) -> None:
     app_client.as_candidate()
     job = ctx.world.id("job")
+    app_client.request(
+        ctx, "complete_profile", "PUT", f"{V1}/portal/me/profile-form", json=PROFILE_FORM
+    )
     observed = app_client.request(
         ctx,
         "apply_to_job",

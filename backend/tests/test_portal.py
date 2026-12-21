@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import select, text
 from app.services.resume_storage import ResumeAsset
-from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION
+from tests.application_fixtures import COMPLETE_PROFILE, VALIDATION_PAYLOAD as _VALIDATION
 from tests.direct_upload_fixtures import FakeUploads
 
 
@@ -33,7 +33,8 @@ def _asset(url: str) -> ResumeAsset:
 
 
 #: What the seeded candidate has on My Profile. The application snapshots it.
-_PROFILE_FORM = {"current_city": "Pune", "declaration_full_name": "Open Applicant"}
+# Applying needs a complete profile (owner 2026-12-21).
+_PROFILE_FORM = {**COMPLETE_PROFILE, "current_city": "Pune", "declaration_full_name": "Open Applicant"}
 
 
 
@@ -67,6 +68,7 @@ async def _seed(factory, fx: _Fixture) -> None:
     from app.core.db import superadmin_scope
     from app.models import Candidate, Job, JobStatus, Role, Tenant, User
     from app.models.enums import UserStatus
+    from app.services import consent_catalog
 
     now = datetime.now(timezone.utc)
     async with factory() as s:
@@ -88,6 +90,10 @@ async def _seed(factory, fx: _Fixture) -> None:
                               status=JobStatus.ratified, ratified_at=now))
                 await s.flush()
                 fx.cand_id = cand.id
+                await consent_catalog.record_items(
+                    s, candidate_id=cand.id, keys=consent_catalog.STAGE_A_KEYS,
+                    source=consent_catalog.SOURCE_REGISTRATION,
+                )
 
 
 async def _cleanup(factory, fx: _Fixture) -> None:

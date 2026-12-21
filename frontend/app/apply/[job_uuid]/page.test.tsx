@@ -174,5 +174,16 @@ describe("the public JD's header and facts", () => {
     const logo = await screen.findByRole("img", { name: "Straft Studio logo" });
     expect(logo.getAttribute("src")).toBe("https://cdn.example.com/l.png");
     expect(screen.queryByText("SS")).toBeNull();
+// Owner 2026-12-21: a signed-out visitor never sees the application form here.
+describe("the Apply tab for a signed-out visitor", () => {
+  it("asks them to sign in and renders no application form", async () => {
+    http.apiGet.mockResolvedValueOnce({ id: "job-1", title: "Data Engineer", jd_json: {} });
+    render(<PublicApplyPage />);
+    await screen.findByRole("heading", { level: 1, name: "Data Engineer" });
+    fireEvent.click(screen.getByRole("button", { name: /apply for this role/i }));
+    expect(screen.getByText("Sign in to apply")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
+    expect(screen.queryByText(/current ctc/i)).toBeNull();
+    expect(screen.queryByText(/document readiness/i)).toBeNull();
   });
 });

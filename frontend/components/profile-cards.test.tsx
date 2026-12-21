@@ -27,7 +27,6 @@ vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast }) }));
 
 import { ApiError } from "@/lib/api";
 import { ConsentRenewalCard } from "./consent-renewal-card";
-import { ConsentHistoryCard } from "./consent-history-card";
 
 afterEach(() => {
   cleanup();
@@ -60,69 +59,5 @@ describe("keep my profile", () => {
     expect(await screen.findByText("Thank you. Your profile will be kept.")).toBeTruthy();
     expect(await screen.findByText("Your profile is active.")).toBeTruthy();
     expect(http.apiGet).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("my consents", () => {
-  it("shows the whole catalogue and the verbatim history, with no version or digest", async () => {
-    http.apiGet.mockResolvedValue({
-      items: [
-        {
-          key: "privacy",
-          stage: "A",
-          text: "I agree to the privacy policy.",
-          version: "2026-09-01",
-          required: true,
-          consented_at: "2026-09-02T00:00:00+00:00",
-          consented_version: "2026-08-01",
-          wording_current: false,
-        },
-        {
-          key: "cross_employer_reuse",
-          stage: "B",
-          text: "Evidence may be reused across employers.",
-          version: "2026-09-01",
-          required: false,
-          consented_at: null,
-          consented_version: null,
-          wording_current: false,
-        },
-      ],
-      history: [
-        {
-          key: "privacy",
-          stage: "A",
-          source: "registration",
-          version: "2026-08-01",
-          text: "I agreed to the old privacy wording.",
-          text_sha256: "abc123digest",
-          recorded_at: "2026-09-02T00:00:00+00:00",
-        },
-        {
-          key: "privacy",
-          stage: "A",
-          source: "registration",
-          version: null,
-          text: null,
-          text_sha256: null,
-          recorded_at: "2026-01-02T00:00:00+00:00",
-        },
-      ],
-    });
-    const { container } = render(<ConsentHistoryCard />);
-    expect(await screen.findByText("I agree to the privacy policy.")).toBeTruthy();
-    expect(screen.getByText("Evidence may be reused across employers.")).toBeTruthy();
-    expect(screen.getByText(/not agreed/i)).toBeTruthy();
-    expect(screen.getByText(/wording has changed since you agreed/i)).toBeTruthy();
-    expect(screen.getByText("I agreed to the old privacy wording.")).toBeTruthy();
-    expect(screen.getByText(/exact wording was not recorded/i)).toBeTruthy();
-    expect(container.textContent).not.toContain("abc123digest");
-    expect(container.textContent).not.toContain("2026-08-01");
-  });
-
-  it("says a failed load rather than showing an empty record", async () => {
-    http.apiGet.mockRejectedValue(new ApiError(500, { detail: "Internal error" }));
-    render(<ConsentHistoryCard />);
-    expect(await screen.findByText(/could not be loaded/i)).toBeTruthy();
   });
 });

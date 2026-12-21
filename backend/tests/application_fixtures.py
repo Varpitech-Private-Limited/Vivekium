@@ -35,19 +35,59 @@ import json
 
 from app.services import application_validation
 
-#: A complete, passing answer to all six mandatory application fields (spec §7).
-#: `role_interest` is comfortably over ROLE_INTEREST_MIN_CHARS -- a shorter one
-#: is rejected, which is itself asserted separately.
+#: The per-job answer an application posts (owner 2026-12-21). The profile
+#: facts (pay, notice, joining date, documents) are copied from My Profile by
+#: the server and are not posted. `role_interest` is comfortably over
+#: ROLE_INTEREST_MIN_CHARS; a shorter one is rejected, asserted separately.
 VALIDATION_PAYLOAD: str = json.dumps(
     {
-        "current_ctc": "18,00,000",
-        "expected_ctc": "24,00,000",
-        "notice_period": application_validation.NOTICE_PERIOD_OPTIONS[2],
-        "joining_date": "2026-09-01",
-        "document_readiness": application_validation.DOCUMENT_READINESS_OPTIONS[0],
         "role_interest": (
             "The role pairs platform work with direct product ownership, which "
             "is the combination I have been looking for."
         ),
     }
 )
+
+#: A COMPLETE My Profile: every required answer, including the profile facts
+#: every application snapshots. Applying is refused without it.
+COMPLETE_PROFILE: dict = {
+    "current_city": "Pune",
+    "total_experience": "4 Years",
+    "current_ctc": "18,00,000",
+    "expected_ctc": "24,00,000",
+    "notice_period": application_validation.NOTICE_PERIOD_OPTIONS[2],
+    "joining_date": "2026-09-01",
+    application_validation.DOCUMENTS_KEY: [
+        application_validation.DOCUMENT_AADHAAR,
+        application_validation.DOCUMENT_PAN,
+    ],
+    "declaration_accepted": True,
+    "declaration_full_name": "Test Candidate",
+}
+
+
+async def complete_profile(factory, candidate_id, **overrides) -> dict:
+    """Give a candidate a complete My Profile and the registration consent,
+    written on a fresh connection, so the apply gate passes. Returns the form."""
+    from app.core.db import superadmin_scope
+    from app.services import consent_catalog
+    from sqlalchemy import text
+
+    form = {**COMPLETE_PROFILE, **overrides}
+    async with factory() as session:
+        async with session.begin():
+            async with superadmin_scope(session):
+                await session.execute(
+                    text(
+                        "UPDATE candidates SET profile_form_json = CAST(:form AS jsonb), "
+                        "consent_databank = true WHERE id = :c"
+                    ),
+                    {"form": json.dumps(form), "c": str(candidate_id)},
+                )
+                await consent_catalog.record_items(
+                    session,
+                    candidate_id=candidate_id,
+                    keys=consent_catalog.STAGE_A_KEYS,
+                    source=consent_catalog.SOURCE_REGISTRATION,
+                )
+    return form

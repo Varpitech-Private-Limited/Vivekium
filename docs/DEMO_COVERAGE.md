@@ -23,7 +23,7 @@ This table lists every real page and the demo page that stands in for it. `node 
 | `/portal/assessments/[link_id]` | built | `/demo-sim/candidate/assessment/[id]` | Consent, Join and Stay questions, scripted conversation, completion |
 | `/portal/messages` | built | `/demo-sim/candidate/messages` | Conversations with scripted company replies |
 | `/portal/updates` | built | `/demo-sim/candidate/updates` | Notifications, read and unread |
-| `/portal/profile` | built | `/demo-sim/candidate/profile` | Resume, every profile section, background verification. Account, theme, retention and deletion are in `/demo-sim/candidate/settings`; consents, data copy, nominee and requests are in `/demo-sim/candidate/privacy` |
+| `/portal/profile` | built | `/demo-sim/candidate/profile` | Resume, every profile section, background verification. Account, theme, retention and deletion are in `/demo-sim/candidate/settings`; consents and the data copy are in `/demo-sim/candidate/privacy` (Privacy Consent) |
 | `/apply/[job_uuid]` | built | `/demo-sim/candidate/jobs/[id]` | JD, company, resume step, confirm and submit |
 | `/assessments/invite/[token]` | built | `/demo-sim/candidate/assessment/[id]` | The link in the Action needed email opens the assessment |
 | `/keep-profile/[token]` | built | `/demo-sim/candidate/settings` | Keep my profile, and confirm again today |
@@ -91,7 +91,7 @@ The demo adds `/demo-sim/company/emails`, the inbox of whoever is viewing.
 | `/employers/[slug]` | public | | As above |
 | `/insights` | public | | Reading only |
 | `/investment` | public | | Reading only |
-| `/privacy` | built | `/demo-sim/candidate/privacy` | The notice in short form, with the candidate's own choices |
+| `/portal/privacy` | built | `/demo-sim/candidate/privacy` | Privacy Consent: Accept or Reject per consent, and a PDF copy of the candidate's data |
 | `/report` | public | | Reading only |
 | `/terms` | public | | Legal text that applies to the real service only |
 | `/why` | public | | Reading only |

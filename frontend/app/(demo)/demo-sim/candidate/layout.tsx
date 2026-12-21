@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { BellRing, Briefcase, ListChecks, Mail, MessagesSquare, Settings, ShieldCheck, UserRound } from "lucide-react";
+import { BellRing, Briefcase, ListChecks, MessagesSquare, Settings, ShieldCheck, UserRound } from "lucide-react";
 
 import { EmptyState, MAIN_CONTENT_ID } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
@@ -56,9 +56,8 @@ export default function CandidateLayout({ children }: { children: React.ReactNod
           { href: `${ROOT}/applications`, label: "Applied Jobs", icon: ListChecks },
           { href: `${ROOT}/updates`, label: "Updates", icon: BellRing, badge: state.notices.filter((n) => n.to === candidate.id && !n.read).length },
           { href: `${ROOT}/messages`, label: "Messages", icon: MessagesSquare, badge: state.threads.filter((t) => t.candidateId === candidate.id && t.unreadByCandidate).length },
-          { href: `${ROOT}/emails`, label: "Emails", icon: Mail, badge: state.emails.filter((e) => e.to === email && !e.read).length },
           { href: `${ROOT}/profile`, label: "My Profile", icon: UserRound },
-          { href: `${ROOT}/privacy`, label: "Privacy and consent", icon: ShieldCheck },
+          { href: `${ROOT}/privacy`, label: "Privacy Consent", icon: ShieldCheck },
           { href: `${ROOT}/settings`, label: "Settings", icon: Settings },
         ]}
       >

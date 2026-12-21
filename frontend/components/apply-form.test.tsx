@@ -33,9 +33,7 @@ function context(overrides: Partial<ApplyContext> = {}): ApplyContext {
     resume: { has_resume: true, filename: "main.pdf" } as ApplyContext["resume"],
     profile_complete: true,
     profile_missing: [],
-    validation_fields: [],
-    validation_intro: "",
-    validation_values: {},
+    application_fields: [],
     ...overrides,
   };
 }
@@ -123,6 +121,20 @@ describe("submitting", () => {
     fireEvent.click(await screen.findByRole("button", { name: /submit application/i }));
     expect(await screen.findByText("You have already applied to this role")).toBeTruthy();
     expect(http.apiGet).toHaveBeenLastCalledWith("/portal/jobs/job-1/apply-context");
+  });
+});
+
+describe("an incomplete profile", () => {
+  it("renders no form and sends the candidate to complete their profile for this job", async () => {
+    http.apiGet.mockResolvedValue(
+      context({ profile_complete: false, profile_missing: ["Current CTC", "Your consent"] }),
+    );
+    render(<ApplyForm jobId="job-1" jobTitle="Data Engineer" source="direct" />);
+    expect(await screen.findByText("Complete your profile to apply")).toBeTruthy();
+    expect(screen.getByText(/Current CTC, Your consent/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
+    const link = screen.getByRole("link", { name: /complete your profile/i });
+    expect(link.getAttribute("href")).toBe("/portal/apply/job-1");
   });
 });
 

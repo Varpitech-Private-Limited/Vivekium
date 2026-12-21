@@ -305,7 +305,7 @@ interface ValidationField {
   key: string;
   label: string;
   value: string | null;
-  /** "Application" for the six mandatory fields (the default when absent, for
+  /** "Application" for the application snapshot fields (the default when absent, for
    *  reports written before the profile questionnaire was added here), or the
    *  candidate profile form's own section title for the 38 profile items. */
   group?: string;
@@ -530,7 +530,7 @@ function ValidationSection({ validation }: { validation: ValidationBlock }) {
   const facts = fields.filter((field) => field.key !== "role_interest");
   const interest = fields.find((field) => field.key === "role_interest")?.value;
 
-  // Grouped by "Application" (the six mandatory fields) then the candidate
+  // Grouped by "Application" (the application snapshot) then the candidate
   // profile form's own sections (the 38 profile items), in first-appearance
   // order, so the section reads as two questionnaires rather than one long
   // grid once the profile answers are included.
