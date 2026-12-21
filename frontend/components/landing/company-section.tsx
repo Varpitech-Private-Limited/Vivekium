@@ -54,7 +54,7 @@ export function CompanySection() {
       <Band id="about-varpitech" tone="canvas" labelledBy="company-title">
         <BandHeading as="h1" id="company-title" title="Varpitech Private Limited">
           <p>
-            A Hyderabad company that builds products to help businesses see their people as Human Intelligence. Every
+            A company that builds products to help businesses see their people as Human Intelligence. Every
             business runs on what its people know, can do and are willing to learn. We use Applied AI to help an
             organisation understand its Human Intelligence, acquire the right Human Intelligence for what the business
             needs next, and use it well.

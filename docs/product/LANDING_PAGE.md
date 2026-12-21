@@ -27,7 +27,7 @@ Varpitech is the company; Humalligence is its People & Business Solutions Lab (n
 
 Every page has the same header and footer.
 
-- **Header:** Home; Product (Why Vivekium, How Vivekium Works, V-HINT Analysis, Humalligence, Plans & Pricing); Company (Varpitech, Insights, Clients); Start (Book Demo, Login). The menus are native disclosures: they open from the keyboard and without JavaScript. No registration link and no separate portal logins.
+- **Header (owner, 2026-12-22):** one flat row, Why, V-HINT Analysis, Company, Plans & Pricing, then Log in and Book Demo; on a phone the same links behind one button. No drop-down menus. Humalligence, Insights, Clients and How Vivekium Works are linked from the footer. No registration link and no separate portal logins.
 - **Footer:** Product, Company, Get Started (Book Demo, Login), Legal (Privacy & Refund Policy, Terms).
 
 | Page | Sections, in order |
