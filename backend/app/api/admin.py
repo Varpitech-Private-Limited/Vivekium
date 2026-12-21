@@ -135,7 +135,7 @@ def _tenant_out(tenant: Tenant, client: User | None, staff_count: int = 0) -> Te
 async def create_tenant(
     body: TenantCreateIn,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> TenantCreateOut:
     """Onboard a client company and its Client Company Admin account.
 
@@ -260,7 +260,7 @@ async def delete_tenant(
                     "irreversible action.",
     ),
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> TenantDeleteOut:
     """Delete a company, which ARCHIVES it (W-43): hidden, users locked out,
     open jobs closed, invoices and ledger kept, candidates kept on this tenant
@@ -327,7 +327,7 @@ async def _load_bd_user(session: AsyncSession, user_id: uuid.UUID) -> User:
 
 @router.get("/bd-users", response_model=list[BDUserOut])
 async def list_bd_users(
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> list[BDUserOut]:
     """Every Business Development account, newest last."""
     rows = (
@@ -346,7 +346,7 @@ async def list_bd_users(
 async def create_bd_user(
     body: BDUserCreateIn,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> BDUserOut:
     """Reserve a Business Development account for an email address.
 
@@ -397,7 +397,7 @@ async def update_bd_user(
     bd_user_id: uuid.UUID,
     body: BDUserUpdateIn,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> BDUserOut:
     """Edit a BD user's details, or disable / re-enable the account.
 
@@ -479,7 +479,7 @@ async def delete_bd_user(
                     "confirm this irreversible action.",
     ),
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> BDUserDeleteOut:
     """Permanently remove a Business Development account.
 
@@ -541,7 +541,7 @@ async def list_audit_log(
     tenant_id: uuid.UUID | None = Query(default=None),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=1000),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> list[AuditLogOut]:
     # `id` in the ORDER BY makes it total: audit rows written in the same
     # millisecond would otherwise be free to swap between pages.
@@ -561,7 +561,7 @@ async def list_audit_log(
 
 @router.get("/llm/stats")
 async def llm_stats(
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> dict:
     """Per-model and per-credential health, latency, tokens and estimated cost.
 
@@ -614,7 +614,7 @@ async def assessment_cost_summary(
         description="Calendar month as YYYY-MM in UTC. Defaults to the current one.",
         pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
     ),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> dict:
     """What assessments cost the platform this month: total, average, per client.
 
@@ -705,7 +705,7 @@ async def transfer_super_admin(
     tenant_id: uuid.UUID,
     body: SuperAdminTransferIn,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> dict:
     """Move the Client Super Admin seat to another member of the same tenant.
 

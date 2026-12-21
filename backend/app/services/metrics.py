@@ -88,29 +88,28 @@ async def candidate_stagnation_rate(
     it to a reader's jobs: a predicate over `jobs j`, and its parameters.
     """
     now = now or datetime.now(timezone.utc)
-    rows = (
+    total, stale = (
         await session.execute(
             sql_text(
-                "SELECT status, status_updated_at, created_at "
-                "FROM job_candidate_links "
-                "WHERE tenant_id = :tid AND archived_at IS NULL "
-                "AND status NOT IN ('rejected', 'joined') "
-                f"AND job_id IN (SELECT j.id FROM jobs j WHERE {jobs[0]})"
+                "SELECT count(*), count(*) FILTER (WHERE "
+                "COALESCE(l.status_updated_at, l.created_at) "
+                "< COALESCE(s.entered_before, CAST(:default_before AS timestamptz))) "
+                "FROM job_candidate_links l "
+                "LEFT JOIN unnest(CAST(:stages AS text[]), CAST(:befores AS timestamptz[])) "
+                "AS s(stage, entered_before) ON s.stage = l.status "
+                "WHERE l.tenant_id = :tid AND l.archived_at IS NULL "
+                "AND l.status NOT IN ('rejected', 'joined') "
+                f"AND l.job_id IN (SELECT j.id FROM jobs j WHERE {jobs[0]})"
             ),
-            {**jobs[1], "tid": str(tenant_id)},
+            {
+                **jobs[1],
+                "tid": str(tenant_id),
+                "stages": list(STAGE_STALE_THRESHOLD_DAYS),
+                "befores": [now - timedelta(days=d) for d in STAGE_STALE_THRESHOLD_DAYS.values()],
+                "default_before": now - timedelta(days=DEFAULT_STALE_THRESHOLD_DAYS),
+            },
         )
-    ).mappings().all()
-
-    stale = 0
-    for row in rows:
-        entered = row["status_updated_at"] or row["created_at"]
-        threshold = STAGE_STALE_THRESHOLD_DAYS.get(
-            row["status"], DEFAULT_STALE_THRESHOLD_DAYS
-        )
-        if entered is not None and (now - entered) > timedelta(days=threshold):
-            stale += 1
-
-    total = len(rows)
+    ).one()
     value = None if total == 0 else (stale / total) * 100.0
     return _metric(
         value,

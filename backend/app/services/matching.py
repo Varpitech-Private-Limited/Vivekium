@@ -296,14 +296,13 @@ async def _backfill_missing_embeddings(
       the link is still READ by Yukti (retrieval never decides who is read),
       it just cannot rank on meaning this time.
     * There is no resume text: `pickready.parse_resume` is re-queued for a
-      profile whose stored file is complete. A dispatch failure RAISES, like
-      every dispatch: a run that silently failed to re-queue a parse would
-      leave that resume unread with nothing saying why.
+      profile whose stored file is complete, through the outbox: a lost send
+      is a ledger row the sweep sends again, never a second matching run.
     """
     if not profile_ids:
         return
     from app.services.resume_storage import profile_has_resume  # noqa: PLC0415
-    from app.workers.dispatch import dispatch  # noqa: PLC0415
+    from app.workers.dispatch import dispatch_after_commit  # noqa: PLC0415
 
     rows = (
         (
@@ -347,7 +346,7 @@ async def _backfill_missing_embeddings(
                 profile.id,
             )
             continue
-        dispatch("pickready.parse_resume", args=[str(profile.id)])
+        dispatch_after_commit(session, "pickready.parse_resume", args=[str(profile.id)])
         logger.info("matching.parse_resume_requeued profile_id=%s", profile.id)
 
 

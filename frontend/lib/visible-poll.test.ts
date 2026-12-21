@@ -143,6 +143,19 @@ describe("useVisibleInterval", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("starts again for a new subject after a stop", async () => {
+    const tick = vi.fn(() => "stop");
+    const { rerender } = renderHook(
+      ({ subject }) => useVisibleInterval(tick, 1000, true, { subject }),
+      { initialProps: { subject: "a" } },
+    );
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(tick).toHaveBeenCalledTimes(1);
+    rerender({ subject: "b" });
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(tick).toHaveBeenCalledTimes(2);
+  });
+
   it("pauses when idle and resumes on the next interaction", async () => {
     const tick = vi.fn();
     renderHook(() => useVisibleInterval(tick, 1000, true, { idleAfterMs: 5000 }));

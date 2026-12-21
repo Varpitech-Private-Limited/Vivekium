@@ -566,7 +566,7 @@ def test_the_strength_vocabulary_matches_the_database_check() -> None:
 
 
 class FakeSession:
-    """The pipeline touches exactly get/flush/delete; nothing else exists to
+    """The pipeline touches exactly get/flush/commit/delete; nothing else exists to
     touch, so a stub is honest."""
 
     def __init__(self, project: CandidateProject) -> None:
@@ -577,6 +577,9 @@ class FakeSession:
         return self.project if pk == self.project.id else None
 
     async def flush(self) -> None:
+        return None
+
+    async def commit(self) -> None:
         return None
 
     async def delete(self, obj) -> None:

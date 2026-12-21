@@ -9,7 +9,7 @@
 // * `?conversation=` opens the thread it names, and opening a thread marks it
 //   read and tells the navigation badge.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ search: "" }));
@@ -29,10 +29,14 @@ const http = vi.hoisted(() => ({
   apiUpload: vi.fn(),
   tryRefresh: vi.fn(),
 }));
-vi.mock("@/lib/api", () => http);
+vi.mock("@/lib/api", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/api")>("@/lib/api")),
+  ...http,
+}));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast }) }));
 
+import { ApiError } from "@/lib/api";
 import { UNREAD_CHANGED_EVENT, type Message } from "@/lib/conversations";
 import CandidateMessagesPage from "./page";
 
@@ -193,5 +197,134 @@ describe("load earlier", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /load earlier/i })).toBeNull(),
     );
+  });
+});
+
+describe("late answers", () => {
+  /** Every message read stays open until answered; the thread list does not. */
+  function holdReads() {
+    const reads: { path: string; answer: (page: Message[]) => void; refuse: (e: Error) => void }[] = [];
+    http.apiGet.mockImplementation((path: string) =>
+      path === "/conversations/me"
+        ? Promise.resolve(THREADS)
+        : new Promise((answer, refuse) => reads.push({ path, answer, refuse })),
+    );
+    return async (part: string) => {
+      const at = () => reads.findIndex(({ path }) => path.includes(part));
+      await waitFor(() => expect(at()).toBeGreaterThanOrEqual(0));
+      return reads.splice(at(), 1)[0];
+    };
+  }
+  const reading = () => http.apiPost.mock.calls.map(([path]) => String(path));
+
+  it("never shows or marks read one thread's messages under another", async () => {
+    const read = holdReads();
+    render(<CandidateMessagesPage />);
+    const acme = await read("/c1/");
+    fireEvent.click(screen.getByRole("button", { name: /globex/i }));
+    const globex = await read("/c2/");
+    await act(async () => globex.answer([message("g", 2, "From Globex")]));
+
+    await act(async () => acme.answer([message("a", 1, "From Acme")]));
+    expect(screen.getByText("From Globex")).toBeTruthy();
+    expect(screen.queryByText("From Acme")).toBeNull();
+    expect(reading()).not.toContain("/conversations/me/c1/read");
+  });
+
+  it("does not empty the open thread when the last one's read fails", async () => {
+    const read = holdReads();
+    render(<CandidateMessagesPage />);
+    const acme = await read("/c1/");
+    fireEvent.click(screen.getByRole("button", { name: /globex/i }));
+    const globex = await read("/c2/");
+    await act(async () => globex.answer([message("g", 2, "From Globex")]));
+
+    await act(async () => acme.refuse(new Error("Acme is unavailable")));
+    expect(screen.getByText("From Globex")).toBeTruthy();
+    expect(screen.queryByText(/Acme is unavailable/)).toBeNull();
+  });
+
+  it("keeps a poll, an earlier page and a sent reply in the thread they belong to", async () => {
+    const read = holdReads();
+    render(<CandidateMessagesPage />);
+    const full = Array.from({ length: 50 }, (_, i) => message(`n${i}`, i + 5));
+    const opened = await read("/c1/");
+    await act(async () => opened.answer(full));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    fireEvent.click(screen.getByRole("button", { name: /load earlier/i }));
+    const earlier = await read("before=");
+    const poll = await read("/c1/");
+    let sent: (value: Message) => void = () => undefined;
+    http.apiPost.mockImplementation((path: string) =>
+      path.endsWith("/c1/messages")
+        ? new Promise((resolve) => (sent = resolve))
+        : Promise.resolve({ ok: true }),
+    );
+    fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "For Acme" } });
+    fireEvent.click(screen.getByRole("button", { name: /send/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: /globex/i }));
+    const globex = await read("/c2/");
+    await act(async () => globex.answer([message("g", 2, "From Globex")]));
+    await act(async () => {
+      poll.answer([message("p", 58, "Polled from Acme")]);
+      earlier.answer([message("e", 1, "Earlier from Acme")]);
+      sent(message("s", 59, "Sent to Acme"));
+    });
+    expect(screen.getAllByRole("article").map((row) => row.textContent)).toEqual([
+      expect.stringContaining("From Globex"),
+    ]);
+  });
+});
+
+describe("polling", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const readsOf = (thread: string) =>
+    http.apiGet.mock.calls.filter(([path]) => String(path).includes(`/${thread}/messages`)).length;
+
+  function failing(status: number) {
+    http.apiGet.mockImplementation((path: string) => {
+      if (path === "/conversations/me") return Promise.resolve(THREADS);
+      return path.includes("/c1/")
+        ? Promise.reject(new ApiError(status, null))
+        : Promise.resolve([message("g", 2)]);
+    });
+  }
+
+  it("backs off while the server is failing", async () => {
+    failing(503);
+    render(<CandidateMessagesPage />);
+    await pass(0);
+    await pass(300_000);
+    expect(readsOf("c1")).toBeGreaterThan(3);
+    expect(readsOf("c1")).toBeLessThan(14);
+  });
+
+  it("stops at a refusal, and still polls the next thread opened", async () => {
+    failing(404);
+    render(<CandidateMessagesPage />);
+    await pass(0);
+    await pass(5_000);
+    const refused = readsOf("c1");
+    await pass(60_000);
+    expect(readsOf("c1")).toBe(refused);
+
+    fireEvent.click(screen.getByRole("button", { name: /globex/i }));
+    await pass(10_000);
+    expect(readsOf("c2")).toBe(3);
+  });
+
+  it("pauses after fifteen idle minutes and reads again on the next touch", async () => {
+    routeGets({ "/conversations/me/c1/messages": [message("m1", 1)] });
+    render(<CandidateMessagesPage />);
+    await pass(0);
+    await pass(16 * 60_000);
+    const paused = readsOf("c1");
+    await pass(5 * 60_000);
+    expect(readsOf("c1")).toBe(paused);
+    await act(async () => void window.dispatchEvent(new Event("pointerdown")));
+    expect(readsOf("c1")).toBe(paused + 1);
   });
 });

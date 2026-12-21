@@ -493,3 +493,67 @@ async def test_a_router_that_gave_up_is_not_asked_again_by_the_loop() -> None:
     assert attempts["n"] == 1
     assert result.degraded is True and result.value == "fb"
     assert result.error == "LLMUnavailableError"
+
+
+# -- The platform's own ceiling ----------------------------------------------
+
+
+def _run_in_worker(name: str, execute, remaining):
+    """Run one background loop inside a dispatched task, as a worker does."""
+    from app.workers import runtime
+    from app.workers.registry import Queue, task
+
+    results: list[agent_loop.LoopResult] = []
+
+    async def loop() -> None:
+        results.append(
+            await agent_loop.run_loop(
+                name="t", execute=execute, evaluate=_reject_all, fallback="fb",
+                max_attempts=agent_loop.BACKGROUND_ATTEMPTS,
+                deadline_seconds=agent_loop.BACKGROUND_DEADLINE,
+            )
+        )
+
+    task(name=name, queue=Queue.WAITING_PERSON, rls="bypass", rls_reason="test probe")(
+        lambda: asyncio.run(loop())
+    )
+    runtime.run_task({"task": name, "run_id": ""}, remaining_seconds=remaining)
+    # A warm worker keeps its context: the next run must not inherit this one's.
+    assert agent_loop.platform_remaining.get() is None
+    return results[0]
+
+
+def test_a_background_loop_starts_nothing_the_worker_cannot_finish(monkeypatch) -> None:
+    """60 s attempts fit the 240 s background deadline three times over, and the
+    115 s a waiting-person worker has only once."""
+    from types import SimpleNamespace
+
+    clock = [0.0]
+    monkeypatch.setattr(agent_loop, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    async def execute(_reflection: str) -> str:
+        clock[0] += 60.0
+        return "draft"
+
+    result = _run_in_worker(
+        "pickready.test_loop_budget", execute, lambda: 115.0 - clock[0]
+    )
+    assert (result.attempts, result.degraded, result.value) == (1, True, "fb")
+
+
+def test_an_attempt_that_outlasts_the_worker_is_ended_as_a_degradation() -> None:
+    """One attempt alone can outlast the function; it ends inside the budget, so
+    the caller still records what happened."""
+
+    async def execute(_reflection: str) -> str:
+        # Stands in for a model call that never answers. Bounded only so that a
+        # loop without the platform's ceiling fails here instead of hanging.
+        try:
+            async with asyncio.timeout(2):
+                await asyncio.Event().wait()
+        except TimeoutError:
+            raise AssertionError("the attempt was not bounded") from None
+        raise AssertionError("unreachable")
+
+    result = _run_in_worker("pickready.test_loop_overrun", execute, lambda: 0.05)
+    assert (result.attempts, result.degraded, result.error) == (1, True, "TimeoutError")

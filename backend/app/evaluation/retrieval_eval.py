@@ -16,9 +16,8 @@ calls a provider.
 
 The only run that ships is `reference-fixture`, hand authored, and it is
 `gate_eligible = False`. Its numbers measure this harness and say nothing about
-the product retriever, because there is no product retriever to record: the RAG
-index has no writer with a caller and `context_chunks` holds zero rows
-(`docs/verification/AI_UPGRADE_BASELINE.md` finding 2).
+the product retriever. That one is live, and no run of it over labelled real
+documents has been recorded (docs/decisions/OPEN.md, Q-32).
 
 So this module answers TWO questions and never blurs them:
 

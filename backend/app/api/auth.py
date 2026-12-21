@@ -280,7 +280,7 @@ async def _finalize_single(
 async def firebase_session(
     body: FirebaseSessionIn,
     response: Response,
-    session: AsyncSession = Depends(get_identity_session),
+    session: AsyncSession = Depends(get_identity_session, scope="function"),
 ) -> SessionOut:
     """Exchange a verified Firebase ID token for a portal-scoped app session.
 
@@ -528,7 +528,7 @@ def _prefer_client(users: list[User]) -> User:
 async def demo_session(
     body: DemoSessionIn,
     response: Response,
-    session: AsyncSession = Depends(get_identity_session),
+    session: AsyncSession = Depends(get_identity_session, scope="function"),
 ) -> SessionOut:
     """Open a public demo session for any nonempty password.
 
@@ -660,7 +660,7 @@ def _context_out(ctx: login_context.LoginContext) -> ContextOut:
 @router.post("/workspaces", response_model=SessionOut)
 async def available_workspaces(
     current: CurrentUser = Depends(get_current_any),
-    session: AsyncSession = Depends(get_identity_session),
+    session: AsyncSession = Depends(get_identity_session, scope="function"),
 ) -> SessionOut:
     """Return the workspaces belonging to the current proven identity.
 
@@ -702,7 +702,7 @@ async def available_workspaces(
 async def select_context(
     body: SelectContextIn,
     response: Response,
-    session: AsyncSession = Depends(get_identity_session),
+    session: AsyncSession = Depends(get_identity_session, scope="function"),
 ) -> SessionOut:
     """Exchange a context_token (proof of a verified identity) for cookies as
     one of the identifier's users (contract rev 2). Single-use."""
@@ -791,7 +791,7 @@ def _dead_session(detail: str) -> JSONResponse:
 async def refresh(
     request: Request,
     response: Response,
-    session: AsyncSession = Depends(get_identity_session),
+    session: AsyncSession = Depends(get_identity_session, scope="function"),
 ):
     token = read_auth_cookie(request, REFRESH_COOKIE)
     if not token:
@@ -944,7 +944,7 @@ async def _identity_uid(email: str) -> str | None:
 )
 async def password_reset_request(
     body: PasswordResetRequestIn,
-    session: AsyncSession = Depends(get_identity_session),
+    session: AsyncSession = Depends(get_identity_session, scope="function"),
 ) -> SecurityCodeSentOut:
     """Send a security code for a forgotten password. ENUMERATION SAFE.
 
@@ -995,7 +995,7 @@ async def password_reset_verify(body: PasswordResetVerifyIn) -> PasswordResetVer
 )
 async def password_reset_complete(
     body: PasswordResetCompleteIn,
-    session: AsyncSession = Depends(get_identity_session),
+    session: AsyncSession = Depends(get_identity_session, scope="function"),
 ) -> PasswordChangedOut:
     """Set the new password, then revoke every session of every account on
     the address, in Firebase and here. The rule is checked BEFORE the token is
@@ -1032,7 +1032,7 @@ async def password_reset_complete(
 async def password_change_request(
     body: PasswordChangeRequestIn,
     current: CurrentUser = Depends(get_current_any),
-    session: AsyncSession = Depends(get_identity_session),
+    session: AsyncSession = Depends(get_identity_session, scope="function"),
 ) -> SecurityCodeSentOut:
     """Send a security code to the signed-in account's own email address."""
     user = await session.get(User, current.user_id)
@@ -1090,7 +1090,7 @@ async def password_change_complete(
     body: PasswordChangeCompleteIn,
     response: Response,
     current: CurrentUser = Depends(get_current_any),
-    session: AsyncSession = Depends(get_identity_session),
+    session: AsyncSession = Depends(get_identity_session, scope="function"),
 ) -> PasswordChangedOut:
     """Set the new password, revoke every OTHER session, re-issue this one.
 
@@ -1136,7 +1136,7 @@ async def password_change_complete(
 @router.get("/me", response_model=MeOut)
 async def me(
     current: CurrentUser = Depends(get_current_any),
-    session: AsyncSession = Depends(get_identity_session),
+    session: AsyncSession = Depends(get_identity_session, scope="function"),
 ) -> MeOut:
     user = await session.get(User, current.user_id)
     if user is None:

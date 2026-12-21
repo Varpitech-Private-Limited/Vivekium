@@ -259,7 +259,7 @@ async def list_customers(
     ),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> CustomerListOut:
     """The Provider Portal's customer table.
 
@@ -345,7 +345,7 @@ async def list_customers(
 @router.get("/customers/{customer_id}", response_model=CustomerDetailOut)
 async def get_customer(
     customer_id: uuid.UUID,
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> CustomerDetailOut:
     """The detail panel (spec §4.1): profile, primary contact, team preview,
     analytics, and all six compliance slots in one response."""
@@ -391,7 +391,7 @@ async def get_customer(
 @router.get("/customers/{customer_id}/analytics", response_model=CustomerAnalyticsOut)
 async def get_customer_analytics(
     customer_id: uuid.UUID,
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> CustomerAnalyticsOut:
     """Spec §6.3. Same counters as the list row, addressable on their own so a
     panel can refresh them without re-fetching the whole customer."""
@@ -465,7 +465,7 @@ async def update_customer(
     customer_id: uuid.UUID,
     body: CustomerUpdateIn,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> CustomerDetailOut:
     """Edit the three Provider-owned fields, and/or archive & unarchive.
 
@@ -488,7 +488,7 @@ async def set_primary_contact(
     customer_id: uuid.UUID,
     body: PrimaryContactSetIn,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> PrimaryContactSetOut:
     """Set or change the customer's primary contact, and (re)send the invite.
 
@@ -638,7 +638,7 @@ async def archive_customer(
         description="true archives the customer, false restores it.",
     ),
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> CustomerDetailOut:
     """Archive (or unarchive) a customer — spec §2.4 / §6.1.
 
@@ -665,7 +665,7 @@ async def archive_customer(
 )
 async def list_compliance_documents(
     customer_id: uuid.UUID,
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> list[ComplianceDocumentSlot]:
     """All six slots in fixed order: the three Indian tax/compliance records,
     then the three commercial ones. A slot with `document: null` has not been
@@ -688,7 +688,7 @@ async def _load_document(
 )
 async def get_compliance_document(
     document_id: uuid.UUID,
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> ComplianceDocumentOut:
     """Metadata for one document (spec §6.2). The bytes are behind
     `/download`, never inlined here."""
@@ -704,7 +704,7 @@ async def get_compliance_document(
 async def download_compliance_document(
     document_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
     inline: bool = Query(
         default=False, description="true serves for viewing, false forces a download."
     ),
@@ -783,7 +783,7 @@ async def customer_activity(
             "trail depend on what the view chose to show."
         ),
     ),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> dict:
     """One customer's audit trail, newest first, answering RBAC 31's questions.
 
@@ -861,7 +861,7 @@ def _activity_row(row: dict) -> dict:
     response_model=list[ClassificationReviewItem],
 )
 async def classification_review_queue(
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
     user: CurrentUser = Depends(get_current_user),
 ) -> list[ClassificationReviewItem]:
     """Jobs whose classification landed in the §4.4 tentative band
@@ -900,7 +900,7 @@ async def reclassify_job(
     job_id: uuid.UUID,
     body: ReclassifyJobIn,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> ReclassifyJobOut:
     """Support-team reclassification (Part 3 §8, §9).
 
@@ -975,7 +975,7 @@ async def reclassify_job(
     "/classification/split", response_model=list[ClassificationSplitRow]
 )
 async def classification_split(
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
     user: CurrentUser = Depends(get_current_user),
 ) -> list[ClassificationSplitRow]:
     """Per-customer STEM vs Non-STEM breakdown: job counts by type and
@@ -1056,7 +1056,7 @@ async def list_demo_bookings(
     limit: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     offset: int = Query(0, ge=0),
     _: CurrentUser = Depends(require_platform_capability(MANAGE_DEMO_BOOKINGS)),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> DemoBookingListOut:
     """Upcoming soonest first; past and cancelled latest first. A booking is in
     exactly one view."""
@@ -1085,7 +1085,7 @@ async def set_demo_booking_outcome(
     booking_id: uuid.UUID,
     payload: DemoBookingOutcomeIn,
     user: CurrentUser = Depends(require_platform_capability(MANAGE_DEMO_BOOKINGS)),
-    session: AsyncSession = Depends(get_superadmin_db),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> DemoBooking:
     row = await session.get(DemoBooking, booking_id, with_for_update=True)
     if row is None:

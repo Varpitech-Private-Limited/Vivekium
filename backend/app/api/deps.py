@@ -355,7 +355,7 @@ def require_capability(capability: str):
     async def dependency(
         request: Request,
         user: CurrentUser = Depends(get_current_user),
-        session: AsyncSession = Depends(get_tenant_db),
+        session: AsyncSession = Depends(get_tenant_db, scope="function"),
     ) -> CurrentUser:
         await job_access.require_route(session, user, capability, request.path_params)
         return user
@@ -371,7 +371,7 @@ def require_platform_capability(capability: str):
 
     async def dependency(
         user: CurrentUser = Depends(get_current_user),
-        session: AsyncSession = Depends(get_superadmin_db),
+        session: AsyncSession = Depends(get_superadmin_db, scope="function"),
     ) -> CurrentUser:
         if not await rbac.has_capability(session, None, user.role, capability, user.user_id):
             raise HTTPException(
@@ -407,7 +407,7 @@ def require_organisation_wide(capability: str):
 
     async def dependency(
         user: CurrentUser = Depends(capability_gate),
-        session: AsyncSession = Depends(get_tenant_db),
+        session: AsyncSession = Depends(get_tenant_db, scope="function"),
     ) -> CurrentUser:
         if await department_access.department_scope(session, user) is not None:
             raise HTTPException(

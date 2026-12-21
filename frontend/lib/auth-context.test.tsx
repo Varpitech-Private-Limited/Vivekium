@@ -30,7 +30,11 @@ vi.mock("@/lib/api", () => {
     resetRefreshBackoff: () => {},
   };
 });
-vi.mock("@/lib/firebase", () => ({ firebaseAuth: { signOut: vi.fn(async () => {}) } }));
+const firebase = vi.hoisted(() => ({ loads: vi.fn(), signOut: vi.fn(async () => {}) }));
+vi.mock("@/lib/firebase", () => {
+  firebase.loads(); // Throws in the test where the chunk cannot be fetched.
+  return { firebaseAuth: { signOut: firebase.signOut } };
+});
 const nav = vi.hoisted(() => ({ path: "/org/jobs" }));
 vi.mock("next/navigation", () => ({ usePathname: () => nav.path }));
 
@@ -110,6 +114,45 @@ describe("first /auth/me", () => {
 });
 
 describe("logout", () => {
+  const signedIn = async () => {
+    api.apiGet.mockResolvedValue(me);
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await screen.findByText("in:r@example.com");
+  };
+
+  // First in the file to sign out: a module loads once.
+  it("still ends the server session and leaves when the Firebase chunk cannot load", async () => {
+    await signedIn();
+    // Nothing before a logout needs the SDK, so no page has loaded it.
+    expect(firebase.loads).not.toHaveBeenCalled();
+    firebase.loads.mockImplementationOnce(() => {
+      throw new Error("Loading chunk 42 failed.");
+    });
+    api.apiPost.mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole("button", { name: "sign out" }));
+    await waitFor(() => expect(window.location.href).toBe("/login"));
+    expect(firebase.loads).toHaveBeenCalled();
+    expect(api.apiPost).toHaveBeenCalledWith("/auth/logout");
+    expect(screen.getByText("out")).toBeTruthy();
+  });
+
+  it("ends the server session first, then the Firebase session, then leaves", async () => {
+    vi.resetModules();
+    await signedIn();
+    let serverAnswers: () => void = () => {};
+    api.apiPost.mockReturnValue(new Promise<void>((resolve) => (serverAnswers = resolve)));
+    fireEvent.click(screen.getByRole("button", { name: "sign out" }));
+    expect(api.apiPost).toHaveBeenCalledWith("/auth/logout");
+    expect(firebase.signOut).not.toHaveBeenCalled();
+    await act(async () => serverAnswers());
+    await waitFor(() => expect(firebase.signOut).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(window.location.href).toBe("/login"));
+  });
+
   it("asks twice, then says so and stays when the server never answers", async () => {
     api.apiGet.mockResolvedValue(me);
     api.apiPost.mockRejectedValue(new ApiError(503, null));

@@ -140,7 +140,7 @@ async def select_candidates_for_assessment(
     job_id: uuid.UUID,
     body: SelectCandidatesIn,
     user: CurrentUser = Depends(require_capability(caps.SEND_OUTREACH)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> SelectCandidatesOut:
     """Invite selected applicants to the assessment.
 
@@ -176,7 +176,7 @@ async def change_status(
     link_id: uuid.UUID,
     body: ChangeStatusIn,
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ApplicationStatusOut:
     """Move one application along the pipeline, mailing the candidate.
 
@@ -293,7 +293,7 @@ async def change_status(
 async def application_status(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ApplicationStatusOut:
     """Current stage plus the full history."""
     row = await _link_or_404(session, user, link_id)
@@ -315,7 +315,7 @@ async def application_status(
 async def application_transitions(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> TransitionsOut:
     """The Decision / "Move to" options for one application.
 
@@ -348,7 +348,7 @@ async def schedule_interview(
     link_id: uuid.UUID,
     body: ScheduleInterviewIn,
     user: CurrentUser = Depends(require_capability(caps.SCHEDULE_INTERVIEWS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> InterviewStageOut:
     """Book an interview round, numbering it automatically.
 
@@ -445,7 +445,7 @@ async def schedule_interview(
 async def candidate_pipeline(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict:
     """Applicant counts grouped by stage, in pipeline order.
 

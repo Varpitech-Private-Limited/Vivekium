@@ -73,6 +73,7 @@ from urllib.parse import urlparse
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.db import end_transaction_for_model_call
 from app.prompts import registry
 from app.services import (
     agent_loop,
@@ -382,6 +383,9 @@ async def _gather(facts: CompanyFacts) -> list[dict[str, Any]]:
                 include_domains=(host,),
             )
         )
+    # REL-D12: a worker run that opted in holds no transaction across the web
+    # reads either; they can outlast the idle-in-transaction limit.
+    await end_transaction_for_model_call()
     # CONCURRENTLY: the step costs the slowest search, not the sum.
     results = await asyncio.gather(*searches, return_exceptions=True)
     batches = [

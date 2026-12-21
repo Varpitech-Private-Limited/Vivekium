@@ -167,7 +167,7 @@ async def _owned_segment(
 async def start_session_media(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> SessionMediaStartOut:
     """Open (or reopen, after a reload) the proctored session's recording.
 
@@ -210,7 +210,7 @@ async def open_recording_segment(
     conversation_id: uuid.UUID,
     body: SegmentOpenIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> SegmentOut:
     """Start the next segment: at the session's start, after a device
     recovery, or after a reload. Only while the proctored session is live."""
@@ -235,7 +235,7 @@ async def sign_recording_part(
     part_number: int,
     body: PartLinkIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> PartLinkOut:
     """Sign one part: the browser PUTs it straight to storage (task 3.7).
 
@@ -264,7 +264,7 @@ async def complete_recording_segment(
     conversation_id: uuid.UUID,
     segment_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> SegmentOut:
     """Close one segment into one object. Idempotent."""
     _conversation, recording = await _open_recording(session, user, conversation_id)
@@ -283,7 +283,7 @@ async def complete_recording_segment(
 async def finalize_recording(
     conversation_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> RecordingStatusOut:
     """The candidate's session is over: close every segment, stamp the purge
     date, and hand the recording to processing once this commits.
@@ -317,7 +317,7 @@ async def finalize_recording(
 async def recording_status(
     conversation_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> RecordingStatusOut:
     """What is happening to the candidate's recording, honestly."""
     conversation = await _owned_conversation(session, user, conversation_id)
@@ -339,7 +339,7 @@ async def recording_status(
 async def retry_video_processing(
     recording_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> RecordingStatusOut:
     """Re-run processing for a recording whose compression or storage failed.
 

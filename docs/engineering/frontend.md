@@ -1,6 +1,6 @@
 # Frontend rules
 
-**Status:** current. **Reviewed:** 2026-10-14. Loaded on demand by `.claude/rules/frontend.md`.
+**Status:** current. **Reviewed:** 2026-12-22. Loaded on demand by `.claude/rules/frontend.md`.
 Design authority: [../../DESIGN.md](../../DESIGN.md) and [../../PRODUCT.md](../../PRODUCT.md) (the Impeccable tooling resolves both at the repository root).
 
 ## Stack and layout
@@ -10,6 +10,8 @@ Design authority: [../../DESIGN.md](../../DESIGN.md) and [../../PRODUCT.md](../.
 - The browser decides nothing about assessment, ranking or time: no client sort, arithmetic, number or timer logic. It renders server words and the server's own sentences verbatim.
 - `proxy.ts` must name every generated route that has no file extension (`/icon`, `/apple-icon`, robots, sitemap, opengraph image) or a signed-out request gets a 307.
 - Every poll of the API stops while the tab is hidden and resumes on `visibilitychange`, through `lib/visible-poll.ts` (`useVisibleInterval` for "every N ms while true", `whenVisible` inside a loop or timer chain). There is no socket: chat screens poll the message list (`MESSAGE_POLL_MS` in `lib/conversations.ts`). A poll that fails backs off (doubling, jittered, one minute at most), one that gets a 401, 403 or 404 stops (`pollFailure`), and a chat poll pauses after 15 idle minutes (`MESSAGE_IDLE_MS`) and reads again on the next touch.
+- A poll of something the user picks (a thread) passes `subject` to `useVisibleInterval`, so a stop or backoff earned by one is not carried to the next. A load whose inputs change (job, candidate, thread, filter, page) drops an answer that arrives after a newer request: a ticket or a ref of what is on screen, as `app/(super-admin)/admin/bookings/page.tsx` does.
+- A page that reads a fresh answer the shell also shows (the billing overview, the unread updates count) announces it through `lib/shell-events.ts` instead of the shell asking again.
 - The first `/auth/me` answers only 401 or 403 with a sign-out; a 5xx or a dropped connection shows "We could not reach the server" and retries (`lib/auth-context.tsx`). A logout the server did not confirm is retried once, then said, and the page stays. The browser draws a radar spoke from the band word (`bandRadius`); no index travels for it.
 
 ## Permissions in the UI

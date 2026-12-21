@@ -146,7 +146,7 @@ async def create_session(
     link_id: uuid.UUID,
     body: SessionCreateIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> SessionOut:
     """Record consent and open the proctoring session (sections 8.1, 8.2).
 
@@ -220,7 +220,7 @@ async def post_events(
     session_id: uuid.UUID,
     body: EventBatchIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> IngestOut:
     ps, _job = await _candidate_session(session, user, session_id)
     try:
@@ -244,7 +244,7 @@ async def post_heartbeat(
     session_id: uuid.UUID,
     body: HeartbeatIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> HeartbeatOut:
     ps, _job = await _candidate_session(session, user, session_id)
     try:
@@ -261,7 +261,7 @@ async def post_heartbeat(
 async def acknowledge_warning(
     session_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> WarningAckOut:
     """The candidate dismissed the warning on their screen; their clock runs
     again (PLAN-p3 3.7). Idempotent: the browser retries a lost reply, and a
@@ -292,7 +292,7 @@ async def _staff_link(
 async def get_proctoring_report(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ProctoringReportOut:
     """The report on its own. It is also joined onto the V-HINT Analysis by
     `api/assessments.get_report`; this route exists for the review screen to

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import uuid
 
+from app.core.db import commit_before_model_calls
 from app.workers.registry import Queue, task
 from app.workers.runtime import _run, tenant_worker_session
 
@@ -44,17 +45,21 @@ def research_company_profile(user_id: str, tenant_id: str):
         tenant_uuid = uuid.UUID(str(tenant_id))
         async with tenant_worker_session(tenant_uuid) as session:
             tenant = await session.get(Tenant, tenant_uuid)
-            draft = await company_research.research_company(
-                session,
-                company_research.CompanyFacts(
-                    name=tenant.name if tenant else "",
-                    website=(tenant.research_website or tenant.website_domain) if tenant else None,
-                    headquarters=tenant.headquarters if tenant else None,
-                    industry=tenant.industry if tenant else None,
-                    branches=tenant.branches if tenant else None,
-                    employee_band=tenant.employee_band if tenant else None,
-                ),
-            )
+            # REL-D12: no transaction is held across the research.
+            async with commit_before_model_calls(session):
+                draft = await company_research.research_company(
+                    session,
+                    company_research.CompanyFacts(
+                        name=tenant.name if tenant else "",
+                        website=(tenant.research_website or tenant.website_domain)
+                        if tenant
+                        else None,
+                        headquarters=tenant.headquarters if tenant else None,
+                        industry=tenant.industry if tenant else None,
+                        branches=tenant.branches if tenant else None,
+                        employee_band=tenant.employee_band if tenant else None,
+                    ),
+                )
             await audit(
                 session,
                 tenant_id=tenant_uuid,

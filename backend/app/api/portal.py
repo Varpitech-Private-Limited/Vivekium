@@ -316,7 +316,7 @@ async def portal_jobs(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=BOARD_PAGE_MAX)] = BOARD_PAGE_SIZE,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> PortalJobsOut:
     """The candidate's New Jobs board (FR-3.5/9.1).
 
@@ -461,7 +461,7 @@ async def portal_jobs(
 async def portal_job(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> PortalJobOut:
     """View a single published job by id — the public job link target
     (`app.vivekium.com/apply/{job_uuid}`). Any authenticated candidate may view it
@@ -514,7 +514,7 @@ async def _me_out(session: AsyncSession, user: CurrentUser) -> MeOut:
 @router.get("/me", response_model=MeOut)
 async def get_me(
     user: CurrentUser = Depends(get_current_any),
-    session: AsyncSession = Depends(_self_db),
+    session: AsyncSession = Depends(_self_db, scope="function"),
 ) -> MeOut:
     """The signed-in user's own editable details."""
     return await _me_out(session, user)
@@ -524,7 +524,7 @@ async def get_me(
 async def update_me(
     body: MeUpdateIn,
     user: CurrentUser = Depends(get_current_any),
-    session: AsyncSession = Depends(_self_db),
+    session: AsyncSession = Depends(_self_db, scope="function"),
 ) -> MeOut:
     """Update the signed-in user's own name and/or phone.
 
@@ -670,7 +670,7 @@ async def _main_resume_profile(
 @router.get("/me/profile-form", response_model=ProfileFormOut)
 async def get_profile_form(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ProfileFormOut:
     """My Profile: the advanced form definition plus this candidate's answers."""
     candidate = await candidate_identity.require_candidate(session, user.user_id)
@@ -683,7 +683,7 @@ async def get_profile_form(
 async def save_profile_form(
     body: ProfileFormIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ProfileFormOut:
     """Save the advanced form. Partial saves are allowed — the candidate can
     come back to it — so missing required answers are REPORTED, not rejected.
@@ -814,7 +814,7 @@ def _retention_consents_out(candidate: Candidate) -> RetentionConsentsOut:
 @router.get("/me/consents")
 async def get_my_consents(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> dict:
     """The full consent catalogue with this candidate's per-item stamps, and
     every consent act they have performed.
@@ -838,7 +838,7 @@ async def get_my_consents(
 @router.get("/me/retention-consents", response_model=RetentionConsentsOut)
 async def get_retention_consents(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> RetentionConsentsOut:
     """The candidate's own data-retention choices, for the My Profile card."""
     candidate = await candidate_identity.require_candidate(session, user.user_id)
@@ -849,7 +849,7 @@ async def get_retention_consents(
 async def set_retention_consents(
     body: RetentionConsentsIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> RetentionConsentsOut:
     """Record the candidate's retention choices, stamping when each was made.
 
@@ -905,7 +905,7 @@ async def decide_my_consent(
     item_key: str,
     body: ConsentDecisionIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> dict:
     """Accept or reject one catalogue consent, saved at once (owner 2026-12-21).
 
@@ -947,7 +947,7 @@ async def decide_my_consent(
 @router.get("/me/data.pdf")
 async def download_my_data(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> Response:
     """A copy of the caller's own data as a PDF (owner 2026-12-21)."""
     candidate = await candidate_identity.require_candidate(session, user.user_id)
@@ -965,7 +965,7 @@ async def download_my_data(
 @router.post("/me/consent/renew", response_model=ConsentRenewedOut)
 async def renew_my_consent(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ConsentRenewedOut:
     """Confirm, while signed in, that this profile should stay (feature 8).
 
@@ -1035,7 +1035,7 @@ def _renewal_thresholds() -> consent_lifecycle.Thresholds:
 @router.get("/me/consent/renewal", response_model=ConsentRenewalOut)
 async def my_consent_renewal(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ConsentRenewalOut:
     """Where this candidate stands on the "keep my profile" cycle (feature 8).
 
@@ -1078,7 +1078,7 @@ async def my_consent_renewal(
 @router.post("/consent/renew", response_model=ConsentRenewedOut)
 async def renew_consent_by_token(
     body: RenewConsentIn,
-    session: AsyncSession = Depends(get_public_db),
+    session: AsyncSession = Depends(get_public_db, scope="function"),
 ) -> ConsentRenewedOut:
     """The one-click link in the renewal letter (feature 8).
 
@@ -1147,7 +1147,7 @@ async def delete_my_profile(
     body: DeleteMeIn,
     response: Response,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> DeleteMeOut:
     """Erase this candidate, permanently, on their own authority (feature 7).
 
@@ -1375,7 +1375,7 @@ async def _claim_resume(upload_id: uuid.UUID, user: CurrentUser):
 async def replace_main_resume(
     resume_upload_id: uuid.UUID = Form(...),
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> StoredResumeOut:
     """Upload or re-upload the candidate's MAIN resume (FR-6.2).
 
@@ -1416,7 +1416,7 @@ def _resume_summary(profile: Profile | None) -> StoredResumeOut:
 @router.get("/me/resume", response_model=StoredResumeOut)
 async def my_stored_resume(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> StoredResumeOut:
     """Is there a main resume on file to reuse, and which one? (FR-6.2.)"""
     candidate = await candidate_identity.require_candidate(session, user.user_id)
@@ -1434,7 +1434,7 @@ class AutofillOut(BaseModel):
 @router.get("/me/profile-form/autofill", response_model=AutofillOut)
 async def profile_form_autofill(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> AutofillOut:
     """Profile answers suggested from the main resume (owner 2026-12-21).
 
@@ -1463,7 +1463,7 @@ class PhotoOut(BaseModel):
 async def replace_my_photo(
     photo_upload_id: uuid.UUID = Form(...),
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> PhotoOut:
     """Set the candidate's photo from a checked `candidate-photo` upload
     (JPEG, PNG or WebP, up to 2 MB, checked by its bytes on arrival)."""
@@ -1482,7 +1482,7 @@ async def replace_my_photo(
 @router.get("/me/photo")
 async def my_photo(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> Response:
     """The caller's own photo, streamed (the object is never public)."""
     candidate = await candidate_identity.require_candidate(session, user.user_id)
@@ -1492,7 +1492,7 @@ async def my_photo(
 @router.delete("/me/photo", response_model=PhotoOut)
 async def delete_my_photo(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> PhotoOut:
     candidate = await candidate_identity.require_candidate(session, user.user_id)
     previous = candidate.photo_key
@@ -1634,7 +1634,7 @@ async def _own_project_or_404(session: AsyncSession, candidate, project_id: uuid
 @router.get("/me/projects", response_model=ProjectsOut)
 async def list_my_projects(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ProjectsOut:
     """The candidate's projects with live processing status."""
     from app.models.project import CandidateProject
@@ -1666,7 +1666,7 @@ async def add_project(
     repository_url: str | None = Form(default=None),
     file_upload_ids: list[uuid.UUID] = Form(default=[]),
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ProjectOut:
     """Add one project: name, a description of at most 100 words, and files
     and/or a public repository link. Processing runs in the background; the
@@ -1767,7 +1767,7 @@ async def add_project(
 async def get_my_project(
     project_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ProjectOut:
     candidate = await candidate_identity.require_candidate(session, user.user_id)
     project = await _own_project_or_404(session, candidate, project_id)
@@ -1782,7 +1782,7 @@ async def get_my_project(
 async def reprocess_my_project(
     project_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ProjectOut:
     """Retry a project in a retryable failure state. The pipeline is
     idempotent, so this can never duplicate evidence."""
@@ -1820,7 +1820,7 @@ async def reprocess_my_project(
 async def delete_my_project(
     project_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> None:
     """Remove a project: derived evidence and any staged originals both go."""
     from app.services.projects import pipeline as project_pipeline
@@ -1843,7 +1843,7 @@ async def delete_my_project(
 async def apply_context(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ApplyContextOut:
     """State the apply UI needs up front: has this candidate already applied to
     this job, is there a main resume they can reuse, and is their profile form
@@ -1931,7 +1931,7 @@ async def apply_to_job(
     # "external_link" (the public /apply page). Provenance for display only.
     application_source: str = Form(default=APPLICATION_SOURCE_DIRECT),
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ApplyOut:
     """Apply to a published job. THE one apply path (FR-3.5/6.1/9.2).
 
@@ -2226,7 +2226,7 @@ async def my_updates(
     page_size: int = Query(default=UPDATES_PAGE_SIZE, ge=1, le=100),
     unread_only: bool = Query(default=False),
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> UpdatesOut:
     """The candidate's own feed, newest first.
 
@@ -2297,7 +2297,7 @@ async def my_updates(
 @router.get("/updates/summary", response_model=UpdatesSummaryOut)
 async def my_updates_summary(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> UpdatesSummaryOut:
     """Just the badge count, for the nav.
 
@@ -2323,7 +2323,7 @@ async def my_updates_summary(
 async def mark_updates_read(
     body: MarkUpdatesReadIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> UpdatesSummaryOut:
     """Mark the feed, or specific rows, as read.
 
@@ -2381,7 +2381,7 @@ def _can_edit_application(link: JobCandidateLink, job: Job) -> bool:
 @router.get("/applications", response_model=ApplicationsOut)
 async def my_applications(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ApplicationsOut:
     """Application Stage Status (FR-9.1).
 
@@ -2482,7 +2482,7 @@ async def edit_application(
     resume_upload_id: uuid.UUID | None = Form(default=None),
     refresh_profile_form: bool = Form(default=False),
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ApplyOut:
     """Edit an application during the 5-day grace period (spec §5.1).
 
@@ -2714,7 +2714,7 @@ async def _require_hr_contact_consent(session: AsyncSession, candidate: Candidat
 @router.get("/me/bgv", response_model=BGVListOut)
 async def list_bgv_inquiries(
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> BGVListOut:
     """The candidate's own background-verification card: inquiries, their
     status in words, parsed fields once a reply is extracted, and the
@@ -2729,7 +2729,7 @@ async def list_bgv_inquiries(
 async def create_bgv_inquiry(
     body: BGVInquiryCreateIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> BGVListOut:
     """Record one previous employer's departmental mailbox (spec: the
     previous TWO employers).
@@ -2819,7 +2819,7 @@ async def create_bgv_inquiry(
 async def dispatch_bgv_inquiry(
     inquiry_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> BGVListOut:
     """Send (or, after a visible failure, re-send) the inquiry email.
 
@@ -2866,7 +2866,7 @@ async def set_bgv_share_consent(
     inquiry_id: uuid.UUID,
     body: BGVConsentIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> BGVListOut:
     """Grant or revoke ONE tenant's visibility of ONE inquiry's result.
 

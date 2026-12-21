@@ -25,6 +25,33 @@ export function sinceDay(days: number, today = new Date()): string {
   return iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1));
 }
 
+/** A date the server can be asked for. While a year is typed the browser reports
+ *  0002, 0020 and 0202 as whole dates; none of them is meant. */
+const PLAUSIBLE_DATE = /^(19|20)\d\d-\d\d-\d\d$/;
+
+/** A date box that holds what is typed until it is a date somebody means.
+ *  Emptying it counts when the person leaves it. */
+function DateField({ id, applied, onCommit }: { id: string; applied: string; onCommit: (value: string) => void }) {
+  const [draft, setDraft] = React.useState(applied);
+  React.useEffect(() => setDraft(applied), [applied]);
+  return (
+    <Input
+      id={id}
+      type="date"
+      value={draft}
+      onChange={(event) => {
+        const value = event.target.value;
+        setDraft(value);
+        if (PLAUSIBLE_DATE.test(value) && value !== applied) onCommit(value);
+      }}
+      onBlur={() => {
+        if (draft === "" && applied) onCommit("");
+        else if (draft !== applied && !PLAUSIBLE_DATE.test(draft)) setDraft(applied);
+      }}
+    />
+  );
+}
+
 export function IntelligenceFilters({
   params,
   choices,
@@ -87,11 +114,11 @@ export function IntelligenceFilters({
           <>
             <div className="space-y-1.5">
               <Label htmlFor="filter-since">From</Label>
-              <Input id="filter-since" type="date" value={since} onChange={(event) => setDate("since", event.target.value)} />
+              <DateField id="filter-since" applied={since} onCommit={(value) => setDate("since", value)} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="filter-until">To</Label>
-              <Input id="filter-until" type="date" value={until} onChange={(event) => setDate("until", event.target.value)} />
+              <DateField id="filter-until" applied={until} onCommit={(value) => setDate("until", value)} />
             </div>
           </>
         ) : null}

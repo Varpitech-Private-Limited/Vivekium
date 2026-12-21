@@ -1,6 +1,6 @@
 # Reliability and performance
 
-**Status:** decided, pending (register I-40, approved 2026-11-30). **Reviewed:** 2026-11-30 (read against `core/config.py`, `services/llm_router.py`, `services/coalescing.py` and vendor documentation). Nothing here is built or load tested. Placement is [CLOUD_WORKLOADS.md](CLOUD_WORKLOADS.md).
+**Status:** decided, pending (register I-40, approved 2026-11-30), partly built; section 7 says which parts and what has been measured. **Reviewed:** 2026-12-22 (read against `infra/modules/functions`, `infra/modules/edge`, `services/llm_router.py`, `services/direct_uploads.py`, `workers/entrypoints/webhooks.py`). No target in section 2 has been load tested. Placement is [CLOUD_WORKLOADS.md](CLOUD_WORKLOADS.md).
 
 ## 1. Requirement
 
@@ -17,18 +17,16 @@ The product must not crash, and must not be unreasonably slow while its services
 | Planned load | 100 people using the product, 25 of them assessing |
 | Surge test | Three times that load: slower or politely refused, never corrupted |
 
-## 3. Ways today's code would fail on the new architecture
+## 3. Ways the code could fail on the serverless architecture
 
-Each is fixed before launch.
-
-| Risk | Today | Fix |
+| Risk | Before the rebuild | Fix, and whether it is built (2026-12-22) |
 |---|---|---|
-| Database connections run out | Pool of 12 plus 3 overflow per process (`db_pool_size`, `db_max_overflow`). 100 function environments could ask for 1,500 | At most two connections per api environment (REL-D05; the second only when a request opens a side session), a concurrency cap per function, the total held under the database limit and checked by a test |
-| Safety state held in memory | The model circuit breaker (`llm_router._breakers`) and request coalescing (`coalescing._inflight`) live in one process | Shared breaker state in DynamoDB; queue concurrency caps protect the model quota |
-| Requests over 6 MB | Video parts up to 16 MB and project files up to 100 MB pass through the API | Direct uploads to S3; large downloads by signed link |
+| Database connections run out | Pool of 12 plus 3 overflow per process (`db_pool_size`, `db_max_overflow`). 100 function environments could ask for 1,500 | At most two connections per api environment (REL-D05; the second only when a request opens a side session), a concurrency cap per function, the total held under the database limit and checked by a test. **Built:** `DB_POOL_SIZE=2`, `DB_MAX_OVERFLOW=0` on every function, reserved concurrency on the api |
+| Safety state held in memory | The model circuit breaker (`llm_router._breakers`) and request coalescing (`coalescing._inflight`) live in one process | Shared breaker state in DynamoDB; queue concurrency caps protect the model quota. **Not built:** the breaker is still per process (`llm_router._breakers`); the queue caps are |
+| Requests over 6 MB | Video parts up to 16 MB and project files up to 100 MB pass through the API | Direct uploads to S3; large downloads by signed link. **Built** (`services/direct_uploads`) |
 | New account limits | Few concurrent functions, 25 speech streams, sandboxed mail, model quotas | Raise all before launch; alarms near each limit |
-| Slow routes | Company research may take 80 seconds | Edge timeout of 120 seconds; anything that can exceed it is queued |
-| Payment event while the database wakes | The webhook writes to the database | Receive, check the signature, queue, answer |
+| Slow routes | Company research may take 80 seconds | Edge timeout of 120 seconds; anything that can exceed it is queued. **Built** (`origin_read_timeout`) |
+| Payment event while the database wakes | The webhook writes to the database | Receive, check the signature, queue, answer. **Built** (`workers/entrypoints/webhooks.py`) |
 
 ## 4. Protections
 
@@ -63,3 +61,17 @@ The owner decided on 2026-11-30 against a second network box and a second databa
 | Restore from backup | Before launch, then on a schedule |
 
 A release that misses a target in rehearsal does not ship. In production the same measures raise alarms. The model vendor is watched through the router's own log lines (`llm_router.breaker_open`, `llm_router.degraded`), one alarm to the alerts topic (`infra/modules/observability/model_vendor.tf`, DOC-08); there is no vendor-side metric to read.
+
+## 7. What exists to measure it, and what was measured (2026-12-22)
+
+| Tool | Proves | Where it runs |
+|---|---|---|
+| `core/instrumentation` | `Server-Timing` and `X-Query-Count` per request; off unless `EXPOSE_REQUEST_DIAGNOSTICS` | local, never production |
+| `python -m harness.bench` | Query count at a small and a large synthetic company for 27 reads (exit 1 when one grows), and warm p50, p95 and p99 of each on this machine | local test stack only; it refuses any other database |
+| `tests/test_query_growth.py` | Statement counts of the team, approver, approval, team-change and restore paths do not grow with the data | every CI run |
+| `tests/test_commit_before_response.py` | A request's writes are committed when its response starts, on every route | every CI run |
+| `app/scripts/check_query_budget.py` | The same growth question against a running service and its own rows | manual |
+
+Local measurements, with the commands and the numbers: [../verification/OPTIMISATION_2026-12-22.md](../verification/OPTIMISATION_2026-12-22.md). They compare code before and after on one machine; they are not the production figures section 2 asks for, and they do not include a cold start.
+
+**Not measured:** the section 2 targets under the planned load, the surge, a start from fully asleep, and the fault tests of section 6. They need the rehearsal copy, which is infrastructure work outside a code change.

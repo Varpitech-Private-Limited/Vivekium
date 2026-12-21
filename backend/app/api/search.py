@@ -47,7 +47,7 @@ class SearchOut(BaseModel):
 async def search(
     q: str = Query(min_length=2, max_length=80),
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> SearchOut:
     found = await search_service.search(session, user, q.strip())
     return SearchOut(

@@ -25,7 +25,7 @@ A grant opens a credit lot with an expiry. `credit_lots.expire_due` writes an `e
 
 ## The GST tax invoice
 
-One renderer, `services/gst_invoice.py`, in the owner's template (`gst-invoice-format.pdf`): used for plan purchases (`credit_packs.render_invoice_pdf`) and legacy monthly charges (`monthly_plans.render_charge_invoice_pdf`). A4, one page, generated on request and attached to the purchase email. Downloaded from the company's billing page for each paid purchase (`GET /billing/purchases/{id}/invoice`); another company's purchase and an unpaid one are the same 404.
+One renderer, `services/gst_invoice.py`, in the owner's template (`gst-invoice-format.pdf`): used for plan purchases (`credit_packs.render_invoice_pdf`) and legacy monthly charges (`monthly_plans.charge_invoice`). A4, one page, generated on request and attached to the purchase email. Downloaded from the company's billing page for each paid purchase (`GET /billing/purchases/{id}/invoice`); another company's purchase and an unpaid one are the same 404.
 
 Contents: supplier block, **TAX INVOICE**, bill to (legal name, address, GSTIN, state and code), invoice number (`RP-YYYY-NNNNNN`), date (India), place of supply, supply type (intra-state or inter-state), reverse charge (No), a line table (description "Vivekium reports: <plan>", SAC, quantity, unit, rate, discount, taxable value, GST %, CGST, SGST, IGST, amount), totals with round off and grand total, the amount in words (lakh, crore), bank details when configured, terms, and the signature blocks. "Ship to" and the transporter copies of the template are for goods and are left out.
 

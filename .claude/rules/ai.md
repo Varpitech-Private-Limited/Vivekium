@@ -14,4 +14,5 @@ paths:
 - Judges live in `app/evaluation/` only. `unavailable` is never a pass.
 - Coding questions: static checker plus AI review, no execution or sandbox (S-20): decided and NOT built. Yukti scores five parts, 45/15/20/15/5 (S-21); compensation, notice and document readiness are shown as words (`yukti/answers.py`), never scored; provenance records `weights_version`. A suspicious retrieved chunk is quarantined and recorded (A-20) in `rag.retrieval.retrieve_with_record`; never bypass it.
 - Bump a prompt's version line; register its builder in `tests/test_ctc_never_in_prompt.py`.
-- Owner 2026-12-08, decided and NOT built: OpenAI models (`gpt-6.1-terra`, `gpt-6-luna`) and Voyage embeddings (`voyage-4`) called directly (A-32); vendor-neutral code (I-43); conceptual questions with no file or bug recall; project parsing gates the start (register A-32, S-30 to S-32; docs/architecture/AI_DESIGN.md).
+- Models: OpenAI `gpt-6.1-terra` (judges, writes) and `gpt-6-luna` (extracts, classifies), Voyage `voyage-4` (embeddings), called directly (A-32). `gpt-6-terra` in older register rows does not exist at the vendor (I-55).
+- Decided and NOT built: the vendor-neutral model layer (I-43), and the open rows of docs/architecture/AI_DESIGN.md section 2.

@@ -219,6 +219,29 @@ def test_a_refused_send_is_logged_plainly_and_remembered_once(
     assert not asyncio.run(security_email.take_undeliverable("password_change", "person@x.test"))
 
 
+def test_an_uncertain_send_finishes_so_the_queue_never_sends_a_second_code(
+    settings, monkeypatch, memory_kv
+) -> None:
+    """The provider may have accepted it. A raise would fail the message, and an
+    untracked message that fails is delivered, and sent, again."""
+    from app.services.delivery_errors import PermanentDeliveryError
+
+    tasks_security_email = _refuse(monkeypatch, settings)
+
+    async def _uncertain(**kwargs):
+        raise PermanentDeliveryError(
+            "google_smtp", None, "DeliveryUncertain", "the connection dropped", cause="uncertain"
+        )
+
+    monkeypatch.setattr(security_email, "deliver", _uncertain)
+    outcome = tasks_security_email.send_security_email(
+        "person@x.test", "security_code_registration",
+        security_email.seal("person@x.test", "security_code_registration", {"code": "918273"}),
+    )
+    assert outcome == {"status": "uncertain"}
+    assert memory_kv == {}, "the person was told their address failed"
+
+
 def test_a_refused_password_reset_is_never_remembered(settings, monkeypatch, memory_kv) -> None:
     """A reset is written only to an address with an account, so its failure
     must not be readable by anyone (enumeration safe)."""

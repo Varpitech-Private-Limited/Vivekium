@@ -229,7 +229,7 @@ async def _profile_changed(tenant_id: uuid.UUID) -> None:
 @router.get("/me/profile", response_model=CompanyProfileOut)
 async def get_company_profile(
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> CompanyProfileOut:
     """The company's facts, logo and About / Work Life / Benefits sections.
 
@@ -285,7 +285,7 @@ async def _save_facts(
 async def update_company_facts(
     body: CompanyFactsIn,
     user: CurrentUser = Depends(require_capability(caps.EDIT_COMPANY_PROFILE)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> CompanyProfileOut:
     """Save the company facts (name, website, headquarters, industry,
     branches, size) without researching."""
@@ -301,7 +301,7 @@ async def update_company_facts(
 async def research_company_profile(
     body: CompanyFactsIn,
     user: CurrentUser = Depends(require_capability(caps.EDIT_COMPANY_PROFILE)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> CompanyProfileResearchStartOut:
     """Save the facts, then dispatch the research. Answers a task id to poll.
 
@@ -358,7 +358,7 @@ async def read_company_research(
 async def update_company_profile(
     body: CompanyProfileIn,
     user: CurrentUser = Depends(require_capability(caps.EDIT_COMPANY_PROFILE)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> CompanyProfileOut:
     """Edit the company-wide profile sections.
 
@@ -402,7 +402,7 @@ async def update_company_profile(
 async def upload_company_logo(
     upload_id: uuid.UUID = Form(..., description=f"A checked company-logo upload: {company_logo.UPLOAD_HINT}"),
     user: CurrentUser = Depends(require_capability(caps.EDIT_COMPANY_PROFILE)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> CompanyProfileOut:
     """Set (or replace) the company logo shown on the public job page."""
     stored = await direct_uploads.claim(upload_id, kind="company-logo", user=user)
@@ -425,7 +425,7 @@ async def upload_company_logo(
 @router.delete("/me/profile/logo", response_model=CompanyProfileOut)
 async def remove_company_logo(
     user: CurrentUser = Depends(require_capability(caps.EDIT_COMPANY_PROFILE)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> CompanyProfileOut:
     """Remove the logo; the public page shows the company's initials again.
 
@@ -448,7 +448,7 @@ async def remove_company_logo(
 @router.get("/logos/{tenant_id}")
 async def read_company_logo(
     tenant_id: uuid.UUID,
-    session: AsyncSession = Depends(get_public_db),
+    session: AsyncSession = Depends(get_public_db, scope="function"),
 ) -> Response:
     """A company's logo, public: it is printed on the public job page.
 
@@ -524,13 +524,13 @@ EMAIL_DISPATCH_QUEUED = "queued"
 async def _latest_invites(
     session: AsyncSession, tenant_id: uuid.UUID
 ) -> dict[uuid.UUID, StaffInvite]:
-    """Newest invite per staff user for this tenant (oldest-first scan means
-    the last write wins, i.e. the newest row survives)."""
+    """Newest invite per staff user for this tenant."""
     rows = (
         await session.execute(
             select(StaffInvite)
             .where(StaffInvite.tenant_id == tenant_id)
-            .order_by(StaffInvite.created_at)
+            .distinct(StaffInvite.user_id)
+            .order_by(StaffInvite.user_id, StaffInvite.created_at.desc())
         )
     ).scalars().all()
     return {row.user_id: row for row in rows}
@@ -674,7 +674,7 @@ async def _load_staff(
 @router.get("/me/staff", response_model=list[StaffOut])
 async def list_staff(
     user: CurrentUser = Depends(require_organisation_wide(caps.VIEW_STAFF)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[StaffOut]:
     """The team, as the caller may see it.
 
@@ -729,7 +729,7 @@ async def list_staff(
 async def create_staff(
     body: StaffCreateIn,
     user: CurrentUser = Depends(require_capability(caps.MANAGE_STAFF)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> StaffOut:
     try:
         role = validate_staff_role(body.role)
@@ -842,7 +842,7 @@ async def update_staff(
     user_id: uuid.UUID,
     body: StaffUpdateIn,
     user: CurrentUser = Depends(require_capability(caps.MANAGE_STAFF)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> StaffOut:
     """Edit a staff member without replacing their identity or invite history."""
     await locks.advisory_xact_lock(session, locks.STAFF_HIERARCHY, user.tenant_id)
@@ -969,7 +969,7 @@ async def update_staff(
 async def resend_staff_invite(
     user_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.MANAGE_STAFF)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> StaffOut:
     """Revoke the previous token and mint a fresh one (see INVITE_TTL_DAYS).
     Returns the new link so it can be copied as well as emailed."""
@@ -1010,7 +1010,7 @@ async def resend_staff_invite(
 async def reactivate_staff(
     user_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.MANAGE_STAFF)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> StaffOut:
     """Undo a deactivation. Someone who already linked a Firebase identity goes
     straight back to `active`; someone who never signed in returns to `invited`
@@ -1052,7 +1052,7 @@ async def reactivate_staff(
 async def deactivate_staff(
     user_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.MANAGE_STAFF)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> StaffOut:
     """Deactivate (status=disabled), never a hard delete. The Company Owner is
     refused with 409: a company always keeps one (`ensure_can_edit`).
@@ -1093,7 +1093,7 @@ async def deactivate_staff(
 async def transfer_ownership(
     user_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.TRANSFER_OWNERSHIP)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> StaffOut:
     """Hand the one Company Owner seat to an active colleague (RBAC 7.1).
 
@@ -1160,7 +1160,7 @@ async def get_staff_audit(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     user: CurrentUser = Depends(require_organisation_wide(caps.VIEW_STAFF_AUDIT)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> StaffAuditPage:
     """Every change to the team, newest first."""
     return await staff_audit.page(session, user.tenant_id, limit=limit, offset=offset)
@@ -1178,7 +1178,7 @@ def _department_out(department: CompanyDepartment) -> DepartmentOut:
 @router.get("/departments", response_model=list[DepartmentOut])
 async def list_company_departments(
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[DepartmentOut]:
     """The tenant's active departments, for the job and staff pickers.
 
@@ -1203,7 +1203,7 @@ async def list_company_departments(
 async def create_company_department(
     body: DepartmentCreateIn,
     user: CurrentUser = Depends(require_organisation_wide(caps.MANAGE_DEPARTMENTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> DepartmentOut:
     """Add a department, on the Hiring Team page.
 
@@ -1230,7 +1230,7 @@ async def rename_company_department(
     department_id: uuid.UUID,
     body: DepartmentCreateIn,
     user: CurrentUser = Depends(require_organisation_wide(caps.MANAGE_DEPARTMENTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> DepartmentOut:
     """Rename a department. Its jobs, its head and its leadership input stay."""
     department = await departments.get_department(session, user.tenant_id, department_id)
@@ -1254,7 +1254,7 @@ async def rename_company_department(
 async def remove_company_department(
     department_id: uuid.UUID,
     user: CurrentUser = Depends(require_organisation_wide(caps.MANAGE_DEPARTMENTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> DepartmentOut:
     """Take a department off the lists. Nothing is deleted: a job already in it
     keeps it, and adding the name again brings it back. Refused while somebody
@@ -1323,7 +1323,7 @@ async def _resolve_invite(
 
 @router.get("/invites/{token}", response_model=PublicInviteOut)
 async def read_invite(
-    token: str, session: AsyncSession = Depends(get_public_db)
+    token: str, session: AsyncSession = Depends(get_public_db, scope="function")
 ) -> PublicInviteOut:
     """Explain an invitation on /join before any sign-in happens."""
     invite = await _resolve_invite(session, token)
@@ -1348,7 +1348,7 @@ async def read_invite(
 async def accept_invite(
     token: str,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> InviteAcceptOut:
     """Burn the token AFTER the invitee has proven their identity via Firebase.
 
@@ -1410,7 +1410,7 @@ async def setup_invite_password(
     token: str,
     body: InviteSetupPasswordIn,
     response: Response,
-    session: AsyncSession = Depends(get_identity_session),
+    session: AsyncSession = Depends(get_identity_session, scope="function"),
 ) -> SessionOut:
     """Create the invited person's password sign-in, bind it, accept the
     invitation and open their company session, in that order.
@@ -1544,7 +1544,7 @@ async def _accept_public_demo_invite(
 async def get_staff_permissions(
     user_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.MANAGE_STAFF)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> StaffPermissionsOut:
     """What this colleague can do, and where each answer comes from.
 
@@ -1597,7 +1597,7 @@ async def update_staff_permissions(
     user_id: uuid.UUID,
     body: StaffPermissionsIn,
     user: CurrentUser = Depends(require_capability(caps.MANAGE_STAFF)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> StaffPermissionsOut:
     """Grant or revoke capabilities for one colleague.
 
@@ -1779,7 +1779,7 @@ async def list_compliance_documents(
     user: CurrentUser = Depends(
         require_organisation_wide(caps.VIEW_COMPLIANCE_DOCUMENTS)
     ),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[ComplianceDocumentSlot]:
     """The customer's own six compliance slots, in fixed spec order."""
     return await _compliance_slots(session, _own_tenant(user))
@@ -1796,7 +1796,7 @@ async def upload_compliance_document(
         ..., description=f"A checked compliance-document upload: {document_storage.UPLOAD_LIMITS_HINT}"
     ),
     user: CurrentUser = Depends(require_capability(caps.MANAGE_COMPLIANCE_DOCUMENTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[ComplianceDocumentSlot]:
     """File (or REPLACE) one compliance document.
 
@@ -1850,7 +1850,7 @@ async def upload_compliance_document(
 async def remove_compliance_document(
     document_type: str,
     user: CurrentUser = Depends(require_capability(caps.MANAGE_COMPLIANCE_DOCUMENTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[ComplianceDocumentSlot]:
     """Withdraw a document that was filed in error.
 
@@ -1882,7 +1882,7 @@ async def download_own_compliance_document(
     user: CurrentUser = Depends(
         require_organisation_wide(caps.VIEW_COMPLIANCE_DOCUMENTS)
     ),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
     """View or download one of the customer's own filed documents.
 

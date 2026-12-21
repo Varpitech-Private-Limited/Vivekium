@@ -10,7 +10,8 @@
 import * as React from "react";
 import { ChevronDown, Loader2 } from "lucide-react";
 
-import { apiPost } from "@/lib/api";
+import { apiGet, apiPost } from "@/lib/api";
+import { errorStatus } from "@/lib/job-access";
 import {
   PIPELINE_LABELS,
   PIPELINE_SHORT_LABELS,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { JoinerExit, OfferDialog } from "@/components/offer-actions";
+import { InlineError } from "@/components/page-primitives";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -268,19 +270,40 @@ export function PipelineFunnel({
   reloadKey?: number;
 }) {
   const [data, setData] = React.useState<CandidatePipeline | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     let cancelled = false;
-    import("@/lib/api").then(({ apiGet }) =>
-      apiGet<CandidatePipeline>(`/pipeline/jobs/${jobId}/candidate-pipeline`)
-        .then((res) => !cancelled && setData(res))
-        .catch(() => !cancelled && setData(null))
-    );
+    setError(null);
+    apiGet<CandidatePipeline>(`/pipeline/jobs/${jobId}/candidate-pipeline`)
+      .then((res) => !cancelled && setData(res))
+      .catch((cause) => {
+        if (cancelled) return;
+        setData(null);
+        // Not theirs to see is an answer, not a failure; anything else is said.
+        if (errorStatus(cause) === 403) return;
+        setError(cause instanceof Error ? cause.message : "The request did not complete.");
+      });
     return () => {
       cancelled = true;
     };
-  }, [jobId, reloadKey]);
+  }, [jobId, reloadKey, attempt]);
 
+  if (error) {
+    return (
+      <InlineError
+        className="mb-6"
+        action={
+          <Button size="sm" variant="outline" onClick={() => setAttempt((count) => count + 1)}>
+            Try again
+          </Button>
+        }
+      >
+        The candidate pipeline could not be loaded. {error}
+      </InlineError>
+    );
+  }
   if (!data || data.total === 0) return null;
   const peak = Math.max(...data.stages.map((s) => s.count), 1);
 

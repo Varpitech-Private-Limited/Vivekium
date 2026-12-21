@@ -12,8 +12,12 @@
 // tested in their own files, so they are stubbed here down to the props the
 // page hands them.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import * as React from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -357,6 +361,57 @@ describe("the setup chain (unfrozen)", () => {
     );
     await waitFor(() => expect(previewReads()).toBeGreaterThan(readsBefore));
   });
+});
+
+describe("the preview's reads", () => {
+  it("asks for the posting once on arrival, and again only when the skills move", async () => {
+    await renderPage();
+    await screen.findByRole("article", { name: "Posting preview" });
+    expect(previewReads()).toBe(1);
+
+    const { onLoaded } = fixtures.skillsProps.at(-1) as { onLoaded: (view: SkillsOut) => void };
+    act(() => onLoaded(skills())); // The same answer read again moves nothing.
+    expect(previewReads()).toBe(1);
+    act(() => onLoaded(skills({ saved: false })));
+    await waitFor(() => expect(previewReads()).toBe(2));
+  });
+});
+
+describe("two open editors", () => {
+  const editor = (name: string | RegExp) => screen.getByLabelText(name) as HTMLTextAreaElement;
+  const openBoth = async () => {
+    await renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Edit description/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Edit details/ }));
+    fireEvent.change(editor("Job description document"), { target: { value: "Typed description" } });
+    fireEvent.change(editor("Work life"), { target: { value: "Typed work life" } });
+  };
+
+  it("keeps unsaved details when the description is saved", async () => {
+    api.apiPatch.mockResolvedValue({ ...JOB, jd_markdown: "Typed description" });
+    await openBoth();
+    fireEvent.click(screen.getByRole("button", { name: "Save description" }));
+    await waitFor(() => expect(screen.queryByLabelText("Job description document")).toBeNull());
+    expect(editor("Work life").value).toBe("Typed work life");
+    // The one just saved opens on what the server holds.
+    fireEvent.click(screen.getByRole("button", { name: /Edit description/ }));
+    expect(editor("Job description document").value).toBe("Typed description");
+  });
+
+  it("keeps an unsaved description when the details are saved", async () => {
+    api.apiPatch.mockResolvedValue({ ...JOB, work_life: "Typed work life" });
+    await openBoth();
+    fireEvent.click(screen.getByRole("button", { name: "Save details" }));
+    await waitFor(() => expect(screen.queryByLabelText("Work life")).toBeNull());
+    expect(editor("Job description document").value).toBe("Typed description");
+  });
+});
+
+it("does not load the candidate panels that moved to the Candidates page", () => {
+  const source = readFileSync(join(__dirname, "page.tsx"), "utf8");
+  for (const moved of ["ppi-report-modal", "assessment-transcript", "matching-reasoning", "ai-activity"]) {
+    expect(source).not.toContain(moved);
+  }
 });
 
 describe("a frozen job", () => {

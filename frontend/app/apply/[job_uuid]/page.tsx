@@ -43,7 +43,7 @@ import { CompanyMark } from "@/components/company-mark";
 import { JdDocument } from "@/components/jd-document";
 import { POSTING_NARRATIVE } from "@/components/job-posting";
 import { JobPostingHeader } from "@/components/job-posting-header";
-import { LoadingFields, Section } from "@/components/page-primitives";
+import { Section } from "@/components/page-primitives";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -237,11 +237,6 @@ export default function PublicApplyPage() {
   // had closed whenever the API had a bad minute.
   const [loadFailure, setLoadFailure] = React.useState<string | null>(null);
   const [tab, setTab] = React.useState<"jd" | "apply">("jd");
-  const [candidateSessionVerified, setCandidateSessionVerified] =
-    React.useState(false);
-  const [checkingCandidateSession, setCheckingCandidateSession] =
-    React.useState(false);
-  const [authCheckVersion, setAuthCheckVersion] = React.useState(0);
 
   // The PUBLIC read comes first so an unauthenticated visitor sees the whole
   // JD before signing in (FR-3.5); the candidate's own route is tried after it
@@ -286,46 +281,17 @@ export default function PublicApplyPage() {
     void loadJob();
   }, [loadJob]);
 
-  React.useEffect(() => {
-    if (isCandidate && !job) void loadJob();
-  }, [isCandidate, job, loadJob]);
-
-  // A client-side identity is not enough to unlock an application. Confirm the
-  // httpOnly backend session first, otherwise a stale UI state can expose the
-  // form and only fail after the candidate has filled it in.
-  React.useEffect(() => {
-    let active = true;
-    if (!isCandidate) {
-      setCandidateSessionVerified(false);
-      setCheckingCandidateSession(false);
-      return () => {
-        active = false;
-      };
-    }
-    setCheckingCandidateSession(true);
-    void apiGet<{ user: { role: string } }>("/auth/me")
-      .then((session) => {
-        if (active) setCandidateSessionVerified(session.user.role === "candidate");
-      })
-      .catch(() => {
-        if (active) setCandidateSessionVerified(false);
-      })
-      .finally(() => {
-        if (active) setCheckingCandidateSession(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isCandidate, authCheckVersion]);
-
-  // A confirmed candidate who opens the Apply tab goes to the portal, where
-  // the profile is completed first and the application is submitted.
+  // A candidate who opens the Apply tab goes to the portal, where the profile
+  // is completed first and the application is submitted. `isCandidate` is the
+  // session provider's own answer from the server (/auth/me on arrival, the
+  // exchange after a sign-in), so it is not asked for again here; no form is on
+  // this page to expose, and the portal checks the session itself.
   const continueTo = job ? completeProfileHref(job.id) : null;
   React.useEffect(() => {
-    if (tab === "apply" && candidateSessionVerified && continueTo) {
+    if (tab === "apply" && isCandidate && continueTo) {
       router.push(continueTo);
     }
-  }, [tab, candidateSessionVerified, continueTo, router]);
+  }, [tab, isCandidate, continueTo, router]);
 
   // ----- Render states -----
 
@@ -501,30 +467,16 @@ export default function PublicApplyPage() {
             {/* The second panel's level-2 heading. Same reasoning as the JD
                 panel above: it names the panel and closes the h1-to-h3 gap. */}
             <h2 className="sr-only">Apply for this role</h2>
-            {!candidateSessionVerified ? (
+            {!isCandidate ? (
               <Section
-                title={
-                  checkingCandidateSession
-                    ? "Checking your sign-in"
-                    : "Sign in to apply"
-                }
+                title="Sign in to apply"
                 description={
-                  user && !isCandidate
+                  user
                     ? "You are signed in with a non-candidate account. Sign in with a candidate account to continue."
                     : "Sign in or create a candidate account. You then complete your profile and submit this application in your candidate portal."
                 }
               >
-                {checkingCandidateSession ? (
-                  <LoadingFields fields={2} label="Confirming candidate session" />
-                ) : (
-                  <ApplyAuth
-                    onAuthed={() => {
-                      setCandidateSessionVerified(false);
-                      setAuthCheckVersion((version) => version + 1);
-                      void refresh();
-                    }}
-                  />
-                )}
+                <ApplyAuth onAuthed={() => void refresh()} />
               </Section>
             ) : (
               <Section

@@ -83,31 +83,39 @@ export function CandidateTeamReviewModal({
   const [remarks, setRemarks] = React.useState("");
   const [rewritten, setRewritten] = React.useState("");
 
+  // Counts the candidates opened: an answer for one already left is dropped.
+  const latest = React.useRef(0);
+
   const load = React.useCallback(async () => {
     if (!linkId) return;
+    const ticket = ++latest.current;
     setLoading(true);
     setLoadError(null);
+    // Save stays reachable while this loads or fails, so the last candidate's
+    // remarks may not be left behind it.
+    setData(null);
+    setRating("hold");
+    setRemarks("");
+    setRewritten("");
     try {
       const next = await apiGet<CandidateTeamReviews>(
         `/candidates/links/${linkId}/team-reviews`
       );
+      if (ticket !== latest.current) return;
       setData(next);
       const mine = next.reviews.find((review) => review.is_current_user);
       if (mine) {
         setRating(mine.rating);
         setRemarks(mine.remarks);
         setRewritten(mine.ai_rewritten_remarks ?? "");
-      } else {
-        setRating("hold");
-        setRemarks("");
-        setRewritten("");
       }
     } catch (error) {
+      if (ticket !== latest.current) return;
       setLoadError(
         error instanceof Error ? error.message : "The request did not complete."
       );
     } finally {
-      setLoading(false);
+      if (ticket === latest.current) setLoading(false);
     }
   }, [linkId]);
 
@@ -117,12 +125,14 @@ export function CandidateTeamReviewModal({
 
   const rewrite = async () => {
     if (!linkId || remarks.trim().length < 3) return;
+    const ticket = latest.current;
     setRewriting(true);
     try {
       const result = await apiPost<TeamReviewRewrite>(
         `/candidates/links/${linkId}/team-reviews/rewrite`,
         { remarks: remarks.trim() }
       );
+      if (ticket !== latest.current) return;
       setRewritten(result.rewritten_remarks);
       toast({
         title: result.used_ai ? "Remark clarified with AI" : "Remark cleaned up",
@@ -141,6 +151,7 @@ export function CandidateTeamReviewModal({
 
   const save = async () => {
     if (!linkId || remarks.trim().length < 3) return;
+    const ticket = latest.current;
     setSaving(true);
     try {
       const next = await apiPut<CandidateTeamReviews>(
@@ -151,7 +162,7 @@ export function CandidateTeamReviewModal({
           ai_rewritten_remarks: rewritten.trim() || null,
         }
       );
-      setData(next);
+      if (ticket === latest.current) setData(next);
       toast({ title: "Team review saved", description: candidateName });
     } catch (error) {
       toast({

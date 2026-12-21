@@ -27,11 +27,10 @@ Two questions, kept apart because they fail for different reasons:
      rather than every reported number moving quietly.
 
   2. THE RETRIEVAL QUALITY QUESTION, which does not gate yet and says so. It
-     needs a RECORDED run, produced by executing retrieval against a real
-     index, and there is none: `services/rag/index.index_document` has no
-     caller and `context_chunks` holds zero rows in the only deployed
-     environment. It reports `unavailable` with that reason and does not
-     contribute a zero and does not fail the run.
+     needs a RECORDED run over real documents with human relevance labels, and
+     there is none (docs/decisions/OPEN.md, Q-32). The index itself is live:
+     `pickready.index_document` writes it. The question reports `unavailable`
+     with that reason, contributes no zero and does not fail the run.
 
 A gate that certified a hand-authored fixture as evidence about the product
 would be the "the pipeline passed" failure this codebase already has a section

@@ -132,7 +132,7 @@ def require_bd_capability(capability: str):
 
     async def dependency(
         user: CurrentUser = Depends(get_current_user),
-        session: AsyncSession = Depends(get_bd_db),
+        session: AsyncSession = Depends(get_bd_db, scope="function"),
     ) -> CurrentUser:
         if not await rbac.has_capability(
             session, None, user.role, capability, user.user_id
@@ -240,7 +240,7 @@ async def list_leads(
     include_archived: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
-    session: AsyncSession = Depends(get_bd_db),
+    session: AsyncSession = Depends(get_bd_db, scope="function"),
     user: CurrentUser = Depends(require_bd_capability(MANAGE_BD_LEADS)),
 ) -> LeadListOut:
     """BD Reach, the one lead funnel.
@@ -312,7 +312,7 @@ async def list_leads(
 async def create_lead(
     body: LeadCreateIn,
     user: CurrentUser = Depends(require_bd_capability(MANAGE_BD_LEADS)),
-    session: AsyncSession = Depends(get_bd_db),
+    session: AsyncSession = Depends(get_bd_db, scope="function"),
 ) -> LeadOut:
     """Add a lead to either reach channel.
 
@@ -359,7 +359,7 @@ async def update_lead(
     lead_id: uuid.UUID,
     body: LeadUpdateIn,
     user: CurrentUser = Depends(require_bd_capability(MANAGE_BD_LEADS)),
-    session: AsyncSession = Depends(get_bd_db),
+    session: AsyncSession = Depends(get_bd_db, scope="function"),
 ) -> LeadOut:
     """Partial edit. An absent key leaves the field alone, an explicit blank
     clears it.
@@ -410,7 +410,7 @@ async def update_lead(
 async def archive_lead(
     lead_id: uuid.UUID,
     user: CurrentUser = Depends(require_bd_capability(MANAGE_BD_LEADS)),
-    session: AsyncSession = Depends(get_bd_db),
+    session: AsyncSession = Depends(get_bd_db, scope="function"),
 ) -> LeadOut:
     """ARCHIVE, not destroy.
 
@@ -436,7 +436,7 @@ async def archive_lead(
 async def restore_lead(
     lead_id: uuid.UUID,
     user: CurrentUser = Depends(require_bd_capability(MANAGE_BD_LEADS)),
-    session: AsyncSession = Depends(get_bd_db),
+    session: AsyncSession = Depends(get_bd_db, scope="function"),
 ) -> LeadOut:
     """Undo `archive_lead`. Restoring a lead that is not archived changes nothing."""
     lead = await _load_lead(session, lead_id, await _own_scope(session, user))
@@ -456,7 +456,7 @@ async def update_progress(
     lead_id: uuid.UUID,
     body: LeadProgressIn,
     user: CurrentUser = Depends(require_bd_capability(MANAGE_BD_LEADS)),
-    session: AsyncSession = Depends(get_bd_db),
+    session: AsyncSession = Depends(get_bd_db, scope="function"),
 ) -> LeadOut:
     """Tick or untick any of the six checkboxes.
 
@@ -482,7 +482,7 @@ async def update_agreement(
     lead_id: uuid.UUID,
     body: LeadAgreementIn,
     user: CurrentUser = Depends(require_bd_capability(MANAGE_BD_LEADS)),
-    session: AsyncSession = Depends(get_bd_db),
+    session: AsyncSession = Depends(get_bd_db, scope="function"),
 ) -> LeadOut:
     """The final stage: yes, no, or back to undecided.
 
@@ -538,7 +538,7 @@ async def list_bd_customers(
     ),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
-    session: AsyncSession = Depends(get_bd_db),
+    session: AsyncSession = Depends(get_bd_db, scope="function"),
     user: CurrentUser = Depends(require_bd_capability(VIEW_BD_CUSTOMERS)),
 ) -> BDCustomerListOut:
     """The customers database: every lead whose agreement was signed.
@@ -562,7 +562,7 @@ async def list_bd_customers(
 @router.get("/customers/export.csv")
 async def export_bd_customers(
     search: str | None = Query(default=None),
-    session: AsyncSession = Depends(get_bd_db),
+    session: AsyncSession = Depends(get_bd_db, scope="function"),
     user: CurrentUser = Depends(require_bd_capability(VIEW_BD_CUSTOMERS)),
 ) -> StreamingResponse:
     """The same customer data as a CSV download, honouring the same filter.
@@ -594,7 +594,7 @@ async def export_bd_customers(
 @router.get("/me", response_model=BDProfileOut)
 async def get_bd_profile(
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_bd_db),
+    session: AsyncSession = Depends(get_bd_db, scope="function"),
 ) -> BDProfileOut:
     """The BD team member's own details.
 
@@ -623,7 +623,7 @@ async def get_bd_profile(
 async def update_bd_profile(
     body: BDProfileUpdateIn,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_bd_db),
+    session: AsyncSession = Depends(get_bd_db, scope="function"),
 ) -> BDProfileOut:
     """Name, email and phone. Nothing else, and no password.
 
@@ -673,7 +673,7 @@ async def update_bd_profile(
 )
 async def ai_reach_search(
     body: AIReachIn,
-    session: AsyncSession = Depends(get_bd_db),
+    session: AsyncSession = Depends(get_bd_db, scope="function"),
     _user: CurrentUser = Depends(require_bd_capability(USE_AI_REACH)),
 ) -> AIReachOut:
     """Two clearly separated segments, always both returned.

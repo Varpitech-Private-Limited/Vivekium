@@ -188,7 +188,11 @@ export function ReachPage({
     setPage(1);
   }, [search, agreementFilter, showArchived, sourceFilter]);
 
+  // A slow answer for a search or page already left must not overwrite the current one.
+  const latest = React.useRef(0);
+
   const load = React.useCallback(async () => {
+    const ticket = ++latest.current;
     setLoading(true);
     setLoadError(null);
     const params = new URLSearchParams({
@@ -215,14 +219,18 @@ export function ReachPage({
       const res = await apiGet<BDLeadListResponse>(
         `/bd/leads?${params.toString()}`
       );
+      if (ticket !== latest.current) return;
       setLeads(res.leads);
       setTotal(res.total);
     } catch (error) {
-      setLoadError(apiErrorMessage(error));
+      if (ticket === latest.current) setLoadError(apiErrorMessage(error));
     } finally {
-      setLoading(false);
+      if (ticket === latest.current) setLoading(false);
     }
   }, [sourceFilter, page, search, showArchived, agreementFilter]);
+  // A write that ends after the filter moved on re-reads what is asked for now.
+  const currentLoad = React.useRef(load);
+  currentLoad.current = load;
 
   React.useEffect(() => {
     void load();
@@ -308,7 +316,7 @@ export function ReachPage({
       });
       // The row may no longer match the agreement filter, so reload rather than
       // leaving it visible in a list it has dropped out of.
-      if (agreementFilter !== "all") await load();
+      if (agreementFilter !== "all") await currentLoad.current();
     } catch (error) {
       toast({
         title: "Could not update the agreement",
@@ -401,7 +409,7 @@ export function ReachPage({
         title: "Lead archived",
         description: `${lead.company_name} is hidden from this list. Nothing was deleted.`,
       });
-      await load();
+      await currentLoad.current();
     } catch (error) {
       toast({
         title: "Could not archive the lead",

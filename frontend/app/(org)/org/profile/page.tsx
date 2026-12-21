@@ -113,7 +113,10 @@ export default function CompanyProfilePage() {
   const logoInput = React.useRef<HTMLInputElement>(null);
   // Polling stops when the page goes away.
   const alive = React.useRef(true);
-  React.useEffect(() => () => void (alive.current = false), []);
+  React.useEffect(() => {
+    alive.current = true; // React Strict Mode mounts, cleans up and mounts again.
+    return () => void (alive.current = false);
+  }, []);
 
   const adopt = React.useCallback((next: CompanyProfile, withSections = true) => {
     setProfile(next);

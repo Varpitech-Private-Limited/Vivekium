@@ -21,7 +21,7 @@ log = structlog.get_logger()
 @router.post("/landing-view", status_code=status.HTTP_204_NO_CONTENT)
 async def landing_view(
     request: Request,
-    session: AsyncSession = Depends(get_public_db),
+    session: AsyncSession = Depends(get_public_db, scope="function"),
 ) -> Response:
     """Record a bounded anonymous landing view without retaining visitor PII."""
     if await landing_view_allowed(client_address(request)):

@@ -464,7 +464,7 @@ async def _require_create_gates(session: AsyncSession, tenant_id: uuid.UUID) -> 
 async def create_job(
     body: JobCreateIn,
     user: CurrentUser = Depends(require_capability(caps.CREATE_JOB)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JobOut:
     """Create a job as a DRAFT. Publishing is `POST /jobs/{id}/publish`.
 
@@ -665,7 +665,7 @@ async def save_jd_markdown(
     job_id: uuid.UUID,
     body: JDMarkdownIn,
     user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_DESCRIPTION)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JobDetailOut:
     """Save an edit of the unified JD document. The ONE JD edit path.
 
@@ -730,7 +730,7 @@ async def save_jd_markdown(
 async def publish_job(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.PUBLISH_JOB)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> PublishJobOut:
     """Publish a drafted job and hand back its public application link.
 
@@ -891,7 +891,7 @@ async def _publication_blocked(session: AsyncSession, job: Job) -> str | None:
 async def renew_job(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.CLOSE_JOB)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> PublishJobOut:
     """Re-open an expired job for another fixed 30-day window.
 
@@ -954,7 +954,7 @@ async def close_job(
     job_id: uuid.UUID,
     body: JobCloseIn,
     user: CurrentUser = Depends(require_capability(caps.CLOSE_JOB)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JobOut:
     """Workflow Gate 8: stop the posting because the requirement was met.
 
@@ -1135,7 +1135,7 @@ def _retention_out(job: Job) -> AssessmentRetentionOut:
 async def assessment_retention(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> AssessmentRetentionOut:
     """Where this job's assessment data is in its thirty day lifecycle.
 
@@ -1162,7 +1162,7 @@ async def open_assessment_dispute(
     user: CurrentUser = Depends(
         require_capability(caps.RETRIEVE_DISPUTED_ASSESSMENT)
     ),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> AssessmentRetentionOut:
     """THE DISPUTE PATH: the one way back into a closed job's assessment data.
 
@@ -1232,7 +1232,7 @@ async def close_assessment_dispute(
     user: CurrentUser = Depends(
         require_capability(caps.RETRIEVE_DISPUTED_ASSESSMENT)
     ),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> AssessmentRetentionOut:
     """Lock the records again once the dispute is settled.
 
@@ -1276,7 +1276,7 @@ async def close_assessment_dispute(
 )
 async def status_hygiene_precheck(
     user: CurrentUser = Depends(require_capability(caps.CREATE_JOB)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> status_hygiene.StatusHygieneSummary:
     """Operational Hygiene pre-check for new Job Setup.
 
@@ -1304,7 +1304,7 @@ async def status_hygiene_precheck(
 async def archive_job(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.DELETE_JOB)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JobOut:
     """Safely close a job without deleting applications or audit history."""
     job = await _get_visible_job(session, user, job_id)
@@ -1330,7 +1330,7 @@ async def archive_job(
 async def restore_job(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.DELETE_JOB)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JobOut:
     job = await _get_visible_job(session, user, job_id)
     if job.archived_at is not None:
@@ -1359,7 +1359,7 @@ async def list_jobs(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=200),
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[JobOut]:
     """One page of the tenant's jobs, newest first.
 
@@ -1395,7 +1395,7 @@ async def list_jobs(
 async def get_job(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JobDetailOut:
     """Full JD for the job detail page, including the three narrative sections
     resolved through the per-job override -> company profile chain (spec §3.1)."""
@@ -1461,7 +1461,7 @@ async def patch_job(
     job_id: uuid.UUID,
     body: JobPatchIn,
     user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_DESCRIPTION)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JobDetailOut:
     """Partial edit of a job's METADATA from the job page (spec §3.1).
 
@@ -1572,7 +1572,7 @@ async def list_job_candidates(
         description="Narrow to candidates whose name contains this text (the header search's link).",
     ),
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> RankedCandidatesOut:
     """The job page's inline candidate table: ranked, paginated, in words.
 
@@ -1644,7 +1644,7 @@ async def review_profile(
     job_id: uuid.UUID,
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ReviewProfileOut:
     """Record that a recruiter opened a candidate's detail view.
 
@@ -1711,7 +1711,7 @@ async def set_compensation(
     job_id: uuid.UUID,
     body: CompensationIn,
     user: CurrentUser = Depends(require_capability(caps.ADD_COMPENSATION)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JobDetailOut:
     """HR adds compensation post-ratification (FR-4.1)."""
     job = await _get_visible_job(session, user, job_id)
@@ -1730,7 +1730,7 @@ async def set_compensation(
 async def generate_jd(
     body: JDGenerateIn,
     user: CurrentUser = Depends(require_capability(caps.CREATE_JOB)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JDGenerateOut:
     """Draft the unified JD document from the recruiter's brief (FR-3.3).
 
@@ -1979,7 +1979,7 @@ async def upload_databank_candidates(
     job_id: uuid.UUID,
     upload_ids: list[uuid.UUID] = Form(...),
     user: CurrentUser = Depends(require_capability(caps.UPLOAD_RESUMES)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> DatabankUploadOut:
     """Upload Candidate Data Bank: up to 25 resumes in one request.
 
@@ -2081,7 +2081,7 @@ async def invite_databank_candidates(
     job_id: uuid.UUID,
     body: DatabankInviteIn,
     user: CurrentUser = Depends(require_capability(caps.SEND_OUTREACH)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> DatabankInviteOut:
     """Workflow section 12: ask sourced candidates to sign in and apply.
 
@@ -2287,7 +2287,7 @@ async def _queue_databank_invitation(
 @router.get("/public/{job_id}", response_model=PublicJobOut)
 async def get_public_job(
     job_id: uuid.UUID,
-    session: AsyncSession = Depends(get_public_db),
+    session: AsyncSession = Depends(get_public_db, scope="function"),
 ) -> PublicJobOut:
     """Canonical PUBLIC read of a published job — powers the open application
     page reached via app.vivekium.com/apply/{job_uuid}. Unauthenticated, but ONLY returns

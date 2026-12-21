@@ -69,7 +69,7 @@ async def _get_job(session: AsyncSession, user: CurrentUser, job_id: uuid.UUID) 
 async def run_matching(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.TRIGGER_MATCHING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> RunMatchingOut:
     """Start AI Matching for one job.
 
@@ -151,7 +151,7 @@ async def matching_task_status(
     job_id: uuid.UUID,
     task_id: str,
     user: CurrentUser = Depends(require_capability(caps.TRIGGER_MATCHING)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> MatchingTaskStatusOut:
     """The stage list the job page renders inline while a run is under way.
 

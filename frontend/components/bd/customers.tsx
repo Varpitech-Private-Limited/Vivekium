@@ -85,7 +85,11 @@ export function BDCustomersPage() {
     setPage(1);
   }, [search]);
 
+  // A slow answer for a search or page already left must not overwrite the current one.
+  const latest = React.useRef(0);
+
   const load = React.useCallback(async () => {
+    const ticket = ++latest.current;
     setLoading(true);
     setLoadError(null);
     const params = new URLSearchParams({
@@ -97,12 +101,13 @@ export function BDCustomersPage() {
       const res = await apiGet<BDCustomerListResponse>(
         `/bd/customers?${params.toString()}`
       );
+      if (ticket !== latest.current) return;
       setCustomers(res.customers);
       setTotal(res.total);
     } catch (error) {
-      setLoadError(apiErrorMessage(error));
+      if (ticket === latest.current) setLoadError(apiErrorMessage(error));
     } finally {
-      setLoading(false);
+      if (ticket === latest.current) setLoading(false);
     }
   }, [page, search]);
 

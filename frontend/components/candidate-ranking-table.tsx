@@ -341,7 +341,19 @@ export function CandidateRankingTable({
   const [teamReviewRow, setTeamReviewRow] = React.useState<RankedCandidate | null>(null);
   const [validationRow, setValidationRow] = React.useState<RankedCandidate | null>(null);
 
+  // Changing a filter changes what page 1 even means, so go back. Done while
+  // rendering, so the old page number is never asked of the new filter.
+  const question = [profileAge, arrival, aiMatch, sourceType, stageFilter, search].join("\n");
+  const [asked, setAsked] = React.useState(question);
+  if (asked !== question) {
+    setAsked(question);
+    setPage(1);
+  }
+
+  // A slow answer for a filter or page already left must not overwrite the current one.
+  const latest = React.useRef(0);
   const load = React.useCallback(async () => {
+    const ticket = ++latest.current;
     setLoading(true);
     setLoadError(null);
     try {
@@ -355,31 +367,29 @@ export function CandidateRankingTable({
       const res = await apiGet<RankedCandidatesResponse>(
         `/jobs/${jobId}/candidates?${query.toString()}`
       );
-      setData(res);
+      if (ticket === latest.current) setData(res);
     } catch (e) {
+      if (ticket !== latest.current) return;
       setLoadError(
         e instanceof Error ? e.message : "The request did not complete."
       );
       setData(null);
     } finally {
-      setLoading(false);
+      if (ticket === latest.current) setLoading(false);
     }
   }, [jobId, page, profileAge, arrival, aiMatch, sourceType, stageFilter, search]);
 
+  // Re-read after a write, with the filters of NOW rather than of the click.
+  const [writes, reload] = React.useReducer((count: number) => count + 1, 0);
   React.useEffect(() => {
     void load();
-  }, [load, reloadKey]);
+  }, [load, reloadKey, writes]);
 
   // Selection is per-page on purpose: "select all" across pages you have not
   // read would let a recruiter email people they never looked at.
   React.useEffect(
     () => setSelected(new Set()),
     [jobId, page, profileAge, arrival, aiMatch, sourceType, stageFilter, search, reloadKey],
-  );
-  // Changing the job or a filter changes what page 1 even means, so go back.
-  React.useEffect(
-    () => setPage(1),
-    [jobId, profileAge, arrival, aiMatch, sourceType, stageFilter, search],
   );
 
   const rows = data?.results ?? [];
@@ -417,12 +427,12 @@ export function CandidateRankingTable({
       void apiPost<ReviewProfileResponse>(
         `/jobs/${jobId}/candidates/${row.link_id}/review`
       )
-        .then(() => load())
+        .then(reload)
         .catch(() => {
           /* Reading is never gated on the record. See above. */
         });
     },
-    [jobId, load]
+    [jobId]
   );
 
   // Report the selection upward so the job page can act on it (assessment
@@ -856,7 +866,7 @@ export function CandidateRankingTable({
                             options={row.allowed_transition_options ?? []}
                             candidateName={row.full_name}
                             canMoveTo={canMoveTo}
-                            onChanged={load}
+                            onChanged={reload}
                           />
                         ) : null}
                       </div>

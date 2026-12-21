@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 
 from app.workers.registry import Queue, task
 from app.workers.runtime import (
+    resolve_tenant_id as _resolve_tenant_id,
+    tenant_worker_session as _tenant_worker_session,
     worker_session as _worker_session,
     _run,
 )
@@ -258,11 +260,7 @@ def reconcile_assessment_recordings():
     name="pickready.process_assessment_video",
     queue=Queue.BULK,
     container=True,
-    rls="bypass",
-    rls_reason=(
-        "one tenant's work, not yet proven under tenant_worker_session (PLAN-p7 3.3 "
-        "converts only with a real-Postgres read-back test)"
-    ),
+    rls="tenant",
     max_attempts=2,
     backoff_seconds=10.0,
 )
@@ -282,7 +280,10 @@ def process_assessment_video(recording_id: str):
     from app.services.video import processing
 
     async def _task():
-        async with _worker_session() as session:
+        tenant_id = await _resolve_tenant_id("recording", recording_id)
+        if tenant_id is None:
+            raise ValueError(f"Video recording {recording_id} not found")
+        async with _tenant_worker_session(tenant_id) as session:
             await processing.process_recording(session, uuid.UUID(str(recording_id)))
 
     _run(_task())

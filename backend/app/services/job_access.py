@@ -28,15 +28,16 @@ profile, a conversation, a verification or a recording; lists add
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import and_, text, true
+from sqlalchemy import and_, select, text, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import Role
+from app.models.enums import Role, UserStatus
+from app.models.user import User
 from app.services import capabilities as caps
 from app.services import department_access, rbac
 
@@ -198,6 +199,14 @@ def forget(session: AsyncSession) -> None:
     session.info.pop(rbac.REFUSALS_KEY, None)
 
 
+def _template(
+    job_role: str, rows: list[rbac.PermissionRow], refused: Mapping[Role, frozenset[str]]
+) -> frozenset[str]:
+    account_role = caps.JOB_ROLES[job_role][1]
+    held = rbac.resolve_rows(account_role, rows, {}, refused.get(account_role, frozenset()))
+    return frozenset(held) & set(caps.JOB_PERMISSIONS)
+
+
 async def role_template(
     session: AsyncSession,
     tenant_id: uuid.UUID | None,
@@ -206,8 +215,8 @@ async def role_template(
 ) -> frozenset[str]:
     """The default permissions of one job role in this company."""
     account_role = caps.JOB_ROLES[job_role][1]
-    held = await rbac.resolve_role_capabilities(session, tenant_id, account_role)
-    return frozenset(held) & set(caps.JOB_PERMISSIONS) - refused.get(account_role, frozenset())
+    rows = await rbac.permission_rows(session, tenant_id, [account_role])
+    return _template(job_role, rows[account_role], refused)
 
 
 async def load(session: AsyncSession, user: Any) -> Access:
@@ -216,71 +225,105 @@ async def load(session: AsyncSession, user: Any) -> Access:
     `user` is anything with `user_id`, `tenant_id` and `role`. An account that
     is disabled, or that is not in this tenant, holds nothing.
     """
+    return (await load_many(session, user.tenant_id, [user]))[0]
+
+
+async def load_many(session: AsyncSession, tenant_id: Any, users: Sequence[Any]) -> list[Access]:
+    """`load` for several people of one company, in their order. The number of
+    statements does not depend on how many they are."""
     info = getattr(session, "info", None)
     cache: dict[str, Access] = info.setdefault(_CACHE_KEY, {}) if isinstance(info, dict) else {}
-    key = f"{user.tenant_id}:{user.user_id}:{user.role}"
-    if key in cache:
-        return cache[key]
+    keys = [f"{tenant_id}:{user.user_id}:{user.role}" for user in users]
+    unread = {key: user for key, user in zip(keys, users, strict=True) if key not in cache}
+    if unread:
+        read = await _read(session, tenant_id, list(unread.values()))
+        cache.update(zip(unread, read, strict=True))
+    return [cache[key] for key in keys]
 
-    role = Role(user.role)
-    user_id = uuid.UUID(str(user.user_id))
-    live = (
-        await session.execute(
-            text(
-                "SELECT status <> 'disabled' FROM users WHERE id = CAST(:uid AS uuid) "
-                "AND tenant_id IS NOT DISTINCT FROM CAST(:tid AS uuid)"
-            ),
-            {"uid": str(user_id), "tid": str(user.tenant_id) if user.tenant_id else None},
-        )
-    ).scalar()
-    if not live:
-        cache[key] = access = Access(user_id=user_id, role=role)
-        return access
 
-    refused = await rbac.company_refusals(session, user.tenant_id)
-    rows = (
-        await session.execute(
-            text(
-                "SELECT id, job_id, assignment_role, permissions_json FROM job_assignments "
-                "WHERE user_id = CAST(:uid AS uuid) AND tenant_id = CAST(:tid AS uuid) AND active "
-                "ORDER BY assigned_at DESC, id"
-            ),
-            {"uid": str(user_id), "tid": str(user.tenant_id)},
-        )
-    ).mappings().all()
+async def _read(session: AsyncSession, tenant_id: Any, users: list[Any]) -> list[Access]:
+    tid = uuid.UUID(str(tenant_id)) if tenant_id else None
+    ids = [uuid.UUID(str(user.user_id)) for user in users]
+    accounts = {
+        row.id: row
+        for row in (
+            await session.execute(
+                select(
+                    User.id,
+                    (User.status != UserStatus.disabled).label("live"),
+                    User.permissions_json,
+                    User.department_id,
+                ).where(User.id.in_(ids), User.tenant_id.is_not_distinct_from(tid))
+            )
+        ).all()
+        if row.live
+    }
+    if not accounts:
+        return [Access(user_id=i, role=Role(user.role)) for i, user in zip(ids, users, strict=True)]
+
+    refused = await rbac.company_refusals(session, tenant_id)
     # One assignment per person per job. Should two ever exist, the first one
     # given stands: two job roles never combine on one job.
-    assignments = {
-        row["job_id"]: Assignment(
+    assignments: dict[uuid.UUID, dict[uuid.UUID, Assignment]] = {i: {} for i in accounts}
+    for row in (
+        await session.execute(
+            text(
+                "SELECT id, user_id, job_id, assignment_role, permissions_json "
+                "FROM job_assignments WHERE user_id = ANY(CAST(:uids AS uuid[])) "
+                "AND tenant_id = CAST(:tid AS uuid) AND active ORDER BY assigned_at DESC, id"
+            ),
+            {"uids": [str(i) for i in accounts], "tid": str(tenant_id)},
+        )
+    ).mappings().all():
+        assignments[row["user_id"]][row["job_id"]] = Assignment(
             id=row["id"],
             job_id=row["job_id"],
             job_role=row["assignment_role"],
             permissions=rbac.sanitize_overrides(row["permissions_json"]),
         )
-        for row in rows
-    }
-    cache[key] = access = Access(
-        user_id=user_id,
-        role=role,
-        account=frozenset(
-            await rbac.resolve_role_capabilities(session, user.tenant_id, role, user_id)
-        ),
-        refused=refused,
-        templates={
-            job_role: await role_template(session, user.tenant_id, job_role, refused)
-            for job_role in {a.job_role for a in assignments.values()}
-        },
-        assignments=assignments,
-        department_id=await department_access.department_scope(session, user),
+    served = {a.job_role for theirs in assignments.values() for a in theirs.values()}
+    rows = await rbac.permission_rows(
+        session,
+        tid,
+        [Role(user.role) for i, user in zip(ids, users, strict=True) if i in accounts]
+        + [caps.JOB_ROLES[job_role][1] for job_role in served],
     )
-    return access
+    templates = {
+        job_role: _template(job_role, rows[caps.JOB_ROLES[job_role][1]], refused)
+        for job_role in served
+    }
+
+    def access(user_id: uuid.UUID, user: Any) -> Access:
+        role, account = Role(user.role), accounts.get(user_id)
+        if account is None:
+            return Access(user_id=user_id, role=role)
+        theirs = assignments[user_id]
+        return Access(
+            user_id=user_id,
+            role=role,
+            account=frozenset(
+                rbac.resolve_rows(
+                    role,
+                    rows[role],
+                    rbac.sanitize_overrides(account.permissions_json),
+                    refused.get(role, frozenset()),
+                )
+            ),
+            refused=refused,
+            templates={a.job_role: templates[a.job_role] for a in theirs.values()},
+            assignments=theirs,
+            department_id=department_access.settle(session, user, account.department_id),
+        )
+
+    return [access(i, user) for i, user in zip(ids, users, strict=True)]
 
 
 async def load_as(session: AsyncSession, user: Any, job_role: str) -> Access:
     """`load`, with the template of a job role they may not hold yet: what
     `Access.default` answers from when somebody is being added to a job."""
     access = await load(session, user)
-    if job_role in access.templates:
+    # An account that holds nothing never gets as far as the template.
+    if job_role in access.templates or not access.account:
         return access
     refused = await rbac.company_refusals(session, user.tenant_id)
     template = await role_template(session, user.tenant_id, job_role, refused)

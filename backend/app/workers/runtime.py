@@ -65,7 +65,7 @@ from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
 from app.services.delivery_errors import TransientDeliveryError
 from app.core.db import new_engine
-from app.services import ai_caps
+from app.services import agent_loop, ai_caps
 from app.workers import jobs, status
 from app.workers.registry import TaskSpec, resolve
 
@@ -325,9 +325,14 @@ TENANT_OWNER_TABLES: dict[str, str] = {
     "purchase": "credit_purchases",
     "support_thread": "support_threads",
     "mailbox": "mailbox_connections",
+    "voice_answer": "voice_answers",
+    "recording": "video_recordings",
 }
 
-TenantOwnerKind = Literal["link", "job", "email_log", "purchase", "support_thread", "mailbox"]
+TenantOwnerKind = Literal[
+    "link", "job", "email_log", "purchase", "support_thread", "mailbox",
+    "voice_answer", "recording",
+]
 
 
 async def resolve_tenant_id(kind: TenantOwnerKind, entity_id: Any) -> uuid.UUID | None:
@@ -393,7 +398,8 @@ def _ledger(fn, *args, **kwargs):
     A ledger outage is logged and reported as None, never raised: the ledger
     describes the work and must not be able to fail it. The cost of that choice
     is stated where it bites: a claim that could not be made lets the task run
-    UNTRACKED, so duplicate-delivery protection is absent for that run only.
+    WITHOUT the duplicate-delivery guard. Its outcome is still recorded, so the
+    sweep does not run finished work again.
     """
 
     async def _go():
@@ -464,18 +470,23 @@ def run_task(
     if verdict == jobs.DUPLICATE:
         logger.warning("taskrun.duplicate_skipped task=%s run_id=%s", name, run_id)
         return None
-    tracked = verdict == jobs.CLAIMED
+    # None is a claim the ledger could not answer: the row may well exist, so the
+    # run still heartbeats and records its end. UNTRACKED has no row to write.
+    tracked = bool(run_id) and verdict != jobs.UNTRACKED
     # W-34: a company's paid AI work over its daily or simultaneous-jobs cap
     # goes back to the ledger with a retry time, before anything is paid for.
-    if tracked and name in ai_caps.CAPPED_KINDS:
+    if verdict == jobs.CLAIMED and name in ai_caps.CAPPED_KINDS:
         if _ledger(ai_caps.admit, run_id, name) not in (None, ai_caps.ADMITTED):
             return None
     heartbeat = _Heartbeat(run_id) if tracked else None
     if heartbeat is not None:
         heartbeat.__enter__()
+    # A model loop inside the task ends before the platform kills the run.
+    budget = agent_loop.platform_remaining.set(remaining_seconds)
     try:
         return _execute(spec, name, run_id, args, kwargs, cap, remaining_seconds, tracked)
     finally:
+        agent_loop.platform_remaining.reset(budget)
         if heartbeat is not None:
             heartbeat.__exit__(None, None, None)
 

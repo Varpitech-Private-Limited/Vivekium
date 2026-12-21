@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import pytest
 from fastapi import Depends, FastAPI
@@ -199,32 +200,36 @@ class _FakeSession:
             if row is None:
                 return _Result([])
             return _Result([(a, u) for a, u in row.assignments])
-        if sql.startswith("SELECT department_id FROM users"):
-            # `department_access.department_scope`: the Functional Head (of
-            # either tenant) belongs to DEPT_A; nobody else has a department.
-            functional_heads = {
-                str(USERS[Role.functional_head]),
-                str(USERS_B[Role.functional_head]),
-            }
-            if str(params.get("uid")) in functional_heads:
-                return _Result([(DEPT_A,)])
-            return _Result([(None,)])
-        if sql.startswith("SELECT status <> 'disabled' FROM users"):
-            return _Result([True])
+        if sql.startswith("SELECT users.id, users.status"):
+            # `job_access.load_many`: active, no overlay (every case here is
+            # about the role's own grant, and an overlay would mask which layer
+            # decided). The Functional Head (of either tenant) belongs to
+            # DEPT_A; nobody else has a department.
+            functional_heads = {USERS[Role.functional_head], USERS_B[Role.functional_head]}
+            return _Result(
+                [
+                    SimpleNamespace(
+                        id=user_id, live=True, permissions_json=None,
+                        department_id=DEPT_A if user_id in functional_heads else None,
+                    )
+                    for user_id in statement.compile().params["id_1"]
+                ]
+            )
         if sql.startswith("SELECT role, capability FROM tenant_role_ceilings"):
             return _Result([])
-        if sql.startswith("SELECT id, job_id, assignment_role, permissions_json"):
+        if sql.startswith("SELECT id, user_id, job_id, assignment_role, permissions_json"):
             return _Result(
                 [
                     {
                         "id": uuid.uuid4(),
+                        "user_id": uuid.UUID(user_id),
                         "job_id": uuid.UUID(job_id),
                         "assignment_role": job_role,
                         "permissions_json": {},
                     }
                     for job_id, row in self.jobs.items()
                     for job_role, user_id in row.assignments
-                    if user_id == str(params["uid"])
+                    if user_id in params["uids"]
                 ]
             )
         if "FROM users" in sql or "permissions_json" in sql:
@@ -250,7 +255,11 @@ def _no_permission_cache(monkeypatch):
         grants = capabilities_module.DEFAULT_PERMISSION_MATRIX.get(role, {})
         return [(None, capability, allowed) for capability, allowed in grants.items()]
 
+    async def fake_rows_of(session, tenant_id, roles):  # noqa: ANN001
+        return {role: await fake_rows(session, tenant_id, role) for role in roles}
+
     monkeypatch.setattr(rbac, "_permission_rows", fake_rows)
+    monkeypatch.setattr(rbac, "permission_rows", fake_rows_of)
 
     async def no_overrides(session, user_id):  # noqa: ANN001
         return {}

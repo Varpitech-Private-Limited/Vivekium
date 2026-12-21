@@ -1,6 +1,6 @@
 # Retrieval: Candidate Retrieval and Evidence RAG
 
-**Status:** current. **Reviewed:** 2026-10-14. Normative for ownership and boundaries (Vivekium release, 2026-09-24). It records what is true in the code and names the owner of every shared primitive. It does not describe Yukti's internals ([../engineering/ai-runtime.md](../engineering/ai-runtime.md)). **Decided, pending:** the retrieval-time prompt-injection screen is mandatory on every retrieval path (register A-20) and is not yet called by any live path. Yukti's five-part score (S-21, 45/15/20/15/5) is built in code (2026-12-14): compensation, notice period and document readiness are shown separately and never scored; each provenance records `weights_version`; versioning of historical scores is open (T-05).
+**Status:** current. **Reviewed:** 2026-12-22. Normative for ownership and boundaries (Vivekium release, 2026-09-24). It records what is true in the code and names the owner of every shared primitive. It does not describe Yukti's internals ([../engineering/ai-runtime.md](../engineering/ai-runtime.md)). The prompt-injection screen (register A-20) runs inside `rag.retrieval.retrieve_with_record`, so every Evidence RAG read passes it. Yukti's five-part score (S-21, 45/15/20/15/5) is built in code (2026-12-14): compensation, notice period and document readiness are shown separately and never scored; each provenance records `weights_version`; versioning of historical scores is open (T-05).
 
 **Decided, pending (2026-11-30):** Titan embeddings, an open-source re-ranker and the models in [AI design](../architecture/AI_DESIGN.md).
 
@@ -72,6 +72,25 @@ Project evidence is deliberately NOT a chunk source (`rag/sources.py` gives the
 reason: candidate-owned, tenant-free, and model output one join from being
 cited). It crosses the tool boundary as its own READ tool instead.
 
+## Who calls it, and who writes the index
+
+| Reader | From |
+|---|---|
+| Vaada | `assessment_questions/generate.py`: resume passages per skill, project evidence once |
+| Miti | `assessment_pipeline/grading.py`: transcript passages per skill, before the grading call |
+| Siddhi | `assessment_pipeline/composition.py`: support passages per statement |
+
+| Writer (`pickready.index_document`) | When |
+|---|---|
+| Resume | after the parse has committed (`workers/tasks.py`) |
+| JD | on publish (`api/jobs.py`); no agent reads JD passages today |
+| Assessment transcript | on submission (`assessment_conversation/turns.py`), and inline before grading (`assessment_pipeline/evidence.ensure_transcript_indexed`), because the queued run and scoring would race |
+
+`pickready.reconcile_context_index` finds documents no dispatch reached.
+**Not measured:** how many chunks production holds, and retrieval quality on
+real documents. The shipped golden set proves the metric arithmetic only, so
+`eval_retrieval` reports quality as `unavailable` (OPEN Q-32).
+
 ## Index provenance and repair
 
 Every chunk `rag/index` embeds now carries `embedding_model`,
@@ -97,9 +116,6 @@ spike, and the batch setting is the lever.
 
 ## What is not built, and who builds it
 
-- The CALLERS of `evidence_retrieval`: Phase 3 (Vaada question generation) and
-  Phase 5 WP5-B/C (Miti items, Siddhi support). `tests/test_ai_reachability.py`
-  records the module as NOT_LIVE until then.
 - One lexical query builder shared by both use cases: Phase 2.
 - A repair sweep for `profiles.embedding`: an open owner question (Phase 2 Q6).
 - Query expansion through the ontology for Evidence RAG: not planned; the
