@@ -1,6 +1,6 @@
 # Landing page (vivekium.com)
 
-**Status:** built in the repository; not deployed from this change.
+**Status:** current. Released to production on 2026-12-22 ([record](../verification/OWNER_SPECS_RELEASE_2026-12-22.md)).
 **Source:** the owner's website text and the Website Visual & Content Implementation Brief (both 2026-12-21). They replace the walkthrough copy of the same day and the guidelines of 7 December 2026 wherever they differ. The text is kept, page by page, in `frontend/components/landing/__fixtures__/website-copy.json`.
 **Precedence:** the later dated owner statement wins. Section 6 lists earlier conflicts and the ruling that settles each.
 

@@ -1,6 +1,6 @@
 # Legal pages: the published text and its open points
 
-**Status:** the owner's text of 2026-12-21 is built. It is not deployed from this change, and no lawyer's review of it is recorded in `docs/verification/`.
+**Status:** the owner's text of 2026-12-21 is published since 2026-12-22 ([record](../verification/OWNER_SPECS_RELEASE_2026-12-22.md)). No lawyer's review of it is recorded (OPEN O-L1).
 **Rule:** later owner statements win. This text replaces the draft set of 5 November 2026 and the rulings listed in section 3.
 
 ## 1. Where the text lives

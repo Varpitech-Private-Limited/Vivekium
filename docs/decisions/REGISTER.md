@@ -18,7 +18,7 @@ Precedence when two entries disagree: the later dated entry wins; an owner state
 
 ## Owner specifications of 2026-12-21 (website text, Intelligence Dashboard, roles and job access)
 
-From the owner's three specifications and HTML file, handed over in the evening of 2026-12-21 with the instruction to build, test and release them. They win over older rows they touch. Built in code; the release record goes in [../verification/](../verification/).
+From the owner's three specifications and HTML file, handed over in the evening of 2026-12-21 with the instruction to build, test and release them. They win over older rows they touch. Released to production on 2026-12-22 ([record](../verification/OWNER_SPECS_RELEASE_2026-12-22.md)).
 
 | ID | Decision | Replaces | Where |
 |---|---|---|---|
