@@ -104,8 +104,8 @@ class BackgroundJob(Base):
     #: The run id `dispatch` hands the caller, so a polling client's id and the
     #: row's key are one value.
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    #: Defaults to the tenant of the session that wrote the row (NULL under a
-    #: bypass session: a platform or candidate-owned job).
+    #: Defaults to the tenant of the session that wrote the row. A bypass session
+    #: writes the all-zero tenant: a platform or candidate-owned job.
     tenant_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         nullable=True,
