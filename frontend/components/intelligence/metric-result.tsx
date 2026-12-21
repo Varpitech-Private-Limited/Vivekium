@@ -32,7 +32,7 @@ export function averagesLine(metric: Pick<MetricCard, "unit" | "median" | "avera
 
 export function MetricResult({ metric, large = false }: { metric: MetricCard; large?: boolean }) {
   const shown = hasResult(metric);
-  const missing = metric.missing_inputs.length ? `Missing: ${metric.missing_inputs.join(", ")}.` : null;
+  const missing = metric.missing_inputs.length && !metric.status_reason?.includes("Missing:") ? `Missing: ${metric.missing_inputs.join(", ")}.` : null;
   if (!shown) {
     return (
       <div className="space-y-1 text-sm">
