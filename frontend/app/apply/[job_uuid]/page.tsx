@@ -78,8 +78,6 @@ interface PublicJob {
   work_location?: string | null;
   experience_min_years?: number | null;
   experience_max_years?: number | null;
-  /** The company's logo, when its profile has one. */
-  company_logo_url?: string | null;
 }
 
 /** "3 to 6 years" from the band, when the job states one. */

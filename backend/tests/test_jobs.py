@@ -416,7 +416,7 @@ async def test_a_document_edit_keeps_the_reporting_line(monkeypatch) -> None:
     async def _invalidate(job_id):
         seen["invalidated"] = job_id
 
-    async def _detail(session, value):
+    async def _detail(session, value, user):
         return value
 
     monkeypatch.setattr(jobs_api, "_get_visible_job", _visible)
@@ -458,7 +458,14 @@ class _PublicSession:
         # Two different queries land here: the tenant-name lookup (read via
         # scalar_one_or_none) and the company-profile lookup (read via
         # scalars().first()). There is no companies row, so the narrative
-        # sections resolve to None.
+        # sections resolve to None. The tenant read is a (name, logo) row
+        # since the company logo (2026-12-21), read with `.first()`, and it is
+        # the first query the public read makes.
+        self._calls = getattr(self, "_calls", 0) + 1
+        if self._calls == 1:
+            from types import SimpleNamespace
+
+            return _Result(entity=SimpleNamespace(name=self._company, logo_sha256=None))
         return _Result(scalar=self._company)
 
 

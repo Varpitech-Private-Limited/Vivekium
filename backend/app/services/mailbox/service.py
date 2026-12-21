@@ -105,10 +105,19 @@ def _domain(email: str) -> str:
     return email.rsplit("@", 1)[-1].lower()
 
 
+#: Personal Google and Microsoft mailboxes. The owner's requirement names
+#: Gmail and Outlook accounts beside Workspace and Microsoft 365 (2026-12-21,
+#: W-64): the person signs in as themselves, so the mailbox is theirs.
+PERSONAL_DOMAINS: frozenset[str] = frozenset(
+    {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com"}
+)
+
+
 def _assert_company_domain(tenant: Tenant, email: str) -> None:
-    """The mailbox must be on a domain the company registered with. Without
-    this, a company could connect any work mailbox it can sign in to."""
-    allowed = {d.lower() for d in (tenant.domain, tenant.website_domain) if d}
+    """The mailbox must be on a domain the company registered with, or be the
+    person's own Gmail or Outlook account. Without this, a company could
+    connect any other organisation's work mailbox it can sign in to."""
+    allowed = {d.lower() for d in (tenant.domain, tenant.website_domain) if d} | PERSONAL_DOMAINS
     if _domain(email) not in allowed:
         raise MailboxRefused(
             "That mailbox is not on your company's domain. Use an address at "

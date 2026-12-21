@@ -297,15 +297,30 @@ def resolve_jd_sections(
 _FACT_FIELDS: tuple[str, ...] = ("pay_min_inr", "pay_max_inr", "work_mode", "work_location")
 
 
-def _attach_facts(out: JobDetailOut | PublicJobOut, job: Job) -> None:
-    """Compensation and location from the V-HINT settings, the one store."""
+def _attach_facts(out: JobDetailOut | PublicJobOut, job: Job, *, show_pay: bool = True) -> None:
+    """Compensation and location from the V-HINT settings, the one store.
+    `show_pay=False` leaves the pay out, as the V-HINT panel does for anyone
+    who may not edit the job's settings; the published JD always shows it."""
     row = job.vhint_settings
     for name in _FACT_FIELDS:
         setattr(out, name, getattr(row, name) if row is not None else None)
+    if not show_pay:
+        out.pay_min_inr = out.pay_max_inr = None
+
+
+async def _may_edit_settings(session: AsyncSession, user: CurrentUser, job: Job) -> bool:
+    from app.api.job_setup import _decide, _resource  # noqa: PLC0415  (job_setup imports this module)
+
+    return (await _decide(session, user, caps.EDIT_JOB_PHILOSOPHY, await _resource(session, job))).allowed
 
 
 async def _write_level_and_facts(
-    session: AsyncSession, job: Job, user_id: uuid.UUID, body: JobCreateIn | JobPatchIn
+    session: AsyncSession,
+    job: Job,
+    user: CurrentUser,
+    body: JobCreateIn | JobPatchIn,
+    *,
+    gate: bool = True,
 ) -> None:
     """Write the level and the facts the body SENT through the V-HINT settings'
     one writer (which also derives the assessment grade). A refusal is a 422
@@ -318,19 +333,23 @@ async def _write_level_and_facts(
         fields["job_grade"] = level
     if not fields:
         return
+    # The same gate as the V-HINT settings route: the level and the pay are
+    # job settings, and editing the description does not grant them.
+    if gate and not await _may_edit_settings(session, user, job):
+        raise HTTPException(status_code=403, detail="You may not change this job's level, pay or location")
     change = vhint_job_settings.SettingsInput(**fields)
     try:
-        await vhint_job_settings.save(session, job=job, user_id=user_id, change=change)
+        await vhint_job_settings.save(session, job=job, user_id=user.user_id, change=change)
     except vhint_job_settings.SettingsRefused as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     await session.flush()
     await session.refresh(job, ["vhint_settings"])
 
 
-async def _job_detail_out(session: AsyncSession, job: Job) -> JobDetailOut:
+async def _job_detail_out(session: AsyncSession, job: Job, user: CurrentUser) -> JobDetailOut:
     """JobDetailOut with the public URL and the resolved narrative sections."""
     out = JobDetailOut.model_validate(job)
-    _attach_facts(out, job)
+    _attach_facts(out, job, show_pay=await _may_edit_settings(session, user, job))
     out.jd_markdown = jd_markdown_for(job) or None
     _attach_public_url(out, job)
     _apply_posting_window(out, job)
@@ -543,7 +562,7 @@ async def create_job(
     )
     session.add(job)
     await session.flush()
-    await _write_level_and_facts(session, job, user.user_id, body)
+    await _write_level_and_facts(session, job, user, body, gate=False)  # the creator, checked by the create route
 
     # Master Directive Part 2 section 5.1: EV_REQ_CREATED, emitted the moment
     # the requisition exists. Never allowed to fail the create (emit swallows).
@@ -666,7 +685,7 @@ async def save_jd_markdown(
     )
     await skills.after_jd_saved(session, job, actor_user_id=user.user_id)
     await invalidate_public_job(job.id)
-    return await _job_detail_out(session, job)
+    return await _job_detail_out(session, job, user)
 
 
 @router.post("/{job_id}/publish", response_model=PublishJobOut)
@@ -1331,7 +1350,7 @@ async def get_job(
     """Full JD for the job detail page, including the three narrative sections
     resolved through the per-job override -> company profile chain (spec §3.1)."""
     job = await _get_visible_job(session, user, job_id)
-    return await _job_detail_out(session, job)
+    return await _job_detail_out(session, job, user)
 
 
 #: The metadata fields frozen with the JD at the first genuine application
@@ -1434,7 +1453,7 @@ async def patch_job(
     for field in ("experience_min_years", "experience_max_years"):
         if field in sent:
             setattr(job, field, getattr(body, field))
-    await _write_level_and_facts(session, job, user.user_id, body)
+    await _write_level_and_facts(session, job, user, body)
     if "hiring_team" in sent:
         job.hiring_team_json = [
             member.model_dump(mode="json") for member in (body.hiring_team or [])
@@ -1454,7 +1473,7 @@ async def patch_job(
         metadata={"fields": sorted(sent), "grade": job.assessment_grade},
     )
     await invalidate_public_job(job.id)
-    return await _job_detail_out(session, job)
+    return await _job_detail_out(session, job, user)
 
 
 @router.get("/{job_id}/candidates", response_model=RankedCandidatesOut)
@@ -1630,7 +1649,7 @@ async def set_compensation(
     await session.flush()
     await audit(session, tenant_id=user.tenant_id, actor_user_id=user.user_id,
                 action="job_compensation_set", target_type="job", target_id=job.id)
-    return await _job_detail_out(session, job)
+    return await _job_detail_out(session, job, user)
 
 
 # ── AI JD generation (FR-3.3 Path A) ─────────────────────────────────────────

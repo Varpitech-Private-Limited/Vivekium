@@ -247,3 +247,32 @@ async def test_a_legacy_locked_row_is_read_by_meaning_and_the_check_holds(world)
                 "locked_at = NULL WHERE job_id = :j",
                 g=grade, l=legacy, j=w.job,
             )
+
+
+async def test_without_the_settings_permission_level_and_pay_are_neither_written_nor_shown(
+    world, monkeypatch
+) -> None:
+    # Security review 2026-12-21: editing the description must not grant the
+    # job's level and pay, and a reader without the settings permission sees
+    # no pay, the same rule as the V-HINT panel.
+    from app.api import jobs as jobs_api
+
+    w = await world()
+    async with http.api(w) as api:
+        job_id = (await api.http.post(http.JOBS, json=CREATE_BODY)).json()["id"]
+
+        async def _denied(session, user, job) -> bool:
+            return False
+
+        monkeypatch.setattr(jobs_api, "_may_edit_settings", _denied)
+        refused = await api.http.patch(f"{http.JOBS}/{job_id}", json={"grade": "CXO"})
+        detail = (await api.http.get(f"{http.JOBS}/{job_id}")).json()
+        retitled = await api.http.patch(f"{http.JOBS}/{job_id}", json={"hiring_team": TEAM[:1]})
+    assert refused.status_code == 403, refused.text
+    assert (detail["pay_min_inr"], detail["pay_max_inr"]) == (None, None)
+    assert detail["work_location"] == "Pune"
+    assert retitled.status_code == 200, retitled.text
+    stored = (await http.read(
+        "SELECT job_grade, pay_min_inr FROM job_vhint_settings WHERE job_id = :j", j=job_id
+    ))[0]
+    assert (stored["job_grade"], stored["pay_min_inr"]) == ("Entry Level", 600000)

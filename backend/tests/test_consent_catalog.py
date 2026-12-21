@@ -19,31 +19,35 @@ from app.services import consent_catalog as cc
 # ── The catalogue is what the brief specifies ────────────────────────────────
 
 
-def test_the_catalogue_is_the_two_registration_items():
+def test_the_catalogue_is_the_registration_items_and_the_hr_contact_consent():
     # TWO since 2026-12-21: the five Stage B items asked before the
     # assessment are replaced by the one agreement to the Terms (owner,
     # walkthrough line 1246), and change request 23's item retired on
     # 2026-09-25 (`consent_catalog.RETIRED_KEYS`).
+    # The HR contact consent is its own purpose and stays, optional, on
+    # Privacy Consent, where the BGV routes need it to stand.
     assert [item.key for item in cc.CONSENT_ITEMS] == [
         "profile_retention",
         "media_and_records_access",
+        "hr_contact_dpdp",
     ]
+    assert not cc.ITEMS_BY_KEY["hr_contact_dpdp"].required
     assert set(cc.STAGE_A_KEYS) == {item.key for item in cc.CONSENT_ITEMS}
     assert {
         "job_scoped_assessment_data", "bgv_portability", "accuracy_declaration",
-        "hr_contact_dpdp", "statutory_identifier_verification",
+        "statutory_identifier_verification",
     } <= set(cc.RETIRED_KEYS)
 
 
 def test_only_the_briefs_own_registration_items_can_block():
-    """Every item in the catalogue today is required. `STAGE_A_REQUIRED_KEYS`
+    """The HR contact consent is optional; the other two block. `STAGE_A_REQUIRED_KEYS`
     is still DERIVED from `required` rather than listed, so an optional item
     added later cannot become a condition of having a profile by accident."""
     assert set(cc.STAGE_A_REQUIRED_KEYS) == {
         "profile_retention",
         "media_and_records_access",
     }
-    assert all(cc.ITEMS_BY_KEY[key].required for key in cc.STAGE_A_KEYS)
+    assert all(cc.ITEMS_BY_KEY[key].required for key in cc.STAGE_A_REQUIRED_KEYS)
 
 
 def test_a_retired_key_is_never_a_live_item():
@@ -65,8 +69,8 @@ def test_the_wording_rules_hold_inside_the_catalogue():
         lowered = item.text.lower()
         for term in forbidden:
             assert term not in lowered, item.key
-    # The two Stage A items are the ones that name the relationship.
-    for key in cc.STAGE_A_KEYS:
+    # The two required Stage A items are the ones that name the relationship.
+    for key in cc.STAGE_A_REQUIRED_KEYS:
         assert "employer clients registered on the platform" in (
             cc.ITEMS_BY_KEY[key].text
         ), key
