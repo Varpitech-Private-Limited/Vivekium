@@ -1,6 +1,6 @@
 # Job access and the Intelligence Dashboard: system design
 
-**Status:** design, being built on 2026-12-21. Not released until a record exists in `docs/verification/`.
+**Status:** current. Released to production on 2026-12-22 ([record](../verification/OWNER_SPECS_RELEASE_2026-12-22.md)).
 **Source:** the owner's three specifications handed over on 2026-12-21: role-based permissions and job access, Intelligence Dashboard, website brief. They are the latest owner statement and win over older rows they touch.
 
 ## 1. What already existed, and is reused

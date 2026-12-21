@@ -1,6 +1,6 @@
 # The Intelligence Dashboard
 
-**Status:** built 2026-12-21, not released until a record exists in `docs/verification/`. **Owner source:** the owner's specification of 2026-12-21. **Design and API contract:** [../architecture/JOB_ACCESS_AND_INTELLIGENCE.md](../architecture/JOB_ACCESS_AND_INTELLIGENCE.md) section 3.
+**Status:** current. Released to production on 2026-12-22 ([record](../verification/OWNER_SPECS_RELEASE_2026-12-22.md)). **Owner source:** the owner's specification of 2026-12-21. **Design and API contract:** [../architecture/JOB_ACCESS_AND_INTELLIGENCE.md](../architecture/JOB_ACCESS_AND_INTELLIGENCE.md) section 3.
 
 One dashboard, exactly seven sections. It replaced the 18 dashboards ([../history/removal-intelligence-dashboards-2026-12-21.md](../history/removal-intelligence-dashboards-2026-12-21.md)).
 
