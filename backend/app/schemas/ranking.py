@@ -56,7 +56,8 @@ class EvidenceTagOut(BaseModel):
     the label and never the order) or a short phrase the check wrote and the
     server vetted (no digit, at most five words). `shown_in_row` is the
     server's decision about which tags fit on the row; the Details dialog
-    shows every tag.
+    shows every tag. `source` is "project" when only a project's files show the
+    skill, so it is never presented as something the resume says.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -64,6 +65,7 @@ class EvidenceTagOut(BaseModel):
     text: str
     polarity: Literal["positive", "negative"]
     shown_in_row: bool = False
+    source: Literal["resume", "project"] = "resume"
 
 
 class RankedCandidateOut(BaseModel):

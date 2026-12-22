@@ -33,11 +33,12 @@ from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
 
 # ── Processing lifecycle ─────────────────────────────────────────────────────
 #
-# One linear machine with explicit failure states. `processed` means derived
-# evidence is persisted AND every temporary original has been confirmed
-# deleted; `persisted` means the evidence is durable but at least one temporary
-# object still awaits deletion (the sweeper retries it -- evidence is never
-# lost to a deletion hiccup, and deletion is never claimed before it happened).
+# One linear machine with explicit failure states. `partially_processed` means
+# the record is saved, read back and usable, and the written interpretation is
+# still to come. `processed` means that too is there AND every temporary
+# original has been confirmed deleted; `persisted` means at least one temporary
+# object still awaits deletion (the sweeper retries it, and deletion is never
+# claimed before it happened).
 
 STATUS_SUBMITTED = "submitted"
 STATUS_PROCESSING = "processing"
@@ -120,6 +121,13 @@ class CandidateProject(Base, UUIDPKMixin, CreatedAtMixin):
     #: statement of what still exists.
     intake_objects_json: Mapped[list | None] = mapped_column(JSONB)
 
+    #: Exactly what was read: a commit SHA, or the SHA-256 of an upload
+    #: (migration 0167).
+    source_revision: Mapped[str | None] = mapped_column(String(80))
+    #: What the public commit history shows about who did the work, apart from
+    #: the candidate's ownership claim (`services/projects/contribution`).
+    contribution_json: Mapped[dict | None] = mapped_column(JSONB)
+
     #: The derived Project Evidence Record: decomposed dimensions, candidate
     #: claims vs observed evidence, gaps, uncertainties, provenance,
     #: processing limitations. Built by `services/projects/evidence.py`.
@@ -149,6 +157,9 @@ class CandidateProject(Base, UUIDPKMixin, CreatedAtMixin):
     telemetry_json: Mapped[dict | None] = mapped_column(JSONB)
 
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: When the saved record was read back and matched. No temporary original
+    #: is deleted while this is NULL.
+    record_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     original_deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )

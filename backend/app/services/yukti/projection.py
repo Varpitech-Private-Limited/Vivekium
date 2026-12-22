@@ -208,12 +208,25 @@ def evidence_tags(tags_json: Any, names: Mapping[str, str]) -> list[dict[str, An
         polarity = tag.get("polarity")
         if polarity == config.POLARITY_POSITIVE:
             positives.append({"text": text, "polarity": polarity})
+            if tag.get("project_evidence") and not tag.get("quote"):
+                positives[-1]["source"] = "project"
         elif polarity == config.POLARITY_NEGATIVE:
             negatives.append({"text": text, "polarity": polarity})
     ordered = positives + negatives
     for index, tag in enumerate(ordered):
         tag["shown_in_row"] = index < config.MAX_TAGS_SHOWN_IN_ROW
     return ordered
+
+
+def project_line(tags_json: Any, names: Mapping[str, str]) -> str | None:
+    """Which skills the candidate's projects show, kept apart from the resume."""
+    shown = _dedupe(
+        text
+        for tag in (tags_json if isinstance(tags_json, list) else [])
+        if isinstance(tag, Mapping) and tag.get("project_evidence")
+        and (text := _tag_text(tag, names))
+    )
+    return f"Projects: {_join(shown)}, seen in the project files the candidate added." if shown else None
 
 
 # ── Provenance ───────────────────────────────────────────────────────────────
@@ -296,6 +309,7 @@ def provenance_words(
     weight_pct: int | float,
     applied: bool,
     stale_lines: Sequence[str] = (),
+    projects: str | None = None,
 ) -> list[str]:
     """Where this row's grade came from, as plain sentences. No number, no
     part name, no weight: the ratio is a word and the parts are "skills",
@@ -317,6 +331,8 @@ def provenance_words(
 
     if status == config.STATUS_SCORED:
         lines.append(_resume_check_line(record))
+        if projects:
+            lines.append(projects)
         lines.append(_answers_line(record, applied=applied))
         if record.get("last_attempt_failed"):
             lines.append(LINE_LAST_ATTEMPT_FAILED)
@@ -368,6 +384,7 @@ def ai_match_fields(
             weight_pct=weight_pct,
             applied=applicant_label(pipeline_status, row.get("source_type")) is None,
             stale_lines=stale_lines,
+            projects=project_line(row.get("evidence_tags_json"), view.names),
         ),
         "ai_match_stale": stale,
     }
@@ -412,6 +429,7 @@ def ai_score_summary(link: Any, view: JobSkillsView) -> dict[str, Any]:
             )
             is None,
             stale_lines=stale_lines,
+            projects=project_line(getattr(link, "evidence_tags_json", None), view.names),
         ),
     }
 

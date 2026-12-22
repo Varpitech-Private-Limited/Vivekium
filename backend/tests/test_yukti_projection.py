@@ -55,6 +55,18 @@ def test_a_tag_never_carries_its_quote_or_its_strength() -> None:
         assert set(tag) == {"text", "polarity", "shown_in_row"}
 
 
+def test_a_skill_only_a_project_shows_is_never_given_to_the_resume() -> None:
+    evidence = [{"project": "Replay tool", "statement": "Kafka in use", "path": "a.py"}]
+    both = {**_skill(PYTHON), "project_evidence": evidence}
+    project_only = {**_skill(KAFKA), "strength": "some", "quote": None, "project_evidence": evidence}
+    tags = projection.evidence_tags([both, project_only], NAMES)
+    assert [t.get("source") for t in tags] == [None, "project"]
+    assert projection.project_line([both, project_only], NAMES) == (
+        "Projects: Python and Kafka, seen in the project files the candidate added."
+    )
+    assert projection.project_line([_skill(PYTHON)], NAMES) is None
+
+
 def test_only_the_first_tags_are_flagged_for_the_row() -> None:
     tags = [
         {"kind": "role_fit", "text": f"Fit {word}", "polarity": "positive"}

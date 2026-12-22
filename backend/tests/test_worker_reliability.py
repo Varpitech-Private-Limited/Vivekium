@@ -24,7 +24,7 @@ from app.models.bgv import STATUS_COLLECTED, STATUS_RESPONSE_RECEIVED
 from app.services import llm_router, locks, matching, resume_parsing, web_research
 from app.services.hiring.sutra import SutraUnavailable
 from app.services.llm_router import LLMUnavailableError
-from app.services.projects import repository
+from app.services.projects import archive_safety, repository
 from app.services.vhint import job_settings
 from app.services.vhint.generation import VHintGenerationFailed
 from app.workers import dispatch, tasks, tasks_company, tasks_leadership
@@ -194,7 +194,10 @@ async def test_a_project_holds_no_transaction_across_github_or_the_model(
     async def fetch(ref, _limits):
         await vendor.note()
         return repository.RepositoryFetch(
-            ref=ref, metadata={}, files=[("app.py", b"import django\n")]
+            ref=ref, commit_sha="a" * 40,
+            contents=archive_safety.Extraction(
+                files=[archive_safety.ExtractedFile("app.py", b"import django\n")]
+            ),
         )
 
     monkeypatch.setattr(repository, "fetch_repository", fetch)
