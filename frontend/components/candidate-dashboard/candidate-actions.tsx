@@ -204,7 +204,6 @@ export function CandidateToolbar({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-start gap-3">
-        {canUpload ? <DatabankUpload jobId={jobId} onUploaded={onChanged} /> : null}
         {canMatch ? (
           <Button
             variant="secondary"
@@ -218,6 +217,9 @@ export function CandidateToolbar({
             )}
             {state === "running" ? "AI matching running" : "Run AI matching"}
           </Button>
+        ) : null}
+        {canUpload ? (
+          <DatabankUpload jobId={jobId} onUploaded={onChanged} className="min-w-0 flex-1 basis-80" />
         ) : null}
       </div>
       {canMatch && state !== "idle" ? (

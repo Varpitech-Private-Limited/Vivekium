@@ -44,15 +44,15 @@ def test_tags_are_text_and_polarity_positives_first() -> None:
          "strength": "some", "quote": "Led the payments team."},
     ]
     assert projection.evidence_tags(tags, NAMES) == [
-        {"text": "Python", "polarity": "positive", "shown_in_row": True},
-        {"text": "Senior backend delivery", "polarity": "positive", "shown_in_row": True},
-        {"text": "Kafka", "polarity": "negative", "shown_in_row": True},
+        {"text": "Python", "polarity": "positive", "skill_group": None, "shown_in_row": True},
+        {"text": "Senior backend delivery", "polarity": "positive", "skill_group": None, "shown_in_row": True},
+        {"text": "Kafka", "polarity": "negative", "skill_group": None, "shown_in_row": True},
     ]
 
 
 def test_a_tag_never_carries_its_quote_or_its_strength() -> None:
     for tag in projection.evidence_tags([_skill(PYTHON)], NAMES):
-        assert set(tag) == {"text", "polarity", "shown_in_row"}
+        assert set(tag) == {"text", "polarity", "skill_group", "shown_in_row"}
 
 
 def test_only_the_first_tags_are_flagged_for_the_row() -> None:
@@ -68,7 +68,7 @@ def test_only_the_first_tags_are_flagged_for_the_row() -> None:
 def test_a_tag_whose_skill_left_the_job_is_dropped_not_renamed() -> None:
     gone = uuid.uuid4()
     assert projection.evidence_tags([_skill(gone), _skill(PYTHON)], NAMES) == [
-        {"text": "Python", "polarity": "positive", "shown_in_row": True}
+        {"text": "Python", "polarity": "positive", "skill_group": None, "shown_in_row": True}
     ]
 
 
