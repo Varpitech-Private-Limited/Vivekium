@@ -425,8 +425,7 @@ async def compose_paper(
     ordinal: dict[str, int] = {}
     for grade in miti.skills:
         ordinal[grade.bucket] = ordinal.get(grade.bucket, 0) + 1
-        sources = {evidence_confidence.SOURCE_ANSWER} if grade.assessed else set()
-        derived = evidence_confidence.describe(sources)
+        derived = evidence_confidence.describe(miti.competency_sources[grade.name])
         dimensions.append(
             {
                 "category": grade.bucket,

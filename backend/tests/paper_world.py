@@ -178,3 +178,31 @@ async def seed(
                         },
                     )
     return world
+
+
+async def add_project(
+    factory: Any, candidate_id: uuid.UUID, *, skill: str, status: str = "processed", **over: Any
+) -> None:
+    """A project whose files bear on `skill`. With a status that is not ready
+    it is one the readers could not finish."""
+    from tests.test_project_skills import KAFKA_FILES, project_from
+
+    project = project_from(
+        KAFKA_FILES, status=status, candidate_id=candidate_id,
+        ai_interpretation_json={"capabilities": [{"capability": skill, "evidence": ["E1"]}]},
+        **over,
+    )
+    async with factory() as s:
+        async with s.begin():
+            async with superadmin_scope(s):
+                s.add(project)
+
+
+async def drop_projects(factory: Any, candidate_id: uuid.UUID) -> None:
+    async with factory() as s:
+        async with s.begin():
+            async with superadmin_scope(s):
+                await s.execute(
+                    text("DELETE FROM candidate_projects WHERE candidate_id = :c"),
+                    {"c": candidate_id},
+                )

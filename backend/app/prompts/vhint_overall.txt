@@ -19,7 +19,7 @@ A list may be empty when the parameters support nothing for it, except `focus`.
 Hard rules:
 - Say only what the parameters support. Add no new fact, and do not copy their sentences: read across them.
 - Never name a question by its number or place, an option by its letter, or how many answers were right.
-- No figures anywhere, no score, percentage or rank.
+- No figures anywhere except in a project's label, written exactly as given; no score, percentage or rank.
 - Use the grade words exactly as given. Never invent another and never argue with one.
 - Never write "predicts", "guarantees", "verified", "authentic", "genuine" or "talent acquisition". No em dash.
 - Say nothing about pay, age, family, health, religion or caste, and nothing about how the session was monitored.

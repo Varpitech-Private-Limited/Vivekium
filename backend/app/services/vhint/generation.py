@@ -49,7 +49,6 @@ from app.prompts import registry
 from app.services import assessment_contract, compensation_guard, rating
 from app.services.agent_loop import Defect
 from app.services.miti import paper
-from app.services.projects import context as project_context
 from app.services.vhint import (
     evidence,
     facts,
@@ -166,7 +165,7 @@ class _Source:
     is_paper: bool
     units: tuple[evidence.Unit, ...]
     transcript: dict[str, Any]
-    projects: tuple[dict[str, Any], ...]
+    projects: evidence.Projects
     join_stay_answers: dict[str, Any]
     proctoring: dict[str, Any]
 
@@ -247,9 +246,7 @@ async def _load(
         is_paper=paper.is_paper(conversation),
         units=tuple(units),
         transcript=transcript,
-        projects=tuple(evidence.project_views(
-            await project_context.ready_projects(session, link.candidate_id)
-        )),
+        projects=await evidence.projects(session, link),
         join_stay_answers=(
             await session.execute(
                 select(JoinStayAnswers.answers_json).where(
@@ -413,7 +410,9 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
     resume = source.profile.resume_text if source.profile is not None else None
     resume_rows = {s.name: evidence.resume_rows(resume, s.name) for s in skills}
     support_rows = {
-        s.name: [*resume_rows[s.name], *evidence.project_rows(source.projects, s.name)]
+        s.name: [
+            *resume_rows[s.name], *evidence.project_rows(source.projects.of(s.name), s.name)
+        ]
         for s in skills
     }
     leadership = source.contract.leadership
@@ -431,14 +430,15 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
         support={
             s.name: prose.Support(
                 resume=tuple(row["text"] for row in resume_rows[s.name]),
-                projects=tuple(evidence.projects_naming(source.projects, s.name)),
+                projects=tuple(p.for_writer() for p in source.projects.of(s.name)),
             )
             for s in skills
         },
         history=_history(source.profile),
-        projects=source.projects,
+        projects=tuple(source.projects.for_writer()),
+        # The labels last to first: "Project 10" is taken out before "Project 1".
         names=(title, *(s.name for s in skills), *(o["text"] for o in outcomes),
-               *(p["name"] for p in source.projects)),
+               *reversed(source.projects.names)),
     )
 
     tags = await prose.tag(session, brief=context.brief, units=source.units, outcomes=outcomes)
@@ -487,6 +487,9 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
         "narrative": sections.OVERALL_NOT_ASSESSED, "strengths": [], "gaps": [],
         "focus": [spec.OPEN_PROBES[spec.JOB_REQUIREMENTS][0]],
     }
+    # The last model call is behind us: the reader gets the projects by name.
+    parameters = evidence.with_names(parameters, source.projects.names)
+    opening = evidence.with_names(opening, source.projects.names)
     used = [prose.TAG_PROMPT] if source.units else []
     used += [prose.WRITE_PROMPT, prose.OVERALL_PROMPT] if assessed else []
     used += [prose.JOIN_STAY_PROMPT] if predicted else []

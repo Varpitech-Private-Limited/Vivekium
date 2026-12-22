@@ -302,3 +302,48 @@ async def test_the_sweep_picks_up_a_paper_the_system_ended(candidate) -> None:
         await cw.cleanup(factory, world)
 
 
+@pytest.mark.parametrize(
+    ("status", "asked", "unasked"),
+    [
+        ("processed", ["project", "answer"], ["project"]),
+        ("failed_evidence", ["answer"], []),
+        (None, ["answer"], []),
+    ],
+)
+async def test_a_project_is_recorded_beside_the_answers_and_moves_no_grade(
+    candidate, no_model, bank, status, asked, unasked
+) -> None:
+    """The same paper with a read project, a failed one and none: the same
+    grades to the decimal, and a skill nobody asked about stays not assessed."""
+    factory = cw.sessions()
+    world = await pw.seed(
+        factory, candidate_id=candidate.candidate_id,
+        questions=[pw.Q("must_have", "single", True), pw.Q("must_have", "single", False),
+                   pw.Q("behavioural", "case", "acceptable")],
+    )
+    try:
+        if status:
+            for bucket in ("must_have", "nice_to_have"):
+                await pw.add_project(
+                    factory, candidate.candidate_id, skill=cw.SKILLS[bucket][0], status=status
+                )
+        await _score(world.link)
+        rows = await cw.committed(
+            factory,
+            "SELECT d.category, d.score, d.assessment_status, d.evidence_sources, "
+            "d.evidence_confidence, r.overall_score, r.overall_status, r.must_have_failed "
+            "FROM report_dimensions d JOIN functional_skills_reports r ON r.id = d.report_id "
+            "WHERE r.job_candidate_link_id = :l ORDER BY d.category",
+            l=str(world.link),
+        )
+        behavioural, must_have, nice = rows
+        assert (float(behavioural.score), float(must_have.score), nice.score) == (70.0, 50.0, None)
+        assert nice.assessment_status == "not_assessed"
+        assert {(r.overall_score, r.must_have_failed) for r in rows} == {(60, True)}
+        assert sorted(must_have.evidence_sources, reverse=True) == asked
+        assert must_have.evidence_confidence == "moderate"
+        assert nice.evidence_sources == unasked
+        assert behavioural.evidence_sources == ["answer"]
+    finally:
+        await pw.drop_projects(factory, candidate.candidate_id)
+        await cw.cleanup(factory, world)
