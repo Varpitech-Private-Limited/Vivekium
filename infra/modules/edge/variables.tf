@@ -8,6 +8,12 @@ variable "domain_names" {
   type        = list(string)
 }
 
+variable "unlisted_domain_names" {
+  description = "Hosts one label under the first domain name that the distribution also answers. The wildcard certificate covers them, so no public certificate log names them."
+  type        = list(string)
+  default     = []
+}
+
 variable "zone_id" {
   description = "Route 53 hosted zone for certificate validation and alias records."
   type        = string
