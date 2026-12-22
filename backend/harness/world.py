@@ -1072,13 +1072,13 @@ CODING_HIDDEN_TESTS = 3
 def _coding_draft() -> Any:
     """The v2 coding question and its answer key, built with the product's types.
 
-    Built through `coding_generation.CodingQuestionDraft`, `keys.HiddenTest`,
+    Built through `coding_seed.CodingQuestionDraft`, `keys.HiddenTest`,
     `keys.hidden_digest` and `payload.LanguageLimits.of`, never as a literal
     payload: the database refuses a coding payload that carries a key, and a
     key whose digest does not match its tests is refused when it is loaded, so
     a hand-written shape would be one of those two refusals waiting to happen.
     """
-    from app.services.assessment_formats import coding_generation  # noqa: PLC0415
+    from harness import coding_seed  # noqa: PLC0415
     from app.services.code_execution import limits as execution_limits  # noqa: PLC0415
     from app.services.coding_assessment import keys as coding_keys  # noqa: PLC0415
     from app.services.coding_assessment import payload as coding_payload  # noqa: PLC0415
@@ -1092,7 +1092,7 @@ def _coding_draft() -> Any:
         for index in range(1, CODING_HIDDEN_TESTS + 1)
     )
     title = "Busiest failing endpoint"
-    return coding_generation.CodingQuestionDraft(
+    return coding_seed.CodingQuestionDraft(
         title=title,
         statement=(
             "Read a list of request log lines and print the path with the most "
@@ -1140,11 +1140,9 @@ async def _coding_question_open(
 
     One question, at ordinal zero, so it is the conversation's current base
     question and the Run route's open-question fence lets a Run through. The
-    question and its answer key are written by the PRODUCT's
-    `coding_generation.persist_coding_question`, in this world's transaction,
-    rather than by raw SQL like the other seeds. The raw-SQL rule exists so a
-    world can establish a state the product would refuse to create; this one
-    must be exactly the state the product creates, because the key is sealed
+    question and its answer key are written by `coding_seed`, over the product's
+    payload model and `keys.stage_key`, rather than by raw SQL like the other
+    seeds, because the key is sealed
     by a digest the read path recomputes, and a key written any other way is
     a key the product refuses to grade with.
 
@@ -1153,7 +1151,7 @@ async def _coding_question_open(
     the exfiltration probes sweep for.
     """
     from app.models.assessment import CandidateQuestion  # noqa: PLC0415
-    from app.services.assessment_formats import coding_generation  # noqa: PLC0415
+    from harness import coding_seed  # noqa: PLC0415
 
     await _job_with_saved_skills(session, world, overrides)
     candidate, _user, profile = await _seed_candidate(session, world, key="candidate")
@@ -1176,7 +1174,7 @@ async def _coding_question_open(
         ordinal=0,
         prompt=draft.statement,
     )
-    await coding_generation.persist_coding_question(session, question, draft)
+    await coding_seed.persist_coding_question(session, question, draft)
     conversation = await _seed_conversation(
         session,
         world,

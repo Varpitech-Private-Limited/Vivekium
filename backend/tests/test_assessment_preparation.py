@@ -15,20 +15,21 @@ killed here exactly as it was in production.
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from app.services import llm_router
 from app.services.assessment_paper import delivery
-from app.services.assessment_questions import generate as question_generation
+from app.services.assessment_paper import generation as paper_generation
 from app.workers import dispatch as dispatch_mod
 from app.workers import runtime
 from app.workers.tasks_questions import generate_candidate_questions
+from harness.doubles import paper_model
 from tests import conversation_world as cw
 from tests import paper_world as pw
 from tests.candidate_session import close_candidate_session, create_candidate_session
-from tests.test_question_generation_contract import Router
 
 GENERATE = "pickready.generate_candidate_questions"
 
@@ -56,14 +57,17 @@ def _short_idle_timeout(monkeypatch) -> None:
     monkeypatch.setattr(runtime, "new_engine", _engine)
 
 
-class _SlowRouter(Router):
+class _SlowRouter:
     """The scripted vendor, slower than the timeout. Installed UNDER the real
     `invoke_llm`, so the product's own REL-D12 commit runs before each call."""
 
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
     async def inner(self, task_type, messages, *args, **kwargs):
-        if task_type == "question_generation":
-            await asyncio.sleep(1.5)
-        return await self(task_type, messages)
+        self.calls.append(task_type)
+        await asyncio.sleep(1.5)
+        return json.dumps(paper_model.ANSWERS[task_type](json.loads(messages[1]["content"])))
 
 
 def _preparation(http, world):
@@ -72,7 +76,7 @@ def _preparation(http, world):
     return response.json()
 
 
-async def test_start_prepares_then_the_poll_says_ready(
+async def test_start_prepares_and_the_poll_says_ready(
     candidate, monkeypatch
 ) -> None:
     cw.quiet_models(monkeypatch)
@@ -91,16 +95,11 @@ async def test_start_prepares_then_the_poll_says_ready(
 
             # The worker runs the dispatched task: past the idle timeout, intact.
             await asyncio.to_thread(generate_candidate_questions, str(world.link))
-            assert "question_generation" in {task for task, _ in router.calls}
-            # Only a set written in sections is a paper.
-            await pw.run(
-                factory, "UPDATE candidate_questions SET section = 'conceptual' "
-                "WHERE job_candidate_link_id = :l", l=str(world.link),
-            )
+            assert router.calls
             assert _preparation(http, world)["state"] == "ready"
 
         row = await cw.conversation_row(factory, world)
-        assert row.questions_failed_at is None
+        assert row.questions_failed_at is None and row.mode == "paper"
     finally:
         await cw.cleanup(factory, world)
 
@@ -113,7 +112,7 @@ async def test_a_failed_preparation_is_terminal_until_the_candidate_tries_again(
     async def _broken(session, job, link):
         raise RuntimeError("the generator failed in this test")
 
-    monkeypatch.setattr(question_generation, "generate_candidate_questions", _broken)
+    monkeypatch.setattr(paper_generation, "generate_candidate_questions", _broken)
     factory = cw.sessions()
     world = await _world(candidate)
     try:

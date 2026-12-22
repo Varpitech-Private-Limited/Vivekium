@@ -10,6 +10,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.services.projects import gate, intake, limits
+from app.services.stem_classification import STEM
 
 
 class _Session:

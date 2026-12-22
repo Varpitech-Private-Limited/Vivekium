@@ -16,8 +16,9 @@
 `phrasing`     the result in spelled-out words; no digit leaves it.
 `sweeps`       the operator's sandbox verification.
 
-Generation lives beside the other question writers, in
-`services/assessment_formats/coding_generation.py`. Execution goes through
+This package serves and grades the executed questions of a conversation that
+already has them; a new paper's coding questions are written, never executed,
+by `services/assessment_paper`. Execution goes through
 `services/code_execution`, the port; nothing in this package knows which
 sandbox runs a program, and nothing in it can start a process.
 """

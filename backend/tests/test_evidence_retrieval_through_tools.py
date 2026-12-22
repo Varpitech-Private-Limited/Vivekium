@@ -59,7 +59,7 @@ AGENT_DIRS: tuple[str, ...] = (
     "miti",
     "siddhi",
     "assessment_pipeline",
-    "assessment_questions",
+    "assessment_paper",
 )
 
 #: Single modules on the same agents' paths.

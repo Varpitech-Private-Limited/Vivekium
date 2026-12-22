@@ -29,16 +29,9 @@ Yukti and the proctoring report.
 
 THE DEPLOYMENT IT RUNS AS (`deployment`)
 -----------------------------------------
-Four settings are DEPLOYMENT DATA and are set for the duration of the journey,
-then restored: a bucket, Transcribe enabled (voice is offered only where it
-can work), and the question
-mix. The mix is the one deliberate departure from the defaults: at the default
-70/20/10 every budget the skills store allows (8 to 15) carries exactly ONE
-objective question, so a single assessment can never hold both a multiple
-choice and a fill-in-the-blank item. `0.7 / 0.1 / 0.2` makes a budget of ten
-seven prose, one coding and two objective questions (one of each objective
-format for this grade), which is every format CONTRACT v4 item 1 names, in one
-candidate's assessment, through the production `budget.mix` arithmetic.
+Two settings are DEPLOYMENT DATA and are set for the duration of the journey,
+then restored: a bucket, and Transcribe enabled (voice is offered only where it
+can work).
 
 A DISPATCHED TASK IS RUN BY NAME, NEVER BY DRAINING
 -----------------------------------------------------
@@ -261,9 +254,6 @@ PROCTORING_EVENT = "BLOCKED_ACTION_ATTEMPTED"
 #: loop, and a follow-up or re-ask legitimately adds turns.
 MAX_TURNS = 40
 
-#: The question mix set by `deployment`, and why, in the module docstring.
-QUESTION_SHARES = {"prose": 0.7, "coding": 0.1, "objective": 0.2}
-
 
 def resume_docx(lines: tuple[str, ...] = RESUME_LINES) -> bytes:
     """A real DOCX, so the upload validator and the text extractor both run
@@ -336,9 +326,6 @@ def deployment() -> Iterator[Deployment]:
             _settings(
                 s3_bucket="golden-journey-private",
                 transcribe_enabled=True,
-                assessment_share_prose=QUESTION_SHARES["prose"],
-                assessment_share_coding=QUESTION_SHARES["coding"],
-                assessment_share_objective=QUESTION_SHARES["objective"],
             )
         )
         stack.enter_context(_swap(object_storage, "_client", store))
