@@ -1,18 +1,15 @@
-// The candidate's assessment, end to end: the invitation link, the one
+// What stands around the candidate's assessment: the invitation link, the one
 // agreement, the optional Join and Stay questions, the proctoring session and
-// its recording, and the questions themselves on the server's clock. On the
-// last answer the application moves on with `finishAssessment`, so the hiring
-// team sees the analysis at once.
+// its recording. The paper itself is `candidate-paper.ts`.
 import { getState } from "@/lib/demo-sim/store";
-import { agreeToAssessment, findCompany, findJob, finishAssessment } from "@/lib/demo-sim/actions";
+import { agreeToAssessment, findCompany, findJob } from "@/lib/demo-sim/actions";
 import type { Application, Assessment, DemoState } from "@/lib/demo-sim/types";
-import type { AnswerPayload, RespondBody } from "@/lib/assessment/contracts";
 import type { ProctoringClientConfig } from "@/lib/proctoring/config";
 import { blobUrl, storedBlob } from "../blobs";
-import { refuse, reply, route } from "../router";
+import { refuse, route } from "../router";
 import { sessionUser, signedIn } from "../session";
 import { change, myApplication, now } from "./candidate-common";
-import { allocationOf, questionOut, questionsFor, type DemoQuestion } from "./candidate-questions";
+import type { PaperRecord } from "./candidate-paper";
 
 // ── What the demo keeps beside an application's assessment ─────────────────
 
@@ -33,8 +30,8 @@ export interface Recording {
 
 /** Kept on the application, so a reset of the demo clears it too. */
 export interface Runtime {
-  issuedAt: string | null;
-  draft: AnswerPayload | null;
+  /** Absent until the paper is first asked for. */
+  paper?: PaperRecord;
   joinStay: Record<string, unknown>;
   joinStayFinished: boolean;
   sessionId: string | null;
@@ -45,8 +42,6 @@ export interface Runtime {
 type Kept = Assessment & { runtime?: Runtime };
 
 const blankRuntime = (): Runtime => ({
-  issuedAt: null,
-  draft: null,
   joinStay: {},
   joinStayFinished: false,
   sessionId: null,
@@ -73,10 +68,10 @@ function invited(application: Application) {
 const TERMS = {
   text: "I agree to Vivekium's Terms of Service and Privacy Policy.",
   statements: [
-    "My camera and microphone record the session, the employer can view the recording and my reports, and any answer I speak is turned into text.",
-    "The employer may download my reports for this job only. They may not use them for another job or purpose within the organisation without my consent.",
+    "My camera and microphone record the session.",
+    "My report and the video of the session are shared with the hiring team for this job. They may view and download both, for this job only, and may not use them for another job or purpose within the organisation without my consent.",
   ],
-  consent_version: "2026-12-21.2",
+  consent_version: "2026-12-23.1",
   privacy_policy_version: "2026-12-22",
   terms_version: "2026-12-22",
 };
@@ -126,7 +121,7 @@ function joinStayState(application: Application) {
     questions: JOIN_STAY_QUESTIONS,
     answers: runtime.joinStay,
     finished: runtime.joinStayFinished,
-    due: !runtime.joinStayFinished && application.assessment.turns.length === 0 && !runtime.issuedAt,
+    due: !runtime.joinStayFinished && application.assessment.status === "invited",
   };
 }
 
@@ -169,151 +164,30 @@ route("POST", `${JOIN_BASE}/finish`, ({ params }) =>
   }),
 );
 
-// ── The questions, on the server's clock ────────────────────────────────────
+// ── The conversation the paper replaced ─────────────────────────────────────
 
-const TIMED_OUT = "No answer was given in the time allowed.";
-/** How long past the deadline an answer still counts as sent in time. */
-const GRACE_MS = 5_000;
-
-function questionsOf(state: DemoState, application: Application): DemoQuestion[] {
-  const job = findJob(state, application.jobId);
-  if (!job) throw refuse(404, "This job is no longer available.");
-  return questionsFor(state, job);
-}
-
-const questionText = (question: DemoQuestion) => (question.template ? `${question.prompt} ${question.template}` : question.prompt);
-
-/** The answer as one line, the way the server records it. */
-function answerWords(question: DemoQuestion, id: string, text: string, payload: AnswerPayload | undefined | null): string {
-  if (!payload || "text" in payload) return (payload && "text" in payload ? payload.text : text).trim();
-  const option = (optionId: string) => question.options?.[Number(optionId.slice(`${id}-o`.length)) - 1] ?? "";
-  if ("selected_option_id" in payload) return option(payload.selected_option_id);
-  if ("selected_option_ids" in payload) return payload.selected_option_ids.map(option).filter(Boolean).join("; ");
-  if ("values" in payload) return payload.values.map((value) => value.trim() || "(left blank)").join(" / ");
-  return "";
-}
-
-function deadlineOf(question: DemoQuestion, runtime: Runtime): number {
-  return new Date(runtime.issuedAt ?? now()).getTime() + allocationOf(question) * 1000;
-}
-
-/** Record one answer and open the next question, or finish. */
-function record(draft: DemoState, application: Application, question: DemoQuestion, answer: string): void {
-  const runtime = runtimeOf(application);
-  application.assessment.turns.push({ topic: question.topic, kind: "main", question: questionText(question), answer: answer || TIMED_OUT });
-  runtime.draft = null;
-  runtime.issuedAt = now();
-  if (application.assessment.turns.length >= questionsOf(draft, application).length) {
-    application.assessment.joinStay ??= {};
-    runtime.issuedAt = null;
-    finishAssessment(draft, application.id);
-  }
-}
-
-/** The conversation as `ConversationOut` carries it. */
-function conversationOut(state: DemoState, application: Application) {
-  const questions = questionsOf(state, application);
-  const total = questions.length;
-  const { turns, status } = application.assessment;
-  const history = turns.map((turn) => ({ question: turn.question, answer: turn.answer ?? "" }));
-  const base = {
-    conversation_id: conversationId(application.id),
-    total_questions: total,
-    is_reask: false,
-    voice_input_available: false,
-    history,
-    answer_message_id: null,
-    termination_message: null,
-  };
-  if (status === "complete" || turns.length >= total) {
-    return { ...base, status: "completed", prompt: null, progress_label: "Conversation complete", answered_questions: total, turn_seq: 0, turn: null, question: null };
-  }
-  const index = turns.length;
-  const question = questions[index];
-  const runtime = readRuntime(application);
-  return {
-    ...base,
-    status: "active",
-    prompt: question.prompt,
-    progress_label: `Question ${index + 1} of ${total}`,
-    answered_questions: index,
-    turn_seq: index + 1,
-    question: questionOut(`${application.id}-q${index + 1}`, question),
-    turn: {
-      kind: question.type,
-      allocation_seconds: allocationOf(question),
-      deadline_at: new Date(deadlineOf(question, runtime)).toISOString(),
-      server_now: now(),
-      paused: false,
-      pause_reason: null,
-    },
-  };
-}
-
-function ready(application: Application) {
+/** Invited and agreed: what every step of the assessment itself needs. */
+export function ready(application: Application) {
   invited(application);
   if (!application.assessment.consentedAt) {
     throw refuse(409, "Before this assessment can begin you need to review and accept the consent terms. Please go back to the consent step and accept them.");
   }
 }
 
-route("POST", "/api/v2/assessments/conversations/links/:id/start", ({ params }) =>
-  change((draft) => {
-    const application = myApplication(draft, params.id);
-    ready(application);
-    const { assessment } = application;
-    if (assessment.status === "complete") return conversationOut(draft, application);
-    assessment.status = "in progress";
-    const runtime = runtimeOf(application);
-    runtime.issuedAt ??= now();
-    // The server's clock ran out while nobody was here: it submits the last
-    // draft it holds, exactly as the product does.
-    const question = questionsOf(draft, application)[assessment.turns.length];
-    if (question && Date.now() > deadlineOf(question, runtime) + GRACE_MS) {
-      const id = `${application.id}-q${assessment.turns.length + 1}`;
-      record(draft, application, question, answerWords(question, id, "", runtime.draft));
-    }
-    return conversationOut(draft, application);
-  }),
-);
-
-route("GET", "/api/v2/assessments/conversations/links/:id/preparation", ({ params }) => {
-  myApplication(getState(), params.id);
-  return { status: "ready", message: null };
-});
+// The product still serves a conversation somebody began before the paper.
+// Nobody in the demo has one, so its three calls refuse as the product does.
+const NO_CONVERSATION = "There is no earlier conversation to finish. This assessment is a paper.";
+for (const [method, path] of [
+  ["POST", "/api/v2/assessments/conversations/links/:id/start"],
+  ["POST", "/api/v2/assessments/conversations/:cid/respond"],
+  ["PUT", "/api/v2/assessments/conversations/:cid/draft"],
+] as const) {
+  route(method, path, () => {
+    throw refuse(409, NO_CONVERSATION);
+  });
+}
 
 const applicationFor = (draft: DemoState, conversation: string) => myApplication(draft, linkOf(conversation));
-
-route("POST", "/api/v2/assessments/conversations/:cid/respond", ({ params, body }) =>
-  change((draft) => {
-    const application = applicationFor(draft, params.cid);
-    ready(application);
-    const sent = (body ?? {}) as RespondBody;
-    const questions = questionsOf(draft, application);
-    const index = application.assessment.turns.length;
-    if (application.assessment.status === "complete" || index >= questions.length) {
-      throw refuse(409, "This assessment is complete. Your answers are saved.");
-    }
-    if (sent.turn_seq !== index + 1) {
-      throw refuse(409, "That question has already been answered. Here is the one you are on now.");
-    }
-    const question = questions[index];
-    const answer = answerWords(question, `${application.id}-q${index + 1}`, sent.answer ?? "", sent.answer_payload);
-    if (!answer && !sent.timed_out) throw refuse(422, "Write or choose an answer before sending it.");
-    record(draft, application, question, answer);
-    return conversationOut(draft, application);
-  }),
-);
-
-route("PUT", "/api/v2/assessments/conversations/:cid/draft", ({ params, body }) =>
-  change((draft) => {
-    const application = applicationFor(draft, params.cid);
-    const sent = (body ?? {}) as { turn_seq?: number; answer?: string; answer_payload?: AnswerPayload };
-    if (sent.turn_seq !== application.assessment.turns.length + 1) throw refuse(409, "That question is no longer the current one.");
-    runtimeOf(application).draft = sent.answer_payload ?? { text: sent.answer ?? "" };
-    return reply(204);
-  }),
-);
 
 // ── The invitation link from the email ──────────────────────────────────────
 
@@ -340,12 +214,12 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
     context.invited_email_masked = mask(invitedEmail);
     return out("wrong_account", "You are signed in with a different account from the one this invitation was sent to.");
   }
-  const { status, turns } = application.assessment;
+  const { status } = application.assessment;
   if (status === "not invited") return out("not_invited", "The hiring team has not invited this application to an assessment yet.");
   if (status === "complete") return out("completed", "You have already completed this assessment. Your answers are with the hiring team.", `/portal/applications?application=${application.id}`);
   const assessment = `/portal/assessments/${application.id}`;
-  if (turns.length > 0) return out("in_progress", "You have started this assessment. Carry on from the question you are on.", assessment);
-  return out("ready", "Your assessment is ready. It takes about an hour, one question at a time.", assessment);
+  if (status === "in progress") return out("in_progress", "You have started this assessment. Carry on from the question you are on.", assessment);
+  return out("ready", "Your assessment is ready. It is one paper of up to an hour.", assessment);
 });
 
 // ── Proctoring: every check is answered as passed, nothing is ever flagged ──
@@ -367,8 +241,8 @@ const RULES = [
   "Stay in fullscreen and keep this window in front until you finish. Each of these counts as one attempt to break the rules: leaving fullscreen, switching tab or leaving the window, trying to copy or paste, typing far faster than you did earlier, and entering an answer very quickly after a long pause. You are warned for the first three. The assessment is never stopped for them: you can always finish, and every attempt is recorded for the hiring team.",
   "If your camera or microphone stops, the assessment pauses, its clock stops, and you have two minutes to fix it. This can happen at most twice. A further stop, or not fixing it within two minutes, ends the assessment.",
   "Copying, cutting, pasting and dragging text are blocked, and every attempt is noted in the report.",
-  "Questions come one at a time in a fixed order. You cannot skip a question or change an answer once you submit it.",
-  "Each question has its own time limit, measured by our server. When the time runs out, whatever you have written is submitted.",
+  "Questions come one at a time. You can mark a question for later and come back to it. An answer you submit is final.",
+  "One clock of 60 minutes covers the whole paper, measured by our server. When the time runs out, your paper is handed in with the answers you have chosen.",
 ];
 
 const NO_PAUSE = { paused: false, message: null, grace_deadline_at: null, pauses_used: 0, max_pauses: 2 };

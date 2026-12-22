@@ -12,6 +12,7 @@ import {
   type EmailTemplate,
   type Job,
   type Outcome,
+  type Report,
   type Stage,
 } from "./types";
 import { needReports, spendReport } from "./workspace";
@@ -148,14 +149,15 @@ export function agreeToAssessment(draft: DemoState, applicationId: string, texts
   );
 }
 
-export function finishAssessment(draft: DemoState, applicationId: string): void {
+/** `report`: what a paper earned. Without one the answers in `turns` are read. */
+export function finishAssessment(draft: DemoState, applicationId: string, report?: Report): void {
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application) return;
   application.assessment.status = "complete";
   const job = findJob(draft, application.jobId);
   const { turns } = application.assessment;
   const skills = job ? (draft.hiring.setups[job.id]?.skills.must ?? job.jd.skills) : [];
-  application.assessment.report = withMustHaves(sampleReport(turns), mustHaveEvidence(skills, findCandidate(draft, application.candidateId)?.profile, turns));
+  application.assessment.report = withMustHaves(report ?? sampleReport(turns), mustHaveEvidence(skills, findCandidate(draft, application.candidateId)?.profile, turns));
   spendReport(draft, job);
   moveStage(draft, applicationId, "Decision");
 }
@@ -170,7 +172,7 @@ const REPLIES: { heard: RegExp; body: string }[] = [
   { heard: /salary|pay|ctc|compensation/i, body: "Thank you for asking. Pay is agreed at the offer stage, and we will talk it through with you in person before anything is signed." },
   { heard: /when|date|time|long|soon/i, body: "Thank you for checking. The team meets this week, and you will see any change in your applications as soon as it is recorded." },
   { heard: /remote|office|hybrid|location/i, body: "Good question. The working arrangement is the one shown on the job, and the hiring manager can talk through what a normal week looks like." },
-  { heard: /assessment|test|interview/i, body: "The assessment is a conversation about your own work. There is nothing to prepare beyond having a few examples in mind." },
+  { heard: /assessment|test|interview/i, body: "The assessment is one paper of up to an hour, with questions about the work of this role. It runs on one clock, and you can mark a question and come back to it." },
 ];
 const DEFAULT_REPLY = "Thank you for your message. I have shared it with the hiring manager and will come back to you here.";
 

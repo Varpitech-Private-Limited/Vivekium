@@ -233,7 +233,7 @@ describe("MCQ", () => {
   });
 
   it("multi: says select all that apply when the count is open", () => {
-    expect(selectionInstruction(null)).toBe("Select all that apply.");
+    expect(selectionInstruction(null)).toBe("More than one answer can be correct. Select all that apply.");
     expect(selectionInstruction(3)).toBe("Select three options.");
   });
 

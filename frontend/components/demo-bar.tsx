@@ -18,6 +18,7 @@ export function DemoBar() {
   return (
     <div
       role="note"
+      data-demo-bar
       className="fixed bottom-2 left-1/2 z-[60] flex w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-0.5 rounded-full bg-navy-600 px-2 text-xs text-white shadow-lg dark:bg-white dark:text-black"
     >
       <span className="truncate px-2">

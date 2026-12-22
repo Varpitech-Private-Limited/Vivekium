@@ -166,6 +166,7 @@ function PausedProbe() {
     <>
       <p>The first question</p>
       <p data-testid="bridge-paused">{bridge.paused ? "held" : "running"}</p>
+      <button onClick={() => bridge.onConversationEnded("completed")}>Hand in</button>
     </>
   );
 }
@@ -304,6 +305,13 @@ describe("the running session", () => {
     await startSession();
     expect(screen.getByText("Monitoring active")).toBeTruthy();
     expect(screen.getByText("No warnings so far")).toBeTruthy();
+  });
+
+  it("stops saying it monitors once the assessment is over and the camera is released", async () => {
+    await startSession();
+    fireEvent.click(screen.getByRole("button", { name: "Hand in" }));
+    await vi.waitFor(() => expect(screen.queryByText("Monitoring active")).toBeNull());
+    expect(screen.getByText("The first question")).toBeTruthy();
   });
 
   it("blocks on the server's warning message and updates the indicator to its count", async () => {

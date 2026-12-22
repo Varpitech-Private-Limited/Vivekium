@@ -39,7 +39,10 @@ export default function CandidateProfilePage() {
       <MainResumeCard />
       <EmploymentHistoryCard />
       <BackgroundVerificationCard />
-      <ProjectsSection />
+      {/* The assessment's project prompt links here. */}
+      <div id="projects" className="scroll-mt-36 md:scroll-mt-24">
+        <ProjectsSection />
+      </div>
       <ConsentRenewalCard />
       {/* LAST, and that is the whole placement argument: a destructive
           control above the things it destroys invites a mis-click from
