@@ -3,11 +3,14 @@
 // cross-reference table, several pages, every section of the screen in its
 // order, page numbers, the document title, and no em dash.
 import { beforeEach, describe, expect, it } from "vitest";
+import { SHORT_NOTE } from "@/components/vhint/types";
 import { resetDemo, update } from "@/lib/demo-sim/store";
+import { demoVHintReport } from "../handlers/vhint";
 import { DemoReply, match } from "../router";
 import { signIn } from "../session";
 import "../handlers/vhint";
 import "../handlers/vhint-pdf";
+import { analysisPdf } from "./vhint";
 
 const LINK = "app-meena-data";
 
@@ -82,6 +85,28 @@ describe("V-HINT PDFs on the demo host", () => {
     for (let page = 1; page <= pages; page += 1) expect(words).toContain(`Page ${page} of ${pages}`);
     expect(words).toContain("Confidential. Prepared for this job only.");
     expect(words).not.toMatch(/\d\s*%|\bscore\b/i);
+  });
+
+  it("says so under each text recorded as short, and nothing on other or older analyses", () => {
+    const report = demoVHintReport(LINK)!;
+    const notes = (short_sections?: string[]) => {
+      const bytes = analysisPdf({ ...report, short_sections }, null, { tenantName: "Acme", generatedAt: new Date() });
+      const text = new TextDecoder("latin1").decode(bytes);
+      expectValidPdf(text);
+      return strings(text).filter((line) => line === SHORT_NOTE).length;
+    };
+    const listed = [
+      "overall_summary",
+      "parameters.B.summary",
+      `parameters.A.sub.${report.parameters.A.sub![0].key}`,
+      `parameters.D.outcomes.${report.parameters.D.outcomes![0].id}`,
+      "join_paragraph",
+      "stay_paragraph",
+    ];
+    for (const location of listed) expect(notes([location]), location).toBe(1);
+    expect(notes(listed)).toBe(listed.length);
+    expect(notes([])).toBe(0);
+    expect(notes()).toBe(0);
   });
 
   it("builds the questions and answers with each remark", async () => {

@@ -50,7 +50,7 @@ from app.services import (
 )
 from app.services.siddhi import delivery
 from app.services.vhint import job_settings, join_stay, pdf, spec
-from app.services.vhint.text_rules import EM_DASH, word_count
+from app.services.vhint.text_rules import EM_DASH, SHORT_SECTIONS, word_count
 from app.workers.dispatch import dispatch_after_commit
 
 router = APIRouter()
@@ -320,6 +320,12 @@ def _without_detail(content: dict[str, Any]) -> dict[str, Any]:
         "qa": {},
         "proof": {"attached": bool(content["proof"].get("attached")), "note": None},
     }
+    if SHORT_SECTIONS in content:
+        # Only the texts this reader is shown: the detail is not named either.
+        out[SHORT_SECTIONS] = [
+            location for location in content[SHORT_SECTIONS]
+            if ".sub." not in location and ".outcomes." not in location
+        ]
     section = content.get(join_stay.SECTION_KEY)
     if section is not None:
         out[join_stay.SECTION_KEY] = section | {

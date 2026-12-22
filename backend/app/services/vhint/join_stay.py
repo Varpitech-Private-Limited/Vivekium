@@ -40,7 +40,8 @@ TITLE = "Join and Stay"
 JOIN_LINE = "Likely to join"
 FOOTNOTE = "Based on what the candidate told us. Not a promise."
 REASONS_LABEL = "As the candidate stated them. Not verified."
-PARAGRAPH_WORD_LIMIT = 75
+#: W-87: each of the two paragraphs is detailed, at least this many words.
+PARAGRAPH_MIN_WORDS = 675
 NEXT_QUESTION_MIN = 2
 NEXT_QUESTION_MAX = 3
 NEXT_QUESTION_WORD_LIMIT = 20

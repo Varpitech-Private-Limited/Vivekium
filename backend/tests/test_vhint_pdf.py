@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from pypdf import PdfReader
 
+from app.api.vhint import _without_detail
 from app.services.vhint import pdf, spec
 
 NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
@@ -291,9 +292,47 @@ def test_sub_text_and_outcome_descriptions_print_whole_in_paragraphs() -> None:
     report = _report()
     report["parameters"]["A"]["sub"][0]["text"] = "First sub paragraph.\n\nSecond sub paragraph."
     report["parameters"]["D"]["outcomes"][0]["description"] = "First outcome paragraph.\n\nSecond outcome paragraph, the end."
-    story = pdf._parameter(report["parameters"]["D"], answered=False)
+    story = pdf._parameter(report, "D")
     # The heading is kept with the first paragraph; the second follows on its own.
     assert any(getattr(item, "getPlainText", lambda: "")() == "Second outcome paragraph, the end." for item in story)
     words = _words(pdf.render_analysis_pdf(report, BGV, tenant_name="Acme", generated_at=NOW))
     for text in ("First sub paragraph.", "Second sub paragraph.", "Reached. First outcome paragraph.", "Second outcome paragraph, the end."):
         assert text in words, text
+
+
+def test_a_text_recorded_as_short_carries_the_note_under_it() -> None:
+    """W-87 and rule 6: each listed text says so; an analysis with an empty
+    list, or an older one with no list, says nothing."""
+    report = _report() | {"join_stay": JOIN_STAY}
+    texts = {
+        "overall_summary": "Overall summary line.",
+        "parameters.B.summary": "Summary for B.",
+        "parameters.A.sub.qualification": "Text for qualification.",
+        "parameters.D.outcomes.o1": "Reached. Closed with a real example.",
+        "join_paragraph": "Open to a buy-out.",
+        "stay_paragraph": "Wants growth into a team lead role.",
+    }
+
+    def words(**extra) -> str:
+        return _words(
+            pdf.render_analysis_pdf(report | extra, BGV, tenant_name="Acme", generated_at=NOW)
+        )
+
+    marked = words(short_sections=list(texts))
+    for text in texts.values():
+        assert f"{text} {pdf.SHORT_NOTE}" in marked, text
+    assert marked.count(pdf.SHORT_NOTE) == len(texts)
+    assert pdf.SHORT_NOTE not in words(short_sections=[])
+    assert pdf.SHORT_NOTE not in words()
+
+
+def test_a_reader_without_the_detail_is_not_told_which_detail_is_short() -> None:
+    report = _report()
+    for block in report["parameters"].values():
+        block["emphasis"] = "Moderate"
+    listed = ["join_paragraph", "overall_summary", "parameters.A.sub.qualification",
+              "parameters.A.summary", "parameters.D.outcomes.o1"]
+    assert _without_detail(report | {"short_sections": listed})["short_sections"] == [
+        "join_paragraph", "overall_summary", "parameters.A.summary"
+    ]
+    assert "short_sections" not in _without_detail(report)
