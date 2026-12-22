@@ -37,7 +37,7 @@ const publicDir = join(appDir, "(public)");
 const landingComponentsDir = join(frontend, "components", "landing");
 const PAGES = ["/why", "/report", "/humalligence", "/company", "/insights", "/clients", "/investment", "/demo"];
 const LANDING_FILES = [
-  ...["landing-page.tsx", "site-header.tsx", "site-footer.tsx", ...PAGES.map((p) => `${p.slice(1)}/page.tsx`)].map((name) =>
+  ...["landing-page.tsx", "site-nav.ts", "site-header.tsx", "site-footer.tsx", ...PAGES.map((p) => `${p.slice(1)}/page.tsx`)].map((name) =>
     join(publicDir, name),
   ),
   ...readdirSync(landingComponentsDir)
@@ -157,7 +157,7 @@ describe("the landing page's links", () => {
   it("reads a real number of links from the page and the header", () => {
     // A parser that matched nothing would make every assertion below pass.
     expect(links.length).toBeGreaterThanOrEqual(5);
-    for (const name of ["landing-hero.tsx", "site-header.tsx"]) {
+    for (const name of ["landing-hero.tsx", "site-nav.ts"]) {
       expect(links.some((link) => link.file.endsWith(name)), name).toBe(true);
     }
   });
@@ -183,13 +183,11 @@ describe("the landing page's links", () => {
   it("sends the demo and sample actions to their pages", () => {
     expect(links.filter(({ target }) => target.includes("#pricing"))).toEqual([]);
     const hero = read(join(landingComponentsDir, "landing-hero.tsx"));
-    expect(hero).toContain('href="/demo"');
+    expect(hero).toContain("<BookDemoButton />");
+    expect(read(join(landingComponentsDir, "book-demo-button.tsx"))).toContain('href="/demo"');
     // The cover offers a demo and the V-HINT Analysis page (owner, 2026-12-21).
     expect(hero).toContain('href="/report"');
-    const header = read(join(publicDir, "site-header.tsx"));
-    for (const target of ["/login", "/demo"]) {
-      expect(header, target).toContain(`"${target}"`);
-    }
+    expect(read(join(publicDir, "site-header.tsx"))).toContain("<BookDemoButton />");
   });
 
   // Owner, 2026-12-11: real sub-pages, never one scroll with anchors.
@@ -211,21 +209,19 @@ describe("the landing page's links", () => {
     expect(mail.filter(({ target }) => !allowed.has(target))).toEqual([]);
   });
 
-  it("links every page from the footer and the section pages from the header", () => {
-    const header = read(join(publicDir, "site-header.tsx"));
-    for (const path of ["/why", "/report", "/company", "/investment"]) {
-      expect(header, path).toContain(`"${path}"`);
-    }
-    // The pages the bar leaves out are one press away, in the footer of every page.
-    const footer = read(join(publicDir, "site-footer.tsx"));
+  it("links every page from the one list the header and the footer share", () => {
+    const nav = read(join(publicDir, "site-nav.ts"));
     for (const path of [...PAGES, "/login", "/privacy", "/terms"]) {
-      expect(footer, path).toContain(`"${path}"`);
+      expect(nav, path).toContain(`"${path}"`);
+    }
+    for (const name of ["site-header.tsx", "site-footer.tsx"]) {
+      expect(read(join(publicDir, name)), name).toContain("GROUPS");
     }
   });
 
   // Owner, 2026-12-21: registration follows a purchase, and there is one Login.
   it("offers no registration and no separate portal login in the header or footer", () => {
-    for (const name of ["site-header.tsx", "site-footer.tsx"]) {
+    for (const name of ["site-nav.ts", "site-header.tsx", "site-footer.tsx"]) {
       expect(read(join(publicDir, name)), name).not.toMatch(/company\/register|company\/login|\/employers|Investment/);
     }
   });

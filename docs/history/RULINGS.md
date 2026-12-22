@@ -88,3 +88,9 @@ Code comments cite sections by date ("the 2026-09-16 section of CLAUDE.md"). Use
 |---|---|---|---|
 | V-24 | **Refunds: pro-rata for unused reports; no refund for reports already used.** The lawyer checks the wording. Replaces the 7-day clause of the website set. Credit-pricing refunds stay open (T-04). | The 7-day refund clause of the website refund policy | [../product/LEGAL_PAGES.md](../product/LEGAL_PAGES.md) |
 | V-25 | **One agreed legal set on both surfaces, the product and the website.** The product set (Terms of Use and Privacy Policy, 5 Nov) is the base. The website set's 7-day refund clause is replaced by V-24. The lawyer checks the wording. | The earlier reading "each set on its own surface" | [../product/LEGAL_PAGES.md](../product/LEGAL_PAGES.md) |
+
+## Replaced on 2026-12-22 by W-88 (the website specification)
+
+| ID | The ruling as it stood | What it had replaced | Where |
+|---|---|---|---|
+| W-84 | **The website keeps its earlier navigation bar (owner, 2026-12-22, earlier the same day):** Why, V-HINT Analysis, Company, Plans & Pricing, Log in, Book Demo, in one flat row. Its other half, that Varpitech is never called a Hyderabad company, is carried by W-88. | The Home, Product, Company and Start menus of W-81 | `git show 9541dd14` |

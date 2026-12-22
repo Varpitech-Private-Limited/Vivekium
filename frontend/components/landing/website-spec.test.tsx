@@ -18,6 +18,7 @@ import InvestmentPage from "@/app/(public)/investment/page";
 import { LandingPage } from "@/app/(public)/landing-page";
 import PrivacyPage from "@/app/(public)/privacy/page";
 import ReportPage from "@/app/(public)/report/page";
+import { SiteFooter } from "@/app/(public)/site-footer";
 import { SiteHeader } from "@/app/(public)/site-header";
 import TermsPage from "@/app/(public)/terms/page";
 import WhyPage from "@/app/(public)/why/page";
@@ -127,7 +128,7 @@ describe("the home page", () => {
   it("opens with the promise and two actions beside the artwork", () => {
     render(<LandingPage />);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Acquire Human Intelligence, autonomously");
-    expect(screen.getAllByRole("link", { name: "Book a demo" })[0].getAttribute("href")).toBe("/demo");
+    expect(screen.getAllByRole("link", { name: "Book Demo" })[0].getAttribute("href")).toBe("/demo");
     expect(screen.getAllByRole("link", { name: "Explore V-HINT Analysis" })[0].getAttribute("href")).toBe("/report");
     // The artwork holds no words of its own; its description is its name.
     const art = screen.getByRole("img", { name: /Four distinct dimensions of intelligence/ });
@@ -253,31 +254,62 @@ describe("the Humalligence page", () => {
   });
 });
 
-describe("the header", () => {
-  // Owner, 2026-12-22: the earlier flat bar, not the Home, Product, Company and Start menus.
+describe("the header and the footer", () => {
+  // Website specification section 4 (owner, 2026-12-22): menus above, open columns below.
+  const HOME = ["Home", "/"];
   const LINKS = [
-    ["Why", "/why"], ["V-HINT Analysis", "/report"], ["Company", "/company"], ["Plans & Pricing", "/investment"],
+    ["Why Vivekium", "/why"], ["How Vivekium Works", "/why#how-it-works"], ["V-HINT Analysis", "/report"],
+    ["Humalligence", "/humalligence"], ["Plans & Pricing", "/investment"],
+    ["Varpitech", "/company"], ["Insights", "/insights"], ["Clients", "/clients"],
+    ["Book Demo", "/demo"], ["Login", "/login"],
   ];
   const entries = (root: Element) =>
     [...root.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
+  const menus = () => [...document.querySelectorAll<HTMLDetailsElement>("details[name='site-menu']")];
 
-  it("holds four links in one row, then Log in and Book Demo", () => {
-    const { container } = render(<SiteHeader />);
-    expect(entries(screen.getByRole("navigation", { name: "Site sections" }))).toEqual(LINKS);
-    expect(entries(container).slice(-2)).toEqual([["Log in", "/login"], ["Book Demo", "/demo"]]);
-    expect(container.querySelector("details")).toBeNull();
+  it("holds Home and the three menus, on a wide screen and on a phone", () => {
+    render(<SiteHeader />);
+    const [wide, phone] = screen.getAllByRole("navigation", { name: "Site sections", hidden: true });
+    expect(entries(wide)).toEqual([HOME, ...LINKS]);
+    expect(entries(phone)).toEqual(entries(wide));
+    expect(menus().map((m) => m.querySelector("summary")!.textContent)).toEqual(["Product", "Company", "Start"]);
   });
 
-  it("opens the same links from the button on a phone", () => {
-    const { container } = render(<SiteHeader />);
-    const button = screen.getByRole("button", { name: "Open menu" });
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(button);
-    expect(button.getAttribute("aria-expanded")).toBe("true");
-    const phone = container.querySelector("#site-nav-mobile")!;
-    expect(entries(phone)).toEqual([...LINKS, ["Log in", "/login"], ["Book Demo", "/demo"]]);
-    fireEvent.click(phone.querySelector("a")!);
-    expect(container.querySelector("#site-nav-mobile")).toBeNull();
+  it("closes a menu on Escape, with focus back on its button, on a press outside and on a choice", () => {
+    render(<SiteHeader />);
+    const [product] = menus();
+    const first = product.querySelector("a")!;
+    product.open = true;
+    first.focus();
+    fireEvent.keyDown(first, { key: "Escape" });
+    expect(product.open).toBe(false);
+    expect(document.activeElement).toBe(product.querySelector("summary"));
+    product.open = true;
+    fireEvent.pointerDown(first);
+    expect(product.open).toBe(true);
+    fireEvent.pointerDown(document.body);
+    expect(product.open).toBe(false);
+    product.open = true;
+    fireEvent.click(first);
+    expect(product.open).toBe(false);
+  });
+
+  it("shows the same links in the footer, always open, with Legal beside them", () => {
+    const { container } = render(<SiteFooter />);
+    const shown = entries(container);
+    for (const link of [HOME, ...LINKS, ["Privacy & Refund Policy", "/privacy"], ["Terms", "/terms"]]) {
+      expect(shown).toContainEqual(link);
+    }
+    expect([...container.querySelectorAll("nav h2")].map((h) => h.textContent)).toEqual(["Product", "Company", "Start", "Legal"]);
+    expect(container.querySelector("details, [aria-expanded], [hidden]")).toBeNull();
+  });
+
+  it("draws one Book Demo button in the header, the hero and the closing band", () => {
+    render(<LandingPage />);
+    const buttons = screen.getAllByRole("link", { name: "Book Demo" }).filter((a) => a.className.includes("h-11") && a.className.includes("bg-"));
+    const drawn = buttons.filter((a) => !a.className.includes("min-h-11"));
+    expect(drawn).toHaveLength(3);
+    expect(new Set(drawn.map((a) => a.outerHTML)).size).toBe(1);
   });
 });
 
@@ -379,7 +411,7 @@ describe("the public source", () => {
       "components/landing/home-summary.tsx", "components/landing/why-wheel.tsx",
       "components/landing/company-vivekium.tsx", "components/landing/trust-section.tsx",
       "public/landing", "app/(public)/about", "app/(public)/pricing", "components/landing/showcase-screens.tsx",
-      "components/landing/demo-form.tsx",
+      "components/landing/demo-form.tsx", "components/ui/motion-navigation-menu.tsx", "components/unlumen-ui",
     ]) {
       expect(existsSync(join(frontend, gone)), gone).toBe(false);
     }

@@ -5,40 +5,9 @@ import { Logo } from "@/components/brand";
 import { ThemeSwitch } from "@/components/landing/theme-switch";
 import { COMPANY_ADDRESS, REQUEST_ACCESS_HREF } from "@/lib/site";
 
-const COLUMNS = [
-  {
-    title: "Product",
-    links: [
-      { href: "/why", label: "Why Vivekium" },
-      { href: "/why#how-it-works", label: "How Vivekium Works" },
-      { href: "/report", label: "V-HINT Analysis" },
-      { href: "/humalligence", label: "Humalligence" },
-      { href: "/investment", label: "Plans & Pricing" },
-    ],
-  },
-  {
-    title: "Company",
-    links: [
-      { href: "/company", label: "Varpitech" },
-      { href: "/insights", label: "Insights" },
-      { href: "/clients", label: "Clients" },
-    ],
-  },
-  {
-    title: "Get Started",
-    links: [
-      { href: "/demo", label: "Book Demo" },
-      { href: "/login", label: "Login" },
-    ],
-  },
-  {
-    title: "Legal",
-    links: [
-      { href: "/privacy", label: "Privacy & Refund Policy" },
-      { href: "/terms", label: "Terms" },
-    ],
-  },
-];
+import { GROUPS, HOME, LEGAL } from "./site-nav";
+
+const COLUMNS = [...GROUPS, LEGAL];
 
 const LINK =
   "rounded-sm underline-offset-4 hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -76,7 +45,11 @@ export function SiteFooter() {
             </address>
           </div>
 
-          <div className="grid grid-cols-2 gap-8 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 lg:pt-2">
+          <div className="lg:pt-2">
+            <Link href={HOME.href} className={`text-base font-medium text-ink ${LINK}`}>
+              {HOME.label}
+            </Link>
+            <div className="mt-8 grid grid-cols-2 gap-8 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
             {COLUMNS.map((column) => (
               <nav key={column.title} aria-label={column.title}>
                 <h2 className="text-base font-medium text-ink">{column.title}</h2>
@@ -91,6 +64,7 @@ export function SiteFooter() {
                 </ul>
               </nav>
             ))}
+            </div>
           </div>
         </div>
 

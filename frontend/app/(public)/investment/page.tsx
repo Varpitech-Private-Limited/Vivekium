@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { CtaBand } from "@/components/landing/home-sections";
 import { InvestmentSection } from "@/components/landing/investment-section";
 import { publicPageMetadata } from "@/lib/site";
 
@@ -13,6 +14,7 @@ export default function InvestmentPage() {
   return (
     <main id="main">
       <InvestmentSection />
+      <CtaBand />
     </main>
   );
 }

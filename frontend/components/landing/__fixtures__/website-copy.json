@@ -1,11 +1,19 @@
 {
   "shell": [
-    ["a", "Why"],
+    ["a", "Home"],
+    ["a", "Product"],
+    ["a", "Why Vivekium"],
+    ["a", "How Vivekium Works"],
     ["a", "V-HINT Analysis"],
-    ["a", "Company"],
+    ["a", "Humalligence"],
     ["a", "Plans & Pricing"],
-    ["a", "Log in"],
+    ["a", "Company"],
+    ["a", "Varpitech"],
+    ["a", "Insights"],
+    ["a", "Clients"],
+    ["a", "Start"],
     ["a", "Book Demo"],
+    ["a", "Login"],
     ["div", "Please enable JavaScript to use the page navigation in this preview."]
   ],
   "home": [
@@ -13,7 +21,7 @@
     ["h1", "Acquire Human Intelligence, autonomously."],
     ["p", "Not another AI-powered hiring tool. A new approach to understanding and acquiring Human Intelligence for organisations."],
     ["p", "Vivekium applies AI to bring together the intelligence organisations need to make informed decisions about people, going beyond profiles, keywords and conventional recruitment assessments."],
-    ["a", "Book a demo"],
+    ["a", "Book Demo"],
     ["a", "Explore V-HINT Analysis"],
     ["div", "Powered by Applied AI · Built for organisations"],
     ["div", "The Vivekium process"],
@@ -101,7 +109,7 @@
     ["div", "Start a conversation"],
     ["h2", "See Vivekium in context."],
     ["p", "Explore the approach and the V-HINT Analysis with the Vivekium team."],
-    ["a", "Book a demo"]
+    ["a", "Book Demo"]
   ],
   "why": [
     ["div", "Why Vivekium"],
@@ -125,7 +133,7 @@
     ["div", "Evidence and information assurance"],
     ["p", "Human Intelligence is meaningful when supported by relevant information and evidence. Vivekium brings relevant validation information into the broader decision-support experience, helping organisations understand the information available and identify matters that may require attention."],
     ["a", "Explore V-HINT Analysis"],
-    ["a", "Book a demo"],
+    ["a", "Book Demo"],
     ["div", "How Vivekium Works"],
     ["h2", "One connected Human Intelligence process"],
     ["p", "Vivekium connects the organisation's context, the opportunity, the individual's information and relevant supporting evidence. Each stage contributes to a more complete understanding, rather than presenting disconnected scores or isolated assessments."],
@@ -156,7 +164,7 @@
     ["h2", "Human judgement remains central"],
     ["p", "Vivekium provides structured intelligence to support decisions. It does not remove organisational accountability or replace the judgement of authorised people."],
     ["a", "Explore V-HINT Analysis"],
-    ["a", "Book a demo"]
+    ["a", "Book Demo"]
   ],
   "report": [
     ["div", "Vivekium Human Intelligence Analysis"],
@@ -209,7 +217,7 @@
     ["p", "Relevant validation information may contribute to a broader understanding of the information available. The report presents relevant information and important considerations in context."],
     ["h2", "Human judgement remains central"],
     ["p", "V-HINT is intended to support informed decisions, not replace the judgement and accountability of the people making them."],
-    ["a", "Request a V-HINT walkthrough"]
+    ["a", "Book Demo"]
   ],
   "company": [
     ["div", "The company behind Vivekium"],
@@ -271,7 +279,7 @@
     ["h2", "A continuing foundation for Varpitech"],
     ["p", "Humalligence is not limited to Vivekium or to a single product. Varpitech intends to continue this process of listening, understanding, market exploration, problem discovery and solution design for future People and Business challenges."],
     ["a", "Explore Vivekium"],
-    ["a", "Book a demo"]
+    ["a", "Book Demo"]
   ],
   "pricing": [
     ["div", "Plans & Pricing"],
@@ -340,7 +348,7 @@
     ["p", "Discuss organisational needs and the areas where Human Intelligence can add value."],
     ["h3", "Pilot conversation"],
     ["p", "Explore a suitable pilot scope, success measures and next steps."],
-    ["a", "Start a conversation"],
+    ["a", "Book Demo"],
     ["p", "Client names, logos and experiences are featured only with the relevant organisation’s approval."]
   ],
   "demo": [
@@ -532,7 +540,7 @@
     ["a", "Varpitech"],
     ["a", "Insights"],
     ["a", "Clients"],
-    ["h4", "Get Started"],
+    ["h4", "Start"],
     ["a", "Book Demo"],
     ["a", "Login"],
     ["h4", "Legal"],

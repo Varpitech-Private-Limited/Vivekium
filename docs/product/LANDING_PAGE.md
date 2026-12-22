@@ -27,8 +27,9 @@ Varpitech is the company; Humalligence is its People & Business Solutions Lab (n
 
 Every page has the same header and footer.
 
-- **Header (owner, 2026-12-22):** one flat row, Why, V-HINT Analysis, Company, Plans & Pricing, then Log in and Book Demo; on a phone the same links behind one button. No drop-down menus. Humalligence, Insights, Clients and How Vivekium Works are linked from the footer. No registration link and no separate portal logins.
-- **Footer:** Product, Company, Get Started (Book Demo, Login), Legal (Privacy & Refund Policy, Terms).
+- **Header (W-88):** Home, then three menus, Product, Company and Start, and the Book Demo button, which stays in view on a phone. The menus open by mouse, keyboard and touch, and close on Escape, on a press outside and on a choice. On a phone the same groups stand open behind one button. No registration link and no separate portal logins.
+- **Footer:** Home, then Product, Company, Start and Legal (Privacy & Refund Policy, Terms), every link always in view. Never a drop-down or an accordion. The header and the footer draw one list, `app/(public)/site-nav.ts`.
+- **Book Demo:** one button, `components/landing/book-demo-button.tsx`, in the header, the hero and the closing band of a page. It has one label and one look; the sentence beside it may vary.
 
 | Page | Sections, in order |
 |---|---|

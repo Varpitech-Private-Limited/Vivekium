@@ -2,13 +2,14 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 
+import { BookDemoButton } from "./book-demo-button";
 import { HeroArt } from "./visuals";
 
 /** The cover of `/`: the promise and two actions on the left, the artwork on the right. Nothing moves. */
 export function LandingHero() {
   return (
     <section aria-labelledby="hero-title" className="px-4 pb-14 pt-24 sm:px-6 md:pb-20 lg:pt-28">
-      <div className="mx-auto grid max-w-[1180px] gap-10 min-[1024px]:grid-cols-2 min-[1024px]:items-center min-[1024px]:gap-12">
+      <div className="mx-auto grid max-w-[1180px] gap-10 md:grid-cols-2 md:items-center md:gap-8 min-[1024px]:gap-12">
         <div>
           <h1 id="hero-title" className="type-display text-ink">
             Acquire Human Intelligence, autonomously
@@ -22,10 +23,8 @@ export function LandingHero() {
             people, going beyond profiles, keywords and conventional recruitment assessments.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Button asChild size="xl">
-              <Link href="/demo">Book a demo</Link>
-            </Button>
-            <Button asChild size="xl" variant="outline">
+            <BookDemoButton />
+            <Button asChild size="lg" variant="outline" className="px-6 text-base">
               <Link href="/report">Explore V-HINT Analysis</Link>
             </Button>
           </div>
