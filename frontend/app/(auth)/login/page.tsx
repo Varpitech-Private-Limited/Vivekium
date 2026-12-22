@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 // The CANDIDATE sign-in page (Google or email and password). Company team
-// members sign in at /company/login; Vivekium Staff at `?portal=staff` here.
+// members sign in at /company/login.
 // Suspense guards the search-param read in the flow.
 export default function LoginPage() {
   return (

@@ -18,6 +18,7 @@ import jwt as pyjwt
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.admin_host import wrong_host
 from app.core.db import get_session_factory, superadmin_scope, tenant_scope
 from app.core.security import (
     AUDIENCE_CANDIDATE,
@@ -170,6 +171,8 @@ async def _authenticated_user(
     request: Request, token: str, audience: str | list[str]
 ) -> CurrentUser:
     payload = _decode_or_401(token, audience)
+    if wrong_host(request.headers, payload["aud"]):
+        raise _unauthorized("Session not valid on this host")
     user = _payload_to_user(payload)
     sid = payload.get("sid")
     if sid:

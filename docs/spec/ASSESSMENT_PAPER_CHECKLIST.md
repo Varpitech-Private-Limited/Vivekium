@@ -91,6 +91,7 @@
 
 - [ ] G1. No screen or button in the demo says it is not simulated. That message is removed from the code.
 - [ ] G2. Everything on this page works in the demo, including the new paper, readiness, projects, video, report and PDF, and looks and behaves the same as the product.
+- [ ] G4. The demo holds the company workspace and the candidate workspace only. No provider, staff or Business Development page, person, text or route, and no mention of the administration site.
 - [ ] G3. An automated walk opens every page and presses every control for every demo person, and fails on any unanswered call.
 
 ## H. Finishing

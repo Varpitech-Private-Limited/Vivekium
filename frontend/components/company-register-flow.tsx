@@ -33,7 +33,7 @@ import type {
   OnboardingState,
 } from "@/lib/types";
 import { AuthLink, AuthShell } from "@/components/auth-shell";
-import { INDUSTRIES } from "@/components/customer-edit-modal";
+import { INDUSTRIES } from "@/lib/industries";
 import { InlineError, LoadingRows } from "@/components/page-primitives";
 import {
   PasswordRules,

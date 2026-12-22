@@ -39,11 +39,16 @@ describe("proxy across hosts", () => {
 
   it("sends somebody in another portal to their own", () => {
     const as = (role: string) => `pr_access=h.${btoa(JSON.stringify({ role }))}.s`;
-    expect(go(null, "/admin/cost?x=1", as("bd"))).toBe("http://web.internal/bd");
     expect(go(null, "/org/jobs", as("candidate"))).toBe("http://web.internal/portal");
     expect(go(null, "/portal", as("recruiter"))).toBe("http://web.internal/org");
-    expect(go(null, "/bd", as("super_admin"))).toBeNull();
     expect(go(null, "/portal/updates", as("candidate"))).toBeNull();
+  });
+
+  it("gives a staff cookie left on a public host nothing but the sign-in page", () => {
+    for (const role of ["bd", "super_admin"]) {
+      const cookie = `pr_access=h.${btoa(JSON.stringify({ role, aud: "pickready:owner" }))}.s`;
+      expect(go("app.vivekium.com", "/", cookie)).toBe("http://web.internal/login");
+    }
   });
 
   it("carries the whole destination in next, once", () => {
