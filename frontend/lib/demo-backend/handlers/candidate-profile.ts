@@ -644,7 +644,7 @@ route("GET", "/portal/me/deletion-notice", () => {
       "You will be immediately removed from all active job matching on the platform.",
       "Employer clients registered on the platform who were considering your profile will no longer see it.",
       "Any ongoing assessment or shortlisting process will be cancelled immediately.",
-      "If you completed a background verification, that verified record will be permanently lost and must be obtained again from the beginning.",
+      "If you completed a background verification, that confirmed record will be permanently lost and must be obtained again from the beginning.",
       "If you return to the platform in future, you will need to complete the full profile, questionnaire, assessment and verification process again from the beginning.",
       "This action cannot be reversed under any circumstances.",
     ],
@@ -912,7 +912,7 @@ route("POST", "/bgv/me/employers", ({ body }) =>
     const candidate = me(draft);
     const current = employmentOf(candidate);
     if (!current.finalized) throw refuse(409, "Submit your employment history first.");
-    if (current.employments.length >= 5) throw refuse(409, "Up to five jobs can be verified.");
+    if (current.employments.length >= 5) throw refuse(409, "Up to five jobs can be checked.");
     const row = cleanRow(body, `emp-${crypto.randomUUID().slice(0, 6)}`);
     checkRow(row);
     extraOf(candidate).employment = { ...current, background: "experienced", employments: [...current.employments, row] };

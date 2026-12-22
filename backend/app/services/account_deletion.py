@@ -56,7 +56,7 @@ DELETION_WARNINGS: tuple[str, ...] = (
     "profile will no longer see it.",
     "Any ongoing assessment or shortlisting process will be cancelled "
     "immediately.",
-    "If you completed a background verification, that verified record will be "
+    "If you completed a background verification, that confirmed record will be "
     "permanently lost and must be obtained again from the beginning.",
     "If you return to the platform in future, you will need to complete the "
     "full profile, questionnaire, assessment and verification process again "
