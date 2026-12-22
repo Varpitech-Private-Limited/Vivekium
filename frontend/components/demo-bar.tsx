@@ -2,6 +2,8 @@
 
 // The one thing the demo adds to the product's pages: a strip that says the
 // data is invented, who you are viewing as, and how to switch or start again.
+// It takes its own room at the bottom of the window (`--demo-bar` in
+// globals.css) and lies under dialogs and menus, so it covers none of them.
 import * as React from "react";
 import Link from "next/link";
 import { Mail, RotateCcw, Users } from "lucide-react";
@@ -19,7 +21,7 @@ export function DemoBar() {
     <div
       role="note"
       data-demo-bar
-      className="fixed bottom-2 left-1/2 z-[60] flex w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-0.5 rounded-full bg-navy-600 px-2 text-xs text-white shadow-lg dark:bg-white dark:text-black"
+      className="fixed inset-x-0 bottom-0 z-[45] flex h-[var(--demo-bar)] items-center justify-center gap-0.5 bg-navy-600 px-2 text-xs text-white dark:bg-white dark:text-black"
     >
       <span className="truncate px-2">
         Demo with sample data{persona ? `: ${persona.name}, ${persona.role}` : ""}

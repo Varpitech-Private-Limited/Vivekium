@@ -250,8 +250,8 @@ describe("the table", () => {
     expect(headers).toEqual([
       "Candidate",
       "AI Match",
-      "Status",
       "Actions",
+      "Status",
       "Decision",
       "Must-have",
       "Nice-to-have",
