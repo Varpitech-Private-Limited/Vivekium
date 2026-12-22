@@ -137,7 +137,7 @@ def test_every_recruiter_column_reaches_the_response_as_its_word(client, tenant_
     assert row["ai_match_stale"] is False
     assert row["evidence_tags"] == [
         {"text": "Python", "polarity": "positive", "skill_group": "must_have",
-         "shown_in_row": True}
+         "shown_in_row": True, "source": "resume"}
     ]
     assert "Resume check: skills, experience and the role, read from the resume." in row[
         "provenance"
@@ -268,9 +268,9 @@ def test_a_renamed_skill_changes_the_tag_text_and_never_the_order(client, tenant
     before = _page(client, tenant_a)
     assert _row(before, first)["evidence_tags"] == [
         {"text": "Python", "polarity": "positive", "skill_group": "must_have",
-         "shown_in_row": True},
+         "shown_in_row": True, "source": "resume"},
         {"text": "Kafka", "polarity": "negative", "skill_group": "nice_to_have",
-         "shown_in_row": True},
+         "shown_in_row": True, "source": "resume"},
     ]
 
     run(execute(

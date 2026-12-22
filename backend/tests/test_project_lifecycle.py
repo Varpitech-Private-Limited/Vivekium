@@ -129,7 +129,7 @@ async def test_an_unreadable_repository_is_counted_then_ends_with_a_candidate_se
     await asyncio.to_thread(run, str(pid))  # the bound: recorded, not raised
     ended = await read(factory, pid)
     assert ended.status == "failed_extraction"
-    assert ended.failure_code == "repository_unavailable"
+    assert ended.failure_code == "source_unavailable"
     assert ended.status_detail == lifecycle.DETAIL_REPOSITORY_GAVE_UP
     assert "—" not in ended.status_detail
 

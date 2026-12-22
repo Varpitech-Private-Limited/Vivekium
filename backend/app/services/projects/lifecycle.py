@@ -30,6 +30,8 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.candidate import JobCandidateLink
+from app.models.job import Job
 from app.models.project import (
     STATUS_FAILED_EXTRACTION,
     STATUS_PROCESSING,
@@ -50,14 +52,19 @@ MAX_STUCK_REDISPATCHES = 5
 STUCK_AFTER = timedelta(minutes=30)
 
 DETAIL_RETRYING = (
-    "We could not reach your repository just now. We will try again shortly."
+    "We could not get your project files just now. We will try again shortly."
 )
 DETAIL_REPOSITORY_GAVE_UP = (
-    "We could not read your repository after several tries. Check that the "
-    "link is correct and the repository is public, then submit the project again."
+    "We could not reach your repository after several tries. Check that the "
+    "link is correct and the repository is public, then try again."
 )
-DETAIL_STUCK = (
-    "The analysis did not finish. Please submit the project again."
+DETAIL_UPLOAD_GAVE_UP = (
+    "We could not open your uploaded file after several tries. Try again, or "
+    "remove this project and upload it once more."
+)
+DETAIL_STUCK = "Reading this project did not finish. Please try again."
+DETAIL_CRASHED = (
+    "Something went wrong on our side while reading this project. Please try again."
 )
 
 CLAIMED = "claimed"
@@ -106,7 +113,7 @@ async def claim(session: AsyncSession, project_id: uuid.UUID) -> str:
             )
             .values(
                 status=STATUS_PROCESSING,
-                status_detail="Your project is being analysed.",
+                status_detail="Getting your project files.",
                 updated_at=now,
             )
             .returning(CandidateProject.id)
@@ -130,7 +137,7 @@ async def touch(session: AsyncSession, project_id: uuid.UUID) -> None:
 
 
 async def record_fetch_failure(session: AsyncSession, project_id: uuid.UUID) -> bool:
-    """Count a repository fetch failure on the row. True when it ended the project.
+    """Count a failure to get the files on the row. True when it ended the project.
 
     The caller has rolled the pipeline's session back; this re-reads the row.
     Below the bound the project returns to `submitted` with a sentence saying it
@@ -154,13 +161,88 @@ async def record_fetch_failure(session: AsyncSession, project_id: uuid.UUID) -> 
     ended = failures >= MAX_FETCH_FAILURES
     if ended:
         project.status = STATUS_FAILED_EXTRACTION
-        project.failure_code = "repository_unavailable"
-        project.status_detail = DETAIL_REPOSITORY_GAVE_UP
+        project.failure_code = "source_unavailable"
+        project.status_detail = (
+            DETAIL_REPOSITORY_GAVE_UP if project.repository_url else DETAIL_UPLOAD_GAVE_UP
+        )
     else:
         project.status = STATUS_SUBMITTED
         project.status_detail = DETAIL_RETRYING
     await session.commit()
     return ended
+
+
+async def record_crash(session: AsyncSession, project_id: uuid.UUID) -> None:
+    """An error nobody expected, put on the row. Without this the project stays
+    `processing`, and the candidate waits an hour for the sweep to notice. The
+    first crash is tried again by the task's own retry; the second ends it. A
+    project already read keeps its evidence and only its summary is missing."""
+    project = (
+        await session.execute(
+            select(CandidateProject)
+            .where(CandidateProject.id == project_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if project is None or project.status != STATUS_PROCESSING:
+        return
+    telemetry = dict(project.telemetry_json or {})
+    telemetry["crashes"] = int(telemetry.get("crashes", 0)) + 1
+    project.telemetry_json = telemetry
+    project.updated_at = _now()
+    if telemetry["crashes"] >= 2:
+        project.status = STATUS_FAILED_EXTRACTION
+        project.failure_code = "reading_crashed"
+        project.status_detail = DETAIL_CRASHED
+    else:
+        project.status = STATUS_SUBMITTED
+        project.status_detail = DETAIL_RETRYING
+    await session.commit()
+
+
+async def refresh_matching(session: AsyncSession, candidate_id: uuid.UUID) -> int:
+    """Ask AI Matching to read this person again for every live application,
+    because a project was read or removed. After the commit, and at most one
+    waiting run for each profile. Returns how many were asked for."""
+    from app.workers.dispatch import dispatch_once_after_commit  # noqa: PLC0415 -- cycle
+
+    profile_ids = (
+        await session.execute(
+            select(JobCandidateLink.profile_id)
+            .join(Job, Job.id == JobCandidateLink.job_id)
+            .where(
+                JobCandidateLink.candidate_id == candidate_id,
+                JobCandidateLink.profile_id.is_not(None),
+                JobCandidateLink.archived_at.is_(None),
+                Job.closed_at.is_(None),
+                Job.archived_at.is_(None),
+            )
+            .distinct()
+        )
+    ).scalars().all()
+    for profile_id in profile_ids:
+        await dispatch_once_after_commit(
+            session,
+            "pickready.yukti_score_profile",
+            dedupe_key=f"yukti_score_profile:{profile_id}",
+            args=[str(profile_id)],
+            resource_type="profile",
+            resource_id=profile_id,
+        )
+    return len(profile_ids)
+
+
+def start_again(project: CandidateProject) -> None:
+    """The candidate asked for another try: every counted failure is forgiven,
+    or a project that used up its tries would fail again at the first hiccup."""
+    counted = {"fetch_failures", "sweep_redispatches", "crashes", "interpretation_runs"}
+    project.telemetry_json = {
+        key: value for key, value in (project.telemetry_json or {}).items() if key not in counted
+    }
+    project.status = STATUS_SUBMITTED
+    project.failure_code = None
+    project.status_detail = "Waiting to be read again."
+    project.updated_at = _now()
 
 
 def is_stuck(project: CandidateProject, now: datetime) -> bool:
