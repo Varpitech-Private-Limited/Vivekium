@@ -7,8 +7,8 @@ THE CONCRETE HOLE THIS CLOSES
 SUPPLIED URLs, from a task that also holds tenant data. That is a server side
 request forgery primitive and an exfiltration primitive in one object.
 `validate_repository_url` already refuses embedded credentials and an
-unsupported host, and the tree is classified before a byte of content is
-fetched, but a validator is IN BAND: it runs in the same process, on the same
+unsupported host, and the archive is inspected before a byte of content is
+read, but a validator is IN BAND: it runs in the same process, on the same
 string, before a redirect chain that it never sees.
 
 WHAT IS ENFORCED HERE, AND WHY EACH ONE IS NOT REDUNDANT
@@ -79,8 +79,12 @@ class EgressRefused(RuntimeError):
 #: with a stated reason rather than a condition somebody buried in a fetcher.
 ALLOWED_HOSTS: dict[str, str] = {
     "api.github.com": (
-        "Public repository metadata, tree listing and file content (git blobs "
-        "API) for Project Evidence Intelligence."
+        "Whether a public repository is a copy, and who its public commit "
+        "history names, for Project Evidence Intelligence."
+    ),
+    "codeload.github.com": (
+        "GitHub's own ZIP of a public repository at one commit: how a "
+        "candidate's project files are read, without a clone."
     ),
     "api.tavily.com": (
         "The AI Reach and Company Research web search provider. Reached through "
@@ -127,6 +131,10 @@ LIMITS = EgressLimits(
 
 
 # ── Host and address checks ──────────────────────────────────────────────────
+
+
+class ResponseTooLarge(EgressRefused):
+    """The remote answer is over the caller's read limit."""
 
 
 def is_allowed_host(host: str) -> bool:
@@ -279,7 +287,7 @@ async def _read_bounded(
     declared = response.headers.get("content-length")
     if declared is not None and declared.isdigit():
         if int(declared) > limits.max_response_bytes:
-            raise EgressRefused(
+            raise ResponseTooLarge(
                 "The remote response declares more content than this service "
                 "will read."
             )
@@ -288,7 +296,7 @@ async def _read_bounded(
     async for chunk in response.aiter_bytes():
         total += len(chunk)
         if total > limits.max_response_bytes:
-            raise EgressRefused(
+            raise ResponseTooLarge(
                 f"The response from {url} exceeded the outbound read limit."
             )
         chunks.append(chunk)

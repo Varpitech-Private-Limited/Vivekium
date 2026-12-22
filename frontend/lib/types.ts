@@ -645,6 +645,8 @@ export interface EvidenceTag {
    *  experience, role fit or a company need. */
   skill_group?: "must_have" | "nice_to_have" | null;
   shown_in_row: boolean;
+  /** "project" when only a project's files show it, never the resume. */
+  source?: "resume" | "project";
 }
 
 /** What the resume check holds for a row. `legacy` is a grade carried over

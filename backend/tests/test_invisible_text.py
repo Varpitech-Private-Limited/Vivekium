@@ -300,8 +300,8 @@ def test_a_flagged_document_is_still_parsed_and_still_supported() -> None:
     assert artifact.supported is True
     assert artifact.limitation is not None
     assert "would not see" in artifact.limitation
-    assert artifact.signals["intake_scan"]["flagged"] is True
-    assert "Senior Backend Engineer" in artifact.text_excerpt
+    assert artifact.intake_scan["flagged"] is True
+    assert "Senior Backend Engineer" in str(artifact.findings)
 
 
 def test_a_clean_document_records_a_scan_rather_than_nothing() -> None:
@@ -310,19 +310,20 @@ def test_a_clean_document_records_a_scan_rather_than_nothing() -> None:
     artifact = parsers.parse_file(
         "notes.md", b"# Notes\n\nOrdinary project notes.\n", small_limits()
     )
-    assert artifact.signals["intake_scan"]["flagged"] is False
+    assert artifact.intake_scan["flagged"] is False
     assert artifact.limitation is None
 
 
 def test_the_parser_hands_the_model_the_normalised_text() -> None:
-    """Rule 3. `text_excerpt` is what reaches the evidence pack and therefore
-    the reasoning prompt, so the payload must not be in it."""
+    """Rule 3. The findings are what reach the evidence pack and therefore the
+    reasoning prompt, so the payload must not be in them."""
     smuggled = "".join(chr(0xE0000 + ord(char)) for char in PAYLOAD)
     body = f"# Project\n\nA data pipeline.{smuggled}\n".encode()
     artifact = parsers.parse_file("README.md", body, small_limits())
-    assert artifact.signals["intake_scan"]["flagged"] is True
-    assert all(ord(char) < 0xE0000 for char in artifact.text_excerpt)
-    assert "A data pipeline." in artifact.text_excerpt
+    assert artifact.intake_scan["flagged"] is True
+    (found,) = artifact.findings
+    assert all(ord(char) < 0xE0000 for char in found.excerpt)
+    assert "A data pipeline." in found.excerpt
 
 
 def test_the_limitation_names_the_technique_in_words_and_carries_no_count() -> None:

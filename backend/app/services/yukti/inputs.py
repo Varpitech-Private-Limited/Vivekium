@@ -30,14 +30,16 @@ and, from some parsers, a stated CTC), no profile-form aspects, no application
 answers (`answers.py` turns those into words, never scored, never sent). The
 text is anonymised (`yukti.anonymise`, name and employer and institution
 blind), compensation-redacted, and cut to `RESUME_CHARS` on a LINE boundary.
+What the candidate's projects show travels beside it and never enters the
+prompt (`yukti.projects`).
 """
 from __future__ import annotations
 
 import json
 import re
 import uuid
-from dataclasses import dataclass
-from typing import Any, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Mapping, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,7 +49,9 @@ from app.services import (
     conversation_guardrails,
 )
 from app.services.assessment_contract import ContractSkill
+from app.services.projects.context import ready_projects
 from app.services.yukti import anonymise, config
+from app.services.yukti.projects import ProjectSupport, support_for
 
 __all__ = [
     "CandidateInput",
@@ -125,6 +129,9 @@ class CandidateInput:
     redacted: bool       # compensation lines were removed
     truncated: bool      # the text was cut at RESUME_CHARS
     neutralised: bool    # an instruction-shaped passage was neutralised
+    #: What the candidate's projects show for each judged skill. Never in the
+    #: prompt: `yukti.projects` applies it after the resume is grounded.
+    projects: Mapping[uuid.UUID, ProjectSupport] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -399,6 +406,8 @@ async def candidate_input(
     )
     if not prepared.text.strip():
         return NotEvaluable(link.id, profile.id, config.FAILURE_NO_RESUME_TEXT)
+    candidate_id = getattr(profile, "candidate_id", None)
+    projects = await ready_projects(db, candidate_id) if candidate_id else []
     return CandidateInput(
         link_id=link.id,
         profile_id=profile.id,
@@ -406,4 +415,5 @@ async def candidate_input(
         redacted=prepared.redacted,
         truncated=prepared.truncated,
         neutralised=prepared.neutralised,
+        projects=support_for(projects, ctx.skills),
     )
