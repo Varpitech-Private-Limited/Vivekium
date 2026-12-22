@@ -224,10 +224,14 @@ class Company:
         )
 
     def analysis(self, job_id: uuid.UUID, link_id: uuid.UUID, phrase: str, *, join: str | None = None,
-                 stay: str | None = None) -> None:
+                 stay: str | None = None, earlier: bool = False) -> None:
+        """`earlier` is the shape stored before report version 4.0."""
         content = {
             "parameters": {key: {"grade": "High"} for key in "ABCD"},
             "join_stay": {"join": {"grade": join}, "stay": {"grade": stay}},
+        } if earlier else {
+            "parameters": [{"grade": "Matching"}] * 4,
+            "joining": {"likelihood": join}, "stay": {"likelihood": stay},
         }
         self.sql(
             "INSERT INTO vhint_analyses (id, tenant_id, job_id, job_candidate_link_id, settings_version, "

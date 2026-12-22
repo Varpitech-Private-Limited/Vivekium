@@ -7,8 +7,7 @@ Every client-facing word the V-HINT code writes is a constant here or in
 """
 from __future__ import annotations
 
-REPORT_VERSION = "3.0"
-REPORT_TYPE = "V-HINT"
+REPORT_VERSION = "4.0"
 
 #: V-04: the five job levels, in order (owner walkthrough, 2026-12-21). The
 #: code and the API call the field `job_grade`; every screen calls it the job
@@ -48,45 +47,7 @@ PARAMETERS: tuple[tuple[str, str], ...] = (
 PARAMETER_KEYS: tuple[str, ...] = tuple(key for key, _ in PARAMETERS)
 PARAMETER_LABELS: dict[str, str] = dict(PARAMETERS)
 
-#: Section 4: sub-parameters of A to C. D has none (its five outcomes).
-SUB_PARAMETERS: dict[str, tuple[tuple[str, str], ...]] = {
-    "A": (
-        ("qualification", "Qualification"),
-        ("experience_years", "Experience in years"),
-        ("responsibilities", "Responsibilities"),
-        ("must_have_skills", "Must-have skills"),
-        ("nice_to_have_skills", "Nice-to-have skills"),
-        ("capabilities_at_grade", "Capabilities at the job level"),
-    ),
-    "B": (
-        ("function_knowledge", "Function knowledge"),
-        ("practices_process_fit", "Practices and process fit"),
-        ("function_stakeholders", "Working with the function's stakeholders"),
-    ),
-    "C": (
-        ("business_context", "Business context"),
-        ("business_priorities", "Business priorities"),
-        ("working_environment", "Working environment"),
-    ),
-}
-SUB_LABELS: dict[str, str] = {
-    key: label for subs in SUB_PARAMETERS.values() for key, label in subs
-}
-SUB_PARENT: dict[str, str] = {
-    key: parameter for parameter, subs in SUB_PARAMETERS.items() for key, _ in subs
-}
-MUST_HAVE_SUB = "must_have_skills"
-NICE_TO_HAVE_SUB = "nice_to_have_skills"
-#: The two sub-parameters with an evidence pie (section 4).
-PIE_SUBS: frozenset[str] = frozenset({MUST_HAVE_SUB, NICE_TO_HAVE_SUB})
-#: Sub-parameters a model may tag an assessed item to. Must-have and
-#: Nice-to-have items are tagged by their own category, in code.
-TAGGABLE_SUBS: tuple[str, ...] = tuple(
-    key for key in SUB_LABELS if key not in PIE_SUBS
-)
-
-#: Shown where a sub-parameter has no graded evidence. Build choice: the spec
-#: has no word for it, and inventing a grade would be a silent fallback.
+#: Shown where nothing was graded. Inventing a grade would be a silent fallback.
 NOT_ASSESSED = "Not assessed"
 
 #: V-38: the emphasis table, adopted for the first release.
@@ -98,28 +59,14 @@ EMPHASIS: dict[str, dict[str, str]] = {
     "CXO": {"A": "Lower", "B": "Moderate", "C": "Highest", "D": "Highest"},
 }
 
-#: V-06: the outcome statuses and their count.
+#: V-06: the job's expected outcomes.
 OUTCOME_COUNT = 5
-OUTCOME_REACHED = "Reached"
-OUTCOME_NOT_CLEAR = "Not clear"
-OUTCOME_NOT_REACHED = "Not reached"
-OUTCOME_STATUSES: tuple[str, ...] = (OUTCOME_REACHED, OUTCOME_NOT_CLEAR, OUTCOME_NOT_REACHED)
 OUTCOME_SOURCES: tuple[str, ...] = ("ai", "edited", "kpi")
 OUTCOME_MAX_WORDS = 30
 
-#: W-87 (owner, 2026-12-22): the analysis is detailed, so its prose has
-#: MINIMUMS, validated on write: the overall summary and each parameter
-#: summary, each sub-parameter text, each outcome description. A draft short
-#: of one is regenerated; never padded.
-SUMMARY_MIN_WORDS = 675
-SUB_MIN_WORDS = 200
-DESCRIPTION_MIN_WORDS = 120
-#: V-07: the short texts keep their maximums.
+#: V-07: the questions each part asks for.
 PROBE_MIN = 3
 PROBE_MAX = 5
-PROBE_WORD_LIMIT = 20
-REMARK_WORD_LIMIT = 40
-EXPECTED_AT_GRADE_WORD_LIMIT = 30
 #: Section 10: "a short reason of about 25 words at most".
 DECISION_REASON_WORD_LIMIT = 25
 CHANGE_REASON_WORD_LIMIT = 60
@@ -136,10 +83,144 @@ DECISIONS: tuple[str, ...] = (
 #: Section 9: the job's work mode choices.
 WORK_MODES: tuple[str, ...] = ("Work from office", "Work from home", "Hybrid")
 
-#: Section 7 and V-14 rule 7: the only words a proof note may use. Never
-#: "verified", "authentic" or "genuine".
-PROOF_NOTE = "Consistent with the candidate's account."
-
 #: Section 3, header: lock status words.
 LOCKED = "Locked"
 NOT_LOCKED = "Not locked"
+
+# ── The report, version 4.0 (design section 4, W-94) ─────────────────────────
+
+MUST_HAVE = "must_have"
+JOB_REQUIREMENTS = "job_requirements"
+FUNCTIONAL_ALIGNMENT = "functional_alignment"
+BUSINESS_MATCH = "business_match"
+PERFORMANCE_OUTCOMES = "performance_outcomes"
+
+#: (key, label, purpose), in the one order the report has.
+REPORT_PARAMETERS: tuple[tuple[str, str, str], ...] = (
+    (JOB_REQUIREMENTS, "Job-based Requirements",
+     "Role-specific requirements, divided into Must-have, Nice-to-have and Capabilities."),
+    (FUNCTIONAL_ALIGNMENT, "Functional Alignment",
+     "Alignment to the function's mandate, operating environment and leadership expectations."),
+    (BUSINESS_MATCH, "Business Match",
+     "Relationship between the individual's experience and the employer's business context and "
+     "direction."),
+    (PERFORMANCE_OUTCOMES, "Performance Outcomes",
+     "Evidence of achievements and the individual's capacity to contribute to the role's "
+     "expected outcomes."),
+)
+#: The row of the emphasis table (V-38) each parameter reads.
+EMPHASIS_KEY: dict[str, str] = dict(
+    zip((key for key, *_ in REPORT_PARAMETERS), PARAMETER_KEYS)
+)
+
+#: (contract bucket, group key, group label).
+REQUIREMENT_GROUPS: tuple[tuple[str, str, str], ...] = (
+    (MUST_HAVE, "must_have", "Must-have"),
+    ("nice_to_have", "nice_to_have", "Nice-to-have"),
+    ("behavioural", "capabilities", "Capabilities"),
+)
+
+#: The working areas of the other three, as the owner's reference names them,
+#: with the meaning the tagging call is given.
+AXES: dict[str, tuple[tuple[str, str], ...]] = {
+    FUNCTIONAL_ALIGNMENT: (
+        ("functional_depth", "Functional depth"),
+        ("leadership", "Leadership"),
+        ("execution", "Execution"),
+        ("stakeholder_influence", "Stakeholder influence"),
+    ),
+    BUSINESS_MATCH: (
+        ("sector_context", "Sector context"),
+        ("business_model", "Business model"),
+        ("growth_stage", "Growth stage"),
+        ("strategic_agenda", "Strategic agenda"),
+    ),
+    PERFORMANCE_OUTCOMES: (
+        ("business_impact", "Business impact"),
+        ("delivery", "Delivery"),
+        ("scale", "Scale"),
+        ("sustainability", "Sustainability"),
+    ),
+}
+AXIS_MEANING: dict[str, str] = {
+    "functional_depth": "knowing the function's own methods and using them correctly",
+    "leadership": "directing, developing or holding other people to account",
+    "execution": "planning, sequencing and finishing work under real limits",
+    "stakeholder_influence": "bringing colleagues, customers or partners to a decision",
+    "sector_context": "the customers, rules and conditions of this employer's sector",
+    "business_model": "how this employer earns, spends and serves",
+    "growth_stage": "working at this employer's size, pace and maturity",
+    "strategic_agenda": "the priorities this employer has set for the role",
+    "business_impact": "the effect of a choice on money, customers, risk or quality",
+    "delivery": "getting a committed result out on time",
+    "scale": "what still works when volume, teams or complexity grow",
+    "sustainability": "results that hold after the first delivery",
+}
+OUTCOMES_GROUP = "expected_outcomes"
+OUTCOMES_LABEL = "Expected outcomes"
+
+#: Why a parameter nobody could grade still matters: the end of a sentence.
+WHY_IT_MATTERS: dict[str, str] = {
+    JOB_REQUIREMENTS: "these are the skills the hiring team said the work cannot do without",
+    FUNCTIONAL_ALIGNMENT: "knowing the work is not the same as fitting how this function runs it",
+    BUSINESS_MATCH: "good practice in one business can be the wrong choice in another",
+    PERFORMANCE_OUTCOMES: "the role is judged on what it delivers and not on what is known",
+}
+#: The questions a parameter without evidence asks for, one set each.
+OPEN_PROBES: dict[str, tuple[str, ...]] = {
+    JOB_REQUIREMENTS: (
+        "Tell us about a recent piece of work that needed the main skill of this role. What did you do yourself?",
+        "Which part of this role would be new to you, and how would you close that gap?",
+        "What do you check before you call this kind of work finished?",
+    ),
+    FUNCTIONAL_ALIGNMENT: (
+        "How was your last team organised, and what was yours to decide?",
+        "Describe a time a colleague outside your function disagreed with your plan. What happened next?",
+        "What would you want to learn about how our function works before changing anything?",
+    ),
+    BUSINESS_MATCH: (
+        "Which business you have worked in was most like ours, and where does the likeness end?",
+        "What about our customers or our market would change the way you normally work?",
+        "Tell us about a priority you had to drop because the business needed something else.",
+    ),
+    PERFORMANCE_OUTCOMES: (
+        "What result are you known for in your last role, and what was your part in it?",
+        "How did people know the result was real, and who could confirm it?",
+        "What happened to that result after you moved on to other work?",
+    ),
+}
+
+#: What the analysis weighs at each level (design section 4): technical depth
+#: for the first two, judgement and direction above them.
+LEVEL_FOCUS: dict[str, str] = {
+    "Entry Level": "correct technical understanding, care in the basics, and learning from a mistake",
+    "Junior": "technical depth in the daily work, sound choices without close help, and knowing when to ask",
+    "Managerial": "judgement: what to delegate, what to do first, planning, and results through a team",
+    "Leadership": "design at scale: people, structure, and trade-offs that reach across teams",
+    "CXO": "direction: where to put capital, which risk to carry, the market, and governance",
+}
+#: The level a report reads a job at when nobody set one, from the assessment
+#: budget grade frozen with the skills. The report says so.
+LEVEL_FOR_ASSESSMENT_GRADE: dict[str, str] = {
+    "non_managerial": "Junior",
+    "managerial": "Managerial",
+    "leadership": "Leadership",
+    "cxo": "CXO",
+}
+
+#: Lengths, in words. Each parameter's remarks, the overall narrative and each
+#: rationale carry at least 75 real words (owner, W-94); the maximums keep a
+#: rich report from being a padded one.
+REMARKS_MIN_WORDS = 75
+REMARKS_MAX_WORDS = 260
+FINDING_MIN_WORDS = 12
+FINDING_MAX_WORDS = 60
+CONSEQUENCE_MIN_WORDS = 6
+CONSEQUENCE_MAX_WORDS = 40
+GROUP_MIN_WORDS = 15
+GROUP_MAX_WORDS = 90
+POINT_MAX_WORDS = 40
+POINTS_MAX = 5
+STATEMENT_MAX_WORDS = 40
+PROBE_MAX_WORDS = 35
+ASSUMPTIONS_MAX = 3

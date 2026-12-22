@@ -1,4 +1,4 @@
-"""V-HINT acceptance criteria 1, 2, 5, 8, 12, 15 and 18 against the database
+"""V-HINT acceptance criteria 1, 5, 8, 12, 15 and 18 against the database
 (docs/spec/V_HINT_ANALYSIS.md section 15; the record is
 docs/history/verification/VHINT_ACCEPTANCE_2026-12-12.md).
 
@@ -22,23 +22,20 @@ from app.services import (
     report_access,
     resume_parsing,
 )
-from app.services.vhint import generation, job_settings, pdf, spec
+from app.services.vhint import evidence, generation, job_settings, spec
 from app.workers import tasks
+from harness.doubles.vhint_model import OUTCOMES, Model
 from tests import fake_s3
 from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
 from tests.direct_upload_fixtures import FakeUploads
 from tests.test_vhint_core import (
     JOIN_STAY,
-    OUTCOMES,
     PAY,
     ROLE_OFFER,
-    Model,
     _application,
-    _no_numbers,
     _settings_url,
 )
-from tests.test_vhint_pdf import NOW, _words
 
 #: A grade written as a number, a percentage or a fraction (criterion 2).
 _NUMBER_GRADE = re.compile(r"\d\s*%|\b\d+\s*/\s*\d+\b|\bscore", re.IGNORECASE)
@@ -93,45 +90,28 @@ async def _copy(table: str, where: str, value, **overrides) -> None:
     )
 
 
-# ── Criteria 1 and 2: every job grade, the fixed order, words only ───────────
+# ── Criterion 1: every job level ─────────────────────────────────────────────
 
 
 @pytest.mark.parametrize("grade", spec.JOB_GRADES)
-async def test_each_job_grade_reads_in_the_fixed_order_in_words(world, monkeypatch, grade) -> None:
+async def test_each_job_level_gets_the_whole_report(world, monkeypatch, grade) -> None:
     w = world
     link = await _application(w)
     await _lock(w, grade)
-    monkeypatch.setattr(llm_router, "invoke_llm", Model(short_drafts=0))
+    monkeypatch.setattr(llm_router, "invoke_llm", model := Model())
     await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
-    async with http.api(w) as api:
-        got = await api.http.get(f"/api/v2/vhint/links/{link}")
-    assert got.status_code == 200, got.text
-    body = got.json()
-    _no_numbers(body)
-    assert {"job", "overall", "parameters", "facts", "join_stay"} <= set(body), list(body)
-    assert set(body["parameters"]) == set(spec.PARAMETER_KEYS)
-    # Section 3 order, as this grade's own report renders it (the stored JSON
-    # keeps no key order; the page and the PDF fix it).
-    words = _words(
-        pdf.render_analysis_pdf(
-            body, {"state": "No previous employer", "employers": []},
-            tenant_name="Acme", generated_at=NOW,
-        )
+    ((body,),) = await _sql(
+        "SELECT content_json FROM vhint_analyses WHERE job_candidate_link_id = :l", l=link
     )
-    headings = [
-        "Overall analysis",
-        *(spec.PARAMETER_LABELS[key] for key in spec.PARAMETER_KEYS),
-        "Facts for the decision",
-        "Hiring manager's decision",
-        "Join and Stay",
-        "Background verification",
+    assert body["job"]["level"] == grade
+    assert [p["label"] for p in body["parameters"]] == [
+        label for _key, label, _purpose in spec.REPORT_PARAMETERS
     ]
-    positions = [words.index(heading) for heading in headings]
-    assert positions == sorted(positions), words
-    assert not _NUMBER_GRADE.search(words), words
-    assert body["job"]["grade"] == grade
-    assert body["overall"]["phrase"] and body["overall"]["recommendation"]
-    assert len(body["parameters"]["D"]["outcomes"]) == spec.OUTCOME_COUNT
+    # One Must-have at 82 bears on every parameter, so every level reads alike.
+    assert (body["overall"]["grade"], body["overall"]["recommendation"]) == (
+        "Matching", "Proceed with focus areas"
+    )
+    assert model.told("overall")[0]["job"]["level_focus"] == spec.LEVEL_FOCUS[grade]
 
 
 # ── Criterion 5: the KPI or KRA file ─────────────────────────────────────────
@@ -204,35 +184,39 @@ async def test_a_kpi_file_is_condensed_into_the_outcomes_then_deleted_at_the_loc
 # ── Criterion 8: proofs ──────────────────────────────────────────────────────
 
 
-async def test_a_proof_adds_the_note_and_changes_no_grade(world, monkeypatch) -> None:
+async def test_a_project_is_evidence_and_changes_no_grade(world, monkeypatch) -> None:
     w = world
     plain, proved = await _application(w), await _application(w)
     await _sql(
         "INSERT INTO candidate_projects (id, candidate_id, name, description, "
         "submission_kind, status, processed_at) SELECT :i, candidate_id, 'Ledger', "
-        "'A ledger service.', 'repository', 'processed', now() - interval '1 hour' "
+        "'A Python ledger service.', 'repository', 'processed', now() - interval '1 hour' "
         "FROM job_candidate_links WHERE id = :l",
         i=uuid.uuid4(), l=proved,
     )
     await _lock(w)
-    monkeypatch.setattr(llm_router, "invoke_llm", Model(short_drafts=0))
+    monkeypatch.setattr(llm_router, "invoke_llm", Model())
 
     async def _written(session, _job):
         return [
             (await generation.generate(session, link)).content_json for link in (plain, proved)
         ]
 
-    without, with_proof = await fx.run_as(w, _written)
-    assert without["proof"] == {"attached": False, "note": None}
-    assert with_proof["proof"] == {"attached": True, "note": spec.PROOF_NOTE}
-    assert "consistent with the candidate's account" in spec.PROOF_NOTE.lower()
+    without, with_project = await fx.run_as(w, _written)
 
     def grades(content: dict) -> list:
-        return [content["overall"]["phrase"], content["overall"]["recommendation"]] + [
-            content["parameters"][key]["grade"] for key in spec.PARAMETER_KEYS
+        return [content["overall"]["grade"], content["overall"]["recommendation"]] + [
+            p["grade"] for p in content["parameters"]
         ]
 
-    assert grades(with_proof) == grades(without)
+    def sources(content: dict) -> set:
+        (line,) = content["parameters"][0]["groups"][0]["lines"]
+        return {row["source"] for row in line["evidence"]}
+
+    assert grades(with_project) == grades(without)
+    assert evidence.SOURCE_PROJECT not in sources(without)
+    # No project is never held against anybody, in a grade or in a sentence.
+    assert "project" not in str(without).lower()
 
 
 # ── Criterion 12: the employer's request with the undertaking ────────────────
@@ -287,7 +271,7 @@ async def test_a_new_job_starts_again_and_the_earlier_report_still_opens(world, 
     async with http.api(w) as api:
         before = await api.http.get(f"/api/v2/assessments/reports/links/{link}")
         assert before.status_code == 200, before.text
-        monkeypatch.setattr(llm_router, "invoke_llm", Model(short_drafts=0))
+        monkeypatch.setattr(llm_router, "invoke_llm", Model())
         await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
         # The report written before V-HINT opens as it did (criterion 18).
         after = await api.http.get(f"/api/v2/assessments/reports/links/{link}")

@@ -125,7 +125,7 @@ class VHintAnalysis(Base, UUIDPKMixin, CreatedAtMixin):
     source_report_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("functional_skills_reports.id", ondelete="CASCADE")
     )
-    report_version: Mapped[str] = mapped_column(String(8), nullable=False, default="3.0", server_default="3.0")
+    report_version: Mapped[str] = mapped_column(String(8), nullable=False, default="4.0", server_default="4.0")
     settings_version: Mapped[int] = mapped_column(Integer, nullable=False)
     overall_phrase: Mapped[str] = mapped_column(String(24), nullable=False)
     recommendation: Mapped[str] = mapped_column(String(32), nullable=False)

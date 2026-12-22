@@ -63,6 +63,10 @@ PERMITTED_IMPORTERS: dict[str, str] = {
     "services/assessment_conversation/turns.py": (
         "writes an answer field's timings to the behaviour log, reads nothing"
     ),
+    # V-HINT 4.0 (D9): the Analysis carries the finished Proctoring Report as
+    # its own section. `vhint/grading.py`, which computes every grade, takes no
+    # proctoring argument and does not import this module.
+    "services/vhint/sections.py": "freezes the finished Proctoring Report section",
     "services/report_pdf.py": "renders the report's final section",
     "workers/tasks.py": "the proctoring event purge",
     # The report and the reconciler, carved out of workers/tasks.py on

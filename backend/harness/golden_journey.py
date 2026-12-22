@@ -138,6 +138,7 @@ GATES = (
     "graded",
     "reported",
     "proctoring_reported",
+    "analysis_written",
     "reranked",
     "profile_read",
 )
@@ -811,6 +812,9 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
     _expect("proctoring_report", status, body, 200)
     state.responses["proctoring_report"] = body
     gate("proctoring_reported", state)
+    # Both reports exist now, and each of them ordered the V-HINT Analysis (D9).
+    _run_dispatched(state, "pickready.generate_vhint_analysis", at_least=2)
+    gate("analysis_written", state)
 
     status, body = client.call("ranked_after", "GET", f"{V1}/jobs/{state.job}/candidates")
     _expect("ranked_after", status, body, 200)
