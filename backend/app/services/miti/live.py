@@ -47,7 +47,15 @@ from typing import Any, Mapping, Sequence
 from app.services import compensation_guard
 from app.services.assessment_contract import AssessmentContract
 from app.services.hiring import gates
-from app.services.miti import dimensions, grades, items, pipeline, tiering
+from app.services.miti import (
+    aggregation,
+    dimensions,
+    grades,
+    items,
+    paper,
+    pipeline,
+    tiering,
+)
 from app.services.miti.dimensions import EvidenceView
 from app.services.miti.grades import ANSWER_GRADED, ANSWER_NOT_ASSESSED, SkillGrade
 
@@ -57,6 +65,7 @@ __all__ = [
     "MitiResult",
     "ScorecardUnavailable",
     "evaluate_application",
+    "evaluate_paper",
     "gather_evidence",
     "latest_disposition",
     "load_contract",
@@ -449,6 +458,39 @@ async def evaluate_application(
     result.evidence_count = len(views)
     result.competency_sources = _sources_by_competency(views, mapping)
     return result
+
+
+async def evaluate_paper(
+    session: Any,
+    *,
+    link: Any,
+    conversation_id: uuid.UUID,
+    questions: Sequence[Any],
+    structured: Mapping[str, Any],
+) -> MitiResult:
+    """Grade one submitted PAPER. RAISES `ScorecardUnavailable` when G1 fails.
+
+    No model is called and no evaluator runs (`paper` says why); the skill
+    grades go through the same aggregation, Must-have rules, caps and
+    cut-points as every other assessment.
+    """
+    contract = await load_contract(session, conversation_id)
+    skill_grades = paper.grade_skills(contract.skills, questions, structured)
+    disposition, decided_by = await latest_disposition(session, link.id)
+    outcome = pipeline.EvaluationOutcome(gate_results=[gates.contract_gate(contract)])
+    outcome.aggregate = aggregation.aggregate(
+        (),
+        skill_grades=[g for g in skill_grades if g.assessed or paper.needs_a_person(g)],
+        must_have_evidence=paper.must_have_evidence(skill_grades),
+    )
+    outcome.gate_results.append(
+        gates.human_review_gate(
+            needs_review=outcome.aggregate.needs_human_review,
+            disposition=disposition,
+            decided_by=decided_by,
+        )
+    )
+    return MitiResult(contract=contract, skills=skill_grades, outcome=outcome)
 
 
 def _leadership_needs(contract: AssessmentContract) -> tuple[str, ...]:

@@ -42,6 +42,7 @@ from app.services.assessment_pipeline.types import (
 )
 from app.services.miti import claims as miti_claims
 from app.services.miti import grades as miti_grades
+from app.services.miti import paper as miti_paper
 from app.services.siddhi import (
     ai_score,
     claim_evidence,
@@ -61,6 +62,7 @@ __all__ = [
     "apply_evidence_confidence",
     "claim_records",
     "compose",
+    "compose_paper",
     "contradicted_areas",
     "skill_rows",
     "validation_point_rows",
@@ -315,10 +317,10 @@ def _passages_by_skill(miti: Any) -> dict[str, list[dict[str, Any]]]:
     }
 
 
-def _status_findings(miti: Any) -> list[dict[str, str]]:
+def _status_findings(skills: Sequence[Any]) -> list[dict[str, str]]:
     """`not_assessed` and `partially_assessed`, as words. No prose, no score."""
     findings: list[dict[str, str]] = []
-    for grade in miti.skills:
+    for grade in skills:
         if grade.status == miti_grades.ANSWER_NOT_ASSESSED:
             findings.append(
                 {
@@ -392,6 +394,96 @@ def leadership_plan(
         probes_by_item=probes_by_item,
     )
     return payload, leadership_alignment.nodes(str(frozen.context_id), lines)
+
+
+#: What a paper's report row says in the two text columns. The written analysis
+#: of a paper is the V-HINT Analysis, from the same grades; a second set of
+#: remarks here would pay a model for prose nobody opens.
+PAPER_SUMMARY = "The written analysis of this assessment is its V-HINT Analysis."
+_PAPER_COMPOSITION_NOT_RUN = (
+    "siddhi remarks, gap analysis and support check: not run for a paper, the "
+    "V-HINT Analysis is its one written analysis"
+)
+
+
+async def compose_paper(
+    session: AsyncSession,
+    inputs: AssessmentInputs,
+    miti: Any,
+    *,
+    provenance: ProvenanceRecorder,
+    uncertainty: tuple[bool, list[dict[str, Any]]],
+) -> ComposedReport:
+    """The graded record of a paper: Miti's grades, no prose and no model call."""
+    from app.services import verification as verification_base
+    from app.services.yukti import projection as yukti_projection
+
+    aggregate = miti.aggregate
+    stated = aggregate.stated_score
+    provenance.not_run(_PAPER_COMPOSITION_NOT_RUN)
+    dimensions: list[dict[str, Any]] = []
+    ordinal: dict[str, int] = {}
+    for grade in miti.skills:
+        ordinal[grade.bucket] = ordinal.get(grade.bucket, 0) + 1
+        sources = {evidence_confidence.SOURCE_ANSWER} if grade.assessed else set()
+        derived = evidence_confidence.describe(sources)
+        dimensions.append(
+            {
+                "category": grade.bucket,
+                "name": grade.name,
+                "description": None,
+                "required_level": None,
+                "ordinal": ordinal[grade.bucket],
+                "score": grade.score,
+                "grade": grade.grade,
+                "assessment_status": grade.status,
+                "remark": PAPER_SUMMARY,
+                "remark_provenance": remarks.SOURCE_CATALOGUE,
+                "evidence_confidence": derived.confidence,
+                "evidence_sources": list(derived.sources),
+            }
+        )
+    snapshot = await ai_score.snapshot_for_report(
+        session, inputs.link.id, source=yukti_projection.pre_assessment_snapshot
+    )
+    uncertain, uncertainty_findings = uncertainty
+    findings = (
+        list(uncertainty_findings)
+        + [
+            {
+                "severity": verification_base.SEVERITY_MEDIUM,
+                "issue": "miti_review",
+                "location": "evaluation",
+                "recommendation": reason,
+            }
+            for reason in miti.review_reasons
+        ]
+        + (snapshot.review_findings() if snapshot is not None else [])
+        + _status_findings([g for g in miti.skills if miti_paper.needs_a_person(g)])
+    )
+    return ComposedReport(
+        fields={
+            "grade": miti.contract.grade,
+            "overall_summary": PAPER_SUMMARY,
+            "overall_score": int(round(stated)) if stated is not None else None,
+            "overall_status": aggregate.overall_status,
+            "must_have_failed": miti.must_have_failed,
+            "scoring_mode": MODE_MITI if miti.complete else MODE_MITI_PARTIAL,
+            "validation_json": dict(inputs.validation),
+            "gap_analysis_json": {},
+            "ai_score_json": snapshot.as_json() if snapshot is not None else None,
+            "category_grades_json": dict(aggregate.category_grades),
+            "contract_version": miti.contract_version,
+            "contract_digest": miti.contract_digest,
+            "needs_human_review": (
+                uncertain
+                or aggregate.needs_human_review
+                or bool(snapshot is not None and snapshot.needs_human_review)
+            ),
+            "review_findings_json": findings or None,
+        },
+        dimensions=dimensions,
+    )
 
 
 async def compose(
@@ -563,7 +655,7 @@ async def compose(
         + miti_findings
         + composed.review_findings()
         + (snapshot.review_findings() if snapshot is not None else [])
-        + _status_findings(miti)
+        + _status_findings(miti.skills)
     )
     needs_review = (
         not gate.passed
