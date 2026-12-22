@@ -14,13 +14,15 @@ export function DemoBar() {
   const who = signedIn();
   const persona = state.personas.find((item) => item.id === who?.personaId);
   const link =
-    "inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current";
+    "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current";
   return (
     <div
       role="note"
-      className="fixed bottom-3 left-1/2 z-[60] flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 flex-wrap items-center gap-1 rounded-full bg-navy-600 px-3 py-1 text-xs text-white shadow-lg sm:text-sm dark:bg-white dark:text-black"
+      className="fixed bottom-2 left-1/2 z-[60] flex w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-0.5 rounded-full bg-navy-600 px-2 text-xs text-white shadow-lg dark:bg-white dark:text-black"
     >
-      <span className="px-2">Demo with sample data{persona ? `, viewing as ${persona.name} (${persona.role})` : ""}</span>
+      <span className="truncate px-2">
+        Demo with sample data{persona ? `: ${persona.name}, ${persona.role}` : ""}
+      </span>
       <Link className={link} href="/" onClick={() => signOut()}>
         <Users className="h-3.5 w-3.5" aria-hidden="true" /> Switch person
       </Link>
