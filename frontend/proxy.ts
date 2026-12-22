@@ -20,6 +20,40 @@ function hasSession(request: NextRequest): boolean {
   return SESSION_COOKIES.some((name) => request.cookies.has(name));
 }
 
+/**
+ * The host the visitor asked for, without a port. The CloudFront function
+ * (infra/modules/edge/viewer_host) writes `x-viewer-host` and overwrites what
+ * a client sent; without it (a laptop) this is the Host header.
+ */
+function viewerHost(request: NextRequest): string {
+  const host = request.headers.get("x-viewer-host") ?? request.headers.get("host") ?? request.nextUrl.hostname;
+  return host.split(":")[0].toLowerCase();
+}
+
+function redirectTo(request: NextRequest, pathname: string): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = pathname;
+  url.search = "";
+  return NextResponse.redirect(url);
+}
+
+/** Next finds a page by its decoded address, so /%61dmin is /admin. */
+function decoded(pathname: string): string {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return pathname; // malformed: Next answers it with 400
+  }
+}
+
+/** The product's own not-found page, exactly as an unknown address gets it. */
+function notFound(request: NextRequest): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = "/_not-found";
+  url.search = "";
+  return NextResponse.rewrite(url, { status: 404 });
+}
+
 /** What the business site serves itself: marketing pages and the sign-in forms. */
 const SITE_PATHS = [
   "/login",
@@ -37,12 +71,11 @@ const under = (pathname: string, prefixes: string[]) =>
   prefixes.some((p) => pathname === p || pathname.startsWith(p + "/"));
 
 /**
- * V-51: sign-in is on vivekium.com, the product on app.vivekium.com. The
- * viewer's host arrives in `x-viewer-host` from the CloudFront function
- * (infra/modules/edge/viewer_host); without it (a laptop) nothing moves.
+ * V-51: sign-in is on vivekium.com, the product on app.vivekium.com. On any
+ * other host (a laptop) nothing moves.
  */
 function otherHost(request: NextRequest): string | null {
-  const host = request.headers.get("x-viewer-host");
+  const host = viewerHost(request);
   const { pathname, search } = request.nextUrl;
   if (host === new URL(SITE_URL).host && !SITE_PAGES.includes(pathname) && !under(pathname, SITE_PATHS)) {
     return APP_URL + pathname + search;
@@ -64,21 +97,56 @@ const DEMO_ROOT = "/demo-sim";
 /** On the demo host these open the hub, where a visitor chooses who to be. */
 const DEMO_SIGN_IN = ["/login", "/company/login", "/portal/login"];
 
+/**
+ * Vivekium's own staff work on the admin host, which serves their sign-in and
+ * their two consoles and nothing else; every other host answers those paths
+ * with the ordinary 404. The API holds the same line for sessions
+ * (backend/app/core/admin_host.py). The names stay in this server-only file:
+ * nothing sent to a public page may carry them.
+ */
+const ADMIN_HOSTS = ["admin.vivekium.com", "admin.localhost"];
+const STAFF_PAGES = ["/admin", "/bd"];
+/** Where `/login` is rendered from on the admin host. Never an address itself. */
+const STAFF_SIGN_IN = "/staff/login";
+
+function adminResponse(request: NextRequest): NextResponse {
+  const { pathname } = request.nextUrl;
+  const home = portalFromCookies(request);
+  if (pathname === "/login") {
+    const url = request.nextUrl.clone();
+    url.pathname = STAFF_SIGN_IN;
+    return NextResponse.rewrite(url);
+  }
+  if (pathname === "/") {
+    return redirectTo(request, home && STAFF_PAGES.includes(home) ? home : "/login");
+  }
+  if (!under(pathname, STAFF_PAGES)) return notFound(request);
+  if (!hasSession(request)) return signInFirst(request, "/login");
+  // The platform owner may also open /bd, whose endpoints accept them.
+  if (home === "/bd" && under(pathname, ["/admin"])) return redirectTo(request, home);
+  return NextResponse.next();
+}
+
+/** To the sign-in page, carrying the whole destination, query included. */
+function signInFirst(request: NextRequest, signIn: string): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = signIn;
+  url.search = "";
+  // A destination like /portal/assessments/<id>?from=email loses its meaning
+  // without its query, and the whole point of `next` is that the person lands
+  // where they were going rather than on a generic dashboard.
+  url.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
+  return NextResponse.redirect(url);
+}
+
 function demoResponse(request: NextRequest): NextResponse | null {
   const { pathname } = request.nextUrl;
-  const viewer = request.headers.get("x-viewer-host");
   const missing = () => new NextResponse("Not found", { status: 404 });
 
-  const host = viewer ?? (request.headers.get("host") ?? request.nextUrl.hostname).split(":")[0];
-  if (DEMO_HOSTS.includes(host)) {
+  if (DEMO_HOSTS.includes(viewerHost(request))) {
     // This host has no API and no sign-in helper, even by hand-typed address.
     if (under(pathname, ["/api", "/__"])) return missing();
-    if (under(pathname, DEMO_SIGN_IN)) {
-      const url = request.nextUrl.clone();
-      url.pathname = "/";
-      url.search = "";
-      return NextResponse.redirect(url);
-    }
+    if (under(pathname, DEMO_SIGN_IN)) return redirectTo(request, "/");
     if (pathname === "/") {
       const url = request.nextUrl.clone();
       url.pathname = DEMO_ROOT;
@@ -144,7 +212,7 @@ const PUBLIC_PREFIXES = [
 
 const PORTAL_BY_ROLE: Record<string, string> = {
   super_admin: "/admin",
-  // Business Development is the fourth portal. A bd token legitimately carries
+  // Business Development is the second staff console. A bd token carries
   // the OWNER audience (it is a platform console, not a tenant one), so the
   // audience map below would send them to /admin. The ROLE lookup is tried
   // first in portalFromAccessToken and wins, which is what keeps them on /bd.
@@ -165,7 +233,7 @@ const PORTAL_BY_ROLE: Record<string, string> = {
   bgv_officer: "/org",
 };
 
-const PORTALS = ["/admin", "/bd", "/org", "/portal"];
+const PORTALS = ["/org", "/portal"];
 
 const PORTAL_BY_AUDIENCE: Record<string, string> = {
   "pickready:owner": "/admin",
@@ -195,8 +263,27 @@ function portalFromAccessToken(token: string | undefined): string | undefined {
   }
 }
 
+/** The home of the role in the access cookie, if there is one to read. */
+function portalFromCookies(request: NextRequest): string | undefined {
+  return portalFromAccessToken(
+    (request.cookies.get("__Host-pr_access") ?? request.cookies.get("pr_access"))?.value
+  );
+}
+
+/** Generated files that every public host serves without a session. */
+const GENERATED_FILES = ["/robots.txt", "/sitemap.xml", "/llms.txt", "/opengraph-image"];
+
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  if (ADMIN_HOSTS.includes(viewerHost(request))) {
+    const response = adminResponse(request);
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return response;
+  }
+  // Before any redirect: a public host never says where these are.
+  if (under(decoded(pathname), [...STAFF_PAGES, "/staff"])) return notFound(request);
+  if (GENERATED_FILES.includes(pathname)) return NextResponse.next();
 
   const demo = demoResponse(request);
   if (demo) return demo;
@@ -220,48 +307,29 @@ export function proxy(request: NextRequest) {
     // landing page renders as usual and its "Sign in" link resumes the session
     // through the normal refresh path. Guessing a portal here would send an
     // owner to /org and produce a 403 for no reason.
-    const access = (request.cookies.get("__Host-pr_access") ?? request.cookies.get("pr_access"))?.value;
-    if (!access) return NextResponse.next();
+    if (!request.cookies.has("__Host-pr_access") && !request.cookies.has("pr_access")) return NextResponse.next();
 
-    const url = request.nextUrl.clone();
-    url.pathname = portalFromAccessToken(access) ?? "/login";
-    return NextResponse.redirect(url);
+    // A staff cookie left here from before staff had their own host opens nothing.
+    const home = portalFromCookies(request);
+    return redirectTo(request, home && PORTALS.includes(home) ? home : "/login");
   }
 
   if (isPublic) {
     return NextResponse.next();
   }
 
-  // /admin, /bd, /org and /portal all require an auth cookie. This is a
-  // deny-by-default list: everything the matcher sees that is not in
-  // PUBLIC_PREFIXES needs a session, so /bd is covered without an entry.
+  // /org and /portal require an auth cookie. This is a deny-by-default list:
+  // everything the matcher sees that is not in PUBLIC_PREFIXES needs a session.
   if (!hasSession(request)) {
-    const url = request.nextUrl.clone();
     // A company page sends a signed-out visitor to the COMPANY sign-in page,
     // because a company account cannot sign in on the candidate one.
-    url.pathname =
-      pathname === "/org" || pathname.startsWith("/org/") ? "/company/login" : "/login";
-    url.search = "";
-    // Carry the QUERY too, not just the path. A destination like
-    // /portal/assessments/<id>?from=email loses its meaning without it, and
-    // the whole point of `next` is that the person lands where they were
-    // going rather than on a generic dashboard.
-    url.searchParams.set("next", pathname + request.nextUrl.search);
-    return NextResponse.redirect(url);
+    return signInFirst(request, under(pathname, ["/org"]) ? "/company/login" : "/login");
   }
 
   // Somebody else's portal would render its menu around a page of refusals.
-  // The platform owner may also open /bd, whose endpoints accept them.
-  const home = portalFromAccessToken(
-    (request.cookies.get("__Host-pr_access") ?? request.cookies.get("pr_access"))?.value
-  );
+  const home = portalFromCookies(request);
   const portal = PORTALS.find((root) => under(pathname, [root]));
-  if (home && portal && portal !== home && !(home === "/admin" && portal === "/bd")) {
-    const url = request.nextUrl.clone();
-    url.pathname = home;
-    url.search = "";
-    return NextResponse.redirect(url);
-  }
+  if (home && PORTALS.includes(home) && portal && portal !== home) return redirectTo(request, home);
 
   return NextResponse.next();
 }
@@ -277,7 +345,7 @@ export const config = {
     //
     // That is worse than not shipping them at all. `robots.txt` is the one file
     // whose entire job is to be read by something that has no session and never
-    // will, so the disallow rules protecting /org, /portal, /admin and the
+    // will, so the disallow rules protecting /org, /portal and the
     // tokenised links were never delivered to anybody.
     // All app routes except static assets and Next internals.
     //
@@ -310,6 +378,9 @@ export const config = {
     // `sitemap.xml` and `opengraph-image` all shipped broken this precise way
     // while every local test passed.
     "/((?!api|__/auth|__/firebase|_next/static|_next/image|favicon.ico|icon|apple-icon|robots.txt|sitemap.xml|llms.txt|opengraph-image|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // The generated files again, on their own rule: the public hosts let them
+    // through untouched (GENERATED_FILES) and the staff host has none.
+    "/(robots.txt|sitemap.xml|llms.txt|opengraph-image)",
     // Paths the rule above leaves alone, seen only on the demo host so that the
     // demo can refuse them. Other hosts never enter the proxy for these.
     {

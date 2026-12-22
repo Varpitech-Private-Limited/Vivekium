@@ -24,7 +24,7 @@ describe("the demo host", () => {
   });
 
   it("serves the product's own pages without the cookie gate", () => {
-    for (const path of ["/org", "/org/jobs", "/portal", "/admin", "/bd", "/register", "/demo-sim/emails"]) {
+    for (const path of ["/org", "/org/jobs", "/portal", "/register", "/demo-sim/emails"]) {
       expect(passes(go(`http://web.internal${path}`, "demo.vivekium.com"))).toBe(true);
     }
   });
@@ -42,7 +42,7 @@ describe("the demo host", () => {
   });
 
   it("is recognised by Host when no CDN names the viewer, and on a laptop", () => {
-    expect(passes(go("http://demo.vivekium.com/bd"))).toBe(true);
+    expect(passes(go("http://demo.vivekium.com/org"))).toBe(true);
     expect(rewritten(go("http://demo.localhost:3000/"))).toBe("/demo-sim");
   });
 });

@@ -73,9 +73,9 @@ import {
 } from "@/components/ui/table";
 import {
   CustomerEditModal,
-  INDUSTRIES,
   type CustomerEditValues,
 } from "@/components/customer-edit-modal";
+import { INDUSTRIES } from "@/lib/industries";
 import { CustomerDetailPanel } from "@/components/customer-detail-panel";
 import { ExportXlsxButton } from "@/components/export-xlsx-button";
 

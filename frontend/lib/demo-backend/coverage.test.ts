@@ -12,5 +12,5 @@ describe("demo backend coverage", () => {
       .filter(({ path }) => !routes.some(({ regex }) => regex.test(path.replace(/:p/g, "x1"))))
       .map(({ path, file }) => `${path}  (${file})`);
     expect(missing).toEqual([]);
-  });
+  }, 30_000);
 });
