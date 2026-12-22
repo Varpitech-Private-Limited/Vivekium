@@ -1,4 +1,4 @@
-"""Siddhi on the LIVE path: citation enforcement, grounded gaps, and gate G4.
+"""Siddhi on the LIVE path: citation enforcement and grounded gaps.
 
     spec-doc6 §4.5: "Citation enforcement is architectural. The generator
     physically cannot emit a statement without a citation to an evidence node.
@@ -32,7 +32,7 @@ import pytest
 
 from app.schemas.assessments import GapAnalysisOut
 from app.services import gap_analysis, ppi
-from app.services.siddhi import delivery, evidence, synthesis
+from app.services.siddhi import evidence, synthesis
 from app.services.siddhi import report as siddhi_report
 
 
@@ -590,167 +590,12 @@ def test_the_note_says_so_rather_than_inventing_one_when_nothing_is_assessed() -
     assert note.evidence_refs == ()
 
 
-# ── GATE G4, BEFORE DELIVERY ─────────────────────────────────────────────────
-
-
-class _Row:
-    def __init__(self, disposition: str, decided_by: object | None) -> None:
-        self.disposition = disposition
-        self.decided_by = decided_by
-
-
-class _Result:
-    def __init__(self, row: object | None) -> None:
-        self._row = row
-
-    def scalars(self):
-        return self
-
-    def first(self):
-        return self._row
-
-
-class _Session:
-    """The narrowest session a gate needs: it answers one query."""
-
-    def __init__(self, row: object | None = None) -> None:
-        self.row = row
-
-    async def execute(self, statement):  # noqa: ANN001 - a stub, not an engine
-        return _Result(self.row)
-
-
-class _Report:
-    def __init__(self, needs_human_review: bool) -> None:
-        self.id = "report-1"
-        self.job_candidate_link_id = "link-1"
-        self.needs_human_review = needs_human_review
-
-
-@pytest.mark.asyncio
-async def test_a_report_needing_review_is_not_delivered_without_a_disposition() -> None:
-    """G4 blocks. Unlike G2 and G3 it may: it withholds a document from a
-    client until a human has decided, and decides nothing about the candidate
-    itself."""
-    with pytest.raises(delivery.DeliveryBlocked) as caught:
-        await delivery.gate_delivery(_Session(None), _Report(True))
-    assert "no disposition" in str(caught.value)
-    assert "auto-resolve" in str(caught.value)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "disposition", sorted(["cleared", "escalated", "overridden", "rejected"])
-)
-async def test_g4_asks_whether_a_human_decided_not_whether_they_approved(
-    disposition: str,
-) -> None:
-    """All four dispositions pass, `rejected` included. A gate requiring
-    approval is one the pipeline can satisfy by nagging until somebody clicks
-    yes; a gate requiring a recorded decision is satisfied only by someone
-    having looked."""
-    clearance = await delivery.gate_delivery(
-        _Session(_Row(disposition, "user-1")), _Report(True)
-    )
-    assert clearance.disposition == disposition
-    assert clearance.decided_by == "user-1"
-
-
-@pytest.mark.asyncio
-async def test_a_disposition_with_nobody_attached_does_not_satisfy_g4() -> None:
-    """A row saying a human decided while unable to say who is
-    indistinguishable from the pipeline having written it itself."""
-    with pytest.raises(delivery.DeliveryBlocked):
-        await delivery.gate_delivery(_Session(_Row("cleared", None)), _Report(True))
-
-
-@pytest.mark.asyncio
-async def test_there_is_no_auto_cleared_disposition_to_satisfy_g4_with() -> None:
-    """An automatic disposition would satisfy G4 without a human, which is the
-    entire thing G4 exists to prevent."""
+def test_there_is_no_auto_cleared_disposition() -> None:
+    """A review is a person's decision: the pipeline can never record one."""
     from app.services.hiring import gates
 
     assert "auto_cleared" not in gates.DISPOSITIONS
     assert not any("auto" in value for value in gates.DISPOSITIONS)
-    with pytest.raises(delivery.DeliveryBlocked):
-        await delivery.gate_delivery(
-            _Session(_Row("auto_cleared", "user-1")), _Report(True)
-        )
-
-
-@pytest.mark.asyncio
-async def test_a_report_not_flagged_for_review_delivers_without_a_disposition() -> None:
-    """G4 is not a review requirement on every report. It is a requirement that
-    a FLAG is not resolved by the pipeline."""
-    clearance = await delivery.gate_delivery(_Session(None), _Report(False))
-    assert clearance.needed_review is False
-    assert clearance.disposition is None
-
-
-@pytest.mark.asyncio
-async def test_the_gate_reads_the_disposition_from_the_database_not_the_caller() -> None:
-    """A gate whose input its own caller supplies is a gate the caller can
-    satisfy, and G4's whole purpose is to be unsatisfiable by the pipeline."""
-    import inspect
-
-    parameters = set(inspect.signature(delivery.gate_delivery).parameters)
-    assert parameters == {"session", "report"}
-
-
-@pytest.mark.asyncio
-async def test_no_pdf_is_rendered_while_g4_blocks() -> None:
-    """Gating after rendering would mean the bytes already exist, and bytes
-    that exist get sent. The PDF renderer takes the clearance as its first
-    argument, so a blocked report never reaches it."""
-    with pytest.raises(delivery.DeliveryBlocked):
-        await delivery.gate_delivery(_Session(None), _Report(True))
-    with pytest.raises(TypeError):
-        delivery.vhint_pdf(  # type: ignore[arg-type]
-            None,
-            {"reference_code": "K7QP-2M4X-9TB1"},
-            candidate_name="Fixture Candidate",
-            job_title="Platform Engineer",
-            tenant_name="Fixture Tenant",
-            generated_at=None,
-        )
-
-
-def test_a_clearance_cannot_be_minted_outside_the_gate() -> None:
-    """A clearance a caller builds itself would satisfy G4 without the gate
-    running, which is the one thing G4 exists to make impossible."""
-    with pytest.raises(TypeError):
-        delivery.DeliveryClearance(needed_review=False)
-
-
-@pytest.mark.asyncio
-async def test_the_non_raising_form_is_the_same_gate_with_the_servers_sentence() -> None:
-    """The report payload says whether the PDF is available using the SAME
-    gate, so the screen can never offer a download the route then refuses."""
-    clearance, reason = await delivery.clearance_or_reason(_Session(None), _Report(True))
-    assert clearance is None
-    assert reason == delivery.PDF_BLOCKED_REASON
-    clearance, reason = await delivery.clearance_or_reason(_Session(None), _Report(False))
-    assert clearance is not None and reason is None
-
-
-def test_delivery_exposes_the_gate_and_the_pdf_and_nothing_else() -> None:
-    """P5-D7: the three exports with no consumer were deleted, not kept for a
-    caller that might one day exist."""
-    assert set(delivery.__all__) == {
-        "PDF_BLOCKED_REASON",
-        "DeliveryBlocked",
-        "DeliveryClearance",
-        "gate_delivery",
-        "clearance_or_reason",
-        "vhint_pdf",
-    }
-    for gone in ("vhint_json", "vhint_email_body", "vhint_attachment", "deliver"):
-        assert not hasattr(delivery, gone), gone
-
-
-def test_the_blocked_reason_is_words_only() -> None:
-    assert not re.search(r"\d", delivery.PDF_BLOCKED_REASON)
-    assert chr(8212) not in delivery.PDF_BLOCKED_REASON
 
 
 def test_the_frozen_matrix_reader_is_gone_from_siddhi() -> None:

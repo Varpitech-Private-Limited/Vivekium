@@ -27,9 +27,10 @@ POST routes mint presigned URLs, and neither transcodes anything: the stored
 compressed object is directly playable mp4, so delivery is a signed GET
 (spec section 11: do not decompress when the stored format already serves).
 
-DOWNLOAD is additionally gated on the candidate's own retention consent
-(`retention_consent.video_download_allowed`): an explicit False or a
-never-asked NULL keeps the record preview-only in the Company Workspace.
+DOWNLOAD follows the V-HINT Analysis report's own rule
+(`report_access.video_download_allowed`, W-96): open as soon as the video is
+ready where the assessment consent named the video, and closed by a refusal
+or a withdrawal, which leave the recording to watch and not to keep.
 
 ONE RECORDING KIND IS WRITTEN NOW, the proctored session's, and a row of the
 deleted video-interview kind is served by exactly the same rules. A recruiter
@@ -56,19 +57,17 @@ from app.schemas.videos import VideoAccessOut, VideoDeliveryOut
 from app.services import assessment_video_access as video_access
 from app.services import capabilities as caps
 from app.services import job_assessment_retention
-from app.services import object_storage, retention_consent
+from app.services import object_storage, report_access
 from app.services.audit import audit
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-#: Shown beside a working Preview button when the candidate withheld download
-#: consent. Mirrors the V-HINT PDF's view-only copy: say why, never a dead
-#: button and never a silent absence.
+#: Shown beside a working Preview button when no consent covers a copy.
 DOWNLOAD_WITHHELD_REASON = (
-    "The candidate chose view-only retention for their video record, so it "
-    "can be previewed here but not downloaded."
+    "The candidate has not agreed to a copy of the session video, so it can be "
+    "watched here but not downloaded."
 )
 
 
@@ -103,7 +102,7 @@ async def _link_or_404(
 
 async def _download_consented(session: AsyncSession, link: JobCandidateLink) -> bool:
     candidate = await session.get(Candidate, link.candidate_id)
-    return candidate is not None and retention_consent.video_download_allowed(candidate)
+    return await report_access.video_download_allowed(session, link.id, candidate)
 
 
 @router.get("/links/{link_id}", response_model=VideoAccessOut)
@@ -233,7 +232,7 @@ async def request_video_download(
     user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> VideoDeliveryOut:
-    """Authorize, check the candidate's retention consent, audit, and mint a
+    """Authorize, check the candidate's consent, audit, and mint a
     short-lived attachment URL (spec section 18). The consent gate is the
     server's, not the UI's: a hand-crafted request without consent is 403."""
     link, recording = await _servable_recording_or_409(session, user, link_id)

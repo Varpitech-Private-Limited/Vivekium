@@ -73,18 +73,17 @@ def _facts(**over: object) -> report_access.AccessFacts:
         report_download=report_access.CONSENTED,
         request_status=None,
         decided_at=_day(-1),
-        bgv_required=True,
-        bgv_day0=DAY0,
-        job_closed_at=None,
         job_purge_due_at=None,
     )
     return report_access.AccessFacts(**{**base, **over})
 
 
-def test_download_opens_on_day_eight_or_at_closure_and_ends_with_the_window() -> None:
-    assert report_access.refusal(_facts(), _day(7.9))[0] == 409
-    assert report_access.refusal(_facts(), _day(8)) is None
-    closed = _facts(job_closed_at=_day(2), job_purge_due_at=_day(32))
+def test_a_consented_download_is_open_at_once_and_ends_with_the_window() -> None:
+    """W-95, W-96: no waiting day. The closure window of V-21 still ends it."""
+    assert report_access.refusal(_facts(), _day(-1)) is None
+    panel = report_access.panel(_facts(), _day(-1))
+    assert panel["access"]["download_open"] and panel["access"]["message"] is None
+    closed = _facts(job_purge_due_at=_day(32))
     assert report_access.refusal(closed, _day(2)) is None
     assert report_access.refusal(closed, _day(32))[0] == 410
 

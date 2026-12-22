@@ -1,9 +1,7 @@
 """The V-HINT Analysis's READ MODEL: one stored report, shaped for a reader.
 
-PLAN-p5 WP5-F, the Vivekium release. The report route, the PDF route and the
-citation route all read a report through this module, so the screen and the
-PDF are built from ONE serializer and cannot disagree about a grade, a note or
-a chart. It imports no grading stage: it reads rows the pipeline wrote and
+PLAN-p5 WP5-F, the Vivekium release. The report route and the citation route
+read a report through this module. It imports no grading stage: it reads rows the pipeline wrote and
 never writes one, and `tests/test_assessment_pipeline_direction.py` keeps the
 pipeline from importing it back.
 
@@ -20,9 +18,6 @@ WHAT CROSSES THE BOUNDARY, AND WHAT DOES NOT
 * The AI Score of a report written from the Vivekium release on is Yukti's
   frozen snapshot (`ai_score_snapshot`); an older report still carries its
   four matching rows under the legacy category and renders them.
-* `pdf_available` / `pdf_blocked_reason` come from `siddhi.delivery`'s gate in
-  its non-raising form, so the screen never offers a download the PDF route
-  would refuse.
 """
 from __future__ import annotations
 
@@ -71,7 +66,10 @@ __all__ = [
     "build_radar_charts",
     "dimension_out",
     "load_report",
+    "overall",
+    "overall_bands",
     "report_out",
+    "snapshot_out",
 ]
 
 #: LEGACY. Reports written before the Vivekium release carry AI Score rows
@@ -194,6 +192,27 @@ def build_radar_charts(dimensions: list[dict[str, Any]]) -> list[dict[str, Any]]
     return charts
 
 
+def _chart_rows(rows: Iterable[ReportDimension]) -> list[dict[str, Any]]:
+    return [
+        {
+            "category": row.category,
+            "name": row.name,
+            "score": row.score,
+            "required_level": row.required_level,
+            "ordinal": row.ordinal,
+        }
+        for row in rows
+    ]
+
+
+def overall_bands(rows: Iterable[ReportDimension]) -> dict[str, str]:
+    """{category: grade word}, as the Overall chart of an earlier report draws
+    them. For a report written before `category_grades_json` (0130)."""
+    drawn = {axis["axis"]: axis["candidate_band"]
+             for axis in build_radar_charts(_chart_rows(rows))[0]["axes"]}
+    return {category: drawn[label] for category, label in OVERALL_AXES if label in drawn}
+
+
 # ── One row ──────────────────────────────────────────────────────────────────
 
 
@@ -226,7 +245,7 @@ def dimension_out(
     )
 
 
-def _snapshot_out(ai_score_json: Mapping[str, Any] | None) -> AiScoreSnapshotOut | None:
+def snapshot_out(ai_score_json: Mapping[str, Any] | None) -> AiScoreSnapshotOut | None:
     snapshot = siddhi_ai_score.read_snapshot(ai_score_json)
     if snapshot is None:
         return None
@@ -238,7 +257,7 @@ def _snapshot_out(ai_score_json: Mapping[str, Any] | None) -> AiScoreSnapshotOut
     )
 
 
-def _overall(
+def overall(
     report: FunctionalSkillsReport, rows: Iterable[ReportDimension]
 ) -> tuple[str, str]:
     """(overall grade word, overall status). A withheld overall (a Must-have
@@ -246,8 +265,8 @@ def _overall(
     never recomputed from the rows."""
     if report.overall_status == _STATUS_NOT_ASSESSED:
         return NOT_ASSESSED_WORD, _STATUS_NOT_ASSESSED
-    overall = report.overall_score
-    if overall is None and report.overall_status is None:
+    recorded = report.overall_score
+    if recorded is None and report.overall_status is None:
         # Written before migration 0030, when the overall was not stored.
         # Recomputed from the rows it was written with rather than shown blank.
         # A report with no assessed row has nothing to recompute from, and it
@@ -258,10 +277,10 @@ def _overall(
             for row in rows
             if row.category != CATEGORY_MATCHING and row.score is not None
         ]
-        overall = round(sum(assessed) / len(assessed)) if assessed else None
-    if overall is None:
+        recorded = round(sum(assessed) / len(assessed)) if assessed else None
+    if recorded is None:
         return NOT_ASSESSED_WORD, _STATUS_NOT_ASSESSED
-    return grade_for_percent(overall) or GRADES[-1], _STATUS_GRADED
+    return grade_for_percent(recorded) or GRADES[-1], _STATUS_GRADED
 
 
 # ── The whole report ─────────────────────────────────────────────────────────
@@ -282,9 +301,8 @@ async def load_report(
 async def report_out(
     session: AsyncSession, link: JobCandidateLink, report: FunctionalSkillsReport
 ) -> FunctionalReportOut:
-    """The report payload, shared by the report route and the PDF route."""
+    """The report payload of the report route."""
     from app.services.proctoring import report as proctoring_report  # noqa: PLC0415
-    from app.services.siddhi import delivery  # noqa: PLC0415
 
     rows = (
         await session.execute(
@@ -299,32 +317,20 @@ async def report_out(
     for row in rows:
         grouped.setdefault(row.category, []).append(dimension_out(row, trail))
 
-    charts = build_radar_charts(
-        [
-            {
-                "category": row.category,
-                "name": row.name,
-                "score": row.score,
-                "required_level": row.required_level,
-                "ordinal": row.ordinal,
-            }
-            for row in rows
-        ]
-    )
+    charts = build_radar_charts(_chart_rows(rows))
     # The legend names only the shapes a chart actually draws.
     draws_requirement = any(
         axis["requirement_index"] is not None for chart in charts for axis in chart["axes"]
     )
     series = list(RADAR_SERIES) if draws_requirement else [RADAR_SERIES[1]]
 
-    overall_grade, overall_status = _overall(report, rows)
+    overall_grade, overall_status = overall(report, rows)
 
     # The Proctoring Report, appended as the final, informational section. It
     # moves nothing above it: no grade in this payload is read from it.
     proctoring = await proctoring_report.load_report_out(session, link.id)
     proctoring_state = await proctoring_report.load_state(session, link.id)
     candidate = await session.get(Candidate, link.candidate_id)
-    _, blocked_reason = await delivery.clearance_or_reason(session, report)
 
     return FunctionalReportOut(
         id=report.id,
@@ -336,7 +342,7 @@ async def report_out(
         ),
         grade=report.grade,
         ai_score=grouped.get(CATEGORY_MATCHING, []),
-        ai_score_snapshot=_snapshot_out(report.ai_score_json),
+        ai_score_snapshot=snapshot_out(report.ai_score_json),
         overall_grade=overall_grade,
         overall_status=overall_status,
         overall_summary=report.overall_summary,
@@ -380,6 +386,4 @@ async def report_out(
         synthesized_at=report.synthesized_at,
         immutable=True,
         report_download_allowed=await report_access.download_allowed(session, link.id, candidate),
-        pdf_available=blocked_reason is None,
-        pdf_blocked_reason=blocked_reason,
     )

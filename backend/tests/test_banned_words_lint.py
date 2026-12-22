@@ -45,6 +45,8 @@ EMAIL_MODULES = (
 #: (LANDING_PAGE.md section 10, V_HINT_ANALYSIS.md section 18).
 ALLOWED_PHRASES = (
     "Not verified",
+    # The legend of the background table, whose word this is (register W-94).
+    "Verified means the previous employer confirmed it.",
     # The owner's legal text (LEGAL_PAGES.md, 2026-12-21): each denies a guarantee.
     "not a guarantee of a person's future performance",
     "can be guaranteed to be completely secure",

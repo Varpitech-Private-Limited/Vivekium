@@ -79,7 +79,7 @@ LIVE: dict[str, str] = {
     ),
     "app.services.siddhi": (
         "functional_assessment composes the V-HINT payload through "
-        "siddhi.synthesis behind the citation chokepoint; report_pdf renders it"
+        "siddhi.synthesis behind the citation chokepoint"
     ),
     "app.services.evidence": (
         "api/assessments.py directly, and miti.tiering underneath the scorer"
@@ -278,16 +278,6 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
         "the support check never looks in the candidate's other answers, so a "
         "true statement pinned to the wrong answer goes to review as "
         "unsupported and nobody is told where the candidate actually said it."
-    ),
-    ("app/services/siddhi/delivery.py", "gate_delivery"): (
-        "app/api/assessment_reports.py download_report_pdf. For its whole life before "
-        "the Vivekium release G4 had no production caller, so every flagged "
-        "report was downloadable while the gate read as enforced."
-    ),
-    ("app/services/siddhi/delivery.py", "vhint_pdf"): (
-        "the same PDF route, with the clearance gate_delivery minted. A route "
-        "that called report_pdf.render_report_pdf directly would render a "
-        "flagged report with G4 never having run."
     ),
     # The one line that hands a final v2 coding answer to execution (p4-4c
     # hunk 1, wired at the stage 2 integration). Without a caller a final

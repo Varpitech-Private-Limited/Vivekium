@@ -1,17 +1,20 @@
-"""Consent, view and download of the V-HINT Analysis (V-13, V-21; spec section 11).
+"""Consent, view and download of the V-HINT Analysis and the session video
+(W-95, W-96, V-21; spec section 11).
 
-Phase 4 step 5. The candidate's choice is part of the ONE tick on the
-assessment consent screen (W-60), which shows `TICK_TEXT` beside it. It is
-recorded on the application's `assessment_consents` row in the same
-transaction (`assessment_consent.record_consent`) as "Consented". Rows from
-the earlier separate tick may read "Did not consent".
+The candidate's choice is part of the ONE consent on the assessment consent
+screen (W-60, W-96). It is recorded on the application's
+`assessment_consents` row in the same transaction
+(`assessment_consent.record_consent`) as "Consented". Rows from the earlier
+separate tick may read "Did not consent".
 
 * Viewing is allowed whatever the choice. Nothing here gates a view.
-* Download needs consent (the tick, or an accepted employer request) and
-  opens on day 8 of the BGV run, or at job closure if that comes first, and
-  closes when the 30 days after closure end (V-21), when everything goes.
-  A candidate with no previous employer has no BGV to wait for, so their
-  download opens with the consent.
+* Download needs consent (the assessment consent, or an accepted employer
+  request) and opens as soon as there is a report. No waiting day and no
+  proctoring finding holds it (W-95). It closes when the 30 days after
+  closure end (V-21), when everything goes.
+* The session video follows the same choice from `VIDEO_VERSION` of the
+  consent text on. The earlier text named the reports only, so a row that
+  accepted it keeps the video rule it was recorded under.
 * Withdrawal takes effect at once: the next download is refused, and a copy
   already downloaded is flagged "Consent withdrawn" on the access panel.
 * A candidate who did not consent, or withdrew, may receive ONE request from
@@ -30,13 +33,13 @@ from __future__ import annotations
 import hashlib
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.dual_mode import MODE_CONVERSATIONAL, AssessmentConsent
+from app.models.dual_mode import AssessmentConsent
 
 #: The tick's sentence: the spec's draft wording (section 11), shown verbatim.
 #: The lawyer checks it against the DPDP Act before publication
@@ -46,6 +49,8 @@ TICK_TEXT = (
     "them for another job or purpose within the organisation without my consent."
 )
 TICK_VERSION = 1
+#: The first consent text that names the session video beside the report.
+VIDEO_VERSION = 2
 #: The employer's undertaking, ticked before a request is sent (spec 11).
 UNDERTAKING_TEXT = (
     "I will delete my copy when the job closes, and will not use it for another "
@@ -67,16 +72,9 @@ REQUEST_WORDS = {
 }
 COPY_FLAG = "Consent withdrawn"
 
-#: The download opens on this day of the BGV run (V-12, V-13).
-DOWNLOAD_DAY = 8
-
 NOT_CONSENTED_MESSAGE = (
     "The candidate has not consented to download for this job. You can view "
     "the report, or send the candidate a request with your undertaking."
-)
-NOT_YET_OPEN_MESSAGE = (
-    "Download opens on day 8 of the background verification, or when the job "
-    "closes if that comes first."
 )
 WINDOW_ENDED_MESSAGE = (
     "The download window for this closed job has ended and its records have "
@@ -90,14 +88,11 @@ def tick_digest() -> str:
 
 @dataclass(frozen=True)
 class AccessFacts:
-    """Everything the decision reads, loaded from four tables."""
+    """Everything the decision reads."""
 
     report_download: str | None
     request_status: str | None
     decided_at: datetime | None
-    bgv_required: bool
-    bgv_day0: datetime | None
-    job_closed_at: datetime | None
     job_purge_due_at: datetime | None
     downloaded: bool = False
 
@@ -106,38 +101,18 @@ def granted(facts: AccessFacts) -> bool:
     return facts.report_download == CONSENTED or facts.request_status == REQUEST_ACCEPTED
 
 
-def download_opens_at(facts: AccessFacts) -> datetime | None:
-    """Day 8 of the BGV run, or closure if earlier. No previous employer: the
-    consent itself. An experienced candidate whose run has not started waits
-    for the run or for closure."""
-    opens: datetime | None
-    if facts.bgv_day0 is not None:
-        opens = facts.bgv_day0 + timedelta(days=DOWNLOAD_DAY)
-    elif not facts.bgv_required:
-        opens = facts.decided_at
-    else:
-        opens = None
-    if facts.job_closed_at is not None:
-        opens = min(opens, facts.job_closed_at) if opens else facts.job_closed_at
-    return opens
-
-
 def refusal(facts: AccessFacts, now: datetime) -> tuple[int, str] | None:
     """Why a download is refused now, as (HTTP status, sentence), or None."""
     if facts.job_purge_due_at is not None and now >= facts.job_purge_due_at:
         return status.HTTP_410_GONE, WINDOW_ENDED_MESSAGE
     if not granted(facts):
         return status.HTTP_403_FORBIDDEN, NOT_CONSENTED_MESSAGE
-    opens = download_opens_at(facts)
-    if opens is None or now < opens:
-        return status.HTTP_409_CONFLICT, NOT_YET_OPEN_MESSAGE
     return None
 
 
 def panel(facts: AccessFacts, now: datetime) -> dict:
     """The access panel (spec section 3, item 10) in words and dates."""
     blocked = refusal(facts, now)
-    opens = download_opens_at(facts) if granted(facts) else None
     return {
         "consent": {
             "status": CONSENT_WORDS.get(facts.report_download or ""),
@@ -151,7 +126,6 @@ def panel(facts: AccessFacts, now: datetime) -> dict:
             "viewable": True,
             "download_open": blocked is None,
             "message": blocked[1] if blocked else None,
-            "download_opens": opens.isoformat() if opens else None,
             "download_closes": (
                 facts.job_purge_due_at.isoformat() if facts.job_purge_due_at else None
             ),
@@ -171,13 +145,11 @@ def panel(facts: AccessFacts, now: datetime) -> dict:
 
 
 async def consent_row(session: AsyncSession, link_id: uuid.UUID) -> AssessmentConsent | None:
+    """The newest consent of this application, whatever kind of assessment."""
     return (
         await session.execute(
             select(AssessmentConsent)
-            .where(
-                AssessmentConsent.job_candidate_link_id == link_id,
-                AssessmentConsent.assessment_mode == MODE_CONVERSATIONAL,
-            )
+            .where(AssessmentConsent.job_candidate_link_id == link_id)
             .order_by(AssessmentConsent.consented_at.desc())
             .limit(1)
         )
@@ -192,12 +164,8 @@ async def load_facts(
     info = (
         await session.execute(
             text(
-                "SELECT c.employment_background, j.closed_at, j.assessment_purge_due_at, "
-                " r.day0_at FROM job_candidate_links l "
-                "JOIN candidates c ON c.id = l.candidate_id "
-                "JOIN jobs j ON j.id = l.job_id "
-                "LEFT JOIN bgv_runs r ON r.job_candidate_link_id = l.id "
-                "WHERE l.id = :lid"
+                "SELECT j.assessment_purge_due_at FROM job_candidate_links l "
+                "JOIN jobs j ON j.id = l.job_id WHERE l.id = :lid"
             ),
             {"lid": str(link_id)},
         )
@@ -219,9 +187,6 @@ async def load_facts(
         report_download=row.report_download if row else None,
         request_status=row.access_request_status if row else None,
         decided_at=row.consented_at if row else None,
-        bgv_required=info["employment_background"] == "experienced",
-        bgv_day0=info["day0_at"],
-        job_closed_at=info["closed_at"],
         job_purge_due_at=info["assessment_purge_due_at"],
         downloaded=bool(downloaded),
     )
@@ -386,3 +351,20 @@ async def download_allowed(session: AsyncSession, link_id: uuid.UUID, candidate:
     except HTTPException:
         return False
     return True
+
+
+async def video_download_allowed(
+    session: AsyncSession, link_id: uuid.UUID, candidate: object
+) -> bool:
+    """May the hiring team keep a copy of the session video (W-96)? The report's
+    rule, once the consent text the candidate accepted named the video."""
+    from app.services import retention_consent
+
+    row = await consent_row(session, link_id)
+    if row is not None and row.report_download is not None:
+        facts = await load_facts(session, link_id, row)
+        if refusal(facts, datetime.now(timezone.utc)) is not None:
+            return False
+        if (row.report_download_version or 0) >= VIDEO_VERSION:
+            return True
+    return candidate is not None and retention_consent.video_download_allowed(candidate)

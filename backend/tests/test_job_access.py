@@ -102,14 +102,12 @@ def test_view_without_download(world: World) -> None:
     shown = f"{API}/candidates/profiles/{world.profile}/resume-file"
     assert world.status("recruiter", "GET", shown) == 307
     assert world.status("recruiter", "GET", DOWNLOAD.format(world.profile)) == 403
-    for path in (
-        f"{V2}/vhint/links/{world.link}/pdf", f"{V2}/vhint/links/{world.link}/qa-pdf",
-        f"{V2}/assessments/reports/links/{world.link}/pdf",
-    ):
-        assert world.status("recruiter", "GET", path) == 403, path
-    # Readable, and simply not written yet.
+    assert world.status("recruiter", "GET", f"{V2}/vhint/links/{world.link}/pdf") == 403
+    # Readable, and simply not written yet: the answer says what it waits for.
     unwritten = world.call("recruiter", "GET", f"{V2}/vhint/links/{world.link}")
-    assert (unwritten.status_code, "not ready" in unwritten.json()["detail"]) == (404, True)
+    assert (unwritten.status_code, unwritten.json()["detail"]) == (
+        404, "There is no V-HINT Analysis yet. The candidate has not started the assessment.",
+    )
     video = f"{API}/videos/links/{world.link}/download"
     assert world.status("recruiter", "POST", video) == 403
 
@@ -440,13 +438,13 @@ def test_the_analysis_without_detail_carries_no_answer_and_no_evidence(world: Wo
     assert short.status_code == 200 and "PRIVATE" not in short.text
     body = short.json()
     # What the page reads is still there.
-    assert {k: v["grade"] for k, v in body["parameters"].items()} == dict.fromkeys("ABCD", "High")
-    assert body["overall"]["phrase"] == "Matching" and body["facts"]["current_pay"] == "x"
-    assert body["join_stay"]["stay"]["tenure"] == body["parameters"]["A"]["probes"] == []
-    # The Recruiter may download, and these files ARE the detail.
+    assert [block["grade"] for block in body["parameters"]] == ["Matching"] * 4
+    assert body["overall"]["grade"] == "Matching"
+    assert {"label": "Current pay, as stated", "value": "x"} in body["candidate"]["facts"]
+    assert body["stay"]["signals"] == body["parameters"][0]["groups"] == []
+    assert body["transcript"]["sections"] == []
+    # The rest of the detail stays closed to the Recruiter.
     for path in (
-        f"{V2}/vhint/links/{world.link}/qa-pdf",
-        f"{V2}/assessments/reports/links/{world.link}/pdf",
         f"{V2}/assessments/reports/links/{world.link}",
         f"{V2}/assessments/transcripts/links/{world.link}",
         f"{API}/dashboard/jobs/{world.job}/candidates/{world.link}/profile",
@@ -480,9 +478,8 @@ def test_a_recommendation_does_not_answer_with_the_report(world: World) -> None:
 def test_downloading_the_analysis_takes_the_right_to_read_it(world: World) -> None:
     world.analysis()
     world.assign("recruiter", "recruiter", view_candidate_reports=False)
-    for document in ("pdf", "qa-pdf"):
-        refused = world.call("recruiter", "GET", f"{V2}/vhint/links/{world.link}/{document}")
-        assert refused.status_code == 403 and "view_candidate_reports" in refused.json()["detail"]
+    refused = world.call("recruiter", "GET", f"{V2}/vhint/links/{world.link}/pdf")
+    assert refused.status_code == 403 and "view_candidate_reports" in refused.json()["detail"]
 
 
 def test_the_candidate_table_shows_no_grade_and_no_order_by_grade(world: World) -> None:
@@ -612,7 +609,7 @@ def test_every_route_that_names_a_job_goes_through_the_gate() -> None:
 def test_a_download_asks_for_a_download_permission() -> None:
     """A route that hands over a file asks for that, not for a look at it."""
     wanted = {
-        "/pdf": caps.DOWNLOAD_REPORTS, "/qa-pdf": caps.DOWNLOAD_REPORTS,
+        "/pdf": caps.DOWNLOAD_REPORTS,
         "/links/{link_id}/download": caps.DOWNLOAD_REPORTS,
         "/candidates/{candidate_id}/bgv": caps.VIEW_BGV_FINDINGS,
     }
@@ -628,7 +625,7 @@ def test_a_download_asks_for_a_download_permission() -> None:
                 }
                 assert capability in asked, path
                 checked += 1
-    assert checked >= 5
+    assert checked >= 3
 
 
 # ── The pure decision ────────────────────────────────────────────────────────

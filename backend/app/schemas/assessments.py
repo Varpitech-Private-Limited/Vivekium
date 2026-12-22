@@ -493,12 +493,6 @@ class FunctionalReportOut(NumberFreeDelivery):
     #: the Download control instead of offering a button the PDF route will
     #: refuse with 403. Viewing is not gated by this flag.
     report_download_allowed: bool = False
-    #: Whether gate G4 would release the PDF now (`siddhi.delivery`, the same
-    #: gate the PDF route runs). False with `pdf_blocked_reason` set while a
-    #: report routed to a person has no recorded decision, so the screen says
-    #: why instead of offering a button the route would refuse with 409.
-    pdf_available: bool = True
-    pdf_blocked_reason: str | None = None
 
 
 class AnswerBehaviourIn(BaseModel):
