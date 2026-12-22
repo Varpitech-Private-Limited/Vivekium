@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { backoffDelay } from "@/lib/visible-poll";
 import { firebaseAuth } from "@/lib/firebase";
+import { isDemoRuntime } from "@/lib/demo-backend/runtime";
 import { installInteractionTracking, markInteraction } from "@/lib/user-activity";
 import type { Capability, Role, User } from "@/lib/types";
 
@@ -305,7 +306,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     // Also clear the Firebase session so a subsequent login starts clean.
     try {
-      await firebaseAuth.signOut();
+      // The demo host never signs in through Firebase and may not reach it.
+      if (!isDemoRuntime()) await firebaseAuth.signOut();
     } catch {
       /* ignore */
     }

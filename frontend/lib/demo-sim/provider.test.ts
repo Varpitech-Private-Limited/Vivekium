@@ -19,7 +19,7 @@ const fresh = { name: "Cedar Example Labs", email: "owner@cedar.example", indust
 describe("customers", () => {
   it("lists companies and signed leads, with figures from the same data the portals use", () => {
     expect(customerRecords(s).map((item) => item.id)).toEqual(["lead-3", "lead-6", "co-northwind", "co-bluefinch", "co-saffron"]);
-    expect(record("co-northwind")).toMatchObject({ contact: "Asha Sample", reports: 52, candidates: 5 });
+    expect(record("co-northwind")).toMatchObject({ contact: "Asha Sample", reports: 52, candidates: 26 });
     setAgreement(s, "lead-1", true);
     expect(record("lead-1")?.reports).toBe(0);
   });
@@ -92,9 +92,9 @@ describe("the Business Development team", () => {
 
 describe("classification and cost", () => {
   it("reclassifies with a reason until an assessment has finished", () => {
-    reclassify(s, "job-data", "Mostly reporting work");
-    expect(s.classifications[0]).toMatchObject({ kind: "NON_STEM", overridden: true });
-    expect(() => reclassify(s, "job-data", " ")).toThrow(/reason/);
+    reclassify(s, "job-support", "Mostly systems troubleshooting");
+    expect(s.classifications[1]).toMatchObject({ kind: "STEM", overridden: true });
+    expect(() => reclassify(s, "job-support", " ")).toThrow(/reason/);
     expect(() => reclassify(s, "job-platform", "Wrong")).toThrow(/locked/);
   });
 

@@ -7,44 +7,91 @@ cannot state different grades. The text was validated when the row was
 written (`text_rules.assert_writable`). The evidence counts are internal and
 are never read here. Who may download is decided by the caller
 (`services/report_access`).
+
+The layout is the brand's (DESIGN.md): a paper band with the navy mark and
+wordmark on the first page, navy headings, teal accents, the grade word with
+its four-block meter, and a footer with the confidentiality line and "Page N
+of M". The demo host builds the same document in the browser
+(`frontend/lib/demo-backend/pdf/`); a change here is made there too.
 """
 from __future__ import annotations
 
 import io
+import re
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Table, TableStyle
+from reportlab.pdfgen.canvas import Canvas
+from reportlab.platypus import (
+    CondPageBreak,
+    Flowable,
+    KeepTogether,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
+from reportlab.platypus.flowables import HRFlowable
 
 from app.services import rating
-from app.services.report_pdf import INK, MUTED, PURPLE, radar_png
 from app.services.vhint import join_stay, spec
 
 #: The tick the candidate gave is for this job only (section 11).
-FOOTER = "Confidential. For this job only."
-_EMPTY_CELL = colors.HexColor("#E2E8F0")
+FOOTER = "Confidential. Prepared for this job only."
+SUBTITLE = "Vivekium's Human Intelligence Analysis"
 
-_BASE = getSampleStyleSheet()
+# DESIGN.md section 2: navy is structure, teal is evidence, paper is the field.
+NAVY = colors.HexColor("#1B2B4B")
+TEAL = colors.HexColor("#0F6B5C")
+MUTED = colors.HexColor("#5B6578")
+LINE = colors.HexColor("#DDD6CB")
+PAPER = colors.HexColor("#F6F2EB")
+#: Navy at 14 percent on white, solid so every viewer prints it the same.
+KITE_FILL = colors.HexColor("#DFE1E6")
+
+# shortcut: the standard PDF faces stand in for Fraunces (Times) and Outfit
+# (Helvetica); embed the OFL TTFs from backend/app/assets/fonts once bundled.
+SERIF, SERIF_BOLD = "Times-Roman", "Times-Bold"
+SANS, SANS_BOLD = "Helvetica", "Helvetica-Bold"
+
+PAGE_W, PAGE_H = A4
+MARGIN = 18 * mm
+TOP = 25 * mm
+BOTTOM = 20 * mm
+#: The text column: the frame pads its content by 6 points on each side.
+FRAME_W = PAGE_W - 2 * MARGIN - 12
+
 _STYLES = {
-    "title": ParagraphStyle("VTitle", parent=_BASE["Title"], fontSize=20, textColor=INK),
-    "meta": ParagraphStyle(
-        "VMeta", parent=_BASE["BodyText"], fontSize=9.5, leading=14, textColor=MUTED
-    ),
+    "name": ParagraphStyle("VName", fontName=SERIF_BOLD, fontSize=24, leading=28, textColor=NAVY, spaceAfter=1.5 * mm),
+    "lead": ParagraphStyle("VLead", fontName=SANS, fontSize=11, leading=15, textColor=NAVY, spaceAfter=3 * mm),
     "section": ParagraphStyle(
-        "VSection", parent=_BASE["Heading2"], fontSize=14, textColor=PURPLE, spaceBefore=6 * mm
+        "VSection", fontName=SERIF_BOLD, fontSize=16, leading=20, textColor=NAVY,
+        spaceBefore=7 * mm, spaceAfter=1 * mm,
     ),
     "sub": ParagraphStyle(
-        "VSub", parent=_BASE["Heading3"], fontName="Helvetica-Bold", fontSize=10.5,
-        textColor=INK, spaceBefore=3 * mm,
+        "VSub", fontName=SANS_BOLD, fontSize=10.5, leading=14, textColor=NAVY,
+        spaceBefore=3.5 * mm, spaceAfter=0.8 * mm,
     ),
     "body": ParagraphStyle(
-        "VBody", parent=_BASE["BodyText"], fontSize=9.5, leading=14, textColor=INK
+        "VBody", fontName=SANS, fontSize=9.8, leading=14.5, textColor=NAVY, spaceAfter=2.6 * mm
     ),
+    "meta": ParagraphStyle(
+        "VMeta", fontName=SANS, fontSize=8.8, leading=12.5, textColor=MUTED, spaceAfter=2 * mm
+    ),
+    "label": ParagraphStyle("VLabel", fontName=SANS, fontSize=8.5, leading=11, textColor=MUTED),
+    "value": ParagraphStyle("VValue", fontName=SANS_BOLD, fontSize=9.8, leading=13, textColor=NAVY),
+    "cell": ParagraphStyle("VCell", fontName=SANS, fontSize=9.8, leading=13.5, textColor=NAVY),
+    "bullet": ParagraphStyle(
+        "VBullet", fontName=SANS, fontSize=9.8, leading=14, textColor=NAVY,
+        leftIndent=4.5 * mm, bulletIndent=0.8 * mm, spaceAfter=1.2 * mm,
+    ),
+    "remark": ParagraphStyle("VRemark", fontName=SANS, fontSize=9.3, leading=13.5, textColor=NAVY),
 }
 
 
@@ -52,10 +99,18 @@ def _p(value: Any, style: str = "body") -> Paragraph:
     return Paragraph(escape(str(value or "")).replace("\n", "<br/>"), _STYLES[style])
 
 
+def _paras(text: Any, style: str = "body") -> list[Paragraph]:
+    """Long server text: one paragraph for each block between blank lines,
+    as the screen splits it."""
+    parts = [part.strip() for part in re.split(r"\n\s*\n", str(text or ""))]
+    return [_p(part, style) for part in parts if part] or [_p("", style)]
+
+
 def _bullets(title: str, items: list[str]) -> list[Any]:
     if not items:
         return []
-    return [_p(title, "sub"), *(Paragraph(escape(item), _STYLES["body"], bulletText="-") for item in items)]
+    rows = [Paragraph(escape(item), _STYLES["bullet"], bulletText="\u2022") for item in items]
+    return [KeepTogether([_p(title, "sub"), rows[0]]), *rows[1:]]
 
 
 def _day(value: str) -> str:
@@ -68,54 +123,248 @@ def _level(grade: str) -> int:
     return len(words) - words.index(grade) if grade in words else 0
 
 
-def _meter(grade: str) -> list[Any]:
-    """Section 8: the grade word and its four-block meter."""
-    level = _level(grade)
-    cells = Table([[""] * 4], colWidths=[12 * mm] * 4, rowHeights=2.5 * mm, hAlign="LEFT")
-    style = [
-        ("BACKGROUND", (0, 0), (3, 0), _EMPTY_CELL),
-        ("LINEAFTER", (0, 0), (2, 0), 2, colors.white),
-    ]
-    if level:
-        style.append(("BACKGROUND", (0, 0), (level - 1, 0), PURPLE))
-    cells.setStyle(TableStyle(style))
-    return [_p(grade), cells]
+class _Meter(Flowable):
+    """Section 8: four rising blocks, filled up to the grade, and its word."""
+
+    BAR, GAP, HEIGHT = 2.6 * mm, 0.8 * mm, 8 * mm
+
+    def __init__(self, grade: str) -> None:
+        super().__init__()
+        self.grade = grade
+
+    def wrap(self, available_width: float, available_height: float) -> tuple[float, float]:
+        return available_width, self.HEIGHT
+
+    def draw(self) -> None:
+        canvas, level = self.canv, _level(self.grade)
+        canvas.setStrokeColor(NAVY)
+        canvas.setFillColor(NAVY)
+        canvas.setLineWidth(0.6)
+        for index in range(4):
+            x = index * (self.BAR + self.GAP)
+            canvas.rect(x, 2.4 * mm, self.BAR, (2 + 0.9 * index) * mm, stroke=1, fill=int(index < level))
+        canvas.setFont(SANS_BOLD, 9.8)
+        canvas.drawString(4 * (self.BAR + self.GAP) + 2 * mm, 2.8 * mm, self.grade)
+
+
+class _Kite(Flowable):
+    """The four parameters on four axes (A top, then clockwise), as on screen."""
+
+    SIZE = 58 * mm
+
+    def __init__(self, grades: list[str]) -> None:
+        super().__init__()
+        self.grades = grades
+
+    def wrap(self, available_width: float, available_height: float) -> tuple[float, float]:
+        return self.SIZE, self.SIZE
+
+    def draw(self) -> None:
+        canvas = self.canv
+        centre, step = self.SIZE / 2, self.SIZE * 0.11
+        axes = ((0, 1), (1, 0), (0, -1), (-1, 0))
+
+        def point(index: int, level: float) -> tuple[float, float]:
+            return centre + axes[index][0] * level * step, centre + axes[index][1] * level * step
+
+        def polygon(points: list[tuple[float, float]], *, fill: bool) -> None:
+            path = canvas.beginPath()
+            path.moveTo(*points[0])
+            for x, y in points[1:]:
+                path.lineTo(x, y)
+            path.close()
+            canvas.drawPath(path, stroke=1, fill=int(fill))
+
+        shape = [point(index, _level(grade)) for index, grade in enumerate(self.grades)]
+        canvas.setFillColor(KITE_FILL)
+        canvas.setStrokeColor(KITE_FILL)
+        polygon(shape, fill=True)
+        # The rings stay visible through the shape, as on screen.
+        canvas.setLineWidth(0.6)
+        canvas.setStrokeColor(LINE)
+        for level in (1, 2, 3, 4):
+            polygon([point(index, level) for index in range(4)], fill=False)
+        for index in range(4):
+            canvas.line(centre, centre, *point(index, 4))
+        canvas.setStrokeColor(NAVY)
+        canvas.setLineWidth(1.5)
+        polygon(shape, fill=False)
+        canvas.setFillColor(TEAL)
+        for x, y in shape:
+            canvas.circle(x, y, 1.1 * mm, stroke=0, fill=1)
+
+
+def _mark(canvas: Any, x: float, y: float, size: float) -> None:
+    """The Vivekium mark (`LogoGlyph`): four navy chevrons round a teal core."""
+    scale = size / 48
+
+    def at(px: float, py: float) -> tuple[float, float]:
+        return x + px * scale, y + (48 - py) * scale
+
+    canvas.saveState()
+    canvas.setStrokeColor(NAVY)
+    canvas.setLineWidth(4 * scale)
+    canvas.setLineCap(0)
+    canvas.setLineJoin(0)
+    for chevron in (
+        ((18, 14), (24, 4), (30, 14)),
+        ((34, 18), (44, 24), (34, 30)),
+        ((30, 34), (24, 44), (18, 34)),
+        ((14, 30), (4, 24), (14, 18)),
+    ):
+        path = canvas.beginPath()
+        path.moveTo(*at(*chevron[0]))
+        for corner in chevron[1:]:
+            path.lineTo(*at(*corner))
+        canvas.drawPath(path, stroke=1, fill=0)
+    canvas.setFillColor(TEAL)
+    canvas.circle(*at(24, 24), 6 * scale, stroke=0, fill=1)
+    canvas.restoreState()
+
+
+class _Pages(Canvas):
+    """Holds every page until the end, so the footer can say "of M"."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._pages: list[dict] = []
+
+    def showPage(self) -> None:  # noqa: N802 (reportlab's name)
+        self._pages.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self) -> None:
+        total = len(self._pages)
+        for number, state in enumerate(self._pages, start=1):
+            self.__dict__.update(state)
+            self.saveState()
+            self.setFont(SANS, 8)
+            self.setFillColor(MUTED)
+            self.drawRightString(PAGE_W - MARGIN, 9 * mm, f"Page {number} of {total}")
+            self.restoreState()
+            super().showPage()
+        super().save()
+
+
+def _page_decor(title: str, candidate: str) -> tuple[Callable, Callable]:
+    def footer(canvas: Any) -> None:
+        canvas.setStrokeColor(LINE)
+        canvas.setLineWidth(0.6)
+        canvas.line(MARGIN, 13 * mm, PAGE_W - MARGIN, 13 * mm)
+        canvas.setFont(SANS, 8)
+        canvas.setFillColor(MUTED)
+        canvas.drawString(MARGIN, 9 * mm, FOOTER)
+
+    def first(canvas: Any, document: Any) -> None:
+        canvas.saveState()
+        band = 24 * mm
+        canvas.setFillColor(PAPER)
+        canvas.rect(0, PAGE_H - band, PAGE_W, band, stroke=0, fill=1)
+        canvas.setFillColor(TEAL)
+        canvas.rect(0, PAGE_H - band, PAGE_W, 0.6 * mm, stroke=0, fill=1)
+        _mark(canvas, MARGIN, PAGE_H - 18.5 * mm, 12 * mm)
+        canvas.setFillColor(NAVY)
+        canvas.setFont(SERIF, 22)
+        canvas.drawString(MARGIN + 15 * mm, PAGE_H - 15 * mm, "Vivekium")
+        canvas.setFont(SANS_BOLD, 10)
+        canvas.drawRightString(PAGE_W - MARGIN, PAGE_H - 11 * mm, title)
+        canvas.setFont(SANS, 8.5)
+        canvas.setFillColor(MUTED)
+        canvas.drawRightString(PAGE_W - MARGIN, PAGE_H - 15.5 * mm, SUBTITLE)
+        footer(canvas)
+        canvas.restoreState()
+
+    def later(canvas: Any, document: Any) -> None:
+        canvas.saveState()
+        _mark(canvas, MARGIN, PAGE_H - 15 * mm, 7 * mm)
+        canvas.setFillColor(NAVY)
+        canvas.setFont(SERIF, 13)
+        canvas.drawString(MARGIN + 9 * mm, PAGE_H - 12.6 * mm, "Vivekium")
+        canvas.setFont(SANS, 8)
+        canvas.setFillColor(MUTED)
+        canvas.drawRightString(PAGE_W - MARGIN, PAGE_H - 12.4 * mm, f"{title}, {candidate}")
+        canvas.setStrokeColor(LINE)
+        canvas.setLineWidth(0.6)
+        canvas.line(MARGIN, PAGE_H - 18 * mm, PAGE_W - MARGIN, PAGE_H - 18 * mm)
+        footer(canvas)
+        canvas.restoreState()
+
+    return first, later
+
+
+def _section(title: str, *opening: Any) -> list[Any]:
+    """A heading never sits alone at the foot of a page: it moves with its
+    accent rule and the first block under it."""
+    accent = HRFlowable(width=16 * mm, thickness=1.6, color=TEAL, hAlign="LEFT", spaceBefore=0.5 * mm, spaceAfter=3 * mm)
+    return [CondPageBreak(40 * mm), KeepTogether([_p(title, "section"), accent, *opening])]
+
+
+def _graded(title: str, grade: str, text: Any) -> list[Any]:
+    """A sub-heading with its meter and text, the heading kept with the first paragraph."""
+    paragraphs = _paras(text)
+    return [KeepTogether([_p(title, "sub"), _Meter(grade), paragraphs[0]]), *paragraphs[1:]]
 
 
 def _header(report: dict, title: str, tenant_name: str, generated_at: datetime) -> list[Any]:
     job = report["job"]
+    rows = [
+        ("Company", tenant_name),
+        ("Job", f"{job['title']}, {job['grade']}"),
+        ("Analysis dated", f"{_day(report['date'])}. {report['lock_status']}."),
+        ("Downloaded", generated_at.strftime("%d %B %Y")),
+    ]
+    details = Table(
+        [[_p(label, "label"), _p(value, "cell")] for label, value in rows],
+        colWidths=[32 * mm, FRAME_W - 32 * mm],
+        hAlign="LEFT",
+    )
+    details.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), PAPER),
+                ("BOX", (0, 0), (-1, -1), 0.6, LINE),
+                ("LINEBELOW", (0, 0), (-1, -2), 0.4, LINE),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 2.2 * mm),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2 * mm),
+                ("LEFTPADDING", (0, 0), (-1, -1), 3 * mm),
+            ]
+        )
+    )
     return [
-        _p("Vivekium", "meta"),
-        _p(title, "title"),
-        _p(report["candidate"].get("name") or "Candidate", "sub"),
-        _p(f"{job['title']}, {job['grade']}. {tenant_name}.", "meta"),
-        _p(
-            f"Analysis dated {_day(report['date'])}, {report['lock_status']}. "
-            f"Downloaded {generated_at.strftime('%d %B %Y')}.",
-            "meta",
-        ),
+        Spacer(1, 5 * mm),
+        _p(report["candidate"].get("name") or "Candidate", "name"),
+        _p(f"{title}. {SUBTITLE}.", "lead"),
+        details,
+        Spacer(1, 2 * mm),
     ]
 
 
 def _overall(report: dict) -> list[Any]:
     overall, parameters = report["overall"], report["parameters"]
-    kite = radar_png(
-        {
-            "axes": [
-                {
-                    "axis": parameters[key]["label"],
-                    "candidate_index": _level(parameters[key]["grade"]),
-                }
-                for key in spec.PARAMETER_KEYS
+    caption = Table(
+        [
+            [
+                [_p(parameters[key]["label"], "label"), _p(parameters[key]["grade"], "value")]
+                for key in pair
             ]
-        }
+            for pair in (spec.PARAMETER_KEYS[:2], spec.PARAMETER_KEYS[2:])
+        ],
+        colWidths=[48 * mm, 48 * mm],
+        hAlign="LEFT",
     )
-    story: list[Any] = [
-        _p("Overall analysis", "section"),
-        Image(io.BytesIO(kite), width=80 * mm, height=80 * mm),
-        _p(f"{overall['phrase']}. {overall['recommendation']}."),
-        _p(overall["summary"]),
-    ]
+    caption.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("BOTTOMPADDING", (0, 0), (-1, -1), 4 * mm)]))
+    chart = Table(
+        [[_Kite([parameters[key]["grade"] for key in spec.PARAMETER_KEYS]), caption]],
+        colWidths=[_Kite.SIZE + 12, None],
+        hAlign="LEFT",
+    )
+    chart.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (0, 0), 0)]))
+    verdict = Paragraph(
+        f"<b>{escape(overall['phrase'])}</b>. {escape(overall['recommendation'])}.", _STYLES["lead"]
+    )
+    summary = _paras(overall["summary"])
+    story: list[Any] = [*_section("Overall analysis", chart, Spacer(1, 3 * mm), verdict, summary[0]), *summary[1:]]
     if overall["must_have_cap_applied"]:
         story.append(_p("A must-have skill was not shown, which limits the overall phrase."))
     story += _bullets("Where to focus", overall["focus"])
@@ -123,54 +372,72 @@ def _overall(report: dict) -> list[Any]:
     return story
 
 
-def _parameter(parameter: dict) -> list[Any]:
-    story: list[Any] = [
-        _p(parameter["label"], "section"),
-        *_meter(parameter["grade"]),
-        _p(parameter["summary"]),
-    ]
+def _parameter(parameter: dict, answered: bool) -> list[Any]:
+    summary = _paras(parameter["summary"])
+    story: list[Any] = [*_section(parameter["label"], _Meter(parameter["grade"]), summary[0]), *summary[1:]]
     for sub in parameter.get("sub", []):
-        story += [_p(sub["label"], "sub"), *_meter(sub["grade"]), _p(sub["text"])]
+        story += _graded(sub["label"], sub["grade"], sub["text"])
         if sub["key"] == "capabilities_at_grade" and parameter.get("expected_at_grade"):
             story.append(_p(f"Expected at this grade: {parameter['expected_at_grade']}", "meta"))
+        # The named rows beside the screen's pie; the counts stay internal.
+        if isinstance(sub.get("evidence"), list):
+            story += _bullets("Skills evidence", [f"{row['name']}: {row['status']}" for row in sub["evidence"]])
     for outcome in parameter.get("outcomes", []):
-        story += [
-            _p(outcome["text"], "sub"),
-            _p(f"{outcome['status']}. {outcome['description']}"),
-        ]
-    return story + _bullets("Questions you may ask", parameter["probes"])
+        # The whole description, in its paragraphs; the heading stays with the first.
+        description = _paras(f"{outcome['status']}. {outcome['description']}")
+        story += [KeepTogether([_p(outcome["text"], "sub"), description[0]]), *description[1:]]
+    story += _bullets("Questions you may ask", parameter["probes"])
+    if answered:
+        story.append(_p("The questions and answers for this parameter are in the separate Q and A download.", "meta"))
+    return story
 
 
 def _facts(facts: dict) -> list[Any]:
     wanted = facts["requirements"]
-    story: list[Any] = [_p("Facts for the decision", "section"), _p("Facts are not graded.", "meta")]
+    rows: list[tuple[str, str]] = []
     for label, key, requirement in (
         ("Expected pay", "expected_pay", "pay_range"),
         ("Notice period", "notice", "joining_window"),
         ("Work mode and location", "work_mode_location", "work_mode_location"),
     ):
         fact = facts[key]
-        line = f"{label}: {fact['value']}. {fact['vs_requirement']}"
+        line = f"{fact['value']}. {fact['vs_requirement']}"
         if fact["vs_requirement"] != wanted[requirement]:
             line += f". Job: {wanted[requirement]}"
-        story.append(_p(line))
+        rows.append((label, line))
     documents = facts["documents"]
-    story += [
-        _p(f"Current pay: {facts['current_pay']}"),
-        _p(
-            f"Documents available: PAN: {documents['pan']}, Aadhaar: {documents['aadhaar']}, "
-            f"PF/UAN: {documents['pf_uan']}"
+    rows += [
+        ("Current pay", facts["current_pay"]),
+        (
+            "Documents available",
+            f"PAN: {documents['pan']}, Aadhaar: {documents['aadhaar']}, PF/UAN: {documents['pf_uan']}",
         ),
-        _p(f"Resignation acceptance copy: {facts['resignation_acceptance']}"),
+        ("Resignation acceptance copy", facts["resignation_acceptance"]),
     ]
-    return story
+    table = Table(
+        [[_p(label, "value"), _p(value, "cell")] for label, value in rows],
+        colWidths=[48 * mm, FRAME_W - 48 * mm],
+        hAlign="LEFT",
+    )
+    table.setStyle(
+        TableStyle(
+            [
+                ("LINEBELOW", (0, 0), (-1, -1), 0.4, LINE),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 1.8 * mm),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 1.8 * mm),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ]
+        )
+    )
+    return _section("Facts for the decision", _p("Facts are not graded.", "meta"), table)
 
 
 def _decision(decision: dict | None) -> list[Any]:
     line = "No decision recorded yet."
     if decision:
-        line = decision["choice"] + (f". {decision['reason']}" if decision["reason"] else "")
-    return [_p("Hiring manager's decision", "section"), _p(line)]
+        line = "Recorded: " + decision["choice"] + (f". {decision['reason']}" if decision["reason"] else "")
+    return _section("Hiring manager's decision", _p(line))
 
 
 def _join_stay(section: dict | None) -> list[Any]:
@@ -179,76 +446,92 @@ def _join_stay(section: dict | None) -> list[Any]:
     if not section:
         return []
     join, stay, footnote = section["join"], section["stay"], section["footnote"]
-    story: list[Any] = [_p(section["title"], "section")]
+    story: list[Any] = _section(section["title"])
     for line in (join, stay):
-        story += [_p(line["line"], "sub"), *_meter(line["grade"]), _p(line["paragraph"]), _p(footnote, "meta")]
+        story += [*_graded(line["line"], line["grade"], line["paragraph"]), _p(footnote, "meta")]
     story += _bullets("Top drivers", [f"{d['label']}: {d['fit']}" for d in stay["drivers"]])
     if stay.get("own_words"):
-        story += [_p("In the candidate's own words", "sub"), _p(stay["own_words"])]
+        story += [KeepTogether([_p("In the candidate's own words", "sub"), _p(stay["own_words"])])]
     story += _bullets(
         "Tenure pattern",
         [f"{job['employer']}, {job['from']} to {job['to']}. {job['source']}" for job in stay["tenure"]],
     )
     reasons = [f"{job['employer']}: {job['reason']}" for job in stay["tenure"] if job["reason"]]
     if reasons:
-        story += [_p(join_stay.REASONS_LABEL, "meta"), *_bullets("Reasons for leaving", reasons)]
+        rows = [Paragraph(escape(item), _STYLES["bullet"], bulletText="\u2022") for item in reasons]
+        story += [KeepTogether([_p("Reasons for leaving", "sub"), _p(join_stay.REASONS_LABEL, "meta"), rows[0]]), *rows[1:]]
     return story + _bullets("Questions for the next round", stay["next_round_questions"])
 
 
 def _bgv(section: dict) -> list[Any]:
     """The last part of the report (V-03)."""
-    story: list[Any] = [_p("Background verification", "section"), _p(section["state"])]
+    story: list[Any] = _section("Background verification", _p(section["state"]))
     for employer in section["employers"]:
-        story.append(_p(employer["name"], "sub"))
         line = employer["status"]
         if employer["responded_at"]:
             line += f". Responded {_day(employer['responded_at'])}"
         if employer["late"]:
             line += ". Late response"
-        story.append(_p(line))
+        block = [_p(employer["name"], "sub"), _p(line)]
         if employer["confirmed"]:
-            story.append(
+            block.append(
                 _p(
                     f"Employer confirmed. Experience: {employer['confirmed']['experience']}. "
                     f"Pay: {employer['confirmed']['pay']}."
                 )
             )
+        story.append(KeepTogether(block))
     return story
 
 
-def _footer(canvas: Any, document: Any) -> None:
-    canvas.saveState()
-    canvas.setFont("Helvetica", 8)
-    canvas.setFillColor(MUTED)
-    canvas.drawString(18 * mm, 8 * mm, FOOTER)
-    canvas.drawRightString(192 * mm, 8 * mm, f"Page {document.page}")
-    canvas.restoreState()
+def _remark(text: str) -> Table:
+    """The V-HINT remark under an answer, set off by a teal rule."""
+    box = Table(
+        [[Paragraph(f'<font color="#0F6B5C"><b>V-HINT remark:</b></font> {escape(text)}', _STYLES["remark"])]],
+        colWidths=[FRAME_W],
+    )
+    box.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), PAPER),
+                ("LINEBEFORE", (0, 0), (0, -1), 2, TEAL),
+                ("LEFTPADDING", (0, 0), (-1, -1), 3.5 * mm),
+                ("TOPPADDING", (0, 0), (-1, -1), 2 * mm),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.4 * mm),
+            ]
+        )
+    )
+    return box
 
 
-def _build(story: list[Any], *, title: str) -> bytes:
+def _build(story: list[Any], *, title: str, report: dict) -> bytes:
+    candidate = report["candidate"].get("name") or "Candidate"
     output = io.BytesIO()
     document = SimpleDocTemplate(
         output,
         pagesize=A4,
-        leftMargin=18 * mm,
-        rightMargin=18 * mm,
-        topMargin=16 * mm,
-        bottomMargin=19 * mm,
-        title=title,
+        leftMargin=MARGIN,
+        rightMargin=MARGIN,
+        topMargin=TOP,
+        bottomMargin=BOTTOM,
+        title=f"{title}, {candidate}",
         author="Vivekium",
+        subject=f"{report['job']['title']}. {FOOTER}",
+        creator="Vivekium",
     )
-    document.build(story, onFirstPage=_footer, onLaterPages=_footer)
+    first, later = _page_decor(title, candidate)
+    document.build(story, onFirstPage=first, onLaterPages=later, canvasmaker=_Pages)
     return output.getvalue()
 
 
 def render_analysis_pdf(
     report: dict, bgv: dict, *, tenant_name: str, generated_at: datetime
 ) -> bytes:
-    """The full report, in the spec's fixed order. The Q and A has its own."""
+    """The full report, in the screen's order. The Q and A has its own."""
     title = "V-HINT Analysis"
     story = _header(report, title, tenant_name, generated_at) + _overall(report)
     for key in spec.PARAMETER_KEYS:
-        story += _parameter(report["parameters"][key])
+        story += _parameter(report["parameters"][key], bool(report["qa"].get(key)))
     if report["proof"]["attached"] and report["proof"]["note"]:
         story.append(_p(f"Proof reviewed: {report['proof']['note']}"))
     story += (
@@ -257,21 +540,29 @@ def render_analysis_pdf(
         + _join_stay(report.get(join_stay.SECTION_KEY))
         + _bgv(bgv)
     )
-    return _build(story, title=title)
+    return _build(story, title=title, report=report)
 
 
 def render_qa_pdf(report: dict, *, tenant_name: str, generated_at: datetime) -> bytes:
     """Each answer, per parameter, with its "V-HINT remark" (section 7)."""
     title = "Questions and answers"
     story = _header(report, title, tenant_name, generated_at)
+    answered = False
     for key in spec.PARAMETER_KEYS:
         rows = report["qa"].get(key) or []
-        if rows:
-            story.append(_p(spec.PARAMETER_LABELS[key], "section"))
+        if not rows:
+            continue
+        answered = True
+        parameter = report["parameters"].get(key) or {}
+        opening: list[Any] = [_Meter(parameter["grade"])] if parameter.get("grade") else []
+        story += _section(spec.PARAMETER_LABELS[key], *opening)
         for row in rows:
+            answer = _paras(row["answer"])
             story += [
-                _p(row["question"], "sub"),
-                _p(row["answer"]),
-                _p(f"V-HINT remark: {row['v_hint_remark']}", "meta"),
+                KeepTogether([_p(row["question"], "sub"), answer[0]]),
+                *answer[1:],
+                KeepTogether([_remark(row["v_hint_remark"]), Spacer(1, 2 * mm)]),
             ]
-    return _build(story, title=title)
+    if not answered:
+        story.append(_p("No answers are recorded for this analysis."))
+    return _build(story, title=title, report=report)

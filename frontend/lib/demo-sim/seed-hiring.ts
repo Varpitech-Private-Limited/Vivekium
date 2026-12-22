@@ -1,7 +1,10 @@
 // What the Company Workspace's hiring pages start with: the setup behind every
 // job, hiring decisions and employer checks. Everybody here is invented. It imports no actions, so `seed.ts` can use it safely.
 import type { JoinStayInputs } from "@/components/vhint/types";
-import type { Application, DemoEmail, Job } from "./types";
+import type { HiringTeamMember, PipelineStage } from "@/lib/types";
+// Used only inside functions, at seed time, so the import cycle with `seed.ts` is harmless.
+import { STAGE_NOTES, newAssessment } from "./seed";
+import { PARAMETERS, STAGES, type Application, type Candidate, type DemoEmail, type Grade, type Job, type Outcome, type Report, type Stage } from "./types";
 
 export const JOB_GRADES = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"] as const;
 export const BUCKETS = { must: "Must-have", nice: "Nice-to-have", behavioural: "Behavioural" } as const;
@@ -31,6 +34,40 @@ export interface JobSetup {
   skills: Record<Bucket, string[]>;
   skillsSaved: boolean;
   analysis: AnalysisSettings;
+  // What the product's job page edits beyond the demo's `Job`. Optional, so a
+  // demo saved before they existed still reads; the handlers fall back to the job.
+  jdMarkdown?: string;
+  experience?: [number | null, number | null];
+  pay?: [number | null, number | null];
+  workMode?: string | null;
+  location?: string | null;
+  hiringTeam?: HiringTeamMember[];
+  /** The job's own company sections; a missing one is the company profile's. */
+  sections?: Partial<Record<"about_company" | "work_life" | "benefits", string>>;
+  closedReason?: string | null;
+  /** A renewed posting runs 30 days from here instead of from `publishedAt`. */
+  renewedAt?: string | null;
+  dispute?: { reason: string; at: string } | null;
+}
+
+/** A colleague's opinion on one application (Team review). */
+export interface TeamReview {
+  id: string;
+  reviewerId: string;
+  reviewerName: string;
+  rating: "pass" | "hold" | "reject";
+  remarks: string;
+  rewritten: string | null;
+  at: string;
+  updatedAt: string;
+}
+
+/** One move in the product's finer pipeline, kept beside the demo's five stages. */
+export interface PipelineMove {
+  status: PipelineStage;
+  at: string;
+  remarks: string | null;
+  by: string;
 }
 
 export interface EmploymentCheck {
@@ -46,6 +83,8 @@ export interface EmploymentCheck {
   answeredAt: string | null;
   /** True is confirmed, false is cannot confirm. */
   answers: Record<string, boolean>;
+  /** The hiring team's own conclusion, recorded after reading the reply. */
+  decision?: { verified: boolean; note: string | null; by: string; at: string } | null;
 }
 
 export interface HiringState {
@@ -53,6 +92,18 @@ export interface HiringState {
   /** The hiring manager's decision on an analysis, by application id. */
   decisions: Record<string, { choice: string; reason: string; by: string; at: string }>;
   checks: EmploymentCheck[];
+  // The Candidates page's own records, by application id. Optional, so a demo
+  // saved before them still reads.
+  /** The product's finer stage, while it agrees with the demo stage. */
+  statuses?: Record<string, PipelineStage>;
+  moves?: Record<string, PipelineMove[]>;
+  /** How the candidate reached the job, when not by applying. */
+  sources?: Record<string, "sourced" | "databank">;
+  reviews?: Record<string, TeamReview[]>;
+  /** When an invitation to apply went to a sourced candidate. */
+  applyInvites?: Record<string, string>;
+  /** When AI Matching last ran, by job id. */
+  matchRuns?: Record<string, string>;
 }
 
 export const newAnalysis = (): AnalysisSettings => ({
@@ -85,7 +136,68 @@ const FLEET: Job = {
   },
 };
 
-export const hiringJobs = (ago: Ago): Job[] => [{ ...structuredClone(FLEET), postedAt: ago(3) }];
+type MoreJob = Omit<Job, "companyId" | "status" | "postedAt"> & { status: Job["status"]; age: number };
+
+/** Northwind's other jobs, so every status a job can be in has an example. */
+const MORE_JOBS: MoreJob[] = [
+  {
+    id: "job-qa", title: "QA Engineer", department: "Engineering", location: "Pune", mode: "Hybrid", family: "engineering", status: "Open", age: 7,
+    jd: {
+      description: "Make sure every release of the warehouse apps does what it says, and that a failed check is found before a customer finds it.",
+      responsibilities: ["Write and keep the automated checks for each release", "Test the API contracts between teams", "Report defects with the steps to see them"],
+      education: "Degree or equivalent experience", experience_years: "2 to 5 years", skills: ["Test automation", "API testing", "Playwright"],
+    },
+  },
+  {
+    id: "job-ops", title: "Operations Planner", department: "Planning", location: "Chennai", mode: "Office", family: "data", status: "Open", age: 33,
+    jd: {
+      description: "Plan the daily routes and shifts for the delivery teams, and explain the plan to the people who run it.",
+      responsibilities: ["Build the next day's route plan", "Forecast the volume for each depot", "Agree changes with the depot leads"],
+      education: "Degree in a numerate subject", experience_years: "2 to 6 years", skills: ["Route planning", "Forecasting", "SQL"],
+    },
+  },
+  {
+    id: "job-devops", title: "Site Reliability Engineer", department: "Engineering", location: "Bengaluru", mode: "Hybrid", family: "engineering", status: "Closed", age: 45,
+    jd: {
+      description: "Keep the services the warehouses depend on running, and make each recovery faster than the last.",
+      responsibilities: ["Run the on-call rota with the service teams", "Automate the recovery steps", "Write the review after each incident"],
+      education: "Degree or equivalent experience", experience_years: "4 to 8 years", skills: ["AWS", "Observability", "Incident response"],
+    },
+  },
+  {
+    id: "job-accounts", title: "Accounts Executive", department: "Finance", location: "Bengaluru", mode: "Office", family: "finance", status: "Closed", age: 26,
+    jd: {
+      description: "Keep supplier payments and the monthly reconciliation accurate and on time.",
+      responsibilities: ["Process supplier invoices and payments", "Reconcile the bank accounts each month", "Prepare the GST returns with the controller"],
+      education: "B.Com or equivalent", experience_years: "1 to 4 years", skills: ["Accounts payable", "Reconciliation", "GST"],
+    },
+  },
+  {
+    id: "job-talent", title: "Talent Partner", department: "People", location: "Bengaluru", mode: "Hybrid", family: "people", status: "Closed", age: 70,
+    jd: {
+      description: "Run hiring for the engineering teams, from the first conversation to the first day.",
+      responsibilities: ["Agree each role's needs with the hiring manager", "Keep every candidate informed", "Report on how hiring is going"],
+      education: "Any degree", experience_years: "3 to 7 years", skills: ["Sourcing", "Interviewing", "Stakeholder updates"],
+    },
+  },
+  {
+    id: "job-payroll", title: "Payroll Specialist", department: "Finance", location: "Bengaluru", mode: "Office", family: "finance", status: "Draft", age: 6,
+    jd: {
+      description: "Run the monthly payroll for every Northwind employee, accurately and on the same day each month.",
+      responsibilities: ["Run and check the monthly payroll", "Answer employees' pay questions", "Keep statutory filings on time"],
+      education: "B.Com or equivalent", experience_years: "2 to 5 years", skills: ["Payroll", "Statutory compliance", "Excel"],
+    },
+  },
+  {
+    id: "job-mobile", title: "Mobile Engineer", department: "Engineering", location: "Bengaluru", mode: "Hybrid", family: "engineering", status: "Draft", age: 8,
+    jd: { description: "", responsibilities: [], education: "", experience_years: "3 to 6 years", skills: ["Kotlin", "Offline sync"] },
+  },
+];
+
+export const hiringJobs = (ago: Ago): Job[] => [
+  { ...structuredClone(FLEET), postedAt: ago(5) },
+  ...MORE_JOBS.map(({ age, ...job }) => ({ ...structuredClone(job), companyId: "co-northwind", postedAt: ago(age) })),
+];
 
 const OUTCOMES = [
   "Settlement runs without a manual step",
@@ -130,7 +242,7 @@ function fleetSetup(): JobSetup {
 function backendSetup(job: Job): JobSetup {
   return {
     ...liveSetup(job),
-    grade: "Junior",
+    grade: "Managerial",
     reportingTo: "Engineering Manager",
     skills: { must: ["Python", "PostgreSQL", "System design"], nice: ["Event queues"], behavioural: ["Ownership", "Clear writing"] },
     analysis: {
@@ -151,6 +263,24 @@ function liveSetup(job: Job): JobSetup {
   };
 }
 
+/** Facts about one finished analysis that the report states beside the grades. */
+export interface ReportFacts {
+  documents?: { pan: string; aadhaar: string; pf_uan: string };
+  /** The note on a proof the candidate attached and talked through. */
+  proof?: string;
+  /** The candidate's top three stay drivers, by key, in the order they named them. */
+  drivers?: string[];
+}
+
+/** By application id, as each written analysis in lib/demo-backend/content states them. */
+export const REPORT_FACTS: Record<string, ReportFacts> = {
+  "app-anaya-trainee": { documents: { pan: "Yes", aadhaar: "Yes", pf_uan: "No" }, proof: "Consistent with the candidate's account.", drivers: ["learning", "growth", "scope"] },
+  "app-farhan-head-eng": { drivers: ["scope", "learning", "growth"] },
+  "app-radhika-cfo": { drivers: ["scope", "growth", "manager_style"] },
+  "app-john-platform": { drivers: ["scope", "growth", "manager_style"] },
+  "app-kiran-backend": { drivers: ["growth", "learning", "manager_style"] },
+};
+
 export const CHECK_ITEMS = [
   { key: "period", label: "The employment period stated is accurate.", required: true },
   { key: "title", label: "The job title stated is accurate.", required: true },
@@ -166,6 +296,19 @@ export function hiringSeed(jobs: Job[], ago: Ago): HiringState {
   const backend = jobs.find((job) => job.id === "job-backend");
   if (backend) setups[backend.id] = backendSetup(backend);
   setups["job-fleet"] = fleetSetup();
+  for (const job of hiringJobs(ago).slice(1)) setups[job.id] = moreSetup(job, ago);
+  if (setups["job-backend"]) {
+    setups["job-backend"].hiringTeam = [
+      { role: "recruiter", name: "Arjun Sample", email: "arjun.sample@northwind.example" },
+      { role: "hiring_manager", name: "Divya Sample", email: "divya.sample@northwind.example" },
+      { role: "hr_head", name: "Meera Sample", email: "meera.sample@northwind.example" },
+      { role: "functional_head", name: "Rahul Sample", email: "rahul.sample@northwind.example" },
+    ];
+    setups["job-backend"].pay = [2400000, 3600000];
+  }
+  seedAgo = ago;
+  const all = { period: true, title: true, pay: true, third_party: true, education: true, address: true, rehire: true };
+  const decided = (verified: boolean, days: number, note: string | null = null) => ({ verified, note, by: "Meera Sample", at: ago(days) });
   return {
     setups,
     decisions: {},
@@ -173,9 +316,100 @@ export function hiringSeed(jobs: Job[], ago: Ago): HiringState {
       {
         id: "check-jane-1", token: "check-jane-1", candidateId: "cand-jane", employer: "Juniper Sample Software", title: "Backend Engineer", from: "Jan 2023", to: "Present", hrEmail: "hr@juniper-sample-software.example", sentAt: ago(2), answeredAt: ago(1),
         answers: { period: true, title: true, pay: true, third_party: true, education: true, address: false, rehire: true },
+        decision: decided(true, 1, "Confirmed by the HR team. Address proof was not checked there, which we accept."),
       },
       { id: "check-jane-2", token: "check-jane-2", candidateId: "cand-jane", employer: "Birch Example Labs", title: "Software Engineer", from: "Jul 2020", to: "Dec 2022", hrEmail: "hr@birch-example-labs.example", sentAt: ago(2), answeredAt: null, answers: {} },
+      // One of each state: confirmed, not confirmed, answered and waiting for the team, started but not sent.
+      { id: "check-anita-1", token: "check-anita-1", candidateId: "cand-anita", employer: "Maple Example Tech", title: "Backend Engineer", from: "Mar 2021", to: "Present", hrEmail: "hr@maple-example-tech.example", sentAt: ago(5), answeredAt: ago(3), answers: { ...all }, decision: decided(true, 2) },
+      {
+        id: "check-anita-2", token: "check-anita-2", candidateId: "cand-anita", employer: "Pine Sample Systems", title: "Software Engineer", from: "Jul 2018", to: "Feb 2021", hrEmail: "hr@pine-sample-systems.example", sentAt: ago(5), answeredAt: ago(2),
+        answers: { ...all, title: false, rehire: false }, decision: decided(false, 1, "The employer records the title as Associate Engineer."),
+      },
+      { id: "check-harsh-1", token: "check-harsh-1", candidateId: "cand-harsh", employer: "Willow Example Apps", title: "Backend Developer", from: "Aug 2020", to: "Present", hrEmail: "hr@willow-example-apps.example", sentAt: ago(4), answeredAt: ago(1), answers: { ...all } },
+      { id: "check-farid-1", token: "check-farid-1", candidateId: "cand-farid", employer: "Oak Sample Software", title: "Senior Software Engineer", from: "Jan 2020", to: "Present", hrEmail: "hr@oak-sample-software.example", sentAt: "", answeredAt: null, answers: {} },
+      { id: "check-rekha-1", token: "check-rekha-1", candidateId: "cand-rekha", employer: "Elm Example Traders", title: "Accounts Assistant", from: "Jun 2021", to: "Present", hrEmail: "hr@elm-example-traders.example", sentAt: ago(12), answeredAt: ago(10), answers: { ...all }, decision: decided(true, 9) },
+      { id: "check-rekha-2", token: "check-rekha-2", candidateId: "cand-rekha", employer: "Fig Sample Distributors", title: "Accounts Trainee", from: "Jul 2019", to: "May 2021", hrEmail: "hr@fig-sample-distributors.example", sentAt: ago(12), answeredAt: ago(9), answers: { ...all }, decision: decided(true, 9) },
     ],
+    statuses: {
+      "app-anita-backend": "shortlisted",
+      "app-farid-backend": "interview_scheduled",
+      "app-grace-backend": "interview_completed",
+      "app-harsh-backend": "offer_extended",
+      "app-manav-backend": "hold",
+      "app-vani-backend": "sourced",
+      "app-yash-backend": "sourced",
+      "app-lata-data": "shortlisted",
+      "app-nisha-qa": "interview_scheduled",
+      "app-suraj-ops": "hold",
+      "app-tanya-ops": "shortlisted",
+      "app-pranav-devops": "offer_extended",
+    },
+    moves: {
+      "app-anita-backend": [{ status: "shortlisted", at: ago(2), remarks: null, by: "Arjun Sample" }],
+      "app-farid-backend": [
+        { status: "shortlisted", at: ago(4), remarks: null, by: "Arjun Sample" },
+        { status: "interview_scheduled", at: ago(2), remarks: "First round with Divya on Thursday.", by: "Arjun Sample" },
+      ],
+      "app-grace-backend": [
+        { status: "shortlisted", at: ago(6), remarks: null, by: "Arjun Sample" },
+        { status: "interview_scheduled", at: ago(4), remarks: null, by: "Arjun Sample" },
+        { status: "interview_completed", at: ago(1), remarks: "Notes are with Divya.", by: "Divya Sample" },
+      ],
+      "app-harsh-backend": [
+        { status: "shortlisted", at: ago(8), remarks: null, by: "Arjun Sample" },
+        { status: "interview_scheduled", at: ago(6), remarks: null, by: "Arjun Sample" },
+        { status: "interview_completed", at: ago(4), remarks: null, by: "Divya Sample" },
+        { status: "offer_extended", at: ago(1), remarks: "Offer letter sent by email.", by: "Meera Sample" },
+      ],
+      "app-manav-backend": [{ status: "hold", at: ago(2), remarks: "Waiting for the second Backend opening to be approved.", by: "Arjun Sample" }],
+      "app-lata-data": [{ status: "shortlisted", at: ago(2), remarks: null, by: "Arjun Sample" }],
+      "app-nisha-qa": [
+        { status: "shortlisted", at: ago(3), remarks: null, by: "Arjun Sample" },
+        { status: "interview_scheduled", at: ago(1), remarks: "Practical round on Monday.", by: "Arjun Sample" },
+      ],
+      "app-suraj-ops": [{ status: "hold", at: ago(5), remarks: "The Chennai depot plan is being redrawn first.", by: "Divya Sample" }],
+      "app-tanya-ops": [{ status: "shortlisted", at: ago(4), remarks: null, by: "Arjun Sample" }],
+      "app-pranav-devops": [
+        { status: "shortlisted", at: ago(20), remarks: null, by: "Arjun Sample" },
+        { status: "offer_extended", at: ago(12), remarks: null, by: "Meera Sample" },
+      ],
+    },
+    sources: { "app-vani-backend": "databank", "app-yash-backend": "sourced", "app-kunal-frontend": "databank" },
+    applyInvites: { "app-yash-backend": ago(1) },
+    matchRuns: Object.fromEntries(["job-backend", "job-frontend", "job-data", "job-qa", "job-ops", "job-devops", "job-accounts", "job-talent"].map((id) => [id, ago(1)])),
+    reviews: {
+      "app-jane-backend": [
+        { id: "review-jane-1", reviewerId: "p-manager", reviewerName: "Divya Sample", rating: "pass", remarks: "Clear on how she designs and runs a service. Worth a second round on leading across teams.", rewritten: null, at: ago(2), updatedAt: ago(2) },
+        { id: "review-jane-2", reviewerId: "p-recruiter", reviewerName: "Arjun Sample", rating: "hold", remarks: "Strong, but her notice period needs confirming first.", rewritten: null, at: ago(1), updatedAt: ago(1) },
+      ],
+      "app-anita-backend": [
+        { id: "review-anita-1", reviewerId: "p-manager", reviewerName: "Divya Sample", rating: "pass", remarks: "Good examples of PostgreSQL work under load.", rewritten: "Gave good, specific examples of PostgreSQL work under load.", at: ago(2), updatedAt: ago(2) },
+      ],
+    },
+  };
+}
+
+/** Where seed time starts, for `withAnswers`, which `seed.ts` calls without it. createSeed is synchronous, so this is never stale. */
+let seedAgo: Ago = (days, hours = 0) => new Date(Date.now() - days * 86_400_000 - hours * 3_600_000).toISOString();
+
+function moreSetup(job: Job, ago: Ago): JobSetup {
+  const live = liveSetup(job);
+  const grade = { "job-qa": "Junior", "job-ops": "Junior", "job-devops": "Managerial", "job-accounts": "Entry Level", "job-talent": "Junior", "job-payroll": "Junior", "job-mobile": "Junior" }[job.id] ?? "Junior";
+  if (job.status === "Draft") {
+    return {
+      ...newSetup(), grade, reportingTo: job.department === "Finance" ? "Finance Controller" : "Engineering Manager",
+      skills: { must: job.jd.skills.slice(0, 2), nice: job.jd.skills.slice(2), behavioural: [] },
+      analysis: { ...newAnalysis(), grade, workMode: live.analysis.workMode, location: job.location },
+    };
+  }
+  const closed = { "job-accounts": [3, null, "Requirement met: one person has joined, and the second opening was cancelled."], "job-talent": [40, 30, "Filled."] } as Record<string, [number, number | null, string]>;
+  const [closedDays, archivedDays, reason] = closed[job.id] ?? [null, null, null];
+  return {
+    ...live, grade, reportingTo: { "job-qa": "Engineering Manager", "job-ops": "Head of Planning", "job-devops": "Head of Engineering", "job-accounts": "Finance Controller", "job-talent": "HR Head" }[job.id] ?? "",
+    closedAt: closedDays === null ? null : ago(closedDays),
+    archivedAt: archivedDays === null ? null : ago(archivedDays),
+    closedReason: reason,
+    skills: { must: [...job.jd.skills], nice: [], behavioural: ["Clear writing", "Ownership"] },
   };
 }
 
@@ -197,13 +431,197 @@ export function withAnswers(applications: Application[]): Application[] {
       "Is there anything that could stop you from joining?": "",
     };
   }
-  return applications;
+  return [...applications, ...northwindApplications(seedAgo)];
+}
+
+// Northwind's candidates ---------------------------------------------------------
+
+type Role = [company: string, title: string, from: string, to: string, work: string];
+
+function sample(id: string, name: string, headline: string, city: string, skills: string[], roles: Role[], notice: string, degree: string): Candidate {
+  const slug = name.toLowerCase().replace(/ /g, "-");
+  return {
+    id,
+    profile: {
+      name,
+      headline,
+      email: `${slug.replace("-", ".")}@example.com`,
+      phone: "+91 90000 00000",
+      city,
+      summary: `${headline} based in ${city}. ${roles[0]?.[4] ?? ""} Sample profile.`.replace(/\s+/g, " "),
+      experience: roles.map(([company, title, from, to, work]) => ({ company, title, location: city, from, to, work })),
+      education: [{ degree, school: "Sample Institute of Technology", from: "2012", to: "2016" }],
+      skills,
+      projects: [],
+      preferences: {
+        currentSalary: "Shared at offer stage", expectedSalary: "Open to discuss", noticePeriod: notice, workMode: "Hybrid", shift: "Day shift", searchStatus: "Actively looking", verification: "Yes",
+      },
+      resume: { fileName: `${slug}-resume.pdf`, updatedAt: "" },
+    },
+  };
+}
+
+const NORTHWIND_PEOPLE: Candidate[] = [
+  sample("cand-anita", "Anita Example", "Backend Engineer", "Bengaluru", ["Python", "PostgreSQL", "System design", "Event queues"], [
+    ["Maple Example Tech", "Backend Engineer", "Mar 2021", "Present", "Runs the PostgreSQL-backed billing service and its Python workers."],
+    ["Pine Sample Systems", "Software Engineer", "Jul 2018", "Feb 2021", "Built order APIs and their system design reviews."],
+  ], "Maximum of 30 Days", "B.Tech, Computer Science"),
+  sample("cand-farid", "Farid Example", "Senior Software Engineer", "Hyderabad", ["Python", "PostgreSQL", "System design"], [
+    ["Oak Sample Software", "Senior Software Engineer", "Jan 2020", "Present", "Leads the Python services for shipment tracking."],
+    ["Ash Example Labs", "Software Engineer", "Jun 2016", "Dec 2019", "Wrote reporting jobs on PostgreSQL."],
+  ], "Maximum of 60 Days", "B.E., Information Technology"),
+  sample("cand-grace", "Grace Example", "Software Engineer", "Pune", ["Go", "PostgreSQL", "System design"], [
+    ["Cypress Sample Cloud", "Software Engineer", "May 2019", "Present", "Builds Go services and owns their PostgreSQL schemas."],
+  ], "Maximum of 30 Days", "B.Tech, Electronics"),
+  sample("cand-harsh", "Harsh Example", "Backend Developer", "Noida", ["Python", "PostgreSQL", "Django"], [
+    ["Willow Example Apps", "Backend Developer", "Aug 2020", "Present", "Builds Django and Python services on PostgreSQL."],
+    ["Spruce Sample Media", "Junior Developer", "Jul 2018", "Jul 2020", "Maintained internal tools."],
+  ], "Immediate", "B.Sc, Computer Science"),
+  sample("cand-isha", "Isha Example", "Frontend Engineer", "Bengaluru", ["TypeScript", "React", "Accessibility"], [
+    ["Hazel Example Health", "Frontend Engineer", "Feb 2021", "Present", "Builds accessible React screens in TypeScript for clinic staff."],
+  ], "Maximum of 30 Days", "B.Des, Interaction Design"),
+  sample("cand-kunal", "Kunal Example", "UI Developer", "Mumbai", ["React", "CSS"], [
+    ["Laurel Sample Retail", "UI Developer", "Sep 2020", "Present", "Builds React storefront pages."],
+  ], "Maximum of 90 Days", "B.Sc, Information Technology"),
+  sample("cand-lata", "Lata Example", "Data Analyst", "Chennai", ["SQL", "Dashboards", "Clear writing"], [
+    ["Rowan Example Logistics", "Data Analyst", "Apr 2021", "Present", "Writes the SQL behind the daily depot dashboards and explains them in plain words."],
+  ], "Maximum of 30 Days", "B.Sc, Statistics"),
+  sample("cand-manav", "Manav Example", "Business Analyst", "Chennai", ["SQL", "Excel", "Python"], [
+    ["Alder Sample Finance", "Business Analyst", "Jun 2020", "Present", "Builds Excel and SQL reports for the sales team."],
+  ], "Maximum of 60 Days", "B.Com"),
+  sample("cand-nisha", "Nisha Example", "QA Engineer", "Pune", ["Test automation", "Playwright", "API testing"], [
+    ["Juniper Example Payments", "QA Engineer", "Jan 2021", "Present", "Owns the Playwright test automation and API testing for the payments app."],
+  ], "Maximum of 30 Days", "B.E., Computer Engineering"),
+  sample("cand-pranav", "Pranav Example", "Site Reliability Engineer", "Bengaluru", ["AWS", "Observability", "Incident response", "Python"], [
+    ["Sequoia Sample Cloud", "Site Reliability Engineer", "Mar 2020", "Present", "Runs AWS infrastructure, observability and incident response for the platform."],
+  ], "Maximum of 60 Days", "B.Tech, Computer Science"),
+  sample("cand-rekha", "Rekha Example", "Accounts Assistant", "Bengaluru", ["Accounts payable", "Reconciliation", "GST"], [
+    ["Elm Example Traders", "Accounts Assistant", "Jun 2021", "Present", "Handles accounts payable, GST filings and bank reconciliation."],
+    ["Fig Sample Distributors", "Accounts Trainee", "Jul 2019", "May 2021", "Supported the monthly close."],
+  ], "Immediate", "B.Com"),
+  sample("cand-suraj", "Suraj Example", "Operations Planner", "Chennai", ["Route planning", "Forecasting", "SQL"], [
+    ["Banyan Example Freight", "Operations Planner", "Oct 2019", "Present", "Builds route planning and volume forecasting for six depots."],
+  ], "Maximum of 60 Days", "B.E., Industrial Engineering"),
+  sample("cand-tanya", "Tanya Example", "Planning Analyst", "Chennai", ["Forecasting", "Excel", "Route planning"], [
+    ["Cedar Example Foods", "Planning Analyst", "Jan 2022", "Present", "Prepares the weekly forecasting and route planning packs."],
+  ], "Maximum of 30 Days", "BBA"),
+  sample("cand-uday", "Uday Example", "Software Engineer", "Kolkata", ["Java", "Spring"], [
+    ["Teak Sample Infotech", "Software Engineer", "Jul 2019", "Present", "Builds Java and Spring services."],
+  ], "Maximum of 90 Days", "MCA"),
+  sample("cand-vani", "Vani Example", "Backend Engineer", "Bengaluru", ["Python", "System design"], [
+    ["Poplar Example Labs", "Backend Engineer", "Feb 2022", "Present", "Writes Python services and their system design notes."],
+  ], "Maximum of 30 Days", "B.Tech, Computer Science"),
+  sample("cand-yash", "Yash Example", "Database Engineer", "Hyderabad", ["PostgreSQL", "Performance tuning"], [
+    ["Magnolia Sample Data", "Database Engineer", "Aug 2019", "Present", "Tunes PostgreSQL for high-volume reporting."],
+  ], "Maximum of 60 Days", "B.Tech, Information Technology"),
+];
+
+/** Northwind's sample candidates, with resumes dated from seed time. */
+export const hiringCandidates = (ago: Ago): Candidate[] =>
+  NORTHWIND_PEOPLE.map((person, index) => {
+    const copy = structuredClone(person);
+    copy.profile.resume = { fileName: copy.profile.resume?.fileName ?? "resume.pdf", updatedAt: ago(10 + index) };
+    return copy;
+  });
+
+const NOTES = [
+  "Gave worked examples for the skills this role needs first.",
+  "Described how the work fits with the teams around it.",
+  "Connected the work to what the company is trying to do.",
+  "Explained how success was judged and what changed as a result.",
+];
+
+function report(overall: Grade, summary: string, grades: Grade[]): Report {
+  return {
+    overall,
+    summary,
+    parameters: Object.fromEntries(PARAMETERS.map((name, i) => [name, { grade: grades[i], note: NOTES[i] }])) as Report["parameters"],
+  };
+}
+
+const STRONG = () => report("High", "Specific answers drawn from their own work, with the trade-offs said out loud.", ["Very High", "High", "High", "Medium"]);
+const STEADY = () => report("Medium", "Knows the work well; some answers stayed general where an example would have helped.", ["High", "Medium", "Medium", "Medium"]);
+const TOP = () => report("Very High", "Every answer came with a real example and a result they could show.", ["Very High", "Very High", "High", "Very High"]);
+
+function northwindApplications(ago: Ago): Application[] {
+  const app = (id: string, jobId: string, candidateId: string, stage: Stage, age: number, outcome: Outcome | null = null, result: Report | null = null): Application => {
+    const reached = STAGES.slice(0, STAGES.indexOf(stage) + 1);
+    return {
+      id, jobId, candidateId, stage, outcome, appliedAt: ago(age),
+      history: reached.map((name, i) => ({
+        stage: name,
+        at: i === 0 ? ago(age) : ago(Math.max(age - i * 2, 0), reached.length - i),
+        note: name === "Closed" && outcome === "Selected" ? "You were selected for this role." : STAGE_NOTES[name],
+      })),
+      assessment: {
+        ...newAssessment(),
+        status: result ? "complete" : stage === "Action needed" ? "invited" : "not invited",
+        consentedAt: result ? ago(Math.max(age - 3, 0)) : null,
+        reportDownload: Boolean(result),
+        report: result,
+      },
+    };
+  };
+  const inProgress = app("app-pranav-backend", "job-backend", "cand-pranav", "Action needed", 3);
+  inProgress.assessment = {
+    ...inProgress.assessment, status: "in progress", consentedAt: ago(0, 2),
+    turns: [{ topic: 0, kind: "main", question: "Tell me about a service you built that other people depended on. What did it do, and what was your part in it?", answer: "I run the alerting for our payment services. I set up the dashboards and the on-call rota, and I wrote the first recovery scripts." }],
+  };
+  return [
+    app("app-anita-backend", "job-backend", "cand-anita", "Decision", 9, null, TOP()),
+    app("app-farid-backend", "job-backend", "cand-farid", "Decision", 10, null, STRONG()),
+    app("app-grace-backend", "job-backend", "cand-grace", "Decision", 12, null, STEADY()),
+    app("app-harsh-backend", "job-backend", "cand-harsh", "Decision", 14, null, STRONG()),
+    app("app-manav-backend", "job-backend", "cand-manav", "Decision", 8, null, STEADY()),
+    app("app-uday-backend", "job-backend", "cand-uday", "Closed", 7, "Not proceeding"),
+    app("app-vani-backend", "job-backend", "cand-vani", "Applied", 2),
+    app("app-yash-backend", "job-backend", "cand-yash", "Applied", 3),
+    inProgress,
+    app("app-isha-frontend", "job-frontend", "cand-isha", "Action needed", 6),
+    app("app-kunal-frontend", "job-frontend", "cand-kunal", "Applied", 2),
+    app("app-lata-data", "job-data", "cand-lata", "Decision", 9, null, STRONG()),
+    app("app-manav-data", "job-data", "cand-manav", "Applied", 2),
+    app("app-suraj-data", "job-data", "cand-suraj", "Closed", 8, "Not proceeding"),
+    app("app-nisha-qa", "job-qa", "cand-nisha", "Decision", 6, null, TOP()),
+    app("app-kunal-qa", "job-qa", "cand-kunal", "Action needed", 4),
+    app("app-uday-qa", "job-qa", "cand-uday", "Applied", 1),
+    app("app-suraj-ops", "job-ops", "cand-suraj", "Decision", 30, null, STEADY()),
+    app("app-tanya-ops", "job-ops", "cand-tanya", "Decision", 31, null, STRONG()),
+    app("app-manav-ops", "job-ops", "cand-manav", "Applied", 29),
+    app("app-pranav-devops", "job-devops", "cand-pranav", "Decision", 40, null, TOP()),
+    app("app-grace-devops", "job-devops", "cand-grace", "Closed", 42, "Not proceeding"),
+    app("app-rekha-accounts", "job-accounts", "cand-rekha", "Closed", 24, "Selected", STRONG()),
+    app("app-harsh-accounts", "job-accounts", "cand-harsh", "Closed", 22, "Not proceeding"),
+    app("app-tanya-talent", "job-talent", "cand-tanya", "Closed", 65, "Selected", STEADY()),
+  ];
 }
 
 /** The email behind one employer check. */
 export const hiringEmails = (ago: Ago): DemoEmail[] => [
   {
     id: "e-check-jane", template: "employment_check", to: "hr@birch-example-labs.example", toName: "Birch Example Labs HR", from: "Northwind Example Pvt Ltd", at: ago(2), read: false,
-    data: { company: "Northwind Example Pvt Ltd", candidate: "Jane Roe", candidateId: "cand-jane", employer: "Birch Example Labs", link: "/demo-sim/verify-employment/check-jane-2" },
+    data: { company: "Northwind Example Pvt Ltd", candidate: "Jane Roe", candidateId: "cand-jane", employer: "Birch Example Labs", link: "/verify-employment/check-jane-2" },
   },
+  ...northwindEmails(ago),
 ];
+
+/** What Northwind's candidates were sent as their applications moved. */
+function northwindEmails(ago: Ago): DemoEmail[] {
+  const northwind = "Northwind Example Pvt Ltd";
+  const mail = (id: string, template: DemoEmail["template"], who: string, role: string, application: string, age: number, extra: Record<string, string> = {}): DemoEmail => {
+    const person = NORTHWIND_PEOPLE.find((item) => item.id === who)?.profile;
+    return { id, template, to: person?.email ?? "", toName: person?.name ?? "", from: northwind, at: ago(age, 2), read: true, data: { company: northwind, role, application, ...extra } };
+  };
+  return [
+    mail("e-nw-isha", "candidate_action_needed", "cand-isha", "Frontend Engineer", "app-isha-frontend", 5),
+    mail("e-nw-kunal-qa", "candidate_action_needed", "cand-kunal", "QA Engineer", "app-kunal-qa", 3),
+    mail("e-nw-pranav", "candidate_action_needed", "cand-pranav", "Senior Backend Engineer", "app-pranav-backend", 2),
+    mail("e-nw-uday", "candidate_closed", "cand-uday", "Senior Backend Engineer", "app-uday-backend", 6, { outcome: "Not proceeding" }),
+    mail("e-nw-rekha", "candidate_closed", "cand-rekha", "Accounts Executive", "app-rekha-accounts", 4, { outcome: "Selected" }),
+
+    {
+      id: "e-check-harsh", template: "employment_check", to: "hr@willow-example-apps.example", toName: "Willow Example Apps HR", from: northwind, at: ago(4), read: true,
+      data: { company: northwind, candidate: "Harsh Example", candidateId: "cand-harsh", employer: "Willow Example Apps", link: "/verify-employment/check-harsh-1" },
+    },
+  ];
+}

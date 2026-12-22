@@ -21,7 +21,7 @@ export default function AllEmailsPage() {
           description="Each message the product has sent in this demo, to candidates and staff."
           actions={
             <Button asChild variant="outline">
-              <Link href="/demo-sim">Back to portals</Link>
+              <Link href="/">Back to the demo home</Link>
             </Button>
           }
         >

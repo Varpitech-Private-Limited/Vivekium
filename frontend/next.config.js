@@ -300,6 +300,7 @@ const nextConfig = {
         has: [{ type: "header", key: "x-viewer-host", value: "demo.vivekium.com" }],
         headers: demoHeaders,
       },
+      { source: "/:path*", has: [{ type: "host", value: "demo.localhost" }], headers: demoHeaders },
       { source: "/demo-sim/:path*", headers: demoHeaders },
       { source: "/demo/:path+", headers: demoHeaders },
     );

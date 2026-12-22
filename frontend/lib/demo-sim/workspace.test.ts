@@ -313,8 +313,8 @@ describe("the other pages", () => {
     expect(renderedRole()).toBe("Founder");
     acceptInvite(s, founder.id);
     expect(s.personas.at(-1)?.role).toBe("Founder");
-    expect(companyHome(s, founder.id)).toBe("/demo-sim/company/leadership");
-    expect(companyHome(s, OWNER)).toBe("/demo-sim/company");
+    expect(companyHome(s, founder.id)).toBe("/org/leadership");
+    expect(companyHome(s, OWNER)).toBe("/org");
     expect(() => inviteStaff(s, OWNER, invite({ email: "cfo@northwind.example", role: "functional_head", roleTitle: "CFO" }))).toThrow(/department/);
     expect(() => inviteStaff(s, OWNER, invite({ email: "b@northwind.example", roleTitle: "company owner" }))).toThrow(/already a role here/);
     editStaff(s, OWNER, founder.id, values(founder.id, { roleTitle: "Chairman" }));

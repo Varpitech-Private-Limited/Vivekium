@@ -313,7 +313,7 @@ const LEADERS: CompanyRole[] = [...LEADERSHIP_ROLES];
 
 /** Where somebody lands: a leader on the one page they write, everybody else on the overview. */
 export const companyHome = (s: DemoState, id: string) =>
-  holds(findStaff(s, id), "author_leadership_intelligence") ? "/demo-sim/company/leadership" : "/demo-sim/company";
+  holds(findStaff(s, id), "author_leadership_intelligence") ? "/org/leadership" : "/org";
 
 /** Whether `actor` may change `target`: strictly below, and a leader only by the Company Owner. */
 export const manages = (actor: StaffMember, target: StaffMember) =>

@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Building2, Handshake, Mail, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
 
 import { Logo } from "@/components/brand";
@@ -11,27 +10,27 @@ import { Button } from "@/components/ui/button";
 import { update, useDemo, useLoaded } from "@/lib/demo-sim/store";
 import type { Persona, Portal } from "@/lib/demo-sim/types";
 import { companyHome } from "@/lib/demo-sim/workspace";
+import { HOME, signIn } from "@/lib/demo-backend/session";
 
-const PORTALS: { portal: Portal; title: string; about: string; icon: LucideIcon; href: string }[] = [
-  { portal: "candidate", title: "Candidate", about: "Find a job, apply, take the assessment and follow the result.", icon: UserRound, href: "/demo-sim/candidate" },
-  { portal: "company", title: "Company Workspace", about: "See the jobs, the applicants and the emails from each role in a hiring team.", icon: Building2, href: "/demo-sim/company" },
-  { portal: "bd", title: "Business Development", about: "Find companies that are hiring and follow each one to a signed agreement.", icon: Handshake, href: "/demo-sim/bd" },
-  { portal: "provider", title: "Provider", about: "Look across every customer workspace on the platform.", icon: ShieldCheck, href: "/demo-sim/provider" },
+const PORTALS: { portal: Portal; title: string; about: string; icon: LucideIcon }[] = [
+  { portal: "candidate", title: "Candidate", about: "Find a job, apply, take the assessment and follow the result.", icon: UserRound },
+  { portal: "company", title: "Company Workspace", about: "See the jobs, the applicants and the emails from each role in a hiring team.", icon: Building2 },
+  { portal: "bd", title: "Business Development", about: "Find companies that are hiring and follow each one to a signed agreement.", icon: Handshake },
+  { portal: "provider", title: "Provider", about: "Look across every customer workspace on the platform.", icon: ShieldCheck },
 ];
 
 export default function DemoHub() {
   const state = useDemo();
   const loaded = useLoaded();
-  const router = useRouter();
 
-  const enter = (persona: Persona, href: string) => {
-    const signedOut = persona.portal === "candidate" && !state.candidates.some((c) => c.id === persona.id);
-    if (!signedOut) {
-      update((draft) => {
-        draft.session[persona.portal] = persona.id;
-      });
-    }
-    router.push(signedOut ? "/demo-sim/sign-up" : persona.portal === "company" ? companyHome(state, persona.id) : href);
+  /** Sign in as this person, then open the product where they would land. */
+  const enter = (persona: Persona) => {
+    update((draft) => {
+      draft.session[persona.portal] = persona.id;
+    });
+    signIn({ portal: persona.portal, personaId: persona.id });
+    const leader = persona.portal === "company" && companyHome(state, persona.id).endsWith("/leadership");
+    window.location.assign(leader ? "/org/leadership" : HOME[persona.portal]);
   };
 
   return (
@@ -47,7 +46,7 @@ export default function DemoHub() {
 
         {loaded ? (
           <div className="mt-10 divide-y divide-border rounded-xl border border-border bg-surface">
-            {PORTALS.map(({ portal, title, about, icon: Icon, href }) => (
+            {PORTALS.map(({ portal, title, about, icon: Icon }) => (
               <section key={portal} aria-labelledby={`portal-${portal}`} className="grid gap-5 p-5 sm:p-7 lg:grid-cols-[18rem_minmax(0,1fr)]">
                 <div>
                   <h2 id={`portal-${portal}`} className="flex items-center gap-2.5 text-subheading font-semibold">
@@ -63,7 +62,7 @@ export default function DemoHub() {
                       <li key={persona.id}>
                         <button
                           type="button"
-                          onClick={() => enter(persona, href)}
+                          onClick={() => enter(persona)}
                           className="flex h-full w-full flex-col justify-start rounded-lg border border-input p-4 text-left text-sm transition-colors hover:border-field-hover hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <span className="block font-semibold">{persona.role}</span>
@@ -87,7 +86,7 @@ export default function DemoHub() {
             </Link>
           </Button>
           <Button asChild variant="outline">
-            <Link href="/demo-sim/sign-up">Start as a new candidate</Link>
+            <Link href="/register">Start as a new candidate</Link>
           </Button>
         </div>
       </main>

@@ -15,7 +15,10 @@ import {
   reportsUsed,
   teamOf,
   workspaceFor,
+  type AuditEntry,
   type BDMember,
+  type Classification,
+  type SupportCase,
   type Kind,
   type StaffMember,
   type Workspace,
@@ -247,4 +250,105 @@ export function costSummary(s: DemoState): { total: CostRow; byCustomer: CostRow
     byCustomer: s.companies.map((company) => row(company.name, s.workspaces.filter((item) => item.companyId === company.id))),
     byKind: kinds.map((kind) => row(`${KIND_LABEL[kind]} roles`, s.workspaces, [kind])),
   };
+}
+
+/* More sample data for the Provider Portal: a fuller Business Development
+   team, more jobs to classify, more support conversations and account history. */
+
+/** Adds what is not there yet. Safe to run twice. */
+export function addProviderSamples(draft: DemoState, now: Date = new Date()): void {
+  const daysAgo = (days: number, hours = 0) => new Date(now.getTime() - days * 86_400_000 - hours * 3_600_000).toISOString();
+  const missing = <T extends { id: string }>(list: T[], item: T) => {
+    if (!list.some((row) => row.id === item.id)) list.push(item);
+  };
+
+  const team: BDMember[] = [
+    { id: "bd-meher", name: "Meher Sample", email: "meher.sample@example.com", phone: "+91 90000 00001", status: "active", signedIn: true, at: daysAgo(60) },
+    { id: "bd-manav", name: "Manav Sample", email: "manav.sample@example.com", phone: "", status: "disabled", signedIn: true, at: daysAgo(120) },
+  ];
+  for (const member of team) missing(draft.bdTeam, member);
+  const meher = draft.bdTeam.find((item) => item.id === "bd-meher");
+  if (meher && !draft.personas.some((item) => item.id === meher.id)) draft.personas.push(bdPersona(meher));
+
+  const classified: Classification[] = [
+    { jobId: "job-sales", kind: "NON_STEM", confidence: "Medium", signals: ["Enterprise accounts", "Negotiation"], overridden: false, at: daysAgo(9) },
+    { jobId: "job-finance", kind: "NON_STEM", confidence: "Low", signals: ["Financial models", "Statistics", "Audit"], overridden: false, at: daysAgo(7) },
+    { jobId: "job-fleet", kind: "STEM", confidence: "Medium", signals: ["Device data", "Team leadership"], overridden: false, at: daysAgo(2) },
+    { jobId: "job-backend", kind: "STEM", confidence: "Medium", signals: ["Python", "Payments"], overridden: false, at: daysAgo(25) },
+  ];
+  for (const item of classified) {
+    if (draft.jobs.some((job) => job.id === item.jobId) && !draft.classifications.some((row) => row.jobId === item.jobId)) draft.classifications.push(item);
+  }
+
+  const message = (id: string, author_side: "customer" | "staff", author_name: string, body: string, age: number, hours = 0) => ({
+    id,
+    author_side,
+    author_name,
+    body,
+    created_at: daysAgo(age, hours),
+  });
+  const threads: SupportCase[] = [
+    {
+      id: "sup-4",
+      companyId: "co-northwind",
+      subject: "Adding a second hiring team",
+      status: "open",
+      createdAt: daysAgo(0, 5),
+      assignedTo: null,
+      messages: [message("sm-6", "customer", "Asha Sample", "We are opening a Chennai office. Can its recruiters see only their own jobs?", 0, 5)],
+    },
+    {
+      id: "sup-5",
+      companyId: "co-saffron",
+      subject: "Report balance looks lower than expected",
+      status: "awaiting_customer",
+      createdAt: daysAgo(4),
+      assignedTo: "Priya Sample",
+      messages: [
+        message("sm-7", "customer", "Imran Sample", "Our balance dropped by one report yesterday but nobody finished an assessment.", 4),
+        message("sm-8", "staff", "Priya Sample", "One candidate finished late in the evening, so it shows under yesterday. Could you check the statement on your Billing page and tell us if the name is not one of yours?", 3),
+      ],
+    },
+    {
+      id: "sup-6",
+      companyId: "co-bluefinch",
+      subject: "A candidate cannot open the assessment link",
+      status: "resolved",
+      createdAt: daysAgo(20),
+      assignedTo: "Priya Sample",
+      messages: [
+        message("sm-9", "customer", "Kiran Sample", "One candidate says the link opens a blank page on her office laptop.", 20),
+        message("sm-10", "staff", "Priya Sample", "Her office network blocks the camera. A personal laptop or phone on mobile data will work.", 19),
+        message("sm-11", "customer", "Kiran Sample", "That worked. Thank you.", 18),
+      ],
+    },
+    {
+      id: "sup-7",
+      companyId: "co-northwind",
+      subject: "Invoice in our registered company name",
+      status: "open",
+      createdAt: daysAgo(2),
+      assignedTo: null,
+      messages: [
+        message("sm-12", "customer", "Vikram Sample", "Our invoices show the short name. Accounts needs the registered name.", 2),
+        message("sm-13", "customer", "Vikram Sample", "The registered name is Northwind Example Pvt Ltd, as on our GST certificate.", 1),
+      ],
+    },
+  ];
+  for (const thread of threads) missing(draft.supportThreads, thread);
+
+  const history: AuditEntry[] = [
+    { id: "aud-p-1", companyId: "co-bluefinch", team: false, at: daysAgo(108), actor: "Priya Sample", target: "Customer", summary: "Onboarded, and the Company Owner invited." },
+    { id: "aud-p-2", companyId: "co-bluefinch", team: true, at: daysAgo(105), actor: "Kiran Sample", target: "Tanvi Sample", summary: "Invited as HR Head." },
+    { id: "aud-p-3", companyId: "co-saffron", team: false, at: daysAgo(59), actor: "Priya Sample", target: "Customer", summary: "Onboarded, and the Company Owner invited." },
+    { id: "aud-p-4", companyId: "co-saffron", team: false, at: daysAgo(21), actor: "Priya Sample", target: "Reports", summary: "Added 5. Goodwill for a candidate whose session dropped." },
+    { id: "aud-p-5", companyId: "co-northwind", team: false, at: daysAgo(88), actor: "Priya Sample", target: "Customer", summary: "Onboarded, and the Company Owner invited." },
+    { id: "aud-p-6", companyId: "co-northwind", team: false, at: daysAgo(30), actor: "Priya Sample", target: "Customer", summary: "Details changed." },
+  ];
+  for (const entry of history) missing(draft.audit, entry);
+
+  const bluefinch = draft.workspaces.find((item) => item.companyId === "co-bluefinch");
+  if (bluefinch && !bluefinch.documents.some((item) => item.type === "gstin_certificate")) {
+    bluefinch.documents.push({ type: "gstin_certificate", fileName: "sample-gstin.pdf", size: 1_000, at: daysAgo(100), by: "Kiran Sample" });
+  }
 }

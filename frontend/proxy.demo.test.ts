@@ -1,4 +1,5 @@
-// The demo simulation answers on demo.vivekium.com and on a laptop, nowhere else.
+// The demo host serves the product itself (lib/demo-backend/README.md): the
+// hub at its root, the product's own pages everywhere else, and no API.
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
 
@@ -12,22 +13,25 @@ const rewritten = (response: Response) => {
   return target && new URL(target).pathname + new URL(target).search;
 };
 const passes = (response: Response) => response.headers.get("x-middleware-next") === "1";
+const location = (response: Response) => {
+  const target = response.headers.get("location");
+  return target && new URL(target).pathname;
+};
 
 describe("the demo host", () => {
-  it("serves the simulation at its root and keeps the query", () => {
+  it("opens the hub at its root", () => {
     expect(rewritten(go("http://web.internal/", "demo.vivekium.com"))).toBe("/demo-sim");
-    expect(rewritten(go("http://web.internal/candidate/messages?thread=a", "demo.vivekium.com"))).toBe("/demo-sim/candidate/messages?thread=a");
   });
 
-  it("never shows a product page: every other path is looked up in the simulation", () => {
-    for (const path of ["/org", "/portal", "/admin", "/login", "/demo", "/portal/login"]) {
-      expect(rewritten(go(`http://web.internal${path}`, "demo.vivekium.com"))).toBe(`/demo-sim${path}`);
+  it("serves the product's own pages without the cookie gate", () => {
+    for (const path of ["/org", "/org/jobs", "/portal", "/admin", "/bd", "/register", "/demo-sim/emails"]) {
+      expect(passes(go(`http://web.internal${path}`, "demo.vivekium.com"))).toBe(true);
     }
   });
 
-  it("does not prefix twice, and serves its own files", () => {
-    for (const path of ["/demo-sim/candidate", "/demo/john-doe-resume.pdf"]) {
-      expect(passes(go(`http://web.internal${path}`, "demo.vivekium.com"))).toBe(true);
+  it("sends the sign-in pages to the hub", () => {
+    for (const path of ["/login", "/company/login", "/portal/login"]) {
+      expect(location(go(`http://web.internal${path}`, "demo.vivekium.com"))).toBe("/");
     }
   });
 
@@ -37,23 +41,18 @@ describe("the demo host", () => {
     }
   });
 
-  it("is recognised by Host when no CDN names the viewer", () => {
-    expect(rewritten(go("http://demo.vivekium.com/bd"))).toBe("/demo-sim/bd");
+  it("is recognised by Host when no CDN names the viewer, and on a laptop", () => {
+    expect(passes(go("http://demo.vivekium.com/bd"))).toBe(true);
+    expect(rewritten(go("http://demo.localhost:3000/"))).toBe("/demo-sim");
   });
 });
 
 describe("every other host", () => {
-  it("does not serve the simulation", () => {
+  it("does not serve the demo's own pages", () => {
     for (const viewer of ["vivekium.com", "app.vivekium.com", "localhost"]) {
-      expect(go("http://localhost/demo-sim/candidate", viewer).status).toBe(404);
+      expect(go("http://localhost/demo-sim/emails", viewer).status).toBe(404);
     }
-    expect(go("http://web.internal/demo-sim").status).toBe(404);
-  });
-
-  it("serves it on a laptop for development", () => {
-    for (const host of ["localhost:3000", "127.0.0.1:3000"]) {
-      expect(passes(go(`http://${host}/demo-sim/candidate`))).toBe(true);
-    }
+    expect(go("http://localhost:3000/demo-sim").status).toBe(404);
   });
 
   it("is otherwise unchanged", () => {

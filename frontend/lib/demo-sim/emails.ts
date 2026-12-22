@@ -26,7 +26,7 @@ type Template = (d: Record<string, string>) => RenderedEmail;
 
 const track = (d: Record<string, string>) => ({
   label: "View your application",
-  href: `/demo-sim/candidate/applications?application=${d.application}`,
+  href: `/portal/applications?application=${d.application}`,
 });
 
 const CLOSED: Record<string, (d: Record<string, string>) => string[]> = {
@@ -67,7 +67,7 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
       `${d.company} would like you to take the assessment for ${d.role}. It is a conversation about your own work.`,
       "Find a quiet place. You will read what is recorded, and agree to it, before anything begins.",
     ],
-    action: { label: "Start the assessment", href: `/demo-sim/candidate/assessment/${d.application}` },
+    action: { label: "Start the assessment", href: `/portal/assessments/${d.application}` },
   }),
   candidate_decision: (d) => ({
     subject: `${d.company} is deciding on ${d.role}`,
@@ -91,7 +91,7 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
       `You have been invited to the ${d.company} Company Workspace as ${d.staffRole}.`,
       "Accept the invitation to set up your sign-in. The link works once and expires after seven days.",
     ],
-    action: { label: "Accept the invitation", href: `/demo-sim/company/join?invite=${d.email}` },
+    action: { label: "Accept the invitation", href: `/join?invite=${d.email}` },
   }),
   employment_check: (d) => ({
     subject: `Employment verification for ${d.candidate}`,

@@ -69,8 +69,8 @@ function announce(draft: DemoState, application: Application): void {
     STAGE_TITLE[stage],
     `${job.title} at ${company.name}. ${outcome ? CLOSED_NOTE[outcome] : STAGE_NOTES[stage]}`,
     stage === "Action needed"
-      ? `/demo-sim/candidate/assessment/${application.id}`
-      : `/demo-sim/candidate/applications?application=${application.id}`,
+      ? `/portal/assessments/${application.id}`
+      : `/portal/applications?application=${application.id}`,
   );
   if (candidate.id === JOHN && !draft.candidateSettings.emailUpdates) return;
   sendEmail(draft, {
@@ -183,7 +183,7 @@ export function sendMessage(draft: DemoState, threadId: string, from: "candidate
     return;
   }
   thread.unreadByCandidate = true;
-  notify(draft, thread.candidateId, "New message", `${name} wrote to you about ${thread.subject}.`, `/demo-sim/candidate/messages?thread=${thread.id}`);
+  notify(draft, thread.candidateId, "New message", `${name} wrote to you about ${thread.subject}.`, `/portal/messages?conversation=${thread.id}`);
 }
 
 /** The company's scripted answer to the candidate's latest message. */
@@ -235,5 +235,5 @@ export function signUp(draft: DemoState, name: string, email: string): void {
     consent.history = [{ given: true, at }];
   });
   draft.candidateSettings = { emailUpdates: true, keepProfile: true, confirmedAt: at };
-  notify(draft, JOHN, "Welcome", "Add your resume and finish your profile, then browse the open jobs.", "/demo-sim/candidate/profile");
+  notify(draft, JOHN, "Welcome", "Add your resume and finish your profile, then browse the open jobs.", "/portal/profile");
 }

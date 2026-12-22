@@ -53,32 +53,41 @@ function otherHost(request: NextRequest): string | null {
   return null;
 }
 
-/** The simulation's own host (docs/DEMO_COVERAGE.md). It serves nothing else. */
-const DEMO_HOST = "demo.vivekium.com";
-const DEMO_ROOT = "/demo-sim";
-
 /**
- * The demo host shows only the simulation, and no other host shows it. On a
- * laptop, where CloudFront has not named a host, it opens under /demo-sim.
- * Returns null when the request has nothing to do with the demo.
+ * The demo host serves the product itself: the same pages, with every API call
+ * answered in the browser from sample data (lib/demo-backend). Its own pages
+ * are the hub at `/` (choose who to be) and the mailbox under /demo-sim.
+ * `demo.localhost` is the laptop's demo host. No other host shows /demo-sim.
  */
+const DEMO_HOSTS = ["demo.vivekium.com", "demo.localhost"];
+const DEMO_ROOT = "/demo-sim";
+/** On the demo host these open the hub, where a visitor chooses who to be. */
+const DEMO_SIGN_IN = ["/login", "/company/login", "/portal/login"];
+
 function demoResponse(request: NextRequest): NextResponse | null {
   const { pathname } = request.nextUrl;
   const viewer = request.headers.get("x-viewer-host");
-  const inDemo = under(pathname, [DEMO_ROOT]);
   const missing = () => new NextResponse("Not found", { status: 404 });
 
-  if ((viewer ?? request.nextUrl.hostname) === DEMO_HOST) {
+  const host = viewer ?? (request.headers.get("host") ?? request.nextUrl.hostname).split(":")[0];
+  if (DEMO_HOSTS.includes(host)) {
     // This host has no API and no sign-in helper, even by hand-typed address.
     if (under(pathname, ["/api", "/__"])) return missing();
-    if (inDemo || pathname.startsWith("/demo/")) return NextResponse.next();
-    const url = request.nextUrl.clone();
-    url.pathname = DEMO_ROOT + (pathname === "/" ? "" : pathname);
-    return NextResponse.rewrite(url);
+    if (under(pathname, DEMO_SIGN_IN)) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/";
+      url.search = "";
+      return NextResponse.redirect(url);
+    }
+    if (pathname === "/") {
+      const url = request.nextUrl.clone();
+      url.pathname = DEMO_ROOT;
+      return NextResponse.rewrite(url);
+    }
+    // The session lives in this browser, so the cookie gate does not apply.
+    return NextResponse.next();
   }
-  if (!inDemo) return null;
-  const laptop = viewer === null && ["localhost", "127.0.0.1"].includes(request.nextUrl.hostname);
-  return laptop ? NextResponse.next() : missing();
+  return under(pathname, [DEMO_ROOT]) ? missing() : null;
 }
 
 const PUBLIC_PREFIXES = [
