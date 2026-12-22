@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import { NARRATIVES } from "@/lib/demo-backend/content";
 
 import { apply, deleteCandidate, sendEmail } from "./actions";
 import { renderEmail } from "./emails";
 import { JOHN, createSeed } from "./seed";
 import {
-  acceptInvitation, advanceForCompany, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, recordDecision, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
+  acceptInvitation, advanceForCompany, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
 } from "./hiring";
 import { jobVolumes } from "./dashboard";
 import { buildReport, evidenceOf, reportText } from "./hiring-report";
@@ -112,20 +113,15 @@ describe("the analysis", () => {
     const report = buildReport(s, jane(s))!;
     expect(Object.values(report.parameters).map((parameter) => parameter.label)).toEqual([...PARAMETERS]);
     const { overall, parameters, join_stay: stay } = report;
-    expect(JSON.stringify([overall, Object.values(parameters).map(({ grade, summary, probes }) => [grade, summary, probes]), stay?.join.grade, stay?.stay.grade])).not.toMatch(/\d/);
-    expect(reportText(report)).toContain("Overall analysis: High");
+    // Grades are words; the written text may state ordinary facts such as years.
+    expect(JSON.stringify([overall.phrase, overall.recommendation, Object.values(parameters).map(({ grade, sub }) => [grade, sub?.map((item) => item.grade)]), stay?.join.grade, stay?.stay.grade])).not.toMatch(/\d/);
+    expect(JSON.stringify(report)).not.toMatch(/\b\d+(\.\d+)?\s*(%|percent|out of|\/\s*10|\/\s*100|points?)\b/i);
+    expect(reportText(report)).toContain("Overall analysis: Matching. Proceed with focus areas.");
     const evidence = evidenceOf(s, jane(s));
     expect(evidence.said[0].text).toContain("I built the service in Python");
     expect(evidence.confirmed.map((line) => line.source)).toEqual(Array(6).fill("Juniper Sample Software"));
     expect(evidence.interpreted).toHaveLength(4);
     expect(buildReport(s, s.applications.find((item) => item.id === "app-sam-backend")!)).toBeNull();
-  });
-
-  it("needs a reason when the decision differs from the recommendation", () => {
-    const s = seeded();
-    expect(() => recordDecision(s, "app-jane-backend", "Hold", " ")).toThrow("Give a short reason");
-    recordDecision(s, "app-jane-backend", "Proceed to next round", "");
-    expect(buildReport(s, jane(s))?.decision?.choice).toBe("Proceed to next round");
   });
 
   it("shows the previous employer's answer, which can be given once", () => {
@@ -135,7 +131,7 @@ describe("the analysis", () => {
     sendCheck(s, JOHN, first);
     expect(employersToAsk(s, john).map((item) => item.company)).toEqual([second]);
     const { token } = s.hiring.checks.at(-1)!;
-    expect(renderEmail(s.emails[0]).action?.href).toBe(`/demo-sim/verify-employment/${token}`);
+    expect(renderEmail(s.emails[0]).action?.href).toBe(`/verify-employment/${token}`);
     const answers = { period: true, title: false, pay: true, third_party: true, education: true, address: true };
     expect(() => answerCheck(s, token, { period: true })).toThrow("Answer every required statement.");
     answerCheck(s, token, answers);
@@ -171,7 +167,7 @@ describe("which jobs a person sees", () => {
     const titles = () => workspace(s).jobs.map((item) => item.title);
     expect(titles()).toContain("Data Analyst");
     s.session.company = "p-functional";
-    expect(titles().sort()).toEqual(["Fleet Platform Lead", "Frontend Engineer", "Senior Backend Engineer"]);
+    expect(titles().sort()).toEqual(["Fleet Platform Lead", "Frontend Engineer", "Mobile Engineer", "QA Engineer", "Senior Backend Engineer", "Site Reliability Engineer", "Head of Engineering"].sort());
     expect(jobVolumes(s).map((item) => item.title)).not.toContain("Data Analyst");
   });
 
@@ -193,16 +189,20 @@ describe("must-have skills", () => {
     expect(read.length).toBeGreaterThan(4);
     for (const item of read) {
       const report = buildReport(s, item)!;
-      const [skills] = report.parameters.A.sub ?? [];
+      const skills = report.parameters.A.sub?.find((sub) => sub.key === "must_have_skills");
+      if (!skills) continue;
       const order = ["Very High", "High", "Medium", "Low"];
-      expect(order.indexOf(report.parameters.A.grade)).toBeGreaterThanOrEqual(order.indexOf(skills.grade));
+      // A sample analysis caps the parameter at its skills word; a written one grades the whole parameter.
+      if (!NARRATIVES[item.id]) expect(order.indexOf(report.parameters.A.grade), item.id).toBeGreaterThanOrEqual(order.indexOf(skills.grade));
       if (skills.evidence?.some((skill) => skill.status === "Not shown")) {
         expect(["Medium", "Low"]).toContain(skills.grade);
-        expect(["Medium", "Low"]).toContain(report.overall.phrase);
+        // The must-have cap: no higher than Partly Matching.
+        expect(["Partly Matching", "Not Matching"]).toContain(report.overall.phrase);
+        expect(report.overall.must_have_cap_applied).toBe(true);
       }
     }
     const jane = buildReport(s, read.find((item) => item.id === "app-jane-backend")!)!;
-    expect(jane.parameters.A.sub?.[0].evidence?.map((skill) => skill.status)).toEqual(["Demonstrated", "Demonstrated", "Demonstrated"]);
+    expect(jane.parameters.A.sub?.find((sub) => sub.key === "must_have_skills")?.evidence?.map((skill) => skill.status)).toEqual(["Demonstrated", "Demonstrated", "Demonstrated"]);
   });
 });
 
@@ -220,8 +220,7 @@ describe("people in the workspace", () => {
     expect(may("p-hr", "manage_departments")).toBe(false);
     expect(may("p-interviewer", "edit_job_description")).toBe(false);
     expect(may("nobody", "edit_job_description")).toBe(false);
-    s.session.company = "p-interviewer";
-    expect(() => recordDecision(s, "app-jane-backend", "Hold", "Because")).toThrow("does not record the decision");
+    expect(may("p-interviewer", "submit_hiring_recommendation")).toBe(false);
   });
 
   it("registers a company once, with an empty workspace", () => {
@@ -251,7 +250,7 @@ describe("people in the workspace", () => {
     const s = seeded();
     const invited = inviteStaff(s, "p-hr", { name: "N Person", email: "new.person@northwind.example", phone: "", role: "recruiter", department: null });
     const { id } = s.emails[0];
-    expect(renderEmail(s.emails[0]).action?.href).toBe(`/demo-sim/company/join?invite=${id}`);
+    expect(renderEmail(s.emails[0]).action?.href).toBe(`/join?invite=${id}`);
     const before = s.personas.length;
     acceptInvitation(s, id, "New Person");
     acceptInvitation(s, id, "Somebody Else");

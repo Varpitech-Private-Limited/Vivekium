@@ -6,7 +6,7 @@ import * as React from "react";
 import { createSeed } from "./seed";
 import type { DemoState } from "./types";
 
-export const STORAGE_KEY = "vivekium-demo-v3";
+export const STORAGE_KEY = "vivekium-demo-v4";
 
 let state: DemoState | null = null;
 /** False when the browser refuses storage; the demo then lasts until reload. */

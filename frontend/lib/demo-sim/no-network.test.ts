@@ -1,6 +1,6 @@
-// The demo may not reach the product's API, Firebase, or any other origin.
-// This follows every import the demo makes, including those of the shared
-// components it borrows, so a component that grows an API call fails here.
+// The demo backend answers the product's API calls in the browser
+// (lib/demo-backend/README.md). It, its sample data and the demo's own pages
+// may not reach the real API, Firebase, or any other origin themselves.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,8 +8,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const DEMO = [join(ROOT, "app", "(demo)"), join(ROOT, "lib", "demo-sim")];
+const DEMO = [join(ROOT, "app", "(demo)"), join(ROOT, "lib", "demo-sim"), join(ROOT, "lib", "demo-backend")];
 const FORBIDDEN = /^(firebase(\/|$)|axios$)|^lib\/(api|auth-context|firebase|firebase-session|direct-upload|user-activity|razorpay)\.tsx?$/;
+/** The only files that may call `fetch` or name XMLHttpRequest: they answer requests, they do not send them. */
+const ANSWERERS = ["lib/demo-backend/install.ts", "lib/demo-backend/links.ts", "lib/demo-backend/backend.ts", "lib/demo-backend/blobs.ts"];
 
 const name = (file: string) => relative(ROOT, file).split(sep).join("/");
 const walk = (path: string): string[] =>
@@ -21,7 +23,7 @@ const walk = (path: string): string[] =>
 
 /** `import type` is erased, so it cannot reach the network. */
 const importsOf = (source: string) =>
-  [...source.matchAll(/(?:^|\n)\s*(?:import|export)\s+(?!type\b)(?:[^"';]*?\sfrom\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1] ?? m[2]);
+  [...source.replace(/^\s*(export\s+)?type\b.*$/gm, "").matchAll(/(?:^|\n)\s*(?:import|export)\s+(?!type\b)(?:[^"';]*?\sfrom\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1] ?? m[2]);
 
 function locate(from: string, specifier: string): string | null {
   const base = specifier.startsWith("@/") ? join(ROOT, specifier.slice(2)) : specifier.startsWith(".") ? resolve(dirname(from), specifier) : null;
@@ -33,7 +35,6 @@ function locate(from: string, specifier: string): string | null {
 function reach(start: string[]): { bad: string[]; read: number } {
   const bad: string[] = [];
   const seen = new Set(start);
-  // A Set keeps visiting entries added during the loop.
   for (const file of seen) {
     if (!/\.tsx?$/.test(file)) continue;
     for (const specifier of importsOf(readFileSync(file, "utf8"))) {
@@ -50,7 +51,7 @@ describe("the demo stays in the browser", () => {
   const own = DEMO.flatMap(walk);
 
   it("reaches no API, session or Firebase module through any import", () => {
-    expect(own.length).toBeGreaterThan(20);
+    expect(own.length).toBeGreaterThan(40);
     const { bad, read } = reach(own);
     expect(bad).toEqual([]);
     expect(read).toBeGreaterThan(own.length);
@@ -62,34 +63,26 @@ describe("the demo stays in the browser", () => {
 
   it("makes no request of its own and names no other origin", () => {
     for (const file of own) {
+      if (ANSWERERS.includes(name(file))) continue;
       const source = readFileSync(file, "utf8");
-      expect(source, name(file)).not.toMatch(/\b(fetch|sendBeacon)\s*\(|XMLHttpRequest|WebSocket|EventSource/);
-      expect(source, name(file)).not.toMatch(/https?:\/\//);
+      expect(source, name(file)).not.toMatch(/\b(fetch|sendBeacon)\s*\((?!\s*["'`]\/demo\/)|new XMLHttpRequest|WebSocket|EventSource/);
+      // Addresses only parsed or shown as text: the reserved .invalid names, the demo host, a sample company site.
+      expect(source, name(file)).not.toMatch(/https?:\/\/(?!www\.w3\.org|[a-z.]*\.invalid|demo\.vivekium\.com|\$\{site\})/);
     }
-  });
-
-  it("links only inside the demo", () => {
-    for (const file of own) {
-      for (const [, href] of readFileSync(file, "utf8").matchAll(/(?:href=\{?|href:\s*|push\()["'`]([^"'`]+)/g)) {
-        expect(href, name(file)).toMatch(/^(\/demo-sim|\$\{ROOT\})/);
-      }
-    }
-  });
-
-  it("is linked from nowhere else in the product", () => {
-    const rest = ["app", "components", "lib"].flatMap((dir) => walk(join(ROOT, dir))).filter((file) => !own.includes(file));
-    expect(rest.filter((file) => /["'`/]demo-sim\b|demo\.vivekium\.com/.test(readFileSync(file, "utf8"))).map(name)).toEqual([]);
   });
 
   it("never names an internal agent", () => {
     for (const file of own) {
+      if (name(file).endsWith("intelligence-dictionary.ts")) continue;
       expect(readFileSync(file, "utf8"), name(file)).not.toMatch(/\b(Bodha|Sutra|Yukti|Vaada|Miti|Siddhi|Drishti)\b/);
     }
   });
 
-  it("the session provider leaves the demo out", () => {
-    const layout = readFileSync(join(ROOT, "app", "layout.tsx"), "utf8");
-    expect(layout).toContain("<SessionProvider>");
-    expect(layout).not.toContain("auth-context");
+  it("is installed only on the demo host", () => {
+    const runtime = readFileSync(join(ROOT, "lib", "demo-backend", "runtime.ts"), "utf8");
+    expect(runtime).toContain('"demo.vivekium.com"');
+    for (const file of ["install.ts", "links.ts"]) {
+      expect(readFileSync(join(ROOT, "lib", "demo-backend", file), "utf8"), file).toContain("isDemoRuntime()");
+    }
   });
 });

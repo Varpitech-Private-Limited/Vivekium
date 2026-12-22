@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/components/ui/toast";
 import { resetDemo, storageWorks, useDemo } from "@/lib/demo-sim/store";
+import { signOut } from "@/lib/demo-backend/session";
 
 /** Fixed above every demo page: what this is, and how to start again. */
 export function DemoBanner() {
@@ -46,7 +47,8 @@ export function DemoBanner() {
             <AlertDialogAction
               onClick={() => {
                 resetDemo();
-                router.push("/demo-sim");
+                signOut();
+                router.push("/");
                 toast({ title: "Demo data reset" });
               }}
             >

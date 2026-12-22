@@ -208,7 +208,7 @@ export function publishJob(draft: DemoState, jobId: string): void {
   syncStatus(job, setup);
 }
 
-export const applyPath = (jobId: string) => `/demo-sim/candidate/jobs/${jobId}`;
+export const applyPath = (jobId: string) => `/apply/${jobId}`;
 
 export function createApplyLink(draft: DemoState, jobId: string): void {
   const { setup } = edit(draft, jobId);
@@ -305,17 +305,6 @@ export const NEXT_STEP: Record<Grade, { words: string; choice: string; why: stri
   Low: { words: "Do not proceed", choice: "Do not proceed", why: "There is little evidence to go on. Speak to the candidate if you know something the assessment did not hear." },
 };
 
-export function recordDecision(draft: DemoState, applicationId: string, choice: string, reason: string): void {
-  const { me } = workspace(draft);
-  if (!holds(me, "submit_hiring_recommendation")) throw new Error("Your role reads the analysis but does not record the decision.");
-  const report = draft.applications.find((item) => item.id === applicationId)?.assessment.report;
-  if (!report) throw new Error("There is no analysis to decide on yet.");
-  if (choice !== NEXT_STEP[report.overall].choice && !reason.trim()) {
-    throw new Error("Give a short reason, because this differs from the recommendation.");
-  }
-  draft.hiring.decisions[applicationId] = { choice, reason: reason.trim(), by: me?.name ?? "", at: now() };
-}
-
 // Background verification -----------------------------------------------------
 
 /** The candidate's last two employers that have not been asked yet. */
@@ -339,7 +328,7 @@ export function sendCheck(draft: DemoState, candidateId: string, employer: strin
   draft.hiring.checks.push({ id: token, token, candidateId, employer, title: job.title, from: job.from, to: job.to, hrEmail, sentAt: now(), answeredAt: null, answers: {} });
   sendEmail(draft, {
     to: hrEmail, toName: `${employer} HR`, from: company.name, template: "employment_check",
-    data: { company: company.name, candidate: candidate.profile.name, candidateId, employer, link: `/demo-sim/verify-employment/${token}` },
+    data: { company: company.name, candidate: candidate.profile.name, candidateId, employer, link: `/verify-employment/${token}` },
   });
 }
 

@@ -36,7 +36,6 @@ FRONTEND_ABSENCE_TESTS = (
     REPO / "frontend" / "app" / "apply" / "[job_uuid]" / "page.test.tsx",
     REPO / "frontend" / "components" / "application-validation-form.test.tsx",
     REPO / "frontend" / "components" / "background-verification-card.test.tsx",
-    REPO / "frontend" / "lib" / "demo-sim" / "candidate-sweep.test.ts",
 )
 
 GONE = re.compile(
@@ -51,7 +50,6 @@ GONE = re.compile(
 CANDIDATE_SURFACES = (
     REPO / "frontend" / "app" / "(candidate)",
     REPO / "frontend" / "app" / "apply",
-    REPO / "frontend" / "app" / "(demo)" / "demo-sim" / "candidate",
 )
 ACT = re.compile(r"DPDP|Digital Personal Data Protection", re.IGNORECASE)
 

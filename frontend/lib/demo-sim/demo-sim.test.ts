@@ -78,12 +78,12 @@ describe("seed", () => {
     expect(Object.keys(TEMPLATE_LABELS).filter((name) => !seen.has(name as never))).toEqual(["account_deleted", "outreach"]);
   });
 
-  it("every email renders with nothing missing, and links stay in the demo", () => {
+  it("every email renders with nothing missing, and links open the product page", () => {
     for (const email of seed.emails) {
       const text = JSON.stringify(renderEmail(email));
       expect(text).not.toMatch(/undefined|null"|\{\{/);
       const action = renderEmail(email).action;
-      if (action) expect(action.href).toMatch(/^\/demo-sim\//);
+      if (action) expect(action.href).toMatch(/^\/(portal|org|join|apply|verify-employment)\b/);
     }
   });
 });

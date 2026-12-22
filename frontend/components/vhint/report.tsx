@@ -31,6 +31,18 @@ function List({ items }: { items: string[] }) {
   );
 }
 
+/** Long server text: one paragraph for each block separated by a blank line. */
+function Paragraphs({ text }: { text: string }) {
+  return text
+    .split(/\n\s*\n/)
+    .filter((part) => part.trim())
+    .map((part, index) => (
+      <p key={index} className="text-sm">
+        {part.trim()}
+      </p>
+    ));
+}
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <Card>
@@ -104,7 +116,7 @@ function Line({ line, footnote }: { line: JoinStayLine; footnote: string }) {
     <div className="space-y-2">
       <h3 className="text-sm font-semibold">{line.line}</h3>
       <Meter grade={line.grade} />
-      <p className="text-sm">{line.paragraph}</p>
+      <Paragraphs text={line.paragraph} />
       <p className="text-sm text-muted-foreground">{footnote}</p>
     </div>
   );
@@ -214,7 +226,7 @@ export function VHintReportView({
           <RatingLabel label={overall.phrase} />
           <span className="font-semibold">{overall.recommendation}</span>
         </p>
-        <p className="text-sm">{overall.summary}</p>
+        <Paragraphs text={overall.summary} />
         {overall.must_have_cap_applied ? (
           <p className="text-sm">A must-have skill was not shown, which limits the overall phrase.</p>
         ) : null}
@@ -238,12 +250,12 @@ export function VHintReportView({
         return (
           <Section key={key} title={parameter.label}>
             <Meter grade={parameter.grade} />
-            <p className="text-sm">{parameter.summary}</p>
+            <Paragraphs text={parameter.summary} />
             {parameter.sub?.map((sub) => (
               <div key={sub.key} className="space-y-1 border-t border-border pt-3">
                 <h3 className="text-sm font-semibold">{sub.label}</h3>
                 <Meter grade={sub.grade} />
-                <p className="text-sm">{sub.text}</p>
+                <Paragraphs text={sub.text} />
                 {sub.key === "capabilities_at_grade" && parameter.expected_at_grade ? (
                   <p className="text-sm text-muted-foreground">
                     Expected at this grade: {parameter.expected_at_grade}

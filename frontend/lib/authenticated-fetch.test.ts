@@ -42,6 +42,9 @@ const SKIP_DIRS = new Set(["node_modules", ".next", ".next-dev"]);
 const ALLOWED = new Set([
   join("lib", "api.ts"),
   join("app", "api", "[...path]", "route.ts"),
+  // Demo host only: answered in the browser by the demo backend, which has no
+  // session to refresh (lib/demo-backend/README.md).
+  join("lib", "demo-backend", "links.ts"),
 ]);
 
 function sourceFiles(dir: string): string[] {

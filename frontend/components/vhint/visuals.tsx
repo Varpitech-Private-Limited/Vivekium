@@ -128,7 +128,15 @@ export function OutcomeTiles({
         >
           <p className="text-sm font-bold">{outcome.status}</p>
           <p className="text-sm font-medium">{outcome.text}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{outcome.description}</p>
+          {/* The whole description, one paragraph for each block between blank lines. */}
+          {outcome.description
+            .split(/\n\s*\n/)
+            .filter((part) => part.trim())
+            .map((part, index) => (
+              <p key={index} className="mt-1 text-sm text-muted-foreground">
+                {part.trim()}
+              </p>
+            ))}
         </li>
       ))}
     </ul>

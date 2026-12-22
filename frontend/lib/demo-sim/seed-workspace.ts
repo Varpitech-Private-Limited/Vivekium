@@ -1,7 +1,7 @@
 // Sample staff, plans, purchases and support for the company and provider
 // portals. Spread into `createSeed()`, so nothing here may import `store.ts`.
 import type { SupportMessage } from "@/lib/types";
-import type { AccessState } from "./access";
+import type { AccessState, DemoApproval } from "./access";
 import type { Persona } from "./types";
 import type { AuditEntry, Kind, Ledger, Lot, Purchase, StaffMember, Workspace, WorkspaceState } from "./workspace";
 
@@ -45,6 +45,14 @@ export function addMonths(iso: string, months: number): string {
 export const planExpiry = (plan: Plan, at: string): string =>
   plan.oneTime ? new Date(Date.parse(at) + TRIAL_DAYS * 86_400_000).toISOString() : addMonths(at, ROLLOVER_MONTHS);
 
+/** What the Company Workspace pages keep beside a workspace: profile facts and
+ * the invoice's bill-to block. Optional, so a demo saved earlier still reads. */
+export interface WorkspaceExtras {
+  branches?: string;
+  employeeBand?: string;
+  billingDetails?: { legal_name: string; address: string; gstin: string; state_code: string };
+}
+
 export const blankWorkspace = (companyId: string, createdAt: string): Workspace => ({
   companyId,
   website: "",
@@ -63,10 +71,18 @@ export const blankWorkspace = (companyId: string, createdAt: string): Workspace 
 
 const northwind = "Northwind Example Pvt Ltd";
 
-/** Two leaders who are staff, so every company role can be tried. */
+/** The rest of the Northwind team, so every company role can be tried. */
 export const WORKSPACE_PERSONAS: Persona[] = [
   { id: "p-staff-ceo", portal: "company", name: "Gita Sample", role: "CEO", email: "gita.sample@northwind.example", organisation: northwind, about: "Writes what the whole company needs from the people it hires." },
   { id: "p-staff-md", portal: "company", name: "Dev Sample", role: "MD", email: "dev.sample@northwind.example", organisation: northwind, about: "Writes the business view of who the company should hire." },
+  { id: "p-chro", portal: "company", name: "Kavya Sample", role: "CHRO", email: "kavya.sample@northwind.example", organisation: northwind, about: "Leads HR, and approves what the company sends them." },
+  { id: "p-cxo", portal: "company", name: "Rohan Sample", role: "Chief Technology Officer", email: "rohan.sample@northwind.example", organisation: northwind, about: "Takes part in leadership hiring, and approves what is sent to them." },
+  { id: "p-finance-head", portal: "company", name: "Neha Sample", role: "Functional Head", email: "neha.sample@northwind.example", organisation: northwind, about: "Writes what the department needs from the people it hires." },
+  { id: "p-recruiter-2", portal: "company", name: "Kabir Sample", role: "Talent Partner", email: "kabir.sample@northwind.example", organisation: northwind, about: "Publishes jobs, keeps candidates informed and records decisions." },
+  { id: "p-coordinator", portal: "company", name: "Sana Sample", role: "HR / TA Coordinator", email: "sana.sample@northwind.example", organisation: northwind, about: "Arranges interviews and keeps candidates informed." },
+  { id: "p-bgv", portal: "company", name: "Tara Sample", role: "BGV / Compliance", email: "tara.sample@northwind.example", organisation: northwind, about: "Handles background verification on the jobs they are added to." },
+  // The same person in a second company, so the workspace switcher has somewhere to go.
+  { id: "p-owner-bluefinch", portal: "company", name: "Asha Sample", role: "Company Admin", email: "asha.sample@northwind.example", organisation: "Bluefinch Sample Health Ltd", about: "Runs the workspace day to day and manages the team below." },
 ];
 
 /** Northwind asks for approval of its final decisions; the other companies ask for none. */
@@ -74,24 +90,44 @@ export function accessSeed(daysAgo: (days: number) => string): AccessState {
   const seat = (staffId: string, role: string, permissions: Record<string, boolean> = {}) => ({
     id: `seat-${staffId}`, jobId: "job-backend", staffId, role, permissions, at: daysAgo(5), by: "Asha Sample",
   });
+  const ask = (
+    id: string, jobId: string, applicationId: string | null, workflow: DemoApproval["workflow"], sequence: number,
+    approverId: string, requestedBy: string, requestedAt: string, status: DemoApproval["status"], reason: string | null = null,
+  ): DemoApproval => ({ id, jobId, applicationId, workflow, sequence, approverId, requestedBy, requestedAt, status, reason });
   return {
     assignments: [
       seat("p-recruiter", "recruiter"),
       seat("p-manager", "hiring_manager", { download_reports: true }),
       seat("p-staff-ceo", "ceo"),
+      seat("p-coordinator", "coordinator"),
+      seat("p-bgv", "bgv_officer"),
     ],
     approvals: [
       {
         id: "ask-jane", jobId: "job-backend", applicationId: "app-jane-backend", workflow: "hiring_decision", sequence: 1, approverId: "p-owner",
         requestedBy: "Arjun Sample", requestedAt: daysAgo(1), status: "pending", reason: null,
       },
+      // Two steps asked together: the HR Head approved, the Company Owner is next.
+      ask("ask-data-req-1", "job-data", null, "requisition", 1, "p-hr", "Divya Sample", daysAgo(3), "approved"),
+      ask("ask-data-req-2", "job-data", null, "requisition", 2, "p-owner", "Divya Sample", daysAgo(3), "pending"),
+      ask("ask-data-frame", "job-data", null, "framework", 1, "p-hr", "Divya Sample", daysAgo(2), "pending"),
+      ask("ask-front-req", "job-frontend", null, "requisition", 1, "p-staff-ceo", "Arjun Sample", daysAgo(16), "approved"),
+      ask("ask-front-frame", "job-frontend", null, "framework", 1, "p-owner", "Arjun Sample", daysAgo(9), "approved"),
+      ask("ask-sam", "job-backend", "app-sam-backend", "hiring_decision", 1, "p-owner", "Arjun Sample", daysAgo(6), "returned",
+        "Please add the notes from the second interview before I decide."),
     ],
     policies: {
       "co-northwind": {
-        requisition_approval_required: false, framework_approval_required: false, decision_approval_required: true, requester_may_approve: false,
+        requisition_approval_required: false, framework_approval_required: true, decision_approval_required: true, requester_may_approve: false,
       },
     },
-    limits: { "co-northwind": { recruiter: ["view_bgv_findings"] } },
+    limits: {
+      "co-northwind": {
+        recruiter: ["view_bgv_findings"],
+        interview_manager: ["view_detailed_analysis"],
+        bgv_officer: ["download_bgv_documents"],
+      },
+    },
   };
 }
 
@@ -114,6 +150,16 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
     pins: {},
     ...extra,
   });
+  const northwindExtras: WorkspaceExtras = {
+    branches: "Bengaluru, Chennai and Pune",
+    employeeBand: "201 to 500",
+    billingDetails: {
+      legal_name: "Northwind Example Pvt Ltd",
+      address: "12 Sample Road, Indiranagar, Bengaluru 560038",
+      gstin: "29ABCDE1234F1Z5",
+      state_code: "29",
+    },
+  };
   const bluefinch = { companyId: "co-bluefinch" };
   const saffron = { companyId: "co-saffron" };
 
@@ -157,22 +203,36 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
     staff: [
       member("p-owner", "Asha Sample", "client"),
       member("p-admin", "Vikram Sample", "recruitment_manager"),
-      member("p-hr", "Meera Sample", "hr_manager"),
-      member("p-recruiter", "Arjun Sample", "recruiter"),
+      member("p-hr", "Meera Sample", "hr_manager", { mailbox: { email: "meera.sample@northwind.example", provider: "microsoft" } }),
+      member("p-recruiter", "Arjun Sample", "recruiter", { mailbox: { email: "arjun.sample@northwind.example", provider: "google" } }),
       member("p-manager", "Divya Sample", "hiring_manager"),
       member("p-interviewer", "Leela Sample", "interview_manager"),
       member("p-staff-ceo", "Gita Sample", "ceo"),
       member("p-staff-md", "Dev Sample", "md"),
       member("p-functional", "Rahul Sample", "functional_head", { department: "Engineering" }),
+      member("p-finance-head", "Neha Sample", "functional_head", { department: "Finance" }),
+      member("p-chro", "Kavya Sample", "chro"),
+      member("p-cxo", "Rohan Sample", "cxo", { roleTitle: "Chief Technology Officer" }),
+      member("p-recruiter-2", "Kabir Sample", "recruiter", { roleTitle: "Talent Partner" }),
+      member("p-coordinator", "Sana Sample", "coordinator", { pins: { view_staff: true } }),
+      member("p-bgv", "Tara Sample", "bgv_officer"),
       member("staff-nila", "Nila Sample", "recruiter", { status: "invited", joined: false }),
+      member("staff-zara", "Zara Sample", "interview_manager", { status: "invited", joined: false }),
       member("staff-omkar", "Omkar Sample", "hiring_manager", { status: "disabled" }),
+      member("p-owner-bluefinch", "Asha Sample", "recruitment_manager", { ...bluefinch, email: "asha.sample@northwind.example" }),
       member("staff-kiran", "Kiran Sample", "client", { ...bluefinch, email: "kiran.sample@bluefinch.example" }),
       member("staff-tanvi", "Tanvi Sample", "hr_manager", { ...bluefinch, email: "tanvi.sample@bluefinch.example" }),
       member("staff-farah", "Farah Sample", "client", { ...saffron, email: "farah.sample@saffron.example" }),
       member("staff-imran", "Imran Sample", "recruitment_manager", { ...saffron, email: "imran.sample@saffron.example" }),
     ],
     audit: [
+      change("aud-nw-6", 1, "Zara Sample", "Invited as Interviewer."),
+      change("aud-nw-5", 2, "Sana Sample", "Permissions changed. View staff: granted."),
       change("aud-5", 3, "Nila Sample", "Invited as Recruiter."),
+      change("aud-nw-4", 9, "Kabir Sample", "Role changed from Recruiter to Talent Partner."),
+      change("aud-nw-3", 18, "Neha Sample", "Accepted the invitation."),
+      change("aud-nw-2", 19, "Neha Sample", "Invited as Functional Head."),
+      change("aud-nw-1", 30, "Rohan Sample", "Invited as Chief Technology Officer."),
       change("aud-4", 12, "Omkar Sample", "Account deactivated."),
       change("aud-3", 14, "Leela Sample", "Now reports to Divya Sample."),
       change("aud-2", 15, "Leela Sample", "Invited as Interviewer."),
@@ -192,7 +252,9 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         documents: [
           { type: "gstin_certificate", fileName: "sample-gstin.pdf", size: 1_000, at: daysAgo(80), by: "Asha Sample" },
           { type: "signed_agreement", fileName: "sample-agreement.pdf", size: 1_000, at: daysAgo(79), by: "Vikram Sample" },
+          { type: "pan_card", fileName: "sample-pan.pdf", size: 1_000, at: daysAgo(78), by: "Meera Sample" },
         ],
+        ...northwindExtras,
       },
       {
         ...blankWorkspace("co-bluefinch", daysAgo(110)),
@@ -257,6 +319,30 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         messages: [
           message("sm-1", "customer", "Vikram Sample", "Where do we change the address candidates see?", 6),
           message("sm-2", "staff", "Priya Sample", "Open Settings, then Your mailbox. Each person connects their own there.", 5),
+        ],
+      },
+      {
+        id: "sup-nw-1",
+        companyId: "co-northwind",
+        subject: "Adding a second Hiring Manager to one job",
+        status: "open",
+        createdAt: daysAgo(1, 3),
+        assignedTo: null,
+        messages: [
+          message("sm-nw-1", "customer", "Meera Sample", "Can two Hiring Managers read the same analysis on the Data Analyst job, or only one?", 1),
+        ],
+      },
+      {
+        id: "sup-nw-2",
+        companyId: "co-northwind",
+        subject: "GSTIN on our invoices",
+        status: "resolved",
+        createdAt: daysAgo(35),
+        assignedTo: "Priya Sample",
+        messages: [
+          message("sm-nw-2", "customer", "Asha Sample", "Our first invoice was issued without our GSTIN. Can it be added?", 35),
+          message("sm-nw-3", "staff", "Priya Sample", "Add it under Billing, then Billing details. Every invoice after that carries it, and we reissued the first one for you.", 34),
+          message("sm-nw-4", "customer", "Asha Sample", "Done, thank you. The new copy is correct.", 33),
         ],
       },
       {

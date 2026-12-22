@@ -1,19 +1,18 @@
 # Demo simulation
 
-A copy of the product that runs entirely in the browser with invented data. It is served on `demo.vivekium.com` and, for development, at `http://localhost:3000/demo-sim`. Pages are in `app/(demo)/demo-sim/`, data and behaviour are here. What each page stands in for is in [docs/DEMO_COVERAGE.md](../../../docs/DEMO_COVERAGE.md).
+The sample data and behaviour behind the demo. `demo.vivekium.com` runs the product's own pages; `lib/demo-backend` answers their API calls from the data here ([its README](../demo-backend/README.md), [docs/DEMO_COVERAGE.md](../../../docs/DEMO_COVERAGE.md)). The demo's own pages are only the hub and the mailbox in `app/(demo)/demo-sim/`.
 
 ## Rules
 
-- No request leaves the browser. Do not import `lib/api`, `lib/auth-context`, Firebase, or a component that does. `no-network.test.ts` follows every import and fails; the demo's content security policy also blocks other origins.
-- `components/app-shell.tsx` uses the session. Use `DemoShell` and `DemoPage` instead of `AppShell` and `PageHeader`.
-- Every link starts with `/demo-sim`, on every host. `proxy.ts` accepts that prefix on the demo host too, so server and browser render the same address.
+- No request leaves the browser. Do not import `lib/api`, `lib/auth-context`, Firebase, or a module that does. `no-network.test.ts` follows every import and fails; the demo's content security policy also blocks other origins.
+- Never write a page for the demo. A product page that needs data gets a route in `lib/demo-backend/handlers/`.
+- Links in emails and notifications are product paths (`/portal/...`, `/org/...`, `/join`, `/verify-employment/...`).
 - Grades are the words in `GRADES`. No number stands beside a person's assessment.
 - People and companies are invented and look it. Addresses end in `.example` or `example.com`.
-- Nothing in the product links here.
 
 ## Data
 
-One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-demo-v3`.
+One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-demo-v4`. Change the key when the seed changes in a way a returning visitor must see.
 
 | Call | Use |
 |---|---|
@@ -34,31 +33,27 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `bd.ts`), so
 - `sendEmail(draft, { to, toName, from, template, data })` adds a simulated email.
 - `notify(draft, personaId, title, body, href)` adds a notification.
 
-## Add a portal
+## Add data
 
-1. Add its collections to `DemoState` and to `createSeed()`. A visitor with older saved data gets the new collection from the seed. Changing the shape of an existing collection needs a new `STORAGE_KEY` and `version`.
-2. Add `layout.tsx` with `<DemoShell portal="..." title="..." nav={[...]}>`. It draws the rail, the mobile menu and the persona switcher. The current persona is `state.personas.find((p) => p.id === state.session.company)`.
-3. Wrap each page in `<DemoPage title description actions>`, which shows the loading state first.
-4. Reuse `EmailInbox`, `RecordEditor` (any edit form over records), `CustomerList`, `StageTrack` and `ThemeCard` from `_components/`. Toasts come from `useToast()`.
-5. For a new email, add its name to `EmailTemplate`, its label to `TEMPLATE_LABELS` and its words to `TEMPLATES` in `emails.ts`, and one example to the seed.
-6. Set the page's row in `docs/DEMO_COVERAGE.md` to `built` and run `node frontend/scripts/check-demo-coverage.mjs` from the repository root.
-7. `app/(demo)/demo-sim/walk.test.tsx` finds new pages by itself. Add an id to `IDS` there for a page with a `[param]`, and the portal's layout to `LAYOUTS`.
+1. Add new collections to `DemoState` and to `createSeed()`. A visitor with older saved data gets a new collection from the seed. Changing the shape of an existing collection needs a new `STORAGE_KEY` and `version`.
+2. For a new email, add its name to `EmailTemplate`, its label to `TEMPLATE_LABELS` and its words to `TEMPLATES` in `emails.ts`, and one example to the seed.
+3. Answer the product's API call that reads it in `lib/demo-backend/handlers/`.
 
 ## Company management and the Provider
 
 `workspace.ts` holds the team, permissions, plans and reports, leadership input, documents and support; `provider.ts` holds customers, the Business Development team, classification and cost. Their seed is `seed-workspace.ts`.
 
-- A change the server would refuse throws. `act` then saves nothing, and `useRun()` in `_components/workspace.tsx` shows the reason.
-- `holds(member, "view_staff")` answers a permission. `useWorkspace()` gives the current person, their company and `can(...)`. `<CompanyPage needs={[...]}>` explains a page to a role that may not open it.
+- A change the server would refuse throws; the demo backend turns the sentence into the server's refusal.
+- `holds(member, "view_staff")` answers a permission.
 - `GRANTS` is the demo's only permission list, for hiring and management. It copies `_MATRIX` in the server's `services/capabilities.py`; a test compares it with the table in [docs/ROLES.md](../../../docs/ROLES.md).
-- `access.ts` answers the interfaces of `lib/job-access.ts` (job teams, role limits, approvals), so the demo draws the product's own `components/access/`. It does not hide a job from people outside its team.
+- `access.ts` answers the interfaces of `lib/job-access.ts` (job teams, role limits, approvals), which the demo backend serves to the product's own job team and approval screens.
 - `roleTitle` is the company's own name for a seat ("Founder", "CFO") and grants nothing. Show it with `titleOf(member)`.
 - A company's departments are `workspace.departments`, changed only by `addDepartment`, `renameDepartment` and `removeDepartment`. A job picks from them.
 - A company leader has their own leadership input; a department has one, whoever heads it. Read it with `leaderInput(state, leader)`. It is for ranking and the assessment, never for creating or publishing a job.
 - `companyHome(state, id)` is where a person lands: a leader on Leadership Intelligence.
 - `staff` is the source for a person's name and role. Call `syncPersona` after changing one, so the persona switcher agrees. `acceptInvite(draft, staffId)` turns an invitation into a persona.
 - `balance(workspace)` is the sum of the statement. Finishing an assessment calls `spendReport`.
-- `intelligence.ts` holds the Intelligence Dashboard's sample results in the product's own response shape, one for each data status. The demo pages draw them with the product's components; filters change the address, not the sample.
+- `intelligence.ts` holds the Intelligence Dashboard's sample history and the counting over it; the filters change what is counted.
 
 ## Hiring
 

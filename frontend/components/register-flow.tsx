@@ -10,6 +10,7 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { ApiError, apiPost } from "@/lib/api";
+import { isDemoRuntime } from "@/lib/demo-backend/runtime";
 import { demoModeEnabled } from "@/lib/demo-mode";
 import { createCandidateGoogleProvider, firebaseAuth } from "@/lib/firebase";
 import {
@@ -106,7 +107,8 @@ export function RegisterFlow() {
       return;
     }
     run(async () => {
-      if (demoModeEnabled()) {
+      // The demo host answers sign-up in the browser: Firebase is never called there.
+      if (demoModeEnabled() || isDemoRuntime()) {
         try {
           resolve(
             await apiPost<FirebaseExchangeResult>("/auth/demo/session", {
@@ -119,6 +121,7 @@ export function RegisterFlow() {
           return;
         } catch (failure) {
           if (
+            isDemoRuntime() ||
             !(
               failure instanceof ApiError &&
               (failure.status === 409 || failure.status === 404)
