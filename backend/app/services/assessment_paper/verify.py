@@ -15,6 +15,8 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Collection, Iterable, Mapping
 
+from pydantic import ValidationError
+
 from app.services import conversation_guardrails
 from app.services.assessment_formats import types
 from app.services.assessment_paper import blueprint as bp
@@ -186,18 +188,18 @@ def _longest_allowed(singles: int) -> int:
 
 def _text_defects(text: str, project_names: Iterable[str]) -> list[str]:
     defects: list[str] = []
-    text = " ".join(screen.plain(text).split())
-    verdict = conversation_guardrails.inspect_answer(text)
-    if verdict.violation == "prompt_injection":
+    read = screen.forms(text)
+    violations = {conversation_guardrails.inspect_answer(form).violation for form in read}
+    if "prompt_injection" in violations:
         defects.append("remove the text that reads like an instruction to a system")
-    elif verdict.violation == "credential_leak":
+    elif "credential_leak" in violations:
         defects.append("show no password, key or token value, not even an invented one")
-    if _ABOUT_THE_READER.search(text):
+    if any(_ABOUT_THE_READER.search(form) for form in read):
         defects.append("ask about the situation, never about the reader's own resume, projects, past jobs or score")
-    for name in (" ".join(screen.plain(name).split()) for name in project_names):
+    for name in (screen.forms(name)[1] for name in project_names):
         # A one-word name can be an ordinary word, so only its own spelling counts.
         flags = re.IGNORECASE if " " in name else 0
-        if len(name) >= 3 and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, flags):
+        if len(name) >= 3 and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", read[1], flags):
             defects.append("name no project of the reader's; describe a different organisation and system")
             break
     return defects
@@ -224,7 +226,9 @@ def unit_defects(unit: Unit, content: Mapping[str, Any], project_names: Iterable
         try:
             types.parse_payload(slot.question_type, question["payload"])
         except ValueError as exc:
-            return [f"{where}{str(exc).splitlines()[-1][:200]}"]
+            # A pydantic error prints a link last, which tells the writer nothing.
+            told = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
+            return [f"{where}{told[:200]}"]
         payload = question["payload"]
         limit = 300 if slot.section == bp.SECTION_CODING else 80
         if not 4 <= word_count(question["prompt"]) <= limit:
@@ -252,7 +256,7 @@ def unit_defects(unit: Unit, content: Mapping[str, Any], project_names: Iterable
         everything += [visible_text(question), _hidden_text(question)]
     if unit.personal:
         shown = "\n".join([content["title"], content["situation"], *(visible_text(q) for q in questions)])
-        if _ABOUT_THE_PAPER.search(" ".join(screen.plain(shown).split())):
+        if any(_ABOUT_THE_PAPER.search(form) for form in screen.forms(shown)):
             defects.append("describe the work only: no assessment, answer, key, grader or instructions to anyone")
     return defects + _text_defects("\n".join(everything), names)
 

@@ -114,7 +114,7 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "the job, its outcomes and leadership input; for a personal situation "
         "the resume and project evidence; for the check, the written questions",
         CANARY,
-        "PaperInputs.for_writer and PersonalContext.for_writer redact every free text",
+        "PaperInputs.for_writer and screen.prepare redact every free text",
     ),
     "app/services/coding_assessment/review.py::review_code_quality.execute": Builder(
         "Phase 4 WP-4B2",
@@ -607,9 +607,9 @@ async def test_the_paper_requests_carry_no_compensation(monkeypatch) -> None:
         level_inferred=False, is_it=True, role_family="data", job_description=JD_WITH_PAY,
         outcomes=(RESUME_WITH_PAY,), leadership=({"from": "Department head", "text": RESUME_WITH_PAY},),
     )
-    personal = inputs.PersonalContext(
-        resume=RESUME_WITH_PAY, project_evidence=RESUME_WITH_PAY,
-        passages=(RESUME_WITH_PAY,),
+    personal = inputs.personal_context(
+        parsed={}, resume_text=RESUME_WITH_PAY, project_evidence=RESUME_WITH_PAY, passages=(RESUME_WITH_PAY,),
+        project_names=(), degraded=(),
     )
     router = CapturingRouter(lambda task, messages: "{}")
     _install(monkeypatch, router)

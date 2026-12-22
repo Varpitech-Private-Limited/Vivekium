@@ -6,10 +6,9 @@ only: the writer that fills the bank is never handed the second (A19).
 """
 from __future__ import annotations
 
-import json
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,72 +56,91 @@ class PaperInputs:
             "level": self.level,
             "role_summary": compensation_guard.redact_text(self.contract.role_summary),
             "job_description": compensation_guard.redact_text(self.job_description)[:JD_MAX_CHARS],
-            "outcomes_expected": [compensation_guard.redact_text(o) for o in self.outcomes],
+            "outcomes_expected": [text for o in self.outcomes if (text := compensation_guard.redact_text(o))],
             "what_leaders_need": [
-                {"from": line["from"], "text": compensation_guard.redact_text(line["text"])}
-                for line in self.leadership
+                {"from": line["from"], "text": text}
+                for line in self.leadership if (text := compensation_guard.redact_text(line["text"]))
             ],
         }
 
 
+Facts = tuple[tuple[tuple[str, screen.Screened], ...], ...]
+
+
 @dataclass(frozen=True)
 class PersonalContext:
-    resume: str = ""
-    project_evidence: str = ""
+    """What a candidate wrote, as it is sent. Built by `personal_context`."""
+
+    employment_history: Facts = ()
+    education: Facts = ()
+    skills: tuple[screen.Screened, ...] = ()
+    #: The raw resume, only when nothing was parsed from it.
+    resume: tuple[screen.Screened, ...] = ()
+    #: The resume passages about the skills asked in personal situations.
+    resume_passages: tuple[screen.Screened, ...] = ()
+    project_evidence: tuple[screen.Screened, ...] = ()
     #: Names no question may carry (A10).
     project_names: tuple[str, ...] = ()
-    #: Reads that failed, recorded in the paper's composition record.
+    #: Reads that failed and text that was dropped, for the composition record.
     degraded: tuple[str, ...] = ()
-    #: The resume passages about the skills asked in personal situations.
-    passages: tuple[str, ...] = ()
 
     def for_writer(self) -> dict[str, Any]:
-        """Sent whole to every personal writer, because it was screened whole."""
-        return {
-            "resume": compensation_guard.redact_text(self.resume),
-            "resume_passages": [compensation_guard.redact_text(text) for text in self.passages],
-            "project_evidence": compensation_guard.redact_text(self.project_evidence),
+        """Sent whole to every personal writer, because it was screened whole,
+        and in the order it was screened. Never edit a text here."""
+        said: dict[str, Any] = {
+            name: [row for facts in getattr(self, name) if (row := {key: _sent(text) for key, text in facts if _sent(text)})]
+            for name in ("employment_history", "education")
         }
+        for name in ("skills", "resume", "resume_passages", "project_evidence"):
+            said[name] = [text for item in getattr(self, name) if (text := _sent(item))]
+        return said
 
 
-class _Candidate:
-    """Everything a candidate wrote that one writer will read, collected in that
-    order, then screened as the one text it will be (`screen.steering`)."""
+def _sent(value: screen.Screened) -> str:
+    if type(value) is not screen.Screened:
+        raise TypeError("only text that `screen.prepare` returned is sent to a writer")
+    return value.text
 
-    def __init__(self) -> None:
-        self.parts: list[tuple[str, str]] = []
-        self.dropped: set[int] = set()
 
-    def add(self, source: str, text: str) -> int:
-        self.parts.append((source, text))
-        return len(self.parts) - 1
+def personal_context(
+    *, parsed: Mapping[str, Any], resume_text: str, passages: Sequence[str], project_evidence: str,
+    project_names: tuple[str, ...], degraded: tuple[str, ...],
+) -> PersonalContext:
+    """Everything a candidate wrote, prepared in one call, in the order it is sent."""
+    texts: list[screen.Untrusted] = []
 
-    def block(self, source: str, text: str, limit: int) -> list[int]:
-        """Cut to size before it is screened: a cut brings two texts together."""
-        return [self.add(source, piece) for piece in screen.pieces(compensation_guard.redact_text(text)[:limit])]
+    def add(source: str, value: Any, limit: int) -> int:
+        # Words or a number, never a structure and never a key.
+        known = isinstance(value, (str, int, float)) and not isinstance(value, bool)
+        texts.append(screen.Untrusted(source, str(value) if known else "", limit))
+        return len(texts) - 1
 
-    def fact(self, value: Any) -> list[int]:
-        """A parsed value: words or a number, never a structure."""
-        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
-            return []
-        text = screen.visible(compensation_guard.redact_text(str(value)))[:FACT_MAX_CHARS].strip()
-        return [self.add("resume", text)] if text else []
+    def rows(name: str, keys: tuple[str, ...]) -> list[list[tuple[str, int]]]:
+        listed = [row for row in _listed(parsed.get(name)) if isinstance(row, dict)][:FACTS_MAX]
+        return [[(key, add("resume", row.get(key), FACT_MAX_CHARS)) for key in keys] for row in listed]
 
-    def facts(self, rows: Any, keys: tuple[str, ...]) -> list[dict[str, list[int]]]:
-        kept = [row for row in rows if isinstance(row, dict)][:FACTS_MAX] if isinstance(rows, list) else []
-        return [{key: self.fact(row.get(key)) for key in keys} for row in kept]
+    history, education = rows("employment_history", HISTORY_KEYS), rows("education", EDUCATION_KEYS)
+    skills = [add("resume", item, FACT_MAX_CHARS) for item in _listed(parsed.get("skills"))[:SKILLS_MAX]]
+    raw = [] if any(item.text for item in texts) else [add("resume", resume_text, RESUME_MAX_CHARS)]
+    read = [add("resume", text, RESUME_MAX_CHARS) for text in passages]
+    evidence = [add("project_evidence", project_evidence, PROJECT_MAX_CHARS)]
+    said, quarantined = screen.prepare(texts)
 
-    def screen(self) -> list[str]:
-        """Decide what is dropped; returns the degradations to record."""
-        self.dropped = screen.steering([text for _, text in self.parts])
-        return [f"{source}:quarantined" for source in dict.fromkeys(self.parts[n][0] for n in sorted(self.dropped))]
+    def facts(found: list[list[tuple[str, int]]]) -> Facts:
+        return tuple(tuple((key, said[at]) for key, at in row) for row in found)
 
-    def text(self, parts: list[int]) -> str:
-        return "\n".join(self.parts[n][1] for n in parts if n not in self.dropped)
+    def some(found: list[int]) -> tuple[screen.Screened, ...]:
+        return tuple(said[at] for at in found)
 
-    def rows(self, rows: list[dict[str, list[int]]]) -> list[dict[str, str]]:
-        said = [{key: text for key, parts in row.items() if (text := self.text(parts))} for row in rows]
-        return [row for row in said if row]
+    return PersonalContext(
+        employment_history=facts(history), education=facts(education), skills=some(skills), resume=some(raw),
+        resume_passages=some(read), project_evidence=some(evidence), project_names=project_names,
+        degraded=(*degraded, *(f"{source}:quarantined" for source in quarantined)),
+    )
+
+
+def _listed(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
 
 
 async def read_inputs(
@@ -170,34 +188,25 @@ async def read_personal(
     """The candidate side, through the typed evidence layer. A read that fails
     costs the paper that context, never the paper, and is recorded.
 
-    All of it is a file a candidate wrote, so it is screened as one text and what
-    was dropped is recorded. The parsed facts are used before the raw text,
-    which is read only when nothing was parsed.
+    The parsed facts are used before the raw text, which is read only when
+    nothing was parsed.
     """
     degraded: list[str] = []
     profile = await session.get(Profile, link.profile_id) if link.profile_id else None
-    parsed = compensation_guard.strip_keys(dict((profile.parsed_fields_json if profile else None) or {}))
-    said = _Candidate()
-    history = said.facts(parsed.get("employment_history"), HISTORY_KEYS)
-    education = said.facts(parsed.get("education"), EDUCATION_KEYS)
-    listed = parsed.get("skills")
-    skills = [part for item in (listed if isinstance(listed, list) else [])[:SKILLS_MAX] for part in said.fact(item)]
-    raw: list[int] = []
-    if profile is not None and not said.parts:
-        raw = said.block("resume", profile.resume_text or "", RESUME_MAX_CHARS)
+    parsed = dict((profile.parsed_fields_json if profile else None) or {})
     projects = await evidence_retrieval.project_evidence_for_candidate(
         session, tenant_id=job.tenant_id, link_id=link.id, candidate_id=link.candidate_id
     )
     if projects.degraded:
         degraded.append(f"project_evidence:{projects.reason}")
-    passages: list[list[int]] = []
+    passages: list[str] = []
     if profile is not None:
         for skill in {slot.skill.id: slot.skill for slot in slots if slot.personal}.values():
             read = await evidence_retrieval.resume_passages_for_skill(
                 session, tenant_id=job.tenant_id, link_id=link.id, profile_id=profile.id, skill=skill
             )
             if read.text:
-                passages.append(said.block("resume", read.text, RESUME_MAX_CHARS))
+                passages.append(read.text)
             if read.degraded:
                 degraded.append(f"resume_passages:{read.reason}")
     # Names only, to keep them OUT of every question. The evidence itself is
@@ -209,18 +218,11 @@ async def read_personal(
         str(item.get("name") or item.get("title") or "") if isinstance(item, dict) else ""
         for item in parsed.get("projects") or []
     ]
-    evidence = said.block("project_evidence", projects.text, PROJECT_MAX_CHARS)
-    degraded += said.screen()
-    facts = {
-        "employment_history": said.rows(history), "education": said.rows(education),
-        "skills": [text for part in skills if (text := said.text([part]))],
-    }
-    return PersonalContext(
-        resume=said.text(raw) if raw else json.dumps(facts, ensure_ascii=False) if any(facts.values()) else "",
-        project_evidence=said.text(evidence),
+    return personal_context(
+        parsed=parsed, resume_text=(profile.resume_text if profile else None) or "", passages=passages,
+        project_evidence=projects.text,
         project_names=tuple(dict.fromkeys(name.strip() for name in named if name.strip())),
         degraded=tuple(degraded),
-        passages=tuple(text for parts in passages if (text := said.text(parts))),
     )
 
 

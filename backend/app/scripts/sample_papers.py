@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from app.services.assessment_contract import AssessmentContract, ContractSkill
 from app.services.assessment_paper import blueprint as bp
 from app.services.assessment_paper import generation, verify, writing
-from app.services.assessment_paper.inputs import PaperInputs, PersonalContext
+from app.services.assessment_paper.inputs import PaperInputs, PersonalContext, personal_context
 
 
 @dataclass(frozen=True)
@@ -130,9 +130,9 @@ def _inputs(role: Role) -> tuple[PaperInputs, PersonalContext]:
         leadership=({"from": "Company leadership", "text": role.leaders},),
     )
     name, about = role.project
-    personal = PersonalContext(
-        resume=role.resume, project_evidence=f"{name}: {about}", project_names=(name,),
-        passages=(role.resume,),
+    personal = personal_context(
+        parsed={}, resume_text=role.resume, passages=(role.resume,), project_evidence=f"{name}: {about}",
+        project_names=(name,), degraded=(),
     )
     return inputs, personal
 
