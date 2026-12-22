@@ -879,8 +879,8 @@ class Settings(BaseSettings):
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
     assessment_consent_version: str = "2026-12-21.2"
-    assessment_privacy_policy_version: str = "2026-12-21"
-    assessment_terms_version: str = "2026-12-21.2"
+    assessment_privacy_policy_version: str = "2026-12-22"
+    assessment_terms_version: str = "2026-12-22"
     #: ONE agreement since 2026-12-21 (owner, walkthrough line 1246): a single
     #: tick on this sentence. The Terms and the Privacy Policy it names are
     #: `frontend/lib/legal/documents.ts`; a change to that text moves the

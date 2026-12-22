@@ -11,7 +11,7 @@ Each is built with the default beside it, and that default is labelled as a defa
 |---|---|---|
 | O-J4 | The founder re-measures the cost per report with the added questions before launch. | Not measured. |
 | O-J5 | The founder checks the finished product and the sample page against the landing page wording. | Not checked. |
-| O-L1 | A lawyer reviews the Privacy and Terms text of 2026-12-21 (W-82), above all the 7-day refund window, the liability cap, the marketing email clause, and the promises the old text made and this one does not (LEGAL_PAGES.md). | Published as the owner wrote it. |
+| O-L1 | A lawyer reviews the Privacy and Terms text of 2026-12-21 (W-82) and the additions of 2026-12-22 (W-88), above all the 7-day refund window, the liability cap, the marketing email clause, and the promises the old text made and this one does not (LEGAL_PAGES.md). | Published as the owner wrote it; the 2026-12-22 additions are released on the owner's instruction. |
 | O-A1 | May a Recruiter edit the evaluation skills? The owner's matrix marks it L; the older rule says never. | Never. |
 | O-A2 | Should a job team member be limited to named candidates or report sections (specification section 7, "Scope")? It has to hold in every list, count, report and PDF. | Not built; the server refuses a scope. |
 | O-I1 | Which grade words count as a positive joining or stay prediction, and where do post-joining performance facts come from? | Each company's HR states the words; Quality of Hire is not calculated. |

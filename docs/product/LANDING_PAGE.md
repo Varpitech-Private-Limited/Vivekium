@@ -99,7 +99,7 @@ Rulings: the price source is the billing API (V-48). The Trial is available once
 | 3 | Per-job reports, portable BGV | V-20 (per job only) |
 | 4 | DPDP wording for consent, download and removal | V-21 ruled; the lawyer checks the wording (LEGAL_PAGES.md section 3) |
 | 5 | Founder and engineer photographs | V-41: initials until each person confirms and consents |
-| 6 | Privacy and Terms pages | LEGAL_PAGES.md; the lawyer's review is recorded before publication |
+| 6 | Privacy and Terms pages | LEGAL_PAGES.md; released on the owner's instruction, the lawyer's review is open (O-L1) |
 | 7 | Demo booking | Cal.com booking (section 5); the webhook secret is set before launch |
 | 8 | Palette, fonts, progress and motion | V-35 to V-37 |
 

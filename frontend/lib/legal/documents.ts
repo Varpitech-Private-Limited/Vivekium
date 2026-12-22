@@ -22,7 +22,7 @@ export const TERMS_OF_SERVICE: LegalDocument = {
   path: "/terms",
   heading: "Terms & Conditions",
   lead: "Terms governing access to and use of Vivekium and related Varpitech services.",
-  effective: "Effective date: 21 December 2026",
+  effective: "Effective date: 22 December 2026",
   preamble: "These Terms and Conditions (\"Terms\") govern your access to and use of www.vivekium.com, Vivekium applications and related services (collectively, the \"Platform\") operated by VARPITECH PRIVATE LIMITED (\"Varpitech\", \"we\", \"us\" or \"our\"). By accessing or using the Platform, you agree to these Terms and our Privacy Policy. If you do not agree, do not use the Platform.",
   sections: [
     ["1. About Varpitech and the Platform", [
@@ -133,7 +133,7 @@ export const PRIVACY_POLICY: LegalDocument = {
   path: "/privacy",
   heading: "Privacy Policy",
   lead: "How Varpitech handles personal data when you visit Vivekium, use its services or interact with us.",
-  effective: "Effective date: 21 December 2026",
+  effective: "Effective date: 22 December 2026",
   preamble: "This Privacy Policy explains how VARPITECH PRIVATE LIMITED (\"Varpitech\", \"we\", \"us\" or \"our\") collects, uses, shares and protects personal data through www.vivekium.com, Vivekium applications and related services (collectively, the \"Platform\"). By using the Platform, you acknowledge this Policy. Where consent is required by applicable law, we will seek it in the manner required by law.",
   sections: [
     ["1. Personal data we may collect", [
