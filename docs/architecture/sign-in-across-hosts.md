@@ -1,6 +1,6 @@
 # Sign-in across hosts
 
-Status: **built** (register V-51). Hosts are owner statement I-46: the business site and sign-in forms at `vivekium.com` (`/login`, `/company/login`), the product and its API at `app.vivekium.com`, the provider demo at `demo.vivekium.com`, no `api.` host. Not yet verified on production by a signed-in person.
+Status: **built** (register V-51, W-97). Hosts are owner statement I-46: the business site and sign-in forms at `vivekium.com` (`/login`, `/company/login`), the product and its API at `app.vivekium.com`, the demo at `demo.vivekium.com`, Vivekium's own staff at `admin.vivekium.com`, no `api.` host. Evidence: [the release of 2026-12-23](../verification/STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md). Not yet verified on production by a signed-in person.
 
 ## How it works
 
@@ -10,11 +10,12 @@ Status: **built** (register V-51). Hosts are owner statement I-46: the business 
 4. **CSRF.** Every `*.vivekium.com` host is the same site, so a POST, PUT, PATCH or DELETE carrying a session cookie must have a trusted `Origin`; otherwise 403 (`core/origin_check.py`).
 5. After sign-in the page sends the browser to `https://app.vivekium.com/<space>`. `next=` is accepted only as a path.
 6. Hosts are kept apart by `frontend/proxy.ts`, which reads `x-viewer-host` set by the CloudFront function `infra/modules/edge/viewer_host` (`www` answers 301 to the apex): the apex serves the marketing pages and sign-in forms and forwards every other page to the product host; the product host forwards the two sign-in pages to the apex.
-7. A cookie's presence grants nothing: the backend verifies the signed JWT and its session.
+7. **Staff.** `admin.vivekium.com` serves the staff sign-in, `/admin` and `/bd` and nothing else; every other host, the demo included, answers those paths with 404. The API holds the same line at sign-in, at refresh and on every request (`backend/app/core/admin_host.py`), reading the host CloudFront writes, never one a client sent. Nothing public names the host, and its answers say noindex. Locally it is `http://admin.localhost:3000` (`ADMIN_URL`).
+8. A cookie's presence grants nothing: the backend verifies the signed JWT and its session.
 
 The marketing site cannot read the session (HttpOnly, other host). Sign-out happens on the product host.
 
-**Firebase.** All four hosts are authorised domains. Popup sign-in works with the project's `firebaseapp.com` auth domain. CloudFront already forwards `/__/auth/*`; setting `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=vivekium.com` also needs `https://vivekium.com/__/auth/handler` on the Google OAuth client, and is not done.
+**Firebase.** The apex, `www` and `app` hosts are authorised domains (read from the project on 2026-12-23). `admin.vivekium.com` is not: staff use an email address and password, which does not need it. Popup sign-in works with the project's `firebaseapp.com` auth domain. CloudFront already forwards `/__/auth/*`; setting `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=vivekium.com` also needs `https://vivekium.com/__/auth/handler` on the Google OAuth client, and is not done.
 
 ## Alternatives rejected
 
