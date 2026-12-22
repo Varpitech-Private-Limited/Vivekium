@@ -94,10 +94,8 @@ export function HumalligenceSections() {
       <Band tone="canvas" labelledBy="lineage-title">
         <BandHeading id="lineage-title" title="Humalligence and Vivekium">
           <p>
-            Vivekium is the first major product to emerge from the Humalligence approach. Its conception and design
-            direction were informed by insights gathered through the founder&apos;s interactions with Industry, Business
-            and HR Leaders. Vivekium translates those industry-informed perspectives into a purpose-built Human
-            Intelligence solution through Applied AI.
+            Vivekium is the first major product to emerge from the Humalligence approach. Vivekium translates those
+            industry-informed perspectives into a purpose-built Human Intelligence solution through Applied AI.
           </p>
         </BandHeading>
         <div className="mt-12">

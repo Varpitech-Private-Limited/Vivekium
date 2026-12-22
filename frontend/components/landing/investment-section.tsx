@@ -19,6 +19,10 @@ const EVERY_PLAN = ["Every feature on every plan.", "No seats. No limits on jobs
 export const PLAN_TERMS =
   "Reports you have not used roll over for a maximum of three months after your purchase. When you have used your reports, you can renew the plan for another month, or move to a larger plan, at any time. The Trial is available once per company and is valid for 30 days.";
 
+/** What one report is and when it is used; the Terms say the same (lib/legal/documents.ts). */
+export const REPORT_USE =
+  "One report is one candidate's V-HINT Analysis for one job. It is used when the candidate completes the assessment, which means the last question has been answered or its time has run out. An assessment that is never opened, or is started and not completed, uses no report.";
+
 /** Shown under the Trial's term. The term itself comes from `planTerm`, shared with billing. */
 const TRIAL_VALIDITY = "Valid for 30 days";
 
@@ -51,6 +55,7 @@ export function InvestmentSection() {
       <p className="mt-10 font-semibold text-ink">Prices, excluding GST</p>
       <PlanList />
       <h2 className="mt-14 font-display text-title text-ink">How plan usage works</h2>
+      <p className="mt-4 text-prose-lg text-ink">{REPORT_USE}</p>
       <p className="mt-4 text-prose-lg text-ink">{PLAN_TERMS}</p>
       <ul className="mt-6 grid gap-3 text-prose-lg text-ink md:grid-cols-2">
         {EVERY_PLAN.map((line) => (

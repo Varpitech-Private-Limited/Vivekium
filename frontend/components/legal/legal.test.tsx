@@ -45,6 +45,29 @@ describe("a legal document", () => {
     }
   });
 
+  it.each(DOCUMENTS)("$name numbers its sections in order and links each one from the contents", (document, Page) => {
+    const titles = document.sections.map(([title]) => title);
+    expect(titles.map((title) => Number.parseInt(title, 10))).toEqual(titles.map((_, index) => index + 1));
+
+    const { container } = render(<Page />);
+    const links = within(screen.getByRole("navigation", { name: "Contents" })).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(titles);
+    for (const link of links) {
+      const target = container.querySelector(link.getAttribute("href")!);
+      expect(target?.querySelector("h2")?.textContent).toBe(link.textContent);
+    }
+  });
+
+  it("refers to sections that say what the reference promises", () => {
+    const body = (document: typeof TERMS_OF_SERVICE) => JSON.stringify(document.sections);
+    expect(body(TERMS_OF_SERVICE).match(/section \d+ of the \w+ \w+/gi)?.map((text) => text.toLowerCase())).toEqual(
+      Array(3).fill("section 7 of the privacy policy"),
+    );
+    expect(PRIVACY_POLICY.sections[6][0]).toBe("7. Retention");
+    expect(body(PRIVACY_POLICY)).toContain("Section 12 gives the Grievance Officer's details");
+    expect(PRIVACY_POLICY.sections[11][0]).toBe("12. Grievance Officer and contact");
+  });
+
   it("is read only: a close and the full page, no footer and no answer", () => {
     render(<LegalDocumentLink document={PRIVACY_POLICY} />);
     const { dialog } = open("Privacy Policy");

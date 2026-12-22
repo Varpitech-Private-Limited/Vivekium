@@ -18,14 +18,38 @@ function WithContact({ text }: { text: string }) {
   ));
 }
 
+const sectionId = (index: number) => `section-${index + 1}`;
+
+/** The full page's contents list: every section, linked. */
+export function LegalContents({ document }: { document: LegalDocument }) {
+  return (
+    <nav aria-labelledby="contents-title" className="mt-10 border-y border-border py-6">
+      <h2 id="contents-title" className="text-xl font-semibold">Contents</h2>
+      <ul className="mt-3 gap-x-8 sm:columns-2">
+        {document.sections.map(([title], index) => (
+          <li key={title} className="break-inside-avoid">
+            <a
+              href={`#${sectionId(index)}`}
+              className="block rounded-sm py-1.5 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {title}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 /** The numbered sections of one legal document, for the full page and (with
  *  `inCard`, one heading level down and spaced by the card) the card. */
 export function LegalSections({ document, inCard = false }: { document: LegalDocument; inCard?: boolean }) {
   const Heading = inCard ? "h3" : "h2";
   return (
     <>
-      {document.sections.map(([title, body]) => (
-        <section key={title}>
+      {document.sections.map(([title, body], index) => (
+        // The ids belong to the page; `scroll-mt-24` clears the fixed header.
+        <section key={title} id={inCard ? undefined : sectionId(index)} className={inCard ? undefined : "scroll-mt-24"}>
           <Heading className={inCard ? undefined : "text-xl font-semibold"}>{title}</Heading>
           {body.map((block) =>
             typeof block === "string" ? (

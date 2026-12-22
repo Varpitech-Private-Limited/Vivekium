@@ -9,7 +9,7 @@ export const TEAM_ROLES = [
     before:
       "You meet candidates with little more than a CV and a recruiter's summary, and the opening interview is spent finding out who the person is.",
     after:
-      "You read a V-HINT Analysis before the meeting. You know how each candidate matches where the business is heading, what they are likely to deliver, and which questions are worth your time.",
+      "For a candidate who has completed the assessment, you can read a V-HINT Analysis before the meeting. You know how the candidate matches where the business is heading, what they are likely to deliver, and which questions are worth your time.",
   },
   {
     id: "hr",
@@ -17,7 +17,7 @@ export const TEAM_ROLES = [
     before:
       "Each function fills roles its own way, evidence is scattered across emails and spreadsheets, and an appointment that goes wrong is hard to explain afterwards.",
     after:
-      "Every role across the company is assessed on the same four parameters, every decision has a report behind it, and background verification status is in the same place.",
+      "Every role across the company is assessed on the same four parameters. Once a job's V-HINT settings are locked, each completed assessment leads to a V-HINT Analysis, and background verification status is in the same place.",
   },
   {
     id: "managers",
@@ -33,7 +33,7 @@ export const TEAM_ROLES = [
     before:
       "You spend most of the week reading CVs, scheduling screening calls and chasing feedback, with little time left for the candidates who matter.",
     after:
-      "Resumes are matched to the job description and applicants are pre-assessed for you. You spend your time with the strongest candidates and on moving offers forward.",
+      "Resumes are matched to the job description, and you can read a V-HINT Analysis for candidates who have completed the assessment. You spend your time with the strongest candidates and on moving offers forward.",
   },
 ] as const;
 

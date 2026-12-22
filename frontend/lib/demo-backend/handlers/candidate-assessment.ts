@@ -77,8 +77,8 @@ const TERMS = {
     "The employer may download my reports for this job only. They may not use them for another job or purpose within the organisation without my consent.",
   ],
   consent_version: "2026-12-21.2",
-  privacy_policy_version: "2026-12-21",
-  terms_version: "2026-12-21.2",
+  privacy_policy_version: "2026-12-22",
+  terms_version: "2026-12-22",
 };
 
 const consentState = (application: Application) => ({ consented: Boolean(application.assessment.consentedAt), consent: TERMS });

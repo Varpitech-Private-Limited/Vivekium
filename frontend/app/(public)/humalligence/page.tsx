@@ -18,10 +18,7 @@ export default function HumalligencePage() {
     <main id="main">
       <HumalligenceSections />
       <CtaBand>
-        <Button asChild size="xl">
-          <Link href="/demo">Book a demo</Link>
-        </Button>
-        <Button asChild size="xl" variant="outline">
+        <Button asChild size="lg" variant="outline" className="px-6 text-base">
           <Link href="/why">Explore Vivekium</Link>
         </Button>
       </CtaBand>

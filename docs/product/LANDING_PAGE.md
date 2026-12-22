@@ -12,6 +12,7 @@ Explain Vivekium to an organisation that takes decisions about people seriously,
 
 - The owner's text is used word for word. Two edits only: an em dash becomes a comma, and a heading does not end with a full stop. `website-copy.test.tsx` checks every sentence and lists what is left out, with the reason.
 - The levels table and the team's week on `/why`, the beliefs on `/company` and the data care section on `/report` are kept from the earlier site, below the owner's new text.
+- Each page has one job (specification section 7): human judgement is explained on `/why`, evidence and data care on `/report`, the 100+ interactions once per page. Not every candidate gets an analysis: it follows a completed assessment on a job whose V-HINT settings are locked.
 - V-HINT has four core parameters: Job-based Requirements, Functional Alignment, Business Match, Performance Outcomes. Overall Analysis is their consolidated view, never a fifth. Joining Prediction, Stay Prediction and Background Verification are additional decision insights, always drawn apart from the four.
 - Grades are words: Very High, High, Medium, Low. Never a number, percentage or star.
 - Never invent a client, logo, testimonial, metric, award, partnership or capability. The 100+ leaders informed the thinking; the site never says they endorsed or co-developed anything.
@@ -27,13 +28,14 @@ Varpitech is the company; Humalligence is its People & Business Solutions Lab (n
 
 Every page has the same header and footer.
 
-- **Header (owner, 2026-12-22):** one flat row, Why, V-HINT Analysis, Company, Plans & Pricing, then Log in and Book Demo; on a phone the same links behind one button. No drop-down menus. Humalligence, Insights, Clients and How Vivekium Works are linked from the footer. No registration link and no separate portal logins.
-- **Footer:** Product, Company, Get Started (Book Demo, Login), Legal (Privacy & Refund Policy, Terms).
+- **Header (W-88):** Home, then three menus, Product, Company and Start, and the Book Demo button, which stays in view on a phone. The menus open by mouse, keyboard and touch, and close on Escape, on a press outside and on a choice. On a phone the same groups stand open behind one button. No registration link and no separate portal logins.
+- **Footer:** Home, then Product, Company, Start and Legal (Privacy & Refund Policy, Terms), every link always in view. Never a drop-down or an accordion. The header and the footer draw one list, `app/(public)/site-nav.ts`.
+- **Book Demo:** one button, `components/landing/book-demo-button.tsx`, in the header, the hero and the closing band of a page. It has one label and one look; the sentence beside it may vary.
 
 | Page | Sections, in order |
 |---|---|
 | `/` | Hero with the artwork (V01); the connected process in eight stages (V02); a different starting point; activity beside applied intelligence (V03); the V-HINT Analysis with an illustrative report (V04); for organisations; closing demo band |
-| `/why` | Opening; what sets Vivekium apart; relevance and assurance; How Vivekium Works (`#how-it-works`) with the additional insights; human judgement; every level from Entry Level to CXO (W-57); the team's week, one tab per role; closing band |
+| `/why` | Opening, with the relationship between the individual, role, function, business and outcomes; five distinctions; organisational relevance; How Vivekium Works (`#how-it-works`) with the additional insights; human judgement; every level from Entry Level to CXO (W-57); the team's week, one tab per role; closing band |
 | `/report` | Opening beside the sample report (V04); four parameters into Overall Analysis, and the additional insights apart (V05); evidence to a human decision (V06); your data, handled with care; closing band |
 | `/humalligence` | Opening; why it exists; the five-step loop (V07); the 100+ interactions; lineage (V08); a continuing foundation; closing band |
 | `/company` | Varpitech; Vivekium; approach to innovation with the lineage (V08); leadership; team; what we believe; address |
@@ -97,7 +99,7 @@ Rulings: the price source is the billing API (V-48). The Trial is available once
 | 3 | Per-job reports, portable BGV | V-20 (per job only) |
 | 4 | DPDP wording for consent, download and removal | V-21 ruled; the lawyer checks the wording (LEGAL_PAGES.md section 3) |
 | 5 | Founder and engineer photographs | V-41: initials until each person confirms and consents |
-| 6 | Privacy and Terms pages | LEGAL_PAGES.md; the lawyer's review is recorded before publication |
+| 6 | Privacy and Terms pages | LEGAL_PAGES.md; released on the owner's instruction, the lawyer's review is open (O-L1) |
 | 7 | Demo booking | Cal.com booking (section 5); the webhook secret is set before launch |
 | 8 | Palette, fonts, progress and motion | V-35 to V-37 |
 

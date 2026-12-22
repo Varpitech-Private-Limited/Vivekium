@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 
 import { Band, BandHeading } from "./band";
+import { BookDemoButton } from "./book-demo-button";
 import { CompareTable } from "./compare-table";
 import { ReportPreview } from "./report-preview";
 import { StepExplorer } from "./step-explorer";
@@ -222,7 +223,7 @@ export function OrganisationsSection() {
   );
 }
 
-/** The closing action, shared by every marketing page. A page may name its own actions. */
+/** The closing action, shared by every marketing page. A page may add a second action. */
 export function CtaBand({ children }: { children?: React.ReactNode }) {
   return (
     <Band tone="surface" labelledBy="cta-title">
@@ -231,11 +232,8 @@ export function CtaBand({ children }: { children?: React.ReactNode }) {
           <p>Explore the approach and the V-HINT Analysis with the Vivekium team.</p>
         </BandHeading>
         <div className="flex flex-wrap gap-3">
-          {children ?? (
-            <Button asChild size="xl">
-              <Link href="/demo">Book a demo</Link>
-            </Button>
-          )}
+          <BookDemoButton />
+          {children}
         </div>
       </div>
     </Band>
