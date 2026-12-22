@@ -60,7 +60,10 @@ MODE_CONVERSATIONAL = "conversational"
 #: READ-ONLY. The video-interview mode is deleted; this value survives only
 #: so a conversation row written before the removal still reads.
 MODE_VIDEO_INTERVIEW = "video_interview"
-ASSESSMENT_MODES = (MODE_CONVERSATIONAL, MODE_VIDEO_INTERVIEW)
+#: Thirty questions on one clock (W-89, migration 0165). Every assessment
+#: started since; `conversational` belongs to the ones started before it.
+MODE_PAPER = "paper"
+ASSESSMENT_MODES = (MODE_CONVERSATIONAL, MODE_VIDEO_INTERVIEW, MODE_PAPER)
 
 # ── Recording kinds (owner ruling, 2026-09-22) ───────────────────────────────
 #: READ-ONLY. A recording that WAS the candidate's answer, from the deleted

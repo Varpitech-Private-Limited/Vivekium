@@ -127,7 +127,7 @@ LIVE: dict[str, str] = {
         "-> assessment_pipeline.grading hands transcript_passages_for_skill to "
         "Miti's item stage and assessment_pipeline.composition hands "
         "support_passages_for_statement to Siddhi's support check; the "
-        "dispatched question generation (assessment_questions.generate) reads "
+        "dispatched question generation (assessment_paper.inputs) reads "
         "resume_passages_for_skill per skill and project_evidence_for_candidate."
     ),
     "app.services.tools": (
@@ -307,18 +307,13 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
     ("app/services/assessment_conversation/voice_audio.py", "repair_pending_audio"): (
         "app/workers/tasks_media.py, pickready.reconcile_assessment_recordings."
     ),
-    # Phase 4 WP-4B1, wired by the Phase 3 WP2 composer (the p4-4b1 hunk 3,
-    # applied at the stage 2 integration). The only writer of an executed
-    # coding question and its answer key: without a caller no coding question
-    # is ever served, and nothing fails, because the slot quietly becomes prose.
-    ("app/services/assessment_formats/coding_generation.py", "write_coding_question"): (
-        "app/services/assessment_questions/generate.py, for every coding slot "
-        "the budgeted mix allocates."
+    # W-89: a bank nobody fills or reads is a table of nothing.
+    ("app/services/assessment_paper/bank.py", "claim"): (
+        "app/services/assessment_paper/generation.py, before anything is written."
     ),
-    ("app/services/assessment_formats/coding_generation.py", "persist_coding_question"): (
-        "app/services/assessment_questions/generate.py, in the transaction "
-        "that writes the candidate_questions row, so a question never exists "
-        "without its key."
+    ("app/services/assessment_paper/bank.py", "add"): (
+        "app/services/assessment_paper/generation.py, in the transaction that "
+        "saves the paper."
     ),
     ("app/services/assessment_contract.py", "lock_contract"): (
         "app/api/assessment_conversation.py, the first start. It binds the "

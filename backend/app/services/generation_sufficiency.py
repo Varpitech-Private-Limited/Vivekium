@@ -58,9 +58,8 @@ on a public page, neutral and precise in an internal report.
 | services/gap_analysis         | report_gap_probes.txt           | report_synthesis          | internal         | `gap_probe_state` |
 | services/hiring/sutra         | sutra_skills_draft.txt          | skills_drafting           | internal         | `skills_draft_input_state` (a JD to draft from) |
 | services/hiring/sutra         | sutra_assessment_context.txt    | assessment_context        | internal, hidden | `skills.validate_for_save` |
-| assessment_formats/coding_generation | coding_question_generation.txt | coding_question_generation | candidate-facing | `code_execution.is_enabled()` and a skill name and evidence line |
 | services/yukti/judge          | yukti_matching_system.txt       | yukti_matching            | internal         | `grounding` over every tag and quote; a failure is `not_assessed`, never a default |
-| assessment_questions/generate | assessment_question_generation.txt | question_generation | candidate-facing | a saved, invited contract (`ContractNotReady`, `LookupError`); a template, recorded, for any slot not written |
+| assessment_paper/writing | assessment_paper_conceptual.txt, assessment_paper_case.txt, assessment_paper_coding.txt | assessment_paper_writing | candidate-facing | a saved, invited contract (`ContractNotReady`, `LookupError`); `verify` over every question, and a blind second reading |
 
 Generators OUTSIDE this change, listed so the next reader does not think the
 sweep was complete: the live conversation (`services/interviewer`,
@@ -129,14 +128,12 @@ GATED_PROMPTS: tuple[str, ...] = (
     # tags it writes reach a recruiter's screen, so a model narrating its own
     # uncertainty into a tag is exactly what this gate exists to stop.
     "yukti_matching_system",
-    # Phase 4 (Vivekium release): the executed coding question. Its statement
-    # is candidate-facing, and a model narrating how thin the role summary was
-    # would put that narration in front of every candidate on the job.
-    "coding_question_generation",
-    # Phase 3 WP2 (Vivekium release): the per-candidate prose questions. Every
-    # line is read by a candidate, so a model narrating the resume it was
-    # given would put that narration in front of the person being assessed.
-    "assessment_question_generation",
+    # The assessment paper (W-89). Every line is read by a candidate, so a model
+    # narrating the job or the resume it was given would put that narration in
+    # front of the person being assessed.
+    "assessment_paper_conceptual",
+    "assessment_paper_case",
+    "assessment_paper_coding",
     # Leadership Intelligence (2026-09-29, spec 17): the AI draft a leader
     # reviews. Its text becomes the leader's own words once they save it, so a
     # model narrating how thin the company profile was must never reach it.

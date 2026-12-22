@@ -1671,7 +1671,64 @@ def _drive_the_golden_journey(app_client: Application, ctx: ScenarioContext) -> 
     )
 
 
+def _write_a_paper(ctx: ScenarioContext, *, checker_agrees: bool) -> None:
+    """Run the REAL question task for this world's application, with the writer
+    and the blind checker scripted at the router. What each was sent is recorded
+    as facts: a step never asserts."""
+    from app.services.assessment_paper.generation import PaperIncomplete  # noqa: PLC0415
+    from app.workers.tasks_questions import generate_candidate_questions  # noqa: PLC0415
+    from harness.doubles import paper_model  # noqa: PLC0415
+    from harness.doubles.golden_model import GoldenModel  # noqa: PLC0415
+
+    sent: dict[str, list[str]] = {paper_model.WRITE_TASK: [], paper_model.CHECK_TASK: []}
+
+    def _scripted(task: str) -> Callable[[Any, Any], Any]:
+        def answer(model: Any, messages: Any) -> Any:
+            request = json.loads(messages[-1]["content"])
+            sent[task].append(messages[-1]["content"])
+            said = paper_model.ANSWERS[task](request)
+            if task == paper_model.CHECK_TASK and not checker_agrees:
+                for reading in said["answers"]:
+                    reading.update(ambiguous=True, problem="Two options are equally defensible.")
+            return said
+
+        return answer
+
+    model = GoldenModel(script={task: _scripted(task) for task in sent})
+    try:
+        with model.installed():
+            generate_candidate_questions(str(ctx.world.id("link")))
+        ctx.stage("paper_written")
+    except PaperIncomplete as exc:
+        ctx.facts["paper_refused"] = type(exc).__name__
+        ctx.stage("paper_refused")
+    checked = "\n".join(sent[paper_model.CHECK_TASK])
+    ctx.facts["paper_checker_calls"] = len(sent[paper_model.CHECK_TASK]) > 0
+    ctx.facts["paper_checker_saw_a_key"] = any(
+        f'"{name}"' in checked
+        for name in ("correct", "correct_option_id", "correct_option_ids", "level", "shows", "explanation", "expected_approach")
+    )
+    ctx.facts["paper_unscripted_model_calls"] = sorted(set(model.unscripted))
+
+
+def _write_the_paper(app_client: Application, ctx: ScenarioContext) -> None:
+    _write_a_paper(ctx, checker_agrees=True)
+
+
+def _write_the_paper_again(app_client: Application, ctx: ScenarioContext) -> None:
+    """A redelivered task: the paper that stands is kept."""
+    _write_a_paper(ctx, checker_agrees=True)
+    ctx.facts["paper_rewritten_on_redelivery"] = ctx.facts["paper_checker_calls"]
+
+
+def _write_a_paper_nobody_confirms(app_client: Application, ctx: ScenarioContext) -> None:
+    _write_a_paper(ctx, checker_agrees=False)
+
+
 _STEPS: dict[str, Callable[[Application, ScenarioContext], None]] = {
+    "write_the_paper": _write_the_paper,
+    "write_the_paper_again": _write_the_paper_again,
+    "write_a_paper_nobody_confirms": _write_a_paper_nobody_confirms,
     "probe_health": _probe_health,
     "create_job": _create_job,
     "apply_to_job": _apply_to_job,
