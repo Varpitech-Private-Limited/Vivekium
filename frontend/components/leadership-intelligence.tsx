@@ -67,6 +67,9 @@ export interface LeadershipProfile extends Fields {
 export interface EmptySeat {
   label: string;
   department: DepartmentRef | null;
+  /** When something was last saved for the role. Without a `profile`, a leader
+   *  wrote it and this reader may not read it. */
+  saved_at: string | null;
   profile: LeadershipProfile | null;
 }
 
@@ -146,15 +149,19 @@ function fieldsFrom(profile: LeadershipProfile | null): Fields {
   return { goals, requirements, ideal_person };
 }
 
+const dayOf = (at: string) =>
+  new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+function seatLine(seat: EmptySeat): string {
+  if (seat.profile) return savedLine(seat.profile);
+  if (!seat.saved_at) return "Nothing saved yet.";
+  return `A leader saved this on ${dayOf(seat.saved_at)}, before leaving the role. You cannot read it. What you write replaces it.`;
+}
+
 function savedLine(profile: LeadershipProfile): string {
-  const when = new Date(profile.saved_at).toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
   return `Version ${profile.version}, saved by ${profile.saved_by ?? "a former team member"}${
     profile.on_behalf ? ", because nobody held the role," : ""
-  } on ${when}.`;
+  } on ${dayOf(profile.saved_at)}.`;
 }
 
 /** One poll period, then however long the tab stays hidden. */
@@ -349,9 +356,7 @@ export function EmptySeats({
             <div className="flex flex-wrap items-center gap-3">
               <div className="min-w-0">
                 <h3 className="font-semibold">{seat.label}</h3>
-                <p className="text-sm">
-                  {seat.profile ? savedLine(seat.profile) : "Nothing saved yet."}
-                </p>
+                <p className="text-sm">{seatLine(seat)}</p>
               </div>
               {open === idOf(seat) ? null : (
                 <Button

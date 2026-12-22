@@ -191,7 +191,7 @@ describe("the company overview", () => {
 
 describe("a role nobody holds", () => {
   it("opens the role the checklist named, saves for it, and keeps who wrote it", async () => {
-    const seat = { label: "Head of People", department: { id: "dep-people", name: "People" }, profile: null };
+    const seat = { label: "Head of People", department: { id: "dep-people", name: "People" }, saved_at: null, profile: null };
     const saved = { ...seat, profile: { ...SAVED, on_behalf: true } };
     api.apiPut.mockResolvedValue({ seats: [saved] });
     const onSaved = vi.fn();
@@ -204,5 +204,14 @@ describe("a role nobody holds", () => {
     });
     rerender(<EmptySeats seats={[saved]} first={null} onSaved={onSaved} />);
     expect(screen.getByText(/saved by Asha, because nobody held the role,/)).toBeTruthy();
+  });
+
+  it("says a leader's own input exists without showing it", () => {
+    const seat = {
+      label: "Company leader", department: null, saved_at: SAVED.saved_at, profile: null,
+    };
+    render(<EmptySeats seats={[seat]} first={null} onSaved={vi.fn()} />);
+    expect(screen.getByText(/A leader saved this on .* You cannot read it\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Write on their behalf" })).toBeTruthy();
   });
 });

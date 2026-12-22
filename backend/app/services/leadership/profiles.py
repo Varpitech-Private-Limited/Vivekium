@@ -6,7 +6,10 @@ A ROLE NOBODY HOLDS (2026-12-23, migration 0166)
 ------------------------------------------------
 `save_on_behalf` is the one exception to "nobody writes another's stream": an
 administrator writes for a leader's role that has no active holder. The row
-keeps the administrator as its author and says `on_behalf`.
+keeps the administrator as its author and says `on_behalf`. Standing in is not
+reading: what a leader wrote themselves before leaving the role stays theirs,
+and `empty_seats` says only that it exists and when it was saved, unless the
+reader may read Leadership Intelligence.
 
 THREE FIELDS, ONE FORM (owner 2026-12-20, W-54)
 -----------------------------------------------
@@ -337,30 +340,37 @@ def _seat(department: CompanyDepartment | None) -> str:
     return f"Head of {department.name}" if department is not None else "Company leader"
 
 
-async def empty_seats(session: AsyncSession, tenant_id: uuid.UUID) -> list[dict[str, Any]]:
-    """The leadership roles nobody holds, with what was last written for each."""
+async def _seat_out(
+    session: AsyncSession,
+    department: CompanyDepartment | None,
+    written: LeadershipProfile | None,
+    *,
+    may_read: bool,
+) -> dict[str, Any]:
+    readable = written is not None and (written.on_behalf or may_read)
+    return {
+        "label": _seat(department),
+        "department": {"id": department.id, "name": department.name} if department else None,
+        "saved_at": written.created_at if written is not None else None,
+        "profile": await _profile_out(session, written) if readable else None,
+    }
+
+
+async def empty_seats(
+    session: AsyncSession, tenant_id: uuid.UUID, *, may_read: bool
+) -> list[dict[str, Any]]:
+    """The leadership roles nobody holds, with what was last written for each.
+    `may_read`: the reader holds `view_leadership_intelligence`."""
     seats: list[dict[str, Any]] = []
     if not await active_company_leaders(session, tenant_id):
         written = await company_input(session, tenant_id)
         seats.append(
-            {
-                "label": _seat(None),
-                "department": None,
-                "profile": await _profile_out(session, written[0] if written else None),
-            }
+            await _seat_out(session, None, written[0] if written else None, may_read=may_read)
         )
     for department in await departments_service.list_departments(session, tenant_id):
         if await active_head(session, tenant_id, department.id) is None:
-            seats.append(
-                {
-                    "label": _seat(department),
-                    "department": {"id": department.id, "name": department.name},
-                    "profile": await _profile_out(
-                        session,
-                        await latest_profile(session, tenant_id, department_id=department.id),
-                    ),
-                }
-            )
+            last = await latest_profile(session, tenant_id, department_id=department.id)
+            seats.append(await _seat_out(session, department, last, may_read=may_read))
     return seats
 
 
@@ -383,6 +393,9 @@ async def save_on_behalf(
     department = await _department(session, tenant_id, department_id)
     if department_id is not None and (department is None or not department.is_active):
         raise LeadershipRefused(404, "Department not found")
+    # Giving somebody the role takes this lock, so the check below holds until
+    # this version is committed.
+    await locks.advisory_xact_lock(session, locks.STAFF_HIERARCHY, tenant_id)
     await locks.advisory_xact_lock(
         session, LOCK_NAMESPACE, f"{tenant_id}:{department_id or 'on_behalf'}"
     )

@@ -110,6 +110,9 @@ class LeadershipCompanyOut(BaseModel):
 class EmptySeatOut(BaseModel):
     label: str
     department: DepartmentRefOut | None = None
+    #: When a version was last saved for the role; `profile` is None beside it
+    #: when a leader wrote that version and this reader may not read it.
+    saved_at: datetime | None = None
     profile: LeadershipProfileOut | None = None
 
 

@@ -124,6 +124,9 @@ async def _reanalyse(session: AsyncSession, job_id: uuid.UUID) -> None:
 
 async def _editable_job(session: AsyncSession, user: CurrentUser, job_id: uuid.UUID) -> Job:
     job = await _staff_job(session, user, job_id)
+    # Adding a Hiring Manager takes this lock too, so standing in ends the
+    # moment somebody holds the seat, not when the page is next loaded.
+    await job_team.lock(session, job.id)
     if not await _stands_in(session, user, job):
         await _require(session, user, caps.EDIT_JOB_PHILOSOPHY, await _resource(session, job))
     return job
@@ -137,8 +140,21 @@ async def _editing_as(session: AsyncSession, user: CurrentUser, job: Job) -> str
 
 
 async def _stands_in(session: AsyncSession, user: CurrentUser, job: Job) -> bool:
-    """An administrator completing these settings on a job with no Hiring Manager."""
-    return not await job_team.active_holders(session, job.id, job_settings.HIRING_MANAGER) and (
+    """An administrator completing these settings on a job with no Hiring Manager
+    (W-92), until they are locked.
+
+    It stands in for being ASSIGNED to the job, and for nothing else: whoever the
+    role, the company, their own account or this job refuses the settings is
+    refused here too.
+    """
+    row = await job_settings.get(session, job.id)
+    if row is not None and row.locked_at is not None:
+        return False
+    if await job_team.active_holders(session, job.id, job_settings.HIRING_MANAGER):
+        return False
+    if (await job_access.load(session, user)).refuses(caps.EDIT_JOB_PHILOSOPHY, job.id):
+        return False
+    return (
         await _decide(
             session, user, caps.COMPLETE_EVALUATION_INPUTS, await _resource(session, job)
         )

@@ -500,7 +500,9 @@ _MATRIX: dict[str, str] = {
     CONNECT_OWN_MAILBOX:               "A  A  A  A  A  A  A  A  A  A  A  A  A",
     # A leader writes their own Leadership Intelligence; the owner reads it.
     AUTHOR_LEADERSHIP_INTELLIGENCE:    "o  o  o  o  o  o  A  A  A  o  o  o  o",
-    COMPLETE_EVALUATION_INPUTS:        "A  A  o  o  o  o  o  o  o  o  o  o  o",
+    # Standing in for a role nobody holds is the company administrator's alone
+    # (W-92): no grant opens it to another role.
+    COMPLETE_EVALUATION_INPUTS:        "A  A  -  -  -  -  -  -  -  -  -  -  -",
     VIEW_LEADERSHIP_INTELLIGENCE:      "A  o  o  o  o  o  A  A  o  o  o  o  o",
     # 5.1 Jobs and requisitions
     CREATE_JOB:                        "A  A  A  A  C  -  -  -  -  A  o  -  -",

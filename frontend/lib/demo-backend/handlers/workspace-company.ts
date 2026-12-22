@@ -227,19 +227,25 @@ route("GET", "/leadership/me/draft/:task", ({ params }) => {
 });
 
 /** The leadership roles nobody holds, for an administrator to complete. */
-const seatsOut = (s: DemoState, companyId: string) => ({
-  seats: emptySeats(s, companyId).map((name) => ({
-    label: name ? `Head of ${name}` : "Company leader",
-    department: departmentRef(name),
-    profile: profileOfInput(seatInput(s, companyId, name)),
-  })),
+const seatsOut = (s: DemoState, viewer: StaffMember) => ({
+  seats: emptySeats(s, viewer.companyId).map((name) => {
+    const input = seatInput(s, viewer.companyId, name);
+    // What a leader wrote themselves stays theirs: only that it exists, and when.
+    const readable = input?.onBehalf || holds(viewer, "view_leadership_intelligence");
+    return {
+      label: name ? `Head of ${name}` : "Company leader",
+      department: departmentRef(name),
+      saved_at: input?.at ?? null,
+      profile: readable ? profileOfInput(input) : null,
+    };
+  }),
 });
 const NOT_AN_ADMINISTRATOR = "Only a company administrator completes an input for an empty role.";
 
 route("GET", "/leadership/on-behalf", () => {
   const viewer = me();
   need(viewer, "complete_evaluation_inputs", NOT_AN_ADMINISTRATOR);
-  return seatsOut(getState(), viewer.companyId);
+  return seatsOut(getState(), viewer);
 });
 
 route("PUT", "/leadership/on-behalf", async ({ body }) => {
@@ -254,7 +260,7 @@ route("PUT", "/leadership/on-behalf", async ({ body }) => {
       usedDraft: false,
     }),
   );
-  return seatsOut(getState(), viewer.companyId);
+  return seatsOut(getState(), viewer);
 });
 
 route("GET", "/leadership/company", () => {

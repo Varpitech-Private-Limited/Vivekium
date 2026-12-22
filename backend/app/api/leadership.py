@@ -37,7 +37,7 @@ from app.schemas.leadership import (
     LeadershipSaveIn,
 )
 from app.services import capabilities as caps
-from app.services import evaluation_readiness
+from app.services import evaluation_readiness, rbac
 from app.services.leadership import draft as leadership_draft
 from app.services.leadership import profiles
 from app.workers import status as run_status
@@ -50,6 +50,15 @@ DRAFT_TASK = "pickready.draft_leadership"
 
 def _refused(exc: profiles.LeadershipRefused) -> HTTPException:
     return HTTPException(status_code=exc.status_code, detail=exc.detail)
+
+
+async def _seats(session: AsyncSession, user: CurrentUser) -> EmptySeatsOut:
+    may_read = await rbac.has_capability(
+        session, user.tenant_id, user.role, caps.VIEW_LEADERSHIP_INTELLIGENCE, user.user_id
+    )
+    return EmptySeatsOut.model_validate(
+        {"seats": await profiles.empty_seats(session, user.tenant_id, may_read=may_read)}
+    )
 
 
 @router.get("/me", response_model=LeadershipMeOut)
@@ -89,9 +98,7 @@ async def empty_seats(
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> EmptySeatsOut:
     """The leadership roles nobody holds, for the person who may write for them."""
-    return EmptySeatsOut.model_validate(
-        {"seats": await profiles.empty_seats(session, user.tenant_id)}
-    )
+    return await _seats(session, user)
 
 
 @router.put("/on-behalf", response_model=EmptySeatsOut)
@@ -109,9 +116,7 @@ async def save_on_behalf(
     except profiles.LeadershipRefused as exc:
         raise _refused(exc) from exc
     await evaluation_readiness.wake(session, user.tenant_id)
-    return EmptySeatsOut.model_validate(
-        {"seats": await profiles.empty_seats(session, user.tenant_id)}
-    )
+    return await _seats(session, user)
 
 
 @router.post(

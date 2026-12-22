@@ -124,6 +124,21 @@ class Access:
             return assignment.permissions[capability]
         return self.default(capability, assignment.job_role)
 
+    def refuses(self, capability: str, job_id: uuid.UUID) -> bool:
+        """Whether anything says NO to this capability here: the role's ceiling,
+        the company's, the account's own permissions or an explicit refusal on
+        this job. Not being assigned to the job is not a refusal."""
+        assignment = self.assignments.get(job_id)
+        if capability not in self.account:
+            return True
+        if self.locked(capability, assignment.job_role if assignment else None):
+            return True
+        return (
+            assignment is not None
+            and not self.is_owner
+            and assignment.permissions.get(capability) is False
+        )
+
     def holds(self, capability: str) -> bool:
         """Whether they hold it anywhere: on the account, or on some job. The
         gate of a route that names no job; its rows are filtered per job."""
