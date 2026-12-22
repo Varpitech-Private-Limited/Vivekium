@@ -11,7 +11,7 @@ import { DemoRefusal, apiPath, match, type Method } from "../router";
 import { signIn } from "../session";
 import "./candidate";
 import "./vhint";
-import "./vhint-assessment-reports";
+import "./assessment-transcript";
 import { paperOf } from "./candidate-paper";
 
 const LINK = "app-john-backend";

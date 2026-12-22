@@ -1,18 +1,20 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 
-import { apply, deleteCandidate, sendEmail } from "./actions";
+import { reportOf } from "@/lib/demo-backend/content/reports";
+import { advance, apply, deleteCandidate, finishAssessment, sendEmail } from "./actions";
 import { renderEmail } from "./emails";
 import { JOHN, createSeed } from "./seed";
 import {
-  acceptInvitation, advanceForCompany, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
+  acceptInvitation, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
 } from "./hiring";
-import { jobVolumes } from "./dashboard";
 import { buildReport } from "./hiring-report";
+import { jobVolumes } from "./dashboard";
 import type { DemoState } from "./types";
 import { balance, holds, inviteStaff, setActive, workspaceFor } from "./workspace";
 
 const JOB = "job-fleet";
+const REPORT = reportOf("app-jane-backend")!;
 const seeded = () => {
   const s = createSeed();
   s.session.company = "p-hr";
@@ -75,10 +77,10 @@ describe("applying by link", () => {
 
     inviteToAssessment(s, [id]);
     expect(s.emails[0].template).toBe("candidate_action_needed");
-    advanceForCompany(s, id);
+    finishAssessment(s, id, REPORT);
     const application = s.applications.find((item) => item.id === id)!;
     expect(application.stage).toBe("Decision");
-    advanceForCompany(s, id);
+    advance(s, id);
     expect(application.outcome).toBe("Selected");
   });
 
@@ -181,27 +183,6 @@ describe("which jobs a person sees", () => {
   });
 });
 
-describe("an assessment finished in the demo", () => {
-  it("gets a complete 4.0 report, and a missing must-have holds its grade", () => {
-    const s = seeded();
-    advanceForCompany(s, "app-john-backend");
-    advanceForCompany(s, "app-riya-data");
-    for (const id of ["app-john-backend", "app-riya-data"]) {
-      const application = s.applications.find((item) => item.id === id)!;
-      const report = buildReport(s, application)!;
-      expect(report.parameters[0].groups[0].lines.map((line) => line.name), id).toEqual(setup(s, application.jobId).skills.must);
-      expect(report.parameters.every((part) => part.remarks.split(/\s+/).length >= 75 && part.probes.length >= 3), id).toBe(true);
-      expect(report.proctoring.status, id).toBe("Not captured");
-      expect([report.joining.grade, report.stay.grade], id).toEqual(["Not assessed", "Not assessed"]);
-      expect(report.transcript.sections.flatMap((section) => section.items).length, id).toBe(application.assessment.turns.filter((turn) => turn.answer).length);
-      if (report.parameters[0].groups[0].lines.some((line) => line.grade === "Not Matching")) {
-        expect(["Partly Matching", "Not Matching"], id).toContain(report.overall.grade);
-        expect(report.overall.must_have_note, id).toBeTruthy();
-      }
-    }
-  });
-});
-
 describe("people in the workspace", () => {
   it("gives each role only its own work", () => {
     const s = seeded();
@@ -233,13 +214,13 @@ describe("people in the workspace", () => {
     const s = seeded();
     const northwind = workspaceFor(s, "co-northwind");
     const before = balance(northwind);
-    advanceForCompany(s, "app-sam-backend");
+    advance(s, "app-sam-backend");
     expect(balance(northwind)).toBe(before);
-    advanceForCompany(s, "app-sam-backend");
+    finishAssessment(s, "app-sam-backend", REPORT);
     expect(s.applications.find((item) => item.id === "app-sam-backend")?.assessment.report).toBeTruthy();
     expect(balance(northwind)).toBe(before - 1);
     Object.assign(northwind, { lots: [], ledger: [] });
-    for (const invite of [() => inviteToAssessment(s, ["app-john-frontend"]), () => advanceForCompany(s, "app-john-frontend")]) expect(invite).toThrow("no reports left");
+    for (const invite of [() => inviteToAssessment(s, ["app-john-frontend"]), () => advance(s, "app-john-frontend")]) expect(invite).toThrow("no reports left");
   });
 
   it("lets a person invited on the Hiring Team page join from the email, once", () => {

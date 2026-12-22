@@ -158,6 +158,9 @@ export type ReportState = {
   waiting_for: string[];
 };
 
+/** The company behind the report, printed in its header. */
+export const LEGAL_NAME = "Varpitech Private Limited";
+
 /** Best first. Order is all a reader sees of it; no rank is shown. */
 export const MATCH_WORDS = ["Highly Matching", "Matching", "Partly Matching", "Not Matching"] as const;
 

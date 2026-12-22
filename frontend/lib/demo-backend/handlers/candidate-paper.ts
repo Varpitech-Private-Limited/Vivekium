@@ -2,7 +2,7 @@
 // (docs/architecture/ASSESSMENT_PAPER_DESIGN.md section 2): one clock that
 // starts once, a final submit, a mark that takes a whole linked case with it,
 // and a paper that hands itself in when the time is up.
-import { finishAssessment, findJob } from "@/lib/demo-sim/actions";
+import { findCandidate, finishAssessment, findJob } from "@/lib/demo-sim/actions";
 import { setupOf } from "@/lib/demo-sim/hiring";
 import type { Application, DemoState } from "@/lib/demo-sim/types";
 import type { AnswerPayload } from "@/lib/assessment/contracts";
@@ -15,6 +15,7 @@ import type {
   PaperView,
 } from "@/lib/assessment/paper";
 import { answerText, DEMO_PAPERS, paperFor, paperReport, type DemoPaper, type PaperEntry } from "../content/papers";
+import { heldBack, readSkills } from "../content/papers/reading";
 import { refuse, route } from "../router";
 import { readRuntime, ready, runtimeOf } from "./candidate-assessment";
 import { change, myApplication, now } from "./candidate-common";
@@ -183,7 +184,9 @@ function finish(draft: DemoState, application: Application, reason: NonNullable<
     question: question.prompt,
     answer: answerText(question, record.answers[question.id] ?? null) || "Not answered.",
   }));
-  finishAssessment(draft, application.id, paperReport(paper, record.answers));
+  const { must } = setupOf(draft, application.jobId).skills;
+  const needed = readSkills(paper, record.answers, must, "work", findCandidate(draft, application.candidateId)?.profile);
+  finishAssessment(draft, application.id, heldBack(paperReport(paper, record.answers), needed));
 }
 
 /** Hand the paper in when its time has gone. True when it did. */

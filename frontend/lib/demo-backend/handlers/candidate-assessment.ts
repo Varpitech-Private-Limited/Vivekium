@@ -36,6 +36,8 @@ export interface Runtime {
   joinStayFinished: boolean;
   sessionId: string | null;
   recording: Recording | null;
+  /** What the monitoring saw, for the report. */
+  events?: { type: string; at: string }[];
   downloadWithdrawn: boolean;
 }
 
@@ -275,7 +277,13 @@ const sessionApplication = (sessionId: string) => myApplication(getState(), link
 
 route("POST", `${PROCTORING}/sessions/:sid/events`, ({ params, body }) => {
   sessionApplication(params.sid);
-  const events = (body as { events?: unknown[] } | undefined)?.events ?? [];
+  const events = (body as { events?: { event_type: string; occurred_at: string }[] } | undefined)?.events ?? [];
+  if (events.length) {
+    change((draft) => {
+      const runtime = runtimeOf(myApplication(draft, linkOf(params.sid)));
+      runtime.events = [...(runtime.events ?? []), ...events.map((event) => ({ type: event.event_type, at: event.occurred_at }))];
+    });
+  }
   return { accepted: events.length, warnings_used: 0, max_warnings: CONFIG.max_warnings, status: "active", warning: null, termination: null, pause: NO_PAUSE };
 });
 route("POST", `${PROCTORING}/sessions/:sid/heartbeat`, ({ params }) => {

@@ -99,7 +99,7 @@ function Section({
 /** Label and value pairs that wrap instead of clipping. */
 function Facts({ rows, className }: { rows: [string, string | null][]; className?: string }) {
   return (
-    <dl className={cn("grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3", className)}>
+    <dl className={cn("grid gap-x-8 gap-y-4 roomy:grid-cols-2 broad:grid-cols-3", className)}>
       {rows.map(([label, value]) => (
         <div key={label} className="min-w-0">
           <dt className="text-body-sm">{label}</dt>
@@ -110,6 +110,8 @@ function Facts({ rows, className }: { rows: [string, string | null][]; className
   );
 }
 
+/** The navy band is written as a raw token: the theme turns `bg-navy-600` into a
+ * white button with a black label in dark mode, and this is not a button. */
 function Header({ report }: { report: VHintReport }) {
   const { header, candidate, job } = report;
   const references: [string, string][] = [
@@ -119,14 +121,14 @@ function Header({ report }: { report: VHintReport }) {
   ];
   return (
     <div className="space-y-4">
-      <header className="rounded-xl bg-navy-600 p-5 text-white dark:border dark:border-border dark:bg-surface sm:p-8">
+      <header className="rounded-xl bg-[hsl(var(--navy-600))] p-5 text-white dark:border dark:border-border dark:bg-surface sm:p-8">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-white/25 pb-4">
           <p className="font-display text-heading">{header.company}</p>
           <p className="text-body-sm">{header.legal_name}</p>
         </div>
         <h1 className="mt-5 font-display text-title-sm">{header.title}</h1>
         <p className="mt-1 max-w-3xl text-body">{header.subtitle}</p>
-        <div className="mt-6 grid gap-6 md:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="mt-6 grid gap-6 roomy:grid-cols-[minmax(0,1fr)_auto]">
           <div className="min-w-0">
             <p className="break-words font-display text-title-sm">{candidate.name}</p>
             {candidate.headline ? <p className="text-body">{candidate.headline}</p> : null}
@@ -134,7 +136,7 @@ function Header({ report }: { report: VHintReport }) {
               For {job.title}, {job.employer}
             </p>
           </div>
-          <dl className="grid content-start gap-x-6 gap-y-1 text-body-sm sm:grid-cols-[auto_auto]">
+          <dl className="grid content-start gap-x-6 gap-y-1 text-body-sm roomy:grid-cols-[auto_auto]">
             {references.map(([label, value]) => (
               <React.Fragment key={label}>
                 <dt>{label}</dt>
@@ -181,9 +183,9 @@ function Header({ report }: { report: VHintReport }) {
         <h2 id="vhint-scale-title" className="mb-3 text-heading">
           How to read the grades
         </h2>
-        <dl className="grid gap-x-8 gap-y-3 md:grid-cols-2">
+        <dl className="grid gap-x-8 gap-y-3 broad:grid-cols-2">
           {report.scale.map((row) => (
-            <div key={row.grade} className="grid gap-1.5 sm:grid-cols-[10.5rem_minmax(0,1fr)] sm:items-baseline">
+            <div key={row.grade} className="grid gap-1.5 roomy:grid-cols-[10.5rem_minmax(0,1fr)] roomy:items-baseline">
               <dt>
                 <GradeChip grade={row.grade} />
               </dt>
@@ -206,11 +208,11 @@ function Overall({ report }: { report: VHintReport }) {
       grade={overall.grade}
     >
       <div className={CARD}>
-        <div className="grid items-center gap-6 md:grid-cols-2">
+        <div className="grid items-center gap-6 roomy:grid-cols-2">
           <RadarChart axes={overall.radar} name="Overall Analysis radar" />
           <GradeBars rows={overall.radar} label="Grade for each parameter" />
         </div>
-        <div className="mt-6 grid gap-4 border-t border-border pt-5 sm:grid-cols-2">
+        <div className="mt-6 grid gap-4 border-t border-border pt-5 roomy:grid-cols-2">
           <div>
             <p className="text-body-sm">Recommendation</p>
             <p className="text-heading">{overall.recommendation}</p>
@@ -227,7 +229,7 @@ function Overall({ report }: { report: VHintReport }) {
           {overall.must_have_note}
         </p>
       ) : null}
-      <div className={cn(CARD, "grid gap-6 lg:grid-cols-3")}>
+      <div className={cn(CARD, "grid gap-6 broad:grid-cols-3")}>
         <Points title="Strengths" items={overall.strengths} />
         <Points title="Gaps" items={overall.gaps} />
         <Points title="Where to focus next" items={overall.focus} />
@@ -254,7 +256,7 @@ function EvidenceList({ items }: { items: Evidence[] }) {
 
 function LineRow({ line }: { line: Line }) {
   return (
-    <li className="grid gap-x-6 gap-y-2 py-4 md:grid-cols-[13rem_minmax(0,1fr)]">
+    <li className="grid gap-x-6 gap-y-2 py-4 roomy:grid-cols-[13rem_minmax(0,1fr)]">
       <div className="min-w-0 space-y-1.5">
         <h5 className="break-words text-body font-semibold">{line.name}</h5>
         <GradeChip grade={line.grade} />
@@ -295,11 +297,11 @@ function Parameter({ parameter }: { parameter: ReportParameter }) {
   return (
     <Section id={sectionId(parameter.key)} title={parameter.label} purpose={parameter.purpose} grade={parameter.grade}>
       <div className={CARD}>
-        <div className={cn("grid items-center gap-6", radar && "md:grid-cols-2")}>
+        <div className={cn("grid items-center gap-6", radar && "roomy:grid-cols-2")}>
           <RadarChart axes={chart} name={`${parameter.label} radar`} />
           <GradeBars rows={chart} label={`${parameter.label}, part by part`} />
         </div>
-        <dl className="mt-5 grid gap-4 border-t border-border pt-5 md:grid-cols-[minmax(0,1fr)_auto]">
+        <dl className="mt-5 grid gap-4 border-t border-border pt-5 roomy:grid-cols-[minmax(0,1fr)_auto]">
           <div>
             <dt className="text-body-sm">What the evidence covers</dt>
             <dd className="text-body">{parameter.coverage}</dd>
@@ -314,14 +316,14 @@ function Parameter({ parameter }: { parameter: ReportParameter }) {
         <GroupBlock key={group.key} group={group} />
       ))}
       {lists ? (
-        <div className={cn(CARD, "grid gap-6", lists === 3 && "lg:grid-cols-3", lists === 2 && "lg:grid-cols-2")}>
+        <div className={cn(CARD, "grid gap-6", lists === 3 && "broad:grid-cols-3", lists === 2 && "roomy:grid-cols-2")}>
           <Points title="What aligns" items={parameter.aligned} />
           <Points title="What is partial" items={parameter.partial} />
           <Points title="What is missing" items={parameter.gaps} />
         </div>
       ) : null}
       {parameter.contradictions.length || parameter.assumptions.length ? (
-        <div className={cn(CARD, "grid gap-6 lg:grid-cols-2")}>
+        <div className={cn(CARD, "grid gap-6 roomy:grid-cols-2")}>
           <Points title="What does not agree" items={parameter.contradictions} />
           <Points title="What we assumed" items={parameter.assumptions} />
         </div>
@@ -350,7 +352,7 @@ function PredictionSection({ id, title, purpose, value }: { id: string; title: s
             <h3 className="text-subheading">Signals</h3>
             <dl className="mt-2 divide-y divide-border border-y border-border">
               {value.signals.map((signal) => (
-                <div key={signal.label} className="grid gap-x-6 gap-y-0.5 py-3 md:grid-cols-[13rem_minmax(0,1fr)]">
+                <div key={signal.label} className="grid gap-x-6 gap-y-0.5 py-3 roomy:grid-cols-[13rem_minmax(0,1fr)]">
                   <dt className="text-body font-semibold">{signal.label}</dt>
                   <dd className="text-body">{signal.reading}</dd>
                 </div>
@@ -377,7 +379,7 @@ function Proctoring({ value }: { value: VHintReport["proctoring"] }) {
           <Prose text={value.summary} className="mt-2" />
         </div>
         {value.checks.length ? (
-          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <dl className="grid gap-3 roomy:grid-cols-2 broad:grid-cols-3">
             {value.checks.map((check) => (
               <div key={check.label} className="rounded-lg border border-border p-3">
                 <dt className="text-body-sm">{check.label}</dt>
@@ -391,7 +393,7 @@ function Proctoring({ value }: { value: VHintReport["proctoring"] }) {
             <h3 className="text-subheading">What was recorded</h3>
             <ul className="mt-2 divide-y divide-border border-y border-border">
               {value.events.map((event, index) => (
-                <li key={index} className="grid gap-x-6 gap-y-0.5 py-3 md:grid-cols-[13rem_minmax(0,1fr)]">
+                <li key={index} className="grid gap-x-6 gap-y-0.5 py-3 roomy:grid-cols-[13rem_minmax(0,1fr)]">
                   <div className="text-body">
                     <p className="font-semibold">{event.label}</p>
                     <p className="text-body-sm tabular-nums">{event.at}</p>
@@ -423,7 +425,7 @@ const THIRD_PARTY_TITLE = "Third-party checks reported by the employer";
 
 function Background({ value }: { value: VHintReport["background"] }) {
   const cell = "border border-border px-3 py-2 align-top text-table";
-  const head = "border border-white/25 bg-navy-600 px-3 py-2 text-left align-bottom text-body-sm font-semibold text-white dark:border-border dark:bg-secondary";
+  const head = "border border-white/25 bg-[hsl(var(--navy-600))] px-3 py-2 text-left align-bottom text-body-sm font-semibold text-white dark:border-border dark:bg-secondary";
   return (
     <Section
       id="vhint-background"
@@ -435,7 +437,7 @@ function Background({ value }: { value: VHintReport["background"] }) {
       </p>
       {value.employers.length ? (
         <>
-          <div className="hidden lg:block">
+          <div className="hidden broad:block">
             <table className="w-full border-collapse">
               <caption className="sr-only">Background verification, one row for each employer</caption>
               <thead>
@@ -476,7 +478,7 @@ function Background({ value }: { value: VHintReport["background"] }) {
               </tbody>
             </table>
           </div>
-          <ul className="space-y-4 lg:hidden">
+          <ul className="space-y-4 broad:hidden">
             {value.employers.map((row) => (
               <li key={row.employer} className={CARD}>
                 <h3 className="text-heading">{row.employer}</h3>
@@ -724,7 +726,7 @@ export function VHintReportView({ report, inDialog = false }: { report: VHintRep
   return (
     <div className="gap-8 lg:grid lg:grid-cols-[12.5rem_minmax(0,1fr)]">
       <Navigator report={report} inDialog={inDialog} />
-      <article aria-label={`${report.header.title}, ${report.candidate.name}`} className="mt-4 min-w-0 space-y-10 lg:mt-0">
+      <article aria-label={`${report.header.title}, ${report.candidate.name}`} className="mt-4 min-w-0 [container-type:inline-size] space-y-10 lg:mt-0">
         <Header report={report} />
         <Overall report={report} />
         {report.parameters.map((parameter) => (

@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+// A paper sat in the demo gives a report built from that paper: the same
+// questions, the answers given and how each one did, with a grade in words on
+// every section, sub-section and skill. Written against whatever papers there
+// are, so a new one is covered the day it is added.
+import { describe, expect, it } from "vitest";
+
+import type { AnswerPayload } from "@/lib/assessment/contracts";
+import { DEMO_PAPERS, answerText, outcomeOf, paperReport, type DemoPaper, type PaperEntry } from "@/lib/demo-backend/content/papers";
+import { heldBack, readSkills } from "@/lib/demo-backend/content/papers/reading";
+import { runtimeOf } from "@/lib/demo-backend/handlers/candidate-assessment";
+import { MATCH_WORDS, type VHintReport } from "@/lib/vhint-report";
+import { finishAssessment } from "./actions";
+import { buildReport } from "./hiring-report";
+import { createSeed } from "./seed";
+
+const LINK = "app-john-backend";
+type Pick = (question: PaperEntry, index: number) => AnswerPayload | null;
+
+const best: Pick = (question) =>
+  question.type === "coding" ? { language: question.language as never, code: `${question.starter}\n${"  const row = group(list);\n".repeat(14)}  return row;` }
+  : question.type === "mcq_multi" ? { selected_option_ids: question.options.filter((option) => option.correct).map((option) => option.id) }
+  : { selected_option_id: question.options.find((option) => option.correct || option.level === "strongest")!.id };
+const worst: Pick = (question) =>
+  question.type === "coding" ? null
+  : question.type === "mcq_multi" ? { selected_option_ids: question.options.filter((option) => !option.correct).map((option) => option.id) }
+  : { selected_option_id: question.options.find((option) => (question.type === "case_single" ? option.level === "harmful" || option.level === "weak" : !option.correct))!.id };
+const STYLES: Record<string, Pick> = { best, worst, mixed: (question, index) => [best, best, worst, () => null][index % 4](question, index), blank: () => null };
+
+function sit(paper: DemoPaper, pick: Pick) {
+  const state = createSeed();
+  const application = state.applications.find((item) => item.id === LINK)!;
+  const answers = Object.fromEntries(paper.questions.map((question, index) => [question.id, pick(question, index)]));
+  const at = new Date().toISOString();
+  const runtime = runtimeOf(application);
+  runtime.sessionId = "sess";
+  runtime.paper = { key: paper.key, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], marked: [] };
+  const { must } = state.hiring.setups[application.jobId].skills;
+  finishAssessment(state, LINK, heldBack(paperReport(paper, answers), readSkills(paper, answers, must, "work", undefined)));
+  return { state, application, answers, report: buildReport(state, application)! };
+}
+
+const graded = (report: VHintReport) => [
+  ["overall", report.overall.grade], ["joining", report.joining.grade], ["stay", report.stay.grade],
+  ...report.parameters.flatMap((part) => [[part.label, part.grade], ...part.groups.flatMap((group) => [[`${part.label}, ${group.label}`, group.grade], ...group.lines.map((line) => [`${part.label}, ${group.label}, ${line.name}`, line.grade])])]),
+];
+
+const cases = Object.values(DEMO_PAPERS).flatMap((paper) => Object.entries(STYLES).map(([style, pick]) => ({ key: paper.key, style, paper, pick })));
+
+describe("the report of a paper sat in the demo", () => {
+  it.each(cases)("$key, $style answers: lists the paper itself with every outcome", ({ paper, pick }) => {
+    const { report, answers } = sit(paper, pick);
+    const items = report.transcript.sections.flatMap((section) => section.items);
+    expect(items).toHaveLength(paper.questions.length);
+    items.forEach((item, index) => {
+      const question = paper.questions[index];
+      const outcome = outcomeOf(question, answers[question.id]);
+      expect(item.question).toContain(question.prompt.replaceAll("`", ""));
+      if (outcome === "Not answered") expect([item.answer, item.result]).toEqual(["No response recorded", "No response recorded"]);
+      else if (question.type === "coding") expect(item.answer_code?.text).toBe(answerText(question, answers[question.id]));
+      else expect(item.answer).toBe(answerText(question, answers[question.id]).replaceAll("`", ""));
+      if (outcome === "Correct") expect(item.result).toBe("Right");
+      if (outcome === "Not correct") expect(item.result).toBe("Wrong");
+    });
+  });
+
+  it.each(cases)("$key, $style answers: grades every part in the four words and says enough", ({ paper, pick }) => {
+    const { state, application, report } = sit(paper, pick);
+    for (const [where, grade] of graded(report)) expect(MATCH_WORDS as readonly string[], where).toContain(grade);
+    const { must, nice, behavioural } = state.hiring.setups[application.jobId].skills;
+    expect(report.parameters[0].groups.flatMap((group) => group.lines.map((line) => line.name))).toEqual([...must, ...nice, ...behavioural]);
+    for (const part of report.parameters) {
+      expect(part.remarks.split(/\s+/).length, part.label).toBeGreaterThanOrEqual(75);
+      expect(part.probes.length, part.label).toBeGreaterThanOrEqual(3);
+      expect(part.probes.length, part.label).toBeLessThanOrEqual(5);
+    }
+    const said = JSON.stringify([report.overall, report.parameters, report.joining.statement, report.joining.rationale, report.stay.statement, report.stay.rationale]);
+    expect(said).not.toMatch(/\u2014|undefined|null null|question \d|option [A-F]\b|\bscored?\b/i);
+  });
+
+  it("follows the answers, and a must-have that was not shown holds the overall grade", () => {
+    for (const paper of Object.values(DEMO_PAPERS)) {
+      expect(sit(paper, worst).report.overall.grade, paper.key).toBe("Not Matching");
+      const { report } = sit(paper, best);
+      expect(["Highly Matching", "Matching"], paper.key).toContain(report.overall.grade);
+      const blank = sit(paper, () => null).report;
+      expect(blank.overall.must_have_note, paper.key).toBeTruthy();
+    }
+  });
+
+  it("reports what the monitoring saw, and does not let it move a grade", () => {
+    const paper = Object.values(DEMO_PAPERS)[0];
+    const { state, application, report } = sit(paper, best);
+    expect(report.proctoring.status).toBe("No flags observed");
+    runtimeOf(application).events = [{ type: "WINDOW_FOCUS_LOST", at: new Date().toISOString() }];
+    const flagged = buildReport(state, application)!;
+    expect(flagged.proctoring.status).toBe("Flagged for review");
+    expect(graded(flagged)).toEqual(graded(report));
+  });
+});

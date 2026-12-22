@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { advance, agreeToAssessment, apply, companyReply, deleteCandidate, finishAssessment, moveStage, openThread, replaceResume, sendMessage, signUp } from "./actions";
-import { MAX_ANSWERS, MIN_ANSWERS, nextTurn, sampleReport } from "./assessment";
+import { advance, agreeToAssessment, apply, companyReply, deleteCandidate, moveStage, openThread, replaceResume, sendMessage, signUp } from "./actions";
 import { TEMPLATE_LABELS, renderEmail } from "./emails";
 import resume from "./resume.json";
 import { JOHN, createSeed } from "./seed";
 import { STORAGE_KEY, getState, resetDemo, subscribe, update } from "./store";
-import { GRADES, STAGES, type Turn } from "./types";
+import { STAGES } from "./types";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -117,52 +116,6 @@ describe("an application", () => {
     apply(s, JOHN, "job-sales");
     expect(s.emails).toHaveLength(before);
     expect(s.notices[0].title).toBe("Application received");
-  });
-});
-
-describe("the interviewer", () => {
-  const talk = (family: "engineering" | "sales", answer: (turn: number) => string) => {
-    const turns: Turn[] = [];
-    for (let next = nextTurn({ family }, turns); next; next = nextTurn({ family }, turns)) {
-      turns.push({ ...next, answer: answer(turns.length) });
-      if (turns.length > 20) throw new Error("the conversation does not end");
-    }
-    return turns;
-  };
-  const long = "I worked with the people involved for several weeks and wrote down what we agreed so that nobody was surprised later";
-
-  it("always asks six to eight questions and never repeats one", () => {
-    for (const answer of [() => "Yes.", () => long, (i: number) => (i % 2 ? "No." : long), () => `${long} with a queue and a rollback after review`]) {
-      for (const family of ["engineering", "sales"] as const) {
-        const turns = talk(family, answer);
-        expect(turns.length).toBeGreaterThanOrEqual(MIN_ANSWERS);
-        expect(turns.length).toBeLessThanOrEqual(MAX_ANSWERS);
-        expect(new Set(turns.map((turn) => turn.question)).size).toBe(turns.length);
-      }
-    }
-  });
-
-  it("follows up on what was said, and on brief answers differently", () => {
-    const first = nextTurn({ family: "engineering" }, [])!;
-    const after = (answer: string) => nextTurn({ family: "engineering" }, [{ ...first, answer }])!.question;
-    expect(after(`${long}, using an event queue`)).toContain("in the background");
-    expect(after("A service.")).toContain("walk me through");
-    expect(after(long)).not.toEqual(after("A service."));
-  });
-
-  it("asks different jobs different questions", () => {
-    expect(nextTurn({ family: "sales" }, [])?.question).not.toBe(nextTurn({ family: "engineering" }, [])?.question);
-  });
-
-  it("grades in words only", () => {
-    const s = createSeed();
-    const application = s.applications.find((a) => a.id === "app-john-backend")!;
-    application.assessment.turns = talk("engineering", () => long);
-    finishAssessment(s, application.id);
-    expect(application.stage).toBe("Decision");
-    expect(JSON.stringify(application.assessment.report)).not.toMatch(/\d/);
-    expect(GRADES).toContain(application.assessment.report?.overall);
-    expect(sampleReport(talk("engineering", () => "Yes.")).overall).toBe("Low");
   });
 });
 

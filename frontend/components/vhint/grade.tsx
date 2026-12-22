@@ -54,25 +54,23 @@ export function GradeChip({ grade, className }: { grade: Match; className?: stri
 
 type Axis = { label: string; grade: Match };
 
-/** Two lines at most, broken between words. */
+/** The most that fits beside the chart. */
+const LINE = 15;
+const LINES = 3;
+
+/** Broken between words. A very long name ends in an ellipsis; the list beside the chart has it in full. */
 function wrap(label: string): string[] {
-  if (label.length <= 15) return [label];
-  const words = label.split(" ");
-  let best = [label];
-  let shortest = label.length;
-  for (let cut = 1; cut < words.length; cut += 1) {
-    const lines = [words.slice(0, cut).join(" "), words.slice(cut).join(" ")];
-    const longest = Math.max(...lines.map((line) => line.length));
-    if (longest < shortest) {
-      shortest = longest;
-      best = lines;
-    }
+  const lines: string[] = [];
+  for (const word of label.split(" ")) {
+    const last = lines.at(-1);
+    if (last !== undefined && last.length + word.length < LINE) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
   }
-  return best;
+  return lines.length > LINES ? [...lines.slice(0, LINES - 1), `${lines[LINES - 1]}…`] : lines;
 }
 
-const WIDTH = 380;
-const HEIGHT = 300;
+const WIDTH = 420;
+const HEIGHT = 310;
 const RADIUS = 92;
 
 /**
@@ -92,7 +90,7 @@ export function RadarChart({ axes, name }: { axes: Axis[]; name: string }) {
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       role="img"
       aria-label={`${name}. ${axes.map((axis) => `${axis.label}: ${axis.grade}`).join(". ")}.`}
-      className="mx-auto block h-auto w-full max-w-[26rem]"
+      className="mx-auto block h-auto w-full max-w-[28rem]"
     >
       {MATCH_WORDS.map((word, ring) => (
         <polygon
@@ -149,10 +147,10 @@ export function GradeBars({ rows, label }: { rows: Axis[]; label: string }) {
   return (
     <ul aria-label={label} className="divide-y divide-border">
       {rows.map((row) => (
-        <li key={row.label} className="grid gap-x-4 gap-y-1.5 py-2.5 sm:grid-cols-[minmax(0,1fr)_9.5rem] sm:items-center">
+        <li key={row.label} className="grid gap-x-4 gap-y-1.5 py-2.5 roomy:grid-cols-[minmax(0,1fr)_9.5rem] roomy:items-center">
           <span className="text-body font-medium">{row.label}</span>
-          <span className="flex items-center gap-3 sm:block">
-            <span aria-hidden="true" className="flex w-24 shrink-0 gap-0.5 sm:w-full">
+          <span className="flex items-center gap-3 roomy:block">
+            <span aria-hidden="true" className="flex w-24 shrink-0 gap-0.5 roomy:w-full">
               {MATCH_WORDS.map((word, index) => (
                 <span
                   key={word}
@@ -163,7 +161,7 @@ export function GradeBars({ rows, label }: { rows: Axis[]; label: string }) {
                 />
               ))}
             </span>
-            <span className="block text-body-sm font-semibold sm:mt-1">{row.grade}</span>
+            <span className="block text-body-sm font-semibold roomy:mt-1">{row.grade}</span>
           </span>
         </li>
       ))}
