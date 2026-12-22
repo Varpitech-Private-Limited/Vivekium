@@ -250,7 +250,7 @@ def test_nat_leaves_ap_south_1a_and_domain_names_are_optional():
     assert "public_subnet_ids        = module.network.public_subnet_ids" in main
     assert "vpc_zone_identifier = var.public_subnet_ids" in (REPO / "infra" / "modules" / "nat" / "main.tf").read_text(encoding="utf-8")
     edge = (REPO / "infra" / "modules" / "edge" / "distribution.tf").read_text(encoding="utf-8")
-    assert "aliases             = var.attach_domain_names ? var.domain_names : []" in edge
+    assert "aliases             = var.attach_domain_names ? local.hosts : []" in edge
     variables = (PRODUCTION / "variables.tf").read_text(encoding="utf-8")
     block = variables.split('variable "attach_domain_names" {', 1)[1].split("\n}", 1)[0]
     assert "default     = true" in block

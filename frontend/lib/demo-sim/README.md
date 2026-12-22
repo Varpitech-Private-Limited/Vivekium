@@ -8,11 +8,12 @@ The sample data and behaviour behind the demo. `demo.vivekium.com` runs the prod
 - Never write a page for the demo. A product page that needs data gets a route in `lib/demo-backend/handlers/`.
 - Links in emails and notifications are product paths (`/portal/...`, `/org/...`, `/join`, `/verify-employment/...`).
 - Grades are the words in `GRADES`. No number stands beside a person's assessment.
+- Two workspaces only, the company and the candidate (owner, 2026-12-23). `demo-scope.test.ts` fails on anything that belongs to Vivekium's own staff.
 - People and companies are invented and look it. Addresses end in `.example` or `example.com`.
 
 ## Data
 
-One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-demo-v4`. Change the key when the seed changes in a way a returning visitor must see.
+One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-demo-v5`. Change the key when the seed changes in a way a returning visitor must see.
 
 | Call | Use |
 |---|---|
@@ -25,7 +26,7 @@ One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-d
 
 The draft is a private copy, so edit it in place. Do not return a value from it.
 
-Put behaviour in plain functions that take the draft (`actions.ts`, `bd.ts`), so a test can run them on `createSeed()` without a page. The ones worth knowing:
+Put behaviour in plain functions that take the draft (`actions.ts`, `workspace.ts`), so a test can run them on `createSeed()` without a page. The ones worth knowing:
 
 - `moveStage(draft, applicationId, stage, outcome?)` is the only way to change a stage. It writes the history, the notification and the email.
 - `advance(draft, applicationId)` moves one stage on, for demo controls.
@@ -39,9 +40,9 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `bd.ts`), so
 2. For a new email, add its name to `EmailTemplate`, its label to `TEMPLATE_LABELS` and its words to `TEMPLATES` in `emails.ts`, and one example to the seed.
 3. Answer the product's API call that reads it in `lib/demo-backend/handlers/`.
 
-## Company management and the Provider
+## Company management
 
-`workspace.ts` holds the team, permissions, plans and reports, leadership input, documents and support; `provider.ts` holds customers, the Business Development team, classification and cost. Their seed is `seed-workspace.ts`.
+`workspace.ts` holds the team, permissions, plans and reports, leadership input, documents and support. Its seed is `seed-workspace.ts`.
 
 - A change the server would refuse throws; the demo backend turns the sentence into the server's refusal.
 - `holds(member, "view_staff")` answers a permission.
@@ -65,7 +66,7 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `bd.ts`), so
 - `seed-hiring.ts`: types and sample data. It imports no actions, or the store would load before its seed.
 - A job reaches candidates only while its `status` is `Open`; `hiring.ts` keeps that in step with publishing, closing and archiving.
 - A `staff_invite` email links to `company/join` by its own id. Add the person with `inviteStaff`, or a new company's owner with `addOwner`; the email, the join page and the Staff page then show the same person.
-- `moveStage` refuses to invite, and an assessment refuses to start or finish, while the company has no reports. Finishing one uses a report, and the statement keeps its role type: Billing, classification and cost all count `reportsUsed`.
+- `moveStage` refuses to invite, and an assessment refuses to start or finish, while the company has no reports. Finishing one uses a report, and the statement keeps its role type.
 - Read jobs through `workspace(state).jobs`, or `currentJobs(state)` without the archived ones. Both leave out what a Functional Head may not see.
 
 ## John Doe's resume

@@ -214,11 +214,7 @@ def test_the_metadata_path_touches_no_media_and_no_object_store() -> None:
 
 def test_the_dashboard_queries_read_the_recording_in_one_statement() -> None:
     """No N+1: the latest recording and the latest session are LATERAL joins
-    inside the same statement as everything else, never a per-row query.
-
-    The job page's candidate table reads the session only: its mode and
-    video words left it in the stage 3 final sweeps, so a recording join
-    there would be a query for a column nothing renders."""
+    inside the same statement as everything else, never a per-row query."""
     for module in ("services/job_candidates.py", "services/dashboard.py"):
         source = (BACKEND / "app" / module).read_text(encoding="utf-8")
         assert "LEFT JOIN LATERAL" in source, module
@@ -226,10 +222,7 @@ def test_the_dashboard_queries_read_the_recording_in_one_statement() -> None:
         # The pipeline package stays untouched by the dashboard read path;
         # the words come from the delivery layer's pure functions.
         assert "from app.services.video import" not in source, module
-    dashboard = (BACKEND / "app" / "services" / "dashboard.py").read_text(encoding="utf-8")
-    assert "video_recordings vr" in dashboard
-    table = (BACKEND / "app" / "services" / "job_candidates.py").read_text(encoding="utf-8")
-    assert "video_recordings" not in table
+        assert "FROM video_recordings vr" in source, module
 
 
 def test_the_audit_actions_are_the_specifications() -> None:
@@ -632,26 +625,108 @@ async def test_download_succeeds_with_consent_and_audits(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_job_table_row_carries_the_new_metadata_words() -> None:
-    """End to end through `ranked_candidates`: one query, and the row carries
-    the report words. The mode and video words left the table in the stage 3
-    final sweeps: the recording is reached from the report's video section."""
+@pytest.mark.parametrize(
+    ("recording_status", "deleted", "session", "word", "detail"),
+    [
+        (None, False, "active", "No recording", video_access.VIDEO_NOT_TAKEN_DETAIL),
+        (None, False, "completed", "No recording",
+         "No video was recorded for this assessment."),
+        (lifecycle.COMPRESSING, False, "completed", "Processing",
+         "The recording is still being processed. Check back shortly."),
+        (lifecycle.READY, False, "completed", "Ready",
+         "The assessment video is ready to preview."),
+        (lifecycle.READY, True, "completed", "No recording",
+         video_access.VIDEO_DELETED_DETAIL),
+    ],
+)
+async def test_the_job_table_row_says_what_its_video_button_will_find(
+    recording_status, deleted, session, word, detail
+) -> None:
+    """The row and the route it opens answer with the same words, and the row
+    says why there is no report to open yet."""
     from app.core.db import superadmin_scope
     from app.services import job_candidates
 
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
-        await _seed(factory, fx, recording_status=lifecycle.READY)
+        await _seed(factory, fx, recording_status=recording_status)
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    await s.execute(
+                        text("UPDATE assessment_conversations SET status = :st WHERE id = :id"),
+                        {"st": session, "id": fx.conv_id},
+                    )
+                    if deleted:
+                        await s.execute(
+                            text("UPDATE video_recordings SET media_deleted_at = now() "
+                                 "WHERE id = :id"),
+                            {"id": fx.recording_id},
+                        )
         async with factory() as s:
             async with superadmin_scope(s):
                 page = await job_candidates.ranked_candidates(s, fx.job_id)
         assert page.total == 1
         row = page.rows[0]
-        assert "assessment_mode_label" not in row
-        assert "video_status" not in row
-        assert row["vhint_report_status"] == "Not available"
+        assert (row["video_status"], row["video_status_detail"]) == (word, detail)
+        opened = await _metadata(fx, factory)
+        assert (opened.video_status, opened.video_status_detail) == (word, detail)
+        finished = session == "completed"
+        assert row["vhint_report_status"] == ("Processing" if finished else "Not available")
+        assert row["vhint_report_detail"] == video_access.VHINT_STATUS_DETAIL[
+            row["vhint_report_status"]
+        ]
         assert row["proctoring_report_status"] == "Not available"
+    finally:
+        await _cleanup(factory, fx)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_page_of_candidates_costs_the_same_queries_as_one() -> None:
+    """The recording and session words are read with the page, never per row."""
+    from sqlalchemy import event
+
+    from app.core.db import superadmin_scope
+    from app.services import job_candidates
+
+    engine, factory = await _factory_or_skip()
+    fx = _Fx()
+    statements: list[str] = []
+    event.listen(
+        engine.sync_engine, "before_cursor_execute",
+        lambda _c, _cur, statement, *_: statements.append(statement),
+    )
+
+    async def cost() -> int:
+        async with factory() as s:
+            async with superadmin_scope(s):
+                statements.clear()
+                await job_candidates.ranked_candidates(s, fx.job_id)
+                return len(statements)
+
+    try:
+        await _seed(factory, fx, recording_status=lifecycle.READY)
+        one = await cost()
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    for _ in range(4):
+                        candidate = uuid.uuid4()
+                        await s.execute(
+                            text("INSERT INTO candidates (id, email, full_name) "
+                                 "VALUES (:c, :e, 'Another')"),
+                            {"c": candidate, "e": f"{candidate.hex[:12]}@vx.test"},
+                        )
+                        await s.execute(
+                            text("INSERT INTO job_candidate_links (id, tenant_id, job_id, "
+                                 "candidate_id, source, status) "
+                                 "VALUES (:l, :t, :j, :c, 'fresh', 'applied')"),
+                            {"l": uuid.uuid4(), "t": fx.tenant_id, "j": fx.job_id,
+                             "c": candidate},
+                        )
+        assert await cost() == one
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

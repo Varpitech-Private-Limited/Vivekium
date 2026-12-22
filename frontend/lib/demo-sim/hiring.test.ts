@@ -11,7 +11,7 @@ import {
 import { jobVolumes } from "./dashboard";
 import { buildReport, evidenceOf, reportText } from "./hiring-report";
 import { PARAMETERS, type DemoState } from "./types";
-import { adjustReports, balance, holds, inviteStaff, setActive, workspaceFor } from "./workspace";
+import { balance, holds, inviteStaff, setActive, workspaceFor } from "./workspace";
 
 const JOB = "job-fleet";
 const seeded = () => {
@@ -242,7 +242,7 @@ describe("people in the workspace", () => {
     advanceForCompany(s, "app-sam-backend");
     expect(s.applications.find((item) => item.id === "app-sam-backend")?.assessment.report).toBeTruthy();
     expect(balance(northwind)).toBe(before - 1);
-    adjustReports(s, "co-northwind", 1 - before, "Test", "Priya Sample");
+    Object.assign(northwind, { lots: [], ledger: [] });
     for (const invite of [() => inviteToAssessment(s, ["app-john-frontend"]), () => advanceForCompany(s, "app-john-frontend")]) expect(invite).toThrow("no reports left");
   });
 

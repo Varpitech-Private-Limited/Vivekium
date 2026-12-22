@@ -118,13 +118,16 @@ async def video_metadata(
     rather than 404ing a reasonable question about a real application."""
     link = await _link_or_404(session, user, link_id)
     recording = await video_access.latest_recording(session, link.id)
-    mode, _conversation_status = await video_access.latest_conversation_facts(
+    mode, conversation_status = await video_access.latest_conversation_facts(
         session, link.id
     )
     deleted = video_access.media_deleted(recording)
     status_word = video_access.video_status_word(
         recording.status if recording is not None else None,
         media_deleted=deleted,
+    )
+    status_detail = video_access.video_status_detail(
+        status_word, media_deleted=deleted, conversation_status=conversation_status
     )
     preview_available = video_access.is_servable(recording)
     stage, reported_at = video_access.video_stage(recording)
@@ -137,18 +140,12 @@ async def video_metadata(
         assessment_mode=mode,
         assessment_mode_label=video_access.mode_label(mode),
         video_status=status_word,
-        video_status_detail=(
-            video_access.VIDEO_DELETED_DETAIL
-            if deleted
-            else video_access.VIDEO_STATUS_DETAIL[status_word]
-        ),
+        video_status_detail=status_detail,
         video_stage=stage,
         # Missing keeps the status route's own sentence: deleted and never
         # recorded are different facts.
         video_stage_detail=(
-            video_access.VIDEO_DELETED_DETAIL
-            if deleted
-            else video_access.VIDEO_STATUS_DETAIL[status_word]
+            status_detail
             if stage == video_access.STAGE_MISSING
             else video_access.STAGE_DETAIL[stage]
         ),

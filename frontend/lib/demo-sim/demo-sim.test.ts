@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { advance, agreeToAssessment, apply, companyReply, deleteCandidate, finishAssessment, moveStage, openThread, replaceResume, sendMessage, signUp } from "./actions";
 import { MAX_ANSWERS, MIN_ANSWERS, nextTurn, sampleReport } from "./assessment";
-import { addLead, customers, sendOutreach, setAgreement, simulatedSearch } from "./bd";
 import { TEMPLATE_LABELS, renderEmail } from "./emails";
 import resume from "./resume.json";
 import { JOHN, createSeed } from "./seed";
@@ -28,9 +27,9 @@ describe("store", () => {
   });
 
   it("reset brings the seed back", () => {
-    update((draft) => void (draft.leads = []));
+    update((draft) => void (draft.threads = []));
     resetDemo();
-    expect(getState().leads).toHaveLength(createSeed().leads.length);
+    expect(getState().threads).toHaveLength(createSeed().threads.length);
   });
 
   it("follows another tab, fills in a missing collection and replaces unreadable data", () => {
@@ -39,10 +38,10 @@ describe("store", () => {
       window.localStorage.setItem(STORAGE_KEY, value);
       window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
     };
-    const { leads: _leads, ...older } = createSeed();
+    const { threads: _threads, ...older } = createSeed();
     other(JSON.stringify({ ...older, jobs: [] }));
     expect(getState().jobs).toEqual([]);
-    expect(getState().leads.length).toBeGreaterThan(0);
+    expect(getState().threads.length).toBeGreaterThan(0);
     other("{not json");
     expect(getState().jobs.length).toBeGreaterThan(0);
     stop();
@@ -204,30 +203,5 @@ describe("the candidate", () => {
     expect(s.consents).toHaveLength(createSeed().consents.length);
     expect(JSON.stringify([s.candidates, s.applications, s.threads, s.notices])).not.toContain(JOHN);
     expect(s.emails.filter((email) => email.to === "john.doe@example.com").map((email) => email.template)).toEqual(["account_deleted"]);
-  });
-});
-
-describe("business development", () => {
-  it("turns a signed lead into a customer and back", () => {
-    const s = createSeed();
-    const before = customers(s).length;
-    setAgreement(s, "lead-1", true);
-    expect(customers(s)).toHaveLength(before + 1);
-    setAgreement(s, "lead-1", null);
-    expect(customers(s)).toHaveLength(before);
-  });
-
-  it("puts outreach in the outbox and records the interaction", () => {
-    const s = createSeed();
-    addLead(s, { company_name: "New Example Co", website: "", industry: "", location: "", contact_name: "Dev Sample", contact_email: "dev.sample@new.example", contact_phone: "", notes: "", social_source: "direct" });
-    sendOutreach(s, s.leads[0].id, "Hello", "First line.\n\nSecond line.");
-    expect(renderEmail(s.emails[0])).toMatchObject({ subject: "Hello", paragraphs: ["First line.", "Second line."] });
-    expect(s.leads[0].progress.filter((step) => step.done)).toHaveLength(1);
-  });
-
-  it("invents results from the search and narrows by company", () => {
-    const query = { role: "Analyst", city: "Pune", industry: "Retail", company: "" };
-    expect(simulatedSearch(query).length).toBeGreaterThan(1);
-    expect(simulatedSearch({ ...query, company: "cobalt" }).map((card) => card.company)).toEqual(["Cobalt Sample Group"]);
   });
 });

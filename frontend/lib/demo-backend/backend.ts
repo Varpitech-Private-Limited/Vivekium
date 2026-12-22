@@ -3,7 +3,6 @@
 import { latency } from "@/lib/demo-sim/store";
 import { apiPath, DemoRefusal, DemoReply, match, type Method } from "./router";
 import "./handlers";
-import { ensureSamples } from "./handlers/provider-samples";
 
 /** Routes the demo was asked for and does not answer, for the walk test. */
 export const unanswered = new Set<string>();
@@ -28,8 +27,6 @@ async function readBody(request: Request): Promise<{ body: unknown; form: FormDa
 }
 
 export async function handle(request: Request): Promise<Response> {
-  // Sample rows added after the seed was written; every portal sees them.
-  ensureSamples();
   const path = apiPath(request.url);
   if (!path) return json(404, { detail: "Not found" });
   const method = request.method.toUpperCase() as Method;

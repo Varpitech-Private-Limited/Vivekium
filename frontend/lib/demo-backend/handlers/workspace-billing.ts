@@ -12,7 +12,7 @@ import { change, fields, me, need, passwordRule, workspaceOf, type MoreWorkspace
 
 /** One report is 60 sub-units on the server (`SUBUNITS_PER_CREDIT`). */
 const PER = 60;
-const EVENT: Record<Ledger["event"], string> = { added: "grant", used: "completed_assessment", adjusted: "adjustment", expired: "expiry" };
+const EVENT: Record<Ledger["event"], string> = { added: "grant", used: "completed_assessment", expired: "expiry" };
 const sum = (rows: Ledger[]) => rows.reduce((total, row) => total + row.delta, 0);
 
 const EXHAUSTED =
@@ -44,7 +44,7 @@ function creditSummary(workspace: Workspace) {
   const left = balance(workspace, at);
   const granted = sum(rows.filter((row) => row.event === "added"));
   const expired = -sum(rows.filter((row) => row.event === "expired"));
-  const consumed = -sum(rows.filter((row) => row.event === "used" || row.event === "adjusted"));
+  const consumed = -sum(rows.filter((row) => row.event === "used"));
   const month = rows.filter((row) => row.at >= monthStart);
   const rollover = sum(rows.filter((row) => row.at < monthStart));
   const lots = workspace.lots.filter((lot) => lot.left > 0 && lot.expiresAt > at).sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
@@ -74,7 +74,7 @@ function creditSummary(workspace: Workspace) {
       incomplete_assessment: 0,
       no_show: 0,
       old_profile_review: 0,
-      adjustment: -sum(month.filter((row) => row.event === "adjusted")) * PER,
+      adjustment: 0,
     },
     in_deficit: false,
     deficit_message: null,

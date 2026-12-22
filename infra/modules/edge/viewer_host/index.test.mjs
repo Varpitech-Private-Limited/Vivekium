@@ -18,7 +18,7 @@ test("www redirects to the apex with path and query", () => {
 });
 
 test("other hosts pass through carrying x-viewer-host", () => {
-  for (const host of ["vivekium.com", "app.vivekium.com", "demo.vivekium.com"]) {
+  for (const host of ["vivekium.com", "app.vivekium.com", "demo.vivekium.com", "admin.vivekium.com"]) {
     const result = handler(event(host, "/org"));
     assert.equal(result.uri, "/org");
     assert.deepEqual(result.headers["x-viewer-host"], { value: host });
@@ -26,7 +26,9 @@ test("other hosts pass through carrying x-viewer-host", () => {
 });
 
 test("a viewer-sent x-viewer-host is overwritten", () => {
-  const request = event("app.vivekium.com");
-  request.request.headers["x-viewer-host"] = { value: "vivekium.com" };
-  assert.deepEqual(handler(request).headers["x-viewer-host"], { value: "app.vivekium.com" });
+  for (const forged of ["vivekium.com", "admin.vivekium.com"]) {
+    const request = event("app.vivekium.com", "/api/v1/auth/firebase/session");
+    request.request.headers["x-viewer-host"] = { value: forged };
+    assert.deepEqual(handler(request).headers["x-viewer-host"], { value: "app.vivekium.com" });
+  }
 });

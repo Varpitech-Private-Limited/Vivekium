@@ -19,6 +19,9 @@ locals {
     "app.${var.domain}",
     "demo.${var.domain}",
   ]
+  # Vivekium's own staff. Not in domain_names: that list becomes the names on a
+  # public certificate, and this host is not published anywhere.
+  admin_host = "admin.${var.domain}"
 }
 
 module "network" {
@@ -91,6 +94,8 @@ module "functions" {
   environment = merge(module.schedules.function_environment, {
     ENVIRONMENT  = "production"
     FRONTEND_URL = local.app_origin
+    # Staff sign in here and only here (backend/app/core/admin_host.py).
+    ADMIN_URL = "https://admin.${var.domain}"
     # The business site holds the sign-in page and calls the API here (V-51).
     CORS_ALLOWED_ORIGINS = "https://${var.domain}"
     # Google and Microsoft send a connecting company back here (register I-58).
@@ -165,6 +170,7 @@ module "edge" {
   }
   name_prefix                  = local.name_prefix
   domain_names                 = local.domain_names
+  unlisted_domain_names        = [local.admin_host]
   zone_id                      = aws_route53_zone.this.zone_id
   create_alias_records         = true
   attach_domain_names          = var.attach_domain_names
