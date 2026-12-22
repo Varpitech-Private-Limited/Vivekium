@@ -232,6 +232,11 @@ ENTRY_POINTS_WITHOUT_CALLERS: dict[tuple[str, str], str] = {
         "`for_conversation` (REQUIRED_CALLERS), so this one has no grader "
         "caller; the recruiter view is the candidate for it."
     ),
+    ("app/services/assessment_contract.py", "lock_contract"): (
+        "reached only through assessment_paper/delivery.py `start`, which the "
+        "paper's start route calls; tests/test_start_locks_contract.py proves "
+        "the start binds the snapshot Miti grades against."
+    ),
     ("app/services/assessment_contract.py", "load_contract_for_conversation"): (
         "Vaada (conversation start) and Miti (grading) both read the contract "
         "bound to the conversation and log its digest; both are wired by the "
@@ -319,13 +324,6 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
         "app/services/assessment_questions/generate.py, in the transaction "
         "that writes the candidate_questions row, so a question never exists "
         "without its key."
-    ),
-    ("app/services/assessment_contract.py", "lock_contract"): (
-        "app/api/assessment_conversation.py, the first start. It binds the "
-        "conversation to the frozen snapshot in the transaction that stamps "
-        "started_at, and is the BACKSTOP writer of one for a job whose first "
-        "application predated its saved skills; without it Miti has no bound "
-        "snapshot to grade against."
     ),
     ("app/services/assessment_contract.py", "freeze_at_application"): (
         "app/api/portal.py, the ONE apply path (CONTRACT v10). The writer of "

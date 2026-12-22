@@ -821,12 +821,14 @@ def candidate_rules(config: ProctoringConfig) -> list[str]:
                 "every attempt is noted in the report."
             ),
             (
-                "Questions come one at a time in a fixed order. You cannot skip a "
-                "question or change an answer once you submit it."
+                "The paper has 30 questions, shown one at a time. You can mark a "
+                "question for later and come back to it. Only marked questions "
+                "open again. An answer you submit is final."
             ),
             (
-                "Each question has its own time limit, measured by our server. "
-                "When the time runs out, whatever you have written is submitted."
+                "One clock of 60 minutes covers the whole paper, measured by our "
+                "server. When the time runs out, your paper is handed in with the "
+                "answers you have chosen."
             ),
         ]
     )

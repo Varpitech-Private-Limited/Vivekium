@@ -1,6 +1,6 @@
 """The assessment start gate (S-30).
 
-On a technical job an assessment does not start, and its questions are not
+On every job (W-93) an assessment does not start, and its questions are not
 written, until every project the candidate has given is parsed. With none
 given nothing waits. A failed project blocks until the candidate retries or
 removes it, which the portal always allows.
@@ -20,7 +20,6 @@ from app.models.project import (
     STATUS_SUBMITTED,
     CandidateProject,
 )
-from app.services.stem_classification import STEM
 
 READING = "reading"
 FAILED = "failed"
@@ -34,8 +33,6 @@ FAILED_DETAIL = (
 
 async def waiting_on(session: AsyncSession, job: Job, candidate_id: uuid.UUID) -> str | None:
     """`None` when the assessment may go ahead, else why it waits."""
-    if job.role_classification != STEM:
-        return None
     statuses = set(
         (
             await session.execute(
@@ -60,8 +57,6 @@ async def parsed_after(
     """Whether a project was parsed after the questions were written, so they
     do not know about it. A parse older than the last generation request has
     had its rewrite already, so one parse rewrites at most once."""
-    if job.role_classification != STEM:
-        return False
     latest = await session.scalar(
         select(func.max(CandidateProject.processed_at)).where(
             CandidateProject.candidate_id == candidate_id,

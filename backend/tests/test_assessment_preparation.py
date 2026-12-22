@@ -20,11 +20,13 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.services import llm_router
+from app.services.assessment_paper import delivery
 from app.services.assessment_questions import generate as question_generation
 from app.workers import dispatch as dispatch_mod
 from app.workers import runtime
 from app.workers.tasks_questions import generate_candidate_questions
 from tests import conversation_world as cw
+from tests import paper_world as pw
 from tests.candidate_session import close_candidate_session, create_candidate_session
 from tests.test_question_generation_contract import Router
 
@@ -65,12 +67,12 @@ class _SlowRouter(Router):
 
 
 def _preparation(http, world):
-    response = http.get(f"{cw.BASE}/conversations/links/{world.link}/preparation")
+    response = http.get(f"{pw.BASE}/{world.link}")
     assert response.status_code == 200, response.text
     return response.json()
 
 
-async def test_start_prepares_then_the_poll_says_ready_and_the_first_question_opens(
+async def test_start_prepares_then_the_poll_says_ready(
     candidate, monkeypatch
 ) -> None:
     cw.quiet_models(monkeypatch)
@@ -81,25 +83,24 @@ async def test_start_prepares_then_the_poll_says_ready_and_the_first_question_op
     world = await _world(candidate)
     try:
         with cw.client(candidate) as http:
-            started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            started = http.post(f"{pw.BASE}/{world.link}/start")
             assert started.status_code == 200, started.text
-            assert started.json()["status"] == "preparing"
+            assert started.json()["state"] == "preparing"
             assert dispatch_mod.recorded_names().count(GENERATE) == 1
-            assert _preparation(http, world)["status"] == "preparing"
+            assert _preparation(http, world)["state"] == "preparing"
 
             # The worker runs the dispatched task: past the idle timeout, intact.
             await asyncio.to_thread(generate_candidate_questions, str(world.link))
             assert "question_generation" in {task for task, _ in router.calls}
-            assert _preparation(http, world)["status"] == "ready"
+            # Only a set written in sections is a paper.
+            await pw.run(
+                factory, "UPDATE candidate_questions SET section = 'conceptual' "
+                "WHERE job_candidate_link_id = :l", l=str(world.link),
+            )
+            assert _preparation(http, world)["state"] == "ready"
 
-            opened = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
-            assert opened.status_code == 200, opened.text
-            body = opened.json()
-            assert body["status"] == "active"
-            assert body["answered_questions"] == 0 and body["total_questions"] > 0
-            assert body["turn"] is not None
         row = await cw.conversation_row(factory, world)
-        assert row.questions_failed_at is None and row.started_at is not None
+        assert row.questions_failed_at is None
     finally:
         await cw.cleanup(factory, world)
 
@@ -117,33 +118,31 @@ async def test_a_failed_preparation_is_terminal_until_the_candidate_tries_again(
     world = await _world(candidate)
     try:
         with cw.client(candidate) as http:
-            http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            http.post(f"{pw.BASE}/{world.link}/start")
             with pytest.raises(RuntimeError):
                 await asyncio.to_thread(generate_candidate_questions, str(world.link))
             failed = _preparation(http, world)
-            assert failed == {
-                "status": "failed",
-                "message": "We could not prepare your assessment. Please try again in a few minutes.",
-            }
+            assert failed["state"] == "failed"
+            assert failed["message"] == (
+                "We could not prepare your assessment. Please try again in a few minutes."
+            )
             # Polled again and again: it stays terminal and asks for nothing.
-            assert _preparation(http, world)["status"] == "failed"
+            assert _preparation(http, world)["state"] == "failed"
             assert dispatch_mod.recorded_names().count(GENERATE) == 1
 
             # "Try again" pressed at once is held for the retry gap: no second
             # paid run, and the page still says failed.
-            held = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            held = http.post(f"{pw.BASE}/{world.link}/start")
             assert held.status_code == 200
             assert dispatch_mod.recorded_names().count(GENERATE) == 1
-            assert _preparation(http, world)["status"] == "failed"
+            assert _preparation(http, world)["state"] == "failed"
 
             # After the gap, "Try again" dispatches, inside the redispatch window.
-            from app.api import assessment_conversation as conversation_api
-
-            monkeypatch.setattr(conversation_api, "RETRY_GAP_SECONDS", 0)
-            retried = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
-            assert retried.status_code == 200 and retried.json()["status"] == "preparing"
+            monkeypatch.setattr(delivery, "RETRY_GAP_SECONDS", 0)
+            retried = http.post(f"{pw.BASE}/{world.link}/start")
+            assert retried.status_code == 200 and retried.json()["state"] == "preparing"
             assert dispatch_mod.recorded_names().count(GENERATE) == 2
-            assert _preparation(http, world)["status"] == "preparing"
+            assert _preparation(http, world)["state"] == "preparing"
         row = await cw.conversation_row(factory, world)
         assert row.questions_failed_at is None
     finally:
@@ -159,7 +158,7 @@ async def test_a_request_that_never_came_back_turns_terminal(candidate, monkeypa
         long_ago = datetime.now(timezone.utc) - timedelta(hours=1)
         await cw.set_conversation(factory, world, questions_requested_at=long_ago)
         with cw.client(candidate) as http:
-            assert _preparation(http, world)["status"] == "failed"
+            assert _preparation(http, world)["state"] == "failed"
     finally:
         await cw.cleanup(factory, world)
 
@@ -172,12 +171,12 @@ async def test_polling_the_preparation_is_not_held_to_the_start_limit(candidate,
     world = await _world(candidate)
     try:
         with cw.client(candidate) as http:
-            http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            http.post(f"{pw.BASE}/{world.link}/start")
             for _ in range(15):
-                assert _preparation(http, world)["status"] == "preparing"
+                assert _preparation(http, world)["state"] == "preparing"
     finally:
         await cw.cleanup(factory, world)
 
 
 async def _world(candidate):
-    return await cw.seed(cw.sessions(), candidate_id=candidate.candidate_id, plan=())
+    return await pw.seed(cw.sessions(), candidate_id=candidate.candidate_id, questions=False)

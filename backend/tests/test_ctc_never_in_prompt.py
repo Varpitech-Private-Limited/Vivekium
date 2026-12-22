@@ -120,6 +120,11 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "the coding question, the candidate's program and its test outcome words",
         REVIEWED,
     ),
+    "app/services/assessment_paper/coding_review.py::review.execute": Builder(
+        "W-89 the assessment paper",
+        "the coding question, its reviewer notes and the candidate's program",
+        REVIEWED,
+    ),
     "app/services/assessment_formats/generation.py::anchor_evidence.execute": Builder(
         "Phase 3", "the resume, its summary and project evidence, each redacted", CANARY,
         "test_the_evidence_anchoring_prompt_carries_no_compensation",
