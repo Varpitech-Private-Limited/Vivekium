@@ -11,6 +11,7 @@ import { DEMO_PAPERS } from "../content/papers";
 import { DemoRefusal, apiPath, match, type Method } from "../router";
 import { signIn } from "../session";
 import "./candidate";
+import "./candidate-profile";
 import "./vhint";
 import "./assessment-transcript";
 import { paperOf } from "./candidate-paper";
@@ -19,7 +20,7 @@ const LINK = "app-john-backend";
 const PAPER = `/api/v2/assessments/papers/${LINK}`;
 
 async function call<T = PaperView>(method: Method, url: string, body?: unknown): Promise<{ status: number; body: T }> {
-  const path = apiPath(`http://demo.localhost${url}`) as string;
+  const path = url.startsWith("/portal") ? url : (apiPath(`http://demo.localhost${url}`) as string);
   const found = match(method, path);
   if (!found) throw new Error(`no route for ${method} ${path}`);
   try {
@@ -37,6 +38,16 @@ const picks = (view: PaperView, id = "a") =>
   view.question!.type === "mcq_multi" ? { selected_option_ids: [id] } : pick(id);
 const statusOf = (view: PaperView, id: string) => view.items.find((item) => item.id === id)?.status;
 
+interface Listed {
+  id: string;
+  status: string;
+}
+const projects = async () => (await call<{ projects: Listed[] }>("GET", "/portal/me/projects")).body.projects;
+/** John's profile holds a project that could not be read, which holds a paper. */
+async function removeFailed() {
+  for (const { id, status } of await projects()) if (status.startsWith("failed")) await call("DELETE", `/portal/me/projects/${id}`);
+}
+
 async function begin(level?: string): Promise<PaperView> {
   if (level) {
     update((draft) => {
@@ -45,6 +56,7 @@ async function begin(level?: string): Promise<PaperView> {
     });
   }
   await call("POST", `/api/v2/assessments/conversations/links/${LINK}/consent`, { agreed: true });
+  await removeFailed();
   await call("GET", PAPER);
   vi.advanceTimersByTime(5_000);
   await call("POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true });
@@ -72,12 +84,44 @@ describe("before the clock", () => {
   it("needs the consent, then prepares the paper, then a monitored session", async () => {
     expect((await call("GET", PAPER)).status).toBe(409);
     await call("POST", `/api/v2/assessments/conversations/links/${LINK}/consent`, { agreed: true });
+    await removeFailed();
     expect((await call("GET", PAPER)).body).toMatchObject({ state: "preparing", items: [], question: null });
     vi.advanceTimersByTime(5_000);
     expect((await call("GET", PAPER)).body).toMatchObject({ state: "ready", minutes: 60, deadline_at: null });
     expect((await call("POST", `${PAPER}/start`)).status).toBe(409);
     await call("POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true });
     expect((await call("POST", `${PAPER}/start`)).body).toMatchObject({ state: "in_progress", remaining_seconds: 3600 });
+  });
+
+  it("waits for a failed project until it is retried and read, then writes the paper", async () => {
+    await call("POST", `/api/v2/assessments/conversations/links/${LINK}/consent`, { agreed: true });
+    const held = (await call("GET", PAPER)).body;
+    expect(held).toMatchObject({ state: "waiting_projects", items: [] });
+    expect(held.message).toMatch(/could not be read/);
+    await call("POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true });
+    expect((await call("POST", `${PAPER}/start`)).body).toMatchObject({ state: "waiting_projects", deadline_at: null });
+    const failed = (await projects()).find((project) => project.status.startsWith("failed"))!;
+    await call("POST", `/portal/me/projects/${failed.id}/reprocess`);
+    expect((await call("GET", PAPER)).body).toMatchObject({ state: "waiting_projects", message: "Your project is still being read" });
+    vi.advanceTimersByTime(10_000);
+    expect((await call("GET", PAPER)).body.state).toBe("preparing");
+    vi.advanceTimersByTime(5_000);
+    expect((await call("GET", PAPER)).body.state).toBe("ready");
+  });
+
+  it("lets a candidate whose projects are read start with nothing to settle", async () => {
+    signIn({ portal: "candidate", personaId: "cand-riya" });
+    const paper = "/api/v2/assessments/papers/app-riya-data";
+    await call("POST", "/api/v2/assessments/conversations/links/app-riya-data/consent", { agreed: true });
+    expect((await projects()).map((project) => project.status)).toEqual(["processed"]);
+    expect((await call("GET", paper)).body.state).toBe("preparing");
+  });
+
+  it("states the rules of the paper in the server's words", async () => {
+    const { candidate_rules } = (await call<{ candidate_rules: string[] }>("GET", "/api/v2/proctoring/config")).body;
+    expect(candidate_rules[4]).toBe(
+      "The paper has 30 questions, shown one at a time. You can mark a question for later and come back to it. Only marked questions open again. An answer you submit is final."
+    );
   });
 
   it("starts the clock once", async () => {
@@ -116,6 +160,13 @@ describe("answering", () => {
     expect((await put(first.id, "submit", pick("a"))).status).toBe(200);
     expect((await put(first.id, "submit", pick("b"))).status).toBe(409);
     expect((await call("GET", `${PAPER}/questions/${first.id}`)).status).toBe(409);
+  });
+
+  it("takes how an answer was typed and keeps none of it", async () => {
+    const view = await begin();
+    const body = { action: "submit", answer: picks(view), behaviour: { keydown_offsets_ms: [4242] } };
+    expect((await call("PUT", `${PAPER}/questions/${view.question!.id}`, body)).status).toBe(200);
+    expect(JSON.stringify(getState())).not.toContain("4242");
   });
 
   it("keeps a saved choice and comes back to a marked question", async () => {

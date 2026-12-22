@@ -16,9 +16,10 @@ import type {
 } from "@/lib/assessment/paper";
 import { answerText, DEMO_PAPERS, paperFor, paperReport, type DemoPaper, type PaperEntry } from "../content/papers";
 import { heldBack, readSkills } from "../content/papers/reading";
+import { projectsHold, projectsOf } from "../project-reading";
 import { refuse, route } from "../router";
 import { CONFIG, graceEnds, linkOf, MAX_PAUSES, pauseState, PROCTORING, readRuntime, ready, runtimeOf } from "./candidate-assessment";
-import { change, myApplication, now } from "./candidate-common";
+import { change, me, myApplication, now } from "./candidate-common";
 
 /** One candidate's paper: what was answered, kept with the application so the
  *  report can be built from it after it is handed in. */
@@ -149,6 +150,8 @@ function view(state: DemoState, application: Application, shownId?: string): Pap
   if (application.assessment.status === "complete") {
     return { ...base, state: "finished", submit_reason: record?.submitReason ?? "candidate" };
   }
+  const hold = record?.startedAt ? null : projectsHold(projectsOf(me(state)));
+  if (hold) return { ...base, state: "waiting_projects", message: hold };
   if (!record || Date.now() < Date.parse(record.readyAt)) return { ...base, message: PREPARING };
   if (!record.startedAt || !record.deadlineAt) return { ...base, state: "ready" };
 
@@ -235,7 +238,11 @@ route("GET", PAPER, ({ params }) =>
     ready(application);
     const runtime = runtimeOf(application);
     const job = findJob(draft, application.jobId);
-    if (!runtime.paper && job && application.assessment.status !== "complete") {
+    // Nothing is written while a project is unread, and a paper written before
+    // it was added is written again, so the questions know every project.
+    const held = !runtime.paper?.startedAt && projectsHold(projectsOf(me(draft)));
+    if (held) runtime.paper = undefined;
+    if (!held && !runtime.paper && job && application.assessment.status !== "complete") {
       runtime.paper = {
         key: paperFor(job, setupOf(draft, job.id).grade).key,
         readyAt: new Date(Date.now() + PREPARING_MS).toISOString(),

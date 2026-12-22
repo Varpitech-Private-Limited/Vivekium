@@ -7,7 +7,7 @@
 // this view.
 
 import { ApiError, apiGet, apiPost, apiPut } from "@/lib/api";
-import type { AnswerPayload, McqOptionView } from "@/lib/assessment/contracts";
+import type { AnswerBehaviour, AnswerPayload, McqOptionView } from "@/lib/assessment/contracts";
 
 export type PaperState =
   | "waiting_projects"
@@ -106,11 +106,14 @@ export const answerQuestion = (
   linkId: string,
   questionId: string,
   answer: AnswerPayload | null,
-  action: PaperAction
+  action: PaperAction,
+  /** Counts and timings of the typing, never what was typed. */
+  behaviour?: AnswerBehaviour | null
 ) =>
   apiPut<PaperView>(`/api/v2/assessments/papers/${linkId}/questions/${questionId}`, {
     answer,
     action,
+    ...(behaviour ? { behaviour } : {}),
   });
 
 export const submitPaper = (linkId: string) =>

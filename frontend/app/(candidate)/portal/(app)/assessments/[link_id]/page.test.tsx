@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import * as React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -12,7 +12,7 @@ import { ApiError } from "@/lib/api";
 import type { ProctoringBridge } from "@/lib/assessment/contracts";
 import AssessmentPage from "./page";
 
-const { apiGet, apiPost } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn() }));
+const { apiGet, apiPost, apiDelete } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn(), apiDelete: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ link_id: "link-1" }),
@@ -54,7 +54,7 @@ vi.mock("@/components/assessment/assessment-conversation", () => ({
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  return { ...actual, apiGet, apiPost };
+  return { ...actual, apiGet, apiPost, apiDelete };
 });
 
 const CONSENT = "/api/v2/assessments/conversations/links/link-1/consent";
@@ -131,6 +131,7 @@ beforeEach(() => {
   window.localStorage.clear();
   apiGet.mockReset();
   apiPost.mockReset();
+  apiDelete.mockReset();
 });
 afterEach(cleanup);
 
@@ -175,6 +176,48 @@ describe("the assessment page", () => {
     render(<AssessmentPage />);
     await screen.findByTestId(testId);
     expect(screen.queryByTestId("proctoring-shell")).toBeNull();
+  });
+
+  describe("a project that could not be read", () => {
+    const failed = { id: "p1", name: "Queue consumer", status: "failed_extraction", status_detail: "The repository did not answer.", can_retry: true };
+    const open = async (over = {}) => {
+      answers({
+        [PAPER]: paper("waiting_projects", { message: "Settle the project first." }),
+        "/portal/me/projects": { projects: [{ ...failed, ...over }, { ...failed, id: "p2", name: "Read one", status: "processed" }] },
+      });
+      render(<AssessmentPage />);
+      await screen.findByRole("heading", { name: "A project needs your attention" });
+    };
+
+    it("says why, and sends Retry for that project", async () => {
+      await open();
+      expect(screen.getByText("Settle the project first.")).toBeTruthy();
+      expect(screen.getByText("The repository did not answer.")).toBeTruthy();
+      expect(screen.queryByText("Read one")).toBeNull();
+      // Nothing carries on by itself until the candidate decides.
+      expect(screen.queryByText("This page carries on by itself")).toBeNull();
+      answers({ [PAPER]: paper("waiting_projects"), "/portal/me/projects": { projects: [{ ...failed, status: "processing" }] } });
+      fireEvent.click(screen.getByRole("button", { name: "Retry Queue consumer" }));
+      await screen.findByRole("heading", { name: "Reading your projects" });
+      expect(screen.queryByText("Settle the project first.")).toBeNull();
+      expect(apiPost.mock.calls.map(([path]) => path)).toContain("/portal/me/projects/p1/reprocess");
+    });
+
+    it("removes it after a confirmation, also when it cannot be read again", async () => {
+      await open({ can_retry: false });
+      expect(screen.queryByRole("button", { name: /^Retry/ })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Remove Queue consumer" }));
+      expect(apiDelete).not.toHaveBeenCalled();
+      fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+      await waitFor(() => expect(apiDelete).toHaveBeenCalledWith("/portal/me/projects/p1"));
+    });
+
+    it("keeps a way out when the projects do not load", async () => {
+      answers({ [PAPER]: paper("waiting_projects"), "/portal/me/projects": new ApiError(500, null, "Down") });
+      render(<AssessmentPage />);
+      await screen.findByText(/Your projects could not be loaded/);
+      expect(screen.getByRole("link", { name: "Open My Profile" }).getAttribute("href")).toBe("/portal/profile#projects");
+    });
   });
 
   it("offers Try again when the paper could not be made", async () => {

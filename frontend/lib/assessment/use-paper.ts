@@ -19,7 +19,7 @@ import * as React from "react";
 import { ApiError } from "@/lib/api";
 import { isAnswerEmpty } from "@/lib/assessment/answers";
 import { clearDraft, readDraft, writeDraft } from "@/lib/assessment/autosave";
-import type { AnswerPayload, AutosaveState } from "@/lib/assessment/contracts";
+import type { AnswerBehaviour, AnswerPayload, AutosaveState } from "@/lib/assessment/contracts";
 import {
   answerQuestion,
   blankAnswer,
@@ -239,13 +239,13 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
     }
   };
 
-  const decide = (action: "submit" | "mark") => {
+  const decide = (action: "submit" | "mark", behaviour?: AnswerBehaviour | null) => {
     const question = paperRef.current?.question;
     if (!question) return Promise.resolve(false);
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = null;
     return act(async () => {
-      const next = await answerQuestion(linkId, question.id, sendable(question, answerRef.current), action);
+      const next = await answerQuestion(linkId, question.id, sendable(question, answerRef.current), action, behaviour);
       unsaved.current = null;
       clearDraft(linkId, draftName(question.id));
       return next;
@@ -348,8 +348,8 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
     loadError,
     timeUp,
     setAnswer,
-    submit: () => decide("submit"),
-    mark: () => decide("mark"),
+    submit: (behaviour?: AnswerBehaviour | null) => decide("submit", behaviour),
+    mark: (behaviour?: AnswerBehaviour | null) => decide("mark", behaviour),
     open,
     finish,
     begin,

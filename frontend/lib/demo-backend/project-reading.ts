@@ -120,6 +120,16 @@ export function hiringEvidence(rows: ProjectRow[]) {
   };
 }
 
+/** Why an assessment waits for the projects (services/projects/gate.py), in
+ *  its words, or null when it may go ahead. */
+export function projectsHold(rows: ProjectRow[]): string | null {
+  const statuses = rows.map((row) => projectOut(row).status);
+  if (statuses.some((status) => status.startsWith("failed"))) {
+    return "A project you added could not be read. Open My Profile, then retry or remove that project, and start the assessment again.";
+  }
+  return statuses.some((status) => status === "submitted" || status === "processing") ? "Your project is still being read" : null;
+}
+
 // ── What a reading holds ────────────────────────────────────────────────────
 
 const UPLOADED = "The project was uploaded as files, which carry no history of who did the work.";
@@ -288,6 +298,15 @@ const SAMPLES: Record<string, ProjectUnderstood> = {
     findings: [
       found("Spreadsheet formulas", ["SUMIFS", "XLOOKUP"], "reconciliation.xlsx", "sheet Week"),
       found("Spreadsheet columns", ["Item", "Counted", "System", "Difference", "Cause"], "reconciliation.xlsx", "sheet Week", "data"),
+    ],
+  }),
+  "Bus delay dashboard": record({
+    summary: "Shows which city bus routes run late, by hour and by day.",
+    technologies: ["Excel", "SQL"],
+    findings: [
+      found("SQL queries", ["late_trips", "routes"], "queries/late_trips.sql", "line 1"),
+      found("Spreadsheet formulas", ["COUNTIFS", "AVERAGEIFS"], "dashboard.xlsx", "sheet Summary"),
+      found("Written notes", ["Where the data comes from"], "notes.md", "line 1", "documentation"),
     ],
   }),
 };

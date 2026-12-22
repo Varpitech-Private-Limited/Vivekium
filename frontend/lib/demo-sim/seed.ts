@@ -635,11 +635,13 @@ export function createSeed(now: Date = new Date()): DemoState {
   omar.profile.education = [{ degree: "Bachelor of Computer Applications", school: "Sample College of Computer Applications, Kochi", from: "2017", to: "2020" }];
   const jane = person("cand-jane", "Jane Roe", "Backend Engineer", "Pune", ["Python", "Databases", "Testing"], daysAgo(14));
   jane.profile.education = [{ degree: "B.Tech in Information Technology", school: "Sample Institute of Technology, Pune", from: "2016", to: "2020" }];
+  const riya = person("cand-riya", "Riya Example", "Data Analyst", "Chennai", ["SQL", "Dashboards"], daysAgo(11));
+  riya.profile.projects = [{ name: "Bus delay dashboard", role: "Author", link: "Shown on request", about: "A dashboard of late city buses by route and hour, built from public timetable data." }];
   const candidates = [
     { id: JOHN, profile: parsedResume(daysAgo(16)) },
     jane,
     person("cand-sam", "Sam Sample", "Software Engineer", "Chennai", ["Java", "API design"], daysAgo(16)),
-    person("cand-riya", "Riya Example", "Data Analyst", "Chennai", ["SQL", "Dashboards"], daysAgo(11)),
+    riya,
     person("cand-devika", "Devika Example", "Finance Manager", "Hyderabad", ["Financial control", "Audit", "Leading a team"], daysAgo(7)),
     omar,
     { id: "cand-meena", profile: { ...structuredClone(MEENA), resume: { fileName: "meena-example-resume.pdf", updatedAt: daysAgo(9) } } },

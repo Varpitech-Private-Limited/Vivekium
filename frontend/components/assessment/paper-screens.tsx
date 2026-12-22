@@ -7,6 +7,7 @@ import * as React from "react";
 import Link from "next/link";
 import { CheckCircle2, Clock3 } from "lucide-react";
 
+import { FailedProjects, READING_FIRST, useProjects } from "@/components/assessment/project-hold";
 import { VivekiumAiThinking } from "@/components/brand";
 import { ErrorState, InlineError } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
@@ -29,20 +30,21 @@ const BackLink = ({ variant = "outline" }: { variant?: "outline" | "default" }) 
   </Button>
 );
 
-/** Waiting for the projects to be read, or for the questions to be written.
- *  The page asks again by itself. */
+/** Waiting for the projects to be read or settled, or for the questions to be
+ *  written. The page asks again by itself. */
 export function PaperPreparing({ paper }: { paper: PaperView }) {
   const projects = paper.state === "waiting_projects";
+  const held = useProjects(paper);
+  const stopped = projects && held.failed.length > 0;
   return (
     <Panel testId={`paper-${paper.state}`}>
-      <h1 className="text-heading">{projects ? "Reading your projects" : "Preparing your assessment"}</h1>
+      <h1 className="text-heading">{stopped ? "A project needs your attention" : projects ? "Reading your projects" : "Preparing your assessment"}</h1>
       <p className="mt-2 max-w-md text-body">
-        {paper.message ??
-          (projects
-            ? "Your questions draw on the projects you added, so we read them first."
-            : "Your questions are being written for this job.")}
+        {(held.acted && !stopped ? null : paper.message) ??
+          (projects ? READING_FIRST : "Your questions are being written for this job.")}
       </p>
-      <VivekiumAiThinking className="mt-6 text-sm" size={30} label="This page carries on by itself" />
+      {projects ? <FailedProjects {...held} /> : null}
+      {stopped ? null : <VivekiumAiThinking className="mt-6 text-sm" size={30} label="This page carries on by itself" />}
       <p className="mt-6 max-w-md text-sm">
         The clock has not started. You can leave this page and come back from Applied Jobs.
       </p>
