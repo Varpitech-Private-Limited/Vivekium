@@ -251,10 +251,14 @@ function backendSetup(job: Job): JobSetup {
   };
 }
 
+/** The other companies' jobs that ask for a lead or a head. */
+const SENIOR_JOBS = ["job-sales", "job-support", "job-finance", "job-people"];
+
 /** A job that was already live. */
 function liveSetup(job: Job): JobSetup {
   return {
     ...newSetup(),
+    grade: SENIOR_JOBS.includes(job.id) ? "Managerial" : "Junior",
     publishedAt: job.postedAt,
     linkAt: job.postedAt,
     skills: { must: [...job.jd.skills], nice: [], behavioural: ["Clear writing"] },
@@ -578,6 +582,7 @@ function northwindApplications(ago: Ago): Application[] {
     app("app-yash-backend", "job-backend", "cand-yash", "Applied", 3),
     inProgress,
     app("app-isha-frontend", "job-frontend", "cand-isha", "Action needed", 6),
+    app("app-isha-qa", "job-qa", "cand-isha", "Action needed", 4),
     app("app-kunal-frontend", "job-frontend", "cand-kunal", "Applied", 2),
     app("app-lata-data", "job-data", "cand-lata", "Decision", 9, null, STRONG()),
     app("app-manav-data", "job-data", "cand-manav", "Applied", 2),
@@ -614,6 +619,7 @@ function northwindEmails(ago: Ago): DemoEmail[] {
   };
   return [
     mail("e-nw-isha", "candidate_action_needed", "cand-isha", "Frontend Engineer", "app-isha-frontend", 5),
+    mail("e-nw-isha-qa", "candidate_action_needed", "cand-isha", "QA Engineer", "app-isha-qa", 3),
     mail("e-nw-kunal-qa", "candidate_action_needed", "cand-kunal", "QA Engineer", "app-kunal-qa", 3),
     mail("e-nw-pranav", "candidate_action_needed", "cand-pranav", "Senior Backend Engineer", "app-pranav-backend", 2),
     mail("e-nw-uday", "candidate_closed", "cand-uday", "Senior Backend Engineer", "app-uday-backend", 6, { outcome: "Not proceeding" }),

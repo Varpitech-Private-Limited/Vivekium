@@ -5,22 +5,39 @@
 import type { AnswerPayload } from "@/lib/assessment/contracts";
 import { GRADES, PARAMETERS, type Grade, type Job, type Report } from "@/lib/demo-sim/types";
 import { ENTRY_OPERATIONS } from "./entry-operations";
+import { JUNIOR_DATA } from "./junior-data";
 import { JUNIOR_FRONTEND } from "./junior-frontend";
+import { JUNIOR_SOFTWARE } from "./junior-software";
 import { MANAGERIAL_ENGINEERING } from "./managerial-engineering";
+import { SENIOR_BUSINESS } from "./senior-business";
 import type { CaseLevel, ChoiceOption, DemoPaper, PaperEntry } from "./types";
 
 export type * from "./types";
 
 export const DEMO_PAPERS: Record<string, DemoPaper> = Object.fromEntries(
-  [JUNIOR_FRONTEND, ENTRY_OPERATIONS, MANAGERIAL_ENGINEERING].map((paper) => [paper.key, paper])
+  [JUNIOR_FRONTEND, JUNIOR_SOFTWARE, JUNIOR_DATA, ENTRY_OPERATIONS, MANAGERIAL_ENGINEERING, SENIOR_BUSINESS].map((paper) => [paper.key, paper])
 );
 
-// shortcut: three written papers stand for every job. A job outside their
-// three subjects gets the paper of its level; write one for it when the demo
-// shows that job to somebody.
-export function paperFor(job: Pick<Job, "family">, level: string): DemoPaper {
-  if (level !== "Entry Level" && level !== "Junior") return MANAGERIAL_ENGINEERING;
-  return job.family === "engineering" ? JUNIOR_FRONTEND : ENTRY_OPERATIONS;
+/** Work that is not IT, whatever else the title says ("Software Sales Manager"). */
+const OTHER_WORK =
+  /\b(sales|marketing|recruit\w*|talent|hr|human resources|people|financ\w*|account\w*|payroll|legal|customer|civil|mechanical|electrical|chemical|office|warehouse)\b/i;
+const COMPUTING =
+  /\b(software|developer|programmer|engineering|technology|front.?end|back.?end|full.?stack|devops|sre|site reliability|platform|cloud|web|mobile|android|ios|database|data (engineer|scientist)|machine learning|ai|ml|api|qa|test automation|cto)\b/i;
+
+/** Whether a job is IT. The title decides; a title that names no field, such
+ *  as "Team Lead", takes its department's. */
+export function isComputing(job: Pick<Job, "title" | "department">): boolean {
+  if (OTHER_WORK.test(job.title)) return false;
+  return COMPUTING.test(job.title) || (!/\b(analyst|analytics)\b/i.test(job.title) && COMPUTING.test(job.department));
+}
+
+/** The paper a job gets: by level and by IT or not, and for the first levels
+ *  by the kind of work. */
+export function paperFor(job: Pick<Job, "title" | "department">, level: string): DemoPaper {
+  const computing = isComputing(job);
+  if (level !== "Entry Level" && level !== "Junior") return computing ? MANAGERIAL_ENGINEERING : SENIOR_BUSINESS;
+  if (computing) return /front.?end|\bweb\b|\bui\b/i.test(job.title) ? JUNIOR_FRONTEND : JUNIOR_SOFTWARE;
+  return !OTHER_WORK.test(job.title) && /\b(analyst|analytics)\b/i.test(job.title) ? JUNIOR_DATA : ENTRY_OPERATIONS;
 }
 
 /** The options an answer picked, in the order they were shown. */

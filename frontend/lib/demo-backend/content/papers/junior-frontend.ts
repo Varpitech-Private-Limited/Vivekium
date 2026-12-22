@@ -1,6 +1,7 @@
 // Junior, IT: a frontend engineer's paper. Fifteen conceptual questions,
 // thirteen case questions and two coding questions, asking how somebody in
 // the department thinks through a technical problem.
+import { GENERATED_CODE_CASE, REVIEW_CASE, SAVE_FAILS } from "./shared";
 import { buildPaper, caseStudy, coding, concept } from "./types";
 
 const TS = "TypeScript";
@@ -244,20 +245,7 @@ Images below the fold        900 ms`,
       ["Override its styles from outside until it looks right", "Depends on details the library may change"],
     ]
   ),
-  concept(
-    {
-      skill: "Working with an API",
-      topic: 1,
-      prompt: "Saving a form fails because the network drops. Which behaviour serves the user best?",
-      explanation: "The person's work is the thing to protect. Keeping it, saying plainly that it was not saved and offering another try does that without risking a double save.",
-    },
-    [["Keep what was typed, say it was not saved, and offer to try again", "Protects the user's work and tells the truth"]],
-    [
-      ["Show that it was saved and send it again quietly later", "Claims something that has not happened"],
-      ["Reload the page so the form starts from a clean state", "Throws the user's work away"],
-      ["Log the error to the console for the team and leave the form as it is for the user", "Leaves the user believing it worked"],
-    ]
-  ),
+  SAVE_FAILS,
 
   // ── Case studies ─────────────────────────────────────────────────────────
   caseStudy(
@@ -401,25 +389,7 @@ Images below the fold        900 ms`,
       },
     ]
   ),
-  caseStudy(
-    "junior-frontend-review",
-    "A review comment you disagree with",
-    "A senior engineer reviews your change and asks you to replace your 12-line sorting function with a library the project does not use yet. Your function has tests and handles the two cases the screen needs. The change is due today, and she is in meetings until 5 pm.",
-    [
-      {
-        skill: "Giving and taking review",
-        topic: 3,
-        prompt: "How do you respond?",
-        explanation: "She may know something you do not. Asking for the reason and setting out the trade lets the better argument win, and keeps the work moving.",
-        options: [
-          ["strongest", "Reply with your reasons and the library's cost, and ask what case she has in mind", "Engages with the point and stays open to being wrong"],
-          ["acceptable", "Add the library as she asked and note in the change that the size of the page grows a little", "Keeps things moving and misses a useful conversation"],
-          ["weak", "Wait for her to come out of her meetings before you do anything", "Loses the day without moving the question on"],
-          ["harmful", "Ask a different reviewer to approve the change as it is", "Goes round a colleague's concern"],
-        ],
-      },
-    ]
-  ),
+  REVIEW_CASE,
   caseStudy(
     "junior-frontend-vague-ticket",
     "One line of instructions",
@@ -439,25 +409,7 @@ Images below the fold        900 ms`,
       },
     ]
   ),
-  caseStudy(
-    "junior-frontend-generated-code",
-    "Help from an AI tool",
-    "You used an AI coding assistant to write a function that masks phone numbers before they are shown to drivers. It looks right, and it passes the three examples in the ticket. Customers' numbers come from eleven countries, and a number shown in full by mistake would have to be reported as a privacy incident.",
-    [
-      {
-        skill: "Judging generated work",
-        topic: 2,
-        prompt: "What do you do before you ask for a review?",
-        explanation: "The examples cover the easy cases and the harm sits in the others. You are answerable for the code, so you test what could go wrong and say how it was made.",
-        options: [
-          ["strongest", "Test it with real formats from all eleven countries and tell the reviewer how it was written", "Checks where the harm is and is open about it"],
-          ["acceptable", "Read it line by line until you could explain every part of it yourself", "Takes ownership, and may still miss a format"],
-          ["weak", "Ask the assistant whether the function handles every country", "Asks the author to mark its own work"],
-          ["harmful", "Send it for review as it is, since the examples in the ticket pass", "Lets a known privacy risk through unspoken"],
-        ],
-      },
-    ]
-  ),
+  GENERATED_CODE_CASE,
 
   // ── Coding ───────────────────────────────────────────────────────────────
   coding({

@@ -186,6 +186,9 @@ describe("answering on the paper", () => {
     await screen.findByText(/did not reach us/);
     expect(screen.getByRole("heading", { name: "Question 1" })).toBeTruthy();
     wire.down = false;
+    // The draft goes through on its own, and the old message goes with it.
+    choose(1);
+    await waitFor(() => expect(screen.queryByText(/did not reach us/)).toBeNull());
     press("Submit answer");
     await screen.findByRole("heading", { name: "Question 2" });
   });

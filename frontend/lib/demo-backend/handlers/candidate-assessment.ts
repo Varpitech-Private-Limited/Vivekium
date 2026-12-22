@@ -4,6 +4,7 @@
 import { getState } from "@/lib/demo-sim/store";
 import { agreeToAssessment, findCompany, findJob } from "@/lib/demo-sim/actions";
 import type { Application, Assessment, DemoState } from "@/lib/demo-sim/types";
+import type { PauseState } from "@/lib/proctoring/api";
 import type { ProctoringClientConfig } from "@/lib/proctoring/config";
 import { blobUrl, storedBlob } from "../blobs";
 import { refuse, route } from "../router";
@@ -35,6 +36,9 @@ export interface Runtime {
   joinStay: Record<string, unknown>;
   joinStayFinished: boolean;
   sessionId: string | null;
+  /** The camera or microphone has stopped, and the clock with it. */
+  pause?: { openedAt: string; device: "camera" | "microphone" } | null;
+  pausesUsed?: number;
   recording: Recording | null;
   downloadWithdrawn: boolean;
 }
@@ -55,7 +59,7 @@ export const runtimeOf = (application: Application): Runtime => ((application.as
 export const readRuntime = (application: Application): Runtime => (application.assessment as Kept).runtime ?? blankRuntime();
 
 const conversationId = (linkId: string) => `conv-${linkId}`;
-const linkOf = (id: string) => id.replace(/^(conv|sess|rec)-/, "");
+export const linkOf = (id: string) => id.replace(/^(conv|sess|rec)-/, "");
 
 function invited(application: Application) {
   if (application.assessment.status === "not invited") {
@@ -224,7 +228,7 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
 
 // ── Proctoring: every check is answered as passed, nothing is ever flagged ──
 
-const CONFIG: ProctoringClientConfig = {
+export const CONFIG: ProctoringClientConfig = {
   max_warnings: 3,
   focus_loss_ignore_under_seconds: 2,
   display_check_interval_seconds: 5,
@@ -245,8 +249,27 @@ const RULES = [
   "One clock of 60 minutes covers the whole paper, measured by our server. When the time runs out, your paper is handed in with the answers you have chosen.",
 ];
 
-const NO_PAUSE = { paused: false, message: null, grace_deadline_at: null, pauses_used: 0, max_pauses: 2 };
-const PROCTORING = "/api/v2/proctoring";
+export const MAX_PAUSES = 2;
+const GRACE_MS = 120_000;
+export const graceEnds = (openedAt: string) => Date.parse(openedAt) + GRACE_MS;
+
+/** The pause in the server's words (services/proctoring/phrasing.py). */
+export function pauseState({ pause, pausesUsed = 0 }: Runtime): PauseState {
+  const last =
+    pausesUsed >= MAX_PAUSES
+      ? "This is the last pause allowed: if your camera or microphone stops again, the assessment will end."
+      : "One more pause is allowed after this one. After that, the assessment will end if your camera or microphone stops again.";
+  return {
+    paused: Boolean(pause),
+    message: pause
+      ? `Your ${pause.device} has stopped, so the assessment is paused and its clock has stopped. You have two minutes to fix it: check that your ${pause.device} is connected and that no other application is using it. ${last} Your answers so far are saved.`
+      : null,
+    grace_deadline_at: pause ? new Date(graceEnds(pause.openedAt)).toISOString() : null,
+    pauses_used: pausesUsed,
+    max_pauses: MAX_PAUSES,
+  };
+}
+export const PROCTORING = "/api/v2/proctoring";
 
 route("GET", `${PROCTORING}/config`, () => ({ config: CONFIG, max_warnings: CONFIG.max_warnings, candidate_rules: RULES }));
 
@@ -266,22 +289,13 @@ route("POST", `${PROCTORING}/links/:id/session`, ({ params, body }) => {
       max_warnings: CONFIG.max_warnings,
       consented_at: application.assessment.consentedAt ?? now(),
       config: CONFIG,
-      pause: NO_PAUSE,
+      pause: pauseState(runtime),
     };
   });
 });
 
 const sessionApplication = (sessionId: string) => myApplication(getState(), linkOf(sessionId));
 
-route("POST", `${PROCTORING}/sessions/:sid/events`, ({ params, body }) => {
-  sessionApplication(params.sid);
-  const events = (body as { events?: unknown[] } | undefined)?.events ?? [];
-  return { accepted: events.length, warnings_used: 0, max_warnings: CONFIG.max_warnings, status: "active", warning: null, termination: null, pause: NO_PAUSE };
-});
-route("POST", `${PROCTORING}/sessions/:sid/heartbeat`, ({ params }) => {
-  sessionApplication(params.sid);
-  return { status: "active", warnings_used: 0, server_time: now(), interval_seconds: CONFIG.heartbeat_interval_seconds, termination: null, pause: NO_PAUSE };
-});
 route("POST", `${PROCTORING}/sessions/:sid/warnings/ack`, ({ params }) => {
   sessionApplication(params.sid);
   return { acknowledged: true };
