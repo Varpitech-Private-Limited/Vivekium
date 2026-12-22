@@ -207,7 +207,7 @@ describe("the care of data on /report", () => {
     render(<ReportPage />);
     const care = document.querySelector("section[aria-labelledby=trust-title]")!;
     expect([...care.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
-      "Your candidates stay yours", "Access set by role", "Reports tied to the job", "Your people decide",
+      "Your applications stay yours", "Access set by role", "Reports tied to the job", "Your people decide",
     ]);
     expect(care.textContent).toContain("India's Digital Personal Data Protection Act, 2023.");
   });
@@ -333,7 +333,7 @@ describe("the Company page", () => {
   it("keeps what we believe, below the team", () => {
     render(<CompanyPage />);
     const beliefs = within(screen.getByRole("list", { name: "What we believe" })).getAllByRole("listitem");
-    expect(beliefs).toHaveLength(5);
+    expect(beliefs).toHaveLength(4);
   });
 
   it("links both leaders' LinkedIn profiles in a new tab, in matching sections", () => {

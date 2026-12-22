@@ -34,7 +34,7 @@ export function ClientsSections() {
           >
             <p>
               Vivekium is opening conversations with organisations interested in a more considered approach to acquiring
-              Human Intelligence. This page will grow as client relationships and approved stories are established.
+              Human Intelligence.
             </p>
           </BandHeading>
           <OrganisationsArt className="max-w-[26rem]" />
@@ -45,8 +45,7 @@ export function ClientsSections() {
         <BandHeading id="exploring-title" title="For organisations exploring Vivekium">
           <p>
             Organisations can explore the product, understand the V-HINT Analysis approach and discuss how Vivekium may
-            address their Human Intelligence requirements. Client stories and case studies can be added as engagements
-            are established and publication is authorised.
+            address their Human Intelligence requirements.
           </p>
         </BandHeading>
       </Band>

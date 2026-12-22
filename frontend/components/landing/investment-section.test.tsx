@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ apiGet: vi.fn() }));
 vi.mock("@/lib/api", () => api);
-import { InvestmentSection, PLAN_TERMS } from "./investment-section";
+import { TERMS_OF_SERVICE } from "@/lib/legal/documents";
+import { InvestmentSection, PLAN_TERMS, REPORT_USE } from "./investment-section";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -64,6 +65,15 @@ describe("the landing price list", () => {
     expect(text).toContain("Prices, excluding GST");
     expect(text).toContain(PLAN_TERMS);
     expect(text).not.toMatch(/fixed number of reports|One report covers|Join and Stay/);
+  });
+});
+
+describe("when a report is used", () => {
+  it("reads the same on the page and in the Terms", () => {
+    api.apiGet.mockRejectedValueOnce(new Error("offline"));
+    render(<InvestmentSection />);
+    expect(screen.getByText(REPORT_USE)).toBeTruthy();
+    expect(TERMS_OF_SERVICE.sections.flatMap(([, body]) => body)).toContain(REPORT_USE);
   });
 });
 

@@ -7,7 +7,6 @@ import {
   FileText,
   Fingerprint,
   MessagesSquare,
-  Network,
   Scale,
   ScanSearch,
   Target,
@@ -41,11 +40,6 @@ const DIFFERENTIATORS = [
     icon: FileSearch,
     title: "Evidence-led understanding",
     body: "Give decision-makers a structured view of relevant strengths, outcomes and areas that may need further examination.",
-  },
-  {
-    icon: Network,
-    title: "A wider view of people-related decisions",
-    body: "Bring relevant intelligence together to support better-informed decisions across the organisation.",
   },
   {
     icon: UserCheck,
@@ -145,17 +139,12 @@ const LEVEL_COLUMNS = [
   { name: "What the V-HINT Analysis brings forward" },
 ];
 
-/** The two ways on from /why. */
+/** The second way on from /why, beside Book Demo. */
 export function WhyActions() {
   return (
-    <>
-      <Button asChild size="xl">
-        <Link href="/demo">Book a demo</Link>
-      </Button>
-      <Button asChild size="xl" variant="outline">
-        <Link href="/report">Explore V-HINT Analysis</Link>
-      </Button>
-    </>
+    <Button asChild size="lg" variant="outline" className="px-6 text-base">
+      <Link href="/report">Explore V-HINT Analysis</Link>
+    </Button>
   );
 }
 
@@ -190,6 +179,10 @@ export function WhyIntro() {
           Vivekium brings a broader Human Intelligence perspective to decisions about people, beyond profiles, keywords
           and isolated assessments.
         </p>
+        <p>
+          Vivekium examines the relationship between the individual, role, function, business and expected performance
+          outcomes, not merely a CV-to-job-description match.
+        </p>
       </BandHeading>
     </Band>
   );
@@ -203,25 +196,20 @@ export function Differentiators() {
   );
 }
 
-/** Why it matters to an organisation, and what stands behind the information. */
+/** Why it matters to an organisation. What stands behind the information is on /report. */
 export function RelevanceSection() {
   return (
     <Band tone="dark" labelledBy="relevance-title">
-      <div className="grid gap-12 min-[1024px]:grid-cols-2 min-[1024px]:gap-16">
-        <BandHeading id="relevance-title" title="Built for organisational relevance">
-          <p>
-            Vivekium&apos;s ambition extends beyond the administrative activity of filling vacancies. It is designed to
-            help organisations acquire and understand Human Intelligence in relation to what they need to achieve.
-          </p>
-        </BandHeading>
-        <BandHeading id="assurance-title" title="Evidence and information assurance">
-          <p>
-            Human Intelligence is meaningful when supported by relevant information and evidence. Vivekium brings
-            relevant validation information into the broader decision-support experience, helping organisations
-            understand the information available and identify matters that may require attention.
-          </p>
-        </BandHeading>
-      </div>
+      <BandHeading id="relevance-title" title="Built for organisational relevance">
+        <p>
+          Vivekium&apos;s ambition extends beyond the administrative activity of filling vacancies. It is designed to
+          help organisations acquire and understand Human Intelligence in relation to what they need to achieve.
+        </p>
+        <p>
+          <strong className="font-semibold">A wider view of people-related decisions.</strong> Bring relevant
+          intelligence together to support better-informed decisions across the organisation.
+        </p>
+      </BandHeading>
     </Band>
   );
 }

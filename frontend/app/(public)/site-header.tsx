@@ -74,8 +74,8 @@ export function SiteHeader() {
           : "border-transparent bg-canvas",
       )}
     >
-      <div className="flex h-16 w-full items-center justify-between gap-2 px-4 sm:gap-4 sm:px-5">
-        <Logo variant="full" height={34} href="/" priority />
+      <div className="flex h-16 w-full items-center justify-between gap-2 px-3 sm:gap-4 sm:px-5">
+        <Logo variant="full" height={34} href="/" priority className="origin-left max-[400px]:-mr-7 max-[400px]:scale-[0.82] max-[340px]:-mr-12 max-[340px]:scale-[0.7]" />
 
         <div className="flex items-center gap-2 sm:gap-3">
         <nav aria-label="Site sections" className="hidden items-center gap-1 md:flex">

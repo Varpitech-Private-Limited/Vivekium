@@ -74,7 +74,18 @@ const OMITTED: Record<string, string[]> = {
     // The page's name, printed above its heading: no label stands above a heading (DESIGN.md section 2).
     "Insights",
   ],
-  company: ["Team details and credentials should be added only where confirmed."],
+  company: [
+    "Team details and credentials should be added only where confirmed.",
+    // Said once on the page (website specification section 7): the Vivekium section keeps it.
+    "100+ interactions with Industry, Business and HR Leaders",
+    "Insights gathered through the founder's interactions with 100+ Industry, Business and HR Leaders helped inform the thinking and direction behind Humalligence and Vivekium.",
+  ],
+  // Said in the section just above it.
+  humalligence: [
+    "Its conception and design direction were informed by insights gathered through the founder's interactions with Industry, Business and HR Leaders.",
+  ],
+  // Each page keeps its own subject: human judgement on /why, evidence on /report.
+  report: ["Human judgement remains central", "V-HINT is intended to support informed decisions, not replace the judgement and accountability of the people making them."],
   demo: [
     "This visual preview does not submit data.",
     // Cal.com's own booking form asks for these; the site holds no second form.
@@ -85,8 +96,16 @@ const OMITTED: Record<string, string[]> = {
   ],
   home: ["A different starting point", "For organisations", "Start a conversation"],
   // The group's own heading, "Additional decision insights", says it once.
-  why: ["Why Vivekium", "Additional insight"],
-  clients: ["Clients"],
+  why: [
+    "Why Vivekium", "Additional insight", "Evidence and information assurance",
+    "Human Intelligence is meaningful when supported by relevant information and evidence. Vivekium brings relevant validation information into the broader decision-support experience, helping organisations understand the information available and identify matters that may require attention.",
+  ],
+  clients: [
+    "Clients",
+    // Unfinished-page wording (website specification section 6).
+    "This page will grow as client relationships and approved stories are established.",
+    "Client stories and case studies can be added as engagements are established and publication is authorised.",
+  ],
   login: ["Secure access"],
   // The word PLAN above each plan's name.
   pricing: ["PLAN"],

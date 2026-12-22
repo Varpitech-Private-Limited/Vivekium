@@ -48,7 +48,13 @@ export const TERMS_OF_SERVICE: LegalDocument = {
     ["5. Candidate responsibilities", [
       "Candidates must provide information that is accurate and not misleading, must not submit information belonging to another person without authority, and must not upload unlawful, infringing or malicious material. Candidates should review any notices presented when submitting information or participating in a Platform activity. Questions about the hiring process or an employer's use of candidate information may also be directed to the relevant client organisation.",
     ]],
-    ["6. Permitted use and restrictions", [
+    ["6. Assessments and session recording", [
+      "Candidates must take an assessment personally, answer truthfully and follow the rules shown before it begins. The camera and microphone must stay on for the whole assessment, each question has its own time limit, and an answer cannot be changed once it is submitted. The assessment ends early if the camera or microphone stops and is not restored within the limits stated in those rules.",
+      "The camera and microphone record the assessment session as a video with sound. The recording is stored, and the client organisation's hiring team for that job can view it. They can download it only where the candidate's choice about recorded video in the candidate portal allows it. The recording is deleted when the job closes, as described in section 7 of the Privacy Policy.",
+      "Where an assessment offers spoken answers, an answer the candidate speaks is converted into text, and the text becomes the answer. The separate audio file made for that answer is deleted once it has been processed. This does not affect the session recording, which is kept as described above.",
+      "An assessment is complete when the last question has been answered or its time has run out. If a candidate does not open an assessment, or leaves it and does not return, no V-HINT Analysis is prepared from it. If an assessment ends early because the camera or microphone was lost, a V-HINT Analysis may be prepared from the answers already given. Information already given in an unfinished assessment is kept and deleted in the same way as other assessment data for that job.",
+    ]],
+    ["7. Permitted use and restrictions", [
       "Subject to these Terms and any applicable subscription or written agreement, we grant you a limited, non-exclusive, non-transferable and revocable right to access and use the Platform for its intended personal or internal business purpose. You must not:",
       [
         "use the Platform unlawfully or in violation of another person's rights;",
@@ -61,54 +67,59 @@ export const TERMS_OF_SERVICE: LegalDocument = {
         "use Platform outputs or data to build, train or improve a competing service, or disclose confidential product information, except with our written permission or as permitted by law.",
       ],
     ]],
-    ["7. AI-generated outputs and decision-making", [
+    ["8. AI-generated outputs and decision-making", [
       "Vivekium uses Applied AI and related technologies to analyse information supplied to the Platform and generate structured outputs, reports and insights, including V-HINT Analysis and additional indicators where available. Outputs depend on the accuracy, completeness and context of the information provided and may contain errors, omissions or limitations. AI-generated outputs are intended to support human review and decision-making; they are not guarantees, certifications or definitive predictions of an individual's future performance, joining, tenure or suitability.",
       "Varpitech does not make an employment decision on behalf of a client organisation. The client organisation is responsible for reviewing outputs, applying appropriate human judgement, validating material information and ensuring that decisions are lawful, fair and non-discriminatory. No candidate should be rejected or selected solely on an unreviewed automated output where applicable law requires meaningful human involvement or other safeguards.",
     ]],
-    ["8. Background verification and third-party services", [
+    ["9. Background verification and third-party services", [
       "Where background verification or other external validation is offered, it is subject to the relevant feature, service scope, authorisation and applicable law. Verification may depend on information supplied by the individual, client or external sources. Varpitech does not warrant that third-party records or responses will be complete, current or error-free. Third-party providers may have their own terms and privacy notices.",
+      "Background verification covers the previous employers a candidate names. After the candidate has submitted their employment history and been shortlisted, a request goes to the HR contact the candidate gave for each employer, asking about details such as the employment period, job title and pay. The candidate is asked for consent to this contact in the candidate portal. A candidate with no previous employer has no such verification.",
+      "The outcome depends on whether each employer replies and on what its records show. A verification is not described as confirmed until it is. Until then, its status shows, for example, that it has not started, that a response is awaited or that the contact could not be reached.",
     ]],
-    ["9. Subscriptions, orders, pricing and payment", [
+    ["10. Subscriptions, orders, pricing and payment", [
       "Plans, features, usage limits, validity periods and prices are described on the Plans & Pricing page or in an applicable order or written proposal. Prices are displayed in Indian Rupees, and applicable taxes will be stated at checkout or in the relevant invoice. An order is accepted when Varpitech confirms it or provisions the relevant service. Payments may be processed through third-party payment gateways; their terms apply to payment processing. We are not responsible for a transaction failure caused by a bank or payment gateway, but we will reasonably assist with payment-related enquiries.",
       "Unless expressly stated otherwise in the applicable plan or written agreement, subscriptions and unused entitlements are governed by the validity, usage, rollover and other conditions displayed when the order is placed. You are responsible for reviewing those conditions before purchase.",
+      "One report is one candidate's V-HINT Analysis for one job. It is used when the candidate completes the assessment, which means the last question has been answered or its time has run out. An assessment that is never opened, or is started and not completed, uses no report.",
     ]],
-    ["10. Cancellation and refunds", [
+    ["11. Cancellation and refunds", [
       "Cancellation and refund requests are governed by the Cancellation and Refund Policy set out in the Privacy & Refund Policy page, which forms part of these Terms. In general, a cancellation request should be made promptly and may not be available after service activation, provisioning, commencement or delivery. A refund request may be submitted within 7 days of payment and is subject to the deductions and conditions described in that Policy. Statutory rights that cannot be excluded remain unaffected.",
     ]],
-    ["11. Intellectual property", [
-      "The Platform and its software, design, text, graphics, logos, reports, documentation, methods, product names and other materials are owned by or licensed to Varpitech and are protected by applicable intellectual-property laws. These Terms do not transfer ownership to you. You may use Platform outputs made available to you for your legitimate internal business purpose, subject to third-party rights, confidentiality obligations, your subscription and applicable law. All trademarks and logos remain the property of their respective owners.",
+    ["12. Intellectual property", [
+      "The Platform and its software, design, text, graphics, logos, reports, documentation, methods, product names and other materials are owned by or licensed to Varpitech and are protected by applicable intellectual-property laws. These Terms do not transfer ownership to you. You may use Platform outputs made available to you for your legitimate internal business purpose, subject to third-party rights, confidentiality obligations, your subscription and applicable law. All trademarks and logos remain the property of their respective owners. The materials protected by this section include Vivekium, V-HINT, and the structure and methods of the V-HINT Analysis.",
     ]],
-    ["12. User content and information", [
+    ["13. User content and information", [
       "You retain ownership of information and materials you submit (\"User Content\"). You grant Varpitech a limited, non-exclusive licence to host, process, reproduce and use User Content only as reasonably necessary to operate, secure, provide and improve the services, comply with law and perform the relevant agreement. You represent that you have all rights, notices, consents and authority necessary to submit the User Content and permit this processing. We may remove or restrict content that is unlawful, infringing, harmful or in breach of these Terms.",
     ]],
-    ["13. Confidentiality", [
+    ["14. Confidentiality", [
       "Each party must protect non-public business, technical, personal and product information received from the other party and use it only for the purpose for which it was disclosed. This obligation does not apply to information that is public through no breach, already lawfully known, independently developed or required to be disclosed by law. Client organisations and users must treat candidate information and reports as confidential and restrict access to those with a legitimate need to know.",
     ]],
-    ["14. Third-party links and services", [
+    ["15. Third-party links and services", [
       "The Platform may link to or integrate third-party websites, tools or services. Such services are not controlled by Varpitech and may be subject to separate terms and privacy policies. We do not endorse or assume responsibility for their content, availability or practices.",
     ]],
-    ["15. Availability, changes and support", [
+    ["16. Availability, changes and support", [
       "We aim to maintain the Platform but do not guarantee uninterrupted or error-free availability. Maintenance, upgrades, third-party dependencies, network conditions or events beyond our reasonable control may affect access. We may update, modify or discontinue features, provided that any applicable contractual commitments and legal requirements are respected. Support channels and service levels, if any, will be those stated in the relevant plan or written agreement.",
     ]],
-    ["16. Disclaimer of warranties", [
+    ["17. Disclaimer of warranties", [
       "To the maximum extent permitted by law, the Platform and its content are provided on an \"as is\" and \"as available\" basis. We disclaim warranties, express or implied, including warranties of accuracy, completeness, merchantability, fitness for a particular purpose and non-infringement. We do not warrant that the Platform will be uninterrupted, error-free or free from harmful components. Nothing in this clause excludes a warranty or right that cannot lawfully be excluded.",
     ]],
-    ["17. Limitation of liability", [
+    ["18. Limitation of liability", [
       "To the maximum extent permitted by applicable law, Varpitech, its directors, employees, affiliates and licensors will not be liable for indirect, incidental, special, consequential or punitive loss, or loss of profits, business, goodwill or data arising from use of or inability to use the Platform. To the maximum extent permitted by law, Varpitech's aggregate liability for a claim relating to a paid service will not exceed the amount paid by the relevant user or client to Varpitech for that service during the 12 months preceding the event giving rise to the claim. Nothing in these Terms excludes or limits liability that cannot be excluded or limited under applicable law.",
     ]],
-    ["18. Indemnity", [
+    ["19. Indemnity", [
       "You agree to indemnify Varpitech and its directors, employees and affiliates against third-party claims, losses and reasonable costs arising from your unlawful use of the Platform, your breach of these Terms, your infringement of another person's rights or User Content submitted by you, except to the extent caused by Varpitech's breach of law or these Terms.",
     ]],
-    ["19. Suspension and termination", [
+    ["20. Suspension and termination", [
       "We may suspend or terminate access where reasonably necessary due to a material breach, security risk, unlawful activity, non-payment, legal requirement or threat to the Platform or its users. Where practicable, we will provide notice and an opportunity to address the issue. You may stop using the Platform and request account closure by contacting us, subject to outstanding obligations, lawful retention requirements and applicable subscription terms. Provisions that by their nature should survive termination will continue to apply.",
+      "When a client organisation's account is closed, its users can no longer sign in, its open jobs are closed, and the assessment data for those jobs is deleted as described in section 7 of the Privacy Policy. Files stored for the account are scheduled for deletion 30 days after it is closed. Invoices and payment records are kept. Other records stay in our database and are not shown to other client organisations.",
+      "A candidate can delete their own profile in the candidate portal at any time. Section 7 of the Privacy Policy states what is deleted and what is kept.",
     ]],
-    ["20. Changes to these Terms", [
+    ["21. Changes to these Terms", [
       "We may revise these Terms by publishing an updated version on this page with a new effective date. Where required by law, we will provide additional notice or obtain consent. Continued use after the revised Terms take effect constitutes acceptance to the extent permitted by law.",
     ]],
-    ["21. Governing law and jurisdiction", [
+    ["22. Governing law and jurisdiction", [
       "These Terms are governed by the laws of India. Subject to applicable law, disputes arising out of or in connection with these Terms or the Platform shall be brought before the courts of competent jurisdiction at Hyderabad, Telangana. The High Court for the State of Telangana, with its principal seat at Hyderabad, shall exercise such jurisdiction as is conferred on it by the Constitution of India and applicable law.",
     ]],
-    ["22. Contact details", [
+    ["23. Contact details", [
       "VARPITECH PRIVATE LIMITED",
       "Survey No. 64, Building No. 9, 13th Floor, Madhapur, Shaikpet, Hyderabad, Telangana, India – 500081.",
       "Email: contact@vivekium.com",
@@ -132,7 +143,7 @@ export const PRIVACY_POLICY: LegalDocument = {
         "Organisation information: organisation name, business contact details, subscription and account-administration information, and information provided by authorised client users.",
         "Job and role information: job descriptions, role expectations, skills, responsibilities and other information submitted by a client in connection with a hiring requirement.",
         "Candidate information: profile details, CV/resume, education, employment history, skills, experience, responses, documents and other information submitted by or on behalf of a candidate or client.",
-        "Assessment and interaction information: responses, work-related examples, assessment inputs, interview or interaction records and related outputs where those features are used and appropriately notified.",
+        "Assessment and interaction information: responses, work-related examples, assessment inputs, interview or interaction records and related outputs where those features are used and appropriately notified. This includes a video recording, with sound, of each assessment session.",
         "Verification information: information and documents supplied or authorised for background verification, and verification results received from relevant sources or service providers.",
         "Transaction and support information: plan selections, invoices, payment status (not necessarily full payment-card details), enquiries, feedback and support communications.",
         "Technical and usage information: device, browser, log, IP address, cookie, access and Platform usage information collected through ordinary technical operation and similar technologies.",
@@ -177,6 +188,16 @@ export const PRIVACY_POLICY: LegalDocument = {
     ]],
     ["7. Retention", [
       "We retain personal data only for as long as reasonably necessary for the purposes described in this Policy, to provide the services, resolve disputes, enforce agreements and meet legal, tax, accounting or regulatory requirements. Retention periods may vary by data type, service and the instructions or lawful requirements applicable to a client account. When data is no longer required, we take steps to delete or anonymise it, subject to lawful retention, backup and security requirements.",
+      "For assessments and candidate profiles:",
+      [
+        "Session recordings: the video recording of an assessment, with its sound, is deleted when the job it was made for closes.",
+        "Spoken answers: where an assessment offers them, the separate audio file of a spoken answer is deleted once it has been processed. The text is kept as the answer.",
+        "Other assessment data for a job: the answers, the V-HINT Analysis and the background verification records are deleted 30 days after the job closes. During those 30 days the client organisation's hiring team can open them only through the assessment dispute process, except that a V-HINT Analysis the candidate has allowed the employer to download can still be downloaded.",
+        "Records that remain after a job closes: the application and its stages, the candidate's consent records and the client organisation's billing entries.",
+        "Candidate profile: the profile, resume and applications have no fixed end date. They are kept until the candidate deletes the profile or we act on a deletion request.",
+      ],
+      "When a candidate deletes their profile, we delete the profile, resume, applications, assessment data, recordings, background verification records and candidate sign-in. Stored files are deleted shortly after the profile. We keep a record that the deletion took place, audit records of actions on the Platform, billing entries that do not name the candidate, and a log of emails sent with the address and content removed. If the same address is also used to sign in for a client organisation, that sign-in is kept. Copies that a client organisation has already downloaded are not removed by the deletion.",
+      "Deleted data can remain in backups for a time. Automatic database backups are kept for 7 days, and earlier versions of stored files for 30 days. Database snapshots taken before some system updates are kept until newer ones replace them, so they have no fixed number of days.",
     ]],
     ["8. Security", [
       "We use reasonable technical, organisational and access-control measures designed to protect personal data against unauthorised access, loss, misuse, alteration or disclosure. No internet transmission or storage system can be guaranteed to be completely secure. We will address and notify affected persons and authorities of personal data breaches where and as required by applicable law.",
@@ -190,6 +211,8 @@ export const PRIVACY_POLICY: LegalDocument = {
     ["11. Your rights and choices", [
       "Subject to applicable law, you may request access to information about personal data processed by us, correction or completion of inaccurate or incomplete data, erasure where retention is no longer necessary or legally required, withdrawal of consent where processing is based on consent, and exercise of other rights available under applicable law. You may also nominate another person where the law provides for that right. Requests may require identity and authority verification, particularly where information relates to a candidate or another individual.",
       "If you are a candidate whose information was submitted by a client organisation, you may also need to contact that organisation regarding its hiring records and decisions. We will assist with requests relating to processing for which Varpitech is responsible, in accordance with applicable law and contractual arrangements.",
+      "A candidate who can sign in to the candidate portal can, without writing to us, download a PDF copy of their account, profile, applications, consents and verification requests from the Privacy Consent page, accept or reject each consent on the same page, and delete their profile from the My Profile page. The PDF does not include assessment answers or reports.",
+      "For anything else, or if you cannot sign in, write to contact@vivekium.com. Section 12 gives the Grievance Officer's details.",
     ]],
     ["12. Grievance Officer and contact", [
       "For privacy questions, requests or grievances, contact:",

@@ -27,8 +27,9 @@ const INSIGHTS = [
 
 const TRUST = [
   {
-    term: "Your candidates stay yours",
-    detail: "Your team sees the candidates who applied to your jobs. No other company can see them.",
+    term: "Your applications stay yours",
+    detail:
+      "Your team sees the applications to your jobs and their V-HINT Analyses. No other company can see them. A candidate who agreed, in their profile declaration, to be matched with other companies' jobs can have their profile and resume considered for those jobs.",
   },
   {
     term: "Access set by role",
@@ -36,7 +37,8 @@ const TRUST = [
   },
   {
     term: "Reports tied to the job",
-    detail: "Each V-HINT Analysis belongs to the job it was written for. Assessment data for a job is deleted thirty days after the job closes.",
+    detail:
+      "Each V-HINT Analysis belongs to the job it was written for. When the job closes, its session recordings are deleted and its assessment records can no longer be viewed, except in a dispute. A V-HINT Analysis can still be downloaded for thirty days where the candidate agreed to downloads. The remaining assessment data for the job, reports included, is then deleted.",
   },
   {
     term: "Your people decide",
@@ -64,6 +66,10 @@ export function ReportIntro() {
             V-HINT Analysis presents a broader view than a resume, conventional screening score or generic assessment.
             It helps organisations understand an individual&apos;s relevance, capabilities, potential contributions and
             important considerations in the context of an opportunity.
+          </p>
+          <p className="mt-3 text-prose-lg text-ink">
+            A V-HINT Analysis is written after a candidate completes the assessment, once your company has locked the
+            job&apos;s V-HINT settings.
           </p>
         </div>
         <ReportPreview
@@ -121,20 +127,12 @@ export function ParametersSection() {
 export function JudgementSection() {
   return (
     <Band tone="dark" labelledBy="report-assurance-title">
-      <div className="grid gap-12 min-[1024px]:grid-cols-2 min-[1024px]:gap-16">
-        <BandHeading id="report-assurance-title" title="Evidence and information assurance">
-          <p>
-            Relevant validation information may contribute to a broader understanding of the information available. The
-            report presents relevant information and important considerations in context.
-          </p>
-        </BandHeading>
-        <BandHeading id="report-judgement-title" title="Human judgement remains central">
-          <p>
-            V-HINT is intended to support informed decisions, not replace the judgement and accountability of the people
-            making them.
-          </p>
-        </BandHeading>
-      </div>
+      <BandHeading id="report-assurance-title" title="Evidence and information assurance">
+        <p>
+          Relevant validation information may contribute to a broader understanding of the information available. The
+          report presents relevant information and important considerations in context.
+        </p>
+      </BandHeading>
       <div className="mt-14">
         <EvidenceFlow />
       </div>
@@ -149,7 +147,7 @@ export function TrustSection() {
       <BandHeading id="trust-title" title="Your data, handled with care">
         <p>
           Recruitment data is personal, and your candidates trust you with it. Vivekium is built so that your
-          company keeps control of its candidates, its reports and its decisions.
+          company keeps control of its applications, its reports and its decisions.
         </p>
       </BandHeading>
       <dl className="mt-12 grid gap-x-16 border-t border-border md:grid-cols-2">

@@ -10,7 +10,6 @@ const BELIEFS = [
   "A CV tells you what a person has done. A V-HINT Analysis tells you how they think, how they work and what they have delivered.",
   "Good judgement needs good evidence that a leader can read and question.",
   "Applied AI informs the decision. People make it.",
-  "Candidate data is handled with care, in line with India's Digital Personal Data Protection Act, 2023.",
 ] as const;
 
 const LEADERS = [
@@ -100,13 +99,6 @@ export function CompanySection() {
         </BandHeading>
         <div className="mt-12">
           <Lineage current="/company" />
-        </div>
-        <div className="mt-14 border-t border-ink pt-8">
-          <h3 className="font-display text-title text-ink">100+ interactions with Industry, Business and HR Leaders</h3>
-          <p className="mt-3 text-prose-lg text-ink">
-            Insights gathered through the founder&apos;s interactions with 100+ Industry, Business and HR Leaders helped
-            inform the thinking and direction behind Humalligence and Vivekium.
-          </p>
         </div>
       </Band>
 

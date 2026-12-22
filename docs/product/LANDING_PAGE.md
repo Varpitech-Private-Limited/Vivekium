@@ -12,6 +12,7 @@ Explain Vivekium to an organisation that takes decisions about people seriously,
 
 - The owner's text is used word for word. Two edits only: an em dash becomes a comma, and a heading does not end with a full stop. `website-copy.test.tsx` checks every sentence and lists what is left out, with the reason.
 - The levels table and the team's week on `/why`, the beliefs on `/company` and the data care section on `/report` are kept from the earlier site, below the owner's new text.
+- Each page has one job (specification section 7): human judgement is explained on `/why`, evidence and data care on `/report`, the 100+ interactions once per page. Not every candidate gets an analysis: it follows a completed assessment on a job whose V-HINT settings are locked.
 - V-HINT has four core parameters: Job-based Requirements, Functional Alignment, Business Match, Performance Outcomes. Overall Analysis is their consolidated view, never a fifth. Joining Prediction, Stay Prediction and Background Verification are additional decision insights, always drawn apart from the four.
 - Grades are words: Very High, High, Medium, Low. Never a number, percentage or star.
 - Never invent a client, logo, testimonial, metric, award, partnership or capability. The 100+ leaders informed the thinking; the site never says they endorsed or co-developed anything.
@@ -34,7 +35,7 @@ Every page has the same header and footer.
 | Page | Sections, in order |
 |---|---|
 | `/` | Hero with the artwork (V01); the connected process in eight stages (V02); a different starting point; activity beside applied intelligence (V03); the V-HINT Analysis with an illustrative report (V04); for organisations; closing demo band |
-| `/why` | Opening; what sets Vivekium apart; relevance and assurance; How Vivekium Works (`#how-it-works`) with the additional insights; human judgement; every level from Entry Level to CXO (W-57); the team's week, one tab per role; closing band |
+| `/why` | Opening, with the relationship between the individual, role, function, business and outcomes; five distinctions; organisational relevance; How Vivekium Works (`#how-it-works`) with the additional insights; human judgement; every level from Entry Level to CXO (W-57); the team's week, one tab per role; closing band |
 | `/report` | Opening beside the sample report (V04); four parameters into Overall Analysis, and the additional insights apart (V05); evidence to a human decision (V06); your data, handled with care; closing band |
 | `/humalligence` | Opening; why it exists; the five-step loop (V07); the 100+ interactions; lineage (V08); a continuing foundation; closing band |
 | `/company` | Varpitech; Vivekium; approach to innovation with the lineage (V08); leadership; team; what we believe; address |
