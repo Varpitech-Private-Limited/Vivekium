@@ -54,8 +54,8 @@ export async function handle(request: Request): Promise<Response> {
     if (error instanceof DemoRefusal) {
       return json(error.status, { detail: error.detail });
     }
-    const message = error instanceof Error ? error.message : String(error);
+    // The cause goes to the console; the page gets one plain sentence.
     console.error(`[demo] ${method} ${path} failed`, error);
-    return json(500, { detail: message });
+    return json(500, { detail: "Something went wrong in the demo. Try again, or reset the demo data." });
   }
 }
