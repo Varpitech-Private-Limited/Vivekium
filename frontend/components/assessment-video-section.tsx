@@ -67,13 +67,36 @@ export function formatDuration(totalSeconds: number): string {
   return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
+/** The body as one Blob, reporting how much of it has arrived. A response that
+ *  does not say its length reports nothing, and the wait stays unmeasured. */
+async function readVideo(
+  res: Response,
+  onPart: (share: number) => void,
+): Promise<Blob> {
+  const total = Number(res.headers?.get("Content-Length"));
+  if (!res.body || !(total > 0)) return res.blob();
+  const reader = res.body.getReader();
+  const parts: BlobPart[] = [];
+  let received = 0;
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    parts.push(part.value as BlobPart);
+    received += part.value.length;
+    onPart(Math.min(1, received / total));
+  }
+  return new Blob(parts, { type: res.headers.get("Content-Type") ?? "video/mp4" });
+}
+
 export function AssessmentVideoSection({
   linkId,
   canDownload,
+  player = false,
 }: {
   linkId: string;
   /** Whether the reader may download reports on this job. */
   canDownload: boolean;
+  /** Inside its own player window: no heading or border of its own, and the
+   *  video loads by itself as soon as there is one. */
+  player?: boolean;
 }) {
   const { toast } = useToast();
   const [access, setAccess] = React.useState<VideoAccess | null>(null);
@@ -83,6 +106,8 @@ export function AssessmentVideoSection({
   const [working, setWorking] = React.useState<"preview" | "download" | "retry" | null>(
     null
   );
+  // How much of the video has arrived; null while that is not known.
+  const [share, setShare] = React.useState<number | null>(null);
   // Aborts an in-flight video load when the section unmounts, so no blob URL
   // is minted after nothing is left to revoke it.
   const loadAbort = React.useRef<AbortController | null>(null);
@@ -140,6 +165,7 @@ export function AssessmentVideoSection({
 
   const openPreview = async () => {
     setWorking("preview");
+    setShare(null);
     try {
       // The URL is minted on click, used for one fetch and never stored.
       const delivery = await apiPost<VideoDelivery>(
@@ -155,7 +181,7 @@ export function AssessmentVideoSection({
         signal: controller.signal,
       });
       if (!res.ok) throw new Error("The video could not be loaded.");
-      const blob = await res.blob();
+      const blob = await readVideo(res, setShare);
       if (controller.signal.aborted) return;
       setPlayerUrl(URL.createObjectURL(blob));
     } catch (e) {
@@ -170,6 +196,17 @@ export function AssessmentVideoSection({
       setWorking(null);
     }
   };
+
+  // The player window opens the video once by itself, also when a recording
+  // that was still being prepared becomes ready. After that it is a button.
+  const opened = React.useRef<string | null>(null);
+  const ready = access?.preview_available ? linkId : null;
+  React.useEffect(() => {
+    if (!player || ready === null || opened.current === ready) return;
+    opened.current = ready;
+    void openPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [player, ready]);
 
   const download = async () => {
     setWorking("download");
@@ -227,11 +264,13 @@ export function AssessmentVideoSection({
   };
 
   return (
-    <section aria-label="Assessment video" className="rounded-lg border p-4">
-      <h3 className="mb-3 flex items-center gap-2 text-heading">
-        <Video className="h-4 w-4" aria-hidden />
-        Assessment video
-      </h3>
+    <section aria-label="Assessment video" className={player ? undefined : "rounded-lg border p-4"}>
+      {player ? null : (
+        <h3 className="mb-3 flex items-center gap-2 text-heading">
+          <Video className="h-4 w-4" aria-hidden />
+          Assessment video
+        </h3>
+      )}
       {loading ? (
         <LoadingText lines={3} label="Checking the recording" />
       ) : error ? (
@@ -268,10 +307,17 @@ export function AssessmentVideoSection({
           ) : null}
 
           {working === "preview" ? (
-            <p role="status" className="flex items-center gap-2 text-sm">
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-              Loading the video. This can take a moment.
-            </p>
+            <div className="space-y-2">
+              <p role="status" className="flex items-center gap-2 text-sm">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                Loading the video. This can take a moment.
+              </p>
+              <progress
+                aria-label="Video loading"
+                className="h-1.5 w-full accent-teal-700"
+                {...(share === null ? {} : { value: share, max: 1 })}
+              />
+            </div>
           ) : null}
 
           {access.preview_available ? (
