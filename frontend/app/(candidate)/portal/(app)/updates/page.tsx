@@ -17,6 +17,7 @@ import Link from "next/link";
 import { BellRing, Mail } from "lucide-react";
 
 import { apiGet, apiPost } from "@/lib/api";
+import { updatesUnread } from "@/lib/shell-events";
 import { PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -93,11 +94,13 @@ export default function UpdatesPage() {
   React.useEffect(() => {
     if (marked.current || !data || data.unread_count === 0) return;
     marked.current = true;
-    void apiPost("/portal/updates/read", {}).catch(() => {
-      // A failed mark costs a stale badge until the next visit, and nothing
-      // else. It must never take down the page the candidate came to read.
-      marked.current = false;
-    });
+    void apiPost<{ unread_count: number }>("/portal/updates/read", {})
+      .then((res) => updatesUnread.announce(res.unread_count))
+      .catch(() => {
+        // A failed mark costs a stale badge until the next visit, and nothing
+        // else. It must never take down the page the candidate came to read.
+        marked.current = false;
+      });
   }, [data]);
 
   return (

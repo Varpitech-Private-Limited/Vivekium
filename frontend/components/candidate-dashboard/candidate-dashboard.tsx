@@ -270,7 +270,9 @@ export function CandidateDashboard() {
                 <InvitationBar jobId={job.id} selectedRows={selectedRows} onSent={reload} />
               ) : null}
 
+              {/* Keyed: one job's rows, page and open dialogs never show under another. */}
               <CandidateRankingTable
+                key={job.id}
                 jobId={job.id}
                 reloadKey={reloadKey}
                 filters={filters}

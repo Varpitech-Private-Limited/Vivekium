@@ -12,6 +12,7 @@ request: one candidate's rows and a few pages of text.
 """
 from __future__ import annotations
 
+import asyncio
 import io
 from datetime import datetime
 from typing import Any
@@ -45,16 +46,23 @@ _STYLES = {
 }
 
 
-def _p(value: Any, style: str = "body") -> Paragraph:
-    return Paragraph(escape(str(value)).replace("\n", "<br/>"), _STYLES[style])
+def _p(value: Any, style: str = "body") -> tuple[str, str]:
+    """(markup, style) of one paragraph."""
+    return escape(str(value)).replace("\n", "<br/>"), style
 
 
-def _line(label: str, value: Any) -> Paragraph:
+def _line(label: str, value: Any) -> tuple[str, str]:
     shown = value if value not in (None, "") else "Not provided"
-    return Paragraph(
-        f"<b>{escape(label)}:</b> {escape(str(shown)).replace(chr(10), '<br/>')}",
-        _STYLES["body"],
-    )
+    return f"<b>{escape(label)}:</b> {escape(str(shown)).replace(chr(10), '<br/>')}", "body"
+
+
+def _build(story: list[tuple[str, str]]) -> bytes:
+    buffer = io.BytesIO()
+    SimpleDocTemplate(
+        buffer, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
+        topMargin=18 * mm, bottomMargin=18 * mm, title="Your data",
+    ).build([Paragraph(markup, _STYLES[style]) for markup, style in story])
+    return buffer.getvalue()
 
 
 def _day(value: datetime | None) -> str:
@@ -63,7 +71,7 @@ def _day(value: datetime | None) -> str:
 
 async def render(session: AsyncSession, candidate: Candidate) -> bytes:
     """The PDF bytes for this candidate's own data."""
-    story: list[Any] = [
+    story: list[tuple[str, str]] = [
         _p("Your data", "title"),
         _p(f"Prepared on {datetime.now():%d %B %Y}", "meta"),
         _p("Account", "section"),
@@ -114,9 +122,4 @@ async def render(session: AsyncSession, candidate: Candidate) -> bytes:
     for employer, email, status in inquiries:
         story.append(_line(employer, f"HR Email {email}. Status: {str(status).replace('_', ' ')}"))
 
-    buffer = io.BytesIO()
-    SimpleDocTemplate(
-        buffer, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
-        topMargin=18 * mm, bottomMargin=18 * mm, title="Your data",
-    ).build(story)
-    return buffer.getvalue()
+    return await asyncio.to_thread(_build, story)

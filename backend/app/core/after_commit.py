@@ -11,8 +11,8 @@ already been sent about a row that was never stored. Both have happened here
 
 `on_commit` holds the callback on the session and runs it from SQLAlchemy's
 own `after_commit` event, the one hook that means what it says. FastAPI's
-`BackgroundTasks` cannot give the same guarantee: they run inside the
-dependency exit stack, BEFORE `get_tenant_db` commits.
+`BackgroundTasks` cannot give the same guarantee: they run after the response
+is sent, when a Lambda may already be frozen.
 
 THE THREE RULES
 ---------------

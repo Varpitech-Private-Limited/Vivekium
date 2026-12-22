@@ -361,7 +361,7 @@ async def _alert_candidate_of_bgv_bounce(
 )
 async def ses_event_webhook(
     request: Request,
-    session: AsyncSession = Depends(get_public_db),
+    session: AsyncSession = Depends(get_public_db, scope="function"),
 ) -> dict:
     """Record one SES delivery/bounce/complaint event against its email_log
     row. Idempotent: SNS delivers at least once, and re-stamping the same

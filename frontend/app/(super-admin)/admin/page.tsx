@@ -168,7 +168,11 @@ export default function CustomersPage() {
     setPage(1);
   }, [search, showArchived]);
 
+  // A slow answer for a search or page already left must not overwrite the current one.
+  const latest = React.useRef(0);
+
   const load = React.useCallback(async () => {
+    const ticket = ++latest.current;
     setLoading(true);
     setLoadError(null);
     const params = new URLSearchParams({
@@ -181,16 +185,21 @@ export default function CustomersPage() {
       const res = await apiGet<CustomerListResponse>(
         `/provider/customers?${params.toString()}`
       );
+      if (ticket !== latest.current) return;
       setCustomers(res.customers);
       setTotal(res.total);
     } catch (error) {
+      if (ticket !== latest.current) return;
       setLoadError(
         error instanceof Error ? error.message : "Could not load customers."
       );
     } finally {
-      setLoading(false);
+      if (ticket === latest.current) setLoading(false);
     }
   }, [page, search, showArchived]);
+  // A write that ends after the filter moved on re-reads what is asked for now.
+  const currentLoad = React.useRef(load);
+  currentLoad.current = load;
 
   React.useEffect(() => {
     void load();
@@ -198,21 +207,25 @@ export default function CustomersPage() {
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
+  const latestDetail = React.useRef(0);
   const openDetail = React.useCallback(async (customerId: string) => {
+    const ticket = ++latestDetail.current;
     setDetailId(customerId);
     setDetail(null);
     setDetailError(null);
     setDetailLoading(true);
     try {
-      setDetail(
-        await apiGet<CustomerDetail>(`/provider/customers/${customerId}`)
+      const loaded = await apiGet<CustomerDetail>(
+        `/provider/customers/${customerId}`
       );
+      if (ticket === latestDetail.current) setDetail(loaded);
     } catch (error) {
+      if (ticket !== latestDetail.current) return;
       setDetailError(
         error instanceof Error ? error.message : "The request did not complete."
       );
     } finally {
-      setDetailLoading(false);
+      if (ticket === latestDetail.current) setDetailLoading(false);
     }
   }, []);
 
@@ -305,7 +318,7 @@ export default function CustomersPage() {
       if (detailId === customer.id) setDetail(updated);
       // The row no longer matches the current filter, so reload rather than
       // leaving it visible in a list it has dropped out of.
-      await load();
+      await currentLoad.current();
     } catch (error) {
       toast({
         title: archiving

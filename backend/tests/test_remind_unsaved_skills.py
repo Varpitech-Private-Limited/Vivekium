@@ -7,7 +7,8 @@ now whoever `rbac.authorize(FINALIZE_ROLE_DEFINITION)` allows ON THIS JOB: the
 client super admin, and a Hiring Manager only when assigned (the SCOPED cell);
 never a Recruiter (the NEVER cell).
 
-The real task body runs against Postgres; only the SMTP send is captured.
+The real task body runs against Postgres; the emails are read where it queues
+them (one tracked `send_email` per recipient, committed with the job's stamp).
 
 MUTATION CHECK, recorded: mailing every tenant user with an address
 (`p1b_mutate.py reminder_by_role`) fails
@@ -23,6 +24,7 @@ import pytest
 from sqlalchemy import text
 
 from app.core.db import superadmin_scope
+from app.workers import dispatch
 from tests import skills_fixtures as fx
 
 EM_DASH = chr(8212)
@@ -42,18 +44,21 @@ async def world():
         await fx.drop(w)
 
 
+class _Sent:
+    """Every reminder handed to the mail queue so far, as (tenant, address, context)."""
+
+    def __iter__(self):
+        return iter(
+            (tenant, to, context)
+            for tenant, to, _template, context in (
+                call.args for call in dispatch.recorded() if call.name == "pickready.send_email"
+            )
+        )
+
+
 @pytest.fixture
-def sent(monkeypatch):
-    from app.workers import tasks
-
-    mails: list[tuple[str, str, dict]] = []
-
-    async def _capture(session, tenant_id, to, template, context, **_kwargs):
-        mails.append((tenant_id, to, context))
-        return {"status": "sent"}
-
-    monkeypatch.setattr(tasks, "_send_email_async", _capture)
-    return mails
+def sent():
+    return _Sent()
 
 
 async def _remind() -> None:
@@ -144,3 +149,60 @@ async def test_saved_or_recent_or_undrafted_skills_are_not_chased(world, sent) -
     reminded = {tenant for tenant, _to, _context in sent}
     for w in (saved, recent, undrafted):
         assert str(w.tenant) not in reminded
+
+
+async def _two_recipients(world) -> tuple[fx.World, set[str]]:
+    w = await world(
+        **_overdue(), extra_users=[("assigned_hm", "hiring_manager")]
+    )
+    await _assign(w, "assigned_hm")
+    return w, set((await _emails(w)).values())
+
+
+async def test_one_refused_address_never_repeats_the_others_or_stops_the_next_job(
+    world, sent, monkeypatch
+) -> None:
+    from app.services.delivery_errors import TransientDeliveryError
+    from app.workers import tasks
+
+    first, addresses = await _two_recipients(world)
+    second = await world(**_overdue())
+    refused = sorted(addresses)[-1]
+    delivered: list[str] = []
+
+    async def _deliver(**kwargs):
+        if kwargs["to"] == refused:
+            raise TransientDeliveryError("smtp", 451, "busy", "try later")
+        delivered.append(kwargs["to"])
+        return "provider-id"
+
+    monkeypatch.setattr(tasks, "_deliver_email", _deliver)
+    await _remind()
+    await _remind()
+
+    mine = [to for tenant, to, _ in sent if tenant == str(first.tenant)]
+    assert sorted(mine) == sorted(addresses), "each recipient is queued exactly once"
+    assert [t for t, _to, _ in sent].count(str(second.tenant)) == 1
+    assert delivered == [], "the sweep itself sends nothing"
+
+
+async def test_two_sweeps_at_once_send_one_reminder(world, sent, monkeypatch) -> None:
+    """The second sweep runs whole after the first has chosen its jobs."""
+    from app.services import rbac
+
+    w, addresses = await _two_recipients(world)
+    load = rbac.load_job_resource
+    nested: list[bool] = []
+
+    async def _load(session, job_id):
+        if not nested:
+            nested.append(True)
+            await _remind()
+        return await load(session, job_id)
+
+    monkeypatch.setattr(rbac, "load_job_resource", _load)
+    await _remind()
+
+    assert nested
+    mine = [to for tenant, to, _ in sent if tenant == str(w.tenant)]
+    assert sorted(mine) == sorted(addresses)

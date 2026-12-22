@@ -19,7 +19,7 @@ Never branch on role in business logic — use `require_capability(...)`
 """
 import uuid
 from datetime import datetime, timezone
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
 from sqlalchemy import or_, select, text
@@ -38,31 +38,52 @@ def _role_cache_key(tenant_id: uuid.UUID | None, role: Role) -> str:
     return cache.key("role_permissions", tenant_id or "global", role.value)
 
 
-async def _permission_rows(
-    session: AsyncSession, tenant_id: uuid.UUID | None, role: Role
-) -> list[tuple[str | None, str, bool]]:
-    key = _role_cache_key(tenant_id, role)
-    cached = await tenant_cache.get_json(key)
-    if isinstance(cached, list):
-        return [(row[0], row[1], bool(row[2])) for row in cached]
+PermissionRow = tuple[str | None, str, bool]
+
+
+async def permission_rows(
+    session: AsyncSession, tenant_id: uuid.UUID | None, roles: Iterable[Role]
+) -> dict[Role, list[PermissionRow]]:
+    """The stored rows of these roles: the cache, then one query for the rest."""
+    found: dict[Role, list[PermissionRow]] = {}
+    missing: list[Role] = []
+    for role in dict.fromkeys(roles):
+        cached = await tenant_cache.get_json(_role_cache_key(tenant_id, role))
+        if isinstance(cached, list):
+            found[role] = [(row[0], row[1], bool(row[2])) for row in cached]
+        else:
+            missing.append(role)
+    if not missing:
+        return found
     conditions: list[ColumnElement[bool]] = [RolePermission.tenant_id.is_(None)]
     if tenant_id is not None:
         conditions.append(RolePermission.tenant_id == tenant_id)
     rows = (
         await session.execute(
             select(
+                RolePermission.role,
                 RolePermission.tenant_id,
                 RolePermission.capability,
                 RolePermission.allowed,
-            ).where(RolePermission.role == role, or_(*conditions))
+            ).where(RolePermission.role.in_(missing), or_(*conditions))
         )
     ).all()
-    serializable = [
-        [str(row.tenant_id) if row.tenant_id else None, row.capability, row.allowed]
-        for row in rows
-    ]
-    await tenant_cache.set_json(key, serializable, ttl=120)
-    return [(row[0], row[1], row[2]) for row in serializable]
+    for role in missing:
+        found[role] = [
+            (str(row.tenant_id) if row.tenant_id else None, row.capability, row.allowed)
+            for row in rows
+            if row.role == role
+        ]
+        await tenant_cache.set_json(
+            _role_cache_key(tenant_id, role), [list(row) for row in found[role]], ttl=120
+        )
+    return found
+
+
+async def _permission_rows(
+    session: AsyncSession, tenant_id: uuid.UUID | None, role: Role
+) -> list[PermissionRow]:
+    return (await permission_rows(session, tenant_id, [role]))[role]
 
 
 async def invalidate_role_permissions(
@@ -213,6 +234,22 @@ def resolve_capability_set(
     ]
 
 
+def resolve_rows(
+    role: Role,
+    rows: list[PermissionRow],
+    overrides: dict[str, bool],
+    refused: frozenset[str],
+) -> list[str]:
+    """Pure: what these rows and this overlay give a role, under the product
+    ceiling and what the company refuses the role."""
+    resolved = resolve_capability_set(
+        {r[1]: r[2] for r in rows if r[0] is not None},
+        {r[1]: r[2] for r in rows if r[0] is None},
+        user_overrides=overrides,
+    )
+    return [c for c in apply_invariant_ceiling(role, resolved) if c not in refused]
+
+
 async def resolve_role_capabilities(
     session: AsyncSession,
     tenant_id: uuid.UUID | str | None,
@@ -231,14 +268,8 @@ async def resolve_role_capabilities(
     overrides = await _user_overrides(session, user_id)
 
     rows = await _permission_rows(session, tid, role)
-
-    tenant_rows = {r[1]: r[2] for r in rows if r[0] is not None}
-    global_rows = {r[1]: r[2] for r in rows if r[0] is None}
-    resolved = resolve_capability_set(
-        tenant_rows, global_rows, user_overrides=overrides
-    )
     refused = (await company_refusals(session, tid)).get(role, frozenset())
-    return [c for c in apply_invariant_ceiling(role, resolved) if c not in refused]
+    return resolve_rows(role, rows, overrides, refused)
 
 
 def apply_invariant_ceiling(role: Role | str, resolved: list[str]) -> list[str]:
@@ -826,7 +857,7 @@ def require_authorized(
     async def dependency(
         request: Request,
         user: "CurrentUserProtocol" = Depends(_current_user_dependency()),
-        session: AsyncSession = Depends(_tenant_db_dependency()),
+        session: AsyncSession = Depends(_tenant_db_dependency(), scope="function"),
     ) -> "CurrentUserProtocol":
         raw = request.path_params.get(job_id_param)
         if raw is None:

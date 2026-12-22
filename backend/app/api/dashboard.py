@@ -28,7 +28,7 @@ router = APIRouter()
 async def dashboard_summary(
     job_id: uuid.UUID | None = None,
     user: CurrentUser = Depends(require_capability(caps.VIEW_DASHBOARD)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> DashboardSummaryOut:
     """People per pipeline stage, per job, with a totals row.
 
@@ -41,14 +41,14 @@ async def dashboard_summary(
     # Every count below is computed over the jobs this person may see and
     # nothing else.
     scope = await job_access.scope(session, user, caps.VIEW_COMPANY_JOBS)
-    query = select(Job).where(
+    query = select(Job.id, Job.title).where(
         Job.tenant_id == user.tenant_id,
         Job.ratified_at.isnot(None),
         scope.clause(Job),
     )
     if job_id is not None:
         query = query.where(Job.id == job_id)
-    jobs = (await session.execute(query.order_by(Job.created_at.desc()))).scalars().all()
+    jobs = (await session.execute(query.order_by(Job.created_at.desc()))).all()
     if job_id is not None and not jobs:
         raise HTTPException(status_code=404, detail="Job not found")
 
@@ -295,7 +295,7 @@ async def dashboard_candidates(
         default=dashboard_service.PAGE_SIZE, ge=1, le=dashboard_service.MAX_PAGE_SIZE
     ),
     user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_RATINGS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> DashboardPageOut:
     """One page of the eight-column dashboard.
 
@@ -441,7 +441,7 @@ async def ready_pick_profile(
     user: CurrentUser = Depends(
         rbac.require_authorized(caps.VIEW_DETAILED_ANALYSIS, job_id_param="job_id")
     ),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ReadyPickProfileOut:
     """Column 6's slide-over panel: the evidence behind the grade.
 
@@ -541,7 +541,7 @@ async def team_review_panel(
     user: CurrentUser = Depends(
         rbac.require_authorized(caps.VIEW_CANDIDATE_RATINGS, job_id_param="job_id")
     ),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> TeamReviewPanelOut:
     """Every reviewer's verdict, with its author and timestamp (RBAC §29).
 
@@ -571,7 +571,7 @@ async def upsert_team_review(
     user: CurrentUser = Depends(
         rbac.require_authorized(caps.ADD_TEAM_REVIEW_REMARK, job_id_param="job_id")
     ),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> TeamReviewPanelOut:
     """The caller's OWN verdict. Never anybody else's (RBAC §29).
 
@@ -700,7 +700,7 @@ async def stage_options(
     user: CurrentUser = Depends(
         rbac.require_authorized(caps.VIEW_CANDIDATE_RATINGS, job_id_param="job_id")
     ),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> StageOptionsOut:
     """The current stage and the moves this caller may make from it.
 
@@ -735,7 +735,7 @@ async def move_stage(
     user: CurrentUser = Depends(
         rbac.require_authorized(caps.UPDATE_PIPELINE_STATUS, job_id_param="job_id")
     ),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> StageOptionsOut:
     """Move one candidate through the pipeline.
 
@@ -845,7 +845,7 @@ async def integrity_disposition(
     user: CurrentUser = Depends(
         rbac.require_authorized(caps.INTEGRITY_DISPOSITION, job_id_param="job_id")
     ),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict:
     """A person looked at an integrity finding and decided something.
 

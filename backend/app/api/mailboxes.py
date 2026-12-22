@@ -86,7 +86,7 @@ async def _tenant(session: AsyncSession, user: CurrentUser) -> Tenant:
 @router.get("", response_model=MailboxListOut)
 async def list_mailboxes(
     user: CurrentUser = Depends(require_capability(caps.CONNECT_OWN_MAILBOX)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> MailboxListOut:
     rows = (
         await session.execute(
@@ -110,7 +110,7 @@ async def list_mailboxes(
 async def connect(
     body: ConnectIn,
     user: CurrentUser = Depends(require_capability(caps.CONNECT_OWN_MAILBOX)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ConnectOut:
     if body.provider not in PROVIDERS:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose Google or Microsoft.")
@@ -137,7 +137,7 @@ async def oauth_callback(
     state: str | None = Query(default=None, max_length=4096),
     error: str | None = Query(default=None, max_length=200),
     user: CurrentUser = Depends(require_capability(caps.CONNECT_OWN_MAILBOX)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> RedirectResponse:
     """The provider sends the browser here. The session cookie (SameSite=Lax,
     sent on this top-level navigation) identifies who is connecting; the
@@ -175,7 +175,7 @@ def _back(*, connected: bool, reason: str | None, reads: bool = False) -> Redire
 async def remove_mailbox(
     mailbox_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.CONNECT_OWN_MAILBOX)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> None:
     row = await session.get(MailboxConnection, mailbox_id)
     # Another person's mailbox, in this company or another, is a 404, never a

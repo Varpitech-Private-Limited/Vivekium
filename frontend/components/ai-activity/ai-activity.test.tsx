@@ -9,7 +9,7 @@
  * instead of sitting beside it, and that a fast operation does not flash.
  */
 import * as React from "react";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, type RenderOptions } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -136,7 +136,7 @@ describe("useAiActivity", () => {
     vi.useRealTimers();
   });
 
-  function mount(operationId: string) {
+  function mount(operationId: string, options?: RenderOptions) {
     let view!: AiActivityView;
     const { container } = render(
       <Harness
@@ -144,7 +144,8 @@ describe("useAiActivity", () => {
         onView={(v) => {
           view = v;
         }}
-      />
+      />,
+      options
     );
     // The sentence appears twice by design: once as visible text and once in
     // the visually-hidden live region. Assert on the rendered text as a whole
@@ -190,6 +191,18 @@ describe("useAiActivity", () => {
       vi.advanceTimersByTime(MIN_LINE_MS);
     });
     expect(text()).toContain("Writing the rated comment");
+  });
+
+  it("shows a line whose predecessor has had its turn at once, under Strict Mode too", () => {
+    const { view, text } = mount("run-a", { wrapper: React.StrictMode });
+    act(() => view().report(makePayload(), "PROGRESS"));
+    act(() => {
+      vi.advanceTimersByTime(APPEAR_AFTER_MS + MIN_LINE_MS);
+    });
+    act(() =>
+      view().report(makePayload({ line: makeLine({ sequence: 2, text: "Writing the comments." }) }), "PROGRESS")
+    );
+    expect(text()).toContain("Writing the comments.");
   });
 
   it("shows a failure at once and stops describing the step that was running", () => {

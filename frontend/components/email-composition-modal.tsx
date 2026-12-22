@@ -108,23 +108,34 @@ export function EmailCompositionModal({
       "Best regards,\n{{company}} Hiring Team",
   });
 
+  // Drafts still being prepared for another batch or another email type are
+  // dropped when they arrive.
+  const latest = React.useRef(0);
+  const discardDrafts = React.useCallback(() => {
+    latest.current += 1;
+    setDrafting(false);
+    setDrafts([]);
+  }, []);
+
   // Reset whenever the modal opens on a new selection, so a previous batch's
   // drafts can never be sent to this one's recipients.
   React.useEffect(() => {
     if (!open) return;
-    setDrafts([]);
+    discardDrafts();
     setSkipped([]);
     setIndex(0);
     setMode("standard");
-  }, [open, candidates]);
+  }, [open, candidates, discardDrafts]);
 
   const generate = async () => {
+    const ticket = ++latest.current;
     setDrafting(true);
     try {
       const res = await apiPost<EmailDraftsResponse>("/emails/draft", {
         email_type: emailType,
         link_ids: candidates.map((c) => c.link_id),
       });
+      if (ticket !== latest.current) return;
       setDrafts(
         res.drafts.map((d) => ({
           ...d,
@@ -142,13 +153,14 @@ export function EmailCompositionModal({
         });
       }
     } catch (e) {
+      if (ticket !== latest.current) return;
       toast({
         title: "Couldn't prepare the emails",
         description: e instanceof Error ? e.message : undefined,
         variant: "destructive",
       });
     } finally {
-      setDrafting(false);
+      if (ticket === latest.current) setDrafting(false);
     }
   };
 
@@ -227,7 +239,7 @@ export function EmailCompositionModal({
               value={emailType}
               onValueChange={(v) => {
                 setEmailType(v as EmailType);
-                setDrafts([]);
+                discardDrafts();
               }}
             >
               <SelectTrigger id="email-type">

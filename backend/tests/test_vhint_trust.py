@@ -2,6 +2,7 @@
 (V-12) and removal after closure (V-21, V-31)."""
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
@@ -110,10 +111,36 @@ def test_the_removal_log_carries_counts_and_ids_only() -> None:
 # ── Against the real schema ──────────────────────────────────────────────────
 
 
+async def _open_run(s, world: World, day0: datetime) -> int:
+    """Two previous employers and the shortlist that opens the run on day 0."""
+    from app.services import bgv_autostart
+
+    for name, start in (("Alpha", date(2019, 1, 1)), ("Beta", date(2021, 1, 1))):
+        await s.execute(
+            text(
+                "INSERT INTO candidate_employments (id, candidate_id, "
+                "employer_name, designation, started_on, ended_on, "
+                "hr_name, hr_email, created_at) VALUES "
+                "(gen_random_uuid(), :c, :n, 'Engineer', "
+                ":s, DATE '2022-01-01', 'HR', :e, now())"
+            ),
+            {"c": str(world.cand_id), "n": name, "s": start,
+             "e": f"hr@{name.lower()}.test"},
+        )
+    await s.execute(
+        text("UPDATE candidates SET employment_background = 'experienced', "
+             "employment_history_finalized_at = now() WHERE id = :c"),
+        {"c": str(world.cand_id)},
+    )
+    return await bgv_autostart.on_shortlist(
+        s, tenant_id=world.tenant_id, candidate_id=world.cand_id,
+        link_id=world.link_id, job_id=world.job_id, now=day0,
+    )
+
+
 @pytest.mark.asyncio
 async def test_a_run_through_its_days_then_removed_with_the_job() -> None:
     from app.core.db import superadmin_scope
-    from app.services import bgv_autostart
 
     engine, factory = await factory_or_skip()
     world = World()
@@ -124,27 +151,7 @@ async def test_a_run_through_its_days_then_removed_with_the_job() -> None:
         async with factory() as s:
             async with s.begin():
                 async with superadmin_scope(s):
-                    for name, start in (("Alpha", date(2019, 1, 1)), ("Beta", date(2021, 1, 1))):
-                        await s.execute(
-                            text(
-                                "INSERT INTO candidate_employments (id, candidate_id, "
-                                "employer_name, designation, started_on, ended_on, "
-                                "hr_name, hr_email, created_at) VALUES "
-                                "(gen_random_uuid(), :c, :n, 'Engineer', "
-                                ":s, DATE '2022-01-01', 'HR', :e, now())"
-                            ),
-                            {"c": str(world.cand_id), "n": name, "s": start,
-                             "e": f"hr@{name.lower()}.test"},
-                        )
-                    await s.execute(
-                        text("UPDATE candidates SET employment_background = 'experienced', "
-                             "employment_history_finalized_at = now() WHERE id = :c"),
-                        {"c": str(world.cand_id)},
-                    )
-                    asked = await bgv_autostart.on_shortlist(
-                        s, tenant_id=world.tenant_id, candidate_id=world.cand_id,
-                        link_id=world.link_id, job_id=world.job_id, now=day0,
-                    )
+                    asked = await _open_run(s, world, day0)
         assert asked == 2
 
         async def _sweep(at: datetime) -> list:
@@ -205,6 +212,81 @@ async def test_a_run_through_its_days_then_removed_with_the_job() -> None:
                         "+ (SELECT count(*) FROM email_log WHERE job_id = :j)"
                     ), {"c": str(world.cand_id), "j": str(world.job_id)})).scalar_one()
                     assert left == 0
+    finally:
+        await cleanup(factory, world)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_overlapping_sweeps_send_one_notice_and_one_request() -> None:
+    """The nightly sweep and a one-time one overlap: the second starts while the
+    first has sent but not committed. Each reply and each request goes once."""
+    from app.core.db import superadmin_scope
+
+    engine, factory = await factory_or_skip()
+    world = World()
+    day0 = datetime.now(timezone.utc) - timedelta(days=5)
+    owner = uuid.uuid4()
+    try:
+        await seed(factory, world)
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    await s.execute(
+                        text("INSERT INTO users (id, tenant_id, email, full_name, role, status) "
+                             "VALUES (:id, :t, :e, 'Owner', 'org_admin', 'active')"),
+                        {"id": str(owner), "t": str(world.tenant_id), "e": f"{owner}@bgv.test"},
+                    )
+                    await s.execute(
+                        text("UPDATE jobs SET created_by = :u WHERE id = :j"),
+                        {"u": str(owner), "j": str(world.job_id)},
+                    )
+                    await _open_run(s, world, day0)
+                    await s.execute(
+                        text("UPDATE bgv_verifications v SET responded_at = :at "
+                             "FROM candidate_employments e WHERE e.id = v.candidate_employment_id "
+                             "AND e.employer_name = 'Alpha' AND v.candidate_id = :c"),
+                        {"at": day0 + timedelta(hours=1), "c": str(world.cand_id)},
+                    )
+
+        async def _overlap(at: datetime) -> None:
+            async with factory() as first, factory() as second, factory() as watcher:
+                async with superadmin_scope(first), superadmin_scope(second):
+                    await bgv_runs.sweep(first, now=at)
+                    pid = (await second.execute(text("SELECT pg_backend_pid()"))).scalar_one()
+
+                    async def _late() -> None:
+                        await bgv_runs.sweep(second, now=at)
+                        await second.commit()
+
+                    late = asyncio.create_task(_late())
+                    # The barrier: commit only once the second is waiting on the first.
+                    async with asyncio.timeout(30):
+                        while not (
+                            await watcher.execute(
+                                text("SELECT cardinality(pg_blocking_pids(:p))"), {"p": pid}
+                            )
+                        ).scalar_one():
+                            assert not late.done()
+                        await first.commit()
+                        await late
+
+        await _overlap(day0 + timedelta(days=1))  # Alpha's notice only
+        await _overlap(day0 + timedelta(days=3, hours=1))  # Beta's day 3 request only
+        async with factory() as s:
+            async with superadmin_scope(s):
+                notices = (await s.execute(
+                    text("SELECT count(*) FROM email_log WHERE job_id = :j "
+                         "AND email_type = 'bgv_notice'"), {"j": str(world.job_id)},
+                )).scalar_one()
+                sent = (await s.execute(
+                    text("SELECT cardinality(v.requests_sent_at) FROM bgv_verifications v "
+                         "JOIN candidate_employments e ON e.id = v.candidate_employment_id "
+                         "WHERE v.candidate_id = :c ORDER BY e.started_on"),
+                    {"c": str(world.cand_id)},
+                )).scalars().all()
+        assert notices == 1
+        assert sent == [1, 2]
     finally:
         await cleanup(factory, world)
         await engine.dispose()

@@ -273,14 +273,21 @@ async def fail(
     failure_class: str,
     detail: str,
     now: datetime | None = None,
-) -> None:
-    """Terminal failure. `detail` is a code or exception class name only."""
+    leased: BackgroundJob | None = None,
+) -> bool:
+    """Terminal failure. `detail` is a code or exception class name only.
+
+    `leased` is the sweep's: fail the row only if it is still as leased.
+    Returns whether the row was failed by this call.
+    """
     now = now or _now()
-    await session.execute(
+    guards = () if leased is None else (_as_leased(leased),)
+    result = await session.execute(
         update(BackgroundJob)
         .where(
             BackgroundJob.id == uuid.UUID(str(run_id)),
             BackgroundJob.state.notin_(TERMINAL_STATES),
+            *guards,
         )
         .values(
             state=STATE_FAILED,
@@ -292,6 +299,7 @@ async def fail(
         )
     )
     await session.commit()
+    return bool(result.rowcount)
 
 
 async def block_for_capacity(
@@ -488,6 +496,17 @@ async def _lease_batch(
     return leased
 
 
+def _as_leased(row: BackgroundJob):
+    """The compare half of every sweep write: `row` is still what this sweep
+    leased. Every writer of the table stamps `updated_at`, so a claim, a
+    heartbeat, a deferral or a later sweep's lease all fail the match."""
+    return and_(
+        BackgroundJob.id == row.id,
+        BackgroundJob.state == row.state,
+        BackgroundJob.updated_at == row.updated_at,
+    )
+
+
 async def _work_batch(
     session: AsyncSession,
     redrive: Redrive,
@@ -495,16 +514,28 @@ async def _work_batch(
     now: datetime,
     report: SweepReport,
 ) -> None:
+    """Settle or re-send each leased row, unless a worker has moved it since.
+
+    The row is checked again just before the send. A worker may still claim the
+    original message between that check and `_record_redrive`; the second
+    message is then harmless, because its own `claim` finds a run that is
+    heartbeating or finished and is refused as a duplicate. That holds only
+    while the sweep never writes over the claim, hence the conditional writes.
+    """
     for row in leased:
         decision = decide(row, now)
         if decision.action == "fail":
-            await fail(
+            settled = await fail(
                 session,
                 str(row.id),
                 failure_class=decision.failure_class or FAIL_DISPATCH_EXHAUSTED,
                 detail=row.failure_detail or row.state,
                 now=now,
+                leased=row,
             )
+            if not settled:
+                report.skipped.append(str(row.id))
+                continue
             report.failed += 1
             if decision.failure_class == FAIL_WORKER_LOST:
                 report.lost += 1
@@ -513,6 +544,13 @@ async def _work_batch(
                 row.id, row.kind, decision.failure_class, row.state,
                 row.attempts, row.dispatch_attempts,
             )
+            continue
+        unmoved = (
+            await session.execute(select(BackgroundJob.id).where(_as_leased(row)))
+        ).first()
+        await session.commit()  # no transaction open during the send
+        if unmoved is None:
+            report.skipped.append(str(row.id))
             continue
         attempt = row.dispatch_attempts + 1
         was_in_flight = row.state in IN_FLIGHT
@@ -554,15 +592,14 @@ async def _record_redrive(
             failure_detail=(outcome.detail or "")[:200],
             next_retry_at=now + timedelta(seconds=backoff_seconds(attempt)),
         )
-    await session.execute(
-        update(BackgroundJob)
-        .where(BackgroundJob.id == row.id, BackgroundJob.state.notin_(TERMINAL_STATES))
-        .values(**values)
+    result = await session.execute(
+        update(BackgroundJob).where(_as_leased(row)).values(**values)
     )
     await session.commit()
     logger.info(
-        "job.redriven job=%s kind=%s attempt=%d accepted=%s class=%s",
+        "job.redriven job=%s kind=%s attempt=%d accepted=%s class=%s claimed_meanwhile=%s",
         row.id, row.kind, attempt, outcome.accepted, outcome.failure_class,
+        not result.rowcount,
     )
 
 

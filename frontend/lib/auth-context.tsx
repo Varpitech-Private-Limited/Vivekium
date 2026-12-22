@@ -11,7 +11,6 @@ import {
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { backoffDelay } from "@/lib/visible-poll";
-import { firebaseAuth } from "@/lib/firebase";
 import { isDemoRuntime } from "@/lib/demo-backend/runtime";
 import { installInteractionTracking, markInteraction } from "@/lib/user-activity";
 import type { Capability, Role, User } from "@/lib/types";
@@ -304,10 +303,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLogoutFailed(true);
       return;
     }
-    // Also clear the Firebase session so a subsequent login starts clean.
+    // Also clear the Firebase session so a subsequent login starts clean. The
+    // SDK is loaded here, not by every page this provider wraps. If it cannot
+    // be loaded there is nothing to clear: its session lives in memory only and
+    // the navigation below ends it.
     try {
       // The demo host never signs in through Firebase and may not reach it.
-      if (!isDemoRuntime()) await firebaseAuth.signOut();
+      if (!isDemoRuntime()) {
+        const { firebaseAuth } = await import("@/lib/firebase");
+        await firebaseAuth.signOut();
+      }
     } catch {
       /* ignore */
     }

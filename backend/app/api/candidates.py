@@ -21,6 +21,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 import jwt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import (
     CurrentUser,
@@ -117,7 +118,7 @@ async def upload_resume(
     full_name: str | None = Form(default=None),
     phone: str | None = Form(default=None),
     user: CurrentUser = Depends(require_capability(caps.UPLOAD_RESUMES)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> UploadResumeOut:
     """Recruiter uploads ONE resume they found outside Vivekium (FR-4.3).
 
@@ -198,7 +199,7 @@ async def get_profile(
     candidate_id: uuid.UUID,
     profile_id: uuid.UUID | None = Query(default=None),
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ProfileOut:
     """Full Profile for the HR Review Screen (FR-7.1/7.2)."""
     candidate = await session.get(Candidate, candidate_id)
@@ -287,7 +288,7 @@ async def get_profile(
 async def candidate_photo(
     candidate_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
     """The candidate's photo for the hiring team (owner 2026-12-21).
 
@@ -324,7 +325,7 @@ async def candidate_photo(
 async def get_project_evidence(
     candidate_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict:
     """Derived Project Evidence for the review screen.
 
@@ -359,31 +360,8 @@ async def get_project_evidence(
     return await project_context.recruiter_overview(session, candidate_id)
 
 
-@router.get("/profiles/{profile_id}/resume-preview", response_class=HTMLResponse)
-async def preview_resume(
-    profile_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
-) -> HTMLResponse:
-    """Render a DOCX resume inside Vivekium as safe, monochrome HTML.
-
-    Browsers cannot natively display Word documents. The server downloads only
-    the trusted private asset already stored on the profile, extracts
-    paragraphs and tables with python-docx, HTML-escapes every value, and
-    returns a same-app preview. PDF/image previews continue to use the browser's
-    native viewer.
-    """
-    profile = await session.get(Profile, profile_id)
-    if profile is None or not profile.resume_url:
-        raise HTTPException(status_code=404, detail="Resume not found")
-    link = await _link_for_profile_in_scope(session, user, profile.id)
-    if link is None:
-        raise HTTPException(status_code=404, detail="Resume not found")
-
-    try:
-        resume_bytes = await fetch_resume_bytes(profile)
-    except ResumeStorageError as exc:
-        raise HTTPException(status_code=502, detail="Resume could not be loaded") from exc
+def _docx_blocks(resume_bytes: bytes) -> list[str]:
+    """The paragraphs and tables of a DOCX file as escaped HTML."""
     try:
         document = Document(io.BytesIO(resume_bytes))
     except Exception as exc:
@@ -409,6 +387,35 @@ async def preview_resume(
             rows.append(f"<tr>{cells}</tr>")
         if rows:
             blocks.append(f"<table>{''.join(rows)}</table>")
+    return blocks
+
+
+@router.get("/profiles/{profile_id}/resume-preview", response_class=HTMLResponse)
+async def preview_resume(
+    profile_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> HTMLResponse:
+    """Render a DOCX resume inside Vivekium as safe, monochrome HTML.
+
+    Browsers cannot natively display Word documents. The server downloads only
+    the trusted private asset already stored on the profile, extracts
+    paragraphs and tables with python-docx, HTML-escapes every value, and
+    returns a same-app preview. PDF/image previews continue to use the browser's
+    native viewer.
+    """
+    profile = await session.get(Profile, profile_id)
+    if profile is None or not profile.resume_url:
+        raise HTTPException(status_code=404, detail="Resume not found")
+    link = await _link_for_profile_in_scope(session, user, profile.id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="Resume not found")
+
+    try:
+        resume_bytes = await fetch_resume_bytes(profile)
+    except ResumeStorageError as exc:
+        raise HTTPException(status_code=502, detail="Resume could not be loaded") from exc
+    blocks = await run_in_threadpool(_docx_blocks, resume_bytes)
 
     filename = html.escape(profile.resume_original_filename or "Resume")
     body = "\n".join(blocks) or "<p>No readable text was found in this document.</p>"
@@ -434,7 +441,7 @@ async def resume_file(
     download: bool = Query(default=False),
     access_token: str | None = Query(default=None),
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
     """Proxy an authorized resume without exposing a raw storage URL.
 
@@ -509,7 +516,7 @@ async def resume_file(
 async def archive_candidate_application(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.DELETE_PROFILE)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> LinkArchiveOut:
     """Archive this job application without deleting the shared candidate."""
     link = await _get_link(session, user, link_id)
@@ -532,7 +539,7 @@ async def archive_candidate_application(
 async def restore_candidate_application(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.DELETE_PROFILE)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> LinkArchiveOut:
     link = await _get_link(session, user, link_id)
     if link.archived_at is not None:
@@ -624,7 +631,7 @@ async def _team_reviews_out(
 async def team_reviews(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_RATINGS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> TeamReviewsOut:
     await _get_link(session, user, link_id)
     return await _team_reviews_out(session, link_id, user.user_id)
@@ -644,7 +651,7 @@ async def save_team_review(
     link_id: uuid.UUID,
     body: TeamReviewIn,
     user: CurrentUser = Depends(require_capability(caps.ADD_TEAM_REVIEW_REMARK)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> TeamReviewsOut:
     link = await _link_for_review(session, user, link_id)
     existing = (
@@ -700,7 +707,7 @@ async def rewrite_team_review(
     link_id: uuid.UUID,
     body: TeamReviewRewriteIn,
     user: CurrentUser = Depends(require_capability(caps.ADD_TEAM_REVIEW_REMARK)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> TeamReviewRewriteOut:
     await _link_for_review(session, user, link_id)
     fallback = _clean_review_text(body.remarks)
@@ -752,7 +759,7 @@ async def schedule_interview(
     link_id: uuid.UUID,
     body: InterviewIn,
     user: CurrentUser = Depends(require_capability(caps.SCHEDULE_INTERVIEWS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> InterviewOut:
     """Interview invite with .ics, sent from the company's approved sender,
     else from the platform address under the company name (register I-20)."""
@@ -843,7 +850,7 @@ async def get_bgv_results(
     # no department-shaped subset, so a department-scoped principal is refused
     # outright, like every other BGV surface (`api/bgv.py`).
     user: CurrentUser = Depends(require_organisation_wide(caps.VIEW_BGV_FINDINGS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict:
     """Background-verification results, gated by the candidate's own consent.
 

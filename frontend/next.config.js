@@ -100,12 +100,14 @@ const nextConfig = {
   // "Cannot find module './992.js'").
   distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
   output: "standalone",
-  // Disabled deliberately: React StrictMode double-invokes effects/renders in dev,
-  // which desyncs the Firebase Auth popup operation's internal promise and throws
-  // "INTERNAL ASSERTION FAILED: Pending promise was never set" during
-  // signInWithPopup (Google sign-in). StrictMode is a dev-only check, so this has
-  // NO production effect. Paired with the explicit popup resolver in lib/firebase.ts.
-  reactStrictMode: false,
+  // Development only; production never double-invokes. It was off because of the
+  // Firebase assertion "Pending promise was never set" during signInWithPopup.
+  // The SDK raises that when one popup operation settles twice, and starting a
+  // second popup settles the first. Strict Mode repeats renders and effects,
+  // never a click, and every popup starts from a click that a busy flag lets
+  // through once (components/strict-mode.test.tsx). Not yet tried with a real
+  // Google account: turn this off if that assertion comes back.
+  reactStrictMode: true,
 
   // Barrel-file cost. `import { Users } from "lucide-react"` pulls the package's
   // index, which re-exports well over a thousand modules; the same is true of
@@ -118,16 +120,12 @@ const nextConfig = {
       "lucide-react",
       "recharts",
       "framer-motion",
-      "cmdk",
     ],
   },
 
-  // Next's dev server throws away a compiled page 25 seconds after it stops
-  // being requested and keeps only 2 pages in memory. In an app this size that
-  // means normal clicking around recompiles pages that were compiled a minute
-  // ago, and every one of those recompiles is the multi-second stall the client
-  // is describing. Holding 25 pages for an hour trades some dev-server memory
-  // for pages that stay compiled. Development only; production is prebuilt.
+  // Development only; production is prebuilt. The dev server drops a compiled
+  // page 25 seconds after its last request and keeps two in memory, which holds
+  // its memory down at the price of recompiling a page you come back to.
   onDemandEntries: {
     maxInactiveAge: 25 * 1000,
     pagesBufferLength: 2,

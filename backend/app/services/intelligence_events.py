@@ -13,6 +13,7 @@ action is always attributable to whoever held it when it was due.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -72,29 +73,40 @@ async def _owner(session: AsyncSession, job_id: uuid.UUID, role: str) -> tuple[s
 
 
 async def _open(
-    session: AsyncSession, *, tenant_id: uuid.UUID, job_id: uuid.UUID, link_id: uuid.UUID,
-    action_type: str, role: str, at: datetime,
+    session: AsyncSession, *, tenant_id: uuid.UUID, job_id: uuid.UUID,
+    waiting: Sequence[tuple[uuid.UUID, tuple[str, str]]], at: datetime,
     interview_id: uuid.UUID | None = None, interviewer_id: uuid.UUID | None = None,
 ) -> None:
+    """Open one action per (application, (action type, role)) of one job. The
+    deadlines and the owners are read once, however many applications wait."""
     config = await hr_config.load(session, tenant_id)
-    sla = next(
-        (i for i in config.on("action_sla", config.conventions.day(at)) if i.values["action_type"] == action_type),
-        None,
-    )
-    owner_role, owner = (
-        ("interview_manager", interviewer_id) if interviewer_id is not None else await _owner(session, job_id, role)
-    )
+    slas = config.on("action_sla", config.conventions.day(at))
+    opening: dict[tuple[str, str], tuple[str, str | None, datetime | None]] = {}
+    for action_type, role in dict.fromkeys(action for _, action in waiting):
+        sla = next((i for i in slas if i.values["action_type"] == action_type), None)
+        owner_role, owner = (
+            ("interview_manager", interviewer_id) if interviewer_id is not None
+            else await _owner(session, job_id, role)
+        )
+        due = None if sla is None else config.conventions.due(at, sla.values["hours"])
+        opening[action_type, role] = (owner_role, _id(owner), due)
     await session.execute(
         text(
             "INSERT INTO workflow_actions (tenant_id, job_id, job_candidate_link_id, chain_id, action_type, "
             "owner_role, owner_user_id, interview_id, started_at, due_at) "
-            "VALUES (:tid, :jid, :lid, gen_random_uuid(), :type, :role, :uid, :iid, :at, :due) "
-            "ON CONFLICT DO NOTHING"
+            "SELECT CAST(:tid AS uuid), CAST(:jid AS uuid), w.link_id, gen_random_uuid(), w.action_type, "
+            "w.owner_role, w.owner, CAST(:iid AS uuid), CAST(:at AS timestamptz), w.due "
+            "FROM unnest(CAST(:links AS uuid[]), CAST(:types AS text[]), CAST(:roles AS text[]), "
+            "CAST(:owners AS uuid[]), CAST(:dues AS timestamptz[])) "
+            "AS w(link_id, action_type, owner_role, owner, due) ON CONFLICT DO NOTHING"
         ),
         {
-            "tid": str(tenant_id), "jid": str(job_id), "lid": str(link_id), "type": action_type,
-            "role": owner_role, "uid": _id(owner), "iid": _id(interview_id), "at": at,
-            "due": None if sla is None else config.conventions.due(at, sla.values["hours"]),
+            "tid": str(tenant_id), "jid": str(job_id), "iid": _id(interview_id), "at": at,
+            "links": [str(link_id) for link_id, _ in waiting],
+            "types": [action_type for _, (action_type, _role) in waiting],
+            "roles": [opening[action][0] for _, action in waiting],
+            "owners": [opening[action][1] for _, action in waiting],
+            "dues": [opening[action][2] for _, action in waiting],
         },
     )
 
@@ -123,7 +135,7 @@ async def on_assignment_changed(session: AsyncSession, job_id: uuid.UUID) -> Non
     rows = (
         await session.execute(
             text(
-                "SELECT a.*, i.interviewer_id FROM workflow_actions a "
+                "SELECT a.id, a.action_type, a.owner_user_id, i.interviewer_id FROM workflow_actions a "
                 "LEFT JOIN interviews i ON i.id = a.interview_id "
                 "WHERE a.job_id = :jid AND a.ended_at IS NULL FOR UPDATE OF a"
             ),
@@ -132,28 +144,36 @@ async def on_assignment_changed(session: AsyncSession, job_id: uuid.UUID) -> Non
     ).mappings().all()
     owners = {role: await _owner(session, job_id, role) for role in _FALLBACK} if rows else {}
     base_role = {action: role for action, role in STAGE_ACTIONS.values()} | {FEEDBACK: "interview_manager"}
+    # (the action, the role and the person it goes to)
+    moved: list[tuple[str, str, str | None]] = []
     for row in rows:
         if row["interviewer_id"] is not None:
             continue  # the panel member booked for this interview still owes the feedback
         role, owner = owners[base_role[row["action_type"]]]
-        if owner == row["owner_user_id"]:
-            continue
-        await session.execute(
-            text(
-                "UPDATE workflow_actions SET ended_at = GREATEST(:now, started_at), outcome = 'reassigned' "
-                "WHERE id = :id"
-            ),
-            {"now": now, "id": str(row["id"])},
-        )
-        await session.execute(
-            text(
-                "INSERT INTO workflow_actions (tenant_id, job_id, job_candidate_link_id, chain_id, action_type, "
-                "owner_role, owner_user_id, interview_id, started_at, due_at) "
-                "SELECT tenant_id, job_id, job_candidate_link_id, chain_id, action_type, :role, CAST(:uid AS uuid), "
-                "interview_id, ended_at, due_at FROM workflow_actions WHERE id = :id"
-            ),
-            {"role": role, "uid": _id(owner), "id": str(row["id"])},
-        )
+        if owner != row["owner_user_id"]:
+            moved.append((str(row["id"]), role, _id(owner)))
+    if not moved:
+        return
+    ids = [action_id for action_id, _, _ in moved]
+    # All of them end before any opens again: one open action per kind is a unique index.
+    await session.execute(
+        text(
+            "UPDATE workflow_actions SET ended_at = GREATEST(:now, started_at), outcome = 'reassigned' "
+            "WHERE id = ANY(CAST(:ids AS uuid[]))"
+        ),
+        {"now": now, "ids": ids},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO workflow_actions (tenant_id, job_id, job_candidate_link_id, chain_id, action_type, "
+            "owner_role, owner_user_id, interview_id, started_at, due_at) "
+            "SELECT a.tenant_id, a.job_id, a.job_candidate_link_id, a.chain_id, a.action_type, m.role, m.owner, "
+            "a.interview_id, a.ended_at, a.due_at FROM workflow_actions a "
+            "JOIN unnest(CAST(:ids AS uuid[]), CAST(:roles AS text[]), CAST(:owners AS uuid[])) "
+            "AS m(id, role, owner) ON m.id = a.id"
+        ),
+        {"ids": ids, "roles": [role for _, role, _ in moved], "owners": [owner for _, _, owner in moved]},
+    )
 
 
 async def set_missing_deadlines(session: AsyncSession, tenant_id: uuid.UUID) -> None:
@@ -188,8 +208,9 @@ async def on_application(
     session: AsyncSession, *, tenant_id: uuid.UUID, job_id: uuid.UUID, link_id: uuid.UUID, at: datetime
 ) -> None:
     """A new application waits for its first review."""
-    action, role = STAGE_ACTIONS["applied"]
-    await _open(session, tenant_id=tenant_id, job_id=job_id, link_id=link_id, action_type=action, role=role, at=at)
+    await _open(
+        session, tenant_id=tenant_id, job_id=job_id, waiting=[(link_id, STAGE_ACTIONS["applied"])], at=at
+    )
 
 
 async def join_blocked(session: AsyncSession, link_id: uuid.UUID) -> str | None:
@@ -231,9 +252,8 @@ async def on_transition(
             session, link_id=link_id, outcome="cancelled", at=at, actor_user_id=actor_user_id, types=[FEEDBACK]
         )
     if status in STAGE_ACTIONS:
-        action, role = STAGE_ACTIONS[status]
         await _open(
-            session, tenant_id=tenant_id, job_id=job_id, link_id=link_id, action_type=action, role=role, at=at
+            session, tenant_id=tenant_id, job_id=job_id, waiting=[(link_id, STAGE_ACTIONS[status])], at=at
         )
     if status == "interview_completed":
         await _complete_interview(session, tenant_id=tenant_id, job_id=job_id, link_id=link_id, at=at)
@@ -274,8 +294,7 @@ async def _complete_interview(
         )
     ).first()
     await _open(
-        session, tenant_id=tenant_id, job_id=job_id, link_id=link_id, action_type=FEEDBACK,
-        role="interview_manager", at=at,
+        session, tenant_id=tenant_id, job_id=job_id, waiting=[(link_id, (FEEDBACK, "interview_manager"))], at=at,
         interview_id=interview[0] if interview else None, interviewer_id=interview[1] if interview else None,
     )
 
@@ -321,12 +340,10 @@ async def on_restored(
             {"jid": str(job_id), "stages": list(STAGE_ACTIONS), "lid": _id(link_id)},
         )
     ).mappings().all()
-    now = datetime.now(timezone.utc)
-    for row in rows:
-        action, role = STAGE_ACTIONS[row["status"]]
+    if rows:
         await _open(
-            session, tenant_id=row["tenant_id"], job_id=job_id, link_id=row["id"], action_type=action, role=role,
-            at=now,
+            session, tenant_id=rows[0]["tenant_id"], job_id=job_id,
+            waiting=[(row["id"], STAGE_ACTIONS[row["status"]]) for row in rows], at=datetime.now(timezone.utc),
         )
 
 

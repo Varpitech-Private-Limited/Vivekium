@@ -91,7 +91,7 @@ def _refuse(exc: ValueError) -> HTTPException:
 async def overview(
     chosen: intelligence_engine.Filters = Depends(filters),
     user: CurrentUser = Depends(view),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     """The seven sections, every measure with its status."""
     return await intelligence_engine.overview(session, user, chosen)
@@ -103,7 +103,7 @@ async def metric(
     segment_by: str | None = Query(default=None, max_length=40),
     chosen: intelligence_engine.Filters = Depends(filters),
     user: CurrentUser = Depends(view),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     """One measure: what it means, how it is made and the records behind it."""
     if metric_id not in METRICS:
@@ -113,7 +113,7 @@ async def metric(
 
 @router.get("/filters")
 async def filter_choices(
-    user: CurrentUser = Depends(view), session: AsyncSession = Depends(get_tenant_db)
+    user: CurrentUser = Depends(view), session: AsyncSession = Depends(get_tenant_db, scope="function")
 ) -> dict[str, Any]:
     return await intelligence_engine.filter_choices(session, user)
 
@@ -121,7 +121,7 @@ async def filter_choices(
 @router.get("/alerts", response_model=AlertsOut)
 async def alerts(
     user: CurrentUser = Depends(require_organisation_wide(caps.VIEW_INTELLIGENCE_DASHBOARDS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> AlertsOut:
     """Current threshold breaches, most severe first; empty means healthy."""
     computed_at = dt.datetime.now(dt.timezone.utc)
@@ -145,7 +145,7 @@ async def _configuration(session: AsyncSession, user: CurrentUser) -> dict[str, 
 
 @router.get("/configuration")
 async def get_configuration(
-    user: CurrentUser = Depends(view), session: AsyncSession = Depends(get_tenant_db)
+    user: CurrentUser = Depends(view), session: AsyncSession = Depends(get_tenant_db, scope="function")
 ) -> dict[str, Any]:
     return await _configuration(session, user)
 
@@ -154,7 +154,7 @@ async def get_configuration(
 async def add_configuration(
     body: ConfigurationIn,
     user: CurrentUser = Depends(manage),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     try:
         item_id = await intelligence_config.add(
@@ -176,7 +176,7 @@ async def end_configuration(
     item_id: uuid.UUID,
     body: EndIn,
     user: CurrentUser = Depends(manage),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     try:
         await intelligence_config.end(
@@ -199,7 +199,7 @@ async def end_configuration(
 
 @router.get("/expenses")
 async def get_expenses(
-    user: CurrentUser = Depends(view), session: AsyncSession = Depends(get_tenant_db)
+    user: CurrentUser = Depends(view), session: AsyncSession = Depends(get_tenant_db, scope="function")
 ) -> dict[str, Any]:
     return await intelligence_cost.listing(session, user, can_edit=await _may_manage(session, user))
 
@@ -208,7 +208,7 @@ async def get_expenses(
 async def add_expense(
     body: ExpenseIn,
     user: CurrentUser = Depends(manage),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     if body.job_id is not None:
         await _get_visible_job(session, user, body.job_id)
@@ -231,7 +231,7 @@ async def void_expense(
     expense_id: uuid.UUID,
     body: ReasonIn,
     user: CurrentUser = Depends(manage),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     if not await intelligence_cost.void(
         session, tenant_id=user.tenant_id, expense_id=expense_id, reason=body.reason, user_id=user.user_id
@@ -249,7 +249,7 @@ async def void_expense(
 
 @router.get("/requisition-options")
 async def requisition_options(
-    user: CurrentUser = Depends(get_current_user), session: AsyncSession = Depends(get_tenant_db)
+    user: CurrentUser = Depends(get_current_user), session: AsyncSession = Depends(get_tenant_db, scope="function")
 ) -> dict[str, Any]:
     """The names the Create Job form offers. For whoever may write a job; no amounts."""
     access = await job_access.load(session, user)
@@ -269,7 +269,7 @@ async def _requisition(session: AsyncSession, user: CurrentUser, job_id: uuid.UU
 async def get_requisition(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     await _get_visible_job(session, user, job_id)
     return await _requisition(session, user, job_id)
@@ -280,7 +280,7 @@ async def put_requisition(
     job_id: uuid.UUID,
     body: RequisitionIn,
     user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     job = await _get_visible_job(session, user, job_id)
     if not await _may_edit_requisition(session, user, job_id):
@@ -300,7 +300,7 @@ async def end_position(
     act: Literal["cancel", "close"],
     body: ReasonIn,
     user: CurrentUser = Depends(manage),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     """Cancel a position nobody needs any more, or close it unfilled, with the reason."""
     await _get_visible_job(session, user, job_id)
@@ -328,7 +328,7 @@ async def record_offer_event(
     link_id: uuid.UUID,
     body: OfferEventIn,
     user: CurrentUser = Depends(require_capability(caps.DECIDE_PROFILE)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     """The candidate accepted, declined or joined, or the company withdrew the offer."""
     await _link_or_404(session, user, link_id)
@@ -364,7 +364,7 @@ async def record_outcome(
     link_id: uuid.UUID,
     body: OutcomeIn,
     user: CurrentUser = Depends(manage),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     """Whether a joiner has left. No exit date confirms they are still employed today."""
     await _link_or_404(session, user, link_id)

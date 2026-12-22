@@ -1,9 +1,9 @@
 # AI and hiring-intelligence rules
 
-**Status:** current. **Reviewed:** 2026-10-14. Loaded on demand by `.claude/rules/ai.md`.
+**Status:** current. **Reviewed:** 2026-12-22. Loaded on demand by `.claude/rules/ai.md`.
 How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_RUNTIME.md). Flows: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md), [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md). Model calls and prompts: [backend.md](backend.md).
 
-**Decided, pending (2026-12-08, A-32):** models are called directly from OpenAI and embeddings from Voyage, behind a model layer; no model name or vendor library outside its connector. [AI design](../architecture/AI_DESIGN.md). The rules below bind today's code.
+**Built:** models are called directly from OpenAI (`gpt-6.1-terra`, `gpt-6-luna`) and embeddings from Voyage (`voyage-4`) (A-32, I-55). **Decided, pending (I-43):** one model layer, with no model name or vendor library outside its connector. [AI design](../architecture/AI_DESIGN.md).
 
 ## The agents and who owns what
 
@@ -29,12 +29,13 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 - **A citation must support its statement** (`siddhi.support`). "We could not check" is `weak`, never `supported`. A gate that cannot run fails its verdict.
 - **Insufficient evidence is not negative evidence.** An excluded part is recorded in words and the rest renormalise. Behavioural skills are never judged from a resume.
 - **Candidate Retrieval (Yukti) and Evidence RAG share primitives, not code paths.** Retrieval never decides who is scored: every non-archived link joins the pool.
-- **Yukti scores five parts (S-21):** Must-have 45, Nice-to-have 15, Role Fit 20, Experience 15, Company Need 5 (`yukti/config.py`). Compensation, notice period and the documents held are words on a line of their own (`yukti/answers.py`), never scored. Each provenance records `weights_version`; reproducing older scores is open (T-05). Built in code 2026-12-14, not yet released.
+- **Yukti scores five parts (S-21):** Must-have 45, Nice-to-have 15, Role Fit 20, Experience 15, Company Need 5 (`yukti/config.py`). Compensation, notice period and the documents held are words on a line of their own (`yukti/answers.py`), never scored. Each provenance records `weights_version`; reproducing older scores is open (T-05). Built 2026-12-14.
 - **Reproducibility is repeats with dispersion, never a seed alone.** The vendor accepts no temperature but its default, so none is sent and there is no per-task temperature table (AI-05); the aggregator is deterministic arithmetic with no model call.
 - **Every report names what graded it (AI-06).** `generation_provenance_json` records the registry prompt labels, the inline evaluator prompt as `miti.dimensions.render_prompt@inline+<digest>` (a digest of its text and the rubric anchors, `miti.dimensions.prompt_version`), and `build`, the deployed `IMAGE_DIGEST`.
 - **The judge is outside the closed model mapping**, in `app/evaluation/` only. A judge result reports MCC, Cohen's kappa, the confusion matrix and the protocol, or it is not reported. An abstaining judge yields an interval or `unavailable`, never 0.0. `unavailable` is never a pass.
 - **A sensitive action requires a human at any confidence.** Enforcement is the absence of a write tool; no flag auto-rejects.
-- **Retrieved text is screened (A-20).** `rag.retrieval.retrieve_with_record` quarantines instruction-shaped chunks before reranking and logs each as `safety.chunk_quarantined`; derived project evidence is screened in `evidence_retrieval` (degraded, reason `quarantined`). Built in code 2026-12-14, not yet released.
+- **Retrieved text is screened (A-20).** `rag.retrieval.retrieve_with_record` quarantines instruction-shaped chunks before reranking and logs each as `safety.chunk_quarantined`; derived project evidence is screened in `evidence_retrieval` (degraded, reason `quarantined`). Built 2026-12-14.
+- **The index has live writers.** `pickready.index_document` is dispatched when a resume is parsed, a JD is published, and an assessment is submitted; scoring also indexes the one transcript inline first (`assessment_pipeline.evidence.ensure_transcript_indexed`), because the two would race. How many chunks production holds, and how good retrieval is there, are not measured (OPEN Q-32).
 - **Embedding index provenance.** Every chunk records its model, contract version and time in the statement that writes the vector. `pickready.repair_semantic_index` re-embeds NULL, retired or wrong-width vectors.
 - **Evaluation honesty.** Human-labelled sets are never synthesised; quality metrics are `unavailable` until they exist. Never imply a live vendor call succeeded unless `docs/verification/VERIFICATION_RESULTS.md` records it (`test_no_live_vendor_claims.py`).
 

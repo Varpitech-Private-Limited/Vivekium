@@ -8,7 +8,7 @@
  */
 
 import * as React from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Job, RankedCandidate, RankedCandidatesResponse } from "@/lib/types";
@@ -87,6 +87,7 @@ function candidate(overrides: Partial<RankedCandidate>): RankedCandidate {
     ai_match_status_word: null,
     ai_match_stale: false,
     evidence_tags: [],
+    provenance: [],
     profile_age: "new",
     profile_age_label: "",
     is_new_candidate: false,
@@ -325,5 +326,32 @@ describe("the table", () => {
         link_ids: ["l-asha"],
       })
     );
+  });
+});
+
+describe("changing the job", () => {
+  it("takes the last job's rows away at once and never brings them back", async () => {
+    const answers: Record<string, (value: unknown) => void> = {};
+    api.apiGet.mockImplementation((path: string) => {
+      const job = /^\/jobs\/([^/]+)\/candidates/.exec(path)?.[1];
+      return job ? new Promise((resolve) => (answers[job] = resolve)) : route(path);
+    });
+    const { rerender } = render(<CandidateDashboard />);
+    await waitFor(() => expect(answers.j1).toBeTruthy());
+    await act(async () => answers.j1(rankedPage(ROWS)));
+    fireEvent.click(screen.getByRole("button", { name: "AI Match details for Asha Applied" }));
+
+    nav.search = "job=j2";
+    rerender(<CandidateDashboard />);
+    expect(screen.queryByText("Asha Applied")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await waitFor(() => expect(answers.j2).toBeTruthy());
+    await act(async () =>
+      answers.j2(rankedPage([candidate({ link_id: "l-zoya", full_name: "Zoya Analyst" })]))
+    );
+    await act(async () => answers.j1(rankedPage(ROWS)));
+    expect(screen.getByText("Zoya Analyst")).toBeTruthy();
+    expect(screen.queryByText("Asha Applied")).toBeNull();
   });
 });

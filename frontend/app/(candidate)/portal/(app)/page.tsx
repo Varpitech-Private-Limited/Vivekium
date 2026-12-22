@@ -85,8 +85,13 @@ export default function PortalJobsPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  // Moves on with every new search, so "Show more" for the last one is dropped.
+  const latest = React.useRef(0);
+
   React.useEffect(() => {
     let cancelled = false;
+    latest.current += 1;
+    setLoadingMore(false);
     setLoading(true);
     setLoadError(null);
     const query = activeSearch
@@ -114,16 +119,22 @@ export default function PortalJobsPage() {
 
   const loadMore = () => {
     if (!nextCursor || !activeSearch) return;
+    const ticket = latest.current;
     setLoadingMore(true);
     apiGet<BoardPage>(
       `/portal/jobs?search=${encodeURIComponent(activeSearch)}&cursor=${encodeURIComponent(nextCursor)}`
     )
       .then((res) => {
+        if (ticket !== latest.current) return;
         setJobs((current) => [...current, ...(res.jobs ?? [])]);
         setNextCursor(res.next_cursor ?? null);
       })
-      .catch((failure) => setLoadError(apiErrorMessage(failure)))
-      .finally(() => setLoadingMore(false));
+      .catch((failure) => {
+        if (ticket === latest.current) setLoadError(apiErrorMessage(failure));
+      })
+      .finally(() => {
+        if (ticket === latest.current) setLoadingMore(false);
+      });
   };
 
   const closeDialog = () => {

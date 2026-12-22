@@ -4,7 +4,7 @@
 // candidate with ZERO submissions only; a queued or failed submission is shown
 // as that, with its note; a failed load is an error, never "none".
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const http = vi.hoisted(() => ({ apiGet: vi.fn() }));
@@ -13,6 +13,7 @@ vi.mock("@/lib/api", async () => {
   return { ...actual, ...http };
 });
 
+import { ApiError } from "@/lib/api";
 import { ProjectEvidencePanel, submissionSummary } from "./project-evidence-panel";
 
 afterEach(() => {
@@ -82,5 +83,31 @@ describe("ProjectEvidencePanel", () => {
     render(<ProjectEvidencePanel candidateId="c1" />);
     expect(await screen.findByText("Project status could not be loaded")).toBeTruthy();
     expect(screen.queryByText("No project evidence submitted")).toBeNull();
+  });
+});
+
+describe("the analysis poll", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    [503, true],
+    [404, false],
+  ])("after a %i keeps asking: %s", async (status, again) => {
+    vi.useFakeTimers();
+    http.apiGet
+      .mockResolvedValueOnce({
+        projects: [],
+        submissions: [submission("Unfold", "queued")],
+        counts: { ...COUNTS, submitted: 1, queued: 1 },
+      })
+      .mockRejectedValue(new ApiError(status, null));
+    render(<ProjectEvidencePanel candidateId="c1" />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(http.apiGet).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(http.apiGet).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(http.apiGet.mock.calls.length > 2).toBe(again);
   });
 });

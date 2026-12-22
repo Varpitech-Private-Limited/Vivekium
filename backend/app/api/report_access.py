@@ -118,7 +118,7 @@ async def _employer_view(
 async def access_panel(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict:
     """The access panel and the BGV section, in words and dates."""
     link = await _employer_link(session, user, link_id)
@@ -130,7 +130,7 @@ async def request_download(
     link_id: uuid.UUID,
     body: AccessRequestIn,
     user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict:
     """Ask a candidate who did not consent, or withdrew, to allow download,
     with the undertaking ticked. One request per choice; silence is a decline."""
@@ -162,7 +162,7 @@ async def request_download(
 async def my_access(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> dict:
     """The candidate's own choice, any employer request waiting for an answer,
     and the previous HRs still to reply (the follow-up prompt, V-12)."""
@@ -194,7 +194,7 @@ async def my_access(
 async def withdraw(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> dict:
     """Withdraw download consent. Takes effect at once."""
     link, candidate_id = await _candidate_link(session, user, link_id)
@@ -219,7 +219,7 @@ async def answer_request(
     link_id: uuid.UUID,
     body: RequestAnswerIn,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> dict:
     """Accept or decline the employer's download request."""
     link, candidate_id = await _candidate_link(session, user, link_id)

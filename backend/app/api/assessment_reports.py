@@ -26,6 +26,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import (
     CurrentUser,
@@ -144,7 +145,7 @@ def _actor_role(user: CurrentUser) -> str | None:
 async def get_report(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> FunctionalReportOut:
     link = await _application_in_tenant(session, user, link_id, not_found="Report not found")
     report = await _report_for(session, link)
@@ -156,7 +157,7 @@ async def download_report_pdf(
     link_id: uuid.UUID,
     request: Request,
     user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
     """Download the immutable report: consent, then G4, then the number ban.
 
@@ -192,13 +193,17 @@ async def download_report_pdf(
     job = await session.get(Job, link.job_id)
     tenant = await session.get(Tenant, link.tenant_id)
     candidate_name = (candidate.full_name if candidate else None) or "Candidate"
-    payload = delivery.vhint_pdf(
-        clearance,
-        report_out,
-        candidate_name=candidate_name,
-        job_title=(job.title if job else None) or "Role",
-        tenant_name=(tenant.name if tenant else None) or "Vivekium customer",
-        generated_at=report_out.synthesized_at,
+    job_title = (job.title if job else None) or "Role"
+    tenant_name = (tenant.name if tenant else None) or "Vivekium customer"
+    payload = await run_in_threadpool(
+        lambda: delivery.vhint_pdf(
+            clearance,
+            report_out,
+            candidate_name=candidate_name,
+            job_title=job_title,
+            tenant_name=tenant_name,
+            generated_at=report_out.synthesized_at,
+        )
     )
     # Written only once the bytes exist: a refused or failed render downloaded
     # nothing, and a row saying otherwise would be a false record.
@@ -235,7 +240,7 @@ async def get_report_citations(
     link_id: uuid.UUID,
     request: Request,
     user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ReportCitationsOut:
     """What each statement of the V-HINT Analysis rests on: the question asked,
     the answer given, the passage read, resolved at READ time from the stored
@@ -462,7 +467,7 @@ async def get_transcript(
     limit: int = TRANSCRIPT_DEFAULT_LIMIT,
     offset: int = 0,
     user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> TranscriptOut:
     """Every question this candidate was asked and every answer they gave.
 

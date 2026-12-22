@@ -477,9 +477,13 @@ export function AssessmentTranscriptModal({
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
+  // A slow page of a transcript already left must not land in the next one.
+  const latest = React.useRef(0);
+
   const fetchPage = React.useCallback(
     async (offset: number) => {
       if (!linkId) return;
+      const ticket = ++latest.current;
       setLoading(true);
       setError(null);
       try {
@@ -488,14 +492,16 @@ export function AssessmentTranscriptModal({
         const res = await apiGet<Transcript>(
           `/api/v2/assessments/transcripts/links/${linkId}?limit=${PAGE}&offset=${offset}`
         );
+        if (ticket !== latest.current) return;
         setTranscript(res);
         setExchanges((prev) =>
           offset === 0 ? res.exchanges : [...prev, ...res.exchanges]
         );
       } catch (e) {
+        if (ticket !== latest.current) return;
         setError(e instanceof Error ? e.message : "Couldn't load the transcript");
       } finally {
-        setLoading(false);
+        if (ticket === latest.current) setLoading(false);
       }
     },
     [linkId]

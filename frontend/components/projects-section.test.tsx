@@ -6,7 +6,7 @@
 // the pipeline does, the 100-word ceiling is visible while typing, and no
 // affordance implies a stored original.
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -15,11 +15,15 @@ const api = vi.hoisted(() => ({
   apiDelete: vi.fn(),
   apiUpload: vi.fn(),
 }));
-vi.mock("@/lib/api", () => api);
+vi.mock("@/lib/api", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/api")>("@/lib/api")),
+  ...api,
+}));
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 
+import { ApiError } from "@/lib/api";
 import { ProjectsSection } from "./projects-section";
 
 afterEach(() => {
@@ -133,5 +137,31 @@ describe("candidate projects section", () => {
     expect(
       screen.getByText(/could not be analysed/i)
     ).toBeTruthy();
+  });
+});
+
+describe("the analysis poll", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    [503, true],
+    [404, false],
+  ])("after a %i keeps asking: %s", async (status, again) => {
+    vi.useFakeTimers();
+    api.apiGet
+      .mockResolvedValueOnce({
+        retention_notice: RETENTION,
+        limits: LIMITS,
+        projects: [{ id: "p1", name: "Garage", status: "processing", files: [] }],
+      })
+      .mockRejectedValue(new ApiError(status, null));
+    render(<ProjectsSection />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(api.apiGet).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(api.apiGet).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(api.apiGet.mock.calls.length > 2).toBe(again);
   });
 });

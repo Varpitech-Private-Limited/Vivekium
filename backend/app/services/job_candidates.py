@@ -102,12 +102,15 @@ _PROFILE_AGE_SQL = (
 # which is exactly right. A job whose first batch has not gone out has one
 # pool, not a pool plus a supplement, and marking all of it New would make the
 # section noise on the day the recruiter most needs the main list.
+#
+# The job is BOUND (`:job_id`, which every statement here binds), not taken from
+# `l`: a correlated subquery would compute the same instant once per application.
 _NEW_CANDIDATE_SQL = """
     l.created_at > (
         SELECT MAX(conv.invitation_sent_at)
           FROM assessment_conversations conv
           JOIN job_candidate_links prior ON prior.id = conv.job_candidate_link_id
-         WHERE prior.job_id = l.job_id
+         WHERE prior.job_id = :job_id
            AND conv.invitation_sent_at IS NOT NULL
     )
 """

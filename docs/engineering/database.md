@@ -1,7 +1,7 @@
 # Database rules
 
-**Status:** current. **Reviewed:** 2026-10-14. Loaded on demand by `.claude/rules/database.md`.
-**Scope:** `backend/app/models/`, `backend/alembic/versions/` (head `0163_job_access_seed`; linear chain, `alembic heads` is one; `0127` was never used), RLS, grants.
+**Status:** current. **Reviewed:** 2026-12-22. Loaded on demand by `.claude/rules/database.md`.
+**Scope:** `backend/app/models/`, `backend/alembic/versions/` (head `0164_intelligence_layer`; linear chain, `alembic heads` is one; `0127` was never used), RLS, grants.
 
 ## Tenant isolation
 
@@ -33,5 +33,5 @@
 
 ## Verifying database changes
 
-- Assert committed state from a second connection after the response; an answer of 200 can still roll back at commit.
+- Assert committed state from a second connection after the response: a response body describes the session, not the table.
 - Real-Postgres tests for every `rls="tenant"` task and every policy. `scripts/test.sh` drops and recreates `readypick_test`: never run two suites against one database.

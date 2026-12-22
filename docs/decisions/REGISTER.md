@@ -425,7 +425,7 @@ The owner pre-approved every decision needed to complete the production defect m
 |---|---|---|---|
 | I-01 | Hosting is AWS (ECS Fargate, Lambda, RDS PostgreSQL with pgvector, ElastiCache Redis, S3). Pilot (`readypick-pilot`, `ap-south-2`) is the live site; staging and production are defined, not applied. | Implemented, to be replaced (I-30, I-31) | [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md) |
 | I-02 | **No Celery.** Slow work is dispatched (`dispatch`, `dispatch_after_commit`) to Lambda or on-demand Fargate; every `@task` declares `rls`. | Implemented | [../spec/BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md) |
-| I-03 | Two vendors, closed mapping: OpenAI `gpt-6-terra` (judge and write) and `gpt-6-luna` (extract and classify); Voyage `voyage-4` (embeddings) and the rerank model (A-32). No fallback chain. | Implemented; kept by A-32 | `config/llm_providers.py` |
+| I-03 | Two vendors, closed mapping: OpenAI `gpt-6.1-terra` (judge and write; I-55) and `gpt-6-luna` (extract and classify); Voyage `voyage-4` (embeddings) and the rerank model (A-32). No fallback chain. | Implemented; kept by A-32 | `config/llm_providers.py` |
 | I-04 | `main` is the only deployable branch; pilot is built and deployed from a commit on `main`, verified by image digest. | Implemented | [../operations/BRANCH_PROTECTION.md](../operations/BRANCH_PROTECTION.md) |
 | I-05 | Development storage hygiene: one Compose project, temporary worktrees, reproducible artifacts are not data. | Implemented | [../development-storage-policy.md](../engineering/development-storage-policy.md) |
 | I-06 | OpenTelemetry is the only tracer. | Implemented | `services/observability/otel.py` |

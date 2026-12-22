@@ -70,15 +70,20 @@ export function SupportProviderQueue() {
   const current = React.useRef<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
+  // A slow queue for a view already left must not appear under the current one.
+  const latestQueue = React.useRef(0);
   const loadQueue = React.useCallback(async () => {
+    const ticket = ++latestQueue.current;
     const query = filter === "all" ? "" : `?status=${filter}`;
     try {
       const result = await apiGet<ProviderSupportThreadPage>(
         `/provider/support/threads${query}`,
       );
+      if (ticket !== latestQueue.current) return;
       setPage(result);
       setLoadError(null);
     } catch (error) {
+      if (ticket !== latestQueue.current) return;
       // Never an empty queue on failure. "Nobody is waiting" is the one wrong
       // answer this screen must never give, because it is the answer that makes
       // somebody stop looking.
@@ -86,6 +91,9 @@ export function SupportProviderQueue() {
       setLoadError(apiErrorMessage(error));
     }
   }, [filter]);
+  // A write that ends after the view moved on re-reads what is shown now.
+  const currentLoad = React.useRef(loadQueue);
+  currentLoad.current = loadQueue;
 
   React.useEffect(() => {
     void loadQueue();
@@ -124,12 +132,15 @@ export function SupportProviderQueue() {
       await apiPost(`/provider/support/threads/${selectedId}/messages`, {
         body: reply,
       });
-      setReply("");
       // Re-read rather than appending locally: the server decides the new
       // status and the assignment, and a locally appended message would leave
-      // the badge saying the opposite of what the queue believes.
-      await openDetail(selectedId);
-      await loadQueue();
+      // the badge saying the opposite of what the queue believes. Not when
+      // another thread is open by now: that would throw its draft away.
+      if (current.current === selectedId) {
+        setReply("");
+        await openDetail(selectedId);
+      }
+      await currentLoad.current();
     } catch (error) {
       toast({ title: apiErrorMessage(error), variant: "destructive" });
     } finally {
@@ -142,8 +153,8 @@ export function SupportProviderQueue() {
     setBusy(true);
     try {
       await apiPatch(`/provider/support/threads/${selectedId}`, { status });
-      await openDetail(selectedId);
-      await loadQueue();
+      if (current.current === selectedId) await openDetail(selectedId);
+      await currentLoad.current();
     } catch (error) {
       // A refused move names both ends. Surfaced verbatim rather than replaced
       // with "could not update", which tells the reader nothing about why.

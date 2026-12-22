@@ -52,7 +52,7 @@ def _refused(exc: profiles.LeadershipRefused) -> HTTPException:
 @router.get("/me", response_model=LeadershipMeOut)
 async def my_leadership(
     user: CurrentUser = Depends(require_capability(caps.AUTHOR_LEADERSHIP_INTELLIGENCE)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> LeadershipMeOut:
     """The caller's own latest version and what they may write."""
     return LeadershipMeOut.model_validate(await profiles.my_view(session, user.user_id))
@@ -62,7 +62,7 @@ async def my_leadership(
 async def save_my_leadership(
     body: LeadershipSaveIn,
     user: CurrentUser = Depends(require_capability(caps.AUTHOR_LEADERSHIP_INTELLIGENCE)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> LeadershipMeOut:
     """Save a NEW version of the caller's own stream (spec 18.3)."""
     try:
@@ -86,7 +86,7 @@ async def save_my_leadership(
 )
 async def draft_my_leadership(
     user: CurrentUser = Depends(require_capability(caps.AUTHOR_LEADERSHIP_INTELLIGENCE)),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> LeadershipDraftStartOut:
     """Ask for an AI draft. Answers a task id to poll; writes nothing.
 
@@ -135,7 +135,7 @@ async def company_leadership(
     user: CurrentUser = Depends(
         require_organisation_wide(caps.VIEW_LEADERSHIP_INTELLIGENCE)
     ),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> LeadershipCompanyOut:
     """Every leader's latest version, read-only (spec 28)."""
     if user.tenant_id is None:

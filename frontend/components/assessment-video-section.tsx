@@ -35,7 +35,7 @@
 //     opened this profile, so a visible button is an honest one.
 
 import * as React from "react";
-import { useVisibleInterval } from "@/lib/visible-poll";
+import { pollFailure, useVisibleInterval } from "@/lib/visible-poll";
 import { Download, Loader2, Lock, Play, RotateCcw, Video } from "lucide-react";
 
 import { apiGet, apiPost } from "@/lib/api";
@@ -128,10 +128,12 @@ export function AssessmentVideoSection({
   // again, quietly, only while the tab is visible, and stop at any other stage.
   const inProgress = access !== null && IN_PROGRESS_STAGES.includes(access.video_stage);
   useVisibleInterval(
-    () =>
+    (signal) =>
       apiGet<VideoAccess>(`/videos/links/${linkId}`)
-        .then(setAccess)
-        .catch(() => undefined),
+        .then((next) => {
+          if (!signal.aborted) setAccess(next);
+        })
+        .catch(pollFailure),
     VIDEO_POLL_MS,
     inProgress,
   );

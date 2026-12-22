@@ -112,7 +112,7 @@ async def job_for_resource(
     resource_type: str,
     resource_id: str,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JobStatusOut:
     row = await jobs.latest(session, resource_type, resource_id)
     return await _present(session, await _visible(session, user, row))
@@ -122,7 +122,7 @@ async def job_for_resource(
 async def job_by_id(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JobStatusOut:
     row = (
         await session.execute(select(BackgroundJob).where(BackgroundJob.id == job_id))
@@ -134,7 +134,7 @@ async def job_by_id(
 async def retry_job(
     job_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_tenant_db),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> JobStatusOut:
     """Put a failed, retry-safe job back in the queue. 409 if it is not one."""
     row = (

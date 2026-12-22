@@ -118,9 +118,11 @@ let refreshPromise: Promise<boolean> | null = null;
 let refreshFailedAt = 0;
 const REFRESH_FAILURE_COOLDOWN_MS = 5000;
 
-/** Cleared by a successful sign-in so a new session is not held back. */
+/** Called by a successful sign-in so a new session is not held back: neither by
+ *  the old session's refusal nor by a refresh of it that is still in flight. */
 export function resetRefreshBackoff(): void {
   refreshFailedAt = 0;
+  refreshPromise = null;
 }
 
 /**
@@ -137,16 +139,13 @@ export async function tryRefresh(): Promise<boolean> {
     return false;
   }
   if (!refreshPromise) {
-    const inFlight = rawFetch("/auth/refresh", {
+    const inFlight: Promise<boolean> = rawFetch("/auth/refresh", {
       method: "POST",
       skipRefresh: true,
     })
       .then((r) => {
-        if (r.ok) {
-          refreshFailedAt = 0;
-        } else {
-          refreshFailedAt = Date.now();
-        }
+        // Only the current session's refresh may arm or clear the cooldown.
+        if (refreshPromise === inFlight) refreshFailedAt = r.ok ? 0 : Date.now();
         return r.ok;
       })
       .catch(() => {
@@ -159,7 +158,7 @@ export async function tryRefresh(): Promise<boolean> {
         // awaited this promise must all observe the same result before a fresh
         // attempt can start.
         setTimeout(() => {
-          refreshPromise = null;
+          if (refreshPromise === inFlight) refreshPromise = null;
         }, 0);
       });
     refreshPromise = inFlight;

@@ -26,6 +26,7 @@ import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
 import { openOrderCheckout } from "@/lib/razorpay";
 import { formatInr } from "@/lib/billing-plans";
+import { billingOverview } from "@/lib/shell-events";
 import type {
   BillingOverview,
   PlanQuote,
@@ -148,6 +149,12 @@ export default function BillingPage() {
       setLoading(false);
     }
   }, []);
+
+  // The low balance alert in the layout shows this page's answer, so it clears
+  // with the purchase and reads nothing of its own here.
+  React.useEffect(() => {
+    if (data) billingOverview.announce(data);
+  }, [data]);
 
   const loadPacks = React.useCallback(async () => {
     setPacksError(null);
