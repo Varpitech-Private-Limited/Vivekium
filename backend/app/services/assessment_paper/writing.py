@@ -20,6 +20,7 @@ from app.prompts import fragments, registry
 from app.services import llm_router
 from app.services.assessment_formats import types
 from app.services.assessment_paper import blueprint as bp
+from app.services.assessment_paper import screen
 from app.services.assessment_paper.inputs import PaperInputs, PersonalContext
 from app.services.assessment_paper.verify import SINGLE_ANSWER, Unit, key_ids
 
@@ -61,7 +62,7 @@ class CallFailed(RuntimeError):
 
 
 def _clean(value: Any) -> str:
-    text = str(value or "").replace("\r\n", "\n").strip()
+    text = screen.visible(str(value or "").replace("\r\n", "\n")).strip()
     return text.replace(f" {_EM_DASH} ", ", ").replace(_EM_DASH, ", ").replace(_EN_DASH, "-")
 
 
@@ -139,9 +140,7 @@ def write_request(
             {"number": unit.slots[0].number, **_asked(unit.slots[0], longest)} for unit in units
         ]
     if personal is not None:
-        request["background_of_the_reader"] = personal.for_writer(
-            {slot.skill.id for unit in units for slot in unit.slots}
-        )
+        request["background_of_the_reader"] = personal.for_writer()
     fixes = [
         {"key": unit.slots[0].case or unit.slots[0].number, "fix": revisions[unit.key].reason,
          **({"your_last_version": revisions[unit.key].previous} if revisions[unit.key].previous else

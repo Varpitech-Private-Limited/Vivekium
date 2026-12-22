@@ -289,12 +289,12 @@ class IntakeScan:
 def _sample(text: str, limits: InvisibleTextLimits) -> str:
     """A bounded, printable-only excerpt kept as evidence of the payload."""
     printable = "".join(
-        char for char in text if char.isprintable() and not _is_invisible(char)
+        char for char in text if char.isprintable() and not is_invisible(char)
     )
     return " ".join(printable.split())[: limits.max_sample_chars]
 
 
-def _is_invisible(char: str) -> bool:
+def is_invisible(char: str) -> bool:
     codepoint = ord(char)
     return (
         codepoint in _ZERO_WIDTH_CODEPOINTS

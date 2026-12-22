@@ -132,7 +132,7 @@ def _inputs(role: Role) -> tuple[PaperInputs, PersonalContext]:
     name, about = role.project
     personal = PersonalContext(
         resume=role.resume, project_evidence=f"{name}: {about}", project_names=(name,),
-        passages={skill.id: role.resume for skill in skills},
+        passages=(role.resume,),
     )
     return inputs, personal
 

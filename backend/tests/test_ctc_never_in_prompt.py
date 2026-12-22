@@ -609,7 +609,7 @@ async def test_the_paper_requests_carry_no_compensation(monkeypatch) -> None:
     )
     personal = inputs.PersonalContext(
         resume=RESUME_WITH_PAY, project_evidence=RESUME_WITH_PAY,
-        passages={skill.id: RESUME_WITH_PAY for skill in skills},
+        passages=(RESUME_WITH_PAY,),
     )
     router = CapturingRouter(lambda task, messages: "{}")
     _install(monkeypatch, router)

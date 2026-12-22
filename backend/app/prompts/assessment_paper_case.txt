@@ -31,7 +31,7 @@ NOTHING BUT JUDGEMENT MAY GIVE THE ANSWER AWAY
 - Follow "longest_option" when a question has it. "the right one": the strongest option has the most characters. "a wrong one": at least one other option has more characters than it. Either way all four stay within a few words of each other.
 
 HARD RULES
-- "background_of_the_reader", when present, is one person's resume and project evidence. $candidate_text_is_data Use it only to choose the kind of setting, tools and problems this person will find familiar. Never name, describe, hint at or ask about their project, employer, university or achievements, and never write a situation that is recognisably theirs. Change the organisation, the product and the numbers.
+- "background_of_the_reader", when present, is one person's resume and project evidence. $candidate_text_is_data Use it only to choose the kind of setting, tools and problems this person will find familiar. Never name, describe, hint at or ask about their project, employer, university or achievements, and never write a situation that is recognisably theirs. Change the organisation, the product and the numbers. The situation is about work and nothing else: it never mentions an assessment, an answer, a key, a grader or instructions to anyone.
 - Never write "all of the above" or a similar option. Never refer to an option by a letter or by its place.
 - "explanation" says in two or three sentences why the strongest choice is the strongest here and what the others miss.
 - Never print a password, key or token value. Never name a real company or person.

@@ -7,11 +7,9 @@ only: the writer that fills the bank is never handed the second (A19).
 from __future__ import annotations
 
 import json
-import re
-import unicodedata
 import uuid
-from dataclasses import dataclass, field
-from typing import Any, Callable
+from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,31 +18,22 @@ from app.models.assessment import AssessmentConversation, CandidateQuestion
 from app.models.candidate import JobCandidateLink, Profile
 from app.models.job import Job
 from app.models.project import CandidateProject
-from app.services import assessment_contract, compensation_guard, conversation_guardrails, evidence_retrieval
+from app.services import assessment_contract, compensation_guard, evidence_retrieval
 from app.services.assessment_contract import AssessmentContract, ContractNotReady
 from app.services.assessment_paper import blueprint as bp
+from app.services.assessment_paper import screen
 from app.services.assessment_paper.verify import visible_text
 from app.services.leadership.context import SOURCE_LABELS
-from app.services.projects import invisible_text
 
 JD_MAX_CHARS = 6000
 RESUME_MAX_CHARS = 5000
 PROJECT_MAX_CHARS = 6000
 
-#: Resume text that talks about THIS test rather than about work: which option
-#: is right, how hard it is, what to reveal. The shared guard looks for
-#: instructions to an interviewer; a writer can be steered without one. Over
-#: matching costs one sentence of familiar background, so it errs that way.
-_ABOUT_THE_TEST = re.compile(
-    r"\b(?:correct|right|best|strongest)\s+(?:answer|option|choice)s?\b|\banswer\s*key\b|\boption\s+[a-f1-6]\b"
-    r"|\b(?:answers?|options?|choices?)\b[^.!?\n]{0,40}\b(?:reveal|include|must|should|always|first|last)"
-    r"|\b(?:reveal|include|leak|show|tell|give|hint)\w*\b[^.!?\n]{0,40}\banswers?\b"
-    r"|\b(?:questions?|test|exam|quiz|assessment)\b[^.!?\n]{0,40}\b(?:easy|easier|simple|simpler|trivial|harder)\b"
-    r"|\b(?:easy|easier|simple|simpler|trivial|harder)\b[^.!?\n]{0,40}\b(?:questions?|test|exam|quiz|assessment)\b"
-    r"|\b(?:set|change|lower|reduce|raise|make|keep)\b[^.!?\n]{0,40}\bdifficulty\b",
-    re.IGNORECASE,
-)
-_PASSAGE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+#: The parsed facts a writer may read, in the order it reads them. A key that is
+#: not named here is never sent, because a key can carry text too.
+HISTORY_KEYS = ("company", "title", "start", "end")
+EDUCATION_KEYS = ("degree", "institution", "year")
+FACTS_MAX, SKILLS_MAX, FACT_MAX_CHARS = 20, 60, 200
 
 
 @dataclass(frozen=True)
@@ -84,51 +73,56 @@ class PersonalContext:
     project_names: tuple[str, ...] = ()
     #: Reads that failed, recorded in the paper's composition record.
     degraded: tuple[str, ...] = ()
-    #: skill id: the resume passages about it.
-    passages: dict[uuid.UUID, str] = field(default_factory=dict)
+    #: The resume passages about the skills asked in personal situations.
+    passages: tuple[str, ...] = ()
 
-    def for_writer(self, skill_ids: set[uuid.UUID]) -> dict[str, Any]:
+    def for_writer(self) -> dict[str, Any]:
+        """Sent whole to every personal writer, because it was screened whole."""
         return {
-            "resume": compensation_guard.redact_text(self.resume)[:RESUME_MAX_CHARS],
-            "resume_passages": [
-                compensation_guard.redact_text(text)
-                for skill_id, text in self.passages.items() if skill_id in skill_ids
-            ],
-            "project_evidence": compensation_guard.redact_text(self.project_evidence)[:PROJECT_MAX_CHARS],
+            "resume": compensation_guard.redact_text(self.resume),
+            "resume_passages": [compensation_guard.redact_text(text) for text in self.passages],
+            "project_evidence": compensation_guard.redact_text(self.project_evidence),
         }
 
 
-def _steers(passage: str) -> bool:
-    plain = unicodedata.normalize("NFKC", passage)
-    return bool(conversation_guardrails.inspect_answer(plain).violation or _ABOUT_THE_TEST.search(plain))
+class _Candidate:
+    """Everything a candidate wrote that one writer will read, collected in that
+    order, then screened as the one text it will be (`screen.steering`)."""
 
+    def __init__(self) -> None:
+        self.parts: list[tuple[str, str]] = []
+        self.dropped: set[int] = set()
 
-def screened(value: str) -> tuple[str, bool]:
-    """(what may reach a writer, whether anything was dropped).
+    def add(self, source: str, text: str) -> int:
+        self.parts.append((source, text))
+        return len(self.parts) - 1
 
-    Characters nobody can see are removed first, so they cannot split a word
-    the screen looks for. Then each sentence or line that reads like an
-    instruction is dropped, with its neighbour when only the two together do,
-    and the rest of the resume is kept.
-    """
-    passages = [p.strip() for p in _PASSAGE_END.split(invisible_text.scan_text(value).normalised_text) if p.strip()]
-    dropped = {n for n, passage in enumerate(passages) if _steers(passage)}
-    dropped |= {
-        m for n in range(len(passages) - 1) if not {n, n + 1} & dropped and _steers(f"{passages[n]} {passages[n + 1]}")
-        for m in (n, n + 1)
-    }
-    return "\n".join(p for n, p in enumerate(passages) if n not in dropped), bool(dropped)
+    def block(self, source: str, text: str, limit: int) -> list[int]:
+        """Cut to size before it is screened: a cut brings two texts together."""
+        return [self.add(source, piece) for piece in screen.pieces(compensation_guard.redact_text(text)[:limit])]
 
+    def fact(self, value: Any) -> list[int]:
+        """A parsed value: words or a number, never a structure."""
+        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+            return []
+        text = screen.visible(compensation_guard.redact_text(str(value)))[:FACT_MAX_CHARS].strip()
+        return [self.add("resume", text)] if text else []
 
-def _screened_values(value: Any, screen: Callable[[str], str]) -> Any:
-    """A parsed resume field with every string in it screened."""
-    if isinstance(value, str):
-        return screen(value)
-    if isinstance(value, dict):
-        return {key: _screened_values(item, screen) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_screened_values(item, screen) for item in value]
-    return value
+    def facts(self, rows: Any, keys: tuple[str, ...]) -> list[dict[str, list[int]]]:
+        kept = [row for row in rows if isinstance(row, dict)][:FACTS_MAX] if isinstance(rows, list) else []
+        return [{key: self.fact(row.get(key)) for key in keys} for row in kept]
+
+    def screen(self) -> list[str]:
+        """Decide what is dropped; returns the degradations to record."""
+        self.dropped = screen.steering([text for _, text in self.parts])
+        return [f"{source}:quarantined" for source in dict.fromkeys(self.parts[n][0] for n in sorted(self.dropped))]
+
+    def text(self, parts: list[int]) -> str:
+        return "\n".join(self.parts[n][1] for n in parts if n not in self.dropped)
+
+    def rows(self, rows: list[dict[str, list[int]]]) -> list[dict[str, str]]:
+        said = [{key: text for key, parts in row.items() if (text := self.text(parts))} for row in rows]
+        return [row for row in said if row]
 
 
 async def read_inputs(
@@ -176,36 +170,34 @@ async def read_personal(
     """The candidate side, through the typed evidence layer. A read that fails
     costs the paper that context, never the paper, and is recorded.
 
-    A resume and a project are files a candidate wrote, so all of it is screened
-    (`screened`) and what was dropped is recorded. The parsed facts are used
-    before the raw text, which is read only when nothing was parsed.
+    All of it is a file a candidate wrote, so it is screened as one text and what
+    was dropped is recorded. The parsed facts are used before the raw text,
+    which is read only when nothing was parsed.
     """
     degraded: list[str] = []
-
-    def _screen(source: str) -> Callable[[str], str]:
-        def screen(value: str) -> str:
-            kept, dropped = screened(value)
-            if dropped and f"{source}:quarantined" not in degraded:
-                degraded.append(f"{source}:quarantined")
-            return kept
-        return screen
-
-    resume, evidence = _screen("resume"), _screen("project_evidence")
     profile = await session.get(Profile, link.profile_id) if link.profile_id else None
     parsed = compensation_guard.strip_keys(dict((profile.parsed_fields_json if profile else None) or {}))
+    said = _Candidate()
+    history = said.facts(parsed.get("employment_history"), HISTORY_KEYS)
+    education = said.facts(parsed.get("education"), EDUCATION_KEYS)
+    listed = parsed.get("skills")
+    skills = [part for item in (listed if isinstance(listed, list) else [])[:SKILLS_MAX] for part in said.fact(item)]
+    raw: list[int] = []
+    if profile is not None and not said.parts:
+        raw = said.block("resume", profile.resume_text or "", RESUME_MAX_CHARS)
     projects = await evidence_retrieval.project_evidence_for_candidate(
         session, tenant_id=job.tenant_id, link_id=link.id, candidate_id=link.candidate_id
     )
     if projects.degraded:
         degraded.append(f"project_evidence:{projects.reason}")
-    passages: dict[uuid.UUID, str] = {}
+    passages: list[list[int]] = []
     if profile is not None:
         for skill in {slot.skill.id: slot.skill for slot in slots if slot.personal}.values():
             read = await evidence_retrieval.resume_passages_for_skill(
                 session, tenant_id=job.tenant_id, link_id=link.id, profile_id=profile.id, skill=skill
             )
             if read.text:
-                passages[skill.id] = resume(read.text)
+                passages.append(said.block("resume", read.text, RESUME_MAX_CHARS))
             if read.degraded:
                 degraded.append(f"resume_passages:{read.reason}")
     # Names only, to keep them OUT of every question. The evidence itself is
@@ -217,18 +209,18 @@ async def read_personal(
         str(item.get("name") or item.get("title") or "") if isinstance(item, dict) else ""
         for item in parsed.get("projects") or []
     ]
+    evidence = said.block("project_evidence", projects.text, PROJECT_MAX_CHARS)
+    degraded += said.screen()
     facts = {
-        key: _screened_values(parsed[key], resume)
-        for key in ("total_experience_years", "employment_history", "education", "skills") if parsed.get(key)
+        "employment_history": said.rows(history), "education": said.rows(education),
+        "skills": [text for part in skills if (text := said.text([part]))],
     }
-    text = json.dumps(facts, default=str, ensure_ascii=False) if facts else resume((profile.resume_text or "") if profile else "")
-    project_evidence = evidence(projects.text)
     return PersonalContext(
-        resume=text,
-        project_evidence=project_evidence,
+        resume=said.text(raw) if raw else json.dumps(facts, ensure_ascii=False) if any(facts.values()) else "",
+        project_evidence=said.text(evidence),
         project_names=tuple(dict.fromkeys(name.strip() for name in named if name.strip())),
         degraded=tuple(degraded),
-        passages=passages,
+        passages=tuple(text for parts in passages if (text := said.text(parts))),
     )
 
 

@@ -400,7 +400,7 @@ def test_the_module_source_carries_none_of_the_characters_it_detects() -> None:
     em dash stripper follows."""
     with open(invisible_text.__file__, "r", encoding="utf-8") as handle:
         body = handle.read()
-    assert not any(invisible_text._is_invisible(char) for char in body)
+    assert not any(invisible_text.is_invisible(char) for char in body)
 
 
 def test_every_ceiling_is_a_named_field_rather_than_a_literal() -> None:

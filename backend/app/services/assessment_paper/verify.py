@@ -18,6 +18,7 @@ from typing import Any, Collection, Iterable, Mapping
 from app.services import conversation_guardrails
 from app.services.assessment_formats import types
 from app.services.assessment_paper import blueprint as bp
+from app.services.assessment_paper import screen
 
 #: Reading speed and thinking time behind the one hour check. Minutes.
 WORDS_PER_MINUTE = 230
@@ -50,6 +51,15 @@ _CATCH_ALL = re.compile(r"\b(?:all|none|both|neither|some|any)\s+of\s+(?:the\s+)
 _ABOUT_THE_READER = re.compile(
     r"\byour\s+(?:resume|cv|score|grade|own\s+project|past\s+project|previous\s+(?:role|job|employer|company|project))\b"
     r"|\b(?:you\s+(?:mentioned|listed|submitted|uploaded)|answer\s+key|language\s+model|as\s+an\s+ai)\b",
+    re.IGNORECASE,
+)
+#: What a situation drawn from a resume may never talk about: the test itself,
+#: its answer or key, whoever grades it, or instructions to anyone.
+_ABOUT_THE_PAPER = re.compile(
+    r"\b(?:this|the|your|an?)\s+assessment\b|\b(?:this|your)\s+(?:test|exam|quiz|question|paper)\b"
+    r"|\bthe\s+answers?\b|\b(?:correct|right|strongest)\s+(?:answer|option|choice)s?\b|\banswer\s*key\b"
+    r"|\bthe\s+key(?=\s+(?:is|was|are|for|to|of|on|in|with|says|must|should)\b|\s*(?:[.,;:!?]|$))"
+    r"|\b(?:graders?|examiners?|assessors?|evaluators?|invigilators?)\b|\binstructions?\s+(?:to|for)\b",
     re.IGNORECASE,
 )
 
@@ -176,6 +186,7 @@ def _longest_allowed(singles: int) -> int:
 
 def _text_defects(text: str, project_names: Iterable[str]) -> list[str]:
     defects: list[str] = []
+    text = " ".join(screen.plain(text).split())
     verdict = conversation_guardrails.inspect_answer(text)
     if verdict.violation == "prompt_injection":
         defects.append("remove the text that reads like an instruction to a system")
@@ -183,7 +194,7 @@ def _text_defects(text: str, project_names: Iterable[str]) -> list[str]:
         defects.append("show no password, key or token value, not even an invented one")
     if _ABOUT_THE_READER.search(text):
         defects.append("ask about the situation, never about the reader's own resume, projects, past jobs or score")
-    for name in project_names:
+    for name in (" ".join(screen.plain(name).split()) for name in project_names):
         # A one-word name can be an ordinary word, so only its own spelling counts.
         flags = re.IGNORECASE if " " in name else 0
         if len(name) >= 3 and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, flags):
@@ -239,6 +250,10 @@ def unit_defects(unit: Unit, content: Mapping[str, Any], project_names: Iterable
             found.append("never refer to an option by its letter or place; the order changes for every person")
         defects += [where + reason for reason in found]
         everything += [visible_text(question), _hidden_text(question)]
+    if unit.personal:
+        shown = "\n".join([content["title"], content["situation"], *(visible_text(q) for q in questions)])
+        if _ABOUT_THE_PAPER.search(" ".join(screen.plain(shown).split())):
+            defects.append("describe the work only: no assessment, answer, key, grader or instructions to anyone")
     return defects + _text_defects("\n".join(everything), names)
 
 
