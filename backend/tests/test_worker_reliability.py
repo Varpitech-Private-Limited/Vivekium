@@ -241,7 +241,7 @@ async def test_an_analysis_that_starts_before_scoring_lets_go_is_written(
     world, monkeypatch
 ) -> None:
     link = await _locked_application(world)
-    monkeypatch.setattr(llm_router, "invoke_llm", vh.Model(long_drafts=0))
+    monkeypatch.setattr(llm_router, "invoke_llm", vh.Model(short_drafts=0))
     async with locks.lease(locks.SCORING, link) as scoring:
         assert scoring
         await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
@@ -250,7 +250,7 @@ async def test_an_analysis_that_starts_before_scoring_lets_go_is_written(
 
 async def test_a_settings_change_during_a_run_still_gets_its_analysis(world, monkeypatch) -> None:
     link = await _locked_application(world)
-    model = vh.Model(long_drafts=0)
+    model = vh.Model(short_drafts=0)
     changed: list[bool] = []
 
     async def change_then_answer(*args, **kwargs):
@@ -277,12 +277,12 @@ async def test_a_settings_change_during_a_run_still_gets_its_analysis(world, mon
 
 async def test_a_duplicate_run_for_the_same_version_pays_for_nothing(world, monkeypatch) -> None:
     link = await _locked_application(world)
-    model = vh.Model(long_drafts=0)
+    model = vh.Model(short_drafts=0)
     monkeypatch.setattr(llm_router, "invoke_llm", model)
     async with locks.lease(locks.VHINT, f"{link}:1") as held:
         assert held
         await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
-    assert model.writes == 0 and await _versions(link) == []
+    assert model.writes == {} and await _versions(link) == []
 
 
 # -- One BGV inquiry is sent once ----------------------------------------------
