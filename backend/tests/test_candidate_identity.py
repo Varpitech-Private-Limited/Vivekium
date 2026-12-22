@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Request, Response
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -86,6 +86,7 @@ async def _sign_in(factory, identity: FirebaseIdentity, monkeypatch):
     async with factory() as session:
         async with superadmin_scope(session):
             return await firebase_session(
+                Request({"type": "http", "headers": []}),
                 FirebaseSessionIn(
                     id_token="t" * 40,
                     captcha_purpose="candidate_login",
