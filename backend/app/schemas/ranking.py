@@ -63,6 +63,9 @@ class EvidenceTagOut(BaseModel):
 
     text: str
     polarity: Literal["positive", "negative"]
+    #: Which of the job's lists the skill is on. Null for a phrase the check
+    #: wrote about experience, role fit or a company need.
+    skill_group: Literal["must_have", "nice_to_have"] | None = None
     shown_in_row: bool = False
 
 
@@ -94,14 +97,14 @@ class RankedCandidateOut(BaseModel):
     # ── Reports ──────────────────────────────────────────────────────────────
     has_report: bool = False
     report_ready_at: datetime | None = None
-    #: The assessment mode and video words (`assessment_mode`,
-    #: `assessment_mode_label`, `video_status`) and the table's "Assessment"
-    #: column went in the stage 3 final sweeps: one assessment mode is left,
-    #: so the mode word told a recruiter nothing, and the recording is
-    #: reached from the report's own video section (`api/videos`), which
-    #: still carries both words.
     vhint_report_status: str = "Not available"
+    #: Why there is no report to open yet, in one sentence. Null once there is.
+    vhint_report_detail: str | None = None
     proctoring_report_status: str = "Not available"
+    #: The recording, in the words `GET /videos/links/{link_id}` answers with,
+    #: so every row's Video button says what opening it will find.
+    video_status: str = "No recording"
+    video_status_detail: str = ""
 
     # ── Type of procurement ──────────────────────────────────────────────────
     #: applied | sourced | databank. Display only: all three are parsed,

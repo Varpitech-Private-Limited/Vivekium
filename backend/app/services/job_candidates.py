@@ -427,6 +427,8 @@ async def ranked_candidates(
                     -- The conversation's status, for the V-HINT Analysis word.
                     -- METADATA ONLY: rows, never S3, never media work.
                     sess.status             AS conversation_status,
+                    vid.status              AS video_recording_status,
+                    vid.media_deleted_at    AS video_media_deleted_at,
                     EXISTS (
                         SELECT 1 FROM proctoring_reports pr
                         JOIN proctoring_sessions psess
@@ -467,6 +469,13 @@ async def ranked_candidates(
                     ORDER BY ac.created_at DESC, ac.id DESC
                     LIMIT 1
                 ) sess ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT vr.status, vr.media_deleted_at
+                    FROM video_recordings vr
+                    WHERE vr.job_candidate_link_id = l.id
+                    ORDER BY vr.created_at DESC, vr.id DESC
+                    LIMIT 1
+                ) vid ON TRUE
                 WHERE l.job_id = :job_id {archived_filter} {age_filter} {arrival}
                 ORDER BY {ranking.order_by_sql() if grades_visible else _ARRIVAL_ORDER}
                 LIMIT :limit OFFSET :offset
@@ -532,6 +541,14 @@ def _row_payload(
         statuses=list(row.get("bgv_statuses") or []),
     )
     source_type = row["source_type"] or SOURCE_TYPE_APPLIED
+    vhint_status = video_access.vhint_status_word(
+        has_report=row["report_id"] is not None,
+        conversation_status=row.get("conversation_status"),
+    )
+    media_deleted = row.get("video_media_deleted_at") is not None
+    video_status = video_access.video_status_word(
+        row.get("video_recording_status"), media_deleted=media_deleted
+    )
     validation = row.get("validation") if isinstance(row.get("validation"), dict) else None
     return {
         "link_id": row["link_id"],
@@ -577,10 +594,13 @@ def _row_payload(
         "report_ready_at": row["report_ready_at"],
         # Report availability words, derived server-side from row presence
         # alone. `.get()` rather than indexing: the absent-key state IS the
-        # honest empty state. The mode and video words left this table in the
-        # stage 3 final sweeps (see `schemas/ranking.py`).
-        "vhint_report_status": video_access.vhint_status_word(
-            has_report=row["report_id"] is not None,
+        # honest empty state.
+        "vhint_report_status": vhint_status,
+        "vhint_report_detail": video_access.VHINT_STATUS_DETAIL[vhint_status],
+        "video_status": video_status,
+        "video_status_detail": video_access.video_status_detail(
+            video_status,
+            media_deleted=media_deleted,
             conversation_status=row.get("conversation_status"),
         ),
         "proctoring_report_status": video_access.proctoring_status_word(
