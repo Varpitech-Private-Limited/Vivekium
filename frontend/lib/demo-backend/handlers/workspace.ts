@@ -84,7 +84,7 @@ route("GET", "/companies/me/staff/audit", ({ query }) => {
   need(viewer, "view_staff_audit", "Your role cannot read the team's history.");
   const offset = Math.max(0, Number(query.get("offset") ?? 0) || 0);
   const rows = getState()
-    .audit.filter((entry) => entry.team && entry.companyId === viewer.companyId)
+    .audit.filter((entry) => entry.companyId === viewer.companyId)
     .sort((a, b) => b.at.localeCompare(a.at));
   return {
     entries: rows.slice(offset, offset + 25).map((entry) => ({

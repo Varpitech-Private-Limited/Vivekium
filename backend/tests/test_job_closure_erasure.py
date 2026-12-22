@@ -197,6 +197,16 @@ async def _seed(session, w: _World) -> None:
         {"i": str(uuid.uuid4()), "t": str(w.tenant), "c": str(w.candidate),
          "conv": str(w.subject_conversation), "l": str(w.subject_link)},
     )
+    # A case situation can be drawn from the resume, so it goes with the job.
+    for link in (w.subject_link, w.control_link):
+        await session.execute(
+            text(
+                "INSERT INTO assessment_cases (id, tenant_id, job_candidate_link_id, "
+                "ordinal, title, situation) VALUES (:i, :t, :l, 1, 'Case', 'Situation')"
+            ),
+            {"i": str(uuid.uuid4()), "t": str(w.tenant), "l": str(link)},
+        )
+
     # The recording ROW, which cascades from the conversation. It is seeded
     # here to pin the foreign key that decides the purge ORDER: this row is
     # the only thing in the database naming the S3 object, so a caller that
@@ -260,6 +270,10 @@ async def _counts(session, w: _World) -> dict[str, tuple[int, int]]:
         "chunks": await _pair(
             "SELECT COUNT(*) FROM context_chunks "
             "WHERE source_type = 'assessment' AND source_id = :x",
+            w.subject_link, w.control_link,
+        ),
+        "cases": await _pair(
+            "SELECT COUNT(*) FROM assessment_cases WHERE job_candidate_link_id = :x",
             w.subject_link, w.control_link,
         ),
         "links": await _pair(
@@ -334,6 +348,7 @@ def test_closure_erasure_deletes_the_subject_and_only_the_subject() -> None:
     receipt, after = _run(_flow)
 
     # The subject job's assessment artifacts are GONE, cascades included.
+    assert after["cases"] == (0, 1)
     assert after["reports"][0] == 0
     assert after["conversations"][0] == 0
     assert after["messages"][0] == 0

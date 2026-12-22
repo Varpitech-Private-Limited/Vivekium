@@ -8,9 +8,6 @@ import { CAPABILITIES, findStaff, holds } from "@/lib/demo-sim/workspace";
 
 const KEY = "vivekium-demo-who";
 
-/** What a Business Development member holds, as the server grants it. */
-const BD_CAPABILITIES: Capability[] = ["manage_bd_leads", "view_bd_customers", "use_ai_reach"];
-
 export interface DemoWho {
   portal: Portal;
   personaId: string;
@@ -38,8 +35,6 @@ export function signOut(): void {
 export const HOME: Record<Portal, string> = {
   candidate: "/portal",
   company: "/org",
-  bd: "/bd",
-  provider: "/admin",
 };
 
 /** The user and capabilities GET /auth/me returns for the person signed in. */
@@ -64,11 +59,7 @@ export function sessionUser(state: DemoState = getState()): { user: User; capabi
       capabilities: CAPABILITIES.filter((capability) => holds(member, capability)),
     };
   }
-  const role: Role = who.portal === "candidate" ? "candidate" : who.portal === "bd" ? "bd" : "super_admin";
-  return {
-    user: { ...base, role, tenant_id: null, workspace_name: persona.organisation },
-    capabilities: who.portal === "provider" ? ["*"] : who.portal === "bd" ? BD_CAPABILITIES : [],
-  };
+  return { user: { ...base, role: "candidate", tenant_id: null, workspace_name: persona.organisation }, capabilities: [] };
 }
 
 /** The signed-in persona id, or a 401 for the page to handle as the product does. */

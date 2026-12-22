@@ -12,6 +12,7 @@ import { GRADES, PARAMETERS, type Application, type Candidate, type DemoState, t
 import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
 import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/types";
 import { file, refuse, route } from "../router";
+import { videoState } from "./candidate-misc";
 import { jobsFor, now, onJob, permissionsOn, reaches } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
@@ -182,7 +183,10 @@ function rowOf(s: DemoState, job: Job, app: Application) {
   const old = Boolean(setup.renewedAt && app.appliedAt < setup.renewedAt);
   const ran = s.hiring.matchRuns?.[job.id];
   const bgv = bgvOf(s, app.candidateId).status;
-  const must = setup.skills.must;
+  const { must, nice } = setup.skills;
+  const listOf = (skill: string) => (must.includes(skill) ? "must_have" : nice.includes(skill) ? "nice_to_have" : null);
+  const video = videoState(app);
+  const reportWord = report && !withheld ? "Available" : app.assessment.status === "complete" && !withheld ? "Processing" : "Not available";
   const ready = report ? (app.history.find((item) => item.stage === "Decision")?.at ?? null) : null;
   return {
     link_id: app.id,
@@ -217,8 +221,8 @@ function rowOf(s: DemoState, job: Job, app: Application) {
     evidence_tags: match
       ? [
           ...match.shown.map((text) => ({ text, polarity: "positive" as const })),
-          ...must.filter((skill) => !match.shown.includes(skill)).map((text) => ({ text: `No evidence of ${text}`, polarity: "negative" as const })),
-        ].map((tag, index) => ({ ...tag, shown_in_row: index < 3 }))
+          ...must.filter((skill) => !match.shown.includes(skill)).map((text) => ({ text, polarity: "negative" as const })),
+        ].map((tag, index) => ({ ...tag, skill_group: listOf(tag.text), shown_in_row: index < 3 }))
       : [],
     provenance: match
       ? ["Resume check against the job's Must-have skills.", ...(report ? ["The Tatva Assessment is complete, and its V-HINT Analysis is part of the ranking."] : [])]
@@ -230,7 +234,17 @@ function rowOf(s: DemoState, job: Job, app: Application) {
       { key: "work_mode", question: "Which work mode do you prefer?", answer: profile?.preferences.workMode || null, group: "Application" },
       { key: "verification", question: "May we verify your previous employment?", answer: profile?.preferences.verification || null, group: "Application" },
     ],
-    vhint_report_status: report && !withheld ? "Available" : app.assessment.status === "in progress" ? "Processing" : "Not available",
+    vhint_report_status: reportWord,
+    vhint_report_detail:
+      reportWord === "Available"
+        ? null
+        : withheld
+          ? "This job is closed, so its V-HINT Analysis is no longer available."
+          : reportWord === "Processing"
+            ? "The assessment is finished. The V-HINT Analysis is being written."
+            : "The candidate has not completed the assessment yet.",
+    video_status: video.word,
+    video_status_detail: video.detail,
     proctoring_report_status: report && !withheld ? "Available" : app.assessment.status === "in progress" ? "Processing" : "Not available",
     ctc_match_label: null,
     notice_period_label: NOTICE[profile?.preferences.noticePeriod ?? ""] ?? null,

@@ -88,7 +88,7 @@ describe("the candidate sign-in page", () => {
     render(<LoginPageFlow />);
     expect(screen.queryByLabelText("Security check")).toBeNull();
     expect(screen.getByRole("button", { name: /continue with google/i })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /^Client/ }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: /^Company/ }).getAttribute("href")).toBe(
       "/company/login",
     );
     await signIn();
@@ -128,11 +128,12 @@ describe("the candidate sign-in page", () => {
     expect(screen.getByRole("link", { name: "Create one" }).getAttribute("href")).toBe("/register");
   });
 
-  it("uses the Vivekium Staff purpose behind ?portal=staff, with no Google", async () => {
+  it("signs staff in from their own page, with no Google and no other way in", async () => {
     serve();
-    navigation.params = new URLSearchParams("portal=staff");
-    render(<LoginPageFlow />);
+    render(<LoginFlow surface="staff" />);
     expect(screen.queryByRole("button", { name: /continue with google/i })).toBeNull();
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.queryByRole("link", { name: /register|create/i })).toBeNull();
     await signIn();
     expect(http.apiPost).toHaveBeenCalledWith("/auth/firebase/session", {
       id_token: "id-token",
@@ -140,12 +141,15 @@ describe("the candidate sign-in page", () => {
     });
   });
 
-  it("offers exactly three ways in: Varpitech, Client and Candidate", () => {
+  it("offers exactly two ways in, Company and Candidate, whatever the address asks for", () => {
+    navigation.params = new URLSearchParams("portal=staff");
     render(<LoginPageFlow />);
+    // The retired staff address is the candidate page, Google included.
+    expect(screen.getByRole("button", { name: /continue with google/i })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/varpitech|staff|admin|provider|business development/i);
     const ways = within(screen.getByRole("navigation", { name: "Choose how you sign in" })).getAllByRole("link");
     expect(ways.map((link) => [link.querySelector("span")?.textContent, link.getAttribute("href")])).toEqual([
-      ["Varpitech", "/login?portal=staff"],
-      ["Client", "/company/login"],
+      ["Company", "/company/login"],
       ["Candidate", "/login"],
     ]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Login to Vivekium");

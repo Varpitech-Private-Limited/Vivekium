@@ -3290,13 +3290,13 @@ def notify_support_message(thread_id: str, message_id: str):
             if message.author_side == SIDE_STAFF:
                 recipients = await _support_customer_recipients(session, thread)
                 template = "support_reply_to_customer"
-                url = f"{get_settings().frontend_url}/org/support/{thread.id}"
+                url = f"{get_settings().frontend_url.rstrip('/')}/org/support"
             else:
                 recipients = await _support_staff_recipients(
                     session, rbac, User, HANDLE_SUPPORT_THREADS
                 )
                 template = "support_message_for_staff"
-                url = f"{get_settings().frontend_url}/admin/support/{thread.id}"
+                url = f"{get_settings().admin_url.rstrip('/')}/admin/support"
 
             notified = 0
             skipped = 0

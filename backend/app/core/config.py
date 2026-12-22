@@ -1213,6 +1213,11 @@ class Settings(BaseSettings):
         return self
     frontend_url: str = "http://localhost:3000"
 
+    # Where Vivekium's own staff sign in and work (/admin and /bd). Their
+    # sessions are accepted on this host only, and nobody else's are
+    # (app/core/admin_host.py). Links in staff emails open here.
+    admin_url: str = "http://admin.localhost:3000"
+
     # Platform Owner  -  the ONLY identity permitted to hold the owner
     # (super_admin) role. Enforced in the API layer, not just seed/UI.
     owner_email: str = "manjuchro@gmail.com"

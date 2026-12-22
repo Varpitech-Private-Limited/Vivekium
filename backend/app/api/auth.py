@@ -30,6 +30,7 @@ from app.api.deps import (
     read_auth_cookie,
     set_auth_cookies,
 )
+from app.core.admin_host import wrong_host
 from app.core.config import get_settings
 from app.core.db import get_identity_session, tenant_scope, superadmin_scope
 from app.core.security import (
@@ -147,6 +148,12 @@ def _filter_portal(users: list[User], portal: str | None) -> list[User]:
         return users
     allowed = PORTAL_ROLES[portal]
     return [user for user in users if user.role in allowed]
+
+
+def _refuse_wrong_host(request: Request, audience: str) -> None:
+    """Staff sign in on the admin host only, and nobody else does there."""
+    if wrong_host(request.headers, audience):
+        raise HTTPException(status_code=403, detail="This sign-in is not available here.")
 
 
 def _is_owner_email(email: str | None, owner_email: str) -> bool:
@@ -278,6 +285,7 @@ async def _finalize_single(
     dependencies=[Depends(rate_limit("auth_exchange", limit=20, window=60))],
 )
 async def firebase_session(
+    request: Request,
     body: FirebaseSessionIn,
     response: Response,
     session: AsyncSession = Depends(get_identity_session, scope="function"),
@@ -309,6 +317,7 @@ async def firebase_session(
     Every failure is a clean 400/401/403/409/422/503, never a 500.
     """
     portal = EXCHANGE_PURPOSE_PORTAL[body.captcha_purpose]
+    _refuse_wrong_host(request, AUDIENCE_OWNER if portal == "staff" else AUDIENCE_ORG)
     settings = get_settings()
     # `firebase_admin`'s client is SYNCHRONOUS and `check_revoked=True`
     # forces a network round trip to the Firebase Admin API on every
@@ -526,6 +535,7 @@ def _prefer_client(users: list[User]) -> User:
     dependencies=[Depends(rate_limit("demo_session", limit=20, window=60))],
 )
 async def demo_session(
+    request: Request,
     body: DemoSessionIn,
     response: Response,
     session: AsyncSession = Depends(get_identity_session, scope="function"),
@@ -540,6 +550,7 @@ async def demo_session(
     company registration.
     """
     demo_access.require_enabled()
+    _refuse_wrong_host(request, AUDIENCE_OWNER if body.portal == "staff" else AUDIENCE_ORG)
     email = _normal_email(body.email)
     settings = get_settings()
     if _is_owner_email(email, settings.owner_email):
@@ -659,6 +670,7 @@ def _context_out(ctx: login_context.LoginContext) -> ContextOut:
 
 @router.post("/workspaces", response_model=SessionOut)
 async def available_workspaces(
+    request: Request,
     current: CurrentUser = Depends(get_current_any),
     session: AsyncSession = Depends(get_identity_session, scope="function"),
 ) -> SessionOut:
@@ -684,6 +696,11 @@ async def available_workspaces(
         await login_context.find_users(session, identifier),
         owner_email=get_settings().owner_email,
     )
+    # A workspace this host cannot open is not offered.
+    eligible = [
+        user for user in eligible
+        if not wrong_host(request.headers, audience_for_role(user.role))
+    ]
     # A company still onboarding is never offered (services/company_onboarding).
     eligible = await company_onboarding.without_onboarding(session, eligible)
     contexts = await login_context.build_contexts(session, eligible)
@@ -700,6 +717,7 @@ async def available_workspaces(
 
 @router.post("/select-context", response_model=SessionOut)
 async def select_context(
+    request: Request,
     body: SelectContextIn,
     response: Response,
     session: AsyncSession = Depends(get_identity_session, scope="function"),
@@ -711,6 +729,7 @@ async def select_context(
     # (services/company_onboarding).
     chosen = await session.get(User, body.user_id)
     if chosen is not None:
+        _refuse_wrong_host(request, audience_for_role(chosen.role))
         await company_onboarding.without_onboarding(session, [chosen])
     try:
         result = await login_context.select_context(
@@ -811,6 +830,8 @@ async def refresh(
         except pyjwt.PyJWTError:
             return _dead_session("Invalid refresh token")
     if payload is None or payload.get("type") != "refresh" or not payload.get("sid") or not payload.get("jti"):
+        return _dead_session("Invalid refresh token")
+    if wrong_host(request.headers, payload["aud"]):
         return _dead_session("Invalid refresh token")
 
     user = await session.get(User, uuid.UUID(payload["sub"]))

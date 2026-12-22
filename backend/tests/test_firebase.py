@@ -32,7 +32,7 @@ from app.schemas.auth import FirebaseSessionIn, SelectContextIn
 from app.services import firebase_auth
 from app.services.login_context import decode_context_token
 from app.services.firebase_auth import FirebaseIdentity, assert_provider_allowed
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Request, Response
 
 
 
@@ -137,7 +137,7 @@ async def _call(
         id_token="t" * 40,
         captcha_purpose=purpose,
     )
-    out = await firebase_session(body, response, session)
+    out = await firebase_session(Request({"type": "http", "headers": []}), body, response, session)
     return response, out
 
 
@@ -319,6 +319,7 @@ async def test_multi_context_returns_chooser_then_select_issues_cookies() -> Non
         async with factory() as session:
             sel_response = Response()
             sel = await select_context(
+                Request({"type": "http", "headers": []}),
                 SelectContextIn(context_token=out.context_token, user_id=pick),
                 sel_response, session,
             )
@@ -331,6 +332,7 @@ async def test_multi_context_returns_chooser_then_select_issues_cookies() -> Non
         # token records the previous context for the selection audit trail.
         async with factory() as session:
             choices = await available_workspaces(
+                Request({"type": "http", "headers": []}),
                 CurrentUser(
                     user_id=pick,
                     tenant_id=ta,
