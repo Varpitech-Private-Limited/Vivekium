@@ -120,16 +120,15 @@ async def claim(
     ).scalars())
     await _count_use(session, free, limit)
     return {
-        unit.key: (taken[unit.key].id, _placed(unit, taken[unit.key].content_json))
+        unit.key: (taken[unit.key].id, _shuffled(taken[unit.key].content_json))
         for unit in units if unit.key in taken and taken[unit.key].id in free
     }
 
 
-def _placed(unit: Unit, content: Mapping[str, Any]) -> dict[str, Any]:
-    """A bank item as it stands on this paper: options lettered for its place."""
+def _shuffled(content: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "title": content["title"], "situation": content["situation"],
-        "questions": [writing.arrange(q, slot.number) for slot, q in zip(unit.slots, content["questions"])],
+        "questions": [writing.arrange(question) for question in content["questions"]],
     }
 
 

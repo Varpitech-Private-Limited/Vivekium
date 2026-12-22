@@ -24,7 +24,7 @@ from dataclasses import dataclass
 
 from app.services.assessment_contract import AssessmentContract, ContractSkill
 from app.services.assessment_paper import blueprint as bp
-from app.services.assessment_paper import generation, verify
+from app.services.assessment_paper import generation, verify, writing
 from app.services.assessment_paper.inputs import PaperInputs, PersonalContext
 
 
@@ -149,12 +149,13 @@ async def write_paper(role: Role) -> dict:
         return None
 
     await generation.fill(None, draft, inputs, personal, [], after_round=_nothing_to_keep)
+    paper = writing.sealed(draft.units, draft.filled)
     return {
         "role": role.title, "level": role.level,
-        "checks": verify.checks(blueprint, slots, draft.filled, project_names=personal.project_names),
+        "checks": verify.checks(blueprint, slots, paper, project_names=personal.project_names),
         "rounds": draft.rounds, "seconds": round(time.monotonic() - started),
         "reading_minutes": round(verify.minutes(draft.filled)),
-        "missing": [unit.key for unit in draft.missing], "redone": draft.degraded, "paper": draft.filled,
+        "missing": [unit.key for unit in draft.missing], "redone": draft.degraded, "paper": paper,
     }
 
 
@@ -164,7 +165,7 @@ async def run(roles: tuple[Role, ...], out: pathlib.Path) -> bool:
     for role in roles:
         result = await write_paper(role)
         name = bp.skill_key(f"{role.level} {role.title}").replace(" ", "-")
-        (out / f"{name}.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+        (out / f"{name}.json").write_text(json.dumps(result, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
         failed = [check for check, passed in result["checks"].items() if not passed]
         sound = sound and not failed
         print(f"{'PASS' if not failed else 'FAIL'}  {role.level}, {role.title}")

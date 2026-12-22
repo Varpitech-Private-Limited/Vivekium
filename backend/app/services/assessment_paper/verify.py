@@ -8,10 +8,12 @@ A defect is a sentence the writer is given back, so each one says what to change
 """
 from __future__ import annotations
 
+import math
+import random
 import re
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping
+from typing import Any, Collection, Iterable, Mapping
 
 from app.services import conversation_guardrails
 from app.services.assessment_formats import types
@@ -21,16 +23,19 @@ from app.services.assessment_paper import blueprint as bp
 WORDS_PER_MINUTE = 230
 THINK_MINUTES = {types.MCQ_SINGLE: 0.5, types.MCQ_MULTI: 0.6, types.CASE_SINGLE: 0.5, types.CODING: 9.0}
 CODE_MINUTES = 0.5
+SINGLE_ANSWER = frozenset({types.MCQ_SINGLE, types.CASE_SINGLE})
 PAPER_MINUTES = 60
 
 #: Two questions sharing this much of their words are the same question.
 SAME_QUESTION = 0.6
-#: The right option stands out as the longest when it is this many characters
-#: longer than every other. Allowed on one slot in four, which is chance.
+#: The options of one question may differ this much in length: few enough
+#: characters to go unnoticed, or the longest this many times the shortest. The
+#: rule never looks at which option is right, or it would itself be a clue.
+LENGTH_SLACK, LENGTH_SPREAD = 25, 1.5
+#: The right option stands out when it is this many characters longer than
+#: every other. Chance is one question in four; the paper's limit is above it.
 STANDS_OUT = 10
 LONGEST_KEY_SHARE = 0.4
-#: Across a paper, how often the right option may sit in one place.
-ONE_PLACE_SHARE = 0.45
 
 _WORD = re.compile(r"[a-z0-9]+")
 _STOP = frozenset(
@@ -124,11 +129,14 @@ def same_question(left: str, right: str) -> bool:
 # ── One unit ─────────────────────────────────────────────────────────────────
 
 
-def right_may_be_longest(slot: bp.Slot) -> bool:
-    return slot.number % 4 == 0
+def longest_draw(units: Iterable[Unit]) -> frozenset[int]:
+    """The question numbers whose right option is to be the longest: one single
+    answer question in four, drawn at random so no number gives it away."""
+    singles = [slot.number for unit in units for slot in unit.slots if slot.question_type in SINGLE_ANSWER]
+    return frozenset(random.SystemRandom().sample(singles, len(singles) // 4))
 
 
-def _right_is_longest(question: Mapping[str, Any]) -> bool:
+def right_is_longest(question: Mapping[str, Any]) -> bool:
     """Whether the ONE right option is visibly the longest."""
     right = key_ids(question)
     if len(right) != 1:
@@ -137,21 +145,33 @@ def _right_is_longest(question: Mapping[str, Any]) -> bool:
     return keyed > STANDS_OUT + max(len(o["text"]) for o in question["payload"]["options"] if o["id"] not in right)
 
 
-def _length_defects(options: list[dict[str, Any]], right: set[str]) -> list[str]:
-    """Length must never give the answer away, in either direction."""
-    sizes = {o["id"]: len(o["text"]) for o in options}
-    if max(sizes.values()) - min(sizes.values()) <= 25:
+def _length_defects(options: list[dict[str, Any]]) -> list[str]:
+    sizes = [len(option["text"]) for option in options]
+    if max(sizes) - min(sizes) <= LENGTH_SLACK or max(sizes) <= LENGTH_SPREAD * min(sizes):
         return []
-    if max(sizes.values()) > 2.2 * min(sizes.values()):
-        return ["write the options at a similar length; the longest is more than twice the shortest"]
-    keyed = [size for option, size in sizes.items() if option in right]
-    others = [size for option, size in sizes.items() if option not in right]
-    ratio = (sum(keyed) / len(keyed)) / (sum(others) / len(others))
-    if ratio > 1.35:
-        return ["the right option is clearly longer than the others; shorten it or fill out the others"]
-    if ratio < 0.65:
-        return ["the right option is clearly shorter than the others; even them out"]
-    return []
+    return ["write the options at a similar length; the longest is far longer than the shortest"]
+
+
+def longest_defects(unit: Unit, content: Mapping[str, Any], longest: Collection[int]) -> list[str]:
+    """Where the right option is the longest on a question not drawn for it."""
+    return [
+        (f"question {slot.part}: " if len(unit.slots) > 1 else "")
+        + "the right option is the longest; make one of the wrong options longer than it"
+        for slot, question in zip(unit.slots, content["questions"])
+        if slot.number not in longest and right_is_longest(question)
+    ]
+
+
+def too_often_longest(units: Iterable[Unit], filled: Mapping[str, Mapping[str, Any]]) -> str | None:
+    """A unit to replace when bank questions have pushed the paper over its
+    limit, drawn at random among those whose right option is the longest."""
+    allowed = _longest_allowed(sum(slot.question_type in SINGLE_ANSWER for unit in units for slot in unit.slots))
+    found = [key for key, content in filled.items() for q in content["questions"] if right_is_longest(q)]
+    return random.SystemRandom().choice(found) if len(found) > allowed else None
+
+
+def _longest_allowed(singles: int) -> int:
+    return math.floor(singles * LONGEST_KEY_SHARE)
 
 
 def _text_defects(text: str, project_names: Iterable[str]) -> list[str]:
@@ -208,9 +228,7 @@ def unit_defects(unit: Unit, content: Mapping[str, Any], project_names: Iterable
                 found.append("keep every option under 50 words")
             if any(_CATCH_ALL.search(o["text"]) for o in options):
                 found.append("never use an option such as 'all of the above'")
-            found += _length_defects(options, key_ids(question))
-            if _right_is_longest(question) and not right_may_be_longest(slot):
-                found.append("the right option is the longest; make one of the wrong options longer than it")
+            found += _length_defects(options)
             if not payload.get("explanation"):
                 found.append("explain why the right answer is right")
         if slot.shows_code != bool(payload.get("code")):
@@ -336,9 +354,9 @@ def checks(
     project_names: Iterable[str] = (),
     seen: Iterable[str] = (),
 ) -> dict[str, bool]:
-    """The finished paper against design section 6. All True, or it is not a
-    paper: `generation` refuses to save one with a False, and the harness and
-    the sample script print the same table."""
+    """The finished paper, as `writing.sealed` will show it, against design
+    section 6. All True, or it is not a paper: `generation` refuses to save one
+    with a False, and the harness and the sample script print the same table."""
     units = units_of(slots)
     questions = [question for content in filled.values() for question in content["questions"]]
     sections = Counter(slot.section for unit in units if unit.key in filled for slot in unit.slots)
@@ -348,7 +366,7 @@ def checks(
         for q in questions if len(key_ids(q)) == 1
     )
     singles = sum(places.values())
-    longest = sum(_right_is_longest(q) for q in questions)
+    longest = sum(right_is_longest(q) for q in questions)
     names = tuple(project_names)
     return {
         "exact_counts": len(filled) == len(units) and sections == Counter({
@@ -363,7 +381,7 @@ def checks(
             unit_defects(unit, filled[unit.key], names) for unit in units if unit.key in filled
         ),
         "no_repeats": not paper_defects(filled, replaceable=(), seen=seen),
-        "length_is_no_clue": longest <= singles * LONGEST_KEY_SHARE,
-        "place_is_no_clue": max(places.values(), default=0) <= max(1, singles * ONE_PLACE_SHARE),
+        "length_is_no_clue": longest <= _longest_allowed(singles),
+        "place_is_no_clue": max(places.values(), default=0) <= math.ceil(singles / 4),
         "fits_the_hour": minutes(filled) <= PAPER_MINUTES,
     }

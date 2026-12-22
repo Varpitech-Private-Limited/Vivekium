@@ -81,6 +81,11 @@ class Draft:
     revisions: dict[str, Revision] = field(default_factory=dict)
     degraded: list[str] = field(default_factory=list)
     rounds: int = 0
+    #: Questions whose right option is to be the longest. Drawn for this run.
+    longest: frozenset[int] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.longest = verify.longest_draw(self.units)
 
     @property
     def missing(self) -> list[Unit]:
@@ -152,8 +157,9 @@ async def generate_candidate_questions(
         raise PaperIncomplete(
             f"{len(draft.missing)} parts of the paper were not confirmed after {draft.rounds} rounds"
         )
+    paper = writing.sealed(draft.units, draft.filled)
     results = verify.checks(
-        blueprint, slots, draft.filled, project_names=personal.project_names, seen=seen
+        blueprint, slots, paper, project_names=personal.project_names, seen=seen
     )
     if not all(results.values()):
         # The parts are sound and the whole is not. Try again starts clean.
@@ -161,7 +167,7 @@ async def generate_candidate_questions(
         raise PaperIncomplete(
             "the finished paper failed: " + ", ".join(name for name, passed in results.items() if not passed)
         )
-    return await _save(session, job, link, draft, inputs, blueprint, results)
+    return await _save(session, job, link, draft, paper, inputs, blueprint, results)
 
 
 async def fill(
@@ -352,6 +358,9 @@ async def _round(
         for key, reason in bad.items():
             draft.drop(key, reason, rewrite="repeat" not in reason and "already met" not in reason)
             draft.degraded.append(f"round {draft.rounds} {key}: {reason}"[:300])
+    while (key := verify.too_often_longest(draft.units, draft.filled)) is not None:
+        draft.drop(key, "the right option is the longest too often on this paper", rewrite=False)
+        draft.degraded.append(f"round {draft.rounds} {key}: right option longest too often")
     logger.info(
         "assessment_paper.round n=%d accepted=%d confirmed=%d missing=%d",
         draft.rounds, len(written), len(draft.filled), len(draft.missing),
@@ -367,7 +376,7 @@ async def _write_and_check(
         written = await writing.write(
             session, batch, inputs, personal if batch[0].personal else None,
             revisions={k: r for k, r in draft.revisions.items() if k in {u.key for u in batch}},
-            avoid=avoid, seconds=seconds,
+            avoid=avoid, longest=draft.longest, seconds=seconds,
         )
     except writing.CallFailed as exc:
         return {}, {unit.key: (f"no question came back ({exc})", None) for unit in batch}
@@ -377,7 +386,10 @@ async def _write_and_check(
         content = written.get(unit.key)
         if content is None:
             refused[unit.key] = ("return it complete, in exactly the shape asked for", None)
-        elif defects := verify.unit_defects(unit, content, personal.project_names):
+        elif defects := (
+            verify.unit_defects(unit, content, personal.project_names)
+            + verify.longest_defects(unit, content, draft.longest)
+        ):
             refused[unit.key] = ("; ".join(defects[:6]), content)
         else:
             sound.append(unit)
@@ -424,7 +436,7 @@ async def _save_progress(
 
 async def _save(
     session: AsyncSession, job: Job, link: JobCandidateLink, draft: Draft,
-    inputs: PaperInputs, blueprint: bp.Blueprint, results: Mapping[str, bool],
+    paper: Mapping[str, Mapping[str, Any]], inputs: PaperInputs, blueprint: bp.Blueprint, results: Mapping[str, bool],
 ) -> QuestionSet:
     """The whole paper in one short transaction, under the conversation's lock.
 
@@ -449,7 +461,7 @@ async def _save(
     rows: list[CandidateQuestion] = []
     plan: list[dict[str, Any]] = []
     for unit in draft.units:
-        content = draft.filled[unit.key]
+        content = paper[unit.key]
         case = None
         if unit.section == bp.SECTION_CASE:
             case = AssessmentCase(
@@ -464,7 +476,7 @@ async def _save(
         for slot, question in zip(unit.slots, content["questions"]):
             skill = skills[question["skill_key"]]
             rows.append(CandidateQuestion(
-                id=uuid.uuid4(), tenant_id=job.tenant_id, job_id=job.id, job_candidate_link_id=link.id,
+                id=question["id"], tenant_id=job.tenant_id, job_id=job.id, job_candidate_link_id=link.id,
                 competency_id=skill.id, ordinal=slot.number, prompt=question["prompt"],
                 question_type=slot.question_type, payload_json=question["payload"],
                 section=slot.section, case_id=case.id if case else None, case_part=slot.part,

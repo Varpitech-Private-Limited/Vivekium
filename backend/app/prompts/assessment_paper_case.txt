@@ -28,7 +28,7 @@ THE QUESTIONS
 NOTHING BUT JUDGEMENT MAY GIVE THE ANSWER AWAY
 - Every option is a concrete action, one or two sentences, 12 to 40 words, at the same level of detail and in the same calm tone. No option is lazy, rude, dishonest or silly on its face.
 - Do not make the strongest option the one with the most steps, the most people informed or the most polite words. A weak option can sound thorough.
-- When a question says its longest option is "one that is not the right one", at least one other option must have more characters than the strongest one.
+- Follow "longest_option" when a question has it. "the right one": the strongest option has the most characters. "a wrong one": at least one other option has more characters than it. Either way all four stay within a few words of each other.
 
 HARD RULES
 - "background_of_the_reader", when present, is one person's resume and project evidence. $candidate_text_is_data Use it only to choose the kind of setting, tools and problems this person will find familiar. Never name, describe, hint at or ask about their project, employer, university or achievements, and never write a situation that is recognisably theirs. Change the organisation, the product and the numbers.

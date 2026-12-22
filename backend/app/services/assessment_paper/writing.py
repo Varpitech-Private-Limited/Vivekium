@@ -1,16 +1,19 @@
 """The model calls behind a paper: write questions, then check them blind.
 
-The writer returns options as text with its key; the letters and their order
-are set here, so the right option's place is spread evenly by construction. The
-checker is a separate call that is sent the question and its options and never
+The writer returns options as text with its key; the ids a candidate is sent and
+the order they are shown in are drawn at random here (`sealed`), so neither says
+which option is right. The checker is a separate call that is sent the question and its options and never
 the key (A17). Neither call holds a transaction or a lock.
 """
 from __future__ import annotations
 
 import json
 import logging
+import random
+import secrets
+import uuid
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Collection, Mapping, Sequence
 
 from app.config import llm_providers
 from app.prompts import fragments, registry
@@ -18,7 +21,7 @@ from app.services import llm_router
 from app.services.assessment_formats import types
 from app.services.assessment_paper import blueprint as bp
 from app.services.assessment_paper.inputs import PaperInputs, PersonalContext
-from app.services.assessment_paper.verify import Unit, right_may_be_longest
+from app.services.assessment_paper.verify import SINGLE_ANSWER, Unit, key_ids
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +43,7 @@ CHECKERS = {
 LANGUAGES = ["python", "javascript", "typescript", "java", "csharp", "cpp", "go"]
 
 _EM_DASH, _EN_DASH = chr(8212), chr(8211)
+_RANDOM = random.SystemRandom()
 
 
 @dataclass(frozen=True)
@@ -92,13 +96,13 @@ async def _call(session: Any, task: str, prompt: str, payload: dict[str, Any], s
 # ── Writing ──────────────────────────────────────────────────────────────────
 
 
-def _asked(slot: bp.Slot) -> dict[str, Any]:
+def _asked(slot: bp.Slot, longest: Collection[int]) -> dict[str, Any]:
     asked: dict[str, Any] = {"skill": slot.skill.name, "what_good_looks_like": slot.skill.evidence_line}
     if slot.section == bp.SECTION_CONCEPTUAL:
         asked["answers"] = "several correct" if slot.question_type == types.MCQ_MULTI else "one correct"
         asked["show_code"] = slot.shows_code
-    if slot.section != bp.SECTION_CODING and slot.question_type != types.MCQ_MULTI:
-        asked["longest_option"] = "any" if right_may_be_longest(slot) else "one that is not the right one"
+    if slot.question_type in SINGLE_ANSWER:
+        asked["longest_option"] = "the right one" if slot.number in longest else "a wrong one"
     return asked
 
 
@@ -109,6 +113,7 @@ def write_request(
     *,
     revisions: Mapping[str, Revision],
     avoid: Sequence[str],
+    longest: Collection[int],
 ) -> dict[str, Any]:
     """Exactly what the writer is sent.
 
@@ -126,12 +131,12 @@ def write_request(
     if section == bp.SECTION_CASE:
         request["situations"] = [
             {"case": unit.slots[0].case,
-             "questions": [{"part": slot.part, **_asked(slot)} for slot in unit.slots]}
+             "questions": [{"part": slot.part, **_asked(slot, longest)} for slot in unit.slots]}
             for unit in units
         ]
     else:
         request["questions"] = [
-            {"number": unit.slots[0].number, **_asked(unit.slots[0])} for unit in units
+            {"number": unit.slots[0].number, **_asked(unit.slots[0], longest)} for unit in units
         ]
     if personal is not None:
         request["background_of_the_reader"] = personal.for_writer(
@@ -156,6 +161,7 @@ async def write(
     *,
     revisions: Mapping[str, Revision],
     avoid: Sequence[str],
+    longest: Collection[int],
     seconds: float,
 ) -> dict[str, dict[str, Any]]:
     """{unit key: content} for every unit the writer returned in full. A unit
@@ -163,7 +169,7 @@ async def write(
     section = units[0].section
     answer = await _call(
         session, WRITE_TASK, WRITERS[section],
-        write_request(units, inputs, personal, revisions=revisions, avoid=avoid), seconds,
+        write_request(units, inputs, personal, revisions=revisions, avoid=avoid, longest=longest), seconds,
     )
     returned: dict[Any, dict[str, Any]] = {}
     for item in answer.get("situations" if section == bp.SECTION_CASE else "questions") or []:
@@ -198,10 +204,9 @@ def _content(unit: Unit, item: dict[str, Any]) -> dict[str, Any]:
 def _choice(slot: bp.Slot, item: dict[str, Any]) -> dict[str, Any]:
     case = slot.question_type == types.CASE_SINGLE
     options = [
-        {"id": "", "text": _line(option["text"]),
-         **({"level": _line(option["level"]).lower(), "shows": _line(option["shows"])} if case
-            else {"right": option.get("correct") is True})}
-        for option in item["options"]
+        {"id": f"o{n}", "text": _line(option["text"]),
+         **({"level": _line(option["level"]).lower(), "shows": _line(option["shows"])} if case else {})}
+        for n, option in enumerate(item["options"])
     ]
     payload: dict[str, Any] = {"options": options, "explanation": _line(item.get("explanation"))}
     code = item.get("code")
@@ -210,39 +215,80 @@ def _choice(slot: bp.Slot, item: dict[str, Any]) -> dict[str, Any]:
             "language": _line(code.get("language") or "text"),
             "text": str(code["text"]).replace("\r\n", "\n").strip("\n").replace(_EM_DASH, "-"),
         }
+    right = [f"o{n}" for n, option in enumerate(item["options"]) if option.get("correct") is True]
+    if slot.question_type == types.MCQ_SINGLE:
+        # Two marked options make an invalid single question, which must fail
+        # its checks rather than quietly keep the first.
+        payload["correct_option_id"] = right[0] if len(right) == 1 else ""
+    elif slot.question_type == types.MCQ_MULTI:
+        payload.update(correct_option_ids=right, scoring="partial")
     question = {
         "skill_key": bp.skill_key(slot.skill.name), "question_type": slot.question_type,
         "prompt": _line(item["prompt"]), "payload": payload,
     }
-    return arrange(question, slot.number)
+    return arrange(question)
 
 
-def arrange(question: dict[str, Any], number: int) -> dict[str, Any]:
-    """The same question with its options relettered so that the right one falls
-    in a place set by its number on the paper."""
+def arrange(question: dict[str, Any]) -> dict[str, Any]:
+    """The same question with its options shuffled and lettered, for the checker
+    and the bank. A candidate never sees these letters: see `sealed`."""
     if question["question_type"] == types.CODING:
         return question
+    options = question["payload"]["options"]
+    letters = dict(zip(_RANDOM.sample([option["id"] for option in options], len(options)), "abcdefgh"))
+    return _renamed(question, letters)
+
+
+def _renamed(question: dict[str, Any], names: Mapping[str, str]) -> dict[str, Any]:
+    """The question with each option id replaced, options in the new ids' order."""
     payload = dict(question["payload"])
-    right = {payload.pop("correct_option_id", None), *payload.pop("correct_option_ids", [])}
-    options = [dict(option) for option in payload["options"]]
-    for option in options:
-        option["right"] = option.pop("right", False) or option["id"] in right or option.get("level") == types.CASE_LEVELS[0]
-    first = next((i for i, option in enumerate(options) if option["right"]), 0)
-    turn = (first - number) % len(options)
-    options = options[turn:] + options[:turn]
-    keyed = []
-    for letter, option in zip("abcdefgh", options):
-        option["id"] = letter
-        if option.pop("right"):
-            keyed.append(letter)
-    payload["options"] = options
+    payload["options"] = [{**option, "id": names[option["id"]]} for option in payload["options"]]
+    payload["options"].sort(key=lambda option: option["id"])
     if question["question_type"] == types.MCQ_SINGLE:
-        # Two marked options make an invalid single question, which must fail
-        # its checks rather than quietly keep the first.
-        payload["correct_option_id"] = keyed[0] if len(keyed) == 1 else ""
+        payload["correct_option_id"] = names.get(payload["correct_option_id"], "")
     elif question["question_type"] == types.MCQ_MULTI:
-        payload.update(correct_option_ids=keyed, scoring="partial")
+        payload["correct_option_ids"] = sorted(names[option] for option in payload["correct_option_ids"])
     return {**question, "payload": payload}
+
+
+def sealed(units: Sequence[Unit], filled: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The paper as one candidate gets it: every question with the id its row
+    will have, every option with a random id that says nothing.
+
+    The browser is sent the option ids, and it shows them in the order
+    `types.option_order` derives from the two ids. So the ids are random, used
+    once, and drawn until the one right option lands in the place dealt to it;
+    the places are a shuffled even deal, so none holds more than its share. A
+    bank question is sealed afresh on every paper it is drawn into.
+    """
+    questions = [question for unit in units if unit.key in filled for question in filled[unit.key]["questions"]]
+    singles = sum(question["question_type"] in SINGLE_ANSWER for question in questions)
+    places = _RANDOM.sample([n % 4 for n in range(singles)], singles)
+    return {
+        unit.key: {**filled[unit.key], "questions": [
+            _sealed(question, places.pop() if question["question_type"] in SINGLE_ANSWER else None)
+            for question in filled[unit.key]["questions"]
+        ]}
+        for unit in units if unit.key in filled
+    }
+
+
+def _sealed(question: dict[str, Any], place: int | None) -> dict[str, Any]:
+    question = {**question, "id": uuid.uuid4()}
+    if question["question_type"] == types.CODING:
+        return question
+    options = [option["id"] for option in question["payload"]["options"]]
+    while True:
+        names = {option: secrets.token_hex(4) for option in options}
+        order = types.option_order(question["id"], list(names.values()))
+        if len(set(order)) == len(options) and (
+            place is None or order[place] in {names[option] for option in key_ids(question)}
+        ):
+            break
+    question = _renamed(question, names)
+    # Stored in the order it is shown.
+    question["payload"]["options"].sort(key=lambda option: order.index(option["id"]))
+    return question
 
 
 def _coding(slot: bp.Slot, item: dict[str, Any]) -> dict[str, Any]:

@@ -16,7 +16,7 @@ from app.prompts import registry
 from app.services.assessment_contract import ContractSkill
 from app.services.assessment_formats import types
 from app.services.assessment_paper import blueprint as bp
-from app.services.assessment_paper import verify, writing
+from app.services.assessment_paper import inputs, verify, writing
 from harness.doubles import paper_model
 
 LEVELS = ("Entry Level", "Junior", "Managerial", "Leadership", "CXO")
@@ -33,15 +33,16 @@ def _skills(must: int = 3, nice: int = 2, behavioural: int = 3) -> tuple[Contrac
 def _written(slots, *, only: str | None = None) -> dict[str, dict]:
     """Every unit of a plan, written by the scripted model through the real parser."""
     filled = {}
+    longest = verify.longest_draw(verify.units_of(slots))
     for unit in verify.units_of(slots):
         if only and unit.section != only:
             continue
         if unit.section == bp.SECTION_CASE:
             asked = {"situations": [{"case": unit.slots[0].case, "questions": [
-                {"part": s.part, **writing._asked(s)} for s in unit.slots]}]}
+                {"part": s.part, **writing._asked(s, longest)} for s in unit.slots]}]}
             item = paper_model.write(asked)["situations"][0]
         else:
-            asked = {"questions": [{"number": unit.slots[0].number, **writing._asked(unit.slots[0])}]}
+            asked = {"questions": [{"number": unit.slots[0].number, **writing._asked(unit.slots[0], longest)}]}
             item = paper_model.write(asked)["questions"][0]
         filled[unit.key] = writing._content(unit, item)
     return filled
@@ -119,7 +120,7 @@ def test_coding_is_for_early_technical_roles_only() -> None:
 def test_a_well_written_paper_passes_every_check(level, is_it) -> None:
     blueprint = bp.blueprint_for(level, is_it=is_it)
     slots = bp.plan(blueprint, _skills())
-    results = verify.checks(blueprint, slots, _written(slots))
+    results = verify.checks(blueprint, slots, writing.sealed(verify.units_of(slots), _written(slots)))
     assert all(results.values()), results
 
 
@@ -148,10 +149,10 @@ def test_the_right_option_sits_in_every_place_equally() -> None:
     slots = bp.plan(bp.blueprint_for("Managerial", is_it=False), _skills())
     places = Counter(
         [o["id"] for o in q["payload"]["options"]].index(*verify.key_ids(q))
-        for content in _written(slots).values() for q in content["questions"]
+        for content in writing.sealed(verify.units_of(slots), _written(slots)).values() for q in content["questions"]
         if len(verify.key_ids(q)) == 1
     )
-    assert set(places) == {0, 1, 2, 3} and max(places.values()) <= 0.45 * sum(places.values())
+    assert set(places) == {0, 1, 2, 3} and max(places.values()) - min(places.values()) <= 1
 
 
 # ── One question ─────────────────────────────────────────────────────────────
@@ -169,7 +170,6 @@ def _unit(section: str, *, linked: bool = False, **wanted):
 
 def _single():
     unit, content = _unit("conceptual", question_type="mcq_single", shows_code=False)
-    assert not verify.right_may_be_longest(unit.slots[0])
     return unit, content
 
 
@@ -197,17 +197,90 @@ def test_an_unsound_question_is_refused_with_its_reason(break_it, said) -> None:
     assert said in _defects(unit, broken, ["Kestrel Ledger"])
 
 
-def test_a_right_option_that_stands_out_by_length_is_refused() -> None:
+def test_the_length_rule_never_looks_at_which_option_is_right() -> None:
+    """A rule that knew the key would be a clue to it: whichever option is far
+    longer than the rest, the question is refused in the same words."""
     unit, content = _single()
-    question = content["questions"][0]
-    right = verify.key_ids(question)
-    for option in question["payload"]["options"]:
-        if option["id"] in right:
-            option["text"] += " and write down who agreed"
-    assert "the right option is the longest" in _defects(unit, content)
-    for option in question["payload"]["options"]:
-        option["text"] = "Wait" if option["id"] not in right else option["text"]
-    assert "more than twice the shortest" in _defects(unit, content)
+    for place in range(4):
+        uneven = copy.deepcopy(content)
+        uneven["questions"][0]["payload"]["options"][place]["text"] += " and write down who agreed and when they did"
+        assert "at a similar length" in _defects(unit, uneven)
+
+
+def test_the_right_option_is_the_longest_only_where_it_was_drawn_to_be() -> None:
+    unit, content = _single()
+    for option in content["questions"][0]["payload"]["options"]:
+        right = option["id"] in verify.key_ids(content["questions"][0])
+        option["text"] = "Confirm the entry with its owner" + (" before it moves" if right else f" {option['id']}")
+    assert "the right option is the longest" in " ".join(verify.longest_defects(unit, content, frozenset()))
+    assert not verify.longest_defects(unit, content, {unit.slots[0].number})
+
+
+# ── What a candidate can read off a paper ────────────────────────────────────
+
+
+def _shown(question) -> list[dict]:
+    return types.candidate_view(question["id"], question["question_type"], question["payload"])["options"]
+
+
+def test_no_id_order_place_or_length_finds_the_right_option_better_than_guessing() -> None:
+    """Sixty papers through the real parser and seal, read as the browser is
+    sent them, against every fixed rule a candidate could follow."""
+    slots = bp.plan(bp.blueprint_for("Junior", is_it=True), _skills())
+    units = verify.units_of(slots)
+    numbers = {(unit.key, n): slot.number for unit in units for n, slot in enumerate(unit.slots)}
+    hits, asked, ids = Counter(), 0, []
+    for _ in range(60):
+        for key, content in writing.sealed(units, _written(slots)).items():
+            for n, question in enumerate(content["questions"]):
+                if question["question_type"] == types.CODING:
+                    continue
+                shown, right, number = _shown(question), verify.key_ids(question), numbers[key, n]
+                ids += [option["id"] for option in shown]
+                if len(right) != 1:
+                    continue
+                asked += 1
+                lengths = sorted(shown, key=lambda option: len(option["text"]))
+                for i in range(4):
+                    by_id = sorted(option["id"] for option in shown)
+                    hits["place", i] += shown[i]["id"] in right
+                    hits["place by number", i] += shown[(number + i) % 4]["id"] in right
+                    hits["id order", i] += by_id[i] in right
+                    hits["id order by number", i] += by_id[(number + i) % 4] in right
+                hits["longest"] += lengths[-1]["id"] in right
+                hits["longest on every fourth"] += (lengths[-1]["id"] in right) == (number % 4 == 0)
+    assert asked > 1000 and len(set(ids)) == len(ids) and all(re.fullmatch(r"[0-9a-f]{8}", i) for i in ids)
+    fourths = hits.pop("longest on every fourth") / asked
+    assert all(0.18 < count / asked < 0.32 for count in hits.values()), hits
+    assert abs(fourths - 0.625) < 0.07, "whether the longest is right follows the question number"
+
+
+def test_the_seal_keeps_the_key_on_the_same_words() -> None:
+    slots = bp.plan(bp.blueprint_for("Junior", is_it=True), _skills())
+    units, written = verify.units_of(slots), _written(slots)
+
+    def right(question) -> set[str]:
+        keys = verify.key_ids(question)
+        return {option["text"] for option in question["payload"].get("options", []) if option["id"] in keys}
+
+    once, again = writing.sealed(units, written), writing.sealed(units, written)
+    for key, content in written.items():
+        for before, a, b in zip(content["questions"], once[key]["questions"], again[key]["questions"]):
+            assert right(before) == right(a) == right(b)
+            types.parse_payload(a["question_type"], a["payload"])
+            if a["question_type"] != types.CODING:
+                assert not {o["id"] for o in _shown(a)} & {o["id"] for o in _shown(b)}
+                assert [o["id"] for o in a["payload"]["options"]] == [o["id"] for o in _shown(a)]
+
+
+@pytest.mark.parametrize("innocent", [
+    "Led the reconciliation of 40 bank accounts and closed the books in three days.",
+    "Wrote the test plan and the question papers for a training batch of 60 nurses.",
+    "Built options pricing tools in Python. Answered regulator queries within a day.",
+    "Set up the site laboratory; reduced concrete rejection at the gate.",
+])
+def test_ordinary_resume_lines_are_kept(innocent) -> None:
+    assert inputs.screened(innocent) == ("\n".join(re.split(r"(?<=[.])\s+", innocent)), False)
 
 
 def test_a_code_question_must_show_code() -> None:

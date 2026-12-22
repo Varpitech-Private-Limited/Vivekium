@@ -616,7 +616,7 @@ async def test_the_paper_requests_carry_no_compensation(monkeypatch) -> None:
     units = verify.units_of(blueprint.plan(blueprint.blueprint_for("Junior", is_it=True), skills))
     for unit in units:
         await writing.write(
-            None, [unit], job, personal if unit.personal else None, revisions={}, avoid=[], seconds=60
+            None, [unit], job, personal if unit.personal else None, revisions={}, avoid=[], longest=(), seconds=60
         )
     _assert_no_pay(router)
     assert "Owned the Kafka ingestion pipeline" in router.text()

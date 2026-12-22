@@ -9,13 +9,14 @@ the same question to the product's own duplicate check.
 from __future__ import annotations
 
 import itertools
+import random
 from typing import Any, Mapping
 
 WRITE_TASK = "assessment_paper_writing"
 CHECK_TASK = "assessment_paper_check"
 
 #: Best to worst for a situation. The first is right in a conceptual question,
-#: the last three are wrong. All the same length, so length says nothing.
+#: the last three are wrong. The same length, but for the longest one asked for.
 VERBS = {"strongest": "Confirm", "acceptable": "Discuss", "weak": "Forward", "harmful": "Dismiss"}
 RIGHT, WRONG = VERBS["strongest"], tuple(VERBS.values())[1:]
 
@@ -31,14 +32,22 @@ def _option(verb: str, n: int) -> str:
     return f"{verb} the ledger entry number{n} with the owner first"
 
 
+def _lengthen(asked: Mapping[str, Any], options: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Make the option the request names the longest. The right one is first."""
+    if "longest_option" in asked:
+        chosen = options[0] if asked["longest_option"] == "the right one" else random.choice(options[1:])
+        chosen["text"] += " and then note it"
+    return options
+
+
 def _choice(asked: Mapping[str, Any]) -> dict[str, Any]:
     rights = 2 if asked.get("answers") == "several correct" else 1
     verbs = [RIGHT] * rights + list(WRONG[: 4 - rights])
     question: dict[str, Any] = {
         "prompt": f"Which step fits {_marks()} in this work?",
-        "options": [
+        "options": _lengthen(asked, [
             {"text": _option(verb, n), "correct": verb == RIGHT} for n, verb in enumerate(verbs, start=1)
-        ],
+        ]),
         "explanation": "Confirming with the owner removes the doubt before anything moves.",
     }
     if asked.get("show_code"):
@@ -55,10 +64,10 @@ def _situation(asked: Mapping[str, Any]) -> dict[str, Any]:
             {
                 "part": part["part"],
                 "prompt": f"What do you do first about {_marks()} here?",
-                "options": [
+                "options": _lengthen(part, [
                     {"text": _option(verb, n), "level": level, "shows": f"Whether the owner is asked, {level}."}
                     for n, (level, verb) in enumerate(VERBS.items(), start=1)
-                ],
+                ]),
                 "explanation": "Asking the owner settles the difference before the close.",
             }
             for part in asked["questions"]
