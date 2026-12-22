@@ -169,6 +169,15 @@ _PAYLOADS: dict[str, dict] = {
         "language_options": ["python", "javascript"],
     },
     types.SHORT_ANSWER: {},
+    types.CASE_SINGLE: {
+        "options": [
+            {"id": "a", "text": "One", "level": "weak", "shows": "Waits for others."},
+            {"id": "b", "text": "Two", "level": "strongest", "shows": "Finds the cause first."},
+            {"id": "c", "text": "Three", "level": "acceptable", "shows": "Limits the harm."},
+            {"id": "d", "text": "Four", "level": "harmful", "shows": "Treats the symptom."},
+        ],
+        "explanation": "Two finds the cause before acting.",
+    },
 }
 
 
@@ -187,10 +196,13 @@ def test_every_payload_round_trips_through_its_model(question_type) -> None:
 def test_the_answer_key_never_reaches_the_candidate_view(question_type) -> None:
     view = types.candidate_view(uuid.uuid4(), question_type, _PAYLOADS[question_type])
     blob = repr(view)
-    for secret in ("correct_option_id", "correct_option_ids", "accepted", "expected_approach", "sub_type"):
+    for secret in (
+        "correct_option_id", "correct_option_ids", "accepted", "expected_approach", "sub_type",
+        "level", "strongest", "acceptable", "harmful", "shows", "Finds the cause", "explanation",
+    ):
         assert secret not in blob, (question_type, secret)
     # An MCQ's options are still there, in this candidate's own order.
-    if question_type in (types.MCQ_SINGLE, types.MCQ_MULTI):
+    if question_type in (types.MCQ_SINGLE, types.MCQ_MULTI, types.CASE_SINGLE):
         assert {option["id"] for option in view["options"]} == {
             option["id"] for option in _PAYLOADS[question_type]["options"]
         }

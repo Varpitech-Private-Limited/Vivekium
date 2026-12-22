@@ -213,3 +213,46 @@ describe("the processing poll", () => {
     expect(screen.getByText("Recording of B.")).toBeTruthy();
   });
 });
+
+describe("the player a row's Video button opens", () => {
+  const created = vi.fn(() => "blob:viewing-copy");
+  const revoked = vi.fn();
+  beforeEach(() => {
+    created.mockClear();
+    revoked.mockClear();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: created, revokeObjectURL: revoked }));
+    apiPost.mockResolvedValue({ url: "https://media.test/v", expires_in_seconds: 60, disposition: "inline", filename: null });
+  });
+
+  it("loads the video by itself, shows how far it is, and lets the copy go when it closes", async () => {
+    apiGet.mockResolvedValue(access());
+    let send!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => void (send = controller) });
+    const fetched = vi.fn().mockResolvedValue(new Response(body, { headers: { "Content-Length": "4" } }));
+    vi.stubGlobal("fetch", fetched);
+    const { container, unmount } = render(<AssessmentVideoSection player canDownload linkId="link-1" />);
+    const bar = (await screen.findByRole("progressbar", { name: "Video loading" })) as HTMLProgressElement;
+    await waitFor(() => expect(fetched).toHaveBeenCalled());
+    await act(async () => send.enqueue(new Uint8Array(2)));
+    await waitFor(() => expect(bar.value).toBe(0.5));
+    await act(async () => {
+      send.enqueue(new Uint8Array(2));
+      send.close();
+    });
+    await waitFor(() => expect(container.querySelector("video")?.getAttribute("src")).toBe("blob:viewing-copy"));
+    // No copy reaches the browser's cache, and none outlives the player.
+    expect(fetched.mock.calls[0][1]).toMatchObject({ cache: "no-store" });
+    expect(fetched).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(revoked).toHaveBeenCalledWith("blob:viewing-copy");
+  });
+
+  it("asks for nothing while the recording is still being prepared", async () => {
+    apiGet.mockResolvedValue(
+      access({ video_status: "Processing", video_stage: "compressing", video_stage_detail: "The recording is being converted to a playable video.", preview_available: false }),
+    );
+    render(<AssessmentVideoSection player canDownload linkId="link-1" />);
+    expect(await screen.findByText("The recording is being converted to a playable video.")).toBeTruthy();
+    expect(apiPost).not.toHaveBeenCalled();
+  });
+});

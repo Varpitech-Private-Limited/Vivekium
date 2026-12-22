@@ -82,6 +82,15 @@ REPORT_AVAILABLE = "Available"
 REPORT_PROCESSING = "Processing"
 REPORT_NOT_AVAILABLE = "Not available"
 
+#: Why there is no V-HINT Analysis to open yet. Nothing to say once there is.
+VHINT_STATUS_DETAIL: dict[str, str | None] = {
+    REPORT_AVAILABLE: None,
+    REPORT_PROCESSING: (
+        "The assessment is finished. The V-HINT Analysis is being written."
+    ),
+    REPORT_NOT_AVAILABLE: "The candidate has not completed the assessment yet.",
+}
+
 
 def vhint_status_word(*, has_report: bool, conversation_status: str | None) -> str:
     """V-HINT Analysis availability, derived from the same presence the candidate
@@ -145,6 +154,27 @@ VIDEO_DELETED_DETAIL = (
     "The recording for this assessment has been deleted under the platform's "
     "retention and deletion policy."
 )
+
+
+#: Shown when there is no recording because the session has not ended yet.
+VIDEO_NOT_TAKEN_DETAIL = (
+    "There is no recording yet. The candidate has not finished the assessment."
+)
+
+#: A session that is over: what it recorded is all there will ever be.
+_ENDED_SESSIONS = ("completed", "terminated")
+
+
+def video_status_detail(
+    word: str, *, media_deleted: bool, conversation_status: str | None
+) -> str:
+    """The sentence beside a video word. Deleted, never recorded and not finished
+    yet are three different facts under the one word No recording."""
+    if media_deleted:
+        return VIDEO_DELETED_DETAIL
+    if word == VIDEO_NONE and conversation_status not in _ENDED_SESSIONS:
+        return VIDEO_NOT_TAKEN_DETAIL
+    return VIDEO_STATUS_DETAIL[word]
 
 
 def video_status_word(status: str | None, *, media_deleted: bool = False) -> str:

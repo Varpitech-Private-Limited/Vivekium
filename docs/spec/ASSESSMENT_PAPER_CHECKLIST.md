@@ -74,24 +74,24 @@
 
 ## E. Login and administration site
 
-- [ ] E1. The login page offers two choices only: Company and Candidate.
-- [ ] E2. The provider, Vivekium staff and Business Development portals live only on admin.vivekium.com, with their own sign-in.
-- [ ] E3. app.vivekium.com and vivekium.com do not serve those portals.
-- [ ] E4. Nothing public links to or names the administration site, and search engines are told not to index it.
+- [x] E1. The login page offers two choices only: Company and Candidate.
+- [x] E2. The provider, Vivekium staff and Business Development portals live only on admin.vivekium.com, with their own sign-in.
+- [x] E3. app.vivekium.com and vivekium.com do not serve those portals.
+- [x] E4. Nothing public links to or names the administration site, and search engines are told not to index it.
 
 ## F. Candidates page
 
-- [ ] F1. No broken words, overlapping buttons or spilling text at any width. The table scrolls sideways and the candidate stays in view.
+- [x] F1. No broken words, overlapping buttons or spilling text at any width. The table scrolls sideways and the candidate stays in view.
 - [ ] F2. Resume, report, evidence and action buttons are aligned, readable and easy to find.
-- [ ] F3. A Video button in every row: play it, download it, and see its state while it is being prepared.
-- [ ] F4. The viewing copy goes when the session ends. The video can be opened again from the table. No 90 day message.
-- [ ] F5. PDF download is reachable from the table.
+- [x] F3. A Video button in every row: play it, download it, and see its state while it is being prepared.
+- [x] F4. The viewing copy goes when the session ends. The video can be opened again from the table. No 90 day message.
+- [x] F5. PDF download is reachable from the table.
 
 ## G. Demo
 
 - [ ] G1. No screen or button in the demo says it is not simulated. That message is removed from the code.
 - [ ] G2. Everything on this page works in the demo, including the new paper, readiness, projects, video, report and PDF, and looks and behaves the same as the product.
-- [ ] G4. The demo holds the company workspace and the candidate workspace only. No provider, staff or Business Development page, person, text or route, and no mention of the administration site.
+- [x] G4. The demo holds the company workspace and the candidate workspace only. No provider, staff or Business Development page, person, text or route, and no mention of the administration site.
 - [ ] G3. An automated walk opens every page and presses every control for every demo person, and fails on any unanswered call.
 
 ## H. Finishing

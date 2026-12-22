@@ -4,8 +4,8 @@
 // Intelligence, 2026-09-01). Optional by design: a candidate is never forced
 // to add one, and the copy says so. The storage promise is served by the
 // backend (retention_notice) so this UI can never drift from what the
-// pipeline actually does: originals are analysed and then deleted, only the
-// derived evidence summary is kept. Nothing here offers a download of an
+// pipeline actually does: originals are read and then deleted, only what was
+// understood is kept. Nothing here offers a download of an
 // original file, because none exists to offer.
 
 import * as React from "react";
@@ -16,6 +16,7 @@ import { apiDelete, apiGet, apiPost, apiUpload } from "@/lib/api";
 import { uploadDirect } from "@/lib/direct-upload";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { InlineError, LoadingRows } from "@/components/page-primitives";
+import { ProjectUnderstoodView, type ProjectUnderstood } from "@/components/project-understood";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/confirm-button";
@@ -55,6 +56,7 @@ type Project = {
   failure_code: string | null;
   can_retry: boolean;
   files: ProjectFile[];
+  understood: ProjectUnderstood | null;
   created_at: string;
   processed_at: string | null;
 };
@@ -74,18 +76,31 @@ type ProjectsResponse = {
   projects: Project[];
 };
 
-const PENDING_STATUSES = new Set(["submitted", "processing", "persisted"]);
+const PENDING_STATUSES = new Set(["submitted", "processing"]);
 
 const STATUS_LABELS: Record<string, string> = {
-  submitted: "Queued",
-  processing: "Analysing",
-  persisted: "Finishing",
-  processed: "Evidence ready",
-  partially_processed: "Summary ready",
-  failed_security: "Could not accept",
-  failed_extraction: "Could not read",
-  failed_evidence_generation: "Analysis failed",
+  submitted: "Waiting to be read",
+  processing: "Reading",
+  persisted: "Read",
+  processed: "Read",
+  partially_processed: "Read",
+  failed_security: "Not accepted",
+  failed_extraction: "Could not be read",
+  failed_evidence_generation: "Could not be read",
 };
+
+/** How long after reading the short summary is still expected. */
+const SUMMARY_WAIT_MS = 3 * 60_000;
+
+/** Still changing on the server: being read, or read with its summary coming. */
+function isMoving(project: Project): boolean {
+  if (PENDING_STATUSES.has(project.status)) return true;
+  return (
+    project.status === "partially_processed" &&
+    project.processed_at !== null &&
+    Date.now() - Date.parse(project.processed_at) < SUMMARY_WAIT_MS
+  );
+}
 
 function countWords(text: string): number {
   return (text.match(/[\w'-]+/g) ?? []).length;
@@ -98,7 +113,7 @@ function StatusBadge({ status }: { status: string }) {
   return (
     <span
       className={
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium " +
+        "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium " +
         (failed
           ? "border-destructive/40 text-destructive"
           : pending
@@ -106,7 +121,7 @@ function StatusBadge({ status }: { status: string }) {
             : "border-teal-600/40 text-teal-700 dark:text-teal-300")
       }
     >
-      {pending ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+      {pending ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> : null}
       {label}
     </span>
   );
@@ -162,8 +177,7 @@ export function ProjectsSection() {
     }
   }, [data]);
 
-  const anyPending = data?.projects.some((p) => PENDING_STATUSES.has(p.status));
-  useVisibleInterval(refresh, 5000, Boolean(anyPending));
+  useVisibleInterval(refresh, 5000, Boolean(data?.projects.some(isMoving)));
 
   const limits = data?.limits;
   const wordCount = countWords(description);
@@ -241,7 +255,7 @@ export function ProjectsSection() {
       toast({
         title: "Project added",
         description:
-          "We are analysing it now. You can add another project meanwhile.",
+          "We are reading it now. You can add another project meanwhile.",
       });
       resetForm();
       setShowForm(false);
@@ -312,31 +326,39 @@ export function ProjectsSection() {
           <>
             {(data?.projects ?? []).map((project) => (
               <div key={project.id} className="rounded-md border p-3 text-sm">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 font-medium">
-                    <FolderGit2 className="h-4 w-4" />
-                    {project.name}
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2 font-medium">
+                    <FolderGit2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 break-words">{project.name}</span>
                   </div>
                   <StatusBadge status={project.status} />
                 </div>
                 {project.repository_url ? (
-                  <p className="mt-1 break-all text-xs">
+                  <p className="mt-1 text-xs [overflow-wrap:anywhere]">
                     {project.repository_url}
                   </p>
                 ) : null}
                 {project.files.length > 0 ? (
-                  <p className="mt-1 text-xs">
-                    {project.files.length}{" "}
-                    {project.files.length === 1 ? "file" : "files"}
-                    {project.files.some((f) => !f.supported)
-                      ? " (some formats were recorded but could not be analysed)"
-                      : ""}
+                  <p className="mt-1 text-xs [overflow-wrap:anywhere]">
+                    {project.files.map((file) => file.filename).join(", ")}
                   </p>
                 ) : null}
                 {project.status_detail ? (
-                  <p className="mt-1 text-xs">{project.status_detail}</p>
+                  <p className="mt-1" role="status">
+                    {project.status_detail}
+                  </p>
                 ) : null}
-                <div className="mt-2 flex gap-2">
+                {project.understood ? (
+                  <details className="mt-2">
+                    <summary className="cursor-pointer font-medium">
+                      What we understood from it
+                    </summary>
+                    <div className="mt-2 border-t border-border pt-2">
+                      <ProjectUnderstoodView value={project.understood} />
+                    </div>
+                  </details>
+                ) : null}
+                <div className="mt-2 flex flex-wrap gap-2">
                   {project.can_retry ? (
                     <Button
                       type="button"
@@ -344,7 +366,7 @@ export function ProjectsSection() {
                       variant="outline"
                       onClick={() => void retry(project)}
                     >
-                      Retry analysis
+                      Retry
                     </Button>
                   ) : null}
                   <ConfirmButton
@@ -353,7 +375,7 @@ export function ProjectsSection() {
                     variant="ghost"
                     className="gap-1 text-destructive"
                     title={`Remove ${project.name}?`}
-                    description="The evidence drawn from this project is deleted and cannot be rebuilt: the files you submitted were removed once the analysis finished. You would have to submit the project again."
+                    description="What we understood from this project is deleted and employers no longer see it. We do not keep your files, so you would have to add the project again."
                     confirmLabel="Remove"
                     onConfirm={() => void remove(project)}
                   >
@@ -368,10 +390,9 @@ export function ProjectsSection() {
               <div className="space-y-2">
                 {(data?.projects.length ?? 0) === 0 ? (
                   <p className="text-sm">
-                    No projects yet. If you have work that shows your skills,
-                    real code, designs, drawings, reports or analyses, adding
-                    it here gives employers stronger evidence than a resume
-                    line.
+                    No projects yet. Work from any field counts: code,
+                    spreadsheets, reports, slides, designs or drawings. Adding
+                    none never counts against you.
                   </p>
                 ) : null}
                 <Button
@@ -381,8 +402,8 @@ export function ProjectsSection() {
                   disabled={atProjectLimit}
                   onClick={() => setShowForm(true)}
                 >
-                  <Plus className="h-4 w-4" />
-                  Add project
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  {data?.projects.length ? "Add another project" : "Add project"}
                 </Button>
                 {atProjectLimit ? (
                   <p className="text-xs">
@@ -432,7 +453,7 @@ export function ProjectsSection() {
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor="project-repo" className="text-sm font-medium">
-                    Public repository link (optional)
+                    Public GitHub link
                   </label>
                   <Input
                     id="project-repo"
@@ -442,8 +463,9 @@ export function ProjectsSection() {
                     placeholder="https://github.com/you/project"
                   />
                   <p className="text-xs">
-                    Public repositories only. We never ask for repository
-                    credentials.
+                    Give a link, a ZIP file, or both. If your repository is
+                    private, download it from GitHub as a ZIP and add the ZIP
+                    below. We never ask for your GitHub password.
                   </p>
                 </div>
                 <div className="space-y-1.5">
@@ -451,7 +473,7 @@ export function ProjectsSection() {
                     htmlFor="project-files"
                     className="text-sm font-medium"
                   >
-                    Project ZIP file (optional)
+                    Project ZIP file
                   </label>
                   <Input
                     ref={fileInputRef}
@@ -466,14 +488,29 @@ export function ProjectsSection() {
                     }}
                   />
                   <p className="text-xs">
-                    One ZIP of the project. Formats inside it that cannot be
-                    read are recorded so you will know.
+                    {limits
+                      ? `Up to ${Math.floor(limits.max_file_bytes / 1024 / 1024)} MB. `
+                      : ""}
+                    A file inside it that cannot be read is listed, with the
+                    reason, once we have read the project.
                   </p>
                 </div>
 
                 {submitting ? (
-                  <div className="space-y-1.5" aria-live="polite">
-                    <p className="text-xs">Uploading {progress}%</p>
+                  <div className="space-y-1.5">
+                    <p className="text-xs" role="status">
+                      {files.length === 0 || progress === 100
+                        ? "Adding the project"
+                        : "Uploading the ZIP file"}
+                    </p>
+                    {files.length > 0 ? (
+                      <progress
+                        className="block h-2 w-full accent-navy-600 dark:accent-white"
+                        aria-label="Upload progress"
+                        max={100}
+                        value={progress}
+                      />
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -483,15 +520,15 @@ export function ProjectsSection() {
                   </p>
                 ) : null}
 
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
                     className="gap-2"
                     disabled={submitting}
                     onClick={() => void submit()}
                   >
-                    <Upload className="h-4 w-4" />
-                    {submitting ? "Submitting" : "Submit project"}
+                    <Upload className="h-4 w-4" aria-hidden="true" />
+                    {submitting ? "Adding" : "Add project"}
                   </Button>
                   <Button
                     type="button"

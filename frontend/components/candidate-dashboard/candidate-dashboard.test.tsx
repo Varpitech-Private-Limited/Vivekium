@@ -157,6 +157,12 @@ beforeEach(() => {
   granted.caps = new Set(["send_outreach", "view_review_screen"]);
 });
 
+/** What a row's menu holds, opened the way a keyboard opens it. */
+function menuOf(name: string) {
+  fireEvent.keyDown(screen.getByRole("button", { name: `More actions for ${name}` }), { key: "Enter" });
+  return screen.getAllByRole("menuitem").map((item) => item.textContent);
+}
+
 describe("the job selector", () => {
   it("defaults to the first job and lists every visible job", async () => {
     render(<CandidateDashboard />);
@@ -202,20 +208,23 @@ describe("what the person may do on the chosen job", () => {
     for (const gone of [/Upload/, /Run AI matching/, /Send assessment invitations/, /V-HINT/, /Q&A/, /Candidate Evidence/, /^Review$/]) {
       expect(screen.queryByRole("button", { name: gone }), String(gone)).toBeNull();
     }
-    expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull();
+    for (const gone of [/^PDF/, /^Video/, /Move to/]) {
+      expect(screen.queryByRole("button", { name: gone }), String(gone)).toBeNull();
+    }
   });
 
   it("separates the report from the answers behind it, and from sharing it", async () => {
     granted.caps = new Set(["view_candidate_reports"]);
     render(<CandidateDashboard />);
     await waitFor(() => expect(screen.getAllByRole("button", { name: /V-HINT/ })).toHaveLength(2));
-    expect(screen.queryByRole("button", { name: "Q&A" })).toBeNull();
-    // Reading is not sharing.
-    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    // Reading is not sharing, and it is not taking a copy either.
+    expect(menuOf("Asha Applied")).toEqual(["Candidate evidence", "Validation answers"]);
+    expect(screen.queryByRole("button", { name: /^PDF/ })).toBeNull();
     cleanup();
-    granted.caps = new Set(["view_candidate_reports", "share_reports"]);
+    granted.caps = new Set(["view_candidate_reports", "share_reports", "download_reports"]);
     render(<CandidateDashboard />);
-    await waitFor(() => expect(screen.getAllByRole("button", { name: "Share" })).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^PDF/ })).toHaveLength(2));
+    expect(menuOf("Asha Applied")).toContain("Share");
   });
 
   it("shows nothing of a job whose team they have left", async () => {
@@ -241,25 +250,24 @@ describe("the table", () => {
     expect(headers).toEqual([
       "Candidate",
       "AI Match",
+      "Status",
+      "Actions",
+      "Decision",
+      "Must-have",
+      "Nice-to-have",
       "CTC Match",
       "Notice Period",
       "Education",
-      "BGV Status",
-      "Status",
-      "Resume",
-      "Reports",
-      "Actions",
+      "Background Check",
+      "Source",
     ]);
     const asha = screen.getByText("Asha Applied").closest("tr") as HTMLElement;
-    // Source sits under the name; the reports are grouped in one cell.
-    const who = asha.querySelector('td[data-label="Candidate"]') as HTMLElement;
-    expect(within(who).getByText("Applied")).toBeTruthy();
-    expect(within(asha).getByRole("button", { name: /V-HINT pending/ })).toBeTruthy();
-    expect(within(asha).getByRole("button", { name: /Q&A/ })).toBeTruthy();
-    expect(within(asha).getByRole("button", { name: /Validation/ })).toBeTruthy();
+    expect(within(asha).getByRole("button", { name: /^V-HINT/ })).toBeTruthy();
+    expect(within(asha).getByRole("button", { name: /^Video/ })).toBeTruthy();
+    expect(menuOf("Asha Applied")).toContain("Questions and answers");
   });
 
-  it("links each resume, in a new tab, and says None when there is none", async () => {
+  it("links each resume, in a new tab, and says so when there is none", async () => {
     render(<CandidateDashboard />);
     await screen.findByText("Asha Applied");
     const asha = screen.getByText("Asha Applied").closest("tr") as HTMLElement;
@@ -268,23 +276,21 @@ describe("the table", () => {
     expect(link.getAttribute("href")).toContain("profile");
     const ravi = screen.getByText("Ravi Invited").closest("tr") as HTMLElement;
     expect(within(ravi).queryByRole("link", { name: /resume/i })).toBeNull();
-    expect(within(ravi).getByRole("button", { name: "None" })).toBeTruthy();
+    expect(within(ravi).getByRole("button", { name: /^Resume.*no resume on file/ })).toBeTruthy();
   });
 
-  it("fixes the column widths and wraps text, with no forced minimum width", async () => {
+  it("gives every column a fixed width and keeps the candidate pinned", async () => {
     const { container } = render(<CandidateDashboard />);
     await screen.findByText("Asha Applied");
     const table = container.querySelector("table") as HTMLTableElement;
     expect(table.className).toContain("table-fixed");
-    expect(table.className).not.toMatch(/min-w-\[/);
     // One width per header, from one list.
     expect(container.querySelectorAll("colgroup col").length).toBe(
       container.querySelectorAll("thead th").length
     );
-    const cell = screen.getAllByText("Within range")[0].closest("td") as HTMLElement;
-    expect(cell.className).toContain("break-words");
-    // Narrow widths stack each row into a card that names every field.
-    expect(cell.getAttribute("data-label")).toBe("CTC Match");
+    const name = screen.getByText("Asha Applied");
+    expect(name.closest("td")?.className).toContain("sticky");
+    expect(name.getAttribute("title")).toBe("Asha Applied");
     // The vague lines are gone.
     expect(screen.queryByText(/Resume check only/)).toBeNull();
     expect(screen.queryByText(/job settings and candidates/)).toBeNull();

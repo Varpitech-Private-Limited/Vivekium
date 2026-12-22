@@ -9,8 +9,7 @@ import { Button } from "@/components/ui/button";
  * unstyled default, which reads as the product being broken rather than as the
  * address being wrong.
  *
- * It deliberately offers BOTH doors. This app serves four portals plus
- * candidates, and a 404 is exactly the moment the visitor's role is unknown:
+ * It deliberately offers BOTH doors. A 404 is exactly the moment the visitor's role is unknown:
  * sending everyone to one workspace would be wrong for most of them, and
  * guessing from a cookie here would be a routing decision made on the error
  * path. Home and sign in are the two destinations that are correct for

@@ -312,11 +312,12 @@ export function PipelineFunnel({
       <h3 className="mb-2 text-sm font-semibold">
         Pipeline, {data.total} candidate{data.total === 1 ? "" : "s"}
       </h3>
-      <ol className="flex flex-wrap gap-2">
+      {/* Twelve stages, so every one of these widths fills whole rows. */}
+      <ol className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 min-[1440px]:grid-cols-12">
         {data.stages.map((stage) => (
           <li
             key={stage.status}
-            className="min-w-[104px] flex-1 rounded-md border p-2"
+            className="min-w-0 rounded-md border px-2 py-1.5"
           >
             {/* An empty stage is de-emphasised by WEIGHT, not by opacity.
                 Dimming the tile greyed its words, which the token layer
@@ -331,7 +332,7 @@ export function PipelineFunnel({
             >
               {stage.count}
             </p>
-            <p className="text-chip leading-tight">
+            <p className="whitespace-nowrap text-chip leading-tight">
               {PIPELINE_SHORT_LABELS[stage.status] ?? stage.label}
             </p>
           </li>

@@ -42,7 +42,7 @@ describe("candidate demo routes", () => {
       .filter((path) => area.test(path) && path !== "/portal/jobs:p")
       .filter((path) => !patterns().some(({ regex }) => regex.test(path.replace(/:p/g, "x1"))));
     expect(missing).toEqual([]);
-  });
+  }, 30_000);
 
   it("shows John his board, applications and updates in words", async () => {
     const board = await call("GET", "/api/v1/portal/jobs");

@@ -4,10 +4,11 @@
 //
 // What is pinned here is what the TABLE owns: it no longer prints the server's
 // ordering sentence (owner, 2026-12-21), it renders rows in the server's order (no client sort),
-// the AI Match column is a word plus the tags the server flagged for the row
-// plus a Details button, the not-assessed and not-yet-checked states say so,
-// the applicant label sits under the procurement badge, and nothing the table
-// renders in a row carries a percentage or a digit of its own making.
+// the AI Match column is a word that opens its evidence, the job's two skill
+// lists have a column each, the not-assessed and not-yet-checked states say so,
+// an action that is not available yet keeps its place and says why, and nothing
+// the table renders in a row carries a percentage or a digit of its own making.
+// What the page LOOKS like is measured by `scripts/candidates-layout.mjs`.
 
 import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -116,11 +117,11 @@ const ROWS: RankedCandidate[] = [
     ai_match_status: "scored",
     ai_match_label: "Highly Matching",
     evidence_tags: [
-      { text: "Python", polarity: "positive", shown_in_row: true },
-      { text: "SQL", polarity: "positive", shown_in_row: true },
-      { text: "Kafka", polarity: "positive", shown_in_row: true },
-      { text: "Kubernetes", polarity: "negative", shown_in_row: true },
-      { text: "Terraform", polarity: "negative", shown_in_row: false },
+      { text: "Python", polarity: "positive", skill_group: "must_have", shown_in_row: true },
+      { text: "SQL", polarity: "positive", skill_group: "must_have", shown_in_row: true },
+      { text: "Kafka", polarity: "positive", skill_group: "nice_to_have", shown_in_row: true },
+      { text: "Kubernetes", polarity: "negative", skill_group: "must_have", shown_in_row: true },
+      { text: "Payments background", polarity: "positive", skill_group: null, shown_in_row: false },
     ],
     provenance: [
       "Resume check: skills, experience and the role, read from the resume.",
@@ -208,10 +209,8 @@ describe("CandidateRankingTable", () => {
 
   it("keeps the server's row order and never sorts on the client", async () => {
     const { container } = await renderTable();
-    const names = Array.from(container.querySelectorAll("tbody tr")).map(
-      (tr) => tr.querySelector("td")?.textContent ?? "",
-    );
-    expect(names.map((name) => name.split("K7QP")[0].trim())).toEqual([
+    const names = Array.from(container.querySelectorAll("[data-candidate-name]"));
+    expect(names.map((name) => name.textContent)).toEqual([
       "Zed Pending",
       "Asha Scored",
       "Mira Unassessed",
@@ -233,36 +232,40 @@ describe("CandidateRankingTable", () => {
     expect(headers.join(" | ")).not.toMatch(/AI Rating|%/);
   });
 
-  it("renders the grade word, the row's tags with screen reader prefixes, and points to Details for the rest", async () => {
-    const { container } = await renderTable();
+  it("puts each of the job's skill lists in its own column, with screen reader prefixes", async () => {
+    await renderTable();
     const asha = screen.getByText("Asha Scored").closest("tr") as HTMLElement;
-    const cell = within(asha).getByTestId("ai-match-cell");
-    expect(within(cell).getByText("Highly Matching")).toBeTruthy();
-
-    const tags = Array.from(cell.querySelectorAll("li"));
-    expect(tags.map((tag) => tag.getAttribute("data-polarity"))).toEqual([
-      "positive",
-      "positive",
-      "positive",
-      "negative",
+    expect(within(asha).getByText("Highly Matching")).toBeTruthy();
+    const headers = screen.getAllByRole("columnheader").map((th) => th.textContent);
+    const cell = (label: string) => asha.querySelectorAll("td")[headers.indexOf(label)];
+    expect(Array.from(cell("Must-have").querySelectorAll("[data-polarity]")).map((tag) => tag.textContent)).toEqual([
+      "Evidenced: Python",
+      "Evidenced: SQL",
+      "Not evidenced: Kubernetes",
     ]);
-    // The screen reader hears the polarity, not an icon.
-    expect(tags[0].textContent).toBe("Evidenced: Python");
-    expect(tags[3].textContent).toBe("Not evidenced: Kubernetes");
-    expect(tags[0].querySelector(".sr-only")?.textContent?.trim()).toBe("Evidenced:");
-    // The tag the server did not flag for the row is not in the row.
-    expect(within(cell).queryByText("Terraform")).toBeNull();
-    expect(within(cell).getByText("More in Details")).toBeTruthy();
-    expect(container.querySelector("svg.lucide-check")).toBeTruthy();
+    expect(cell("Nice-to-have").textContent).toBe("Evidenced: Kafka");
+    // A line cut short by its column can still be read whole.
+    expect(cell("Must-have").querySelector("[title]")?.getAttribute("title")).toContain(
+      "Not evidenced: Kubernetes",
+    );
+  });
+
+  it("opens one row's details under it, with what no column has room for", async () => {
+    await renderTable();
+    fireEvent.click(screen.getByRole("button", { name: "Show details for Asha Scored" }));
+    expect(screen.getByText("Payments background")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show details for Zed Pending" }));
+    expect(screen.queryByText("Payments background")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Hide details for Zed Pending" }));
+    expect(screen.queryByRole("button", { name: /^Hide details/ })).toBeNull();
   });
 
   it("says Not checked yet, Not assessed and Out of date in words", async () => {
     await renderTable();
     const zed = screen.getByText("Zed Pending").closest("tr") as HTMLElement;
-    expect(within(zed).getByText("Not checked yet")).toBeTruthy();
+    expect(within(within(zed).getByTestId("ai-match-cell")).getByText("Not checked yet")).toBeTruthy();
     const mira = screen.getByText("Mira Unassessed").closest("tr") as HTMLElement;
-    expect(within(mira).getByText("Not assessed")).toBeTruthy();
-    expect(within(mira).queryByRole("list", { name: "Evidence tags" })).toBeNull();
+    expect(within(within(mira).getByTestId("ai-match-cell")).getByText("Not assessed")).toBeTruthy();
     const omar = screen.getByText("Omar Legacy").closest("tr") as HTMLElement;
     expect(within(omar).getByText("Partly Matching")).toBeTruthy();
     expect(within(omar).getByText("Out of date")).toBeTruthy();
@@ -282,7 +285,7 @@ describe("CandidateRankingTable", () => {
     await renderTable();
     fireEvent.click(screen.getByRole("button", { name: "AI Match details for Asha Scored" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Terraform")).toBeTruthy();
+    expect(within(dialog).getByText("Payments background")).toBeTruthy();
     expect(
       within(dialog).getByText(
         "Resume check: skills, experience and the role, read from the resume.",
@@ -308,20 +311,122 @@ describe("CandidateRankingTable", () => {
   });
 });
 
-describe("the team review action", () => {
-  it("is offered to a panel member who may not decide", async () => {
-    api.apiGet.mockResolvedValue(page());
-    render(
-      <CandidateRankingTable jobId="job" onOpenReport={vi.fn()} onOpenTranscript={vi.fn()} canReview />
-    );
-    expect(await screen.findByRole("columnheader", { name: "Actions" })).toBeTruthy();
-    const asha = (await screen.findByText("Asha Scored")).closest("tr") as HTMLElement;
-    expect(within(asha).getByRole("button", { name: /Review/ })).toBeTruthy();
-    expect(within(asha).queryByRole("button", { name: /Move|Decision/ })).toBeNull();
+/** A row's menu, opened the way a keyboard opens it. */
+function openMenu(name: string) {
+  fireEvent.keyDown(screen.getByRole("button", { name: `More actions for ${name}` }), { key: "Enter" });
+  return screen.getAllByRole("menuitem").map((item) => item.textContent);
+}
+
+describe("a row's actions", () => {
+  const everything = () => ({
+    onOpenReport: vi.fn(),
+    onOpenTranscript: vi.fn(),
+    onOpenEvidence: vi.fn(),
+    onOpenIntegrity: vi.fn(),
+    onOpenVideo: vi.fn(),
+    onOpenMessages: vi.fn(),
+    onOpenBackgroundCheck: vi.fn(),
+    onShare: vi.fn(),
+  });
+  const show = async (results: RankedCandidate[], props = {}) => {
+    api.apiGet.mockResolvedValue(page({ results }));
+    render(<CandidateRankingTable jobId="job" {...props} />);
+    await screen.findByText(results[0].full_name);
+  };
+  const ready = row({ full_name: "Ready", link_id: "l-ready", has_report: true, video_status: "Ready", video_status_detail: "The assessment video is ready to preview." });
+  const waiting = row({
+    full_name: "Waiting",
+    link_id: "l-wait",
+    vhint_report_detail: "The candidate has not completed the assessment yet.",
+    video_status: "Processing",
+    video_status_detail: "The recording is still being processed. Check back shortly.",
   });
 
-  it("has no Actions column for a reader who may do neither", async () => {
-    await renderTable();
-    expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull();
+  it("keeps an action that is not available yet in its place, with the server's reason", async () => {
+    const handlers = everything();
+    await show([waiting], { ...handlers, canDownloadReport: true });
+    for (const label of ["V-HINT", "PDF"]) {
+      const button = screen.getByRole("button", { name: new RegExp(`^${label}.*has not completed the assessment yet`) });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(button);
+      expect(toastApi.toast).toHaveBeenLastCalledWith({
+        title: `${label} is not available yet`,
+        description: "The candidate has not completed the assessment yet.",
+      });
+    }
+    expect(handlers.onOpenReport).not.toHaveBeenCalled();
+    expect(api.apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("has a Video button in every row that says the state and always opens", async () => {
+    const handlers = everything();
+    await show([ready, waiting], handlers);
+    const buttons = screen.getAllByRole("button", { name: /^Video of/ });
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Video of Ready. The assessment video is ready to preview.",
+      "Video of Waiting. The recording is still being processed. Check back shortly.",
+    ]);
+    fireEvent.click(buttons[1]);
+    expect(handlers.onOpenVideo).toHaveBeenCalledWith(waiting);
+  });
+
+  it("saves the PDF in one click and says why when the server refuses", async () => {
+    await show([ready], { ...everything(), canDownloadReport: true });
+    api.apiFetch.mockResolvedValue(
+      new Response(JSON.stringify({ detail: "The candidate consented to view-only access." }), { status: 403 }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^PDF of/ }));
+    expect(screen.getByRole("button", { name: /^PDF for Ready is downloading/ })).toBeTruthy();
+    await waitFor(() =>
+      expect(toastApi.toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "The candidate consented to view-only access." }),
+      ),
+    );
+    expect(api.apiFetch).toHaveBeenCalledWith("/api/v2/vhint/links/l-ready/pdf");
+    expect(screen.getByRole("button", { name: /^PDF of/ })).toBeTruthy();
+  });
+
+  it("holds the rest in the menu and leaves out what the reader may not open", async () => {
+    const handlers = everything();
+    await show([ready], { ...handlers, canReview: true });
+    expect(openMenu("Ready")).toEqual([
+      "Questions and answers",
+      "Candidate evidence",
+      "Validation answers",
+      "Messages",
+      "Background check",
+      "Team review",
+      "Integrity review",
+      "Share",
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Background check" }));
+    expect(handlers.onOpenBackgroundCheck).toHaveBeenCalledWith(ready);
+    cleanup();
+    await show([ready]);
+    expect(openMenu("Ready")).toEqual(["Validation answers"]);
+    for (const gone of [/^V-HINT/, /^PDF/, /^Video/]) expect(screen.queryByRole("button", { name: gone })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "Decision" })).toBeNull();
+  });
+
+  it("offers team review to a panel member who may not decide", async () => {
+    await show([ready], { canReview: true });
+    expect(openMenu("Ready")).toContain("Team review");
+    expect(screen.queryByRole("button", { name: /Move to/ })).toBeNull();
+  });
+});
+
+describe("a narrow screen", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows each candidate as a card with the same actions, and no table", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    api.apiGet.mockResolvedValue(page());
+    render(<CandidateRankingTable jobId="job" onOpenVideo={vi.fn()} onOpenReport={vi.fn()} onEmail={vi.fn()} />);
+    await screen.findByText("Asha Scored");
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Video of/ })).toHaveLength(ROWS.length);
+    expect(screen.getByLabelText("Select Asha Scored")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show details for Asha Scored" }));
+    expect(screen.getByText("Payments background")).toBeTruthy();
   });
 });

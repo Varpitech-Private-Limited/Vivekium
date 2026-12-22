@@ -978,9 +978,7 @@ class Settings(BaseSettings):
     # 2026-09-01 Project Evidence master brief) and is deleted once evidence is
     # persisted. These are the safe processing ceilings, DATA here rather than
     # literals in the pipeline so an operator can widen them without a deploy
-    # of new code paths. Sized against the resume path's own ceilings (10 MB a
-    # file) and the worker's 600 s soft time limit: the whole pipeline for one
-    # project must finish comfortably inside one task slot.
+    # of new code paths. The worker has 120 seconds and 1 GB for one project.
     project_max_projects_per_candidate: int = 10
     project_max_files: int = 20
     project_max_file_bytes: int = 25 * 1024 * 1024
@@ -998,12 +996,12 @@ class Settings(BaseSettings):
     #: characters of evidence-pack context one AI reasoning call may receive.
     project_max_evidence_units: int = 120
     project_max_ai_context_chars: int = 24_000
-    #: Public-repository ingestion caps: how many meaningful files are fetched
-    #: after tree classification, and the largest single file fetched.
-    project_repo_max_files: int = 40
+    #: Public repositories: how many files are read, the most telling first,
+    #: and the largest single one. Files left out are listed on the record.
+    project_repo_max_files: int = 400
     project_repo_max_file_bytes: int = 512_000
-    #: OPTIONAL. Raises the public GitHub API rate limit; grants no private
-    #: access and is never required. Public repositories only, by product
+    #: OPTIONAL. Raises the public GitHub API rate limit, which only the commit
+    #: history uses; grants no private access and is never required. Public repositories only, by product
     #: decision: no private-repository OAuth or token intake exists.
     github_api_token: str = ""
 
@@ -1212,6 +1210,11 @@ class Settings(BaseSettings):
                 object.__setattr__(self, name, "")
         return self
     frontend_url: str = "http://localhost:3000"
+
+    # Where Vivekium's own staff sign in and work (/admin and /bd). Their
+    # sessions are accepted on this host only, and nobody else's are
+    # (app/core/admin_host.py). Links in staff emails open here.
+    admin_url: str = "http://admin.localhost:3000"
 
     # Platform Owner  -  the ONLY identity permitted to hold the owner
     # (super_admin) role. Enforced in the API layer, not just seed/UI.

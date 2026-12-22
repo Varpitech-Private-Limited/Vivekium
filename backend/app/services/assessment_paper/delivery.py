@@ -299,23 +299,20 @@ async def prepare(paper: Paper, *, retry: bool = False) -> tuple[str, str | None
     after the failure, because every request is a paid run.
     """
     conversation = paper.conversation
-    waiting = await project_gate.waiting_on(paper.session, paper.job, paper.link.candidate_id)
-    if waiting is not None:
+    projects = await project_gate.paper_readiness(
+        paper.session, paper.job, paper.link.candidate_id,
+        written_at=min((question.created_at for question in paper.questions), default=None),
+        requested_at=conversation.questions_requested_at,
+    )
+    if not projects.may_write:
         if not paper.questions:
             # The generator writes nothing while projects are being read, so an
             # earlier request is spent. The next look after that asks again.
             conversation.questions_requested_at = None
             conversation.questions_failed_at = None
-        return WAITING_PROJECTS, (
-            project_gate.FAILED_DETAIL if waiting == project_gate.FAILED
-            else project_gate.READING_LABEL
-        )
+        return WAITING_PROJECTS, projects.detail
     if paper.questions:
-        written_at = min(question.created_at for question in paper.questions)
-        if not await project_gate.parsed_after(
-            paper.session, paper.job, paper.link.candidate_id, written_at,
-            conversation.questions_requested_at,
-        ):
+        if projects.knows_latest:
             return READY, None
         # Paced: a candidate can cause a parse at will, so it never skips the
         # window between two paid runs.

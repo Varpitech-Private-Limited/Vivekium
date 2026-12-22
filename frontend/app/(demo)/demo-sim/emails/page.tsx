@@ -6,7 +6,7 @@ import Link from "next/link";
 import { MAIN_CONTENT_ID, SkipToContent } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { useDemo } from "@/lib/demo-sim/store";
-import { DemoPage } from "../_components/demo-shell";
+import { DemoPage } from "../_components/demo-page";
 import { EmailInbox } from "../_components/email-inbox";
 
 /** Every email in the simulation, whoever it was written to. */

@@ -92,13 +92,24 @@ resource "aws_cloudfront_response_headers_policy" "security" {
   }
 }
 
-# www to the apex, and the viewer's host on every page request (V-51; viewer_host/index.js).
+# www to the apex, and the viewer's host on every page and API request (V-51;
+# viewer_host/index.js). The API decides from it whether staff may sign in
+# (backend/app/core/admin_host.py), so it must stay on both behaviors.
 resource "aws_cloudfront_function" "viewer_host" {
   name    = "${var.name_prefix}-viewer-host"
   runtime = "cloudfront-js-2.0"
-  comment = "www to apex; x-viewer-host for the web proxy"
+  comment = "www to apex; x-viewer-host for the web proxy and the api"
   publish = true
   code    = file("${path.module}/viewer_host/index.js")
+}
+
+# The staff host is not indexed (viewer_robots/index.js).
+resource "aws_cloudfront_function" "viewer_robots" {
+  name    = "${var.name_prefix}-viewer-robots"
+  runtime = "cloudfront-js-2.0"
+  comment = "X-Robots-Tag on the staff host"
+  publish = true
+  code    = file("${path.module}/viewer_robots/index.js")
 }
 
 resource "aws_cloudfront_distribution" "this" {
@@ -113,7 +124,7 @@ resource "aws_cloudfront_distribution" "this" {
   is_ipv6_enabled     = true
   http_version        = "http2and3"
   price_class         = "PriceClass_200"
-  aliases             = var.attach_domain_names ? var.domain_names : []
+  aliases             = var.attach_domain_names ? local.hosts : []
   wait_for_deployment = false
 
   dynamic "origin" {
@@ -166,6 +177,10 @@ resource "aws_cloudfront_distribution" "this" {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_host.arn
     }
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.viewer_robots.arn
+    }
 
     lambda_function_association {
       event_type   = "origin-request"
@@ -188,6 +203,11 @@ resource "aws_cloudfront_distribution" "this" {
       origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_except_host.id
       response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
 
+      function_association {
+        event_type   = "viewer-response"
+        function_arn = aws_cloudfront_function.viewer_robots.arn
+      }
+
       # Signs the body hash for origin access control; it reads the body and
       # never changes it, so the Razorpay HMAC still covers the bytes sent.
       lambda_function_association {
@@ -208,6 +228,14 @@ resource "aws_cloudfront_distribution" "this" {
     cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.viewer_host.arn
+    }
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.viewer_robots.arn
+    }
 
     lambda_function_association {
       event_type   = "origin-request"
@@ -227,6 +255,10 @@ resource "aws_cloudfront_distribution" "this" {
       compress                   = true
       cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
       response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+      function_association {
+        event_type   = "viewer-response"
+        function_arn = aws_cloudfront_function.viewer_robots.arn
+      }
     }
   }
 
@@ -241,6 +273,10 @@ resource "aws_cloudfront_distribution" "this" {
       compress                 = true
       cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
       origin_request_policy_id = aws_cloudfront_origin_request_policy.firebase.id
+      function_association {
+        event_type   = "viewer-response"
+        function_arn = aws_cloudfront_function.viewer_robots.arn
+      }
     }
   }
 
@@ -251,7 +287,7 @@ resource "aws_cloudfront_distribution" "this" {
   }
 
   viewer_certificate {
-    acm_certificate_arn      = aws_acm_certificate_validation.this.certificate_arn
+    acm_certificate_arn      = aws_acm_certificate_validation.wildcard.certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }

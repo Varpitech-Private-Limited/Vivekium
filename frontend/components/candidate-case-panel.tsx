@@ -73,7 +73,7 @@ export function CandidateCasePanel({
       onValueChange={(value) => setTab(value as CandidateCaseTab)}
       className="w-full"
     >
-      <TabsList>
+      <TabsList className="h-auto flex-wrap justify-start">
         {tabs.map(({ value, label }) => (
           <TabsTrigger key={value} value={value}>
             {label}
