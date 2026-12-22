@@ -381,11 +381,11 @@ async def _exchange(world, monkeypatch, uid: str):
         id_token="t" * 40,
         captcha_purpose="company_login",
     )
-    from fastapi import Response
+    from fastapi import Request, Response
 
     response = Response()
     async with world.factory() as session, superadmin_scope(session):
-        return await auth_api.firebase_session(body, response, session), response
+        return await auth_api.firebase_session(Request({"type": "http", "headers": []}), body, response, session), response
 
 
 async def test_login_before_activation_is_refused_and_activates_nobody(world, monkeypatch) -> None:

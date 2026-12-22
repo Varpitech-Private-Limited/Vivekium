@@ -1,9 +1,11 @@
-// CloudFront Function, viewer request, on page requests (V-51).
+// CloudFront Function, viewer request, on page and API requests (V-51).
 // 1. www.<apex> answers 301 to the apex with the same path and query.
 // 2. Every other request carries the host the viewer asked for in
 //    x-viewer-host, overwriting any value the viewer sent. The origin request
 //    policy drops Host, and the web proxy (frontend/proxy.ts) needs it to keep
-//    sign-in on vivekium.com and the product on app.vivekium.com.
+//    sign-in on vivekium.com and the product on app.vivekium.com. The API
+//    (backend/app/core/admin_host.py) refuses staff sessions off the staff host
+//    by it.
 function handler(event) {
   var request = event.request;
   var host = request.headers.host ? request.headers.host.value.toLowerCase() : "";

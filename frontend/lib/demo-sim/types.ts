@@ -1,8 +1,6 @@
 // The shapes the demo keeps in the browser. Nothing here mirrors a live API
-// payload except `BDLead`, which is shared so the real lead form can be reused.
+// payload.
 import type { ConfigurationItem, Expense } from "@/lib/intelligence-forms";
-import type { BDLead } from "@/lib/bd-types";
-import type { Booking } from "@/components/bookings/booking";
 import type { AccessState } from "./access";
 import type { WorkspaceState } from "./workspace";
 import type { HiringState } from "./seed-hiring";
@@ -22,7 +20,7 @@ export const PARAMETERS = [
 ] as const;
 export type Parameter = (typeof PARAMETERS)[number];
 
-export type Portal = "candidate" | "company" | "bd" | "provider";
+export type Portal = "candidate" | "company";
 
 export interface Persona {
   id: string;
@@ -190,7 +188,7 @@ export interface Consent {
 export interface DemoState extends WorkspaceState {
   version: 2;
   /** Who the viewer is in each portal. `candidate` is null when signed out. */
-  session: { candidate: string | null; company: string; bd: string; provider: string };
+  session: { candidate: string | null; company: string };
   personas: Persona[];
   companies: Company[];
   jobs: Job[];
@@ -201,13 +199,10 @@ export interface DemoState extends WorkspaceState {
   emails: DemoEmail[];
   consents: Consent[];
   candidateSettings: { emailUpdates: boolean; keepProfile: boolean; confirmedAt: string };
-  leads: BDLead[];
   /** The Company Workspace's hiring pages. */
   hiring: HiringState;
   /** Job teams, role limits and approvals. */
   access: AccessState;
-  /** Demo bookings the Provider Portal lists. */
-  bookings: Booking[];
   /** What HR entered on the Intelligence Dashboard's two data pages. */
   intelligence: { items: ConfigurationItem[]; expenses: Expense[] };
 }

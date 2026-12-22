@@ -1,10 +1,8 @@
 // The fictional data every visitor starts with. Every company, person and
 // address is invented: addresses are on example.com or .example, phone numbers
 // are the 90000 block, and nothing here is copied from a customer.
-import { PROGRESS_FLAGS, type BDLead, type BDSocialSource } from "@/lib/bd-types";
 import { mustHaveEvidence, withMustHaves } from "./assessment";
 import resume from "./resume.json";
-import { bookingsSeed } from "./bookings";
 import { seedIntelligence } from "./seed-intelligence";
 import { WORKSPACE_PERSONAS, accessSeed, createWorkspaceSeed } from "./seed-workspace";
 import { hiringCandidates, hiringEmails, hiringJobs, hiringSeed, withAnswers, type AnalysisSettings, type HiringState } from "./seed-hiring";
@@ -604,15 +602,6 @@ export const STAGE_NOTES: Record<Stage, string> = {
   Closed: "The company closed this application.",
 };
 
-export function newProgress(): BDLead["progress"] {
-  return PROGRESS_FLAGS.map((key, i) => ({
-    key,
-    label: `${i < 3 ? "Interaction" : "Meeting or demo"} ${(i % 3) + 1}`,
-    done: false,
-    at: null,
-  }));
-}
-
 export function createSeed(now: Date = new Date()): DemoState {
   const daysAgo = (days: number, hours = 0) =>
     new Date(now.getTime() - days * 86_400_000 - hours * 3_600_000).toISOString();
@@ -665,41 +654,6 @@ export function createSeed(now: Date = new Date()): DemoState {
     read = true,
   ): DemoEmail => ({ id, template, toName, to, from, data, at: daysAgo(age, 1), read });
 
-  const lead = (
-    id: string,
-    company: string,
-    industry: string,
-    location: string,
-    contact: string,
-    source: BDSocialSource | null,
-    done: number,
-    agreement: boolean | null,
-  ): BDLead => {
-    const slug = company.toLowerCase().replace(/ (example|sample) /, "-");
-    return {
-      id,
-      channel: source ? "social" : "personal",
-      company_name: company,
-      website: `${slug}.example`,
-      industry,
-      location,
-      contact_name: contact,
-      contact_email: `${contact.toLowerCase().replace(/ /g, ".")}@${slug}.example`,
-      contact_phone: "+91 90000 00000",
-      social_source: source,
-      progress: newProgress().map((step, i) => ({ ...step, done: i < done, at: i < done ? daysAgo(20 - i * 3) : null })),
-      agreement,
-      agreement_at: agreement ? daysAgo(2) : null,
-      tenant_id: agreement ? `tenant-${id}` : null,
-      owner_user_id: "p-bd",
-      owner_name: "Ishaan Sample",
-      notes: null,
-      archived_at: null,
-      created_at: daysAgo(24),
-      updated_at: daysAgo(1),
-    };
-  };
-
   const northwind = "Northwind Example Pvt Ltd";
   const bluefinch = "Bluefinch Sample Health Ltd";
   const saffron = "Saffron Example Foods Ltd";
@@ -747,7 +701,7 @@ export function createSeed(now: Date = new Date()): DemoState {
     version: 2,
     ...createWorkspaceSeed(daysAgo),
     access: accessSeed(daysAgo),
-    session: { candidate: JOHN, company: "p-owner", bd: "p-bd", provider: "p-provider" },
+    session: { candidate: JOHN, company: "p-owner" },
     personas: [
       { id: JOHN, portal: "candidate", name: "John Doe", role: "Candidate", email: john, organisation: "Looking for a role", about: "Applies to jobs, takes the assessment and follows every update." },
       { id: "p-owner", portal: "company", name: "Asha Sample", role: "Company Owner", email: "asha.sample@northwind.example", organisation: northwind, about: "Owns the workspace, the plan and every permission in it." },
@@ -758,8 +712,6 @@ export function createSeed(now: Date = new Date()): DemoState {
       { id: "p-recruiter", portal: "company", name: "Arjun Sample", role: "Recruiter", email: "arjun.sample@northwind.example", organisation: northwind, about: "Publishes jobs, keeps candidates informed and records decisions." },
       { id: "p-interviewer", portal: "company", name: "Leela Sample", role: "Interviewer", email: "leela.sample@northwind.example", organisation: northwind, about: "Reads the analysis and probing questions before an interview." },
       ...WORKSPACE_PERSONAS,
-      { id: "p-bd", portal: "bd", name: "Ishaan Sample", role: "Business Development", email: "ishaan.sample@example.com", organisation: "Vivekium (sample)", about: "Finds companies that are hiring and turns them into customers." },
-      { id: "p-provider", portal: "provider", name: "Priya Sample", role: "Provider (platform admin)", email: "priya.sample@example.com", organisation: "Vivekium (sample)", about: "Looks after every customer workspace on the platform." },
     ],
     companies: [
       { id: "co-northwind", name: northwind, industry: "Logistics software", location: "Bengaluru", about: "A fictional company that makes software for warehouses and delivery teams.", culture: "Small teams, written decisions and time to finish things properly.", benefits: "Health cover for the family, a learning budget and flexible hours." },
@@ -768,7 +720,6 @@ export function createSeed(now: Date = new Date()): DemoState {
     ],
     jobs: [...jobs, ...hiringJobs(daysAgo)],
     hiring,
-    bookings: bookingsSeed(now),
     intelligence: seedIntelligence(),
     candidates,
     applications: graded(withLaterAnalyses(withAnswers([
@@ -828,13 +779,5 @@ export function createSeed(now: Date = new Date()): DemoState {
       { key: "bgv_portability", required: false, text: "My background verification records are retained independently of any job. Only my last two employers are kept." },
     ].map((item) => ({ ...item, given: true, history: [{ given: true, at: daysAgo(30) }] })),
     candidateSettings: { emailUpdates: true, keepProfile: true, confirmedAt: daysAgo(30) },
-    leads: [
-      lead("lead-1", "Marigold Example Textiles", "Textiles", "Coimbatore", "Anil Sample", null, 2, null),
-      lead("lead-2", "Quartz Sample Motors", "Automotive", "Pune", "Neha Sample", "linkedin", 4, null),
-      lead("lead-3", "Lotus Example Finance", "Financial services", "Mumbai", "Suresh Sample", "google", 6, true),
-      lead("lead-4", "Banyan Sample Retail", "Retail", "Jaipur", "Pooja Sample", "instagram", 1, false),
-      lead("lead-5", "Teak Example Pharma", "Pharmaceuticals", "Hyderabad", "Karan Sample", null, 0, null),
-      lead("lead-6", "Riverstone Example Infra", "Construction", "Delhi", "Maya Sample", null, 5, true),
-    ],
   };
 }

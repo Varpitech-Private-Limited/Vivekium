@@ -4,8 +4,6 @@ import "./candidate";
 import "./jobs";
 import "./workspace";
 import "./intelligence";
-import "./bd";
-import "./provider";
 import "./vhint";
 import "./vhint-pdf";
 import "./misc";

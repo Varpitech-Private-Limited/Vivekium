@@ -132,8 +132,7 @@ function teamApplication(linkId: string): Application {
   const member = who?.portal === "company" ? findStaff(state, who.personaId) : undefined;
   const application = state.applications.find((item) => item.id === linkId);
   const job = application && findJob(state, application.jobId);
-  const allowed = who?.portal === "provider" || (member && job?.companyId === member.companyId);
-  if (!application || !allowed) throw refuse(404, "Not found");
+  if (!application || !member || job?.companyId !== member.companyId) throw refuse(404, "Not found");
   return application;
 }
 
