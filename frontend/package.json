@@ -15,7 +15,8 @@
     "test": "vitest run",
     "contrast": "node scripts/check-contrast.mjs",
     "qa:visual": "node scripts/visual-qa.mjs",
-    "qa:join": "node scripts/e2e-join.mjs"
+    "qa:join": "node scripts/e2e-join.mjs",
+    "qa:candidates": "node scripts/candidates-layout.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "4.7.0",

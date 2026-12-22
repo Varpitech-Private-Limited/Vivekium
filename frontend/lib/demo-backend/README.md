@@ -2,7 +2,7 @@
 
 `demo.vivekium.com` runs the product itself: the same pages, shell and components as `app.vivekium.com`. The only difference is where API calls go. On the demo host, `install.ts` wraps `window.fetch`, and every request to `/api/...` is answered in the browser by the routes in `handlers/`, from the sample data in `lib/demo-sim` (saved in `localStorage`). Nothing leaves the browser; the demo host's content security policy refuses other origins.
 
-So a change to a product page appears in the demo with no demo work. A new API call needs a demo route; `coverage.test.ts` fails until it has one.
+So a change to a product page appears in the demo with no demo work. A new API call needs a demo route; `coverage.test.ts` fails until it has one. The demo holds the company and candidate workspaces only, so a call made nowhere but in the staff areas needs none (`endpoints.mjs` works that out from the imports).
 
 On a laptop, open `http://demo.localhost:3000` (any browser resolves `*.localhost` to this machine).
 
@@ -18,7 +18,7 @@ On a laptop, open `http://demo.localhost:3000` (any browser resolves `*.localhos
 | `blobs.ts` | Stand-in object storage for uploads (`blobUrl(key)`) |
 | `handlers/*.ts` | Routes by product area |
 | `content/` | The written V-HINT Analyses of the sample candidates |
-| `endpoints.mjs` | Lists every API path the product's code calls |
+| `endpoints.mjs` | Lists every API path the company, candidate and public pages call |
 
 ## Writing a route
 

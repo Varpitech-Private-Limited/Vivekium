@@ -277,7 +277,7 @@ async def test_store_unavailable_refuses_rather_than_replaying(world, monkeypatc
 
 
 async def test_the_route_answers_503_and_sets_no_cookie(world, monkeypatch) -> None:
-    from fastapi import HTTPException, Response
+    from fastapi import HTTPException, Request, Response
 
     from app.api.auth import select_context as select_context_route
     from app.schemas.auth import SelectContextIn
@@ -288,6 +288,7 @@ async def test_the_route_answers_503_and_sets_no_cookie(world, monkeypatch) -> N
     async with factory() as session:
         with pytest.raises(HTTPException) as excinfo:
             await select_context_route(
+                Request({"type": "http", "headers": []}),
                 SelectContextIn(context_token=token, user_id=client_id),
                 response, session,
             )

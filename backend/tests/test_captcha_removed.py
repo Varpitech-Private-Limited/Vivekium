@@ -11,7 +11,7 @@ import re
 import uuid
 
 import pytest
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Request, Response
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -122,7 +122,7 @@ async def test_the_exchange_reads_the_token_without_a_proof(monkeypatch) -> None
     monkeypatch.setattr(firebase_auth, "verify_id_token", _reject)
     body = FirebaseSessionIn(id_token="t" * 40, captcha_purpose="candidate_login")
     with pytest.raises(HTTPException) as exc:
-        await auth.firebase_session(body, Response(), session=None)
+        await auth.firebase_session(Request({"type": "http", "headers": []}), body, Response(), session=None)
     assert asked == ["t" * 40]
     assert exc.value.status_code == 401
 
@@ -161,6 +161,7 @@ async def test_a_candidate_surface_cannot_open_an_org_workspace(monkeypatch) -> 
         async with factory() as session:
             with pytest.raises(HTTPException) as exc:
                 await auth.firebase_session(
+                    Request({"type": "http", "headers": []}),
                     FirebaseSessionIn(
                         id_token="t" * 40, captcha_purpose="candidate_login"
                     ),
@@ -170,6 +171,7 @@ async def test_a_candidate_surface_cannot_open_an_org_workspace(monkeypatch) -> 
         assert re.match(r"No candidate workspace is linked", exc.value.detail)
         async with factory() as session:
             out = await auth.firebase_session(
+                Request({"type": "http", "headers": []}),
                 FirebaseSessionIn(
                     id_token="t" * 40, captcha_purpose="company_login"
                 ),

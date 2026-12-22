@@ -1,24 +1,13 @@
-/**
- * The three ways in, in the owner's words (2026-12-21): Varpitech's own team,
- * a client's team, and a candidate.
- */
+/** The two ways in: a company's team and a candidate (owner, 2026-12-23). */
 import Link from "next/link";
-import { Building2, ShieldCheck, UserRound } from "lucide-react";
+import { Building2, UserRound } from "lucide-react";
 
-import type { SignInSurface } from "@/components/login-flow";
 import { cn } from "@/lib/utils";
 
 const PORTALS = [
   {
-    surface: "staff",
-    label: "Varpitech",
-    detail: "Access for Varpitech's internal team and authorised administrators.",
-    href: "/login?portal=staff",
-    icon: ShieldCheck,
-  },
-  {
     surface: "company",
-    label: "Client",
+    label: "Company",
     detail: "Access for organisations that have purchased a Vivekium plan and received their credentials.",
     href: "/company/login",
     icon: Building2,
@@ -32,12 +21,9 @@ const PORTALS = [
   },
 ] as const;
 
-export function PortalSwitch({ current }: { current: SignInSurface }) {
+export function PortalSwitch({ current }: { current: (typeof PORTALS)[number]["surface"] }) {
   return (
-    <nav
-      aria-label="Choose how you sign in"
-      className="grid gap-2 sm:grid-cols-3"
-    >
+    <nav aria-label="Choose how you sign in" className="grid gap-3 sm:grid-cols-2">
       {PORTALS.map((portal) => (
         <Link
           key={portal.surface}

@@ -517,11 +517,6 @@ _LOG_METHODS = frozenset(
 #:
 #:   (functional_assessment, interviewer and video/processing left with the
 #:   grading split, PLAN-p5 WP5-D.)
-#:   services/projects/parsers.py   JUSTIFIED: a corrupt PDF or DOCX returns
-#:                                  an artifact carrying `supported=False` and
-#:                                  a written limitation, which is the recorded
-#:                                  outcome; the parser reads hostile files and
-#:                                  a library raises anything.
 #:   services/projects/invisible_text.py
 #:                                  JUSTIFIED: one unreadable page increments
 #:                                  `stream_failures`, which the scan reports.
@@ -536,7 +531,6 @@ LEGACY_SILENT_HANDLER_FILES: frozenset[str] = frozenset(
         # no handler, the follow-up parser catches only a JSON decode error
         # and logs it, and the processing handler records then re-raises.
         "services/projects/invisible_text.py",
-        "services/projects/parsers.py",
     }
 )
 

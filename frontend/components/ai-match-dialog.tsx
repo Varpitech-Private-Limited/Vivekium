@@ -49,7 +49,8 @@ export function AiMatchDialog({
   // Grouped by polarity, each group in the server's own order. The server
   // already sends positives first; grouping here is presentation (two headed
   // lists) and never a re-ranking within a group.
-  const positives = row.evidence_tags.filter((tag) => tag.polarity === "positive");
+  const positives = row.evidence_tags.filter((tag) => tag.polarity === "positive" && tag.source !== "project");
+  const fromProjects = row.evidence_tags.filter((tag) => tag.polarity === "positive" && tag.source === "project");
   const negatives = row.evidence_tags.filter((tag) => tag.polarity === "negative");
 
   return (
@@ -81,9 +82,9 @@ export function AiMatchDialog({
         <div className="max-h-[calc(88vh-6rem)] space-y-6 overflow-y-auto px-6 py-5">
           <section aria-labelledby="ai-match-evidence">
             <h3 id="ai-match-evidence" className="mb-2 text-sm font-semibold">
-              Evidence from the resume
+              Evidence
             </h3>
-            {positives.length || negatives.length ? (
+            {row.evidence_tags.length ? (
               <div className="space-y-3">
                 {positives.length ? (
                   <div>
@@ -91,6 +92,14 @@ export function AiMatchDialog({
                       Shown in the resume
                     </h4>
                     <EvidenceTags tags={positives} />
+                  </div>
+                ) : null}
+                {fromProjects.length ? (
+                  <div>
+                    <h4 className="mb-1 type-eyebrow">
+                      Shown in a project, not in the resume
+                    </h4>
+                    <EvidenceTags tags={fromProjects} />
                   </div>
                 ) : null}
                 {negatives.length ? (

@@ -207,17 +207,15 @@ describe("demo sign-in", () => {
     expect(navigation.replace).toHaveBeenCalledWith("/org");
   });
 
-  it("posts portal staff when the address is ?portal=staff, and a Provider gets the Provider console", async () => {
+  it("posts portal staff from the staff page, and a Provider gets the Provider console", async () => {
     vi.stubEnv("NEXT_PUBLIC_DEMO_MODE", "true");
-    navigation.params = new URLSearchParams("portal=staff");
     const session = installSignIn("ok", "super_admin");
-    render(<LoginPageFlow />);
+    render(<LoginFlow surface="staff" />);
     const start = await submitSignIn();
 
     await waitFor(() => expect(auth.setSession).toHaveBeenCalled());
     expect(trace[start]).toBe("/auth/demo/session");
     expectDemoCredentials("staff");
-    expect(paths().some((path) => path.includes("portal=staff"))).toBe(false);
     expect(firebaseSdk.signInWithEmailAndPassword).not.toHaveBeenCalled();
     expect(auth.setSession).toHaveBeenCalledWith(session.user, session.capabilities);
     expect(navigation.replace).toHaveBeenCalledWith("/admin");
@@ -225,9 +223,8 @@ describe("demo sign-in", () => {
 
   it("opens business development from the same staff page for a bd account", async () => {
     vi.stubEnv("NEXT_PUBLIC_DEMO_MODE", "true");
-    navigation.params = new URLSearchParams("portal=staff");
     const session = installSignIn("ok", "bd");
-    render(<LoginPageFlow />);
+    render(<LoginFlow surface="staff" />);
     const start = await submitSignIn();
 
     await waitFor(() => expect(auth.setSession).toHaveBeenCalled());
@@ -294,8 +291,7 @@ describe("demo sign-in", () => {
       vi.stubEnv("NEXT_PUBLIC_DEMO_MODE", "true");
       const role = ROLE[surface];
       const session = installSignIn(403, role);
-      navigation.params = new URLSearchParams(`portal=${surface}`);
-      render(<LoginPageFlow />);
+      render(<LoginFlow surface={surface} />);
       const start = await submitSignIn();
 
       await waitFor(() => expect(auth.setSession).toHaveBeenCalled());

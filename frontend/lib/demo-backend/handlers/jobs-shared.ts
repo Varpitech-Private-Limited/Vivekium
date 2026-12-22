@@ -200,7 +200,7 @@ export function jobOut(s: DemoState, job: Job) {
     closed_at: setup.closedAt,
     closed_reason: setup.closedReason ?? null,
     requisition: null,
-    role_classification: kindOf(s, job),
+    role_classification: kindOf(job),
     credit_cost_per_report: 1,
     jd_json: jd,
     jd,

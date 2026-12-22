@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Building2, Handshake, Mail, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
+import { Building2, Mail, UserRound, type LucideIcon } from "lucide-react";
 
 import { Logo } from "@/components/brand";
 import { LoadingCards, MAIN_CONTENT_ID, SkipToContent } from "@/components/page-primitives";
@@ -15,8 +15,6 @@ import { HOME, signIn } from "@/lib/demo-backend/session";
 const PORTALS: { portal: Portal; title: string; about: string; icon: LucideIcon }[] = [
   { portal: "candidate", title: "Candidate", about: "Find a job, apply, take the assessment and follow the result.", icon: UserRound },
   { portal: "company", title: "Company Workspace", about: "See the jobs, the applicants and the emails from each role in a hiring team.", icon: Building2 },
-  { portal: "bd", title: "Business Development", about: "Find companies that are hiring and follow each one to a signed agreement.", icon: Handshake },
-  { portal: "provider", title: "Provider", about: "Look across every customer workspace on the platform.", icon: ShieldCheck },
 ];
 
 export default function DemoHub() {
@@ -76,7 +74,7 @@ export default function DemoHub() {
             ))}
           </div>
         ) : (
-          <LoadingCards count={4} className="mt-10" label="Loading portals" />
+          <LoadingCards count={2} className="mt-10" label="Loading portals" />
         )}
 
         <div className="mt-8 flex flex-wrap gap-3">
