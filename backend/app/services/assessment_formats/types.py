@@ -35,6 +35,10 @@ __all__ = [
     "FILL_BLANK",
     "CODING",
     "SHORT_ANSWER",
+    "CASE_SINGLE",
+    "CASE_LEVELS",
+    "CaseOption",
+    "CaseSinglePayload",
     "QUESTION_TYPES",
     "OBJECTIVE_TYPES",
     "SUBJECTIVE_TYPES",
@@ -72,6 +76,11 @@ MCQ_MULTI = "mcq_multi"
 FILL_BLANK = "fill_blank"
 CODING = "coding"
 SHORT_ANSWER = "short_answer"
+CASE_SINGLE = "case_single"
+
+#: The hidden level of a case study option, best first (A8). Never sent to a
+#: candidate while the paper is open.
+CASE_LEVELS: tuple[str, ...] = ("strongest", "acceptable", "weak", "harmful")
 
 QUESTION_TYPES: tuple[str, ...] = (
     EVIDENCE_BASED,
@@ -80,10 +89,11 @@ QUESTION_TYPES: tuple[str, ...] = (
     FILL_BLANK,
     CODING,
     SHORT_ANSWER,
+    CASE_SINGLE,
 )
 
 #: Scored deterministically on submission, server-side (section 6.1).
-OBJECTIVE_TYPES: frozenset[str] = frozenset({MCQ_SINGLE, MCQ_MULTI, FILL_BLANK})
+OBJECTIVE_TYPES: frozenset[str] = frozenset({MCQ_SINGLE, MCQ_MULTI, FILL_BLANK, CASE_SINGLE})
 #: AI-evaluated after submission, against the stored rubric (section 6.2).
 SUBJECTIVE_TYPES: frozenset[str] = frozenset({EVIDENCE_BASED, CODING, SHORT_ANSWER})
 #: The minority of the assessment, by construction (section 1).
@@ -146,9 +156,49 @@ def _ids(options: list[McqOption]) -> list[str]:
     return ids
 
 
+class CodeStimulus(_Strict):
+    """Code the candidate reads before answering ("what does this print?")."""
+
+    language: str = Field(min_length=1, max_length=40)
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class CaseOption(McqOption):
+    """One sensible choice, its hidden level, and what choosing it shows."""
+
+    level: str
+    shows: str = Field(min_length=1, max_length=600)
+
+    @field_validator("level")
+    @classmethod
+    def _level_is_known(cls, value: str) -> str:
+        if value not in CASE_LEVELS:
+            raise ValueError(f"unknown case level {value!r}")
+        return value
+
+
+class CaseSinglePayload(_Strict):
+    """A case question. The situation it belongs to is `assessment_cases`."""
+
+    options: list[CaseOption] = Field(min_length=4, max_length=4)
+    explanation: str = Field(min_length=1, max_length=1500)
+
+    @model_validator(mode="after")
+    def _one_strongest(self) -> "CaseSinglePayload":
+        _ids(list(self.options))
+        levels = [option.level for option in self.options]
+        if levels.count("strongest") != 1:
+            raise ValueError("exactly one option is the strongest")
+        if len(set(levels)) < 3:
+            raise ValueError("the options need at least three different levels")
+        return self
+
+
 class McqSinglePayload(_Strict):
     options: list[McqOption] = Field(min_length=MCQ_OPTIONS_MIN, max_length=MCQ_OPTIONS_MAX)
     correct_option_id: str
+    code: CodeStimulus | None = None
+    explanation: str = Field(default="", max_length=1500)
 
     @model_validator(mode="after")
     def _key_is_an_option(self) -> "McqSinglePayload":
@@ -167,6 +217,8 @@ class McqMultiPayload(_Strict):
     #: How many the candidate is told to select, or None for "select all that
     #: apply".
     select_count: int | None = None
+    code: CodeStimulus | None = None
+    explanation: str = Field(default="", max_length=1500)
 
     @model_validator(mode="after")
     def _keys_are_options(self) -> "McqMultiPayload":
@@ -265,6 +317,7 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     FILL_BLANK: FillBlankPayload,
     CODING: CodingPayload,
     SHORT_ANSWER: ShortAnswerPayload,
+    CASE_SINGLE: CaseSinglePayload,
 }
 
 
@@ -316,6 +369,7 @@ ANSWER_MODELS: dict[str, type[BaseModel]] = {
     EVIDENCE_BASED: TextAnswer,
     SHORT_ANSWER: TextAnswer,
     MCQ_SINGLE: McqSingleAnswer,
+    CASE_SINGLE: McqSingleAnswer,
     MCQ_MULTI: McqMultiAnswer,
     FILL_BLANK: FillBlankAnswer,
     CODING: CodingAnswer,
@@ -352,6 +406,10 @@ def parse_answer(question_type: str, payload: dict[str, Any] | None, answer: dic
     if question_type == MCQ_SINGLE:
         question = McqSinglePayload.model_validate(payload or {})
         if parsed.selected_option_id not in {option.id for option in question.options}:  # type: ignore[attr-defined]
+            raise ValueError("selected option is not one of this question's options")
+    elif question_type == CASE_SINGLE:
+        case = CaseSinglePayload.model_validate(payload or {})
+        if parsed.selected_option_id not in {option.id for option in case.options}:  # type: ignore[attr-defined]
             raise ValueError("selected option is not one of this question's options")
     elif question_type == MCQ_MULTI:
         question_multi = McqMultiPayload.model_validate(payload or {})
@@ -400,6 +458,17 @@ def candidate_view(question_id: Any, question_type: str, payload: dict[str, Any]
                 for option_id in option_order(question_id, list(by_id))
             ],
             "select_count": 1,
+            "code": single.code.model_dump() if single.code else None,
+        }
+    if question_type == CASE_SINGLE:
+        case = CaseSinglePayload.model_validate(payload or {})
+        by_id = {option.id: option.text for option in case.options}
+        return {
+            "options": [
+                {"id": option_id, "text": by_id[option_id]}
+                for option_id in option_order(question_id, list(by_id))
+            ],
+            "select_count": 1,
         }
     if question_type == MCQ_MULTI:
         multi = McqMultiPayload.model_validate(payload or {})
@@ -410,6 +479,7 @@ def candidate_view(question_id: Any, question_type: str, payload: dict[str, Any]
                 for option_id in option_order(question_id, list(by_id))
             ],
             "select_count": multi.select_count,
+            "code": multi.code.model_dump() if multi.code else None,
         }
     if question_type == FILL_BLANK:
         blank = FillBlankPayload.model_validate(payload or {})

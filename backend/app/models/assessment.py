@@ -242,6 +242,16 @@ class CandidateQuestion(Base, UUIDPKMixin, CreatedAtMixin):
     #: what makes evidence dominance structural: a supporting-format question
     #: carries less of the item than an evidence question does.
     weight: Mapped[float] = mapped_column(Float, nullable=False, default=1.0, server_default="1.0")
+    # ── The assessment paper (migration 0165). NULL on an earlier question. ──
+    section: Mapped[str | None] = mapped_column(String(12))
+    case_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("assessment_cases.id", ondelete="CASCADE")
+    )
+    case_part: Mapped[int | None] = mapped_column(Integer)
+    #: The bank item this question was drawn from or added to. NULL: personal.
+    bank_item_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("question_bank_items.id", ondelete="SET NULL")
+    )
 
 
 class AssessmentAnswer(Base, UUIDPKMixin, CreatedAtMixin):
@@ -284,6 +294,9 @@ class AssessmentAnswer(Base, UUIDPKMixin, CreatedAtMixin):
     auto_score: Mapped[float | None] = mapped_column(Float)
     ai_evaluation_json: Mapped[dict | None] = mapped_column(JSONB)
     revision_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    #: `marked`: kept for later, still editable. `final`: submitted (0165).
+    state: Mapped[str] = mapped_column(String(12), nullable=False, default="final", server_default="final")
+    finalised_by: Mapped[str | None] = mapped_column(String(20))
 
 
 class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
@@ -463,6 +476,12 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     # next request. With no questions written, the candidate sees a terminal
     # "could not prepare" state with a retry, never an endless "preparing".
     questions_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    # ── The assessment paper's one clock (migration 0165), mode `paper` only ──
+    # The server's own deadline; a pause moves it. `submit_reason` says who
+    # closed the paper: the candidate, the clock, or a session that ended.
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    submit_reason: Mapped[str | None] = mapped_column(String(20))
 
     # ── Credit reconciliation (migration 0026) ───────────────────────────────
     # The daily reconciliation job charges an abandoned assessment once and only
