@@ -121,6 +121,19 @@ describe("AiMatchDialog", () => {
     expect(screen.getByText("No readable resume text.")).toBeTruthy();
   });
 
+  it("keeps a skill only a project shows apart from the resume", () => {
+    renderDialog({
+      ...ROW,
+      evidence_tags: [
+        { text: "Python", polarity: "positive", shown_in_row: true },
+        { text: "Kafka", polarity: "positive", shown_in_row: true, source: "project" },
+      ],
+    } as RankedCandidate);
+    const under = (heading: string) => screen.getByText(heading).parentElement?.textContent;
+    expect(under("Shown in the resume")).not.toContain("Kafka");
+    expect(under("Shown in a project, not in the resume")).toContain("Kafka");
+  });
+
   it("renders nothing without a row", () => {
     const { container } = renderDialog(null);
     expect(container.textContent).toBe("");

@@ -17,7 +17,7 @@ import { apiGet } from "@/lib/api";
 import { InlineError, LoadingRows } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
+import { ProjectUnderstoodView, type ProjectUnderstood } from "@/components/project-understood";
 
 type ClaimAssessment = {
   claim: string;
@@ -26,23 +26,20 @@ type ClaimAssessment = {
   assessment: string;
 };
 
-type ProjectEvidence = {
+type ProjectEvidence = ProjectUnderstood & {
   id: string;
   name: string;
   status: string;
   submission_kind: string;
   repository_url: string | null;
-  domains: string[];
   candidate_description: string;
-  technologies: string[];
-  observed_evidence: string[];
-  documentation_evidence: string[];
+  ownership_claim: string | null;
+  capabilities: string[];
   claim_assessments: ClaimAssessment[];
   synthesis: string | null;
   evidence_strength: string | null;
   potential_gaps: string[];
   validation_areas: string[];
-  uncertainties: string[];
   processed_at: string | null;
 };
 
@@ -74,22 +71,22 @@ type Overview = {
 const POLL_MS = 20000;
 
 const STATE_LABEL: Record<Submission["state"], string> = {
-  queued: "Analysis queued",
-  analysing: "Being analysed",
-  ready: "Evidence ready",
-  summary_only: "Summary only",
-  failed: "Could not be analysed",
+  queued: "Waiting to be read",
+  analysing: "Being read",
+  ready: "Read",
+  summary_only: "Read, without a written assessment",
+  failed: "Could not be read",
 };
 
-/** "3 projects submitted; analysis queued": the headline a reviewer reads first. */
+/** "3 projects submitted; waiting to be read": the headline a reviewer reads first. */
 export function submissionSummary(counts: SubmissionCounts): string {
   const noun = counts.submitted === 1 ? "project" : "projects";
   const parts = [`${counts.submitted} ${noun} submitted`];
-  if (counts.queued > 0) parts.push("analysis queued");
-  if (counts.analysing > 0) parts.push("analysis in progress");
+  if (counts.queued > 0) parts.push("waiting to be read");
+  if (counts.analysing > 0) parts.push("being read");
   const withEvidence = counts.ready + counts.summary_only;
   if (withEvidence > 0) parts.push(`${withEvidence} with evidence ready`);
-  if (counts.failed > 0) parts.push(`${counts.failed} could not be analysed`);
+  if (counts.failed > 0) parts.push(`${counts.failed} could not be read`);
   return parts.join("; ");
 }
 
@@ -134,7 +131,7 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
     };
   }, [load]);
 
-  // While analysis is still pending, re-read the status; stop on any settled
+  // While a project is still being read, re-read the status; stop on any settled
   // state, and stop the poll while the tab is hidden.
   useVisibleInterval(
     (signal) => load(() => signal.aborted),
@@ -167,8 +164,8 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
       <div className="rounded-md border border-dashed p-5">
         <p className="font-medium">No project evidence submitted</p>
         <p className="mt-1 text-sm">
-          This candidate has not added projects to their profile. Their
-          resume, validation answers and assessment remain the evidence base.
+          This candidate has not added projects to their profile. That never
+          lowers a grade: the resume and the assessment are the evidence.
         </p>
       </div>
     );
@@ -211,7 +208,7 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <FolderGit2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <h4 className="truncate text-sm font-semibold">{project.name}</h4>
+              <h4 className="min-w-0 break-words text-sm font-semibold">{project.name}</h4>
             </div>
             {project.evidence_strength ? (
               <Badge
@@ -221,7 +218,7 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
                 {project.evidence_strength} evidence
               </Badge>
             ) : (
-              <Badge variant="secondary">Evidence summary only</Badge>
+              <Badge variant="secondary">Findings only</Badge>
             )}
           </div>
 
@@ -231,35 +228,23 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
 
           <div className="mt-3 space-y-3 text-sm">
             <div>
-              <p className="type-eyebrow">
+              <p className="text-sm font-medium">
                 Candidate&apos;s description (their claim)
               </p>
-              <p className="mt-1">{project.candidate_description}</p>
+              <p className="mt-1 break-words">{project.candidate_description}</p>
+              {project.ownership_claim ? <p className="mt-1">{project.ownership_claim}</p> : null}
             </div>
 
-            {project.technologies.length > 0 ? (
-              <div>
-                <p className="type-eyebrow">
-                  Observed stack
-                </p>
-                <div className="mt-1 flex flex-wrap gap-1.5">
-                  {project.technologies.map((tech) => (
-                    <Badge key={tech} variant="secondary">
-                      {tech}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-            ) : null}
+            <ProjectUnderstoodView value={project} />
 
-            {project.observed_evidence.length > 0 ? (
+            {project.capabilities.length > 0 ? (
               <div>
-                <p className="type-eyebrow">
-                  System-observed evidence
+                <p className="text-sm font-medium">
+                  What the files support
                 </p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5">
-                  {project.observed_evidence.map((item) => (
-                    <li key={item}>{item}</li>
+                  {project.capabilities.map((capability) => (
+                    <li key={capability}>{capability}</li>
                   ))}
                 </ul>
               </div>
@@ -267,7 +252,7 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
 
             {project.synthesis ? (
               <div>
-                <p className="type-eyebrow">
+                <p className="text-sm font-medium">
                   Assessment
                 </p>
                 <p className="mt-1">{project.synthesis}</p>
@@ -276,7 +261,7 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
 
             {project.claim_assessments.length > 0 ? (
               <div>
-                <p className="type-eyebrow">
+                <p className="text-sm font-medium">
                   Claims against evidence
                 </p>
                 <div className="mt-1 space-y-2">
@@ -307,7 +292,7 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
 
             {project.potential_gaps.length > 0 ? (
               <div>
-                <p className="type-eyebrow">
+                <p className="text-sm font-medium">
                   Evidence gaps
                 </p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5">
@@ -320,7 +305,7 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
 
             {project.validation_areas.length > 0 ? (
               <div>
-                <p className="type-eyebrow">
+                <p className="text-sm font-medium">
                   Worth validating in interview
                 </p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5">
@@ -329,15 +314,6 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
                   ))}
                 </ul>
               </div>
-            ) : null}
-
-            {project.uncertainties.length > 0 ? (
-              <>
-                <Separator />
-                <p className="text-xs">
-                  Processing notes: {project.uncertainties.join(" ")}
-                </p>
-              </>
             ) : null}
           </div>
         </div>

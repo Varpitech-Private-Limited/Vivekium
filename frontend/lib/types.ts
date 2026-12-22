@@ -642,6 +642,8 @@ export interface EvidenceTag {
   text: string;
   polarity: "positive" | "negative";
   shown_in_row: boolean;
+  /** "project" when only a project's files show it, never the resume. */
+  source?: "resume" | "project";
 }
 
 /** What the resume check holds for a row. `legacy` is a grade carried over
