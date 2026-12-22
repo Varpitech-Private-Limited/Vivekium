@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const { apiGet, apiPost } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn() }));
 vi.mock("@/lib/api", () => ({ apiGet, apiPost }));
 
-import { ReportAccessPanel } from "./report-access-panel";
+import { ReportAccessPanel, useReportAccess } from "./report-access-panel";
+
+/** The panel with its own loaded answer, as the report screen holds it. */
+function Panel({ can }: { can: (capability: string) => boolean }) {
+  return <ReportAccessPanel state={useReportAccess("l1")} can={can} />;
+}
 
 afterEach(cleanup);
 
@@ -20,7 +25,7 @@ describe("ReportAccessPanel", () => {
       },
     });
     apiPost.mockResolvedValue({});
-    render(<ReportAccessPanel can={() => true} linkId="l1" />);
+    render(<Panel can={() => true} />);
     fireEvent.click(await screen.findByRole("button", { name: "Mark confirmed" }));
     await waitFor(() =>
       expect(apiPost).toHaveBeenCalledWith("/bgv/verifications/v1/decision", { verified: true, note: null })
@@ -34,7 +39,7 @@ describe("ReportAccessPanel", () => {
       access: { download_open: true, message: null, download_opens: null, download_closes: null, copy_flag: null, can_request: false, undertaking: "" },
       bgv: { state: "In progress", employers: [employer] },
     });
-    const show = (...codes: string[]) => render(<ReportAccessPanel can={(code) => codes.includes(code)} linkId="l1" />);
+    const show = (...codes: string[]) => render(<Panel can={(code) => codes.includes(code)} />);
     show("view_bgv");
     expect(await screen.findByText("Background verification: In progress")).toBeTruthy();
     expect(screen.queryByText("PayLeaf")).toBeNull();
@@ -47,33 +52,5 @@ describe("ReportAccessPanel", () => {
     show("download_reports");
     expect(await screen.findByRole("region", { name: "Access" })).toBeTruthy();
     expect(screen.queryByText(/Background verification/)).toBeNull();
-  });
-
-  it("sends the request only with the undertaking ticked", async () => {
-    const access = {
-      consent: { status: "Did not consent", employer_request: { sent: false, status: null } },
-      access: {
-        download_open: false,
-        message: "View only.",
-        download_opens: null,
-        download_closes: null,
-        copy_flag: null,
-        can_request: true,
-        undertaking: "I will delete my copy.",
-      },
-      bgv: null,
-    };
-    apiGet.mockResolvedValue(access);
-    apiPost.mockResolvedValue(access);
-    render(<ReportAccessPanel can={() => true} linkId="l1" />);
-    const button = await screen.findByRole("button", { name: /ask the candidate/i });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox"));
-    fireEvent.click(button);
-    await waitFor(() =>
-      expect(apiPost).toHaveBeenCalledWith("/api/v2/report-access/links/l1/request", {
-        undertaking: true,
-      })
-    );
   });
 });

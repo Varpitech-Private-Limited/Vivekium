@@ -2,6 +2,7 @@
 // pipeline, AI Matching, the databank, invitations, emails, sharing, Team review,
 // resumes, background verification and the workspace search. See ../README.md.
 import { findCandidate, findJob, moveStage, notify, sendEmail } from "@/lib/demo-sim/actions";
+import { referenceCode } from "@/lib/demo-sim/format";
 import { aiMatch, employersToAsk, setupOf } from "@/lib/demo-sim/hiring";
 import { textPdf } from "@/lib/demo-sim/pdf";
 import { JOHN } from "@/lib/demo-sim/seed";
@@ -159,14 +160,7 @@ const NOTICE: Record<string, string> = {
   Immediate: "Immediate", "Maximum of 30 Days": "Within 30 days", "Maximum of 60 Days": "Within 60 days", "Maximum of 90 Days": "Within 90 days",
 };
 
-/** A readable handle for one application: COMPANY-JOB-CANDIDATE. A label; it authorises nothing. */
-function code(text: string): string {
-  let hash = 7;
-  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  const letters = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
-  return Array.from({ length: 4 }, (_, i) => letters[(hash >>> (i * 5)) % letters.length]).join("");
-}
-export const referenceOf = (app: Application, job: Job) => `${code(job.companyId)}-${code(job.id)}-${code(app.candidateId)}`;
+export const referenceOf = (app: Application, job: Job) => referenceCode(job.companyId, job.id, app.candidateId);
 
 const sourceOf = (s: DemoState, app: Application) => s.hiring.sources?.[app.id] ?? "applied";
 

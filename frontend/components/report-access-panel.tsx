@@ -43,40 +43,30 @@ function formatDate(value: string): string {
   return new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-export function ReportAccessPanel({
-  linkId,
-  can,
-  onLoad,
-}: {
-  linkId: string;
-  /** What the reader may do on this job. */
-  can: (capability: string) => boolean;
-  onLoad?: (access: ReportAccess | null) => void;
-}) {
+export interface ReportAccessState {
+  data: ReportAccess | null;
+  error: string | null;
+  busy: boolean;
+  /** Ask the candidate to allow the download, with the undertaking ticked. */
+  request: () => Promise<void>;
+  /** Record a person's decision on one employer's check. */
+  decide: (verificationId: string, verified: boolean) => Promise<void>;
+}
+
+/** One load of the access answer, shared by the download button and the panel. */
+export function useReportAccess(linkId: string): ReportAccessState {
   const [data, setData] = React.useState<ReportAccess | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [undertaken, setUndertaken] = React.useState(false);
-  const [sending, setSending] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
   const path = `/api/v2/report-access/links/${linkId}`;
-  const canDecide = can(CAP.manageBgv);
-  const canReadFindings = can(CAP.viewBgvFindings);
-
-  const show = React.useCallback(
-    (loaded: ReportAccess | null) => {
-      setData(loaded);
-      onLoad?.(loaded);
-    },
-    [onLoad]
-  );
 
   React.useEffect(() => {
     let cancelled = false;
-    show(null);
+    setData(null);
     setError(null);
-    setUndertaken(false);
     apiGet<ReportAccess>(path)
       .then((loaded) => {
-        if (!cancelled) show(loaded);
+        if (!cancelled) setData(loaded);
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : "Access details could not be loaded.");
@@ -84,35 +74,47 @@ export function ReportAccessPanel({
     return () => {
       cancelled = true;
     };
-  }, [path, show]);
+  }, [path]);
 
-  const send = async () => {
-    setSending(true);
+  const run = async (work: () => Promise<ReportAccess>, failure: string) => {
+    setBusy(true);
     setError(null);
     try {
-      show(await apiPost<ReportAccess>(`${path}/request`, { undertaking: true }));
+      setData(await work());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The request could not be sent.");
+      setError(e instanceof Error ? e.message : failure);
     } finally {
-      setSending(false);
+      setBusy(false);
     }
   };
 
-  // The offer gate reads this job's own requests, and an employer who answers
-  // by email or not at all never fills the form, so a person decides here.
-  const decide = async (verificationId: string, verified: boolean) => {
-    setSending(true);
-    setError(null);
-    try {
-      await apiPost(`/bgv/verifications/${verificationId}/decision`, { verified, note: null });
-      show(await apiGet<ReportAccess>(path));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "The decision could not be saved.");
-    } finally {
-      setSending(false);
-    }
+  return {
+    data,
+    error,
+    busy,
+    request: () =>
+      run(() => apiPost<ReportAccess>(`${path}/request`, { undertaking: true }), "The request could not be sent."),
+    // The offer gate reads this job's own requests, and an employer who answers
+    // by email or not at all never fills the form, so a person decides here.
+    decide: (verificationId, verified) =>
+      run(async () => {
+        await apiPost(`/bgv/verifications/${verificationId}/decision`, { verified, note: null });
+        return apiGet<ReportAccess>(path);
+      }, "The decision could not be saved."),
   };
+}
 
+/** The candidate's sharing choice and the employers' answers. The download and
+ * the request to the candidate are `vhint/download.tsx`, at the top of the report. */
+export function ReportAccessPanel({
+  state,
+  can,
+}: {
+  state: ReportAccessState;
+  /** What the reader may do on this job. */
+  can: (capability: string) => boolean;
+}) {
+  const { data, error, busy, decide } = state;
   if (error && !data) {
     return <InlineError>{error}</InlineError>;
   }
@@ -122,68 +124,49 @@ export function ReportAccessPanel({
   return (
     <div className="space-y-4">
       {consent.status && can(CAP.downloadReports) ? (
-        <section aria-label="Access" className="space-y-1 rounded-md border border-border p-4 text-sm">
-          <h3 className="font-semibold">Access</h3>
+        <section aria-label="Access" className="space-y-1 rounded-xl border border-border bg-surface p-4 text-body sm:p-6">
+          <h3 className="text-heading">Access</h3>
           <p>Candidate&apos;s download choice: {consent.status}</p>
           {access.copy_flag ? <p className="font-semibold">Downloaded copy: {access.copy_flag}</p> : null}
-          {access.message ? <p>{access.message}</p> : null}
-          {access.download_opens && !access.download_open ? (
-            <p>Download opens {formatDate(access.download_opens)}</p>
-          ) : null}
           {access.download_closes ? <p>Download closes {formatDate(access.download_closes)}</p> : null}
-          {consent.employer_request.status ? (
-            <p>Your request: {consent.employer_request.status}</p>
-          ) : null}
-          {access.can_request ? (
-            <div className="space-y-2 pt-2">
-              <label className="flex cursor-pointer gap-2">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 h-4 w-4 shrink-0"
-                  checked={undertaken}
-                  onChange={(event) => setUndertaken(event.target.checked)}
-                />
-                <span>{access.undertaking}</span>
-              </label>
-              <Button size="sm" variant="outline" disabled={!undertaken || sending} onClick={() => void send()}>
-                Ask the candidate to allow download
-              </Button>
-            </div>
-          ) : null}
-          {error ? <p role="alert">{error}</p> : null}
         </section>
       ) : null}
       {bgv && can(CAP.viewBgv) ? (
-        <section aria-label="Background verification" className="space-y-2 rounded-md border border-border p-4 text-sm">
-          <h3 className="font-semibold">Background verification: {bgv.state}</h3>
-          {canReadFindings ? <ul className="space-y-2">
-            {bgv.employers.map((employer) => (
-              <li key={employer.verification_id}>
-                <span className="font-medium">{employer.name}</span>: {employer.status}
-                {employer.responded_at ? `, ${formatDate(employer.responded_at)}` : ""}
-                {employer.late ? " (late reply)" : ""}
-                <span className="block text-xs">
-                  Asked: {employer.asked.join(", ")}
-                  {employer.confirmed
-                    ? `. Experience: ${employer.confirmed.experience}. Pay: ${employer.confirmed.pay}.`
-                    : ""}
-                </span>
-                {canDecide && employer.status !== "Employer confirmed" ? (
-                  <span className="mt-1 flex gap-2">
-                    <Button size="sm" disabled={sending} onClick={() => void decide(employer.verification_id, true)}>
-                      Mark confirmed
-                    </Button>
-                    <Button size="sm" variant="outline" disabled={sending} onClick={() => void decide(employer.verification_id, false)}>
-                      Mark not confirmed
-                    </Button>
+        <section
+          aria-label="Background verification"
+          className="space-y-3 rounded-xl border border-border bg-surface p-4 text-body sm:p-6"
+        >
+          <h3 className="text-heading">Background verification: {bgv.state}</h3>
+          {can(CAP.viewBgvFindings) ? (
+            <ul className="space-y-3">
+              {bgv.employers.map((employer) => (
+                <li key={employer.verification_id}>
+                  <span className="font-semibold">{employer.name}</span>: {employer.status}
+                  {employer.responded_at ? `, ${formatDate(employer.responded_at)}` : ""}
+                  {employer.late ? " (late reply)" : ""}
+                  <span className="block text-body-sm">
+                    Asked: {employer.asked.join(", ")}
+                    {employer.confirmed
+                      ? `. Experience: ${employer.confirmed.experience}. Pay: ${employer.confirmed.pay}.`
+                      : ""}
                   </span>
-                ) : null}
-              </li>
-            ))}
-          </ul> : null}
-          {error ? <p role="alert">{error}</p> : null}
+                  {can(CAP.manageBgv) && employer.status !== "Employer confirmed" ? (
+                    <span className="mt-2 flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => void decide(employer.verification_id, true)}>
+                        Mark confirmed
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => void decide(employer.verification_id, false)}>
+                        Mark not confirmed
+                      </Button>
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </section>
       ) : null}
+      {error ? <InlineError>{error}</InlineError> : null}
     </div>
   );
 }
