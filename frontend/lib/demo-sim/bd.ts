@@ -117,3 +117,68 @@ export function simulatedSearch(query: { role: string; city: string; industry: s
   const wanted = query.company.trim().toLowerCase();
   return wanted ? all.filter((card) => card.company.toLowerCase().includes(wanted)) : all;
 }
+
+/* More sample leads, so every stage, source and filter on BD Reach has rows. */
+
+type SampleLead = [
+  id: string,
+  company: string,
+  industry: string,
+  location: string,
+  contact: string,
+  source: BDSocialSource | null,
+  done: number,
+  agreement: boolean | null,
+  age: number,
+  owner: [id: string, name: string] | null,
+  extra?: { notes?: string; archivedDaysAgo?: number },
+];
+
+const ISHAAN: [string, string] = ["p-bd", "Ishaan Sample"];
+const MEHER: [string, string] = ["bd-meher", "Meher Sample"];
+
+const MORE_LEADS: SampleLead[] = [
+  ["lead-7", "Cedar Sample Logistics", "Logistics", "Chennai", "Ravi Sample", "linkedin", 3, null, 21, MEHER, { notes: "Hiring twelve warehouse supervisors before March." }],
+  ["lead-8", "Indigo Example Software", "Software", "Bengaluru", "Farhan Sample", "x", 2, null, 19, ISHAAN, { notes: "Asked for a demo after their hiring freeze ends." }],
+  ["lead-9", "Peacock Sample Hotels", "Hospitality", "Goa", "Zara Sample", "facebook", 1, null, 17, MEHER],
+  ["lead-10", "Granite Example Works", "Manufacturing", "Ahmedabad", "Rohan Sample", null, 6, true, 40, ISHAAN, { notes: "Signed after the second plant visit." }],
+  ["lead-11", "Orchid Sample Clinics", "Healthcare", "Kochi", "Tara Sample", "instagram", 5, true, 33, MEHER],
+  ["lead-12", "Harbour Example Freight", "Logistics", "Visakhapatnam", "Kabir Sample", "google", 3, false, 30, ISHAAN, { notes: "Chose to keep hiring through an agency this year." }],
+  ["lead-13", "Willow Sample Schools", "Education", "Lucknow", "Anita Sample", null, 0, null, 3, null],
+  ["lead-14", "Coral Example Media", "Media", "Mumbai", "Sahil Sample", "linkedin", 2, null, 28, ISHAAN, { archivedDaysAgo: 5, notes: "Closed their Indian office." }],
+  ["lead-15", "Neem Sample Agritech", "Agriculture", "Indore", "Kavya Sample", "linkedin", 4, null, 12, MEHER],
+  ["lead-16", "Slate Example Analytics", "Software", "Gurugram", "Arnav Sample", "google", 6, null, 15, ISHAAN, { notes: "Every meeting done. Waiting on their finance team." }],
+  ["lead-17", "Mango Sample Exports", "Trade", "Surat", "Isha Sample", "facebook", 1, false, 26, MEHER],
+  ["lead-18", "Pearl Example Finance", "Financial services", "Chennai", "Nikhil Sample", "x", 0, null, 1, ISHAAN],
+];
+
+/** Adds the extra sample leads that are not on the board yet. */
+export function addBDSamples(draft: DemoState, now: Date = new Date()): void {
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  for (const [id, company, industry, location, contact, source, done, agreement, age, owner, extra] of MORE_LEADS) {
+    if (draft.leads.some((lead) => lead.id === id)) continue;
+    const slug = company.toLowerCase().replace(/ (example|sample) /, "-");
+    draft.leads.push({
+      id,
+      channel: source ? "social" : "personal",
+      company_name: company,
+      website: `${slug}.example`,
+      industry,
+      location,
+      contact_name: contact,
+      contact_email: `${contact.toLowerCase().replace(/ /g, ".")}@${slug}.example`,
+      contact_phone: "+91 90000 00000",
+      social_source: source,
+      progress: newProgress().map((step, i) => ({ ...step, done: i < done, at: i < done ? daysAgo(Math.max(age - 2 - i * 3, 0)) : null })),
+      agreement,
+      agreement_at: agreement === null ? null : daysAgo(Math.max(age - 20, 1)),
+      tenant_id: agreement ? `tenant-${id}` : null,
+      owner_user_id: owner?.[0] ?? null,
+      owner_name: owner?.[1] ?? null,
+      notes: extra?.notes ?? null,
+      archived_at: extra?.archivedDaysAgo ? daysAgo(extra.archivedDaysAgo) : null,
+      created_at: daysAgo(age),
+      updated_at: daysAgo(Math.max(age - 3, 0)),
+    });
+  }
+}

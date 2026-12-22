@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { VHintReportView } from "./report";
-import type { VHintReport } from "./types";
+import { SHORT_NOTE, type VHintReport } from "./types";
 
 const parameter = (label: string, grade: string) => ({
   label,
@@ -131,5 +131,64 @@ describe("VHintReportView", () => {
       "What would growth look like to you?",
     ])
       expect(screen.getByText(text)).toBeTruthy();
+  });
+
+  it("shows long text as one paragraph per blank-line block", () => {
+    const long = { ...report, overall: { ...report.overall, summary: "First part.\n\nSecond part." } };
+    render(<VHintReportView report={long} onDecide={vi.fn()} />);
+    expect(screen.getByText("First part.").tagName).toBe("P");
+    expect(screen.getByText("Second part.").tagName).toBe("P");
+  });
+
+  it("shows sub-parameter text and outcome descriptions whole, in paragraphs", () => {
+    const sub = { key: "qualification", label: "Qualification", grade: "High", text: "Sub first.\n\nSub second." };
+    const long = {
+      ...report,
+      parameters: {
+        ...report.parameters,
+        A: { ...report.parameters.A, sub: [sub] },
+        D: { ...report.parameters.D, outcomes: [{ id: "o1", text: "Keep close on time", status: "Reached", description: "Outcome first.\n\nOutcome second." }] },
+      },
+    };
+    render(<VHintReportView report={long} onDecide={vi.fn()} />);
+    for (const text of ["Sub first.", "Sub second.", "Outcome first.", "Outcome second."]) expect(screen.getByText(text).tagName).toBe("P");
+  });
+
+  it("says so under each text recorded as short, and nothing on other or older analyses", () => {
+    const line = { line: "Likely to join", grade: "High", paragraph: "Join text." };
+    const full: VHintReport = {
+      ...report,
+      parameters: {
+        ...report.parameters,
+        A: { ...report.parameters.A, sub: [{ key: "qualification", label: "Qualification", grade: "High", text: "Sub text." }] },
+        B: { ...report.parameters.B, summary: "Summary for B." },
+      },
+      join_stay: {
+        title: "Join and Stay",
+        footnote: "Based on what the candidate told us. Not a promise.",
+        join: line,
+        stay: { ...line, line: "Likely to stay", paragraph: "Stay text.", own_words: null, drivers: [], tenure: [], next_round_questions: [] },
+      },
+    };
+    const texts = {
+      overall_summary: "Strong on the work.",
+      "parameters.A.sub.qualification": "Sub text.",
+      "parameters.B.summary": "Summary for B.",
+      "parameters.D.outcomes.o1": "Some.",
+      join_paragraph: "Join text.",
+      stay_paragraph: "Stay text.",
+    };
+    const { container, rerender } = render(
+      <VHintReportView report={{ ...full, short_sections: Object.keys(texts) }} onDecide={vi.fn()} />,
+    );
+    const view = within(container);
+    for (const text of Object.values(texts)) {
+      expect(view.getByText(text).nextElementSibling?.textContent).toBe(SHORT_NOTE);
+    }
+    expect(view.getAllByText(SHORT_NOTE)).toHaveLength(Object.keys(texts).length);
+    for (const other of [{ ...full, short_sections: [] }, full]) {
+      rerender(<VHintReportView report={other} onDecide={vi.fn()} />);
+      expect(view.queryByText(SHORT_NOTE)).toBeNull();
+    }
   });
 });

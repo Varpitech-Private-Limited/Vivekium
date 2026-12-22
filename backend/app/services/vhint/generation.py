@@ -12,16 +12,22 @@ WHAT DECIDES WHAT
 * Join and Stay (spec section 18): grades in code (`vhint.join_stay`); one
   more model call writes its two paragraphs and next-round questions. No pay
   amount and no buy-out limit is sent.
-* Two more model calls through `llm_router.invoke_llm`, all bounded loops:
+* The model calls go through `llm_router.invoke_llm`, all bounded loops:
   1. `_tag`: which sub-parameter each assessed item tests, and each outcome's
      status (Reached, Not clear, Not reached) from the answers.
   2. `_write`: the summaries, sub-parameter text, probing questions, outcome
      descriptions and the V-HINT remark on each answer, given the grades as
-     words.
-* Word limits (V-05): every draft is checked on write by `text_rules`, and a
-  draft over a limit goes back to the model with the exact limit it broke,
-  so it is regenerated shorter. A draft that never passes writes NO analysis
-  and raises `VHintGenerationFailed`: never truncated, never a template.
+     words. Five calls side by side, one per part (the overall, then A to
+     D): the detailed analysis (W-87) is too long for one reply.
+  The writing parts and the Join and Stay call run together.
+* Text rules (V-05, W-87): every draft is checked by `text_rules`. A draft
+  over a maximum, or short of a minimum, goes back to the model with the
+  exact rule it broke: regenerated, never truncated, never padded. A draft
+  that breaks any other rule after the retries writes NO analysis and raises
+  `VHintGenerationFailed`. A draft whose only defects are minimums still
+  missed after the retries is written, and every such text is listed in the
+  content's `short_sections`: the recorded, visible degradation (rule 6),
+  never presented as complete.
 
 Compensation: every free text sent is passed through
 `compensation_guard.redact_text`, and the whole payload through `strip_keys`.
@@ -29,6 +35,7 @@ Registered in `tests/test_ctc_never_in_prompt.py` with a canary.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -69,6 +76,18 @@ JOIN_STAY_PROMPT = "vhint_join_stay"
 #: Bounds on what one prompt carries.
 _MAX_EXCHANGES = 40
 _MAX_ANSWER_CHARS = 800
+
+#: The writing parts, one call each (W-87).
+_WRITE_PARTS: tuple[str, ...] = ("overall", *spec.PARAMETER_KEYS)
+#: Bounds on one detailed-prose loop. The largest reply (Parameter A: a
+#: summary of 675 words and six sub-parameter texts of 200, with the remarks)
+#: is about five thousand generated tokens by the loop's estimate, so three
+#: attempts need more than the background budget of twelve thousand. The
+#: deadline lets a slow attempt still be followed by a corrective one; the
+#: prose loops run side by side, so the task stays inside the long worker's
+#: limit (infra/modules/functions, worker-long).
+_PROSE_TOKEN_BUDGET = 24_000
+_PROSE_DEADLINE = 420.0
 
 _CATEGORY_SUB = {"must_have": spec.MUST_HAVE_SUB, "nice_to_have": spec.NICE_TO_HAVE_SUB}
 
@@ -159,22 +178,64 @@ async def _invoke(prompt: str, payload: dict[str, Any], reflection: str, session
     return parsed
 
 
-async def _run(name: str, execute, evaluate) -> dict:
+async def _run(
+    name: str, execute, evaluate, *, prose: bool = False, short: list[str] | None = None
+) -> dict:
+    """One bounded loop; `prose` gives it the detailed-prose bounds. With
+    `short`, when no draft met every rule, the draft whose ONLY defects are
+    missed minimums (the fewest, the latest on a tie) is returned and each
+    such location is appended to `short`, the record the content carries.
+    Any other failure raises."""
+    best: list[tuple[dict, tuple[agent_loop.Defect, ...]]] = []
+
+    def judged(value: dict) -> agent_loop.Critique:
+        critique = evaluate(value)
+        if (
+            short is not None
+            and not critique.ok
+            and critique.defects
+            and all(d.type == text_rules.TOO_SHORT for d in critique.defects)
+            and (not best or len(critique.defects) <= len(best[0][1]))
+        ):
+            best[:] = [(value, critique.defects)]
+        return critique
+
     result = await agent_loop.run_loop(
         name=name,
         execute=execute,
-        evaluate=evaluate,
+        evaluate=judged,
         fallback=None,
         max_attempts=agent_loop.BACKGROUND_ATTEMPTS,
-        deadline_seconds=agent_loop.BACKGROUND_DEADLINE,
-        max_generated_tokens=agent_loop.BACKGROUND_TOKEN_BUDGET,
+        deadline_seconds=_PROSE_DEADLINE if prose else agent_loop.BACKGROUND_DEADLINE,
+        max_generated_tokens=(
+            _PROSE_TOKEN_BUDGET if prose else agent_loop.BACKGROUND_TOKEN_BUDGET
+        ),
     )
-    if result.degraded or result.value is None:
-        raise VHintGenerationFailed(
-            f"{name}: no draft met the rules after {result.attempts} attempt(s): "
-            f"{'; '.join(result.reasons[:5]) or result.error or 'no reason recorded'}"
+    if not result.degraded and result.value is not None:
+        return result.value
+    if best:
+        value, defects = best[0]
+        short.extend(d.location for d in defects)
+        logger.warning(
+            "vhint.short_sections name=%s attempts=%d locations=%s",
+            name, result.attempts, [d.location for d in defects],
         )
-    return result.value
+        return value
+    raise VHintGenerationFailed(
+        f"{name}: no draft met the rules after {result.attempts} attempt(s): "
+        f"{'; '.join(result.reasons[:5]) or result.error or 'no reason recorded'}"
+    )
+
+
+async def _together(*calls):
+    """Run the loops side by side; the first failure cancels the rest, so no
+    model call keeps running for an analysis that will not be written."""
+    tasks = [asyncio.ensure_future(call) for call in calls]
+    try:
+        return await asyncio.gather(*tasks)
+    finally:
+        for running in tasks:
+            running.cancel()
 
 
 async def _tag(
@@ -229,36 +290,46 @@ async def _tag(
     return await _run("vhint_tagging", execute, evaluate)
 
 
-def _write_defects(
-    value: dict, *, outcome_ids: list[str], qa_ids: list[str]
+def _as_dict(value: Any) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _part_defects(
+    part: str, value: dict, *, outcome_ids: list[str], qa_ids: list[str]
 ) -> list[agent_loop.Defect]:
-    found: list[agent_loop.Defect] = []
-    found += check_text(value.get("overall_summary"), location="overall_summary", limit=spec.PARAM_WORD_LIMIT)
-    found += check_text(
-        value.get("expected_at_grade"), location="expected_at_grade",
-        limit=spec.EXPECTED_AT_GRADE_WORD_LIMIT,
+    """The rules for one writing part, at the locations `text_rules` names the
+    finished content by (W-87 minimums; V-05 and V-07 maximums)."""
+    if part == "overall":
+        return check_text(
+            value.get("overall_summary"), location="overall_summary",
+            minimum=spec.SUMMARY_MIN_WORDS,
+        ) + check_text(
+            value.get("expected_at_grade"), location="expected_at_grade",
+            limit=spec.EXPECTED_AT_GRADE_WORD_LIMIT,
+        )
+    found = check_text(
+        value.get("summary"), location=f"parameters.{part}.summary", minimum=spec.SUMMARY_MIN_WORDS
     )
-    parameters = value.get("parameters") if isinstance(value.get("parameters"), dict) else {}
-    for key in spec.PARAMETER_KEYS:
-        block = parameters.get(key) if isinstance(parameters.get(key), dict) else {}
-        found += check_text(block.get("summary"), location=f"parameters.{key}.summary", limit=spec.PARAM_WORD_LIMIT)
-        found += check_probes(block.get("probes"), location=f"parameters.{key}.probes")
-        if key == "D":
-            texts = block.get("outcomes") if isinstance(block.get("outcomes"), dict) else {}
-            for outcome_id in outcome_ids:
-                found += check_text(
-                    texts.get(outcome_id), location=f"parameters.D.outcomes.{outcome_id}",
-                    limit=spec.DESCRIPTION_WORD_LIMIT,
-                )
-            continue
-        subs = block.get("sub") if isinstance(block.get("sub"), dict) else {}
-        for sub_key, _ in spec.SUB_PARAMETERS[key]:
+    found += check_probes(value.get("probes"), location=f"parameters.{part}.probes")
+    if part == "D":
+        texts = _as_dict(value.get("outcomes"))
+        for outcome_id in outcome_ids:
             found += check_text(
-                subs.get(sub_key), location=f"parameters.{key}.sub.{sub_key}", limit=spec.SUB_WORD_LIMIT
+                texts.get(outcome_id), location=f"parameters.D.outcomes.{outcome_id}",
+                minimum=spec.DESCRIPTION_MIN_WORDS,
             )
-    remarks = value.get("qa_remarks") if isinstance(value.get("qa_remarks"), dict) else {}
+        return found
+    subs = _as_dict(value.get("sub"))
+    for sub_key, _ in spec.SUB_PARAMETERS[part]:
+        found += check_text(
+            subs.get(sub_key), location=f"parameters.{part}.sub.{sub_key}",
+            minimum=spec.SUB_MIN_WORDS,
+        )
+    remarks = _as_dict(value.get("qa_remarks"))
     for qa_id in qa_ids:
-        found += check_text(remarks.get(qa_id), location=f"qa_remarks.{qa_id}", limit=spec.REMARK_WORD_LIMIT)
+        found += check_text(
+            remarks.get(qa_id), location=f"qa_remarks.{qa_id}", limit=spec.REMARK_WORD_LIMIT
+        )
     return found
 
 
@@ -271,60 +342,90 @@ async def _write(
     items: list[tuple[ReportDimension, str]],
     outcomes: list[dict[str, str]],
     qa: dict[str, list[Exchange]],
+    short: list[str] | None = None,
 ) -> dict:
+    """The prose, in five calls side by side (W-87), returned in one shape:
+    overall_summary, expected_at_grade, parameters A to D, qa_remarks.
+    `short` collects the texts written short of a minimum (see `_run`); None
+    makes a missed minimum a failure like any other rule."""
+
     def word(value: str | None) -> str:
         return value or spec.NOT_ASSESSED
 
-    payload = {
-        "job": {"title": job_title, "grade": job_grade},
-        "overall": {"phrase": grades.phrase, "recommendation": grades.recommendation},
-        "parameters": {
-            key: {
-                "label": spec.PARAMETER_LABELS[key],
-                "grade": word(grades.parameter[key]),
-                "sub_parameters": [
-                    {
-                        "key": sub_key,
-                        "label": label,
-                        "grade": word(grades.sub[sub_key]),
-                        "items": [
-                            {"name": dim.name, "remark": _redact(dim.remark)}
-                            for dim, tagged in items if tagged == sub_key
-                        ],
-                    }
-                    for sub_key, label in spec.SUB_PARAMETERS[key]
-                ],
-            }
-            for key in ("A", "B", "C")
+    parameters = {
+        key: {
+            "label": spec.PARAMETER_LABELS[key],
+            "grade": word(grades.parameter[key]),
+            "sub_parameters": [
+                {
+                    "key": sub_key,
+                    "label": label,
+                    "grade": word(grades.sub[sub_key]),
+                    "items": [
+                        {"name": dim.name, "remark": _redact(dim.remark)}
+                        for dim, tagged in items if tagged == sub_key
+                    ],
+                }
+                for sub_key, label in spec.SUB_PARAMETERS[key]
+            ],
         }
-        | {
-            "D": {
-                "label": spec.PARAMETER_LABELS["D"],
-                "grade": word(grades.parameter["D"]),
-                "outcomes": [
-                    {"id": o["id"], "text": _redact(o["text"]), "status": o["status"]}
-                    for o in outcomes
-                ],
-            }
-        },
-        "qa": [
+        for key in ("A", "B", "C")
+    } | {
+        "D": {
+            "label": spec.PARAMETER_LABELS["D"],
+            "grade": word(grades.parameter["D"]),
+            "outcomes": [
+                {"id": o["id"], "text": _redact(o["text"]), "status": o["status"]}
+                for o in outcomes
+            ],
+        }
+    }
+    rows = {
+        key: [
             {"id": e.id, "parameter": key, "question": _redact(e.question),
              "answer": _redact(e.answer, _MAX_ANSWER_CHARS)}
-            for key, rows in qa.items()
-            for e in rows
-        ],
+            for e in exchanges
+        ]
+        for key, exchanges in qa.items()
+    }
+    every_row = [row for key_rows in rows.values() for row in key_rows]
+    base = {
+        "job": {"title": job_title, "grade": job_grade},
+        "overall": {"phrase": grades.phrase, "recommendation": grades.recommendation},
     }
     outcome_ids = [o["id"] for o in outcomes]
-    qa_ids = [e.id for rows in qa.values() for e in rows]
 
-    async def execute(reflection: str) -> dict:
-        return await _invoke(WRITE_PROMPT, payload, reflection, session)
+    async def part(name: str) -> dict:
+        own = name in qa
+        payload = base | {
+            "part": name,
+            # The overall and D read the whole analysis; A to C their own.
+            "parameters": parameters if name == "overall" else {name: parameters[name]},
+            "qa": rows[name] if own else every_row,
+        }
+        qa_ids = [row["id"] for row in rows[name]] if own else []
 
-    def evaluate(value: dict) -> agent_loop.Critique:
-        defects = _write_defects(value, outcome_ids=outcome_ids, qa_ids=qa_ids)
-        return agent_loop.reject_defects(*defects) if defects else agent_loop.ok()
+        async def execute(reflection: str) -> dict:
+            return await _invoke(WRITE_PROMPT, payload, reflection, session)
 
-    return await _run("vhint_writing", execute, evaluate)
+        def evaluate(value: dict) -> agent_loop.Critique:
+            defects = _part_defects(name, value, outcome_ids=outcome_ids, qa_ids=qa_ids)
+            return agent_loop.reject_defects(*defects) if defects else agent_loop.ok()
+
+        return await _run(
+            f"vhint_writing_{name.lower()}", execute, evaluate, prose=True, short=short
+        )
+
+    overall, *blocks = await _together(*(part(name) for name in _WRITE_PARTS))
+    by_key = dict(zip(spec.PARAMETER_KEYS, blocks))
+    return {
+        "overall_summary": overall["overall_summary"],
+        "expected_at_grade": overall["expected_at_grade"],
+        "parameters": by_key,
+        "qa_remarks": {
+            row["id"]: by_key[key]["qa_remarks"][row["id"]] for key in qa for row in rows[key]
+        },
+    }
 
 
 async def suggest_outcomes(
@@ -411,9 +512,11 @@ async def _join_stay_section(
     job_title: str,
     inputs: dict[str, Any],
     pay_fit: str | None,
+    short: list[str] | None = None,
 ) -> dict[str, Any]:
     """The Join and Stay section (spec section 18.5). Grades from code; the
-    paragraphs and questions from one model call, checked and regenerated."""
+    paragraphs and questions from one model call, checked and regenerated.
+    `short` as in `_write`."""
     join = join_stay.grade_join(
         answers, inputs, pay_fit=pay_fit, today=datetime.now(timezone.utc).date()
     )
@@ -465,7 +568,7 @@ async def _join_stay_section(
         )
         return agent_loop.reject_defects(*defects) if defects else agent_loop.ok()
 
-    prose = await _run("vhint_join_stay", execute, evaluate)
+    prose = await _run("vhint_join_stay", execute, evaluate, prose=True, short=short)
     return {
         "title": join_stay.TITLE,
         "footnote": join_stay.FOOTNOTE,
@@ -606,10 +709,46 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
         if sub is not None:
             qa[spec.SUB_PARENT[sub]].append(exchange)
 
-    prose = await _write(
-        session, job_title=job.title, job_grade=settings.job_grade, grades=grades,
-        items=item_subs, outcomes=outcomes, qa=qa,
-    )
+    fact_block = facts.compute(
+        application=link.validation_json,
+        profile=candidate.profile_form_json if candidate else None,
+        pay_min_inr=settings.pay_min_inr,
+        pay_max_inr=settings.pay_max_inr,
+        joining_window_days=settings.joining_window_days,
+        work_mode=settings.work_mode,
+        work_location=settings.work_location,
+    ) | {"requirements": _requirements(settings)}
+    proof = await _proof(session, link.candidate_id, report.synthesized_at)
+    prompts = [TAG_PROMPT, WRITE_PROMPT]
+    #: Every text written short of its minimum (W-87), recorded in the content.
+    short: list[str] = []
+
+    def writing():
+        return _write(
+            session, job_title=job.title, job_grade=settings.job_grade, grades=grades,
+            items=item_subs, outcomes=outcomes, qa=qa, short=short,
+        )
+
+    # A job locked before Join and Stay has no inputs: no section (build
+    # decision 4).
+    if join_stay.is_complete(settings.join_stay_json):
+        answers = (
+            await session.execute(
+                select(JoinStayAnswers.answers_json).where(
+                    JoinStayAnswers.job_candidate_link_id == link.id
+                )
+            )
+        ).scalar() or {}
+        prose, section = await _together(
+            writing(),
+            _join_stay_section(
+                session, answers=answers, job_title=job.title, inputs=settings.join_stay_json,
+                pay_fit=fact_block["expected_pay"]["vs_requirement"], short=short,
+            ),
+        )
+        prompts.append(JOIN_STAY_PROMPT)
+    else:
+        prose, section = await writing(), None
 
     def word(value: str | None) -> str:
         return value or spec.NOT_ASSESSED
@@ -651,32 +790,6 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
         "probes": d_block["probes"],
     }
     probes = {key: parameters[key]["probes"] for key in spec.PARAMETER_KEYS}
-    fact_block = facts.compute(
-        application=link.validation_json,
-        profile=candidate.profile_form_json if candidate else None,
-        pay_min_inr=settings.pay_min_inr,
-        pay_max_inr=settings.pay_max_inr,
-        joining_window_days=settings.joining_window_days,
-        work_mode=settings.work_mode,
-        work_location=settings.work_location,
-    ) | {"requirements": _requirements(settings)}
-    prompts = [TAG_PROMPT, WRITE_PROMPT]
-    # A job locked before Join and Stay has no inputs: no section (build
-    # decision 4).
-    section = None
-    if join_stay.is_complete(settings.join_stay_json):
-        answers = (
-            await session.execute(
-                select(JoinStayAnswers.answers_json).where(
-                    JoinStayAnswers.job_candidate_link_id == link.id
-                )
-            )
-        ).scalar() or {}
-        section = await _join_stay_section(
-            session, answers=answers, job_title=job.title, inputs=settings.join_stay_json,
-            pay_fit=fact_block["expected_pay"]["vs_requirement"],
-        )
-        prompts.append(JOIN_STAY_PROMPT)
     content = {
         "report_version": spec.REPORT_VERSION,
         "report_type": spec.REPORT_TYPE,
@@ -696,7 +809,7 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
             "must_have_cap_applied": grades.must_have_cap_applied,
         },
         "parameters": parameters,
-        "proof": await _proof(session, link.candidate_id, report.synthesized_at),
+        "proof": proof,
         "facts": fact_block,
         "qa": {
             key: [
@@ -709,6 +822,9 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
     }
     if section is not None:
         content[join_stay.SECTION_KEY] = section
+    # Empty when every text met its minimum. The screen and the PDF read it to
+    # mark a text as shorter than the detailed analysis requires.
+    content[text_rules.SHORT_SECTIONS] = sorted(short)
     text_rules.assert_writable(content)
     row = VHintAnalysis(
         tenant_id=link.tenant_id,

@@ -19,7 +19,6 @@ vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast: vi.fn() }) }
 import { ThemeProvider } from "@/lib/theme-provider";
 import { BDSettingsPage } from "./bd/settings";
 import { SettingsPage } from "./settings-page";
-import { ThemeCard } from "../app/(demo)/demo-sim/_components/theme-card";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -34,7 +33,6 @@ afterEach(cleanup);
 const pages = [
   ["SettingsPage", () => <SettingsPage />],
   ["BDSettingsPage", () => <BDSettingsPage />],
-  ["demo ThemeCard", () => <ThemeCard />],
 ] as const;
 
 describe.each(pages)("%s", (_name, page) => {

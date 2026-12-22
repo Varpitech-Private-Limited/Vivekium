@@ -52,7 +52,14 @@ export interface JoinStayInputs {
   retention_note?: string | null;
 }
 
+/** Under a text listed in `short_sections`, on screen and in the PDF. */
+export const SHORT_NOTE = "This part is shorter than our standard.";
+
 export interface VHintReport {
+  /** The texts written short of their minimum, by location, such as
+   * "overall_summary", "parameters.A.sub.qualification" or "join_paragraph".
+   * An older analysis has no list. */
+  short_sections?: string[];
   join_stay?: JoinStaySection | null;
   job_id: string;
   job: { title: string; grade: string };

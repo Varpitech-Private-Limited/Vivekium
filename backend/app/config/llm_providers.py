@@ -433,7 +433,9 @@ TASK_TIMEOUTS: dict[str, float] = {
     # task, so the per-attempt cap matches report_synthesis rather than the
     # single-verdict evaluators.
     "yukti_matching": 120.0,
-    "report_synthesis": 120.0,
+    # The detailed V-HINT Analysis (W-87): one reply is up to about five
+    # thousand visible tokens plus the reasoning tier's own, on the long worker.
+    "report_synthesis": 180.0,
     "extraction": 60.0,
     # Background, on the bulk queue at index time. One short paragraph out, one
     # document plus one chunk in. Nobody is waiting on it.
@@ -501,7 +503,7 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     # task-worker Lambda (600 seconds), and one reading plus its corrective
     # retry must fit inside that with the database work around it.
     "yukti_matching": 240.0,
-    "report_synthesis": 280.0,
+    "report_synthesis": 300.0,
     "extraction": 140.0,
     "context_prefix": 70.0,
     "bgv_reply_extraction": 140.0,
@@ -564,8 +566,10 @@ TASK_MAX_TOKENS: dict[str, int] = {
     # completion ceiling also carries the reasoning tier's own reasoning
     # tokens, so it is sized above report_synthesis rather than beside it.
     "yukti_matching": 12288,
-    # Seven report sections in one response -- the largest thing we ask for.
-    "report_synthesis": 8192,
+    # Seven report sections in one response, and since W-87 one part of the
+    # detailed V-HINT Analysis (Parameter A: a 675-word summary and six
+    # 200-word sub-parameter texts) with the reasoning tier's own tokens.
+    "report_synthesis": 16384,
     "extraction": 8192,
     # 50 to 100 tokens of prose, and `rag/contextual` enforces the ceiling in
     # characters as well. Two mechanisms for one bound, deliberately: the
@@ -1186,8 +1190,10 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     # because its completion ceiling is, and twice its own worst case as
     # tests/test_router_recovery.py requires of every row.
     "yukti_matching": 0.50,
-    # Seven report sections in one response, on the reasoning tier.
-    "report_synthesis": 0.40,
+    # Seven report sections or one detailed V-HINT part, on the reasoning tier:
+    # a fully budgeted call (the whole context plus 16384 output tokens) is
+    # about 0.29 USD, and this row sits at twice it.
+    "report_synthesis": 0.60,
     "extraction": 0.12,
     "bgv_reply_extraction": 0.05,
     "project_evidence": 0.25,

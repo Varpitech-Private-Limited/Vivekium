@@ -17,7 +17,6 @@ from app.services import report_access
 from app.services.assessment_consent import CONSENT_REQUIRED_DETAIL, SESSION_TEXT, STATEMENTS
 from tests import conversation_world as cw
 from tests.candidate_session import close_candidate_session, create_candidate_session
-from tests.removal_sweep import REPO
 
 
 @pytest.fixture
@@ -132,13 +131,7 @@ async def test_everything_the_row_records_as_given_was_stated_on_the_screen(cand
         await cw.cleanup(factory, world)
 
 
-def test_the_demo_shows_the_same_agreement() -> None:
-    page = REPO / "frontend/app/(demo)/demo-sim/candidate/assessment/[id]/page.tsx"
-    if not page.exists():
-        pytest.skip("frontend/ is not in this checkout (the backend image)")
-    source = page.read_text(encoding="utf-8")
-    for line in (get_settings().assessment_consent_text, *STATEMENTS):
-        assert line in source
+def test_the_session_text_has_no_em_dash() -> None:
     assert chr(8212) not in SESSION_TEXT
 
 

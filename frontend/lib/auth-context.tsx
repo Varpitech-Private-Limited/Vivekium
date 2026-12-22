@@ -11,6 +11,7 @@ import {
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { backoffDelay } from "@/lib/visible-poll";
+import { isDemoRuntime } from "@/lib/demo-backend/runtime";
 import { installInteractionTracking, markInteraction } from "@/lib/user-activity";
 import type { Capability, Role, User } from "@/lib/types";
 
@@ -307,8 +308,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // be loaded there is nothing to clear: its session lives in memory only and
     // the navigation below ends it.
     try {
-      const { firebaseAuth } = await import("@/lib/firebase");
-      await firebaseAuth.signOut();
+      // The demo host never signs in through Firebase and may not reach it.
+      if (!isDemoRuntime()) {
+        const { firebaseAuth } = await import("@/lib/firebase");
+        await firebaseAuth.signOut();
+      }
     } catch {
       /* ignore */
     }

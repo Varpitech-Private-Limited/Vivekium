@@ -101,7 +101,7 @@ async def test_each_job_grade_reads_in_the_fixed_order_in_words(world, monkeypat
     w = world
     link = await _application(w)
     await _lock(w, grade)
-    monkeypatch.setattr(llm_router, "invoke_llm", Model(long_drafts=0))
+    monkeypatch.setattr(llm_router, "invoke_llm", Model(short_drafts=0))
     await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
     async with http.api(w) as api:
         got = await api.http.get(f"/api/v2/vhint/links/{link}")
@@ -215,7 +215,7 @@ async def test_a_proof_adds_the_note_and_changes_no_grade(world, monkeypatch) ->
         i=uuid.uuid4(), l=proved,
     )
     await _lock(w)
-    monkeypatch.setattr(llm_router, "invoke_llm", Model(long_drafts=0))
+    monkeypatch.setattr(llm_router, "invoke_llm", Model(short_drafts=0))
 
     async def _written(session, _job):
         return [
@@ -287,7 +287,7 @@ async def test_a_new_job_starts_again_and_the_earlier_report_still_opens(world, 
     async with http.api(w) as api:
         before = await api.http.get(f"/api/v2/assessments/reports/links/{link}")
         assert before.status_code == 200, before.text
-        monkeypatch.setattr(llm_router, "invoke_llm", Model(long_drafts=0))
+        monkeypatch.setattr(llm_router, "invoke_llm", Model(short_drafts=0))
         await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
         # The report written before V-HINT opens as it did (criterion 18).
         after = await api.http.get(f"/api/v2/assessments/reports/links/{link}")

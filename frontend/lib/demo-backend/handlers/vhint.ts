@@ -1,0 +1,528 @@
+// Demo backend routes: the V-HINT Analysis (/api/v2/vhint), the employer's
+// access panel with its background verification section
+// (/api/v2/report-access/links). See ../README.md. Shapes: backend/app/api/vhint.py,
+// report_access.py, ai_feedback.py (the panel's decision on one employer check
+// is handlers/jobs-candidates.ts); types: components/vhint/types.ts and
+// components/report-access-panel.tsx. A link id here is the application id.
+// The PDFs are handlers/vhint-pdf.ts, built from `demoVHintReport`.
+import type { ReportAccess } from "@/components/report-access-panel";
+import type { JoinStayInputs, VHintListRow, VHintReport, VHintSettings } from "@/components/vhint/types";
+import { findCandidate, findJob } from "@/lib/demo-sim/actions";
+import { draftOutcomes, NEXT_STEP, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
+import { buildReport, PHRASE } from "@/lib/demo-sim/hiring-report";
+import type { AnalysisSettings, EmploymentCheck } from "@/lib/demo-sim/seed-hiring";
+import { getState, newId, update } from "@/lib/demo-sim/store";
+import { GRADES, type Application, type DemoState, type Grade } from "@/lib/demo-sim/types";
+import { findStaff, holds, type StaffMember } from "@/lib/demo-sim/workspace";
+import { NARRATIVES } from "../content";
+import { refuse, reply, route } from "../router";
+import { signedIn } from "../session";
+import { requireSession } from "./auth";
+import { readRuntime } from "./candidate-assessment";
+import "./vhint-assessment-reports";
+
+const V = "/api/v2/vhint";
+const NOT_READY = "The V-HINT Analysis is not ready yet.";
+const NO_PERMISSION = "You do not have permission to do this.";
+const JOB_GRADES = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"];
+const WORK_MODES = ["Work from office", "Work from home", "Hybrid"];
+const DECISIONS = ["Proceed to next round", "Hold", "Do not proceed", "Refer to the functional head"];
+const VERDICTS = ["Accurate", "Partly accurate", "Not accurate"];
+const SECTIONS = ["overall", "A", "B", "C", "D", "facts", "join_stay"];
+const KEYS = ["A", "B", "C", "D"] as const;
+/** The decision each recommendation agrees with (spec section 10). */
+const AGREES: Record<string, string> = {
+  Proceed: "Proceed to next round",
+  "Proceed with focus areas": "Proceed to next round",
+  Hold: "Hold",
+  "Do not proceed": "Do not proceed",
+};
+const EMPHASIS: Record<string, Record<string, string>> = {
+  "Entry Level": { A: "Highest", B: "Moderate", C: "Lower", D: "Moderate" },
+  Junior: { A: "Highest", B: "Highest", C: "Lower", D: "Moderate" },
+  Managerial: { A: "Moderate", B: "Highest", C: "Moderate", D: "Highest" },
+  Leadership: { A: "Lower", B: "Moderate", C: "Highest", D: "Highest" },
+  CXO: { A: "Lower", B: "Moderate", C: "Highest", D: "Highest" },
+};
+const DRIVERS = [
+  ["growth", "Growth"],
+  ["scope", "Scope"],
+  ["pay_path", "Pay path"],
+  ["manager_style", "Manager style"],
+  ["learning", "Learning"],
+  ["location_flexibility", "Location or flexibility"],
+] as const;
+const REQUIRED: [keyof JoinStayInputs, string][] = [
+  ["stay_horizon_years", "how many years you want the person to stay"],
+  ["needed_by_date", "the date you need the person in the seat"],
+  ["max_notice_days", "the longest notice period you can accept"],
+  ["notice_buyout_allowed", "whether you will buy out a notice period"],
+  ["decision_days_after_final_round", "how quickly you can decide after the final round"],
+];
+const JOIN_STAY_KEYS = new Set<string>([...REQUIRED.map(([key]) => key), "notice_buyout_limit_inr", "role_offer", "past_leavers_note", "retention_note"]);
+
+/** What the demo keeps beside the sample data's own fields. */
+type Settings = AnalysisSettings & { sources?: string[]; kpiFile?: boolean };
+type Kept = Application["assessment"] & { employerRequest?: "Pending" | "Accepted" | "Declined" };
+
+const now = () => new Date().toISOString();
+const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
+const listed = (items: string[]) => (items.length === 1 ? items[0] : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+
+/** The company person signed in, or the refusal the server gives anyone else. */
+function staff(state: DemoState): StaffMember {
+  requireSession();
+  const member = findStaff(state, signedIn()?.personaId ?? null);
+  if (!member) throw refuse(403, "Org-portal session required");
+  return member;
+}
+
+function need(member: StaffMember, capability: string): void {
+  if (!holds(member, capability)) throw refuse(403, NO_PERMISSION);
+}
+
+function jobOf(state: DemoState, member: StaffMember, jobId: string) {
+  const job = visibleJobs(state, member).find((item) => item.id === jobId);
+  if (!job) throw refuse(404, "Job not found");
+  return job;
+}
+
+/** An application with a written analysis on a job this person may see. */
+function analysed(state: DemoState, member: StaffMember, linkId: string): Application {
+  const application = state.applications.find((item) => item.id === linkId);
+  if (!application?.assessment.report || !visibleJobs(state, member).some((job) => job.id === application.jobId)) {
+    throw refuse(404, NOT_READY);
+  }
+  return application;
+}
+
+// ── Settings (spec sections 5 to 9, V-55) ───────────────────────────────────
+
+function settingsOut(state: DemoState, member: StaffMember, jobId: string): VHintSettings & { locked_at: null } {
+  const job = jobOf(state, member, jobId);
+  const a = setupOf(state, jobId).analysis as Settings;
+  const canEdit = holds(member, "edit_job_philosophy");
+  const amount = (value: string) => (value.trim() === "" ? null : Number(value));
+  return {
+    job_title: job.title,
+    job_grade: a.grade || null,
+    emphasis: EMPHASIS[a.grade] ?? null,
+    outcomes: a.outcomes.map((text, index) => ({ id: `o${index + 1}`, text, source: a.sources?.[index] ?? "edited" })).filter((item) => item.text.trim()),
+    // Pay is shown only to people who may set it.
+    pay_min_inr: canEdit ? amount(a.payMin) : null,
+    pay_max_inr: canEdit ? amount(a.payMax) : null,
+    joining_window_days: amount(a.joiningDays),
+    work_mode: a.workMode || null,
+    work_location: a.location || null,
+    join_stay: canEdit ? a.joinStay : { ...a.joinStay, notice_buyout_limit_inr: null },
+    kpi_file_attached: Boolean(a.kpiFile),
+    lock_status: a.locked ? "Locked" : "Not locked",
+    locked_at: null,
+    can_edit: canEdit,
+  };
+}
+
+/** Edit one job's settings, as the server's writer does. */
+function editSettings(jobId: string, change: (settings: Settings, draft: DemoState) => void): VHintSettings {
+  let out: VHintSettings | null = null;
+  update((draft) => {
+    const member = staff(draft);
+    need(member, "edit_job_philosophy");
+    jobOf(draft, member, jobId);
+    const setup = draft.hiring.setups[jobId];
+    if (!setup) throw refuse(404, "Job not found");
+    change(setup.analysis as Settings, draft);
+    out = settingsOut(draft, member, jobId);
+  });
+  return out!;
+}
+
+function missingForLock(a: Settings): string[] {
+  const offers = a.joinStay.role_offer ?? {};
+  return [
+    ...(a.payMin.trim() && a.payMax.trim() ? [] : ["the pay range"]),
+    ...REQUIRED.filter(([key]) => a.joinStay[key] === undefined || a.joinStay[key] === null).map(([, phrase]) => phrase),
+    ...DRIVERS.filter(([key]) => !["Offered", "Partly", "Not offered"].includes(offers[key]?.level ?? "")).map(([, label]) => `what the role offers for ${label.toLowerCase()}`),
+  ];
+}
+
+/** Validate a partial Join and Stay patch and merge it, as `join_stay.merge_inputs` does. */
+function mergeJoinStay(current: JoinStayInputs, patch: unknown): JoinStayInputs {
+  if (!patch || typeof patch !== "object") throw refuse(422, "Join and Stay answers must be an object.");
+  const out: Record<string, unknown> = Object.fromEntries(Object.entries(current).filter(([, value]) => value !== null && value !== undefined));
+  for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
+    if (!JOIN_STAY_KEYS.has(key)) throw refuse(422, `Unknown Join and Stay field: ${key}.`);
+    if (value === null || value === undefined || (typeof value === "string" && !value.trim())) {
+      delete out[key];
+      continue;
+    }
+    const whole = (low: number, high: number, sentence: string) => {
+      if (!Number.isInteger(value) || (value as number) < low || (value as number) > high) throw refuse(422, sentence);
+      return value;
+    };
+    if (key === "stay_horizon_years") out[key] = whole(1, 40, "Choose a number of years from 1 to 40.");
+    else if (key === "max_notice_days") out[key] = whole(0, 365, "The longest notice period is 0 to 365 days.");
+    else if (key === "decision_days_after_final_round") out[key] = whole(0, 90, "Days to decide after the final round is 0 to 90.");
+    else if (key === "notice_buyout_limit_inr") out[key] = whole(0, Number.MAX_SAFE_INTEGER, "The buy-out limit is a whole amount in rupees, 0 or more.");
+    else if (key === "needed_by_date") {
+      if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw refuse(422, "Give the date you need the person as YYYY-MM-DD.");
+      out[key] = value;
+    } else if (key === "notice_buyout_allowed") {
+      if (typeof value !== "boolean") throw refuse(422, "Say yes or no: will you buy out a notice period?");
+      out[key] = value;
+    } else if (key === "role_offer") {
+      const merged = { ...((out.role_offer as JoinStayInputs["role_offer"]) ?? {}) };
+      for (const [driver, entry] of Object.entries(value as Record<string, { level?: string; example?: string | null }>)) {
+        if (!DRIVERS.some(([name]) => name === driver)) throw refuse(422, `Unknown Join and Stay field: ${driver}.`);
+        if (!entry?.level) delete merged[driver];
+        else merged[driver] = { level: entry.level, example: entry.example?.trim() || null };
+      }
+      out[key] = merged;
+    } else {
+      if (typeof value !== "string" || words(value) > 60 || value.includes("\u2014")) {
+        throw refuse(422, `${key === "past_leavers_note" ? "The note on people who left" : "The note on what keeps people"} is up to 60 words, without a long dash.`);
+      }
+      out[key] = value.trim();
+    }
+  }
+  if (out.notice_buyout_allowed === false) delete out.notice_buyout_limit_inr;
+  return out as JoinStayInputs;
+}
+
+interface SettingsIn {
+  job_grade?: string | null;
+  outcomes?: { text?: string; source?: string }[] | null;
+  pay_min_inr?: number | null;
+  pay_max_inr?: number | null;
+  joining_window_days?: number | null;
+  work_mode?: string | null;
+  work_location?: string | null;
+  join_stay?: Record<string, unknown> | null;
+  reason?: string | null;
+}
+
+function saveSettings(a: Settings, body: SettingsIn): void {
+  if (body.job_grade && !JOB_GRADES.includes(body.job_grade)) throw refuse(422, "Choose a job level: Entry Level, Junior, Managerial, Leadership or CXO.");
+  if (body.work_mode && !WORK_MODES.includes(body.work_mode)) throw refuse(422, "Choose a work mode: Work from office, Work from home or Hybrid.");
+  for (const key of ["pay_min_inr", "pay_max_inr", "joining_window_days"] as const) {
+    if (typeof body[key] === "number" && (body[key] as number) < 0) throw refuse(422, "Amounts and days cannot be negative.");
+  }
+  const text = (value: number | null | undefined, kept: string) => (value === undefined ? kept : value === null ? "" : String(value));
+  const payMin = text(body.pay_min_inr, a.payMin);
+  const payMax = text(body.pay_max_inr, a.payMax);
+  if (payMin && payMax && Number(payMin) > Number(payMax)) throw refuse(422, "The lower end of the pay range is above the upper end.");
+
+  let outcomes = a.outcomes.filter((item) => item.trim());
+  let sources = a.sources ?? [];
+  if (body.outcomes) {
+    if (body.outcomes.length > 5) throw refuse(422, "A job has exactly 5 performance outcomes.");
+    outcomes = body.outcomes.map((item) => {
+      const value = (item.text ?? "").trim();
+      if (!value) throw refuse(422, "Each performance outcome needs a short description.");
+      if (words(value) > 30) throw refuse(422, "Keep each performance outcome to 30 words or fewer.");
+      if (value.includes("\u2014")) throw refuse(422, "Remove the long dash from the outcome.");
+      return value;
+    });
+    sources = body.outcomes.map((item) => item.source ?? "edited");
+  }
+  const grade = body.job_grade === undefined ? a.grade : body.job_grade ?? "";
+  const joinStay = body.join_stay ? mergeJoinStay(a.joinStay, body.join_stay) : a.joinStay;
+  const lockedChanged =
+    grade !== a.grade ||
+    JSON.stringify(outcomes) !== JSON.stringify(a.outcomes.filter((item) => item.trim())) ||
+    JSON.stringify(joinStay) !== JSON.stringify(a.joinStay);
+  if (a.locked && lockedChanged) {
+    const reason = (body.reason ?? "").trim();
+    if (!reason) throw refuse(422, "The settings are locked. A change needs a reason, and it starts a new version.");
+    if (words(reason) > 60 || reason.includes("\u2014")) throw refuse(422, "Keep the reason to 60 words, without a long dash.");
+    if (!grade || outcomes.length !== 5) throw refuse(422, "Locked settings keep a job level and exactly 5 performance outcomes.");
+  }
+  a.grade = grade;
+  a.outcomes = Array.from({ length: 5 }, (_, index) => outcomes[index] ?? "");
+  a.sources = sources;
+  a.payMin = payMin;
+  a.payMax = payMax;
+  a.joiningDays = text(body.joining_window_days, a.joiningDays);
+  if (body.work_mode !== undefined) a.workMode = body.work_mode ?? "";
+  if (body.work_location !== undefined) a.location = (body.work_location ?? "").trim();
+  a.joinStay = joinStay;
+}
+
+route("GET", `${V}/jobs/:id/settings`, ({ params }) => {
+  const state = getState();
+  const member = staff(state);
+  need(member, "view_company_jobs");
+  return settingsOut(state, member, params.id);
+});
+
+route("PUT", `${V}/jobs/:id/settings`, ({ params, body }) => editSettings(params.id, (a) => saveSettings(a, (body ?? {}) as SettingsIn)));
+
+route("POST", `${V}/jobs/:id/settings/lock`, ({ params }) =>
+  editSettings(params.id, (a) => {
+    if (!a.grade || a.outcomes.filter((item) => item.trim()).length !== 5) {
+      throw refuse(409, "Set the job level and exactly 5 performance outcomes before locking.");
+    }
+    if (a.locked) throw refuse(409, "The settings are already locked.");
+    const missing = missingForLock(a);
+    if (missing.length) throw refuse(409, `Answer the Join and Stay questions before locking: ${listed(missing)}.`);
+    a.locked = true;
+    // The lock deletes the KPI or KRA file (spec section 6, step 4).
+    a.kpiFile = false;
+  }),
+);
+
+/** Outcomes written for an unlocked job with a level, as the suggestion task writes them. */
+function suggestOutcomes(params: Record<string, string>, source: "ai" | "kpi") {
+  editSettings(params.id, (a, draft) => {
+    if (!a.grade) throw refuse(409, "Save the job level first.");
+    if (a.locked) throw refuse(409, "The settings are already locked.");
+    const job = findJob(draft, params.id);
+    if (job) a.outcomes = draftOutcomes(job);
+    a.sources = a.outcomes.map(() => source);
+    if (source === "kpi") a.kpiFile = true;
+  });
+  return reply(202, { task_id: newId("task") });
+}
+
+route("POST", `${V}/jobs/:id/settings/suggest-outcomes`, ({ params }) => suggestOutcomes(params, "ai"));
+route("POST", `${V}/jobs/:id/settings/kpi-file`, ({ params }) => suggestOutcomes(params, "kpi"));
+
+/** What the role offers for each driver, suggested from the JD for the manager to edit. */
+const OFFER_SUGGESTIONS: Record<string, { level: string; example: string | null }> = {
+  growth: { level: "Partly", example: "A path to a larger role as the team grows." },
+  scope: { level: "Offered", example: "Owns the work named in the JD from start to finish." },
+  pay_path: { level: "Partly", example: null },
+  manager_style: { level: "Offered", example: "A weekly conversation and written decisions." },
+  learning: { level: "Offered", example: "A yearly learning budget." },
+  location_flexibility: { level: "Partly", example: "Office days are agreed in the team." },
+};
+
+route("POST", `${V}/jobs/:id/settings/suggest-join-stay`, ({ params }) => {
+  editSettings(params.id, (a) => {
+    if (a.locked) throw refuse(409, "The settings are already locked.");
+    a.joinStay = { ...a.joinStay, role_offer: { ...OFFER_SUGGESTIONS, ...(a.joinStay.role_offer ?? {}) } };
+  });
+  return reply(202, { task_id: newId("task") });
+});
+
+// ── The candidate list and the report (spec sections 3, 10, 11) ─────────────
+
+route("GET", `${V}/jobs/:id/analyses`, ({ params }): VHintListRow[] => {
+  const state = getState();
+  const member = staff(state);
+  need(member, "view_candidate_reports");
+  const job = jobOf(state, member, params.id);
+  return state.applications
+    .filter((item) => item.jobId === job.id && item.assessment.report)
+    .map((item) => {
+      const { report } = item.assessment;
+      const grades = report!.parameters;
+      const written = NARRATIVES[item.id];
+      return {
+        rank: GRADES.indexOf(report!.overall),
+        row: {
+          link_id: item.id,
+          candidate_name: findCandidate(state, item.candidateId)?.profile.name ?? null,
+          phrase: written?.phrase ?? PHRASE[report!.overall],
+          grades: written
+            ? { A: written.parameters.A.grade, B: written.parameters.B.grade, C: written.parameters.C.grade, D: written.parameters.D.grade }
+            : { A: grades["Job-based requirements"].grade, B: grades["Functional alignment"].grade, C: grades["Business match"].grade, D: grades["Performance outcomes"].grade },
+          decision: state.hiring.decisions[item.id]?.choice ?? null,
+        },
+      };
+    })
+    .sort((a, b) => a.rank - b.rank || (a.row.candidate_name ?? "").localeCompare(b.row.candidate_name ?? ""))
+    .map(({ row }) => row);
+});
+
+/** The recommendation the decision is compared with: the written analysis's, or the sample grade's. */
+const recommendationOf = (application: Application) => NARRATIVES[application.id]?.recommendation ?? NEXT_STEP[application.assessment.report!.overall].words;
+
+/** For somebody who may read the report and not the detailed analysis. */
+function withoutDetail(report: VHintReport): VHintReport {
+  const section = report.join_stay;
+  return {
+    ...report,
+    overall: { ...report.overall, first_questions: [] },
+    parameters: Object.fromEntries(
+      KEYS.map((key) => {
+        const { label, grade, emphasis, summary } = report.parameters[key];
+        return [key, { label, grade, emphasis, summary, probes: [] as string[] }];
+      }),
+    ) as VHintReport["parameters"],
+    qa: {},
+    proof: { attached: report.proof.attached, note: null },
+    join_stay: section && { ...section, stay: { ...section.stay, own_words: null, drivers: [], tenure: [], next_round_questions: [] } },
+  };
+}
+
+function reportFor(state: DemoState, member: StaffMember, application: Application): VHintReport {
+  const built = buildReport(state, application);
+  if (!built) throw refuse(404, NOT_READY);
+  const emphasis = EMPHASIS[built.job.grade];
+  const report: VHintReport = {
+    ...built,
+    // An analysis is only ever written on a locked job.
+    lock_status: "Locked",
+    can_decide: holds(member, "submit_hiring_recommendation"),
+  };
+  if (emphasis) KEYS.forEach((key) => (report.parameters[key] = { ...report.parameters[key], emphasis: emphasis[key] }));
+  if (!holds(member, "view_bgv_findings") && report.join_stay) {
+    // "Confirmed by employer" is a verification finding.
+    report.join_stay = { ...report.join_stay, stay: { ...report.join_stay.stay, tenure: report.join_stay.stay.tenure.map((row) => ({ ...row, source: "From the candidate" })) } };
+  }
+  return holds(member, "view_detailed_analysis") ? report : withoutDetail(report);
+}
+
+/**
+ * The V-HINT Analysis the report page shows the person signed in, with the
+ * written analysis merged in; null when there is none they may read. The id is
+ * the link id, which in the demo is the application id.
+ */
+export function demoVHintReport(linkId: string, state: DemoState = getState()): VHintReport | null {
+  const member = findStaff(state, signedIn()?.personaId ?? null);
+  const application = state.applications.find((item) => item.id === linkId);
+  if (!member || !application?.assessment.report || !holds(member, "view_candidate_reports")) return null;
+  if (!visibleJobs(state, member).some((job) => job.id === application.jobId)) return null;
+  return reportFor(state, member, application);
+}
+
+route("GET", `${V}/links/:id`, ({ params }) => {
+  const state = getState();
+  const member = staff(state);
+  need(member, "view_candidate_reports");
+  return reportFor(state, member, analysed(state, member, params.id));
+});
+
+route("POST", `${V}/links/:id/manager-decision`, ({ params, body }) => {
+  const { decision, reason } = (body ?? {}) as { decision?: string; reason?: string | null };
+  let out: VHintReport | null = null;
+  update((draft) => {
+    const member = staff(draft);
+    need(member, "submit_hiring_recommendation");
+    const application = analysed(draft, member, params.id);
+    if (!decision || !DECISIONS.includes(decision)) throw refuse(422, "Choose one of the listed decisions.");
+    const given = (reason ?? "").trim();
+    const recommendation = recommendationOf(application);
+    if (!given && AGREES[recommendation] !== decision) throw refuse(422, "This differs from the V-HINT recommendation. Give a short reason.");
+    if (given && (words(given) > 25 || given.includes("\u2014"))) throw refuse(422, "Keep the reason to 25 words, without a long dash.");
+    draft.hiring.decisions[application.id] = { choice: decision, reason: given, by: member.name, at: now() };
+    out = reportFor(draft, member, application);
+  });
+  return out;
+});
+
+route("POST", `${V}/links/:id/feedback`, ({ params, body }) => {
+  const state = getState();
+  const member = staff(state);
+  need(member, "give_ai_feedback");
+  analysed(state, member, params.id);
+  const { verdict, section, note } = (body ?? {}) as { verdict?: string; section?: string | null; note?: string | null };
+  if (!verdict || !VERDICTS.includes(verdict)) throw refuse(422, "Choose Accurate, Partly accurate or Not accurate.");
+  if (section && !SECTIONS.includes(section)) throw refuse(422, "Choose a part of the analysis from the list.");
+  if (note && note.length > 2000) throw refuse(422, "Keep the note to 2000 characters.");
+  // It goes to the Vivekium team and never changes the analysis.
+  return reply(201, { message: "Thank you. Your feedback was sent to the Vivekium team." });
+});
+
+// ── Access and background verification (V-12, V-13, V-21) ──────────────────
+
+const UNDERTAKING = "I will delete my copy when the job closes, and will not use it for another job or purpose.";
+const NOT_CONSENTED = "The candidate has not consented to download for this job. You can view the report, or send the candidate a request with your undertaking.";
+
+function employerStatus(check: EmploymentCheck): string {
+  const verdict = check.decision?.verified;
+  if (verdict === true) return "Employer confirmed";
+  if (verdict === false) return "Differs";
+  return check.answeredAt ? "Response received" : "Awaiting response";
+}
+
+function bgvSection(state: DemoState, member: StaffMember, application: Application): ReportAccess["bgv"] & Record<string, unknown> {
+  const checks = state.hiring.checks.filter((check) => check.candidateId === application.candidateId) ;
+  const experienced = Boolean(findCandidate(state, application.candidateId)?.profile.experience.length);
+  if (!checks.length) {
+    return { state: experienced ? "Not started" : "No previous employer", day0: null, window_ends: null, summary_at: null, employers: [] };
+  }
+  const day0 = checks.map((check) => check.sentAt).sort()[0];
+  const employers = checks.map((check) => ({
+    verification_id: check.id,
+    name: check.employer,
+    asked: ["Experience", "Pay"],
+    requests_sent: [check.sentAt],
+    status: employerStatus(check),
+    responded_at: check.answeredAt,
+    late: false,
+    confirmed: check.answeredAt
+      ? {
+          experience: check.answers.period && check.answers.title ? "Confirmed" : "Not confirmed",
+          pay: check.answers.pay ? "Confirmed" : "Not confirmed",
+        }
+      : null,
+  }));
+  return {
+    state: checks.every((check) => check.answeredAt) ? "Complete" : "In progress",
+    day0,
+    window_ends: new Date(new Date(day0).getTime() + 15 * 86_400_000).toISOString(),
+    summary_at: null,
+    // The findings are their own permission; the state alone is `view_bgv`.
+    employers: holds(member, "view_bgv_findings") ? employers : [],
+  };
+}
+
+function accessOut(state: DemoState, member: StaffMember, application: Application): ReportAccess {
+  const { assessment } = application;
+  const withdrawn = readRuntime(application).downloadWithdrawn;
+  const choice = assessment.consentedAt ? (withdrawn ? "Withdrawn" : assessment.reportDownload ? "Consented" : "Did not consent") : null;
+  const request = (assessment as Kept).employerRequest ?? null;
+  const granted = choice === "Consented" || request === "Accepted";
+  return {
+    consent: { status: choice, at: assessment.consentedAt, employer_request: { sent: request !== null, status: request } } as ReportAccess["consent"],
+    access: {
+      viewable: true,
+      download_open: granted,
+      message: granted ? null : NOT_CONSENTED,
+      download_opens: granted ? assessment.consentedAt : null,
+      download_closes: null,
+      removal_at: null,
+      copy_flag: null,
+      can_request: choice !== null && !granted && request === null,
+      undertaking: UNDERTAKING,
+    } as ReportAccess["access"],
+    bgv: holds(member, "view_bgv") ? bgvSection(state, member, application) : null,
+  };
+}
+
+/** The access panel and BGV section the report page shows the person signed in. */
+export function demoReportAccess(linkId: string, state: DemoState = getState()): ReportAccess | null {
+  const member = findStaff(state, signedIn()?.personaId ?? null);
+  const application = state.applications.find((item) => item.id === linkId);
+  if (!member || !application || !visibleJobs(state, member).some((job) => job.id === application.jobId)) return null;
+  return accessOut(state, member, application);
+}
+
+function employerApplication(state: DemoState, member: StaffMember, linkId: string): Application {
+  const application = state.applications.find((item) => item.id === linkId);
+  if (!application || !visibleJobs(state, member).some((job) => job.id === application.jobId)) throw refuse(404, "Application not found");
+  return application;
+}
+
+route("GET", "/api/v2/report-access/links/:id", ({ params }) => {
+  const state = getState();
+  const member = staff(state);
+  need(member, "view_candidate_reports");
+  return accessOut(state, member, employerApplication(state, member, params.id));
+});
+
+route("POST", "/api/v2/report-access/links/:id/request", ({ params, body }) => {
+  let out: ReportAccess | null = null;
+  update((draft) => {
+    const member = staff(draft);
+    need(member, "download_reports");
+    const application = employerApplication(draft, member, params.id);
+    if ((body as { undertaking?: boolean } | null)?.undertaking !== true) throw refuse(422, "Tick the undertaking before sending the request.");
+    if (!accessOut(draft, member, application).access.can_request) throw refuse(409, "A request has already been sent, or none is needed.");
+    (application.assessment as Kept).employerRequest = "Pending";
+    out = accessOut(draft, member, application);
+  });
+  return out;
+});

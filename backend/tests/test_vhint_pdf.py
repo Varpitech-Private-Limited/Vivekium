@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from pypdf import PdfReader
 
+from app.api.vhint import _without_detail
 from app.services.vhint import pdf, spec
 
 NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
@@ -114,8 +115,9 @@ def test_the_analysis_keeps_the_fixed_order_with_bgv_last() -> None:
         "Hiring manager's decision",
         "Background verification",
     ]
-    # The kite chart's labels are pixels, so each heading is found once as text.
-    positions = [words.index(heading) for heading in headings]
+    # The kite's caption names the parameters first, so each heading is found
+    # at its last place, the section itself.
+    positions = [words.rindex(heading) for heading in headings]
     assert positions == sorted(positions), words
     for expected in (
         "Asha <Rao>", "Acme", "Overall summary line.", "Proceed", "Text for qualification.",
@@ -202,3 +204,135 @@ def test_no_grade_is_printed_as_a_number() -> None:
     assert not re.search(r"\d\s*%|\b\d+\s*/\s*\d+\b|\bscore", words, re.IGNORECASE), words
     for grade in ("Matching", "High", "Medium"):
         assert grade in words, grade
+
+
+# A sentence of plain words, so a long section is long the way the real ones are.
+_SENTENCE = "She described the service she built, the people who relied on it and what changed after. "
+
+
+def _long_report() -> dict:
+    """Sections of 700 words and more in blank-line paragraphs, eight answers a
+    parameter: the size the written analyses are."""
+    paragraphs = "\n\n".join(f"Paragraph {n} opens here. " + _SENTENCE * 9 for n in range(1, 8))
+    report = _report() | {"join_stay": JOIN_STAY}
+    report["overall"] = report["overall"] | {"summary": paragraphs}
+    report["parameters"] = {
+        key: value | {"summary": paragraphs} for key, value in report["parameters"].items()
+    }
+    report["qa"] = {
+        key: [
+            {"question": f"Question about {key}, asked in turn?", "answer": paragraphs,
+             "v_hint_remark": "A concrete account."}
+            for _ in range(8)
+        ]
+        for key in spec.PARAMETER_KEYS
+    }
+    return report
+
+
+def _pages(payload: bytes) -> list[str]:
+    return [page.extract_text() for page in PdfReader(io.BytesIO(payload)).pages]
+
+
+def test_a_long_report_is_a_paged_branded_document() -> None:
+    report = _long_report()
+    payload = pdf.render_analysis_pdf(report, BGV, tenant_name="Acme", generated_at=NOW)
+    reader = PdfReader(io.BytesIO(payload))
+    pages = _pages(payload)
+    assert len(pages) > 4
+    assert reader.metadata.title == "V-HINT Analysis, Asha <Rao>"
+    assert reader.metadata.author == "Vivekium"
+    for number, text in enumerate(pages, start=1):
+        assert pdf.FOOTER in text and f"Page {number} of {len(pages)}" in text, number
+        assert "Vivekium" in text, number
+    words = _words(payload)
+    # Every paragraph is printed, each as its own block.
+    for n in range(1, 8):
+        assert f"Paragraph {n} opens here." in words, n
+    assert "—" not in words
+
+
+def test_no_page_ends_on_a_heading() -> None:
+    """A heading moves to the next page with its first paragraph."""
+    report = _long_report()
+    headings = {
+        "Overall analysis", *spec.PARAMETER_LABELS.values(), "Facts for the decision",
+        "Hiring manager's decision", "Join and Stay", "Background verification",
+        "Where to focus", "First questions", "Questions you may ask", "Likely to join",
+    }
+    for payload in (
+        pdf.render_analysis_pdf(report, BGV, tenant_name="Acme", generated_at=NOW),
+        pdf.render_qa_pdf(report, tenant_name="Acme", generated_at=NOW),
+    ):
+        for number, text in enumerate(_pages(payload), start=1):
+            body = [
+                line.strip() for line in text.splitlines()
+                if line.strip() and pdf.FOOTER not in line and not line.strip().startswith("Page ")
+            ]
+            assert body and body[-1] not in headings, (number, body[-3:])
+
+
+def test_the_long_q_and_a_carries_every_answer() -> None:
+    report = _long_report()
+    payload = pdf.render_qa_pdf(report, tenant_name="Acme", generated_at=NOW)
+    assert PdfReader(io.BytesIO(payload)).metadata.title == "Questions and answers, Asha <Rao>"
+    words = _words(payload)
+    assert len(_pages(payload)) > 4
+    for key in spec.PARAMETER_KEYS:
+        assert words.count(f"Question about {key}, asked in turn?") == 8, key
+    assert words.count("V-HINT remark: A concrete account.") == 32
+
+
+def test_blank_lines_make_paragraphs() -> None:
+    assert len(pdf._paras("One.\n\nTwo.\n \n\nThree.\nStill three.")) == 3
+    assert len(pdf._paras("")) == 1
+
+
+def test_sub_text_and_outcome_descriptions_print_whole_in_paragraphs() -> None:
+    report = _report()
+    report["parameters"]["A"]["sub"][0]["text"] = "First sub paragraph.\n\nSecond sub paragraph."
+    report["parameters"]["D"]["outcomes"][0]["description"] = "First outcome paragraph.\n\nSecond outcome paragraph, the end."
+    story = pdf._parameter(report, "D")
+    # The heading is kept with the first paragraph; the second follows on its own.
+    assert any(getattr(item, "getPlainText", lambda: "")() == "Second outcome paragraph, the end." for item in story)
+    words = _words(pdf.render_analysis_pdf(report, BGV, tenant_name="Acme", generated_at=NOW))
+    for text in ("First sub paragraph.", "Second sub paragraph.", "Reached. First outcome paragraph.", "Second outcome paragraph, the end."):
+        assert text in words, text
+
+
+def test_a_text_recorded_as_short_carries_the_note_under_it() -> None:
+    """W-87 and rule 6: each listed text says so; an analysis with an empty
+    list, or an older one with no list, says nothing."""
+    report = _report() | {"join_stay": JOIN_STAY}
+    texts = {
+        "overall_summary": "Overall summary line.",
+        "parameters.B.summary": "Summary for B.",
+        "parameters.A.sub.qualification": "Text for qualification.",
+        "parameters.D.outcomes.o1": "Reached. Closed with a real example.",
+        "join_paragraph": "Open to a buy-out.",
+        "stay_paragraph": "Wants growth into a team lead role.",
+    }
+
+    def words(**extra) -> str:
+        return _words(
+            pdf.render_analysis_pdf(report | extra, BGV, tenant_name="Acme", generated_at=NOW)
+        )
+
+    marked = words(short_sections=list(texts))
+    for text in texts.values():
+        assert f"{text} {pdf.SHORT_NOTE}" in marked, text
+    assert marked.count(pdf.SHORT_NOTE) == len(texts)
+    assert pdf.SHORT_NOTE not in words(short_sections=[])
+    assert pdf.SHORT_NOTE not in words()
+
+
+def test_a_reader_without_the_detail_is_not_told_which_detail_is_short() -> None:
+    report = _report()
+    for block in report["parameters"].values():
+        block["emphasis"] = "Moderate"
+    listed = ["join_paragraph", "overall_summary", "parameters.A.sub.qualification",
+              "parameters.A.summary", "parameters.D.outcomes.o1"]
+    assert _without_detail(report | {"short_sections": listed})["short_sections"] == [
+        "join_paragraph", "overall_summary", "parameters.A.summary"
+    ]
+    assert "short_sections" not in _without_detail(report)

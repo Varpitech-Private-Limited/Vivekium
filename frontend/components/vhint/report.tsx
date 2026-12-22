@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { RatingLabel } from "@/components/rating-label";
-import { EvidencePie, KiteChart, Meter, OutcomeTiles } from "./visuals";
+import { EvidencePie, KiteChart, Meter, OutcomeTiles, ShortNote } from "./visuals";
 import type { JoinStayLine, JoinStaySection, VHintReport } from "./types";
 
 export const DECISIONS = [
@@ -28,6 +28,24 @@ function List({ items }: { items: string[] }) {
         <li key={index}>{item}</li>
       ))}
     </ul>
+  );
+}
+
+/** Long server text: one paragraph for each block separated by a blank line,
+ * and the note under a text recorded as short. */
+function Paragraphs({ text, short }: { text: string; short: boolean }) {
+  return (
+    <>
+      {text
+        .split(/\n\s*\n/)
+        .filter((part) => part.trim())
+        .map((part, index) => (
+          <p key={index} className="text-sm">
+            {part.trim()}
+          </p>
+        ))}
+      {short ? <ShortNote /> : null}
+    </>
   );
 }
 
@@ -99,25 +117,39 @@ function DecisionPanel({
   );
 }
 
-function Line({ line, footnote }: { line: JoinStayLine; footnote: string }) {
+function Line({
+  line,
+  footnote,
+  short,
+}: {
+  line: JoinStayLine;
+  footnote: string;
+  short: boolean;
+}) {
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-semibold">{line.line}</h3>
       <Meter grade={line.grade} />
-      <p className="text-sm">{line.paragraph}</p>
+      <Paragraphs text={line.paragraph} short={short} />
       <p className="text-sm text-muted-foreground">{footnote}</p>
     </div>
   );
 }
 
 // Every word here is the server's (V-54), apart from the item headings.
-function JoinStay({ section }: { section: JoinStaySection }) {
+function JoinStay({
+  section,
+  isShort,
+}: {
+  section: JoinStaySection;
+  isShort: (location: string) => boolean;
+}) {
   const { join, stay, footnote } = section;
   const reasons = stay.tenure.filter((job) => job.reason);
   return (
     <Section title={section.title}>
-      <Line line={join} footnote={footnote} />
-      <Line line={stay} footnote={footnote} />
+      <Line line={join} footnote={footnote} short={isShort("join_paragraph")} />
+      <Line line={stay} footnote={footnote} short={isShort("stay_paragraph")} />
       {stay.drivers.length ? (
         <div>
           <h4 className="text-sm font-semibold">Top drivers</h4>
@@ -182,6 +214,7 @@ export function VHintReportView({
   onDecide: (decision: string, reason: string) => Promise<void>;
 }) {
   const { overall, parameters, facts } = report;
+  const isShort = (location: string) => report.short_sections?.includes(location) ?? false;
   const compared = [
     ["Expected pay", facts.expected_pay, facts.requirements.pay_range],
     ["Notice period", facts.notice, facts.requirements.joining_window],
@@ -214,7 +247,7 @@ export function VHintReportView({
           <RatingLabel label={overall.phrase} />
           <span className="font-semibold">{overall.recommendation}</span>
         </p>
-        <p className="text-sm">{overall.summary}</p>
+        <Paragraphs text={overall.summary} short={isShort("overall_summary")} />
         {overall.must_have_cap_applied ? (
           <p className="text-sm">A must-have skill was not shown, which limits the overall phrase.</p>
         ) : null}
@@ -238,12 +271,12 @@ export function VHintReportView({
         return (
           <Section key={key} title={parameter.label}>
             <Meter grade={parameter.grade} />
-            <p className="text-sm">{parameter.summary}</p>
+            <Paragraphs text={parameter.summary} short={isShort(`parameters.${key}.summary`)} />
             {parameter.sub?.map((sub) => (
               <div key={sub.key} className="space-y-1 border-t border-border pt-3">
                 <h3 className="text-sm font-semibold">{sub.label}</h3>
                 <Meter grade={sub.grade} />
-                <p className="text-sm">{sub.text}</p>
+                <Paragraphs text={sub.text} short={isShort(`parameters.${key}.sub.${sub.key}`)} />
                 {sub.key === "capabilities_at_grade" && parameter.expected_at_grade ? (
                   <p className="text-sm text-muted-foreground">
                     Expected at this grade: {parameter.expected_at_grade}
@@ -252,7 +285,12 @@ export function VHintReportView({
                 {sub.evidence ? <EvidencePie rows={sub.evidence} /> : null}
               </div>
             ))}
-            {parameter.outcomes ? <OutcomeTiles outcomes={parameter.outcomes} /> : null}
+            {parameter.outcomes ? (
+              <OutcomeTiles
+                outcomes={parameter.outcomes}
+                isShort={(id) => isShort(`parameters.${key}.outcomes.${id}`)}
+              />
+            ) : null}
             {parameter.probes.length ? (
               <div>
                 <h3 className="text-sm font-semibold">Questions you may ask</h3>
@@ -309,7 +347,7 @@ export function VHintReportView({
       </Section>
 
       <DecisionPanel report={report} onDecide={onDecide} />
-      {report.join_stay ? <JoinStay section={report.join_stay} /> : null}
+      {report.join_stay ? <JoinStay section={report.join_stay} isShort={isShort} /> : null}
     </div>
   );
 }

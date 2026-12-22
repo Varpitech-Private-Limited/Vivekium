@@ -1,0 +1,98 @@
+// @vitest-environment jsdom
+// The company hiring routes answer in the server's shapes, scope jobs the way
+// the server does, and move candidates through the product's pipeline.
+import { beforeEach, describe, expect, it } from "vitest";
+import { resetDemo, update } from "@/lib/demo-sim/store";
+import { handle } from "../backend";
+import { signIn } from "../session";
+
+const call = async (method: string, path: string, body?: unknown) => {
+  const response = await handle(
+    new Request(`http://demo.localhost${path.startsWith("/api/") ? "" : "/api/v1"}${path}`, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  );
+  return { status: response.status, body: response.status === 204 ? null : await response.json().catch(() => null) };
+};
+
+const as = (personaId: string) => {
+  signIn({ portal: "company", personaId });
+  update((draft) => {
+    draft.session.company = personaId;
+  });
+};
+
+beforeEach(() => {
+  window.localStorage.clear();
+  resetDemo();
+});
+
+describe("company hiring routes", () => {
+  it("lists every job status for the owner, and only the assigned job for a recruiter", async () => {
+    as("p-owner");
+    const all = await call("GET", "/jobs?include_archived=true");
+    const posting = (id: string) => all.body.find((job: { id: string }) => job.id === id);
+    expect(posting("job-fleet").status).toBe("draft");
+    expect(posting("job-backend").posting_status).toBe("active");
+    expect(posting("job-ops").posting_status).toBe("grace_period");
+    expect(posting("job-devops").posting_status).toBe("expired");
+    expect(posting("job-accounts").posting_status).toBe("closed");
+    expect(posting("job-talent").archived_at).not.toBeNull();
+    expect((await call("GET", "/jobs")).body.some((job: { id: string }) => job.id === "job-talent")).toBe(false);
+
+    as("p-recruiter");
+    expect((await call("GET", "/jobs")).body.map((job: { id: string }) => job.id)).toEqual(["job-backend"]);
+    expect((await call("GET", "/jobs/job-data")).status).toBe(404);
+  });
+
+  it("ranks candidates in words, and moves one forward with an email", async () => {
+    as("p-owner");
+    const table = await call("GET", "/jobs/job-backend/candidates?page=1");
+    expect(table.status).toBe(200);
+    expect(JSON.stringify(table.body)).not.toMatch(/"(score|percent|rank)"/i);
+    const words = new Set(table.body.results.map((row: { ai_match_label: string | null }) => row.ai_match_label));
+    expect([...words].every((word) => word === null || ["Highly Matching", "Matching", "Partly Matching", "Not Matching"].includes(word as string))).toBe(true);
+    const statuses = new Set(table.body.results.map((row: { status: string }) => row.status));
+    for (const status of ["sourced", "applied", "assessment_invited", "assessment_in_progress", "assessment_completed", "shortlisted", "interview_scheduled", "interview_completed", "offer_extended", "hold", "rejected"]) {
+      expect(statuses).toContain(status);
+    }
+
+    const moved = await call("POST", "/pipeline/applications/app-anita-backend/change-status", { status: "interview_scheduled", remarks: null });
+    expect(moved.body).toMatchObject({ status: "interview_scheduled", email_queued: true });
+    const refused = await call("POST", "/pipeline/applications/app-anita-backend/change-status", { status: "assessment_completed" });
+    expect(refused.status).toBe(409);
+
+    const invited = await call("POST", "/pipeline/jobs/job-backend/select-candidates", { link_ids: ["app-sam-backend", "app-anita-backend"] });
+    expect(invited.body).toMatchObject({ invited: 1 });
+  });
+
+  it("creates a draft, saves its skills and publishes it", async () => {
+    as("p-owner");
+    const created = await call("POST", "/jobs", {
+      title: "Support Engineer", department_id: "Engineering", grade: "Junior", requirement_period: "Within three months",
+      experience_min_years: 2, experience_max_years: 4, requisition: { positions: 2 }, jd_markdown: "## About the role\n\nHelp customers.\n\n## Skills\n\n- Linux\n- SQL", hiring_team: [],
+    });
+    expect(created.status).toBe(201);
+    const id = created.body.id;
+    expect((await call("POST", `/jobs/${id}/publish`)).status).toBe(409);
+    const saved = await call("POST", `/api/v2/assessments/jobs/${id}/skills/save`);
+    expect(saved.body.saved).toBe(true);
+    const published = await call("POST", `/jobs/${id}/publish`);
+    expect(published.body).toMatchObject({ status: "ratified", posting_status: "active" });
+    expect((await call("POST", `/jobs/${id}/archive`)).body.archived_at).not.toBeNull();
+  });
+
+  it("verifies an employer from start to decision", async () => {
+    as("p-owner");
+    const before = await call("GET", "/bgv/candidates/cand-farid");
+    const waiting = before.body.verifications.find((item: { status: string }) => item.status === "pending");
+    const draft = await call("POST", `/bgv/verifications/${waiting.id}/draft`, {});
+    expect((await call("POST", `/bgv/verifications/${waiting.id}/decision`, { verified: true })).status).toBe(409);
+    await call("POST", `/bgv/verifications/${waiting.id}/send`, { subject: draft.body.subject, body: draft.body.body });
+    await call("POST", `/bgv/verifications/${waiting.id}/decision`, { verified: true, note: null });
+    const after = await call("GET", "/bgv/candidates/cand-farid");
+    expect(after.body.verifications.find((item: { id: string }) => item.id === waiting.id).status).toBe("verified");
+  });
+});

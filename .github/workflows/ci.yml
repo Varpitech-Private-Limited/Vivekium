@@ -763,10 +763,6 @@ jobs:
         working-directory: frontend
         run: npm run lint
 
-      - name: Demo covers every real page
-        if: env.RUN == 'true'
-        run: node "$GITHUB_WORKSPACE/frontend/scripts/check-demo-coverage.mjs"
-
       - name: Unit tests
         if: env.RUN == 'true'
         working-directory: frontend
