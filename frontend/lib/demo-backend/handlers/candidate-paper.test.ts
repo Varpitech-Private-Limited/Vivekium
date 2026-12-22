@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaperView } from "@/lib/assessment/paper";
 import { setupOf } from "@/lib/demo-sim/hiring";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
+import type { IngestOut } from "@/lib/proctoring/api";
 import { DEMO_PAPERS } from "../content/papers";
 import { DemoRefusal, apiPath, match, type Method } from "../router";
 import { signIn } from "../session";
@@ -218,5 +219,39 @@ describe("the end", () => {
   it("offers no earlier conversation to finish", async () => {
     await begin();
     expect((await call("POST", `/api/v2/assessments/conversations/links/${LINK}/start`)).status).toBe(409);
+  });
+});
+
+describe("a camera that stops", () => {
+  const session = `/api/v2/proctoring/sessions/sess-${LINK}`;
+  const send = async (event_type: string) => (await call("POST", `${session}/events`, { events: [{ event_type }] })).body as unknown as IngestOut;
+
+  it("stops the clock and gives the time back when it returns", async () => {
+    await begin();
+    vi.advanceTimersByTime(60_000);
+    expect(await send("CAMERA_STREAM_FAILED")).toMatchObject({ termination: null, pause: { paused: true, pauses_used: 1, max_pauses: 2 } });
+    vi.advanceTimersByTime(90_000);
+    expect((await call("GET", PAPER)).body).toMatchObject({ paused: true, remaining_seconds: 3540 });
+    expect((await send("DEVICE_RECOVERED")).pause).toMatchObject({ paused: false, message: null });
+    expect((await call("GET", PAPER)).body).toMatchObject({ paused: false, remaining_seconds: 3540 });
+  });
+
+  it("ends the paper after two minutes, with the answers so far", async () => {
+    const view = await begin();
+    await put(view.question!.id, "submit", pick("a"));
+    await send("MIC_STREAM_FAILED");
+    vi.advanceTimersByTime(121_000);
+    const beat = (await call("POST", `${session}/heartbeat`, {})).body as unknown as IngestOut;
+    expect(beat.termination).toMatchObject({ reason_code: "DEVICE_RECOVERY_TIMED_OUT" });
+    expect((await call("GET", PAPER)).body).toMatchObject({ state: "finished", submit_reason: "session_ended", submitted_count: 1 });
+  });
+
+  it("ends the paper on the third stop", async () => {
+    await begin();
+    for (let stop = 0; stop < 2; stop += 1) {
+      expect((await send("CAMERA_STREAM_FAILED")).termination).toBeNull();
+      await send("DEVICE_RECOVERED");
+    }
+    expect((await send("CAMERA_STREAM_FAILED")).termination).toMatchObject({ reason_code: "DEVICE_PAUSE_LIMIT_EXCEEDED" });
   });
 });

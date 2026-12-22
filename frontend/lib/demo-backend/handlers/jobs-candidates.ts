@@ -11,6 +11,7 @@ import { getState, newId } from "@/lib/demo-sim/store";
 import { GRADES, PARAMETERS, type Application, type Candidate, type DemoState, type Grade, type Job, type Stage } from "@/lib/demo-sim/types";
 import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
 import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/types";
+import { hiringEvidence, projectsOf } from "../project-reading";
 import { file, refuse, route } from "../router";
 import { videoState } from "./candidate-misc";
 import { jobsFor, now, onJob, permissionsOn, reaches } from "./jobs-shared";
@@ -816,24 +817,11 @@ route("GET", "/candidates/:id/bgv", async ({ params }) => {
   };
 });
 
-// Projects the candidate described, as evidence words ---------------------------------------
+// What was read in the candidate's projects -------------------------------------------------
 
 route("GET", "/candidates/:id/project-evidence", async ({ params }) => {
   const { candidate } = await onCandidate(params.id, "view_review_screen");
-  const projects = candidate.profile.projects;
-  const at = candidate.profile.resume?.updatedAt || null;
-  return {
-    projects: projects.map((project, index) => ({
-      id: `${candidate.id}-project-${index}`, name: project.name, status: "ready", submission_kind: project.link ? "repository" : "description",
-      repository_url: project.link || null, domains: [], candidate_description: project.about, technologies: [],
-      observed_evidence: project.about ? [project.about] : [], documentation_evidence: [],
-      claim_assessments: [{ claim: `${project.role || "Contributor"} on ${project.name}`, supporting_evidence: project.about ? [project.about] : [], limiting_evidence: [], assessment: "Described by the candidate; ask for detail in the interview." }],
-      synthesis: "The candidate's own account of the project. Nothing was run or checked.", evidence_strength: "Described only",
-      potential_gaps: [], validation_areas: ["Ask what they did themselves and what the team did."], uncertainties: [], processed_at: at,
-    })),
-    submissions: projects.map((project, index) => ({ id: `${candidate.id}-project-${index}`, name: project.name, state: "ready", status_detail: null, submitted_at: at, updated_at: at })),
-    counts: { submitted: projects.length, queued: 0, analysing: 0, ready: projects.length, summary_only: 0, failed: 0 },
-  };
+  return hiringEvidence(projectsOf(candidate));
 });
 
 /** The demo does its slow work at once, so every job it is asked about has finished. */

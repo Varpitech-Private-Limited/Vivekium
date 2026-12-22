@@ -159,6 +159,8 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
             unsaved.current = null;
             clearDraft(linkId, draftName(sending.id));
             if (mounted.current) setSave("saved");
+            // The connection is back, so its message is out of date.
+            if (mounted.current) setNotice((shown) => (shown === NOT_SENT || shown === UNSAVED ? null : shown));
           }
           adopt(next, true);
         } catch (error) {

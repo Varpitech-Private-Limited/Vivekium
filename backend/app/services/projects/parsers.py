@@ -1,35 +1,84 @@
-"""Deterministic extraction: one file in, one ParsedArtifact out.
+"""The readers: one file in, one `ParsedArtifact` out, no model call.
 
-No model call anywhere in this module, by design (master brief sections 12 and
-31): parsing is the cheap, reproducible layer that runs BEFORE any reasoning
-spend, and an outage in a provider must not be an outage in extraction. No
-candidate code is ever executed -- source files are read as text and analysed
-with structural heuristics, archives are inspected before extraction, and
-binary CAD formats get metadata-level readers only.
+Reading is the cheap, repeatable layer that runs before any model spend, and a
+provider outage must not be an outage in reading. NOTHING A CANDIDATE SENT IS
+EVER RUN, installed or built: programs are read as text, office files and
+notebooks are opened as data, and macros are never opened at all.
 
-Every parser is total: a corrupt or hostile file yields an artifact with
-`supported=False` and a stated limitation rather than an exception, so one bad
-file costs one artifact and never the project (graceful degradation is a
-recorded outcome here, not a silent fallback -- the limitation text IS the
-record).
+A reader takes the bytes and returns `Findings`: each one says what was seen in
+the reader's OWN words, where in the file it was seen, and separately carries
+any words that came from the file (`names`, `excerpt`), so a consumer can always
+tell the two apart. `formats.FORMATS` names the reader of each format;
+`READERS` at the bottom is where those names resolve.
+
+`parse_file` is total. A damaged or hostile file costs that file, with the
+reason recorded, and never the project.
 """
 from __future__ import annotations
 
 import csv
 import io
 import json
+import logging
 import re
 import struct
+import tomllib
 import zipfile
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any
+from html.parser import HTMLParser
+from typing import Any, Callable, Iterable
+from xml.etree import ElementTree
 
-from app.services.projects import formats, invisible_text
-from app.services.projects.formats import Classification, classify
+import yaml
+
+from app.services.projects import archive_safety, invisible_text
+from app.services.projects.formats import (
+    Classification,
+    classify,
+    is_ci_path,
+)
 from app.services.projects.limits import ProjectLimits
 
-# ── Output shape ─────────────────────────────────────────────────────────────
+logger = logging.getLogger(__name__)
+
+#: Bumped whenever a reader changes what it finds. Stored in every record.
+PARSER_VERSION = "project-reader-2"
+
+# ── What a reader returns ────────────────────────────────────────────────────
+
+UNIT_TECHNOLOGY = "technology"
+UNIT_ARCHITECTURE = "architecture"
+UNIT_IMPLEMENTATION = "implementation"
+UNIT_TESTING = "testing"
+UNIT_INFRASTRUCTURE = "infrastructure"
+UNIT_DOCUMENTATION = "documentation"
+UNIT_ENGINEERING = "engineering_domain"
+UNIT_DATA = "data"
+
+#: The statement of a finding from the project's own README.
+README = "Project README"
+
+MAX_NAMES = 12
+MAX_NAME_CHARS = 60
+MAX_EXCERPT_CHARS = 300
+MAX_PDF_PAGES = 40
+MAX_SECTIONS = 40
+MAX_SHEETS = 20
+MAX_SHEET_ROWS = 200
+
+
+@dataclass
+class Finding:
+    unit_type: str
+    #: The reader's own words. Never text from the file.
+    statement: str
+    #: "line 12", "page 3", "slide 4", "sheet Costs", "cell 7", or None.
+    location: str | None = None
+    #: Short names from the file: functions, columns, headings, products.
+    names: list[str] = field(default_factory=list)
+    #: A short passage of the file's own prose.
+    excerpt: str = ""
 
 
 @dataclass
@@ -39,439 +88,950 @@ class ParsedArtifact:
     label: str
     supported: bool
     size_bytes: int
+    #: Why the file was not read, or what part of it was not.
     limitation: str | None = None
-    #: Deterministic signals keyed by signal name. Values are JSON-safe.
-    signals: dict[str, Any] = field(default_factory=dict)
-    #: Bounded, normalised text kept for evidence context (documents mainly).
-    text_excerpt: str = ""
+    findings: list[Finding] = field(default_factory=list)
+    technologies: list[str] = field(default_factory=list)
+    is_test: bool = False
+    is_readme: bool = False
+    #: Hidden-content scan (W9.2). Present for every document that was read, so
+    #: "checked and clean" is never confused with "never checked".
+    intake_scan: dict[str, Any] | None = None
 
 
-# ── Technology knowledge tables (data, not branches) ─────────────────────────
+class Unreadable(RuntimeError):
+    """A reader's own refusal. The message is shown to the candidate."""
 
-#: Dependency name (lowercased) -> technology label surfaced as evidence.
-KNOWN_TECHNOLOGIES: dict[str, str] = {
+
+# ── Text helpers ─────────────────────────────────────────────────────────────
+
+
+def printable(text: str) -> str:
+    """One line of storable text: no control, zero-width or unpaired character.
+    PostgreSQL refuses a NUL in JSONB, and a zero-width character is how text
+    hides inside a name a person reads as ordinary."""
+    joined = " ".join(str(text or "").split())
+    return "".join(ch for ch in joined if ch.isprintable())
+
+
+def _names(values: Iterable[Any]) -> list[str]:
+    out: dict[str, None] = {}
+    for value in values:
+        name = printable(value)[:MAX_NAME_CHARS].strip()
+        if name:
+            out.setdefault(name, None)
+        if len(out) >= MAX_NAMES:
+            break
+    return list(out)
+
+
+def _decode(data: bytes, limit: int) -> tuple[str, str | None]:
+    """The text of a file and, when only part of it was read, a note."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = data[: limit * 4].decode("utf-16", errors="replace")
+    else:
+        if b"\x00" in data[:8192]:
+            raise Unreadable("The file is not text, so it was not read.")
+        head = data[: limit * 4]
+        try:
+            text = head.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            # A cut inside the last character is not a different encoding.
+            whole = exc.start >= len(head) - 3 and len(head) < len(data)
+            text = (
+                head[: exc.start].decode("utf-8-sig") if whole
+                else head.decode("cp1252", errors="replace")
+            )
+    if len(text) > limit or len(data) > limit * 4:
+        return text[:limit], "This long file was read from the beginning, not to the end."
+    return text, None
+
+
+def _line_of(text: str, position: int) -> str:
+    return f"line {text.count(chr(10), 0, position) + 1}"
+
+
+# ── Technologies ─────────────────────────────────────────────────────────────
+
+#: Dependency or import name (lowercased) to the name people use.
+TECHNOLOGIES: dict[str, str] = {
     # Python
     "django": "Django", "flask": "Flask", "fastapi": "FastAPI",
     "sqlalchemy": "SQLAlchemy", "celery": "Celery", "pandas": "pandas",
-    "numpy": "NumPy", "scipy": "SciPy", "torch": "PyTorch",
-    "tensorflow": "TensorFlow", "scikit-learn": "scikit-learn",
-    "pytest": "pytest", "alembic": "Alembic", "pydantic": "Pydantic",
-    "matplotlib": "Matplotlib", "opencv-python": "OpenCV",
-    # JavaScript / TypeScript
-    "react": "React", "next": "Next.js", "vue": "Vue.js", "angular": "Angular",
-    "express": "Express", "nestjs": "NestJS", "@nestjs/core": "NestJS",
-    "svelte": "Svelte", "jest": "Jest", "vitest": "Vitest",
-    "typescript": "TypeScript", "tailwindcss": "Tailwind CSS",
-    "electron": "Electron", "three": "Three.js",
-    # Data stores / infra
+    "numpy": "NumPy", "scipy": "SciPy", "torch": "PyTorch", "statsmodels": "statsmodels",
+    "tensorflow": "TensorFlow", "keras": "Keras", "scikit-learn": "scikit-learn",
+    "sklearn": "scikit-learn", "xgboost": "XGBoost", "transformers": "Transformers",
+    "langchain": "LangChain", "pytest": "pytest", "alembic": "Alembic",
+    "pydantic": "Pydantic", "matplotlib": "Matplotlib", "seaborn": "seaborn",
+    "plotly": "Plotly", "streamlit": "Streamlit", "opencv-python": "OpenCV",
+    "cv2": "OpenCV", "pyspark": "Apache Spark", "airflow": "Apache Airflow",
+    "apache-airflow": "Apache Airflow", "dbt-core": "dbt", "openpyxl": "openpyxl",
+    "simpy": "SimPy", "rclpy": "ROS", "rospy": "ROS",
+    # JavaScript and TypeScript
+    "react": "React", "next": "Next.js", "vue": "Vue.js", "@angular": "Angular",
+    "angular": "Angular", "express": "Express", "@nestjs": "NestJS", "svelte": "Svelte",
+    "jest": "Jest", "vitest": "Vitest", "@playwright": "Playwright", "cypress": "Cypress",
+    "typescript": "TypeScript", "tailwindcss": "Tailwind CSS", "electron": "Electron",
+    "three": "Three.js", "react-native": "React Native", "prisma": "Prisma",
+    "graphql": "GraphQL", "redux": "Redux", "d3": "D3",
+    # Data stores, messaging and cloud
     "postgres": "PostgreSQL", "pg": "PostgreSQL", "psycopg2": "PostgreSQL",
-    "asyncpg": "PostgreSQL", "mysql": "MySQL", "mysql2": "MySQL",
+    "psycopg2-binary": "PostgreSQL", "psycopg": "PostgreSQL", "asyncpg": "PostgreSQL",
+    "postgresql": "PostgreSQL", "mysql": "MySQL", "mysql2": "MySQL",
     "mongodb": "MongoDB", "mongoose": "MongoDB", "pymongo": "MongoDB",
-    "redis": "Redis", "ioredis": "Redis", "kafka-python": "Kafka",
-    "kafkajs": "Kafka", "amqplib": "RabbitMQ", "pika": "RabbitMQ",
-    "elasticsearch": "Elasticsearch", "sqlite3": "SQLite",
-    # Java / JVM
-    "spring-boot-starter": "Spring Boot", "spring-boot": "Spring Boot",
-    "hibernate-core": "Hibernate", "junit": "JUnit",
-    # Other ecosystems
-    "rails": "Ruby on Rails", "laravel/framework": "Laravel",
-    "gin-gonic/gin": "Gin", "actix-web": "Actix Web", "rocket": "Rocket",
-    "boto3": "AWS SDK", "aws-sdk": "AWS SDK", "firebase-admin": "Firebase",
-    "stripe": "Stripe", "razorpay": "Razorpay",
+    "redis": "Redis", "ioredis": "Redis", "kafka-python": "Kafka", "kafka": "Kafka",
+    "kafka-clients": "Kafka", "confluent-kafka": "Kafka", "kafkajs": "Kafka",
+    "amqplib": "RabbitMQ", "pika": "RabbitMQ", "rabbitmq": "RabbitMQ",
+    "elasticsearch": "Elasticsearch", "sqlite3": "SQLite", "boto3": "AWS",
+    "aws-sdk": "AWS", "@aws-sdk": "AWS", "aws": "AWS", "azurerm": "Microsoft Azure",
+    "google": "Google Cloud", "firebase-admin": "Firebase", "firebase": "Firebase",
+    "nginx": "NGINX", "stripe": "Stripe", "razorpay": "Razorpay",
+    # Java, .NET, PHP, Ruby, Go, Rust, mobile
+    "hibernate-core": "Hibernate", "junit": "JUnit", "junit-jupiter": "JUnit",
+    "laravel": "Laravel", "symfony": "Symfony", "rails": "Ruby on Rails",
+    "rspec": "RSpec", "gin": "Gin", "actix-web": "Actix Web", "rocket": "Rocket",
+    "tokio": "Tokio", "flutter": "Flutter",
+    # Statistics in R
+    "tidyverse": "tidyverse", "ggplot2": "ggplot2", "dplyr": "dplyr", "shiny": "Shiny",
+    # Embedded
+    "freertos": "FreeRTOS", "wire": "Arduino I2C",
 }
 
-#: Import/include names that indicate a technology when no manifest names it.
-IMPORT_TECHNOLOGIES: dict[str, str] = {
-    "django": "Django", "flask": "Flask", "fastapi": "FastAPI",
-    "sqlalchemy": "SQLAlchemy", "celery": "Celery", "torch": "PyTorch",
-    "tensorflow": "TensorFlow", "sklearn": "scikit-learn", "pandas": "pandas",
-    "numpy": "NumPy", "react": "React", "express": "Express",
-    "redis": "Redis", "psycopg2": "PostgreSQL", "pymongo": "MongoDB",
-    "boto3": "AWS SDK", "cv2": "OpenCV",
-}
 
-_ROUTE_PATTERNS = (
-    re.compile(r"@(?:app|router|blueprint)\.(?:get|post|put|patch|delete|route)\(", re.I),
-    re.compile(r"\b(?:app|router)\.(?:get|post|put|patch|delete)\s*\(\s*['\"]/", re.I),
-    re.compile(r"@(?:Get|Post|Put|Patch|Delete|Request)Mapping", re.I),
-    re.compile(r"\burlpatterns\s*=", re.I),
-)
-_AUTH_PATTERN = re.compile(
-    r"\b(?:jwt|oauth|passport|authenticate|authorization|login_required|"
-    r"bcrypt|argon2|session\s*\[|csrf)\b",
-    re.I,
-)
-_DB_PATTERN = re.compile(
-    r"\b(?:select\s+.+\s+from|insert\s+into|create\s+table|findone|"
-    r"aggregate\(|objects\.filter|session\.query|prisma\.)",
-    re.I,
-)
-_TEST_PATH = re.compile(r"(?:^|/)(?:tests?|__tests__|spec)(?:/|_|\.)|_test\.|\.test\.|\.spec\.", re.I)
-_ERROR_HANDLING = re.compile(r"\b(?:try|except|catch|rescue|recover\(|Result<|panic::)\b")
-_CONCURRENCY = re.compile(
-    r"\b(?:async\s+def|await|goroutine|go\s+func|threading|multiprocessing|"
-    r"tokio|std::thread|CompletableFuture|Promise\.all)\b"
-)
-
-_IMPORT_PATTERNS = (
-    re.compile(r"^\s*import\s+([\w.]+)", re.M),
-    re.compile(r"^\s*from\s+([\w.]+)\s+import", re.M),
-    re.compile(r"""require\(\s*['"]([^'"]+)['"]\s*\)"""),
-    re.compile(r"""^\s*import\s+.*?from\s+['"]([^'"]+)['"]""", re.M),
-    re.compile(r"^\s*#include\s+[<\"]([\w./]+)[>\"]", re.M),
-    re.compile(r"^\s*using\s+([\w.]+);", re.M),
-)
-
-_DEFINITION_PATTERN = re.compile(
-    r"^\s*(?:def |fn |func |function |public |private |protected |static |"
-    r"module |always @|entity |architecture )",
-    re.M,
-)
-_CLASS_PATTERN = re.compile(
-    r"^\s*(?:class |interface |struct |trait |impl |component )", re.M
-)
+def technology_of(name: str) -> str | None:
+    lowered = name.strip().lower()
+    if lowered.startswith(("spring-boot", "org.springframework")):
+        return "Spring Boot"
+    for part in (lowered, lowered.split("/")[0], lowered.rsplit("/", 1)[-1]):
+        if part in TECHNOLOGIES:
+            return TECHNOLOGIES[part]
+    return None
 
 
-def _decode(data: bytes, limit: int) -> str:
-    text = data[: limit * 4].decode("utf-8", errors="replace")
-    return text[:limit]
+def _technologies(names: Iterable[str]) -> list[str]:
+    return sorted({label for name in names if (label := technology_of(name))})
 
 
-def _relevant_imports(text: str) -> list[str]:
-    found: list[str] = []
-    for pattern in _IMPORT_PATTERNS:
+# ── Programs ─────────────────────────────────────────────────────────────────
+
+_TEST_PATH = re.compile(
+    r"(?:^|/)(?:tests?|__tests__|spec)(?:/|_|\.)|_test\.|\.test\.|\.spec\.|(?:^|/)test_", re.I
+)
+
+_IMPORTS = (
+    re.compile(r"^[ \t]*import[ \t]+([\w.]+)", re.M),
+    re.compile(r"^[ \t]*from[ \t]+([\w.]+)[ \t]+import", re.M),
+    re.compile(r"""\brequire\([ \t]*['"]([^'"\n]{1,80})['"]"""),
+    re.compile(r"""^[ \t]*(?:import|export)\b[^'"\n]{0,200}\bfrom[ \t]+['"]([^'"\n]{1,80})['"]""", re.M),
+    re.compile(r"""^[ \t]*#include[ \t]+[<"]([\w./]{1,80})[>"]""", re.M),
+    re.compile(r"^[ \t]*using[ \t]+([\w.]{1,80});", re.M),
+    re.compile(r"^[ \t]*(?:library|require)\([ \t]*['\"]?([\w.]{1,60})", re.M),
+)
+
+_DEFINITIONS = (
+    re.compile(
+        r"^[ \t]*(?:(?:export|default|public|private|protected|static|final|abstract|async|"
+        r"override|internal|virtual|pub|open|suspend|sealed|data)[ \t]+){0,5}"
+        r"(?:def|fn|func|function|class|interface|struct|trait|enum|module|entity|contract|"
+        r"program|subroutine|function_block)[ \t]+(?:\([^)\n]{0,80}\)[ \t]*)?"
+        r"([A-Za-z_]\w{1,60})",
+        re.M | re.I,
+    ),
+    re.compile(
+        r"^(?:export[ \t]+)?(?:const|let|var)[ \t]+([A-Za-z_]\w{1,60})[ \t]*=[ \t]*"
+        r"(?:async[ \t]*)?(?:\([^)\n]{0,120}\)|\w{1,60})[ \t]*=>",
+        re.M,
+    ),
+    re.compile(r"^([A-Za-z][\w.]{1,60})[ \t]*(?:<-|=)[ \t]*function[ \t]*\(", re.M),
+    re.compile(r"^[ \t]*function[ \t]+[\w\[\], ]{1,80}=[ \t]*([A-Za-z]\w{1,60})", re.M),
+    re.compile(
+        r"\bcreate[ \t]+(?:or[ \t]+replace[ \t]+)?(?:table|view|function|procedure)[ \t]+"
+        r"(?:if[ \t]+not[ \t]+exists[ \t]+)?[\"`\[]?([\w.]{1,80})",
+        re.I,
+    ),
+)
+
+_ROUTES = (
+    re.compile(r"@\w{1,40}\.(get|post|put|patch|delete|route)\([ \t]*['\"]([^'\"\n]{1,80})", re.I),
+    re.compile(r"\b(?:app|router|server|api)\.(get|post|put|patch|delete)\([ \t]*['\"`](/[^'\"`\n]{0,80})", re.I),
+    re.compile(r"@(Get|Post|Put|Patch|Delete|Request)Mapping\([^'\"\n]{0,40}['\"]([^'\"\n]{0,80})"),
+    re.compile(r"\b(path|re_path)\([ \t]*r?['\"]([^'\"\n]{1,80})['\"][ \t]*,"),
+)
+
+#: What a program does, by the signs of it in the text: words, kind, pattern.
+#: A sign is evidence that the subject is present, never that it is done well.
+_CODE_SIGNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
+    ("Sign-in or access control code", UNIT_IMPLEMENTATION, re.compile(
+        r"\b(?:jwt|oauth2?|passport|authenticat\w{0,8}|authoriz\w{0,8}|login_required|bcrypt|argon2|csrf)\b", re.I)),
+    ("Database queries", UNIT_IMPLEMENTATION, re.compile(
+        r"\bselect[ \t\n].{1,300}?\bfrom\b|\binsert[ \t]+into\b|\bcreate[ \t]+table\b|\bfindOne\b|"
+        r"objects\.filter|session\.(?:query|execute)|\bprisma\.\w", re.I)),
+    ("Input validation", UNIT_IMPLEMENTATION, re.compile(
+        r"\b(?:BaseModel|Validator|validate_\w{1,40}|z\.object|Joi\.|@Valid|ModelForm)\b")),
+    ("Asynchronous or parallel work", UNIT_IMPLEMENTATION, re.compile(
+        r"\b(?:async[ \t]+(?:def|function)|await|go[ \t]+func|threading|multiprocessing|tokio|"
+        r"std::thread|CompletableFuture|Promise\.all)\b")),
+    ("Error handling", UNIT_IMPLEMENTATION, re.compile(
+        r"\b(?:except|catch|rescue)\b|\btryCatch\(|\brecover\(|\bResult<")),
+    ("Calls to another service over HTTP", UNIT_IMPLEMENTATION, re.compile(
+        r"\b(?:requests\.(?:get|post)|httpx\.|axios\b|HttpClient|fetch\(['\"`]http)")),
+    ("Machine learning model training", UNIT_IMPLEMENTATION, re.compile(
+        r"train_test_split|nn\.Module|\bmodel\.(?:fit|compile)\(|GridSearchCV|cross_val_score")),
+    ("Statistical analysis", UNIT_ENGINEERING, re.compile(
+        r"\b(?:glm|lm|aov|t\.test|chisq\.test)\(|ttest_|\bOLS\(|\bproc[ \t]+(?:reg|glm|means|freq)\b|"
+        r"^[ \t]*regress[ \t]", re.I | re.M)),
+    ("Data cleaning and transformation", UNIT_IMPLEMENTATION, re.compile(
+        r"\.(?:groupby|merge|pivot_table|dropna|fillna|drop_duplicates)\(|\bgroup_by\(|\bmutate\(")),
+    ("Numerical simulation", UNIT_ENGINEERING, re.compile(
+        r"\b(?:ode45|ode23|solve_ivp|odeint|fsolve|simulink|femm|finite[ \t]+element)\b", re.I)),
+    ("Clocked digital logic", UNIT_ENGINEERING, re.compile(
+        r"\b(?:always_ff|posedge|negedge|rising_edge|falling_edge)\b", re.I)),
+    ("Sensor or device control", UNIT_ENGINEERING, re.compile(
+        r"\b(?:digitalWrite|digitalRead|analogRead|analogWrite|pinMode|Wire\.begin|HAL_GPIO\w{0,20})\b")),
+    ("Machine tool movements", UNIT_ENGINEERING, re.compile(r"^(?:N\d+[ \t]+)?G0?[0123][ \t]+[XYZF]", re.M)),
+)
+
+
+def _imports_in(text: str) -> list[str]:
+    found: dict[str, None] = {}
+    for pattern in _IMPORTS:
         for match in pattern.findall(text):
-            root = str(match).split("/")[0].split(".")[0].strip().lower()
-            if root and root not in found:
-                found.append(root)
-    return found[:60]
+            name = str(match).lower()
+            root = name if name.startswith("org.springframework") else re.split(r"[/.]", name)[0]
+            if root:
+                found.setdefault(root, None)
+    return list(found)[:80]
 
 
-# ── Per-family parsers ───────────────────────────────────────────────────────
+def _program(text: str, label: str, path: str, *, where: str | None = None) -> tuple[list[Finding], list[str], bool]:
+    """The findings, technologies and test flag of one program's text."""
 
+    def location(position: int) -> str:
+        return where or _line_of(text, position)
 
-def _parse_source(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
-    text = _decode(data, limits.max_text_chars_per_file)
-    imports = _relevant_imports(text)
-    technologies = sorted(
-        {IMPORT_TECHNOLOGIES[name] for name in imports if name in IMPORT_TECHNOLOGIES}
+    is_test = label not in {"CSS", "SQL"} and bool(_TEST_PATH.search(path.replace("\\", "/")))
+    defined = sorted(
+        ((m.start(1), m.group(1)) for pattern in _DEFINITIONS for m in pattern.finditer(text)),
     )
-    signals: dict[str, Any] = {
-        "language": cls.label,
-        "line_count": text.count("\n") + 1,
-        "imports": imports,
-        "technologies": technologies,
-        "definition_count": len(_DEFINITION_PATTERN.findall(text)),
-        "class_count": len(_CLASS_PATTERN.findall(text)),
-        "is_test": bool(_TEST_PATH.search(path)),
-        "has_routes": any(p.search(text) for p in _ROUTE_PATTERNS),
-        "has_auth": bool(_AUTH_PATTERN.search(text)),
-        "has_db_access": bool(_DB_PATTERN.search(text)),
-        "has_error_handling": bool(_ERROR_HANDLING.search(text)),
-        "has_concurrency": bool(_CONCURRENCY.search(text)),
-    }
-    return ParsedArtifact(
-        path=path, family=cls.family, label=cls.label, supported=True,
-        size_bytes=len(data), signals=signals,
-    )
-
-
-def _parse_manifest(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
-    text = _decode(data, limits.max_text_chars_per_file)
-    lowered_name = path.replace("\\", "/").rsplit("/", 1)[-1].lower()
-    dependencies: list[str] = []
-    if lowered_name == "package.json":
-        try:
-            payload = json.loads(text)
-            for key in ("dependencies", "devDependencies"):
-                dependencies.extend((payload.get(key) or {}).keys())
-        except (json.JSONDecodeError, AttributeError):
-            return ParsedArtifact(
-                path=path, family=cls.family, label=cls.label, supported=False,
-                size_bytes=len(data),
-                limitation="The manifest could not be parsed as JSON.",
-            )
-    elif lowered_name == "requirements.txt":
-        for line in text.splitlines():
-            name = re.split(r"[<>=!\[;#]", line.strip(), 1)[0].strip()
-            if name and not name.startswith(("-", "#")):
-                dependencies.append(name)
-    elif lowered_name in {"pyproject.toml", "cargo.toml"}:
-        dependencies.extend(re.findall(r'^\s*([\w][\w.-]*)\s*=\s*["{\[]', text, re.M))
-    elif lowered_name == "go.mod":
-        dependencies.extend(re.findall(r"^\s*([\w./-]+)\s+v[\d.]", text, re.M))
-    elif lowered_name in {"pom.xml", "build.gradle", "build.gradle.kts"}:
-        dependencies.extend(re.findall(r"<artifactId>([\w.-]+)</artifactId>", text))
-        dependencies.extend(
-            re.findall(r"""implementation\s*[('"]+([\w.:-]+)""", text)
-        )
-    technologies = sorted(
-        {
-            KNOWN_TECHNOLOGIES[dep.lower()]
-            for dep in dependencies
-            if dep.lower() in KNOWN_TECHNOLOGIES
-        }
-    )
-    is_docker = lowered_name.startswith("dockerfile") or lowered_name.startswith(
-        "docker-compose"
-    )
-    if is_docker:
-        technologies = sorted(set(technologies) | {"Docker"})
-    signals: dict[str, Any] = {
-        "manifest": lowered_name,
-        "dependency_count": len(dependencies),
-        "dependencies": dependencies[:80],
-        "technologies": technologies,
-        "is_containerised": is_docker,
-    }
-    if lowered_name.startswith("docker-compose"):
-        signals["compose_services"] = re.findall(
-            r"^\s{2}([\w-]+):\s*$", text, re.M
-        )[:20]
-    return ParsedArtifact(
-        path=path, family=cls.family, label=cls.label, supported=True,
-        size_bytes=len(data), signals=signals,
-    )
-
-
-def _parse_document(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
-    label = cls.label.lower()
-    text = ""
-    page_count = None
-    limitation = None
-    if label == "pdf":
-        try:
-            from pypdf import PdfReader  # noqa: PLC0415 -- heavy import, parse path only
-
-            reader = PdfReader(io.BytesIO(data))
-            page_count = len(reader.pages)
-            pages = [(page.extract_text() or "") for page in reader.pages[:40]]
-            text = "\n".join(pages)
-        except Exception:  # noqa: BLE001 -- corrupt/encrypted PDF is a recorded limitation
-            return ParsedArtifact(
-                path=path, family=cls.family, label=cls.label, supported=False,
-                size_bytes=len(data),
-                limitation="The PDF could not be read; it may be corrupt, "
-                "encrypted, or image-only.",
-            )
-    elif label == "docx":
-        try:
-            import docx  # noqa: PLC0415
-
-            document = docx.Document(io.BytesIO(data))
-            parts = [p.text for p in document.paragraphs if p.text]
-            for table in document.tables:
-                for row in table.rows:
-                    parts.append(" | ".join(cell.text for cell in row.cells))
-            text = "\n".join(parts)
-        except Exception:  # noqa: BLE001
-            return ParsedArtifact(
-                path=path, family=cls.family, label=cls.label, supported=False,
-                size_bytes=len(data),
-                limitation="The DOCX file could not be read as a document.",
-            )
+    names = _names(name for _, name in defined if not name.startswith("__"))
+    start = location(defined[0][0]) if defined else where
+    findings: list[Finding] = []
+    if is_test:
+        findings.append(Finding(UNIT_TESTING, f"Automated tests in {label}", start, names))
     else:
-        text = _decode(data, limits.max_text_chars_per_file)
-        if label in {"html", "htm"}:
-            text = re.sub(r"<[^>]+>", " ", text)
-    # INVISIBLE CONTENT (W9.2). A document is the one artifact family whose TEXT
-    # reaches a prompt, through `text_excerpt`; source files contribute counts
-    # and labels only. So this is where hidden instructions would arrive, and it
-    # is where they are detected, recorded and normalised away. The scan never
-    # raises and never rejects: `supported` stays True and the visible content
-    # is parsed exactly as before.
-    scan = invisible_text.scan_document(path, data, text, invisible_text.LIMITS)
-    text = scan.normalised_text[: limits.max_text_chars_per_file]
-    headings = re.findall(r"^#{1,4}\s+(.{2,120})$", text, re.M)[:20]
-    signals: dict[str, Any] = {
-        "word_count": len(re.findall(r"\b[\w'-]+\b", text)),
-        "headings": [h.strip() for h in headings],
-        "is_readme": "readme" in path.lower(),
-        # Always present, so an absent key means the parser predates the scan
-        # rather than meaning a clean file. A stamp that only appears on a hit
-        # cannot distinguish "checked and clean" from "never checked".
-        "intake_scan": scan.as_json(),
-    }
-    if page_count is not None:
-        signals["page_count"] = page_count
-    limitation = " ".join(
-        part for part in (limitation, scan.limitation(), scan.scan_limitation) if part
-    ) or None
-    return ParsedArtifact(
-        path=path, family=cls.family, label=cls.label, supported=True,
-        size_bytes=len(data), limitation=limitation, signals=signals,
-        text_excerpt=text[:4000],
+        findings.append(Finding(UNIT_IMPLEMENTATION, f"{label} source code", start, names))
+    routes = sorted(
+        ((m.start(), m.group(1), m.group(2)) for pattern in _ROUTES for m in pattern.finditer(text)),
     )
+    if routes and not is_test:
+        findings.append(Finding(
+            UNIT_ARCHITECTURE, "REST API endpoints", location(routes[0][0]),
+            _names(
+                target if verb.lower() in {"route", "path", "re_path", "request"}
+                else f"{verb.upper()} {target}"
+                for _, verb, target in routes
+            ),
+        ))
+    for statement, unit_type, pattern in _CODE_SIGNS:
+        match = pattern.search(text)
+        if match and not is_test:
+            findings.append(Finding(unit_type, statement, location(match.start())))
+    return findings, _technologies(_imports_in(text)), is_test
 
 
-def _parse_data(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
-    text = _decode(data, limits.max_text_chars_per_file)
-    normalised = path.replace("\\", "/").lower()
-    signals: dict[str, Any] = {
-        "is_ci_config": (
-            "/.github/workflows/" in normalised
-            or normalised.endswith((".gitlab-ci.yml", "azure-pipelines.yml"))
-            or "/.circleci/" in normalised
-        ),
-        "is_infrastructure": normalised.endswith((".tf", ".tfvars"))
-        or "kubernetes" in normalised
-        or bool(re.search(r"^\s*(?:apiVersion|kind):", text, re.M)),
-        "key_count": len(re.findall(r"^\s*[\w.-]+\s*[:=]", text, re.M)),
-    }
-    return ParsedArtifact(
-        path=path, family=cls.family, label=cls.label, supported=True,
-        size_bytes=len(data), signals=signals,
-    )
+def _read_source(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+    text, note = _decode(data, limits.max_text_chars_per_file)
+    if not text.strip():
+        raise Unreadable("The file is empty.")
+    if len(text) > 5000 and len(text) / (text.count("\n") + 1) > 1000:
+        raise Unreadable("This file is generated or compressed code, so it was not read.")
+    findings, technologies, is_test = _program(text, cls.label, path)
+    return _artifact(path, data, cls, findings, note, technologies=technologies, is_test=is_test)
 
 
-def _parse_spreadsheet(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
-    label = cls.label.lower()
-    signals: dict[str, Any] = {}
-    if label in {"csv", "tsv"}:
-        text = _decode(data, limits.max_text_chars_per_file)
-        delimiter = "\t" if label == "tsv" else ","
-        try:
-            rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
-        except csv.Error:
-            rows = []
-        signals["row_count"] = max(len(rows) - 1, 0)
-        signals["columns"] = [c.strip()[:60] for c in (rows[0] if rows else [])][:30]
-    elif label == "xlsx":
-        # An XLSX is a ZIP of XML; sheet names are deterministic metadata that
-        # needs no spreadsheet library.
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                workbook = archive.read("xl/workbook.xml").decode(
-                    "utf-8", errors="replace"
-                )
-            signals["sheet_names"] = re.findall(r'<sheet[^>]*name="([^"]+)"', workbook)[:20]
-        except (zipfile.BadZipFile, KeyError, OSError):
-            return ParsedArtifact(
-                path=path, family=cls.family, label=cls.label, supported=False,
-                size_bytes=len(data),
-                limitation="The spreadsheet could not be read as an XLSX file.",
-            )
-    return ParsedArtifact(
-        path=path, family=cls.family, label=cls.label, supported=True,
-        size_bytes=len(data), signals=signals,
-    )
+# ── Dependency and build files ───────────────────────────────────────────────
+
+_REQUIREMENT = re.compile(r"[<>=!~\[;#@ ]")
 
 
-def _parse_notebook(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+def _load_yaml(text: str) -> Any:
     try:
-        payload = json.loads(_decode(data, limits.max_text_chars_per_file * 4))
-        cells = payload.get("cells") or []
-    except (json.JSONDecodeError, AttributeError):
-        return ParsedArtifact(
-            path=path, family=cls.family, label=cls.label, supported=False,
-            size_bytes=len(data),
-            limitation="The notebook could not be parsed as JSON.",
+        return yaml.safe_load(text)
+    except (yaml.YAMLError, ValueError, RecursionError):
+        return None
+
+
+def _keys(value: Any) -> list[str]:
+    return [str(key) for key in value] if isinstance(value, dict) else []
+
+
+def _dependencies(name: str, text: str) -> list[str]:
+    """The declared dependencies of one manifest. A malformed file raises."""
+    if name in {"package.json", "composer.json"}:
+        payload = json.loads(text)
+        return [
+            dep
+            for key in ("dependencies", "devDependencies", "require", "require-dev")
+            for dep in _keys(payload.get(key))
+        ]
+    if name == "requirements.txt":
+        lines = (line.strip() for line in text.splitlines())
+        return [_REQUIREMENT.split(line, maxsplit=1)[0] for line in lines if line and line[0] not in "-#"]
+    if name in {"pyproject.toml", "cargo.toml", "pipfile"}:
+        payload = tomllib.loads(text)
+        project = payload.get("project") or {}
+        poetry = ((payload.get("tool") or {}).get("poetry") or {})
+        listed = list(project.get("dependencies") or [])
+        for group in (project.get("optional-dependencies") or {}).values():
+            listed.extend(group)
+        for group in (payload.get("dependency-groups") or {}).values():
+            listed.extend(item for item in group if isinstance(item, str))
+        tables = [
+            payload.get("dependencies"), payload.get("dev-dependencies"),
+            payload.get("packages"), payload.get("dev-packages"),
+            poetry.get("dependencies"), poetry.get("dev-dependencies"),
+            *[(group or {}).get("dependencies") for group in (poetry.get("group") or {}).values()],
+        ]
+        return [_REQUIREMENT.split(str(item), maxsplit=1)[0] for item in listed] + [
+            key for table in tables for key in _keys(table) if key.lower() != "python"
+        ]
+    if name in {"pubspec.yaml", "environment.yml"}:
+        payload = _load_yaml(text)
+        payload = payload if isinstance(payload, dict) else {}
+        listed = payload.get("dependencies")
+        if isinstance(listed, list):
+            return [_REQUIREMENT.split(item, maxsplit=1)[0] for item in listed if isinstance(item, str)]
+        return _keys(listed) + _keys(payload.get("dev_dependencies"))
+    if name == "go.mod":
+        return re.findall(r"^\s*(?:require\s+)?([\w./-]+\.[\w./-]+)\s+v[\d.]", text, re.M)
+    if name == "pom.xml":
+        return re.findall(r"<artifactId>([\w.-]{1,100})</artifactId>", text)
+    if name.startswith("build.gradle"):
+        coordinates = re.findall(
+            r"""\b(?:implementation|api|compileOnly|runtimeOnly|testImplementation)\s*\(?\s*['"]([\w.:-]{1,160})""",
+            text,
         )
-    code = "\n".join(
-        "".join(cell.get("source") or [])
-        for cell in cells
-        if isinstance(cell, dict) and cell.get("cell_type") == "code"
+        return [(c.split(":") + [c])[1] if ":" in c else c for c in coordinates]
+    if name == "gemfile":
+        return re.findall(r"^\s*gem\s+['\"]([\w-]{1,80})", text, re.M)
+    if name in {"setup.py", "setup.cfg", "mix.exs", "description"}:
+        return re.findall(r"""['"{:\n]\s*:?([A-Za-z][\w.-]{1,60})\s*(?=[<>=~,'"])""", text)[:80]
+    return []
+
+
+def _read_manifest(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+    text, note = _decode(data, limits.max_text_chars_per_file)
+    name = cls.label
+    try:
+        dependencies = _dependencies(name, text)
+    except (ValueError, AttributeError, TypeError) as exc:  # JSON and TOML errors are ValueErrors
+        raise Unreadable("This dependency file is malformed, so it could not be read.") from exc
+    findings: list[Finding] = []
+    technologies = _technologies(dependencies)
+    if dependencies:
+        findings.append(Finding(UNIT_TECHNOLOGY, "Declared dependencies", None, _names(dependencies)))
+    if name.startswith("dockerfile"):
+        bases = re.findall(r"^FROM[ \t]+([\w./:-]{1,80})", text, re.M | re.I)
+        technologies = sorted({*technologies, "Docker", *_technologies(b.split(":")[0] for b in bases)})
+        findings.append(Finding(UNIT_INFRASTRUCTURE, "Container build", "line 1", _names(bases)))
+    elif "compose" in name and name.endswith((".yml", ".yaml")):
+        payload = _load_yaml(text)
+        services = _keys(payload.get("services")) if isinstance(payload, dict) else []
+        images = re.findall(r"^\s+image:\s*['\"]?([\w./-]{1,80})", text, re.M)
+        technologies = sorted({*technologies, "Docker", *_technologies(images)})
+        findings.append(Finding(
+            UNIT_ARCHITECTURE if len(services) > 1 else UNIT_INFRASTRUCTURE,
+            "Several services run together" if len(services) > 1 else "Container setup",
+            None, _names(services),
+        ))
+    elif name in {"makefile", "cmakelists.txt"}:
+        targets = re.findall(
+            r"^([A-Za-z][\w.-]{0,60})\s*:(?!=)|add_(?:executable|library)\(\s*([\w-]{1,60})", text, re.M
+        )
+        findings.append(Finding(UNIT_INFRASTRUCTURE, "Build steps", None, _names(a or b for a, b in targets)))
+    return _artifact(path, data, cls, findings, note, technologies=technologies)
+
+
+# ── Settings, structured data and infrastructure ─────────────────────────────
+
+
+def _read_config(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+    text, note = _decode(data, limits.max_text_chars_per_file)
+    findings: list[Finding] = []
+    technologies: list[str] = []
+    resources = re.findall(r'^[ \t]*resource[ \t]+"([\w-]{1,80})"', text, re.M) + re.findall(
+        r"^[ \t]*resource[ \t]+\w{1,60}[ \t]+'([\w./@-]{1,100})'", text, re.M
     )
-    imports = _relevant_imports(code)
-    signals: dict[str, Any] = {
-        "cell_count": len(cells),
-        "code_cell_count": sum(
-            1 for c in cells if isinstance(c, dict) and c.get("cell_type") == "code"
-        ),
-        "imports": imports,
-        "technologies": sorted(
-            {IMPORT_TECHNOLOGIES[n] for n in imports if n in IMPORT_TECHNOLOGIES}
-        ),
-        "language": (payload.get("metadata") or {})
-        .get("kernelspec", {})
-        .get("language", "python"),
-    }
+    if is_ci_path(path):
+        payload = _load_yaml(text)
+        jobs = _keys(payload.get("jobs")) if isinstance(payload, dict) else []
+        findings.append(Finding(UNIT_INFRASTRUCTURE, "Continuous integration workflow", None, _names(jobs)))
+    elif cls.label in {"Terraform", "Bicep"}:
+        technologies = sorted({cls.label, *_technologies(r.split("_")[0] for r in resources)})
+        findings.append(Finding(
+            UNIT_INFRASTRUCTURE, "Cloud infrastructure written as code", None, _names(resources)
+        ))
+    elif cls.label == "YAML" and re.search(r"^apiVersion:", text, re.M):
+        technologies = ["Kubernetes"]
+        findings.append(Finding(
+            UNIT_INFRASTRUCTURE, "Kubernetes deployment", None,
+            _names(re.findall(r"^kind:[ \t]*(\w{1,60})", text, re.M)),
+        ))
+    elif cls.label == "Process model":
+        steps = re.findall(r"<(?:\w+:)?\w*[tT]ask\b[^>]{0,300}?\bname=\"([^\"]{1,120})", text)
+        findings.append(Finding(UNIT_ENGINEERING, "Business process model", None, _names(steps)))
+    elif cls.label == "Map data":
+        places = re.findall(r"<name>([^<]{1,120})</name>", text)
+        findings.append(Finding(UNIT_ENGINEERING, "Map data", None, _names(places)))
+    else:
+        # A file cut at the reading limit no longer parses; its keys still show.
+        payload = _load_yaml(text) if cls.label == "YAML" else None
+        if cls.label == "JSON":
+            try:
+                payload = json.loads(text)
+            except (ValueError, RecursionError):
+                payload = None
+        if isinstance(payload, dict) and ("openapi" in payload or "swagger" in payload):
+            findings.append(Finding(
+                UNIT_ARCHITECTURE, "REST API description", None, _names(_keys(payload.get("paths")))
+            ))
+        else:
+            row = payload[0] if isinstance(payload, list) and payload else payload
+            keys = _keys(row) or re.findall(r"^[ \t]*[\"']?([\w.-]{1,60})[\"']?[ \t]*[:=]", text, re.M)
+            findings.append(Finding(UNIT_DATA, f"Structured data or settings in {cls.label}", None, _names(keys)))
+    return _artifact(path, data, cls, findings, note, technologies=technologies)
+
+
+# ── Documents and presentations ──────────────────────────────────────────────
+
+
+@dataclass
+class _Section:
+    location: str | None
+    heading: str
+    text: str
+
+
+class _HtmlText(HTMLParser):
+    """The text a person would read, with headings marked as Markdown."""
+
+    _SILENT = {"script", "style", "template", "noscript"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._silent = 0
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag in self._SILENT:
+            self._silent += 1
+        elif tag in {"h1", "h2", "h3"}:
+            self.parts.append("\n# ")
+        elif tag in {"p", "div", "li", "br", "tr", "section"}:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._SILENT:
+            self._silent = max(0, self._silent - 1)
+        elif tag in {"h1", "h2", "h3"}:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self._silent:
+            self.parts.append(data)
+
+
+_RTF_TOKEN = re.compile(r"\\([a-z]{1,32})(-?\d{1,10})? ?|\\'([0-9a-fA-F]{2})|\\([^a-z])|([{}])|([^\\{}]+)")
+_RTF_SILENT = frozenset({"fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "generator", "themedata"})
+
+
+def _rtf_text(text: str) -> str:
+    out: list[str] = []
+    silent: list[bool] = [False]
+    for word, _number, code, symbol, brace, plain in _RTF_TOKEN.findall(text):
+        if brace == "{":
+            silent.append(silent[-1])
+        elif brace == "}":
+            if len(silent) > 1:
+                silent.pop()
+        elif symbol == "*" or word in _RTF_SILENT:
+            silent[-1] = True
+        elif silent[-1]:
+            continue
+        elif word in {"par", "line", "sect", "page"}:
+            out.append("\n")
+        elif word in {"tab", "cell"}:
+            out.append(" ")
+        elif code:
+            out.append(bytes([int(code, 16)]).decode("cp1252", errors="replace"))
+        elif plain:
+            out.append(plain.replace("\r", "").replace("\n", ""))
+    return "".join(out)
+
+
+#: Markup a reader of the rendered page never sees: tags, badges and link targets.
+_MARKUP = (
+    (re.compile(r"<!--.*?-->|</?[a-zA-Z][^<>]{0,500}>", re.S), " "),
+    (re.compile(r"!\[[^\]\n]{0,200}\](?:\([^)\n]{0,500}\)|\[[^\]\n]{0,80}\])"), " "),
+    (re.compile(r"\[([^\]\n]{1,200})\](?:\([^)\n]{0,500}\)|\[[^\]\n]{0,80}\])"), r"\1"),
+    (re.compile(r"[*_`]{2,3}"), ""),
+)
+
+
+def _plain(text: str) -> str:
+    for pattern, replacement in _MARKUP:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+_HEADING = re.compile(r"^(?:#{1,4}[ \t]+(.{2,160})|\\(?:chapter|section|subsection)\*?\{([^}\n]{2,160})\})[ \t#]*$")
+
+
+def _text_sections(text: str) -> list[_Section]:
+    """Split at headings; a text with none is split at its blank lines."""
+    sections: list[_Section] = []
+    lines = text.splitlines()
+    for number, line in enumerate(lines, start=1):
+        match = _HEADING.match(line)
+        underlined = (
+            number < len(lines)
+            and 2 <= len(line.strip()) <= 160
+            and re.fullmatch(r"([=\-~^])\1{2,}", lines[number].strip()) is not None
+        )
+        if match or underlined:
+            heading = (match.group(1) or match.group(2)) if match else line
+            sections.append(_Section(f"line {number}", heading, ""))
+        elif sections:
+            sections[-1].text += line + "\n"
+        elif line.strip():
+            sections.append(_Section(f"line {number}", "", line + "\n"))
+    if len(sections) > 1 or not sections:
+        return sections
+    body = sections[0]
+    position = 1
+    pieces: list[_Section] = []
+    for block in re.split(r"(\n[ \t]*\n)", f"{body.text}"):
+        if len(block.split()) >= 5:
+            pieces.append(_Section(f"line {position}", body.heading if not pieces else "", block))
+        position += block.count("\n")
+    return pieces or sections
+
+
+def _document(
+    path: str, data: bytes, cls: Classification, sections: list[_Section],
+    note: str | None, scan: invisible_text.IntakeScan, statement: str,
+) -> ParsedArtifact:
+    readme = path.replace("\\", "/").rsplit("/", 1)[-1].lower().startswith("readme")
+    findings = []
+    for section in sections:
+        visible = invisible_text.scan_text(section.text).normalised_text
+        heading = section.heading
+        if cls.label == "Markdown":
+            visible, heading = _plain(visible), _plain(heading)
+        text, heading = printable(visible), _names([heading])
+        if text or heading:
+            findings.append(Finding(
+                UNIT_DOCUMENTATION if cls.reader == "text" else UNIT_ENGINEERING,
+                README if readme else statement,
+                section.location, heading, _cut(text, MAX_EXCERPT_CHARS),
+            ))
+        if len(findings) >= MAX_SECTIONS:
+            note = note or "Only the first part of this long document was read."
+            break
+    if not findings:
+        raise Unreadable(
+            "No text was found in this file. A scanned or picture-only document cannot be read."
+        )
+    note = " ".join(part for part in (note, scan.limitation(), scan.scan_limitation) if part) or None
+    artifact = _artifact(path, data, cls, findings, note)
+    artifact.is_readme = readme
+    artifact.intake_scan = scan.as_json()
+    return artifact
+
+
+def _cut(text: str, limit: int) -> str:
+    """At most `limit` characters, ending at a word."""
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0]
+
+
+def _read_text(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+    text, note = _decode(data, limits.max_text_chars_per_file)
+    if cls.label == "HTML":
+        reader = _HtmlText()
+        reader.feed(text)
+        text = "".join(reader.parts)
+    elif cls.label == "Rich text":
+        text = _rtf_text(text)
+    scan = invisible_text.scan_text(text)
+    return _document(path, data, cls, _text_sections(text), note, scan, "Written document")
+
+
+def _read_pdf(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+    from pypdf import PdfReader  # noqa: PLC0415 -- heavy import, parse path only
+
+    pages = PdfReader(io.BytesIO(data)).pages
+    sections = []
+    used = 0
+    for number, page in enumerate(pages[:MAX_PDF_PAGES], start=1):
+        text = page.extract_text() or ""
+        used += len(text)
+        first, _, rest = text.strip().partition("\n")
+        heading = first if len(first) <= 80 else ""
+        sections.append(_Section(f"page {number}", heading, rest if heading else text))
+        if used > limits.max_text_chars_per_file:
+            break
+    note = f"Only the first {len(sections)} pages were read." if len(pages) > len(sections) else None
+    scan = invisible_text.scan_document(path, data, "\n".join(s.text for s in sections))
+    return _document(path, data, cls, sections, note, scan, "Document page")
+
+
+def _read_docx(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+    import docx  # noqa: PLC0415
+
+    archive_safety.open_office_file(data).close()  # bounded before the library inflates it
+    document = docx.Document(io.BytesIO(data))
+    sections = [_Section(None, "", "")]
+    used = 0
+    for paragraph in document.paragraphs:
+        text = paragraph.text.strip()
+        if not text:
+            continue
+        used += len(text)
+        if used > limits.max_text_chars_per_file:
+            break
+        if (paragraph.style.name if paragraph.style is not None else "").startswith(("Heading", "Title")):
+            sections.append(_Section(f"section {len(sections)}", text, ""))
+        else:
+            sections[-1].text += text + "\n"
+    for number, table in enumerate(document.tables[:10], start=1):
+        if table.rows:
+            header = " | ".join(cell.text.strip() for cell in table.rows[0].cells)
+            sections.append(_Section(f"table {number}", "", f"Table with columns {header}"))
+    note = "Only the first part of this long document was read." if used > limits.max_text_chars_per_file else None
+    scan = invisible_text.scan_document(path, data, "\n".join(s.text for s in sections))
+    return _document(path, data, cls, sections, note, scan, "Document section")
+
+
+def _xml(data: bytes) -> ElementTree.Element:
+    if b"<!DOCTYPE" in data[:4096] or b"<!ENTITY" in data:
+        raise Unreadable("This file declares its own XML entities, so it was not opened.")
+    return ElementTree.fromstring(data)
+
+
+def _local(tag: Any) -> str:
+    return str(tag).rsplit("}", 1)[-1]
+
+
+def _attribute(element: ElementTree.Element, name: str) -> str:
+    return next((v for k, v in element.attrib.items() if _local(k) == name), "")
+
+
+def _read_pptx(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+    sections = []
+    with archive_safety.open_office_file(data) as archive:
+        slides = sorted(
+            (int(m.group(1)), name)
+            for name in archive.namelist()
+            if (m := re.fullmatch(r"ppt/slides/slide(\d{1,5})\.xml", name))
+        )
+        for number, name in slides[:MAX_SECTIONS]:
+            paragraphs = [
+                "".join(run.text or "" for run in paragraph.iter() if _local(run.tag) == "t").strip()
+                for paragraph in _xml(archive.read(name)).iter()
+                if _local(paragraph.tag) == "p"
+            ]
+            lines = [line for line in paragraphs if line]
+            if lines:
+                sections.append(_Section(f"slide {number}", lines[0], "\n".join(lines[1:])))
+    note = f"Only the first {MAX_SECTIONS} slides were read." if len(slides) > MAX_SECTIONS else None
+    scan = invisible_text.scan_text("\n".join(f"{s.heading}\n{s.text}" for s in sections))
+    return _document(path, data, cls, sections, note, scan, "Presentation slide")
+
+
+def _read_odf(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+    with archive_safety.open_office_file(data) as archive:
+        root = _xml(archive.read("content.xml"))
+    if cls.label == "OpenDocument spreadsheet":
+        findings, functions = [], Counter()
+        for table in [e for e in root.iter() if _local(e.tag) == "table"][:MAX_SHEETS]:
+            header: list[str] = []
+            for row in [e for e in table.iter() if _local(e.tag) == "table-row"][:MAX_SHEET_ROWS]:
+                cells = [e for e in row if _local(e.tag) == "table-cell"]
+                texts = ["".join(cell.itertext()).strip() for cell in cells]
+                header = header or ([t for t in texts if t] if sum(map(bool, texts)) > 1 else [])
+                for cell in cells:
+                    functions.update(_FUNCTION.findall(_attribute(cell, "formula")))
+            findings.append(_sheet(_attribute(table, "name"), header))
+        return _workbook(path, data, cls, findings, functions, None)
+    sections = [_Section(None, "", "")]
+    page = 0
+    for element in root.iter():
+        tag = _local(element.tag)
+        if tag == "page":
+            page += 1
+            sections.append(_Section(f"slide {page}", "", ""))
+        elif tag == "h":
+            sections.append(_Section(f"section {len(sections)}", "".join(element.itertext()), ""))
+        elif tag == "p":
+            text = "".join(element.itertext()).strip()
+            if page and not sections[-1].heading:
+                sections[-1].heading = text
+            else:
+                sections[-1].text += text + "\n"
+    scan = invisible_text.scan_text("\n".join(s.text for s in sections))
+    statement = "Presentation slide" if page else "Document section"
+    return _document(path, data, cls, sections, None, scan, statement)
+
+
+# ── Spreadsheets and tables ──────────────────────────────────────────────────
+
+_FUNCTION = re.compile(r"\b([A-Z][A-Z0-9.]{1,30})\(")
+
+
+def _sheet(name: str, header: list[str]) -> Finding:
+    return Finding(UNIT_DATA, "Spreadsheet sheet", f"sheet {printable(name)[:MAX_NAME_CHARS]}", _names(header))
+
+
+def _workbook(
+    path: str, data: bytes, cls: Classification, findings: list[Finding],
+    functions: Counter, note: str | None,
+) -> ParsedArtifact:
+    if functions:
+        findings.insert(0, Finding(
+            UNIT_ENGINEERING, "Spreadsheet formulas", None, _names(n for n, _ in functions.most_common(MAX_NAMES))
+        ))
+    if not findings:
+        raise Unreadable("No sheet was found in this workbook.")
+    return _artifact(path, data, cls, findings, note)
+
+
+def _read_xlsx(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+    with archive_safety.open_office_file(data) as archive:
+        members = set(archive.namelist())
+        strings: list[str] = []
+        if "xl/sharedStrings.xml" in members:
+            strings = [
+                "".join(t.text or "" for t in item.iter() if _local(t.tag) == "t")
+                for item in _xml(archive.read("xl/sharedStrings.xml"))
+            ]
+        targets = {
+            _attribute(rel, "Id"): _attribute(rel, "Target").lstrip("/")
+            for rel in _xml(archive.read("xl/_rels/workbook.xml.rels"))
+        }
+        sheets = [e for e in _xml(archive.read("xl/workbook.xml")).iter() if _local(e.tag) == "sheet"]
+        findings, functions = [], Counter()
+        for sheet in sheets[:MAX_SHEETS]:
+            relation = next((v for k, v in sheet.attrib.items() if k.endswith("}id")), "")
+            target = targets.get(relation, "")
+            member = target if target.startswith("xl/") else f"xl/{target}"
+            header = _xlsx_rows(archive, member, strings, functions) if member in members else []
+            findings.append(_sheet(sheet.get("name", ""), header))
+        if any(name.startswith("xl/charts/") for name in members):
+            findings.append(Finding(UNIT_ENGINEERING, "Spreadsheet charts"))
+        if any(name.startswith("xl/pivotTables/") for name in members):
+            findings.append(Finding(UNIT_ENGINEERING, "Pivot tables"))
+        note = "The macros in this workbook were not opened." if "xl/vbaProject.bin" in members else None
+    return _workbook(path, data, cls, findings, functions, note)
+
+
+def _xlsx_rows(
+    archive: zipfile.ZipFile, member: str, strings: list[str], functions: Counter
+) -> list[str]:
+    """The column names of one sheet, counting the formulas on the way. Stops
+    after `MAX_SHEET_ROWS` rows, so a long sheet is never held in memory."""
+    header: list[str] = []
+    rows = 0
+    with archive.open(member) as handle:
+        for _event, element in ElementTree.iterparse(handle):
+            tag = _local(element.tag)
+            if tag == "f":
+                functions.update(_FUNCTION.findall(element.text or ""))
+            if tag != "row":
+                continue
+            rows += 1
+            if not header:
+                values = []
+                for cell in element:
+                    raw = "".join(t.text or "" for t in cell.iter() if _local(t.tag) in {"v", "t"})
+                    if cell.get("t") == "s" and raw.isdigit() and int(raw) < len(strings):
+                        values.append(strings[int(raw)])
+                    elif cell.get("t") in {"inlineStr", "str"}:
+                        values.append(raw)
+                header = values if len(values) > 1 else []
+            element.clear()
+            if rows >= MAX_SHEET_ROWS:
+                break
+    return header
+
+
+def _read_delimited(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+    text, note = _decode(data, limits.max_text_chars_per_file)
+    rows = csv.reader(io.StringIO(text), delimiter="\t" if cls.label == "TSV" else ",")
+    try:
+        header = next((row for row in rows if any(cell.strip() for cell in row)), [])
+    except csv.Error as exc:
+        raise Unreadable("This table could not be read as rows and columns.") from exc
+    if not header:
+        raise Unreadable("The file is empty.")
+    return _artifact(path, data, cls, [Finding(UNIT_DATA, "Data table", "line 1", _names(header))], note)
+
+
+# ── Notebooks ────────────────────────────────────────────────────────────────
+
+
+def _read_notebook(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+    # Read whole: a notebook cut at a character limit is not JSON any more.
+    payload = json.loads(data.decode("utf-8", errors="replace"))
+    cells = payload.get("cells") or []
+    language = str(((payload.get("metadata") or {}).get("kernelspec") or {}).get("language") or "python")
+    findings: list[Finding] = []
+    technologies: set[str] = set()
+    seen: set[str] = set()
+    used = 0
+    for number, cell in enumerate(cells, start=1):
+        source = cell.get("source") or ""
+        text = "".join(source) if isinstance(source, list) else str(source)
+        used += len(text)
+        if used > limits.max_text_chars_per_file * 4:
+            break
+        if cell.get("cell_type") == "code":
+            found, used_technologies, _ = _program(
+                text, language.title(), "notebook", where=f"cell {number}"
+            )
+            technologies.update(used_technologies)
+            for finding in found:
+                if finding.statement not in seen:
+                    seen.add(finding.statement)
+                    findings.append(finding)
+        elif cell.get("cell_type") == "markdown":
+            for section in _text_sections(text)[:2]:
+                findings.append(Finding(
+                    UNIT_DOCUMENTATION, "Notebook explanation", f"cell {number}",
+                    _names([section.heading]), _cut(printable(section.text), MAX_EXCERPT_CHARS),
+                ))
+    if not findings:
+        raise Unreadable("This notebook has no code and no text.")
+    note = "Only the first part of this long notebook was read." if used > limits.max_text_chars_per_file * 4 else None
+    return _artifact(path, data, cls, findings[:MAX_SECTIONS], note, technologies=sorted(technologies))
+
+
+# ── Engineering design files: metadata only ──────────────────────────────────
+
+_CAD_NOTE = "Only the names and structure in this design file were read, not its geometry."
+
+
+def _read_cad(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
+    findings: list[Finding] = []
+
+    def add(statement: str, names: Iterable[Any]) -> None:
+        listed = _names(names)
+        if listed:
+            findings.append(Finding(UNIT_ENGINEERING, statement, None, listed))
+
+    if cls.label == "STL" and not data.lstrip()[:5].lower() == b"solid":
+        if len(data) < 84 or len(data) < 84 + 50 * struct.unpack("<I", data[80:84])[0]:
+            raise Unreadable("This STL file is damaged or incomplete.")
+        findings.append(Finding(UNIT_ENGINEERING, "3D model mesh (STL)"))
+        return _artifact(path, data, cls, findings, _CAD_NOTE)
+
+    text, _note = _decode(data, limits.max_text_chars_per_file * 8)
+    if cls.label == "STEP":
+        add("Parts in a 3D model (STEP)", re.findall(r"=\s*PRODUCT\s*\(\s*'[^']{0,200}'\s*,\s*'([^']{1,200})'", text))
+        if "NEXT_ASSEMBLY_USAGE_OCCURRENCE" in text:
+            findings.append(Finding(UNIT_ENGINEERING, "Assembly of several parts (STEP)"))
+        add("3D model (STEP)", re.findall(r"FILE_SCHEMA\s*\(\s*\(\s*'([^']{1,80})", text))
+    elif cls.label == "IGES":
+        if re.search(r"^.{72}S\s*\d+\s*$", text, re.M):
+            findings.append(Finding(UNIT_ENGINEERING, "3D model (IGES)"))
+    elif cls.label == "STL":
+        if "facet normal" in text:
+            findings.append(Finding(UNIT_ENGINEERING, "3D model mesh (STL)"))
+            add("Solid named in the model (STL)", re.findall(r"^\s*solid[ \t]+(.{1,80})$", text, re.M))
+    elif cls.label == "OBJ":
+        add("3D model objects (OBJ)", re.findall(r"^[og][ \t]+(.{1,80})$", text, re.M))
+        if not findings and re.search(r"^v[ \t]", text, re.M):
+            findings.append(Finding(UNIT_ENGINEERING, "3D model mesh (OBJ)"))
+    elif cls.label == "DXF":
+        pairs = [line.strip() for line in text.splitlines()]
+        kinds = Counter(b for a, b in zip(pairs[::2], pairs[1::2]) if a == "0" and b.isalpha())
+        for frame in ("SECTION", "ENDSEC", "TABLE", "ENDTAB", "EOF", "LAYER"):
+            kinds.pop(frame, None)
+        add("Drawing entities (DXF)", (kind.lower() for kind, _ in kinds.most_common(MAX_NAMES)))
+        add("Drawing layers (DXF)", (b for a, b in zip(pairs[::2], pairs[1::2]) if a == "8"))
+    elif cls.label == "IFC":
+        kinds = Counter(re.findall(r"=\s*IFC([A-Z]{3,60})\s*\(", text))
+        built = {
+            kind: count for kind, count in kinds.items()
+            if re.match(r"WALL|SLAB|BEAM|COLUMN|DOOR|WINDOW|STAIR|ROOF|FOOTING|PILE|SPACE|"
+                        r"PIPE|DUCT|REINFORC|RAMP|RAILING|BRIDGE|ROAD", kind)
+        }
+        add("Building model elements (IFC)", (k.lower() for k, _ in Counter(built).most_common(MAX_NAMES)))
+        add("Building storeys (IFC)", re.findall(r"IFCBUILDINGSTOREY\('[^']{0,60}',[^,]{0,40},'([^']{1,80})'", text))
+        add("Building model (IFC)", re.findall(r"FILE_SCHEMA\s*\(\s*\(\s*'([^']{1,40})", text))
+    elif cls.label == "KiCad":
+        add("Circuit components (KiCad)", re.findall(r'\(property "Value" "([^"]{1,60})"', text))
+        add("Circuit nets (KiCad)", re.findall(r'\(net \d{1,6} "([^"]{1,60})"\)', text))
+    if not findings:
+        raise Unreadable("This design file has no names or structure that could be read.")
+    return _artifact(path, data, cls, findings, _CAD_NOTE)
+
+
+# ── The registry and the one entry point ─────────────────────────────────────
+
+
+def _artifact(
+    path: str, data: bytes, cls: Classification, findings: list[Finding], note: str | None,
+    *, technologies: list[str] | None = None, is_test: bool = False,
+) -> ParsedArtifact:
     return ParsedArtifact(
-        path=path, family=cls.family, label=cls.label, supported=True,
-        size_bytes=len(data), signals=signals,
+        path=path, family=cls.family, label=cls.label, supported=True, size_bytes=len(data),
+        limitation=note, findings=findings, technologies=technologies or [], is_test=is_test,
     )
 
 
-# ── CAD / engineering metadata readers ───────────────────────────────────────
+Reader = Callable[[str, bytes, Classification, ProjectLimits], ParsedArtifact]
 
-
-def _parse_cad(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
-    label = cls.label.lower()
-    signals: dict[str, Any] = {"format": cls.label}
-    limitation = None
-    if label in {"step", "stp", "iges", "igs"}:
-        text = _decode(data, limits.max_text_chars_per_file)
-        description = re.search(
-            r"FILE_DESCRIPTION\s*\(\s*\(\s*'([^']*)'", text
-        )
-        schema = re.search(r"FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'", text)
-        if description:
-            signals["file_description"] = description.group(1)[:200]
-        if schema:
-            signals["schema"] = schema.group(1)[:80]
-        signals["product_count"] = len(re.findall(r"=\s*PRODUCT\s*\(", text))
-        signals["assembly_relationships"] = len(
-            re.findall(r"NEXT_ASSEMBLY_USAGE_OCCURRENCE", text)
-        )
-    elif label == "stl":
-        header = data[:512]
-        if header.lstrip().lower().startswith(b"solid"):
-            text = _decode(data, limits.max_text_chars_per_file)
-            signals["facet_count"] = text.count("facet normal")
-            name = re.match(r"\s*solid\s+(.{0,80})", text)
-            if name:
-                signals["solid_name"] = name.group(1).strip()
-        elif len(data) >= 84:
-            signals["facet_count"] = struct.unpack("<I", data[80:84])[0]
-    elif label == "dxf":
-        text = _decode(data, limits.max_text_chars_per_file)
-        lines = text.splitlines()
-        entities = Counter(
-            lines[i + 1].strip()
-            for i, line in enumerate(lines[:-1])
-            if line.strip() == "0" and lines[i + 1].strip().isalpha()
-        )
-        signals["entity_counts"] = dict(entities.most_common(15))
-        signals["layer_count"] = entities.get("LAYER", 0)
-    elif label == "ifc":
-        text = _decode(data, limits.max_text_chars_per_file * 4)
-        entities = Counter(re.findall(r"=\s*(IFC[A-Z]+)\s*\(", text))
-        signals["entity_counts"] = dict(entities.most_common(25))
-        schema = re.search(r"FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'", text)
-        if schema:
-            signals["schema"] = schema.group(1)[:40]
-    if not any(value for key, value in signals.items() if key != "format"):
-        limitation = (
-            "The file was recognised as a CAD artifact but no structured "
-            "metadata could be extracted from it."
-        )
-    return ParsedArtifact(
-        path=path, family=cls.family, label=cls.label,
-        supported=limitation is None, size_bytes=len(data),
-        limitation=limitation, signals=signals,
-    )
-
-
-# ── The router ───────────────────────────────────────────────────────────────
-
-_PARSERS = {
-    formats.FAMILY_SOURCE: _parse_source,
-    formats.FAMILY_MANIFEST: _parse_manifest,
-    formats.FAMILY_DOCUMENT: _parse_document,
-    formats.FAMILY_DATA: _parse_data,
-    formats.FAMILY_SPREADSHEET: _parse_spreadsheet,
-    formats.FAMILY_NOTEBOOK: _parse_notebook,
-    formats.FAMILY_CAD: _parse_cad,
+READERS: dict[str, Reader] = {
+    "source": _read_source,
+    "manifest": _read_manifest,
+    "config": _read_config,
+    "text": _read_text,
+    "pdf": _read_pdf,
+    "docx": _read_docx,
+    "pptx": _read_pptx,
+    "odf": _read_odf,
+    "xlsx": _read_xlsx,
+    "delimited": _read_delimited,
+    "notebook": _read_notebook,
+    "cad": _read_cad,
 }
+
+
+def not_read(path: str, size: int, reason: str | None) -> ParsedArtifact:
+    """A file that is on the record and was not read, with the reason."""
+    cls = classify(path)
+    return ParsedArtifact(
+        path=path, family=cls.family, label=cls.label, supported=False, size_bytes=size,
+        limitation=reason or cls.limitation or "This file was not read.",
+    )
 
 
 def parse_file(path: str, data: bytes, limits: ProjectLimits) -> ParsedArtifact:
-    """Route one file to its parser. Total: unsupported formats come back as
-    recorded artifacts, never as exceptions."""
+    """Read one file. Total: a file that cannot be read comes back recorded."""
     cls = classify(path)
-    if not cls.supported or cls.family not in _PARSERS:
-        return ParsedArtifact(
-            path=path, family=cls.family, label=cls.label, supported=False,
-            size_bytes=len(data), limitation=cls.limitation,
+    reader = READERS.get(cls.reader or "")
+    if reader is None:
+        return not_read(path, len(data), cls.limitation)
+    try:
+        return reader(path, data, cls, limits)
+    except (Unreadable, archive_safety.ArchiveRejected) as exc:
+        return not_read(path, len(data), str(exc))
+    except Exception as exc:  # noqa: BLE001 -- one damaged file is recorded, never the project
+        logger.warning(
+            "project_reader.file_unreadable reader=%s error=%s", cls.reader, type(exc).__name__
         )
-    return _PARSERS[cls.family](path, data, cls, limits)
+        return not_read(
+            path, len(data), "The file could not be read. It may be damaged or protected."
+        )

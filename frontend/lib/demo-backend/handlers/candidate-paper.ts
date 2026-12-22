@@ -17,7 +17,7 @@ import type {
 import { answerText, DEMO_PAPERS, paperFor, paperReport, type DemoPaper, type PaperEntry } from "../content/papers";
 import { heldBack, readSkills } from "../content/papers/reading";
 import { refuse, route } from "../router";
-import { readRuntime, ready, runtimeOf } from "./candidate-assessment";
+import { CONFIG, graceEnds, linkOf, MAX_PAUSES, pauseState, PROCTORING, readRuntime, ready, runtimeOf } from "./candidate-assessment";
 import { change, myApplication, now } from "./candidate-common";
 
 /** One candidate's paper: what was answered, kept with the application so the
@@ -128,6 +128,7 @@ function view(state: DemoState, application: Application, shownId?: string): Pap
   const held = paperOf(application);
   const paper = held?.paper ?? paperFor(job, level);
   const record = held?.record;
+  const { pause } = readRuntime(application);
   const base: PaperView = {
     state: "preparing",
     message: null,
@@ -137,7 +138,7 @@ function view(state: DemoState, application: Application, shownId?: string): Pap
     server_now: now(),
     deadline_at: null,
     remaining_seconds: null,
-    paused: false,
+    paused: Boolean(pause),
     sections: sectionsOf(paper),
     items: [],
     question: null,
@@ -158,7 +159,7 @@ function view(state: DemoState, application: Application, shownId?: string): Pap
     ...base,
     state: "in_progress",
     deadline_at: record.deadlineAt,
-    remaining_seconds: Math.max(0, Math.ceil((Date.parse(record.deadlineAt) - Date.now()) / 1000)),
+    remaining_seconds: Math.max(0, Math.ceil((Date.parse(record.deadlineAt) - (pause ? Date.parse(pause.openedAt) : Date.now())) / 1000)),
     items: paper.questions.map((question) => ({
       id: question.id,
       number: question.number,
@@ -174,7 +175,10 @@ function view(state: DemoState, application: Application, shownId?: string): Pap
 
 /** End the paper once: the answers become the assessment's own record. */
 function finish(draft: DemoState, application: Application, reason: NonNullable<PaperView["submit_reason"]>): void {
-  const { paper, record } = mustHave(application);
+  const held = paperOf(application);
+  if (!held) return;
+  const { paper, record } = held;
+  runtimeOf(application).pause = null;
   record.finishedAt = now();
   record.submitReason = reason;
   application.assessment.joinStay ??= {};
@@ -189,9 +193,16 @@ function finish(draft: DemoState, application: Application, reason: NonNullable<
   finishAssessment(draft, application.id, heldBack(paperReport(paper, record.answers), needed));
 }
 
-/** Hand the paper in when its time has gone. True when it did. */
+/** Hand the paper in when its time has gone, or when a pause has outlasted
+ *  its two minutes. True when it did. The clock stands still in a pause. */
 function timeUp(draft: DemoState, application: Application): boolean {
-  const deadline = readRuntime(application).paper?.deadlineAt;
+  const { paper, pause } = readRuntime(application);
+  const deadline = paper?.deadlineAt;
+  if (pause && application.assessment.status !== "complete") {
+    if (Date.now() < graceEnds(pause.openedAt)) return false;
+    finish(draft, application, "session_ended");
+    return true;
+  }
   if (application.assessment.status === "complete" || !deadline || Date.now() < Date.parse(deadline)) return false;
   finish(draft, application, "time_up");
   return true;
@@ -318,3 +329,63 @@ route("POST", `${PAPER}/submit`, ({ params, body }) =>
     return view(draft, application);
   })
 );
+
+// ── Monitoring: a camera or microphone that stops, stops the clock ─────────
+
+const LOSSES: Record<string, "camera" | "microphone"> = {
+  CAMERA_PERMISSION_LOST: "camera",
+  CAMERA_STREAM_FAILED: "camera",
+  MIC_PERMISSION_LOST: "microphone",
+  MIC_STREAM_FAILED: "microphone",
+};
+const SAVED = " Your answers up to this point have been saved, and the hiring team has been told why the assessment ended.";
+const ENDINGS = {
+  DEVICE_PAUSE_LIMIT_EXCEEDED: "Your assessment has ended because your camera or microphone stopped again after every pause allowed had been used.",
+  DEVICE_RECOVERY_TIMED_OUT: "Your assessment has ended because your camera or microphone was not working again within the time allowed.",
+};
+
+/** What the monitoring session is told, after the events it sent. */
+function monitored(sid: string, events: { event_type?: string; occurred_at?: string }[]) {
+  return change((draft) => {
+    const application = myApplication(draft, linkOf(sid));
+    const runtime = runtimeOf(application);
+    let ended: keyof typeof ENDINGS | null = null;
+    // Kept for the report's proctoring section.
+    if (events.length && application.assessment.status !== "complete") {
+      runtime.events = [...(runtime.events ?? []), ...events.map(({ event_type = "", occurred_at }) => ({ type: event_type, at: occurred_at ?? now() }))];
+    }
+    if (runtime.pause && timeUp(draft, application)) ended = "DEVICE_RECOVERY_TIMED_OUT";
+    for (const { event_type = "" } of application.assessment.status === "complete" ? [] : events) {
+      const used = runtime.pausesUsed ?? 0;
+      if (LOSSES[event_type] && !runtime.pause) {
+        if (used >= MAX_PAUSES) {
+          finish(draft, application, "session_ended");
+          ended = "DEVICE_PAUSE_LIMIT_EXCEEDED";
+          break;
+        }
+        runtime.pause = { openedAt: now(), device: LOSSES[event_type] };
+        runtime.pausesUsed = used + 1;
+      } else if (event_type === "DEVICE_RECOVERED" && runtime.pause) {
+        const lasted = Date.now() - Date.parse(runtime.pause.openedAt);
+        if (runtime.paper?.deadlineAt) runtime.paper.deadlineAt = new Date(Date.parse(runtime.paper.deadlineAt) + lasted).toISOString();
+        runtime.pause = null;
+      }
+    }
+    return {
+      status: ended ? "terminated" : "active",
+      warnings_used: 0,
+      termination: ended ? { reason_code: ended, message: ENDINGS[ended] + SAVED } : null,
+      pause: pauseState(runtime),
+    };
+  });
+}
+
+route("POST", `${PROCTORING}/sessions/:sid/events`, ({ params, body }) => {
+  const events = (body as { events?: { event_type?: string; occurred_at?: string }[] } | undefined)?.events ?? [];
+  return { ...monitored(params.sid, events), accepted: events.length, max_warnings: CONFIG.max_warnings, warning: null };
+});
+route("POST", `${PROCTORING}/sessions/:sid/heartbeat`, ({ params }) => ({
+  ...monitored(params.sid, []),
+  server_time: now(),
+  interval_seconds: CONFIG.heartbeat_interval_seconds,
+}));

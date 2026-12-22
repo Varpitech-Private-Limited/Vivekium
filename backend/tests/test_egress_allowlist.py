@@ -380,4 +380,4 @@ async def test_the_repository_fetcher_uses_the_guarded_client(monkeypatch) -> No
     ref = repository.validate_repository_url("https://github.com/owner/project")
     with pytest.raises(repository.RepositoryRejected):
         await repository.fetch_repository(ref, small_limits())
-    assert seen == ["https://api.github.com/repos/owner/project"]
+    assert seen == ["https://codeload.github.com/owner/project/zip/HEAD"]

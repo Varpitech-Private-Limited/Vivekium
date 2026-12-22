@@ -9,6 +9,7 @@ import { EMAIL } from "@/lib/demo-sim/workspace";
 import type { Candidate, Consent, DemoState } from "@/lib/demo-sim/types";
 import type { AnswerValue, FormFieldDef, FormSectionDef } from "@/components/candidate-profile-form";
 import { findUpload, storedBlob } from "../blobs";
+import { NOT_PUBLIC, projectOut, projectsOf, readRepository, readZip, type ProjectRow } from "../project-reading";
 import { file, refuse, reply, route } from "../router";
 import { signOut } from "../session";
 import { addDays, change, field, me, mine, myId, now } from "./candidate-common";
@@ -411,125 +412,80 @@ route("DELETE", "/portal/me/photo", () =>
 
 // ── Projects ────────────────────────────────────────────────────────────────
 
-interface ProjectRow {
-  id: string;
-  name: string;
-  description: string;
-  repository_url: string | null;
-  submission_kind: string;
-  status: string;
-  status_detail: string | null;
-  failure_code: string | null;
-  can_retry: boolean;
-  files: { filename: string; size_bytes: number; family: string; label: string; supported: boolean }[];
-  created_at: string;
-  processed_at: string | null;
-}
-
-const PROCESSED = "We read this project and kept a summary of what it shows.";
-
-function projectsOf(candidate: Candidate): ProjectRow[] {
-  const kept = readExtra(candidate).projects;
-  if (kept) return kept;
-  const at = candidate.profile.resume?.updatedAt ?? now();
-  return candidate.profile.projects.map((project, index) => ({
-    id: `proj-${candidate.id}-${index + 1}`,
-    name: project.name,
-    description: project.about,
-    repository_url: null,
-    submission_kind: "description",
-    status: "processed",
-    status_detail: PROCESSED,
-    failure_code: null,
-    can_retry: false,
-    files: [],
-    created_at: at,
-    processed_at: at,
-  }));
-}
-
 const LIMITS = {
-  max_projects: 5,
-  max_files: 10,
+  max_projects: 10,
+  max_files: 20,
   max_file_bytes: 25 * 1024 * 1024,
   max_total_bytes: 100 * 1024 * 1024,
-  description_max_words: 300,
-  supported_repository_hosts: ["bitbucket.org", "github.com", "gitlab.com"],
+  description_max_words: 100,
+  supported_repository_hosts: ["github.com"],
 };
 
-const projectsOut = (candidate: Candidate) => ({
-  retention_notice: "Adding projects is optional. We analyse what you submit and keep a structured summary of the evidence it shows; your original files are not stored after processing.",
-  limits: LIMITS,
-  projects: projectsOf(candidate),
-});
-
-function familyOf(name: string): { family: string; label: string; supported: boolean } {
-  const ext = name.split(".").pop()?.toLowerCase() ?? "";
-  if (["pdf", "docx", "md", "txt"].includes(ext)) return { family: "document", label: "Document", supported: true };
-  if (["py", "ts", "tsx", "js", "java", "go", "sql", "rb", "cs"].includes(ext)) return { family: "code", label: "Source code", supported: true };
-  if (["png", "jpg", "jpeg", "webp"].includes(ext)) return { family: "image", label: "Image", supported: true };
-  if (["csv", "xlsx"].includes(ext)) return { family: "data", label: "Data file", supported: true };
-  return { family: "other", label: "Other file", supported: false };
-}
-
-route("GET", "/portal/me/projects", () => projectsOut(me()));
-route("GET", "/portal/me/projects/:id", ({ params }) => {
-  const project = projectsOf(me()).find((item) => item.id === params.id);
+const ownProject = (candidate: Candidate, id: string): ProjectRow => {
+  const project = projectsOf(candidate).find((item) => item.id === id);
   if (!project) throw refuse(404, "Project not found");
   return project;
-});
-route("POST", "/portal/me/projects", ({ form }) => {
+};
+
+route("GET", "/portal/me/projects", () => ({
+  retention_notice:
+    "Adding projects is optional. We read the files you add and keep a record of what they show. Your original files are deleted once that record is saved, so they are not stored.",
+  limits: LIMITS,
+  projects: projectsOf(me()).map(projectOut),
+}));
+route("GET", "/portal/me/projects/:id", ({ params }) => projectOut(ownProject(me(), params.id)));
+route("POST", "/portal/me/projects", async ({ form }) => {
   const name = field(form, undefined, "name");
   const description = field(form, undefined, "description");
   const repository = field(form, undefined, "repository_url");
   const files = (form?.getAll("file_upload_ids") ?? []).map((id) => findUpload(String(id)));
   if (!name) throw refuse(422, "Give the project a name.");
   if (!description) throw refuse(422, "Describe the project in a few sentences.");
-  if (description.split(/\s+/).length > LIMITS.description_max_words) throw refuse(422, "Keep the description to 300 words or fewer.");
-  if (repository && !LIMITS.supported_repository_hosts.some((host) => repository.includes(host))) {
-    throw refuse(422, "Link a repository on GitHub, GitLab or Bitbucket.");
+  if (description.split(/\s+/).length > LIMITS.description_max_words) throw refuse(422, "Keep the description to 100 words or fewer.");
+  if (repository && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(repository)) {
+    throw refuse(422, "Add the link of a public GitHub repository, such as github.com/you/project.");
   }
+  if (!repository && files.length === 0) throw refuse(422, "Add a ZIP file or a public GitHub repository link.");
   if (files.some((item) => !item)) throw refuse(422, "Attach the files again: one of the uploads was not found.");
+  if (files.some((item) => !item!.filename.toLowerCase().endsWith(".zip"))) throw refuse(422, "Upload the project as one ZIP file.");
+  const bytes = files.length ? await storedBlob(files[0]!.key)?.arrayBuffer() : undefined;
+  const read = files.length ? readZip(bytes ?? null) : readRepository(repository);
   return change((draft) => {
     const candidate = me(draft);
-    const list = (extraOf(candidate).projects = projectsOf(candidate));
-    if (list.length >= LIMITS.max_projects) throw refuse(409, "You can add up to five projects. Remove one to add another.");
+    const list = projectsOf(candidate);
+    if (list.length >= LIMITS.max_projects) throw refuse(422, "You have reached the maximum of ten projects. Remove one to add another.");
     const at = now();
     const project: ProjectRow = {
       id: `proj-${crypto.randomUUID().slice(0, 8)}`,
       name,
       description,
       repository_url: repository || null,
-      submission_kind: files.length ? "files" : repository ? "repository" : "description",
-      status: "processed",
-      status_detail: PROCESSED,
-      failure_code: null,
-      can_retry: false,
-      files: files.map((item) => ({ filename: item!.filename, size_bytes: item!.sizeBytes, ...familyOf(item!.filename) })),
+      submission_kind: files.length ? (repository ? "mixed" : "files") : "repository",
+      files: files.map((item) => ({ filename: item!.filename, size_bytes: item!.sizeBytes, family: "archive", label: "ZIP", supported: true })),
       created_at: at,
-      processed_at: at,
+      started_at: at,
+      ...read,
     };
-    list.unshift(project);
-    return reply(201, project);
+    extraOf(candidate).projects = [...list, project];
+    return reply(201, projectOut(project));
   });
 });
 route("POST", "/portal/me/projects/:id/reprocess", ({ params }) =>
   change((draft) => {
     const candidate = me(draft);
-    const list = (extraOf(candidate).projects = projectsOf(candidate));
-    const project = list.find((item) => item.id === params.id);
-    if (!project) throw refuse(404, "Project not found");
-    if (!project.can_retry) throw refuse(409, "This project does not need to be read again.");
-    Object.assign(project, { status: "processed", status_detail: PROCESSED, can_retry: false, processed_at: now() });
-    return reply(202, project);
+    const project = ownProject(candidate, params.id);
+    if (!projectOut(project).can_retry) throw refuse(409, "This project does not need to be read again.");
+    // A host that did not answer answers the second time; a private link stays private.
+    const again = { ...project, started_at: now(), failure: project.failure?.detail === NOT_PUBLIC ? project.failure : null };
+    extraOf(candidate).projects = projectsOf(candidate).map((item) => (item.id === project.id ? again : item));
+    return reply(202, projectOut(again));
   }),
 );
 route("DELETE", "/portal/me/projects/:id", ({ params }) =>
   change((draft) => {
     const candidate = me(draft);
-    const list = projectsOf(candidate);
-    if (!list.some((item) => item.id === params.id)) throw refuse(404, "Project not found");
-    extraOf(candidate).projects = list.filter((item) => item.id !== params.id);
+    const project = ownProject(candidate, params.id);
+    extraOf(candidate).projects = projectsOf(candidate).filter((item) => item.id !== project.id);
     return reply(204);
   }),
 );

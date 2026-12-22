@@ -1,6 +1,7 @@
 // Entry level, not IT: an operations trainee's paper. Fifteen conceptual and
 // fifteen case questions about the daily work of the department: numbers that
 // must agree, messages that must be clear, and knowing when to ask.
+import { CHECK_A_REPORT, DEPOT_TABLE, FIRST_REPORT_CASE, PIVOT_TABLE, SUBJECT_LINE, SWAPPED_DIGITS, TWO_LISTS_CASE } from "./shared";
 import { buildPaper, caseStudy, concept } from "./types";
 
 const SHEETS = "Spreadsheets (Excel or Google Sheets)";
@@ -54,64 +55,10 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
       ["The column is too narrow to show the whole number", "Mixes up what is shown with what is stored"],
     ]
   ),
-  concept(
-    {
-      skill: SHEETS,
-      topic: 1,
-      prompt: "You need parcels by depot and by week from a sheet of 8,000 rows, and the rows change daily. What is the most suitable way?",
-      explanation: "A pivot table groups by both at once and can be refreshed when the rows change. The others must be done again by hand every day.",
-    },
-    [["A pivot table with depot as rows and week as columns", "Picks the tool made for the question"]],
-    [
-      ["A filter for each depot, with the totals copied into a new sheet", "Works once and has to be repeated each day"],
-      ["Sorting by depot and adding a subtotal under each group by hand", "Leaves totals that break when rows are added"],
-      ["A line chart of all 8,000 rows with one colour for each depot", "Draws the data without answering the question"],
-    ]
-  ),
-  concept(
-    {
-      skill: DETAIL,
-      topic: 0,
-      prompt: "The dispatch sheet shows 412 parcels and the driver's list shows 421. What is the first thing to suspect?",
-      explanation: "Two figures with the same digits in a different order usually mean someone typed one of them wrongly. The difference divides by nine, which is the usual sign.",
-    },
-    [["Two digits were swapped when one of the figures was typed", "Notices the pattern in a difference"]],
-    [
-      ["Nine parcels were stolen between the warehouse and the van", "Jumps to blame before checking the record"],
-      ["The van was too small and nine parcels were left behind", "Builds a story the figures do not support"],
-      ["The two lists cover different days and cannot be compared", "Possible, but there is a simpler sign in the numbers"],
-    ]
-  ),
-  concept(
-    {
-      skill: DETAIL,
-      topic: 1,
-      prompt: "Which checks would catch a mistake in a weekly report before it is sent?",
-      explanation: "A second route to the same total and a comparison with last week both find wrong figures. The other two change how the report looks.",
-    },
-    [
-      ["Add up the depots and compare the result with the overall total", "Uses two routes to one figure"],
-      ["Compare each figure with last week and look into large changes", "Knows what a normal week looks like"],
-    ],
-    [
-      ["Change the font so the report is easier to read", "Improves the look and leaves the errors"],
-      ["Send the report early so that there is time to correct it later", "Leaves the reader to find the mistake"],
-    ]
-  ),
-  concept(
-    {
-      skill: WRITING,
-      topic: 0,
-      prompt: "Which subject line helps a busy depot manager most?",
-      explanation: "It says what is needed, about what and by when, so the manager can act before opening the message.",
-    },
-    [["Please confirm Thursday's stock count by 3 pm today", "Puts the request and the time first"]],
-    [
-      ["Important message regarding an operational matter this week", "Asks for attention without saying why"],
-      ["Stock", "Leaves the reader to open the message to learn anything"],
-      ["Following up on our earlier conversation", "Depends on the reader's memory"],
-    ]
-  ),
+  PIVOT_TABLE,
+  SWAPPED_DIGITS,
+  CHECK_A_REPORT,
+  SUBJECT_LINE,
   concept(
     {
       skill: WRITING,
@@ -198,28 +145,7 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
       ["A template for a report that starts next month", "Works ahead while today waits"],
     ]
   ),
-  concept(
-    {
-      skill: DETAIL,
-      topic: 2,
-      prompt: "The table shows one week at four depots. Which depot most needs a closer look, and why?",
-      code: {
-        language: "plaintext",
-        text: `Depot      Parcels   Late   Late last week
-Pune         2,400     48               46
-Chennai        300     27                6
-Mumbai       5,100    102              110
-Jaipur         900     18               20`,
-      },
-      explanation: "Chennai's late parcels rose from 6 to 27, and that is nine in every hundred. The other depots run at two in every hundred and hardly changed.",
-    },
-    [["Chennai, because its share of late parcels is the highest and rose sharply", "Compares shares and changes, not only totals"]],
-    [
-      ["Mumbai, because it has the largest number of late parcels", "Reads the biggest number without its size"],
-      ["Pune, because its late parcels went up since last week", "Treats a very small change as news"],
-      ["Jaipur, because its late parcels went down since last week and nobody has said why", "Looks into the depot that is improving slightly"],
-    ]
-  ),
+  DEPOT_TABLE,
   concept(
     {
       skill: "Learning the job",
@@ -377,37 +303,7 @@ Jaipur         900     18               20`,
       },
     ]
   ),
-  caseStudy(
-    "entry-operations-lists",
-    "Two lists, one customer",
-    "You are asked to join two customer lists into one before noon: 1,150 names from the old system and 940 from the new one. Many people appear in both, and some are spelled differently, such as \"S. Iyer\" and \"Subha Iyer\". The joined list will be used to post invoices.",
-    [
-      {
-        skill: SHEETS,
-        topic: 0,
-        prompt: "How do you decide which rows are the same customer?",
-        explanation: "A phone number or a tax number belongs to one customer and a name does not. Rows where only the name agrees need a person to look.",
-        options: [
-          ["strongest", "Match on phone or tax number, and list the rows where only the names agree for a check", "Trusts what identifies a customer and shows the doubtful ones"],
-          ["acceptable", "Match on the email address, and leave every row without the same address as a separate customer", "Safe against wrong joins and leaves many doubles"],
-          ["weak", "Remove every row whose name appears twice", "Would drop different people who share a name"],
-          ["harmful", "Join similar names by eye, and mention it only if someone finds a mistake", "Sends invoices to the wrong people and hides why"],
-        ],
-      },
-      {
-        skill: "Asking early",
-        topic: 3,
-        prompt: "At 11:30 am, 60 doubtful rows are left. What do you do?",
-        explanation: "Most of the list is ready and useful now. Handing it over with the doubtful rows kept apart lets the invoices start without risking the sixty.",
-        options: [
-          ["strongest", "Hand over the finished list on time with the 60 rows separate, and say when they will be done", "Delivers what is sure and is open about the rest"],
-          ["acceptable", "Ask now for one more hour to finish all of them", "Warns in time and holds up the part that is ready"],
-          ["weak", "Keep working and hand it over whenever it is finished", "Misses the time without a word"],
-          ["harmful", "Join the 60 quickly on your best guess to be done by noon", "Trades a visible delay for invisible mistakes"],
-        ],
-      },
-    ]
-  ),
+  TWO_LISTS_CASE,
   caseStudy(
     "entry-operations-shift",
     "Two requests at once",
@@ -446,23 +342,5 @@ Jaipur         900     18               20`,
       },
     ]
   ),
-  caseStudy(
-    "entry-operations-feedback",
-    "Your first report comes back",
-    "You worked for two days on your first weekly report. Your lead returns it with eleven comments. Some are about wrong figures, some about wording, and one says \"Not sure this chart helps\". The report goes to the depot managers tomorrow at 10 am.",
-    [
-      {
-        skill: "Learning the job",
-        topic: 3,
-        prompt: "How do you go about it?",
-        explanation: "Wrong figures do the most harm, so they come first. Finding out how they happened is what makes the second report better than the first.",
-        options: [
-          ["strongest", "Correct the figures first and find out how they went wrong, then the wording, then ask about the chart", "Puts the serious things first and learns from them"],
-          ["acceptable", "Work through the eleven comments from top to bottom and send it back", "Gets it done without asking which matter most"],
-          ["weak", "Write a reply to each comment to explain why you did it that way", "Defends the work where it could improve it"],
-          ["harmful", "Correct the wording and leave the figures, since there is little time", "Sends managers numbers you know are wrong"],
-        ],
-      },
-    ]
-  ),
+  FIRST_REPORT_CASE,
 ]);

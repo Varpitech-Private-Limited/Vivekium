@@ -422,9 +422,9 @@ const SECTIONS = { conceptual: "Conceptual questions", case_study: "Case study q
 
 /** Which working area a question bears on, by the skill it reads. The last area of a list takes the rest. */
 const AREA_WORDS: Record<keyof typeof AXES, [Axis, RegExp][]> = {
-  functional_alignment: [["leadership", /lead|people|review|coach|judgement/i], ["execution", /releas|risk|safe|speed|fault|plan|detail|testing/i], ["stakeholders", /speak|across|need|design$|communicat|writing/i], ["depth", /./]],
-  business_match: [["model", /money|value|cost|customer|communicat|need/i], ["stage", /risk|scale|plan|priorit|generated/i], ["sector", /law|information|inventory|logistics|honest|accessib/i], ["agenda", /./]],
-  performance_outcomes: [["impact", /money|value|improv/i], ["delivery", /plan|day|testing|deliver|releas|asking/i], ["scale", /across|lead|people|shared|team/i], ["sustain", /./]],
+  functional_alignment: [["leadership", /lead|people|review|coach|judgement|delegat/i], ["execution", /releas|risk|safe|security|control|speed|fault|plan|detail|test/i], ["stakeholders", /speak|across|need|design$|communicat|clear writing|others|customer|report/i], ["depth", /./]],
+  business_match: [["model", /money|value|cost|customer|communicat|need/i], ["stage", /risk|scale|plan|priorit|generated/i], ["sector", /law|information|inventory|logistics|honest|accessib|control|security/i], ["agenda", /./]],
+  performance_outcomes: [["impact", /money|value|improv/i], ["delivery", /plan|day|test|deliver|releas|asking/i], ["scale", /across|lead|people|shared|team|others|delegat/i], ["sustain", /./]],
 };
 
 /** The paper's note on a choice speaks to its author; the report speaks of the candidate. */
@@ -650,12 +650,16 @@ function stayStated(facts: Facts): Stated[] {
   ];
 }
 
+const CAMERA_OFF: [string, string] = ["Camera stopped", "The camera was off for a time and the assessment waited."];
+const MICROPHONE_OFF: [string, string] = ["Microphone stopped", "The microphone was off for a time and the assessment waited."];
 const SEEN: Record<string, [string, string]> = {
   FULLSCREEN_EXITED: ["Left full screen", "The assessment was not in full screen for a time."],
   WINDOW_FOCUS_LOST: ["Left the assessment window", "Another window or tab was in front for a time."],
   BLOCKED_ACTION_ATTEMPTED: ["Tried a blocked action", "Copying, pasting or a similar action was tried and did not go through."],
-  CAMERA_PERMISSION_LOST: ["Camera switched off", "The camera was off for a time and the assessment waited."],
-  MIC_PERMISSION_LOST: ["Microphone switched off", "The microphone was off for a time and the assessment waited."],
+  CAMERA_PERMISSION_LOST: CAMERA_OFF,
+  CAMERA_STREAM_FAILED: CAMERA_OFF,
+  MIC_PERMISSION_LOST: MICROPHONE_OFF,
+  MIC_STREAM_FAILED: MICROPHONE_OFF,
 };
 
 /** The monitoring of a session taken in the demo, from the events the screen sent. */
@@ -669,7 +673,7 @@ function monitored(application: Application, startedAt: string | null): VHintRep
     status: flagged ? "Flagged for review" : "No flags observed",
     summary: flagged ? "The candidate completed the session. The monitoring recorded something that a person should look at beside the session video." : "The candidate completed the session. It was monitored from start to finish, and nothing was recorded that needs a second look.",
     checks: [
-      { label: "Camera and microphone", status: seen("CAMERA_PERMISSION_LOST", "MIC_PERMISSION_LOST") ? "Off for part of the session" : "Kept for the whole session" },
+      { label: "Camera and microphone", status: noticed.some((event) => [CAMERA_OFF, MICROPHONE_OFF].includes(SEEN[event.type])) ? "Off for part of the session" : "Kept for the whole session" },
       { label: "Tab or window changes", status: seen("WINDOW_FOCUS_LOST", "FULLSCREEN_EXITED") ? "Recorded, see below" : "None recorded" },
       { label: "Blocked actions", status: seen("BLOCKED_ACTION_ATTEMPTED") ? "Recorded, see below" : "None recorded" },
       { label: "Integrity flag", status: flagged ? "Raised for review" : "None raised" },

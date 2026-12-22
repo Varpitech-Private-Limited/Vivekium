@@ -3,6 +3,7 @@
 // order or the length of the options that gives the answer away.
 import { describe, expect, it } from "vitest";
 import type { AnswerPayload } from "@/lib/assessment/contracts";
+import { createSeed } from "@/lib/demo-sim/seed";
 import { DEMO_PAPERS, credit, outcomeOf, paperFor, paperReport, type ChoiceQuestion, type PaperEntry } from "./index";
 
 const papers = Object.values(DEMO_PAPERS);
@@ -16,8 +17,11 @@ const best = (question: PaperEntry): AnswerPayload => {
 describe("the demo papers", () => {
   it.each([
     ["junior-frontend", { conceptual: 15, case_study: 13, coding: 2 }],
+    ["junior-software", { conceptual: 15, case_study: 13, coding: 2 }],
+    ["junior-data", { conceptual: 15, case_study: 15, coding: 0 }],
     ["entry-operations", { conceptual: 15, case_study: 15, coding: 0 }],
     ["managerial-engineering", { conceptual: 10, case_study: 20, coding: 0 }],
+    ["senior-business", { conceptual: 10, case_study: 20, coding: 0 }],
   ])("%s holds the questions its level asks for", (key, wanted) => {
     const { questions } = DEMO_PAPERS[key];
     const count = (section: string) => questions.filter((question) => question.section === section).length;
@@ -27,10 +31,59 @@ describe("the demo papers", () => {
     expect(new Set(questions.map((question) => question.topic)).size).toBe(4);
   });
 
-  it("give the engineering, the other and the senior levels their own paper", () => {
-    expect(paperFor({ family: "engineering" }, "Junior").key).toBe("junior-frontend");
-    expect(paperFor({ family: "data" }, "Entry Level").key).toBe("entry-operations");
-    for (const level of ["Managerial", "Leadership", "CXO"]) expect(paperFor({ family: "finance" }, level).key).toBe("managerial-engineering");
+  it("fit every job in the seed", () => {
+    const { jobs, hiring } = createSeed();
+    expect(Object.fromEntries(jobs.map((job) => [job.title, [hiring.setups[job.id].grade, paperFor(job, hiring.setups[job.id].grade).key]]))).toEqual({
+      "Senior Backend Engineer": ["Managerial", "managerial-engineering"],
+      "Platform Engineer": ["Managerial", "managerial-engineering"],
+      "Site Reliability Engineer": ["Managerial", "managerial-engineering"],
+      "Head of Engineering": ["Leadership", "managerial-engineering"],
+      "Fleet Platform Lead": ["Leadership", "managerial-engineering"],
+      "Frontend Engineer": ["Junior", "junior-frontend"],
+      "QA Engineer": ["Junior", "junior-software"],
+      "Mobile Engineer": ["Junior", "junior-software"],
+      "Data Analyst": ["Junior", "junior-data"],
+      "Graduate Trainee, Operations": ["Entry Level", "entry-operations"],
+      "Operations Planner": ["Junior", "entry-operations"],
+      "Accounts Executive": ["Entry Level", "entry-operations"],
+      "Payroll Specialist": ["Junior", "entry-operations"],
+      "Talent Partner": ["Junior", "entry-operations"],
+      "Enterprise Sales Manager": ["Managerial", "senior-business"],
+      "Customer Support Lead": ["Managerial", "senior-business"],
+      "Finance Controller": ["Managerial", "senior-business"],
+      "HR Business Partner": ["Managerial", "senior-business"],
+      "Chief Financial Officer": ["CXO", "senior-business"],
+    });
+  });
+
+  it.each([
+    ["Python Developer", "Engineering", true],
+    ["Team Lead", "Engineering", true],
+    ["Chief Technology Officer", "Leadership", true],
+    ["Marketing Manager", "Engineering", false],
+    ["Software Sales Manager", "Sales", false],
+    ["Civil Engineer", "Engineering", false],
+    ["Store Manager", "Planning", false],
+    ["Business Analyst", "Engineering", false],
+  ])("a visitor's %s in %s gets the paper of its level and field", (title, department, computing) => {
+    for (const level of ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"]) {
+      const { key, questions } = paperFor({ title, department }, level);
+      const junior = level === "Entry Level" || level === "Junior";
+      expect(questions.some((question) => question.type === "coding"), key).toBe(computing && junior);
+      expect(questions.filter((question) => question.section === "conceptual"), key).toHaveLength(junior ? 15 : 10);
+      if (!junior) expect(key).toBe(computing ? "managerial-engineering" : "senior-business");
+    }
+  });
+
+  it("can each be reached from a demo candidate's open invitation, one of them without projects", () => {
+    const { jobs, hiring, applications, personas, candidates } = createSeed();
+    const people = personas.filter((persona) => persona.portal === "candidate").map((persona) => persona.id);
+    const open = applications.filter((item) => people.includes(item.candidateId) && item.assessment.status === "invited");
+    const keys = open.map((item) => paperFor(jobs.find((job) => job.id === item.jobId)!, hiring.setups[item.jobId].grade).key);
+    expect(new Set(keys)).toEqual(new Set(Object.keys(DEMO_PAPERS)));
+    const projects = open.map((item) => candidates.find((one) => one.id === item.candidateId)!.profile.projects.length);
+    expect(Math.min(...projects)).toBe(0);
+    expect(Math.max(...projects)).toBeGreaterThan(0);
   });
 
   it("give every choice question four options, one key and a reason for each", () => {
