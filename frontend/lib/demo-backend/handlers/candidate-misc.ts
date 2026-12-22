@@ -5,7 +5,7 @@
 import { getState } from "@/lib/demo-sim/store";
 import { findJob } from "@/lib/demo-sim/actions";
 import { blankProfile } from "@/lib/demo-sim/seed";
-import { CHECK_DONE, answerCheck } from "@/lib/demo-sim/hiring";
+import { CHECK_DONE, answerCheck, setupOf } from "@/lib/demo-sim/hiring";
 import { CHECK_ITEMS } from "@/lib/demo-sim/seed-hiring";
 import { EMAIL, findStaff } from "@/lib/demo-sim/workspace";
 import type { Application } from "@/lib/demo-sim/types";
@@ -132,35 +132,48 @@ function teamApplication(linkId: string): Application {
   const member = who?.portal === "company" ? findStaff(state, who.personaId) : undefined;
   const application = state.applications.find((item) => item.id === linkId);
   const job = application && findJob(state, application.jobId);
-  const allowed = who?.portal === "provider" || (member && job?.companyId === member.companyId);
-  if (!application || !allowed) throw refuse(404, "Not found");
+  if (!application || !member || job?.companyId !== member.companyId) throw refuse(404, "Not found");
   return application;
+}
+
+/** A drawn sample session, captioned as one, for every seeded candidate who
+ *  finished: no real person appears in it. */
+const SAMPLE_VIDEO = "/demo/assessment-session.mp4";
+const SAMPLE_SECONDS = 16;
+
+/** The recording in the server's words (services/assessment_video_access.py).
+ *  The candidates list and the player both read it from here. */
+export function videoState(application: Application): { word: string; detail: string; stage: string } {
+  const { status } = application.assessment;
+  if (setupOf(getState(), application.jobId).closedAt && status === "complete") {
+    return { word: "No recording", stage: "missing", detail: "The recording for this assessment has been deleted under the platform's retention and deletion policy." };
+  }
+  if (status === "complete") return { word: "Ready", stage: "ready", detail: "The assessment video is ready to preview." };
+  if (status === "in progress") {
+    return { word: "Processing", stage: "recording", detail: "The recording is still being processed. Check back shortly." };
+  }
+  return { word: "No recording", stage: "missing", detail: "There is no recording yet. The candidate has not finished the assessment." };
 }
 
 function videoAccess(application: Application) {
   const { recording } = readRuntime(application);
-  const blob = recording?.finalizedAt ? recordingBlob(recording) : null;
-  const started = application.assessment.status !== "not invited" && application.assessment.turns.length > 0;
-  const ready = Boolean(blob);
+  const { word, detail, stage } = videoState(application);
+  const ready = word === "Ready";
+  const own = recordingBlob(recording);
   const downloadable = ready && application.assessment.reportDownload;
+  const started = ["in progress", "complete"].includes(application.assessment.status);
   return {
     job_candidate_link_id: application.id,
-    recording_id: recording?.id ?? null,
+    recording_id: started ? recording?.id ?? `recording-${application.id}` : null,
     assessment_mode: started ? "conversational" : null,
     assessment_mode_label: started ? "Conversational" : "Not started",
-    video_status: ready ? "Ready" : recording && !recording.finalizedAt ? "Processing" : "No recording",
-    video_status_detail: ready
-      ? "The session recording is ready to watch."
-      : recording?.finalizedAt
-        ? "The demo keeps a session recording only in the browser tab that recorded it, so it cannot be played here."
-        : recording
-          ? "The assessment is still being recorded."
-          : "No session recording was made for this assessment in the demo.",
-    video_stage: ready ? "ready" : recording && !recording.finalizedAt ? "recording" : "missing",
-    video_stage_detail: ready ? "Ready to play." : "Nothing to play yet.",
+    video_status: word,
+    video_status_detail: detail,
+    video_stage: stage,
+    video_stage_detail: detail,
     last_reported_at: recording?.finalizedAt ?? recording?.startedAt ?? null,
-    duration_seconds: null,
-    compressed_size_bytes: blob?.size ?? null,
+    duration_seconds: ready && !own ? SAMPLE_SECONDS : null,
+    compressed_size_bytes: own?.size ?? null,
     preview_available: ready,
     download_available: downloadable,
     download_blocked_reason: ready && !downloadable ? "The candidate has not consented to the recording being downloaded for this job." : null,
@@ -175,8 +188,13 @@ function delivery(linkId: string, disposition: "inline" | "attachment") {
   const access = videoAccess(application);
   if (!access.preview_available) throw refuse(409, access.video_status_detail);
   if (disposition === "attachment" && !access.download_available) throw refuse(403, access.download_blocked_reason ?? "Download is not available.");
-  const blob = recordingBlob(readRuntime(application).recording) as Blob;
-  return { url: URL.createObjectURL(blob), expires_in_seconds: 300, disposition, filename: disposition === "attachment" ? `assessment-${linkId}.webm` : null };
+  const own = recordingBlob(readRuntime(application).recording);
+  return {
+    url: own ? URL.createObjectURL(own) : SAMPLE_VIDEO,
+    expires_in_seconds: 300,
+    disposition,
+    filename: disposition === "attachment" ? `assessment-${linkId}.${own ? "webm" : "mp4"}` : null,
+  };
 }
 
 route("POST", "/videos/links/:id/preview", ({ params }) => delivery(params.id, "inline"));

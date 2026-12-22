@@ -24,7 +24,7 @@ points at a different resume than the one that was read.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -158,10 +158,12 @@ def pre_grade_word(status: str | None, pre_score: float | None) -> str | None:
 
 @dataclass(frozen=True)
 class JobSkillsView:
-    """The job's current skill names by id and its current contract digest."""
+    """The job's current skill names by id, which list each skill is on
+    (`must_have` or `nice_to_have`), and the current contract digest."""
 
     names: Mapping[str, str]
     digest: str
+    groups: Mapping[str, str] = field(default_factory=dict)
 
 
 async def job_skills_view(db: AsyncSession, job_id: uuid.UUID) -> JobSkillsView:
@@ -171,6 +173,11 @@ async def job_skills_view(db: AsyncSession, job_id: uuid.UUID) -> JobSkillsView:
     return JobSkillsView(
         names={str(skill.id): skill.name for skill in contract.skills},
         digest=contract.digest,
+        groups={
+            str(skill.id): skill.bucket
+            for skill in contract.skills
+            if skill.bucket != assessment_contract.BUCKET_BEHAVIOURAL
+        },
     )
 
 
@@ -186,8 +193,12 @@ def _tag_text(tag: Mapping[str, Any], names: Mapping[str, str]) -> str | None:
     return text.strip() or None
 
 
-def evidence_tags(tags_json: Any, names: Mapping[str, str]) -> list[dict[str, Any]]:
-    """The stored tags as `{text, polarity, shown_in_row}`, positives first.
+def evidence_tags(
+    tags_json: Any, names: Mapping[str, str], groups: Mapping[str, str] | None = None
+) -> list[dict[str, Any]]:
+    """The stored tags as `{text, polarity, skill_group, shown_in_row}`,
+    positives first. `skill_group` is the list the skill is on now, and None
+    for a tag that is not one of the job's skills.
 
     A skill tag's text is the skill's CURRENT name. A tag whose skill is no
     longer on the job is dropped rather than shown under a name nobody can find
@@ -206,14 +217,32 @@ def evidence_tags(tags_json: Any, names: Mapping[str, str]) -> list[dict[str, An
         if not text:
             continue
         polarity = tag.get("polarity")
+        shown = {
+            "text": text,
+            "polarity": polarity,
+            "skill_group": (groups or {}).get(str(tag.get("skill_id"))),
+        }
         if polarity == config.POLARITY_POSITIVE:
-            positives.append({"text": text, "polarity": polarity})
+            if tag.get("project_evidence") and not tag.get("quote"):
+                shown["source"] = "project"
+            positives.append(shown)
         elif polarity == config.POLARITY_NEGATIVE:
-            negatives.append({"text": text, "polarity": polarity})
+            negatives.append(shown)
     ordered = positives + negatives
     for index, tag in enumerate(ordered):
         tag["shown_in_row"] = index < config.MAX_TAGS_SHOWN_IN_ROW
     return ordered
+
+
+def project_line(tags_json: Any, names: Mapping[str, str]) -> str | None:
+    """Which skills the candidate's projects show, kept apart from the resume."""
+    shown = _dedupe(
+        text
+        for tag in (tags_json if isinstance(tags_json, list) else [])
+        if isinstance(tag, Mapping) and tag.get("project_evidence")
+        and (text := _tag_text(tag, names))
+    )
+    return f"Projects: {_join(shown)}, seen in the project files the candidate added." if shown else None
 
 
 # ── Provenance ───────────────────────────────────────────────────────────────
@@ -296,6 +325,7 @@ def provenance_words(
     weight_pct: int | float,
     applied: bool,
     stale_lines: Sequence[str] = (),
+    projects: str | None = None,
 ) -> list[str]:
     """Where this row's grade came from, as plain sentences. No number, no
     part name, no weight: the ratio is a word and the parts are "skills",
@@ -317,6 +347,8 @@ def provenance_words(
 
     if status == config.STATUS_SCORED:
         lines.append(_resume_check_line(record))
+        if projects:
+            lines.append(projects)
         lines.append(_answers_line(record, applied=applied))
         if record.get("last_attempt_failed"):
             lines.append(LINE_LAST_ATTEMPT_FAILED)
@@ -355,7 +387,7 @@ def ai_match_fields(
         "ai_match_label": label,
         "ai_match_status_word": None if label is not None else status_word(status),
         "evidence_tags": (
-            evidence_tags(row.get("evidence_tags_json"), view.names)
+            evidence_tags(row.get("evidence_tags_json"), view.names, view.groups)
             if status == config.STATUS_SCORED
             else []
         ),
@@ -368,6 +400,7 @@ def ai_match_fields(
             weight_pct=weight_pct,
             applied=applicant_label(pipeline_status, row.get("source_type")) is None,
             stale_lines=stale_lines,
+            projects=project_line(row.get("evidence_tags_json"), view.names),
         ),
         "ai_match_stale": stale,
     }
@@ -412,6 +445,7 @@ def ai_score_summary(link: Any, view: JobSkillsView) -> dict[str, Any]:
             )
             is None,
             stale_lines=stale_lines,
+            projects=project_line(getattr(link, "evidence_tags_json", None), view.names),
         ),
     }
 

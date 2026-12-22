@@ -106,7 +106,11 @@ const OMITTED: Record<string, string[]> = {
     "This page will grow as client relationships and approved stories are established.",
     "Client stories and case studies can be added as engagements are established and publication is authorised.",
   ],
-  login: ["Secure access"],
+  login: [
+    "Secure access",
+    // Two ways in, Company and Candidate; staff have their own address (owner, 2026-12-23).
+    "Varpitech", "Access for Varpitech's internal team and authorised administrators.", "Client",
+  ],
   // The word PLAN above each plan's name.
   pricing: ["PLAN"],
 };

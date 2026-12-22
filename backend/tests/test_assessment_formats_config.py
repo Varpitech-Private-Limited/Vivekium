@@ -64,7 +64,12 @@ def test_every_scalar_field_reads_its_own_setting() -> None:
         assert getattr(config, field) == getattr(settings, f"assessment_{field}"), field
 
 
-@pytest.mark.parametrize("question_type", types.QUESTION_TYPES)
+def test_only_the_case_question_has_no_clock_of_its_own() -> None:
+    """A case question is asked only in the paper, which has one clock for all."""
+    assert set(types.QUESTION_TYPES) - set(TIME_SETTING) == {types.CASE_SINGLE}
+
+
+@pytest.mark.parametrize("question_type", list(TIME_SETTING))
 def test_every_format_has_a_family_time_and_a_weight_from_settings(question_type) -> None:
     settings = get_settings()
     config = format_config.get_config()

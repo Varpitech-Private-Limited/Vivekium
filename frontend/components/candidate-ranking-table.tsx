@@ -3,19 +3,12 @@
 // The candidate table. Lives on the Candidates page (owner, 2026-12-21), for
 // the job chosen in that page's selector.
 //
-// Columns (owner walkthrough, 2026-12-21):
-//   [tick] | Candidate (name, reference, source) | AI Match | CTC Match |
-//   Notice Period | Education | BGV Status | Status | Resume |
-//   Reports (V-HINT Analysis, Q&A, Validation, Candidate Evidence) |
-//   Actions (Review, Integrity review, Decision)
-//
-// Fixed widths from one list (`COLUMN_WIDTHS`), so headers sit over their
-// cells; text wraps inside a cell instead of widening the table; the header
-// is sticky inside the table's own scroll box; below `md` each row stacks
-// into a card whose cells name their column. Source sits under the name
-// because "who is this and where did they come from" is one question. The
-// server's ordering sentence is no longer shown above the table (owner: the
-// line read as noise); the order itself is unchanged.
+// ONE ROW IS ONE LINE. Every column has a real width (`columnsFor`), nothing
+// wraps, and what does not fit is cut short with its full text in the title
+// and in the details that open under the row. The table is wider than most
+// screens on purpose: it scrolls sideways inside its own box while the tick
+// box and the candidate stay pinned, and the page itself never moves. Below
+// `lg` each candidate is a card instead.
 //
 // Two rules this component exists to honour:
 //   * NO NUMBERS. Every rating is a word label supplied by the backend; this
@@ -27,14 +20,15 @@
 
 import * as React from "react";
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
   FileSearch,
-  FileText,
   Mail,
   MessageSquareText,
   MessagesSquare,
+  ScanSearch,
   Share2,
   ShieldCheck,
   Users,
@@ -47,22 +41,21 @@ import type {
   RankedCandidatesResponse,
   ReviewProfileResponse,
 } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/page-primitives";
 import { BandLegend, RatingLabel } from "@/components/rating-label";
 import { AiMatchDialog } from "@/components/ai-match-dialog";
-import { EvidenceTags } from "@/components/evidence-tags";
 import { ProcurementBadge } from "@/components/procurement-badge";
 import { StageBadge, StatusActions } from "@/components/pipeline-status";
-import { resumeTabUrl } from "@/components/resume-viewer";
 import {
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  CandidateDetails,
+  RowActions,
+  SkillLine,
+  type RowHandlers,
+} from "@/components/candidate-dashboard/candidate-row";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { CandidateTeamReviewModal } from "@/components/candidate-team-review-modal";
 import {
   Dialog,
@@ -89,32 +82,112 @@ export interface CandidateFilters {
   search?: string;
 }
 
-/**
- * The column widths, ONE list read by the `<colgroup>` and nothing else, so
- * every header sits over its cells. `table-fixed` makes the browser honour
- * them; text wraps inside a cell instead of widening the table.
- */
-const COLUMN_WIDTHS = {
-  select: "w-10",
-  candidate: "w-[15%]",
-  ai_match: "w-[16%]",
-  ctc: "w-[8%]",
-  notice: "w-[8%]",
-  education: "w-[8%]",
-  bgv: "w-[8%]",
-  status: "w-[9%]",
-  resume: "w-[8%]",
-  reports: "w-[11%]",
-  actions: "w-[10%]",
-} as const;
+interface Column {
+  key: string;
+  label: string;
+  /** Pixels. The last column has none and takes what is left over. */
+  width: number;
+}
 
-/** At narrow widths a row becomes a card: every cell is a block that names
- *  its own column, so no field is dropped and nothing scrolls sideways. */
-/** A row action: wraps its label rather than widening the column. */
-const ROW_ACTION = "h-auto min-h-8 justify-start gap-1 whitespace-normal py-1 text-left";
+/** The columns, ONE list for the widths and the headers, so every header sits
+ *  over its cells. Actions come before the comparison columns: they are what a
+ *  row is opened for, and must be in view without scrolling at desktop width. */
+function columnsFor({ selectable, decides }: { selectable: boolean; decides: boolean }): Column[] {
+  return [
+    ...(selectable ? [{ key: "select", label: "", width: SELECT_WIDTH }] : []),
+    { key: "candidate", label: "Candidate", width: CANDIDATE_WIDTH },
+    { key: "ai_match", label: "AI Match", width: 140 },
+    { key: "status", label: "Status", width: 112 },
+    { key: "actions", label: "Actions", width: 384 },
+    ...(decides ? [{ key: "decision", label: "Decision", width: 232 }] : []),
+    { key: "must", label: "Must-have", width: 224 },
+    { key: "nice", label: "Nice-to-have", width: 204 },
+    { key: "ctc", label: "CTC Match", width: 128 },
+    { key: "notice", label: "Notice Period", width: 140 },
+    { key: "education", label: "Education", width: 124 },
+    { key: "bgv", label: "Background Check", width: 168 },
+    { key: "source", label: "Source", width: 200 },
+  ];
+}
 
-const STACKED_CELL =
-  "max-md:flex max-md:gap-3 max-md:px-0 max-md:py-1.5 max-md:before:w-32 max-md:before:shrink-0 max-md:before:font-semibold max-md:before:content-[attr(data-label)]";
+const SELECT_WIDTH = 44;
+const CANDIDATE_WIDTH = 236;
+
+/** Cells paint their own background: the pinned ones must hide what scrolls
+ *  under them, and one rule for all keeps a hovered row one colour. */
+const CELL =
+  "h-14 border-b border-border bg-surface px-3 py-1.5 align-middle group-hover:bg-secondary group-data-[state=selected]:bg-brand-100";
+const HEAD =
+  "h-10 whitespace-nowrap border-b border-border bg-secondary px-3 text-left align-middle text-table-head font-semibold uppercase";
+const PINNED = "sticky z-10";
+const PINNED_EDGE = "border-r";
+
+const NARROW = "(max-width: 1023px)";
+
+/** Whether the screen is too narrow for the pinned columns: cards instead. */
+function useIsNarrow(): boolean {
+  return React.useSyncExternalStore(
+    (changed) => {
+      const query = window.matchMedia?.(NARROW);
+      query?.addEventListener("change", changed);
+      return () => query?.removeEventListener("change", changed);
+    },
+    () => window.matchMedia?.(NARROW)?.matches ?? false,
+    () => false,
+  );
+}
+
+/** Which way the box can still scroll sideways. */
+function useSideways(box: React.RefObject<HTMLDivElement>, shown: boolean) {
+  const [more, setMore] = React.useState({ left: false, right: false });
+  const measure = React.useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore((now) => (now.left === left && now.right === right ? now : { left, right }));
+  }, [box]);
+  React.useEffect(() => {
+    measure();
+    if (!shown || !box.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, [box, measure, shown]);
+  return { more, measure };
+}
+
+/** A small set of choices, one pressed. */
+function Choices<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: ReadonlyArray<readonly [T, string]>;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap rounded-lg border border-border p-0.5">
+      {options.map(([option, text]) => (
+        <button
+          key={option}
+          type="button"
+          aria-pressed={value === option}
+          onClick={() => onChange(option)}
+          className={cn(
+            "whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            value === option ? "bg-primary text-primary-foreground" : "hover:bg-brand-100/60",
+          )}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function ValidationAnswersModal({
   row,
@@ -179,53 +252,8 @@ function ValidationAnswersModal({
   );
 }
 
-/**
- * Column 6, Resume Link: a direct tap that opens the resume in a NEW TAB.
- *
- * An anchor rather than a button with an onClick, and that is the change
- * rather than an implementation detail of it. This used to set state and open
- * an in-app dialog, and the brief asks for a tab: a recruiter reading a
- * resume wants it beside the table, not on top of it, and a real link is what
- * gives them middle-click, "open in new window" and a back button.
- *
- * `rel="noopener"` because a tab opened with target="_blank" can otherwise
- * reach back through `window.opener`. The href is the authorized proxy route
- * (see `resumeTabUrl`), never a storage URL: the payload no longer carries
- * one, and `has_resume` is the flag that decides whether there is anything to
- * open.
- */
-function ResumeLinkCell({ row }: { row: RankedCandidate }) {
-  const href = row.has_resume
-    ? resumeTabUrl({
-        profileId: row.profile_id,
-        resumeFileName: row.resume_filename,
-        resumeMimeType: row.resume_mime_type,
-      })
-    : null;
-  if (!href) {
-    return (
-      <Button variant="outline" size="sm" disabled title="No resume on file">
-        None
-      </Button>
-    );
-  }
-  return (
-    <Button asChild variant="outline" size="sm">
-      <a href={href} target="_blank" rel="noopener" title="View resume">
-        View Resume
-      </a>
-    </Button>
-  );
-}
-
-/**
- * Column 2, AI Match. Everything in it is the server's: the grade word (or
- * the status word when there is no grade), the tags it flagged `shown_in_row`,
- * and whether the check is out of date. The cell adds no word of its own
- * beyond two fixed prompts ("Out of date", "More in Details"), and neither is
- * a number: the count of hidden tags is deliberately NOT shown, because "+3"
- * beside a grade reads as a score.
- */
+/** The grade as a chip that opens the evidence behind it, or the server's word
+ *  when there is no grade. */
 function AiMatchCell({
   row,
   onOpen,
@@ -233,33 +261,70 @@ function AiMatchCell({
   row: RankedCandidate;
   onOpen: (row: RankedCandidate) => void;
 }) {
-  const rowTags = row.evidence_tags.filter((tag) => tag.shown_in_row);
-  const hasMore = rowTags.length < row.evidence_tags.length;
   return (
-    <div className="flex flex-col items-start gap-1.5" data-testid="ai-match-cell">
-      {row.ai_match_label ? (
-        <RatingLabel label={row.ai_match_label} />
-      ) : row.ai_match_status_word ? (
-        <span className="text-xs font-medium">{row.ai_match_status_word}</span>
-      ) : null}
+    <div data-testid="ai-match-cell" className="flex min-w-0 flex-col items-start">
+      <button
+        type="button"
+        aria-label={`AI Match details for ${row.full_name}`}
+        title="Open the evidence behind this grade"
+        onClick={() => onOpen(row)}
+        className="inline-flex max-w-full items-center gap-1 rounded text-xs font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
+      >
+        {row.ai_match_label ? (
+          <RatingLabel label={row.ai_match_label} className="whitespace-nowrap" />
+        ) : (
+          <span className="whitespace-nowrap">{row.ai_match_status_word ?? "Not checked yet"}</span>
+        )}
+        <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      </button>
       {row.ai_match_stale ? (
-        <span className="text-xs" title="Run AI Matching to refresh this check">
+        <span className="block text-xs" title="Run AI matching to refresh this check">
           Out of date
         </span>
       ) : null}
-      <EvidenceTags tags={rowTags} />
-      {hasMore ? <span className="text-xs">More in Details</span> : null}
-      <Button
-        variant="outline"
-        size="sm"
-        className="gap-1.5"
-        aria-label={`AI Match details for ${row.full_name}`}
-        onClick={() => onOpen(row)}
-      >
-        <FileSearch className="h-3.5 w-3.5" aria-hidden="true" />
-        Details
-      </Button>
     </div>
+  );
+}
+
+/** Who this is: the name, the reference and whether they are new. */
+function CandidateName({ row }: { row: RankedCandidate }) {
+  return (
+    <div className="min-w-0 flex-1">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span
+          data-candidate-name
+          title={row.full_name}
+          className="font-medium max-lg:text-base max-lg:leading-snug lg:truncate"
+        >
+          {row.full_name}
+        </span>
+        {row.is_new_candidate ? (
+          <span data-chip className="shrink-0 rounded border border-border bg-muted px-1.5 text-chip font-semibold">
+            New
+          </span>
+        ) : null}
+      </div>
+      {/* COMPANY-JOB-CANDIDATE, monospace so codes line up and can be compared
+          by eye. A label, never a permission. */}
+      {row.reference_code ? (
+        <span
+          data-reference-code
+          className="block select-all truncate type-ref"
+          title={row.reference_code}
+        >
+          {row.reference_code}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** One short word from the server on one line. */
+function Word({ children }: { children: string }) {
+  return (
+    <span className="block truncate text-xs" title={children}>
+      {children}
+    </span>
   );
 }
 
@@ -269,6 +334,10 @@ export function CandidateRankingTable({
   onOpenTranscript,
   onOpenEvidence,
   onOpenIntegrity,
+  onOpenVideo,
+  onOpenMessages,
+  onOpenBackgroundCheck,
+  canDownloadReport = false,
   onEmail,
   onSelectionChange,
   canMoveTo,
@@ -295,6 +364,15 @@ export function CandidateRankingTable({
   /** Open the stage and integrity disposition panel. Omit to hide it
    *  (caller lacks integrity_disposition). */
   onOpenIntegrity?: (row: RankedCandidate) => void;
+  /** Open the recording's player. Omit to hide it (caller lacks
+   *  view_detailed_analysis). */
+  onOpenVideo?: (row: RankedCandidate) => void;
+  /** Omit to hide it (caller lacks view_candidate_communication). */
+  onOpenMessages?: (row: RankedCandidate) => void;
+  /** Omit to hide it (caller lacks view_bgv). */
+  onOpenBackgroundCheck?: (row: RankedCandidate) => void;
+  /** Whether the caller may save the report as a PDF. */
+  canDownloadReport?: boolean;
   /** Omit to hide the email action (caller lacks send_outreach). */
   onEmail?: (rows: RankedCandidate[]) => void;
   /** Which stages the caller may move somebody to on this job. Omit to hide
@@ -304,7 +382,7 @@ export function CandidateRankingTable({
   canOpenResume?: boolean;
   /** Share a candidate with a colleague. Omit to hide it. */
   onShare?: (row: RankedCandidate) => void;
-  /** Show the Team review column (caller has add_team_review_remark): an
+  /** Offer Team review in the row's menu (caller has add_team_review_remark): an
    *  opinion on the panel, which is not the same authority as deciding. */
   canReview?: boolean;
   /** Notified whenever the tick-box selection changes, so the job page can
@@ -340,6 +418,8 @@ export function CandidateRankingTable({
   const [aiMatchRow, setAiMatchRow] = React.useState<RankedCandidate | null>(null);
   const [teamReviewRow, setTeamReviewRow] = React.useState<RankedCandidate | null>(null);
   const [validationRow, setValidationRow] = React.useState<RankedCandidate | null>(null);
+  // The one row whose details are open under it.
+  const [openLink, setOpenLink] = React.useState<string | null>(null);
 
   // Changing a filter changes what page 1 even means, so go back. Done while
   // rendering, so the old page number is never asked of the new filter.
@@ -403,13 +483,15 @@ export function CandidateRankingTable({
     });
 
   const allOnPageSelected = rows.length > 0 && rows.every((r) => selected.has(r.link_id));
-  // Keep the empty-state cell spanning the WHOLE table as columns come and go
-  // with the caller's capabilities, a hardcoded span leaves a ragged row.
   const selectable = Boolean(onEmail || onSelectionChange);
-  const hasActions = canReview || Boolean(canMoveTo || onOpenIntegrity || onShare);
-  // Candidate, AI Match, CTC Match, Notice Period, Education, BGV Status,
-  // Status, Resume, Reports; then the tick box and the actions when present.
-  const columnCount = 9 + (selectable ? 1 : 0) + (hasActions ? 1 : 0);
+  const columns = columnsFor({ selectable, decides: Boolean(canMoveTo) });
+  const tableWidth = columns.reduce((sum, column) => sum + column.width, 0);
+  const narrow = useIsNarrow();
+  const box = React.useRef<HTMLDivElement>(null);
+  const showTable = !narrow && (rows.length > 0 || loading);
+  const { more, measure } = useSideways(box, showTable);
+  const scrollBy = (direction: 1 | -1) =>
+    box.current?.scrollBy({ left: direction * box.current.clientWidth * 0.6, behavior: "smooth" });
   const selectedRows = rows.filter((r) => selected.has(r.link_id));
 
   /**
@@ -444,6 +526,70 @@ export function CandidateRankingTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey]);
 
+  const handlers: RowHandlers = {
+    canOpenResume,
+    onOpenReport,
+    canDownloadReport,
+    onOpenVideo,
+    menu: [
+      { label: "Questions and answers", icon: MessagesSquare, open: onOpenTranscript },
+      { label: "Candidate evidence", icon: FileSearch, open: onOpenEvidence },
+      // The application form's questionnaire (spec 29), not the assessment's.
+      { label: "Validation answers", icon: ClipboardList, open: setValidationRow },
+      { label: "Messages", icon: Mail, open: onOpenMessages },
+      { label: "Background check", icon: ScanSearch, open: onOpenBackgroundCheck },
+      { label: "Team review", icon: MessageSquareText, open: canReview ? setTeamReviewRow : undefined },
+      { label: "Integrity review", icon: ShieldCheck, open: onOpenIntegrity },
+      { label: "Share", icon: Share2, open: onShare },
+    ].flatMap(({ open, ...item }) => (open ? [{ ...item, open }] : [])),
+  };
+  const filtered = Boolean(
+    aiMatch || sourceType || stageFilter || search || profileAge !== "all" || arrival !== "all",
+  );
+
+  const selectBox = (row: RankedCandidate) => (
+    <input
+      type="checkbox"
+      aria-label={`Select ${row.full_name}`}
+      className="block h-4 w-4 accent-foreground max-lg:h-5 max-lg:w-5"
+      checked={selected.has(row.link_id)}
+      onChange={() => toggle(row.link_id)}
+    />
+  );
+  const detailsButton = (row: RankedCandidate, className: string, words?: boolean) => {
+    const open = openLink === row.link_id;
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        className={className}
+        aria-expanded={open}
+        aria-label={`${open ? "Hide" : "Show"} details for ${row.full_name}`}
+        onClick={() => setOpenLink(open ? null : row.link_id)}
+      >
+        <ChevronDown
+          aria-hidden="true"
+          className={cn("transition-transform motion-reduce:transition-none", !open && "-rotate-90")}
+        />
+        {words ? (open ? "Hide details" : "Show details") : null}
+      </Button>
+    );
+  };
+  const decision = (row: RankedCandidate) =>
+    canMoveTo ? (
+      <div className="flex items-center gap-1.5 whitespace-nowrap max-lg:flex-wrap lg:[&>button]:h-8">
+        <StatusActions
+          linkId={row.link_id}
+          status={row.status}
+          allowed={row.allowed_transitions ?? []}
+          options={row.allowed_transition_options ?? []}
+          candidateName={row.full_name}
+          canMoveTo={canMoveTo}
+          onChanged={reload}
+        />
+      </div>
+    ) : null;
+
   return (
     <section aria-label="Candidate ranking">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -459,7 +605,7 @@ export function CandidateRankingTable({
           ) : loadError ? (
             "Candidates could not be loaded."
           ) : (
-            "No candidates have applied to this job yet."
+            "No candidates to show."
           )}
         </p>
         <div className="flex flex-wrap items-center gap-2">
@@ -468,71 +614,60 @@ export function CandidateRankingTable({
               before the first assessment round the whole pool is one list and
               a permanently-empty tab would be furniture. */}
           {newCandidateCount > 0 || arrival !== "all" ? (
-            <div
-              role="group"
-              aria-label="Filter by whether the candidate has been considered"
-              className="inline-flex rounded-lg border border-border p-0.5"
-            >
-              {(
-                [
-                  ["all", "Everyone"],
-                  ["new", `New candidates (${newCandidateCount})`],
-                  ["considered", "Already considered"],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={arrival === value}
-                  onClick={() => setArrival(value)}
-                  className={
-                    "rounded-md px-3 py-1.5 text-xs font-medium transition-colors " +
-                    (arrival === value
-                      ? "bg-brand-100 text-accent-foreground"
-                      : "hover:bg-brand-100/60")
-                  }
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Choices
+              label="Filter by whether the candidate has been considered"
+              value={arrival}
+              onChange={setArrival}
+              options={[
+                ["all", "Everyone"],
+                ["new", `New candidates (${newCandidateCount})`],
+                ["considered", "Already considered"],
+              ]}
+            />
           ) : null}
           {/* Old Profiles / New Profiles. Filtering only: an Old Profile is
               ranked, opened and assessed exactly like a new one, so this
               narrows the view and never restricts what can be done with a row. */}
-          <div
-            role="group"
-            aria-label="Filter by when the candidate applied"
-            className="inline-flex rounded-lg border border-border p-0.5"
-          >
-            {(
-              [
-                ["all", "All"],
-                ["new", "New Profiles"],
-                ["old", "Old Profiles"],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={profileAge === value}
-                onClick={() => setProfileAge(value)}
-                className={
-                  "rounded-md px-3 py-1.5 text-xs font-medium transition-colors " +
-                  (profileAge === value
-                    ? "bg-brand-100 text-accent-foreground"
-                    : "hover:bg-brand-100/60")
-                }
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <Choices
+            label="Filter by when the candidate applied"
+            value={profileAge}
+            onChange={setProfileAge}
+            options={[
+              ["all", "All"],
+              ["new", "New Profiles"],
+              ["old", "Old Profiles"],
+            ]}
+          />
           {onEmail && selectedRows.length > 0 ? (
             <Button size="sm" className="gap-1.5" onClick={() => onEmail(selectedRows)}>
               <Mail className="h-4 w-4" />
               Email {selectedRows.length} selected
             </Button>
+          ) : null}
+          {showTable && (more.left || more.right) ? (
+            <div role="group" aria-label="Scroll the table sideways" className="flex items-center gap-1">
+              <span className="text-xs font-medium">More columns</span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 w-8 px-0"
+                aria-label="Show earlier columns"
+                disabled={!more.left}
+                onClick={() => scrollBy(-1)}
+              >
+                <ChevronLeft aria-hidden="true" />
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 w-8 px-0"
+                aria-label="Show later columns"
+                disabled={!more.right}
+                onClick={() => scrollBy(1)}
+              >
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            </div>
           ) : null}
         </div>
       </div>
@@ -543,341 +678,213 @@ export function CandidateRankingTable({
         </p>
       ) : null}
 
-      {/* Its own scroll box, so the sticky header pins while a long list
-          scrolls. No minimum width: at desktop widths every column fits and
-          text wraps inside its cell; below `md` each row stacks into a card. */}
-      <div
-        role="region"
-        aria-label="Candidate table"
-        tabIndex={0}
-        className="max-h-[75vh] overflow-y-auto rounded-xl border border-border bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <table
-          aria-label="Candidate ranking"
-          className="w-full table-fixed text-table [font-variant-numeric:tabular-nums] max-md:block"
-        >
-          <colgroup className="max-md:hidden">
-            {selectable ? <col className={COLUMN_WIDTHS.select} /> : null}
-            <col className={COLUMN_WIDTHS.candidate} />
-            <col className={COLUMN_WIDTHS.ai_match} />
-            <col className={COLUMN_WIDTHS.ctc} />
-            <col className={COLUMN_WIDTHS.notice} />
-            <col className={COLUMN_WIDTHS.education} />
-            <col className={COLUMN_WIDTHS.bgv} />
-            <col className={COLUMN_WIDTHS.status} />
-            <col className={COLUMN_WIDTHS.resume} />
-            <col className={COLUMN_WIDTHS.reports} />
-            {hasActions ? <col className={COLUMN_WIDTHS.actions} /> : null}
-          </colgroup>
-          <TableHeader className="bg-secondary max-md:sr-only">
-            <TableRow className="hover:bg-transparent">
-              {selectable ? (
-                <TableHead className="px-3 align-bottom">
-                  <input
-                    type="checkbox"
-                    aria-label="Select all candidates on this page"
-                    className="h-4 w-4 accent-foreground"
-                    checked={allOnPageSelected}
-                    onChange={() =>
-                      setSelected(
-                        allOnPageSelected
-                          ? new Set()
-                          : new Set(rows.map((r) => r.link_id))
-                      )
-                    }
-                  />
-                </TableHead>
-              ) : null}
-              {[
-                "Candidate",
-                "AI Match",
-                "CTC Match",
-                "Notice Period",
-                "Education",
-                "BGV Status",
-                "Status",
-                "Resume",
-                "Reports",
-                ...(hasActions ? ["Actions"] : []),
-              ].map((label) => (
-                <TableHead
-                  key={label}
-                  className="h-auto whitespace-normal break-words px-3 py-3 align-bottom leading-snug"
-                >
-                  {label}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody className="max-md:block">
-            {loading && rows.length === 0 ? (
-              // Skeleton rows, not a spinner. The table's height stays put
-              // while the page loads, so nothing below it jumps.
-              Array.from({ length: 6 }).map((_, index) => (
-                <TableRow key={`skeleton-${index}`} aria-hidden="true">
-                  {Array.from({ length: columnCount }).map((__, cell) => (
-                    <TableCell key={cell} className="py-4">
-                      <Skeleton className="h-4 w-full rounded" />
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
-            ) : rows.length === 0 ? (
-              <TableRow className="max-md:block">
-                {/* Inside the cell, not instead of the table: the column
-                    headers name what will arrive. */}
-                <TableCell colSpan={columnCount} className="p-0 max-md:block">
-                  {loadError ? (
-                    <ErrorState
-                      title="Could not load candidates"
-                      description={loadError}
-                      className="rounded-none border-0"
-                      action={
-                        <Button variant="outline" onClick={() => void load()}>
-                          Try again
-                        </Button>
-                      }
+      <TooltipProvider delayDuration={200}>
+        {showTable ? (
+          <div className="relative overflow-hidden rounded-xl border border-border bg-surface">
+            {/* `relative` keeps the screen reader words inside the box: they
+                are absolutely placed, and would otherwise stretch the page. */}
+            <div
+              ref={box}
+              role="region"
+              aria-label="Candidate table"
+              tabIndex={0}
+              onScroll={measure}
+              // Keyboard focus never lands underneath the pinned columns.
+              style={{ scrollPaddingLeft: CANDIDATE_WIDTH + (selectable ? SELECT_WIDTH : 0) }}
+              className="relative scroll-pt-12 max-h-[75vh] overflow-auto rounded-xl [container-type:inline-size] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <table
+                aria-label="Candidate ranking"
+                style={{ width: `max(100%, ${tableWidth}px)` }}
+                className="table-fixed border-separate border-spacing-0 text-table [font-variant-numeric:tabular-nums]"
+              >
+                <colgroup>
+                  {columns.map((column, index) => (
+                    <col
+                      key={column.key}
+                      style={index === columns.length - 1 ? undefined : { width: column.width }}
                     />
-                  ) : (
-                    <EmptyState
-                      icon={Users}
-                      title={
-                        aiMatch || sourceType || stageFilter
-                          ? "No candidates match these filters"
-                          : "No candidates yet"
-                      }
-                      description={
-                        aiMatch || sourceType || stageFilter
-                          ? "Clear a filter to see more of this job's candidates."
-                          : "Applications appear here as they arrive."
-                      }
-                      className="border-0"
-                    />
-                  )}
-                </TableCell>
-              </TableRow>
-            ) : (
-              rows.map((row) => (
-                <TableRow
-                  key={row.link_id}
-                  data-state={selected.has(row.link_id) ? "selected" : undefined}
-                  className="align-top max-md:block max-md:px-4 max-md:py-3"
-                >
-                  {selectable ? (
-                    <TableCell className="px-3 pt-4 max-md:block max-md:px-0">
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${row.full_name}`}
-                        className="h-4 w-4 accent-foreground"
-                        checked={selected.has(row.link_id)}
-                        onChange={() => toggle(row.link_id)}
-                      />
-                    </TableCell>
-                  ) : null}
-                  <TableCell
-                    data-label="Candidate"
-                    className={`break-words px-3 pt-4 align-top font-medium ${STACKED_CELL}`}
-                  >
-                    <div className="min-w-0">
-                      <span className="block">{row.full_name}</span>
-                      {/* COMPANY-JOB-CANDIDATE, monospace so codes line up and
-                          can be compared by eye. A label, never a permission. */}
-                      {row.reference_code ? (
-                        <span
-                          data-reference-code
-                          className="mt-0.5 block select-all break-all type-ref"
-                          title="Company, job and candidate reference"
-                        >
-                          {row.reference_code}
-                        </span>
-                      ) : null}
-                      <span className="mt-1.5 block font-normal">
-                        <ProcurementBadge
-                          type={row.source_type}
-                          label={row.source_type_label}
-                        />
-                      </span>
-                      {/* Somebody AI Matching found in the databank, or a
-                          sourced link, has not asked for this job. */}
-                      {row.applicant_label ? (
-                        <span className="mt-1 block text-xs font-normal">
-                          {row.applicant_label}
-                        </span>
-                      ) : null}
-                      {row.archived_at ? (
-                        <span className="mt-1 block text-xs font-normal">Archived</span>
-                      ) : null}
-                      {row.profile_age === "old" ? (
-                        <span className="mt-1 block text-xs font-normal">
-                          {row.profile_age_label}
-                        </span>
-                      ) : null}
-                      {row.is_new_candidate ? (
-                        <span className="mt-1 block text-xs font-medium">
-                          New candidate
-                        </span>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                  <TableCell
-                    data-label="AI Match"
-                    className={`break-words px-3 pt-4 align-top ${STACKED_CELL}`}
-                  >
-                    <AiMatchCell row={row} onOpen={openCandidateDetail} />
-                  </TableCell>
-                  {/* Derived words from the server. "Not stated" is a real
-                      state, never hidden. */}
-                  {(
-                    [
-                      ["CTC Match", row.ctc_match_label ?? "Not stated"],
-                      ["Notice Period", row.notice_period_label ?? "Not stated"],
-                      ["Education", row.education_match_label ?? "Not stated"],
-                      // Detail (which employer, which reply) lives inside the
-                      // candidate's profile only, per the brief.
-                      ["BGV Status", row.bgv_status_label ?? "Not Started"],
-                    ] as const
-                  ).map(([label, value]) => (
-                    <TableCell
-                      key={label}
-                      data-label={label}
-                      className={`break-words px-3 pt-4 align-top text-xs ${STACKED_CELL}`}
-                    >
-                      {value}
-                    </TableCell>
                   ))}
-                  <TableCell
-                    data-label="Status"
-                    className={`break-words px-3 pt-4 align-top ${STACKED_CELL}`}
-                  >
-                    <StageBadge status={row.status} short />
-                  </TableCell>
-                  <TableCell
-                    data-label="Resume"
-                    className={`px-3 pt-4 align-top ${STACKED_CELL}`}
-                  >
-                    {canOpenResume ? <ResumeLinkCell row={row} /> : null}
-                  </TableCell>
-                  <TableCell
-                    data-label="Reports"
-                    className={`px-3 pt-4 align-top ${STACKED_CELL}`}
-                  >
-                    {/* The three documents behind a candidate, grouped so the
-                        row reads as one set of actions rather than three
-                        columns of identical buttons. */}
-                    <div className="flex flex-col items-stretch gap-1.5 max-md:flex-row max-md:flex-wrap">
-                      {onOpenReport ? <Button
-                        variant="outline"
-                        size="sm"
-                        className={ROW_ACTION}
-                        disabled={!row.has_report}
-                        title={
-                          row.has_report
-                            ? "Open the V-HINT Analysis"
-                            : "This candidate has not completed their assessment yet"
-                        }
-                        onClick={() => onOpenReport(row)}
-                      >
-                        <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        {row.has_report ? "V-HINT Analysis" : "V-HINT pending"}
-                      </Button> : null}
-                      {/* Not disabled on `has_report`: the transcript exists as
-                          soon as the candidate answers anything, which is when
-                          a stalled assessment most needs it. */}
-                      {onOpenTranscript ? <Button
-                        variant="outline"
-                        size="sm"
-                        className={ROW_ACTION}
-                        title="See the questions this candidate was asked and how they answered"
-                        onClick={() => onOpenTranscript(row)}
-                      >
-                        <MessagesSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        Q&amp;A
-                      </Button> : null}
-                      {/* The application form's questionnaire (spec 29), not
-                          the assessment's. Nothing here is rated. */}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className={ROW_ACTION}
-                        title="See the mandatory application questions and this candidate's exact answers"
-                        onClick={() => setValidationRow(row)}
-                      >
-                        <ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        Validation
-                      </Button>
-                      {onOpenEvidence ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className={ROW_ACTION}
-                          title="Open the Candidate Evidence"
-                          onClick={() => onOpenEvidence(row)}
-                        >
-                          <FileSearch className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          Candidate Evidence
-                        </Button>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                  {hasActions ? (
-                    <TableCell
-                      data-label="Actions"
-                      className={`px-3 pt-4 align-top ${STACKED_CELL}`}
-                    >
-                      <div className="flex flex-col items-stretch gap-1.5 max-md:flex-row max-md:flex-wrap">
-                        {canReview ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className={ROW_ACTION}
-                            onClick={() => setTeamReviewRow(row)}
-                          >
-                            <MessageSquareText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            Review
-                          </Button>
-                        ) : null}
-                        {onOpenIntegrity ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className={ROW_ACTION}
-                            onClick={() => onOpenIntegrity(row)}
-                          >
-                            <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            Integrity review
-                          </Button>
-                        ) : null}
-                        {onShare ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className={ROW_ACTION}
-                            onClick={() => onShare(row)}
-                          >
-                            <Share2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            Share
-                          </Button>
-                        ) : null}
-                        {canMoveTo ? (
-                          <StatusActions
-                            linkId={row.link_id}
-                            status={row.status}
-                            allowed={row.allowed_transitions ?? []}
-                            options={row.allowed_transition_options ?? []}
-                            candidateName={row.full_name}
-                            canMoveTo={canMoveTo}
-                            onChanged={reload}
+                </colgroup>
+                <thead className="sticky top-0 z-20">
+                  <tr>
+                    {columns.map((column) =>
+                      column.key === "select" ? (
+                        <th key={column.key} scope="col" data-sticky className={cn(HEAD, PINNED, "left-0")}>
+                          <input
+                            type="checkbox"
+                            aria-label="Select all candidates on this page"
+                            className="block h-4 w-4 accent-foreground"
+                            checked={allOnPageSelected}
+                            onChange={() =>
+                              setSelected(
+                                allOnPageSelected ? new Set() : new Set(rows.map((r) => r.link_id)),
+                              )
+                            }
                           />
-                        ) : null}
-                      </div>
-                    </TableCell>
-                  ) : null}
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </table>
-      </div>
+                        </th>
+                      ) : (
+                        <th
+                          key={column.key}
+                          scope="col"
+                          data-sticky={column.key === "candidate" ? true : undefined}
+                          className={cn(HEAD, column.key === "candidate" && [PINNED, PINNED_EDGE])}
+                          style={column.key === "candidate" ? { left: selectable ? SELECT_WIDTH : 0 } : undefined}
+                        >
+                          {column.label}
+                        </th>
+                      ),
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.length === 0
+                    ? // Skeleton rows, not a spinner: the table's height stays
+                      // put while the page loads, so nothing below it jumps.
+                      Array.from({ length: 6 }, (_, index) => (
+                        <tr key={`skeleton-${index}`} aria-hidden="true">
+                          {columns.map((column) => (
+                            <td key={column.key} className={CELL}>
+                              <Skeleton className="h-4 w-full rounded" />
+                            </td>
+                          ))}
+                        </tr>
+                      ))
+                    : rows.map((row) => (
+                        <React.Fragment key={row.link_id}>
+                          <tr
+                            data-row
+                            data-state={selected.has(row.link_id) ? "selected" : undefined}
+                            className="group"
+                          >
+                            {selectable ? (
+                              <td data-sticky className={cn(CELL, PINNED, "left-0")}>
+                                {selectBox(row)}
+                              </td>
+                            ) : null}
+                            <td
+                              data-sticky
+                              className={cn(CELL, PINNED, PINNED_EDGE)}
+                              style={{ left: selectable ? SELECT_WIDTH : 0 }}
+                            >
+                              <div className="flex min-w-0 items-center gap-1">
+                                {detailsButton(row, "-ml-1.5 h-8 w-7 shrink-0 px-0")}
+                                <CandidateName row={row} />
+                              </div>
+                            </td>
+                            <td className={CELL}>
+                              <AiMatchCell row={row} onOpen={openCandidateDetail} />
+                            </td>
+                            <td className={CELL}>
+                              <StageBadge status={row.status} short />
+                            </td>
+                            <td className={CELL}>
+                              <RowActions row={row} handlers={handlers} />
+                            </td>
+                            {canMoveTo ? <td className={CELL}>{decision(row)}</td> : null}
+                            <td className={CELL}>
+                              <SkillLine row={row} group="must_have" />
+                            </td>
+                            <td className={CELL}>
+                              <SkillLine row={row} group="nice_to_have" />
+                            </td>
+                            {/* Derived words from the server. "Not stated" is
+                                a real state, never hidden. */}
+                            <td className={CELL}>
+                              <Word>{row.ctc_match_label ?? "Not stated"}</Word>
+                            </td>
+                            <td className={CELL}>
+                              <Word>{row.notice_period_label ?? "Not stated"}</Word>
+                            </td>
+                            <td className={CELL}>
+                              <Word>{row.education_match_label ?? "Not stated"}</Word>
+                            </td>
+                            <td className={CELL}>
+                              <Word>{row.bgv_status_label ?? "Not Started"}</Word>
+                            </td>
+                            <td className={CELL}>
+                              <ProcurementBadge type={row.source_type} label={row.source_type_label} />
+                              {row.applicant_label ? <Word>{row.applicant_label}</Word> : null}
+                            </td>
+                          </tr>
+                          {openLink === row.link_id ? (
+                            <tr data-details>
+                              <td colSpan={columns.length} className="border-b border-border bg-secondary p-0">
+                                {/* As wide as the visible box and pinned to
+                                    it, so nothing here needs scrolling. */}
+                                <div className="sticky left-0 w-[100cqw] px-5 py-4">
+                                  <CandidateDetails row={row} handlers={handlers} />
+                                </div>
+                              </td>
+                            </tr>
+                          ) : null}
+                        </React.Fragment>
+                      ))}
+                </tbody>
+              </table>
+            </div>
+            {more.right ? (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 z-30 w-6 bg-gradient-to-l from-surface to-transparent"
+              />
+            ) : null}
+          </div>
+        ) : rows.length > 0 ? (
+          <ul aria-label="Candidates" className="space-y-3">
+            {rows.map((row) => (
+              <li
+                key={row.link_id}
+                data-card
+                className={cn(
+                  "space-y-3 rounded-xl border border-border p-4",
+                  selected.has(row.link_id) ? "bg-brand-100" : "bg-surface",
+                )}
+              >
+                <div className="flex items-start gap-3">
+                  {selectable ? <span className="pt-1">{selectBox(row)}</span> : null}
+                  <CandidateName row={row} />
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <AiMatchCell row={row} onOpen={openCandidateDetail} />
+                  <StageBadge status={row.status} short />
+                </div>
+                <RowActions row={row} handlers={handlers}>
+                  {detailsButton(row, "h-11 w-full", true)}
+                </RowActions>
+                {decision(row)}
+                {openLink === row.link_id ? <CandidateDetails row={row} handlers={handlers} /> : null}
+              </li>
+            ))}
+          </ul>
+        ) : loading ? (
+          <div aria-hidden="true" className="space-y-3">
+            {[0, 1, 2].map((index) => (
+              <Skeleton key={index} className="h-56 w-full rounded-xl" />
+            ))}
+          </div>
+        ) : loadError ? (
+          <ErrorState
+            title="Could not load candidates"
+            description={loadError}
+            action={
+              <Button variant="outline" onClick={() => void load()}>
+                Try again
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={Users}
+            title={filtered ? "No candidates match these filters" : "No candidates yet"}
+            description={
+              filtered
+                ? "Clear a filter to see more of this job's candidates."
+                : "Applications appear here as they arrive."
+            }
+          />
+        )}
+      </TooltipProvider>
 
       {/* The AI Match evidence and provenance, from a row's Details button. */}
       <AiMatchDialog

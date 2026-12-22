@@ -66,8 +66,8 @@ describe("the demo stays in the browser", () => {
       if (ANSWERERS.includes(name(file))) continue;
       const source = readFileSync(file, "utf8");
       expect(source, name(file)).not.toMatch(/\b(fetch|sendBeacon)\s*\((?!\s*["'`]\/demo\/)|new XMLHttpRequest|WebSocket|EventSource/);
-      // Addresses only parsed or shown as text: the reserved .invalid names, the demo host, a sample company site.
-      expect(source, name(file)).not.toMatch(/https?:\/\/(?!www\.w3\.org|[a-z.]*\.invalid|demo\.vivekium\.com|\$\{site\})/);
+      // Addresses only parsed or shown as text: the reserved .invalid names, the demo host, a sample company site, a sample repository.
+      expect(source, name(file)).not.toMatch(/https?:\/\/(?!www\.w3\.org|[a-z.]*\.invalid|demo\.vivekium\.com|github\.com\/(?:you|johndoe-sample)\/|\$\{site\})/);
     }
   });
 

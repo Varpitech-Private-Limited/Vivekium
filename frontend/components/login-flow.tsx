@@ -33,13 +33,12 @@ import { PortalSwitch } from "@/components/portal-switch";
 import { useWakeOnIntent } from "@/lib/wake-on-intent";
 
 /**
- * Which sign-in page this is: exactly three (owner 2026-12-21, W-73). A
- * candidate page opens the candidate workspace, the company page a company
- * workspace, and the Vivekium Staff page the Provider or business development
- * console, whichever the account's own role is.
+ * Which sign-in page this is. The public pages offer two ways in, company and
+ * candidate (owner 2026-12-23). `staff` is the staff host's own page
+ * (app/(auth)/staff/login), which offers no choice and which nothing links to.
  *
- * Google is offered to candidates ONLY. Every company role and every Vivekium
- * Staff account signs in with an email and password.
+ * Google is offered to candidates ONLY. Every other account signs in with an
+ * email and password.
  */
 export type SignInSurface = "candidate" | "company" | "staff";
 
@@ -50,15 +49,12 @@ const PURPOSE: Record<SignInSurface, ExchangePurpose> = {
 };
 
 /**
- * `/login`: the candidate sign-in page, which also carries the Vivekium Staff
- * sign-in behind `?portal=staff`. `?portal=org` is the company page's sign-in;
- * the company page itself lives at /company/login. `?portal=candidate`, which
- * invitation links carry, is the candidate page.
+ * `/login`: the candidate sign-in page. `?portal=org` is the company page's
+ * sign-in; the company page itself lives at /company/login.
+ * `?portal=candidate`, which invitation links carry, is the candidate page.
  */
 export function LoginPageFlow() {
-  const portal = useSearchParams().get("portal");
-  const surface: SignInSurface =
-    portal === "staff" ? "staff" : portal === "org" ? "company" : "candidate";
+  const surface = useSearchParams().get("portal") === "org" ? "company" : "candidate";
   return <LoginFlow key={surface} surface={surface} />;
 }
 
@@ -209,11 +205,13 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
   return (
     <AuthShell
       className="max-w-xl"
-      title={contexts ? "Choose your workspace" : "Login to Vivekium"}
+      title={contexts ? "Choose your workspace" : surface === "staff" ? "Sign in" : "Login to Vivekium"}
       description={
         contexts
           ? "This email belongs to more than one Vivekium workspace."
-          : "Choose the access route that matches your role."
+          : surface === "staff"
+            ? "Use your work email address and password."
+            : "Choose the access route that matches your role."
       }
       footer={footer}
     >
@@ -248,7 +246,7 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
         <div className="space-y-5">
           {!resetOpen ? (
             <>
-              <PortalSwitch current={surface} />
+              {surface === "staff" ? null : <PortalSwitch current={surface} />}
               {surface === "candidate" ? (
                 <>
                   <Button

@@ -156,7 +156,7 @@ type Prediction = { grade: Match; likelihood: "Very High" | "High" | "Medium" | 
 | vivekium.com | The public site and the sign-in page: Company, Candidate |
 | app.vivekium.com | The company and candidate workspaces. `/admin` and `/bd` answer 404. |
 | admin.vivekium.com | Staff sign-in, `/admin` and `/bd`, and nothing else. `noindex` on every answer. |
-| demo.vivekium.com | The product's own pages on invented data |
+| demo.vivekium.com | The product's own company and candidate pages on invented data. `/admin`, `/bd` and staff sign-in answer 404. |
 
 ## 6. Quality of the paper
 

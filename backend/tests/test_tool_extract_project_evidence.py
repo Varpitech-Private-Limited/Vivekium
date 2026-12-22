@@ -2,7 +2,7 @@
 
 PLAN-p5 decision P5-D10. Project evidence stays out of the chunk index and
 crosses the tool boundary instead, so Vaada reads it under the same permission,
-stage, validation, timeout and tenant-keyed cache as every other read. Pinned
+stage, validation and timeout as every other read. Pinned
 here:
 
   * ONLY the interviewer holds it, and only in the assessment stage. A scorer
@@ -12,8 +12,8 @@ here:
     The stack's `languages` map renders its KEYS as the "Observed stack" line,
     so an unstripped `expected_ctc` key would reach a question-writing prompt
     as though it were a technology;
-  * the cached result is keyed on the tenant the call was made for, so two
-    employers assessing the same candidate never share an entry.
+  * it is never cached, so a paper written again because a project was just read
+    is written from that project.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ import uuid
 
 import pytest
 
-from app.services.tools import executor, permissions, policy, registry, schemas
+from app.services.tools import executor, permissions, policy, registry
 from app.services.tools.errors import ToolPermissionError, ToolPolicyError
 from tests import rag_world
 
@@ -38,21 +38,11 @@ def test_it_is_available_in_the_assessment_stage_only() -> None:
     )
 
 
-def test_it_is_a_cached_read() -> None:
+def test_it_is_a_read_that_is_never_cached() -> None:
     spec = registry.get("extract_project_evidence")
     assert spec is not None
     assert spec.risk is policy.RiskClass.READ
-    assert spec.idempotent is True
-    assert spec.cache_ttl_seconds > 0
-
-
-def test_the_cache_key_carries_the_tenant() -> None:
-    payload = schemas.ProjectEvidenceRequest(candidate_id=uuid.uuid4())
-    tenant_a, tenant_b = uuid.uuid4(), uuid.uuid4()
-    key_a = executor._cache_key("extract_project_evidence", payload, tenant_a)
-    key_b = executor._cache_key("extract_project_evidence", payload, tenant_b)
-    assert str(tenant_a) in key_a
-    assert key_a != key_b
+    assert spec.cache_ttl_seconds == 0
 
 
 def test_compensation_keys_are_stripped_at_any_depth() -> None:
