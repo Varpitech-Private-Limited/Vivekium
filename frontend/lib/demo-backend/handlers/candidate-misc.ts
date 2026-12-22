@@ -140,7 +140,7 @@ function teamApplication(linkId: string): Application {
 function videoAccess(application: Application) {
   const { recording } = readRuntime(application);
   const blob = recording?.finalizedAt ? recordingBlob(recording) : null;
-  const started = application.assessment.status !== "not invited" && application.assessment.turns.length > 0;
+  const started = application.assessment.status === "in progress" || application.assessment.status === "complete";
   const ready = Boolean(blob);
   const downloadable = ready && application.assessment.reportDownload;
   return {

@@ -676,52 +676,6 @@ describe("spoken answers", () => {
 });
 
 describe("waiting and ending", () => {
-  it("polls the preparation read, never the start, and starts once when it is ready", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    server([turn({ status: "preparing", prompt: null, question: null, turn: null }), turn()]);
-    apiGet
-      .mockResolvedValueOnce({ status: "preparing", message: "Preparing your assessment" })
-      .mockResolvedValueOnce({ status: "ready", message: null });
-    mount(fakeBridge());
-    await screen.findByTestId("preparing");
-    await act(async () => {
-      vi.advanceTimersByTime(2_100);
-    });
-    expect(startCalls()).toHaveLength(1);
-    await act(async () => {
-      vi.advanceTimersByTime(4_100);
-    });
-    await screen.findByLabelText("Your answer");
-    expect(apiGet).toHaveBeenCalledWith(`/api/v2/assessments/conversations/links/${LINK}/preparation`);
-    expect(startCalls()).toHaveLength(2);
-  });
-
-  it("shows a failed preparation as an end state with a retry that starts again", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const preparingTurn = turn({ status: "preparing", prompt: null, question: null, turn: null });
-    server([preparingTurn, preparingTurn]);
-    apiGet.mockResolvedValue({
-      status: "failed",
-      message: "We could not prepare your assessment. Please try again in a few minutes.",
-    });
-    mount(fakeBridge());
-    await screen.findByTestId("preparing");
-    await act(async () => {
-      vi.advanceTimersByTime(2_100);
-    });
-    const failed = await screen.findByTestId("preparation-failed");
-    expect(failed.textContent).toContain("We could not prepare your assessment.");
-    // Terminal: no further poll and no start while it shows.
-    const polls = apiGet.mock.calls.length;
-    await act(async () => {
-      vi.advanceTimersByTime(60_000);
-    });
-    expect(apiGet.mock.calls.length).toBe(polls);
-    expect(startCalls()).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(startCalls()).toHaveLength(2));
-  });
-
   it("shows the termination message and tells the bridge once", async () => {
     server(
       [turn()],

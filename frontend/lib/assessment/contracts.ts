@@ -212,13 +212,11 @@ export interface HistoryEntry {
 /**
  * Where the conversation stands.
  *
- * `preparing`: the questions for this candidate are being written; ask again
- * shortly. `paused`: the proctoring layer paused the session (a camera or
+ * `paused`: the proctoring layer paused the session (a camera or
  * microphone was lost) and no answer is accepted until it resumes.
  */
 export type ConversationStatus =
   | "active"
-  | "preparing"
   | "paused"
   | "completed"
   | "terminated";
@@ -236,7 +234,7 @@ export interface ConversationTurn {
    *  409 and writes nothing, so a retry after a lost response can never be
    *  filed as the answer to the next question. */
   turn_seq: number;
-  /** Null when no turn is open (preparing, completed, terminated). */
+  /** Null when no turn is open (completed, terminated). */
   turn: TurnClock | null;
   /** Whether spoken answers can be taken right now (the server's
    *  transcription is configured). False means the microphone control is

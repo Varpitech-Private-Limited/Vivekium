@@ -463,9 +463,12 @@ export function AppShell({
             <LogOut className="h-4 w-4" aria-hidden="true" />
           </Button>
         </header>
-        <div className="sticky top-16 z-30 border-b border-border bg-canvas px-4 py-2.5 md:top-0 md:px-10 md:py-3">
-          <WorkspaceSearch nav={nav} searchRecords={searchRecords} />
-        </div>
+        {/* No search during an assessment: its own clock takes this place. */}
+        {pathname.startsWith("/portal/assessments/") ? null : (
+          <div className="sticky top-16 z-30 border-b border-border bg-canvas px-4 py-2.5 md:top-0 md:px-10 md:py-3">
+            <WorkspaceSearch nav={nav} searchRecords={searchRecords} />
+          </div>
+        )}
 
         <main
           id={MAIN_CONTENT_ID}

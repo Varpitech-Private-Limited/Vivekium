@@ -10,6 +10,7 @@
 
 import * as React from "react";
 
+import { InlineCode } from "@/components/assessment/paper-text";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { AnswerComponentProps, McqPayloadView } from "@/lib/assessment/contracts";
 import { isMcqMultiAnswer } from "@/lib/assessment/answers";
@@ -17,7 +18,7 @@ import { fieldEventProps } from "@/lib/assessment/field-events";
 import { numberInWords } from "@/lib/assessment/words";
 
 export function selectionInstruction(selectCount: number | null): string {
-  if (selectCount === null) return "Select all that apply.";
+  if (selectCount === null) return "More than one answer can be correct. Select all that apply.";
   return `Select ${numberInWords(selectCount)} option${selectCount === 1 ? "" : "s"}.`;
 }
 
@@ -62,7 +63,7 @@ export function McqMultiAnswer({
         return (
           <label
             key={option.id}
-            className="flex cursor-pointer items-start gap-3 border border-input bg-surface p-3 text-sm transition-[border-color,background-color] duration-150 hover:border-field-hover has-[[data-state=checked]]:border-navy-600 has-[[data-state=checked]]:bg-navy-50"
+            className="flex cursor-pointer items-start gap-3 rounded-lg border border-input bg-surface px-4 py-3 text-sm transition-[border-color,background-color] duration-150 hover:border-field-hover has-[[data-state=checked]]:border-navy-600 has-[[data-state=checked]]:bg-navy-50"
           >
             <Checkbox
               checked={checked}
@@ -71,7 +72,9 @@ export function McqMultiAnswer({
               onCheckedChange={(state) => toggle(option.id, state === true)}
               onClick={(event) => fieldHooks.onOptionClick(event.timeStamp)}
             />
-            <span>{option.text}</span>
+            <span className="min-w-0 break-words">
+            <InlineCode text={option.text} />
+          </span>
           </label>
         );
       })}

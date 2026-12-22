@@ -64,7 +64,7 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
     subject: `Next step for ${d.role}: your assessment`,
     heading: "It is your turn",
     paragraphs: [
-      `${d.company} would like you to take the assessment for ${d.role}. It is a conversation about your own work.`,
+      `${d.company} would like you to take the assessment for ${d.role}. It is one paper of up to an hour, with questions about the work of this role.`,
       "Find a quiet place. You will read what is recorded, and agree to it, before anything begins.",
     ],
     action: { label: "Start the assessment", href: `/portal/assessments/${d.application}` },
