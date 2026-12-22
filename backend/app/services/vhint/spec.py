@@ -107,15 +107,19 @@ OUTCOME_STATUSES: tuple[str, ...] = (OUTCOME_REACHED, OUTCOME_NOT_CLEAR, OUTCOME
 OUTCOME_SOURCES: tuple[str, ...] = ("ai", "edited", "kpi")
 OUTCOME_MAX_WORDS = 30
 
-#: V-05 and V-07: text limits, validated on write.
-SUB_WORD_LIMIT = 75
-PARAM_WORD_LIMIT = 150
+#: W-87 (owner, 2026-12-22): the analysis is detailed, so its prose has
+#: MINIMUMS, validated on write: the overall summary and each parameter
+#: summary, each sub-parameter text, each outcome description. A draft short
+#: of one is regenerated; never padded.
+SUMMARY_MIN_WORDS = 675
+SUB_MIN_WORDS = 200
+DESCRIPTION_MIN_WORDS = 120
+#: V-07: the short texts keep their maximums.
 PROBE_MIN = 3
 PROBE_MAX = 5
 PROBE_WORD_LIMIT = 20
 REMARK_WORD_LIMIT = 40
 EXPECTED_AT_GRADE_WORD_LIMIT = 30
-DESCRIPTION_WORD_LIMIT = 40
 #: Section 10: "a short reason of about 25 words at most".
 DECISION_REASON_WORD_LIMIT = 25
 CHANGE_REASON_WORD_LIMIT = 60

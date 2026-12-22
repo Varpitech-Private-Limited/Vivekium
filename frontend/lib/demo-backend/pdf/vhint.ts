@@ -3,7 +3,7 @@
 // furniture and measures), so a change there is made here too. Words only:
 // every grade is printed as the server's word, never a number.
 import type { ReportAccess } from "@/components/report-access-panel";
-import type { VHintParameter, VHintReport } from "@/components/vhint/types";
+import { SHORT_NOTE, type VHintReport } from "@/components/vhint/types";
 import { type Font, measure, Page, printable, type Rgb, writePdf } from "./writer";
 
 export const FOOTER = "Confidential. Prepared for this job only.";
@@ -159,13 +159,15 @@ function para(parts: Run[] | string, style: Style, indent = 0, bullet = false): 
   };
 }
 
-/** Long server text: one paragraph for each block between blank lines. */
-function paras(text: string | null | undefined, style: Style = S.body): Block[] {
+/** Long server text: one paragraph for each block between blank lines, and the
+ * note under a text recorded as short. */
+function paras(text: string | null | undefined, short = false): Block[] {
   const parts = String(text ?? "")
     .split(/\n\s*\n/)
     .map((part) => part.trim())
     .filter(Boolean);
-  return (parts.length ? parts : [""]).map((part) => para(part, style));
+  const blocks = (parts.length ? parts : [""]).map((part) => para(part, S.body));
+  return short ? [...blocks, para(SHORT_NOTE, S.meta)] : blocks;
 }
 
 const spacer = (height: number): Block => ({ height, render: (flow) => flow.advance(height) });
@@ -227,8 +229,11 @@ function section(title: string, ...opening: Block[]): Block[] {
   return [{ height: group.height, render: (flow) => (flow.ensure(Math.max(40 * MM, group.height)), group.render(flow)) }];
 }
 
-function graded(title: string, grade: string, text: string): Block[] {
-  const [first, ...rest] = paras(text);
+/** Whether a text was written short of its minimum; an older analysis has no list. */
+const isShort = (report: VHintReport, location: string) => report.short_sections?.includes(location) ?? false;
+
+function graded(title: string, grade: string, text: string, short: boolean): Block[] {
+  const [first, ...rest] = paras(text, short);
   return [keep(para(title, S.sub), meter(grade), first), ...rest];
 }
 
@@ -377,7 +382,7 @@ function overall(report: VHintReport): Block[] {
     ],
     S.lead,
   );
-  const [first, ...rest] = paras(o.summary);
+  const [first, ...rest] = paras(o.summary, isShort(report, "overall_summary"));
   return [
     ...section("Overall analysis", kite(report), spacer(3 * MM), verdict, first),
     ...rest,
@@ -387,11 +392,12 @@ function overall(report: VHintReport): Block[] {
   ];
 }
 
-function parameter(item: VHintParameter, answered: boolean): Block[] {
-  const [first, ...rest] = paras(item.summary);
+function parameter(report: VHintReport, key: (typeof KEYS)[number]): Block[] {
+  const item = report.parameters[key];
+  const [first, ...rest] = paras(item.summary, isShort(report, `parameters.${key}.summary`));
   const out = [...section(item.label, meter(item.grade), first), ...rest];
   for (const sub of item.sub ?? []) {
-    out.push(...graded(sub.label, sub.grade, sub.text));
+    out.push(...graded(sub.label, sub.grade, sub.text, isShort(report, `parameters.${key}.sub.${sub.key}`)));
     if (sub.key === "capabilities_at_grade" && item.expected_at_grade) {
       out.push(para(`Expected at this grade: ${item.expected_at_grade}`, S.meta));
     }
@@ -399,11 +405,14 @@ function parameter(item: VHintParameter, answered: boolean): Block[] {
   }
   for (const outcome of item.outcomes ?? []) {
     // The whole description, in its paragraphs; the heading stays with the first.
-    const [first, ...rest] = paras(`${outcome.status}. ${outcome.description}`);
+    const [first, ...rest] = paras(
+      `${outcome.status}. ${outcome.description}`,
+      isShort(report, `parameters.${key}.outcomes.${outcome.id}`),
+    );
     out.push(keep(para(outcome.text, S.sub), first), ...rest);
   }
   out.push(...bullets("Questions you may ask", item.probes));
-  if (answered) out.push(para("The questions and answers for this parameter are in the separate Q and A download.", S.meta));
+  if (report.qa[key]?.length) out.push(para("The questions and answers for this parameter are in the separate Q and A download.", S.meta));
   return out;
 }
 
@@ -435,7 +444,9 @@ function joinStay(report: VHintReport): Block[] {
   if (!js) return [];
   const { join, stay, footnote } = js;
   const out = section(js.title);
-  for (const line of [join, stay]) out.push(...graded(line.line, line.grade, line.paragraph), para(footnote, S.meta));
+  for (const [line, location] of [[join, "join_paragraph"], [stay, "stay_paragraph"]] as const) {
+    out.push(...graded(line.line, line.grade, line.paragraph, isShort(report, location)), para(footnote, S.meta));
+  }
   out.push(...bullets("Top drivers", stay.drivers.map((driver) => `${driver.label}: ${driver.fit}`)));
   if (stay.own_words) out.push(keep(para("In the candidate's own words", S.sub), para(stay.own_words, S.body)));
   out.push(...bullets("Tenure pattern", stay.tenure.map((job) => `${job.employer}, ${job.from} to ${job.to}. ${job.source}`)));
@@ -524,7 +535,7 @@ export interface PdfContext {
 export function analysisPdf(report: VHintReport, bgvSection: BgvSection | null, context: PdfContext): Uint8Array {
   const title = "V-HINT Analysis";
   const blocks = [...header(report, title, context.tenantName, context.generatedAt), ...overall(report)];
-  for (const key of KEYS) blocks.push(...parameter(report.parameters[key], Boolean(report.qa[key]?.length)));
+  for (const key of KEYS) blocks.push(...parameter(report, key));
   if (report.proof.attached && report.proof.note) blocks.push(para(`Proof reviewed: ${report.proof.note}`, S.body));
   blocks.push(
     ...facts(report),

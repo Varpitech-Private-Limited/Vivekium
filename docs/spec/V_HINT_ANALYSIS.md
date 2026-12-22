@@ -20,7 +20,7 @@ V-HINT Analysis (Vivekium's Human Intelligence Analysis) replaces the report str
 | Grades | Words only: Very High, High, Medium, Low for parameters and sub-parameters. No number, percentage, star or letter grade in the portal, the PDF, emails, API responses to the portal, or logs an employer can see (V-02). |
 | Structure | Overall analysis first, then the four parameters in fixed order. Performance outcomes feed the Overall recommendation (V-03). |
 | Job levels | Five, in order: Entry Level, Junior, Managerial, Leadership, CXO (owner 2026-12-21; the API field is `job_grade`). All five have Performance outcomes (V-04). Picked on Create Job; the assessment budget grade is derived from it. Old names map by meaning: Junior to Entry Level, Mid to Junior, Senior to Managerial (migration 0155). A settings row locked before then keeps its stored name and is read through that map; written reports keep the words they were written with. |
-| Word limits | Maximums, not targets: 75 words for a sub-parameter, 150 words for a parameter. Enforced on write. A draft over the limit is regenerated shorter, never truncated silently (V-05). |
+| Lengths | The analysis is detailed, in paragraphs, specific to the person (W-87, owner 2026-12-22, replacing the V-05 maximums): the overall summary and each parameter summary at least 675 words, each sub-parameter text at least 200, each outcome description at least 120. Enforced on write. A draft short of a minimum is regenerated, never padded; one still short after the retries is written and listed as short (section 14). The short texts keep maximums: a probing question under 20 words, a V-HINT remark 40, the "Expected at this level" line 30 (V-05, V-07). |
 | Performance outcomes | Exactly five per report, for every job level. Each is shown as Reached, Not clear or Not reached, with a description of what the candidate showed (V-06). |
 | Probing questions | 3 to 5 per parameter, for every grade and every parameter, plain language, under about 20 words each. The interviewer may use them or ask anything else. There is no edit or add control anywhere in the portal (V-07). |
 | People decide | V-HINT helps; the hiring manager decides. Where a grade is not Very High, the report says where to focus (V-08). |
@@ -46,7 +46,7 @@ The order is fixed.
 10. **BGV section.** Sits after Join and Stay and before the access panel. It is part of the same report. Until day 8 it shows what has arrived and updates itself. It never changes a grade above it.
 11. **Access panel:** consent, view and download.
 
-Each parameter page shows: the grade (word and four-block meter), a summary of up to 150 words, its sub-parameters (each up to 75 words), 3 to 5 probing questions, and the Q&A with a "V-HINT remark" label on each answer.
+Each parameter page shows: the grade (word and four-block meter), a summary of at least 675 words, its sub-parameters (each at least 200 words; each outcome description of Parameter D at least 120), 3 to 5 probing questions, and the Q&A with a "V-HINT remark" label on each answer.
 
 ## 4. Parameters and sub-parameters
 
@@ -69,7 +69,7 @@ The 39 Tatva aspects are each tagged to exactly one sub-parameter. The tagging i
 | D. Performance outcomes | Five outcomes | Each shown as Reached, Not clear or Not reached, with a description. Parameter D has no sub-parameters. |
 
 Rules for text:
-- Sub-parameter text is 75 words or fewer. Parameter text is 150 words or fewer. Both are validated on write.
+- Sub-parameter text is at least 200 words. Parameter text is at least 675 words. Both are validated on write (W-87).
 - Must-have skills and Nice-to-have skills show a true evidence pie (demonstrated, partly shown, not shown). Other items have no pie.
 - Each sub-parameter has its own four-block meter with the word beside it.
 
@@ -244,15 +244,15 @@ One JSON object per candidate per job. Grades are words. The shape the portal an
                "summary": "string", "focus": ["string"], "first_questions": ["string", "string", "string"],
                "must_have_cap_applied": false },
   "parameters": {
-    "A": { "grade": "Very High | High | Medium | Low", "summary": "string (max 150 words)",
-           "sub": [ { "key": "qualification", "grade": "...", "text": "string (max 75 words)",
+    "A": { "grade": "Very High | High | Medium | Low", "summary": "string (at least 675 words)",
+           "sub": [ { "key": "qualification", "grade": "...", "text": "string (at least 200 words)",
                       "evidence": { "demonstrated": 0, "partly": 0, "not_shown": 0 } } ],
            "expected_at_grade": "string", "probes": ["string (3 to 5)"],
            "qa": [ { "question": "string", "answer": "string", "v_hint_remark": "string" } ] },
     "B": { "...": "same shape" }, "C": { "...": "same shape" },
-    "D": { "grade": "...", "summary": "string (max 150 words)",
+    "D": { "grade": "...", "summary": "string (at least 675 words)",
            "outcomes": [ { "id": "o1", "text": "string", "source": "ai | edited | kpi",
-                           "status": "Reached | Not clear | Not reached", "description": "string" } ],
+                           "status": "Reached | Not clear | Not reached", "description": "string (at least 120 words)" } ],
            "probes": ["string (3 to 5)"], "qa": [] }
   },
   "proof": { "attached": false, "note": "Consistent with the candidate's account | null" },
@@ -265,13 +265,14 @@ One JSON object per candidate per job. Grades are words. The shape the portal an
   "decision": { "choice": "Proceed to next round | Hold | Do not proceed | Refer to the functional head | null", "reason": "string | null", "by": "user_id", "at": "ISO-8601" },
   "join_stay": { "title": "Join and Stay",
                  "footnote": "Based on what the candidate told us. Not a promise.",
-                 "join": { "line": "Likely to join", "grade": "Very High | High | Medium | Low | Not assessed", "paragraph": "string (max 75 words)" },
+                 "join": { "line": "Likely to join", "grade": "Very High | High | Medium | Low | Not assessed", "paragraph": "string (at least 675 words)" },
                  "stay": { "line": "Likely to stay for 3 years (1 year when the horizon is one)", "grade": "Very High | High | Medium | Low | Not assessed",
-                           "paragraph": "string (max 75 words)", "own_words": "string | null",
+                           "paragraph": "string (at least 675 words)", "own_words": "string | null",
                            "drivers": [ { "key": "growth", "label": "Growth", "fit": "Fits | Partly fits | Falls short" } ],
                            "tenure": [ { "employer": "string", "from": "YYYY-MM", "to": "YYYY-MM", "reason": "string",
                                          "source": "From the candidate | Confirmed by employer" } ],
                            "next_round_questions": ["string (2 to 3, max 20 words each)"] } },
+  "short_sections": ["overall_summary | parameters.A.summary | parameters.A.sub.qualification | parameters.D.outcomes.o1 | join_paragraph | ... (empty when every text met its minimum)"],
   "consent": { "status": "Consented | Did not consent | Withdrawn", "at": "ISO-8601", "employer_request": { "sent": false, "status": "Accepted | Declined | Pending | null" } },
   "access": { "viewable_from": "ISO-8601", "download_opens": "ISO-8601 | null", "download_closes": "ISO-8601 | null", "removal_at": "ISO-8601 | null" },
   "bgv": { "parent_report": "same report id", "day0": "ISO-8601", "window_ends": "ISO-8601", "summary_at": "ISO-8601 | null",
@@ -302,7 +303,7 @@ The job's Join and Stay settings (job settings field `join_stay`; never in the r
 
 All six `role_offer` levels are required. The pay range is the existing job setting, not a field here.
 
-Schema rules: no numeric grade field is exposed; internal scores stay in a separate private store. Grades are words; Join and Stay grades may also read "Not assessed" (section 18). Word limits are validated on write. The evidence counts are internal and drive the pie only.
+Schema rules: no numeric grade field is exposed; internal scores stay in a separate private store. Grades are words; Join and Stay grades may also read "Not assessed" (section 18). Lengths are validated on write; `short_sections` lists every text written short of its minimum (section 14). The evidence counts are internal and drive the pie only.
 
 ## 14. Agents and build notes
 
@@ -314,8 +315,23 @@ Schema rules: no numeric grade field is exposed; internal scores stay in a separ
 | Yukti | No change |
 | Vaada | Ask for proofs; discuss them if attached and produce the proof note. Ask the facts questions, including the resignation question. Show the consent tick before the start. Ask the Join and Stay questions, one at a time, each skippable; listening only (section 18) |
 | Miti | Score internally. Apply the job-grade emphasis and the must-have cap. Convert to words. Never output a number. Weigh the Join and Stay facts in code into the two grade words (section 18) |
-| Siddhi | Write the V-HINT Analysis within word limits, the V-HINT remark on each answer, the recommendation and where to focus. Write the two Join and Stay paragraphs and the next-round questions within their limits. Build the PDF |
+| Siddhi | Write the detailed V-HINT Analysis to its minimum lengths, the V-HINT remark on each answer, the recommendation and where to focus. Write the two Join and Stay paragraphs to their minimum and the next-round questions within their limit. Build the PDF |
 | BGV service (new) | Requests on days 0, 3 and 6; combine response notices; close at day 7; update the BGV section; summary on day 8; stop at job closure |
+
+**The detailed analysis (W-87), as built.** `services/vhint/generation.py` writes the prose in five model calls side by side, one per part (the overall summary with the "Expected at this level" line, then Parameters A, B, C and D, each with its sub-parameter texts or outcome descriptions, probing questions and the remarks on its answers), beside the Join and Stay call. One reply could not hold the whole analysis inside the output ceiling and the loop's token budget. Each call is a bounded loop of three attempts: a draft that breaks a rule goes back with the rule it broke, so a short draft is told the minimum, its length and to add substance, never filler. A draft breaking any rule other than a minimum after the retries writes no analysis (the task fails and the job reads failed). A draft whose only defects are minimums still missed after the retries is written as the model wrote it, never padded, and each such text is listed in the content's `short_sections` and logged as `vhint.short_sections`; the last check before the insert refuses a short text that is not listed. The report page and the PDF print "This part is shorter than our standard." under each listed text (`frontend/components/vhint`, `services/vhint/pdf.py`, and the demo's `frontend/lib/demo-backend/pdf/vhint.ts`). A reader without the detailed analysis is sent only the locations of the texts they can read. An analysis written before W-87 has no list and shows no note.
+
+**Model budget per analysis (W-87), in tokens; no price is stated here.** Words to tokens at about 1.35 tokens a word of English.
+
+| Part | Minimum words | Visible output tokens at the minimum |
+|---|---|---|
+| Overall summary | 675 | about 900 |
+| Parameter A summary and six sub-parameter texts | 675 + 1,200 | about 2,550 |
+| Parameters B and C, each a summary and three texts | 675 + 600 each | about 1,700 each |
+| Parameter D summary and five outcome descriptions | 675 + 600 | about 1,700 |
+| Join and Stay, two paragraphs | 1,350 | about 1,850 |
+| Total prose at the minimum | 7,725 | about 10,400 |
+
+Before W-87 the same prose was at most 2,000 words (an overall and four parameter summaries of 150, twelve sub-parameter texts of 75, five outcome descriptions of 40, two Join and Stay paragraphs of 75), about 2,700 tokens. So the visible output of one analysis grows about fourfold at the minimum, by at least about 7,700 tokens, before the remarks and probing questions (unchanged) and the reasoning tier's own reasoning tokens, and more where the model writes past a minimum. Input grows too: each of the five writing calls carries its part's grades, remarks and answers, and the overall and D calls carry all answers, so the answers are sent three times instead of once. Each call is held to the router's context budget of 14,336 input tokens, so the two extra copies add at most about 28,700 input tokens, and far less for an assessment of ordinary length. Each regeneration repeats its part. The limits were raised to fit: `report_synthesis` output ceiling 16,384 tokens (was 8,192), per-attempt timeout 180 seconds (was 120), total budget 300 seconds (was 280), cost ceiling per call raised to twice its new worst case (`config/llm_providers.py`); the prose loops run with a 420-second deadline and a 24,000-token generated budget (`generation._PROSE_DEADLINE`, `_PROSE_TOKEN_BUDGET`), inside the long worker's 900 seconds. The founder's cost per report (O-J4) is to be re-measured with these lengths.
 
 Portal: job creation with the new fields; the review-and-lock step; KPI attachment; candidate list showing the Overall phrase and four grade words (no numbers); report page in the section 3 order (hash-based tabs for Analysis and BGV are acceptable); access and decision panels. Export: one PDF per report, available only under section 11, with the job, the candidate, the date and the line "Prepared for this job only".
 
@@ -325,7 +341,7 @@ The work is done when all of these pass.
 
 1. A report for each of the five job levels shows the Overall analysis, four parameters and facts in the section 3 order.
 2. No number, percentage or letter appears as a grade anywhere a user can see: UI, PDF, email, API response, or logs an employer can see.
-3. Sub-parameter text is 75 words or fewer; parameter text is 150 words or fewer. A longer draft fails validation.
+3. Sub-parameter text is at least 200 words; parameter text and the overall summary at least 675; each outcome description at least 120 (W-87). A shorter draft is regenerated; a text still short after the retries is listed in `short_sections`.
 4. Parameter D has exactly five outcomes for every grade, each with a status and a description.
 5. The hiring manager can edit, replace or attach KPIs to the outcomes before the interview. The attachment is deleted when the questionnaire is built.
 6. Confirm-and-lock works. After lock, grade and emphasis cannot change without a new version and a logged reason.
@@ -347,7 +363,7 @@ Join and Stay (section 18; built and released 2026-12-14):
 19. A role cannot be locked until the required Join and Stay inputs are answered.
 20. The candidate is never shown the horizon or the needed-by date.
 21. Both lines show a word grade and never a number.
-22. Each paragraph is 75 words or fewer, and the word-count check blocks anything longer.
+22. Each paragraph is at least 675 words (W-87); a shorter draft is regenerated, and one still short after the retries is listed in `short_sections`.
 23. The footnote appears under both lines, on screen and in downloads.
 24. Join and Stay never changes any parameter grade or the Overall phrase.
 25. Tenure items show "From the candidate" until a BGV reply changes the tag.
@@ -408,7 +424,7 @@ Use these words exactly on the landing page, in the product, in the report and i
 | Footnote under both lines | Based on what the candidate told us. Not a promise. |
 | Stay driver labels in the report | Fits, Partly fits, Falls short |
 | Role offer labels (manager inputs) | Offered, Partly, Not offered |
-| Paragraph under each line | One short paragraph, 75 words at most, plain words, facts as told. A word-count check blocks anything longer |
+| Text under each line | Detailed, at least 675 words in paragraphs, plain words, facts as told (W-87). A word-count check sends a shorter draft back |
 | Words never to use | prediction, match, score |
 
 A line with no candidate answer reads "Not assessed", the existing V-HINT word (build decision 3).
@@ -466,7 +482,7 @@ How the agent behaves:
 
 ### 18.5 The report section
 
-Join and Stay sits after the decision panel and before the BGV section, on screen and in the PDF. It has two lines, each with a grade in words and a paragraph of 75 words at most that states only facts from the manager and the candidate. The footnote "Based on what the candidate told us. Not a promise." appears under both lines, on screen and in any download.
+Join and Stay sits after the decision panel and before the BGV section, on screen and in the PDF. It has two lines, each with a grade in words and a detailed text of at least 675 words, in paragraphs, that states only facts from the manager and the candidate (W-87). The footnote "Based on what the candidate told us. Not a promise." appears under both lines, on screen and in any download.
 
 Under the stay paragraph, four items:
 
@@ -538,7 +554,7 @@ Each row is a build decision, Tech Lead, recorded so there is one answer. None i
 | # | Build decision, Tech Lead |
 |---|---|
 | 1 | **Where the candidate answers.** A "Join and Stay" step in the candidate assessment page after the consent screen and before the proctoring shell and the timed questions. The analysis is generated right after the assessment report, so the answers must exist first. The step is untimed, unproctored, not graded by Miti, and each question can be skipped; the Tatva conversation engine's no-skip rule is untouched. It is not a hard gate: once the conversation has opened its first turn the step is no longer due, so a candidate mid-assessment is never interrupted. |
-| 2 | **Grades are decided in code** from the facts (S-01: a model never chooses a grade). The model writes only the two paragraphs and the next-round questions. They are checked on write (75 words, no number, no em dash, the banned words, and a section ban on prediction, predict, match, matching, score and the protected topics) and regenerated on a defect, never truncated. |
+| 2 | **Grades are decided in code** from the facts (S-01: a model never chooses a grade). The model writes only the two paragraphs and the next-round questions. They are checked on write (at least 675 words each since W-87, no number, no em dash, the banned words, and a section ban on prediction, predict, match, matching, score and the protected topics) and regenerated on a defect, never truncated or padded. |
 | 3 | **No answer, no guess.** A line with no candidate answer reads "Not assessed". Stay reads "Not assessed" when no driver was chosen. |
 | 4 | **Jobs locked before this release** have no Join and Stay inputs, so their analyses carry no Join and Stay section. The hiring manager may add the inputs as a versioned change with a reason (V-55), which re-analyses candidates not yet decided. |
 | 5 | **The buy-out limit is money.** It is stored in rupees, never sent to a model (A-09), and shown only to people who may see the pay range. |

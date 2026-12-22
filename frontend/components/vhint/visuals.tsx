@@ -2,6 +2,7 @@
 // carries its word as text, so colour and shape are never the only signal, and
 // none prints a number. Colours are theme tokens, so light and dark both work.
 import { cn } from "@/lib/utils";
+import { SHORT_NOTE } from "./types";
 
 export const GRADE_ORDER = ["Low", "Medium", "High", "Very High"] as const;
 
@@ -110,9 +111,16 @@ export function EvidencePie({ rows }: { rows: { name: string; status: string }[]
   );
 }
 
+/** Says that the text above it was written short of its minimum. */
+export function ShortNote() {
+  return <p className="text-sm text-muted-foreground">{SHORT_NOTE}</p>;
+}
+
 export function OutcomeTiles({
   outcomes,
+  isShort,
 }: {
+  isShort: (id: string) => boolean;
   outcomes: { id: string; text: string; status: string; description: string }[];
 }) {
   return (
@@ -137,6 +145,7 @@ export function OutcomeTiles({
                 {part.trim()}
               </p>
             ))}
+          {isShort(outcome.id) ? <ShortNote /> : null}
         </li>
       ))}
     </ul>

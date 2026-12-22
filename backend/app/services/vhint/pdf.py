@@ -40,11 +40,13 @@ from reportlab.platypus import (
 from reportlab.platypus.flowables import HRFlowable
 
 from app.services import rating
-from app.services.vhint import join_stay, spec
+from app.services.vhint import join_stay, spec, text_rules
 
 #: The tick the candidate gave is for this job only (section 11).
 FOOTER = "Confidential. Prepared for this job only."
 SUBTITLE = "Vivekium's Human Intelligence Analysis"
+#: Under a text listed in `short_sections` (W-87); the screen says the same.
+SHORT_NOTE = "This part is shorter than our standard."
 
 # DESIGN.md section 2: navy is structure, teal is evidence, paper is the field.
 NAVY = colors.HexColor("#1B2B4B")
@@ -99,11 +101,12 @@ def _p(value: Any, style: str = "body") -> Paragraph:
     return Paragraph(escape(str(value or "")).replace("\n", "<br/>"), _STYLES[style])
 
 
-def _paras(text: Any, style: str = "body") -> list[Paragraph]:
+def _paras(text: Any, short: bool = False) -> list[Paragraph]:
     """Long server text: one paragraph for each block between blank lines,
-    as the screen splits it."""
+    as the screen splits it, and the note under a text recorded as short."""
     parts = [part.strip() for part in re.split(r"\n\s*\n", str(text or ""))]
-    return [_p(part, style) for part in parts if part] or [_p("", style)]
+    paragraphs = [_p(part) for part in parts if part] or [_p("")]
+    return [*paragraphs, _p(SHORT_NOTE, "meta")] if short else paragraphs
 
 
 def _bullets(title: str, items: list[str]) -> list[Any]:
@@ -299,10 +302,15 @@ def _section(title: str, *opening: Any) -> list[Any]:
     return [CondPageBreak(40 * mm), KeepTogether([_p(title, "section"), accent, *opening])]
 
 
-def _graded(title: str, grade: str, text: Any) -> list[Any]:
+def _graded(title: str, grade: str, text: Any, short: bool) -> list[Any]:
     """A sub-heading with its meter and text, the heading kept with the first paragraph."""
-    paragraphs = _paras(text)
+    paragraphs = _paras(text, short)
     return [KeepTogether([_p(title, "sub"), _Meter(grade), paragraphs[0]]), *paragraphs[1:]]
+
+
+def _short(report: dict) -> list[str]:
+    """The texts written short of their minimum; an older analysis has no list."""
+    return report.get(text_rules.SHORT_SECTIONS) or []
 
 
 def _header(report: dict, title: str, tenant_name: str, generated_at: datetime) -> list[Any]:
@@ -363,7 +371,7 @@ def _overall(report: dict) -> list[Any]:
     verdict = Paragraph(
         f"<b>{escape(overall['phrase'])}</b>. {escape(overall['recommendation'])}.", _STYLES["lead"]
     )
-    summary = _paras(overall["summary"])
+    summary = _paras(overall["summary"], "overall_summary" in _short(report))
     story: list[Any] = [*_section("Overall analysis", chart, Spacer(1, 3 * mm), verdict, summary[0]), *summary[1:]]
     if overall["must_have_cap_applied"]:
         story.append(_p("A must-have skill was not shown, which limits the overall phrase."))
@@ -372,11 +380,12 @@ def _overall(report: dict) -> list[Any]:
     return story
 
 
-def _parameter(parameter: dict, answered: bool) -> list[Any]:
-    summary = _paras(parameter["summary"])
+def _parameter(report: dict, key: str) -> list[Any]:
+    parameter, short, here = report["parameters"][key], _short(report), f"parameters.{key}"
+    summary = _paras(parameter["summary"], f"{here}.summary" in short)
     story: list[Any] = [*_section(parameter["label"], _Meter(parameter["grade"]), summary[0]), *summary[1:]]
     for sub in parameter.get("sub", []):
-        story += _graded(sub["label"], sub["grade"], sub["text"])
+        story += _graded(sub["label"], sub["grade"], sub["text"], f"{here}.sub.{sub['key']}" in short)
         if sub["key"] == "capabilities_at_grade" and parameter.get("expected_at_grade"):
             story.append(_p(f"Expected at this grade: {parameter['expected_at_grade']}", "meta"))
         # The named rows beside the screen's pie; the counts stay internal.
@@ -384,10 +393,12 @@ def _parameter(parameter: dict, answered: bool) -> list[Any]:
             story += _bullets("Skills evidence", [f"{row['name']}: {row['status']}" for row in sub["evidence"]])
     for outcome in parameter.get("outcomes", []):
         # The whole description, in its paragraphs; the heading stays with the first.
-        description = _paras(f"{outcome['status']}. {outcome['description']}")
+        description = _paras(
+            f"{outcome['status']}. {outcome['description']}", f"{here}.outcomes.{outcome['id']}" in short
+        )
         story += [KeepTogether([_p(outcome["text"], "sub"), description[0]]), *description[1:]]
     story += _bullets("Questions you may ask", parameter["probes"])
-    if answered:
+    if report["qa"].get(key):
         story.append(_p("The questions and answers for this parameter are in the separate Q and A download.", "meta"))
     return story
 
@@ -440,15 +451,17 @@ def _decision(decision: dict | None) -> list[Any]:
     return _section("Hiring manager's decision", _p(line))
 
 
-def _join_stay(section: dict | None) -> list[Any]:
+def _join_stay(report: dict) -> list[Any]:
     """Join and Stay (spec section 18.5): both lines, each with the footnote
     under it; the items under the stay line as the screen shows them."""
+    section = report.get(join_stay.SECTION_KEY)
     if not section:
         return []
     join, stay, footnote = section["join"], section["stay"], section["footnote"]
     story: list[Any] = _section(section["title"])
-    for line in (join, stay):
-        story += [*_graded(line["line"], line["grade"], line["paragraph"]), _p(footnote, "meta")]
+    for line, location in ((join, "join_paragraph"), (stay, "stay_paragraph")):
+        text = _graded(line["line"], line["grade"], line["paragraph"], location in _short(report))
+        story += [*text, _p(footnote, "meta")]
     story += _bullets("Top drivers", [f"{d['label']}: {d['fit']}" for d in stay["drivers"]])
     if stay.get("own_words"):
         story += [KeepTogether([_p("In the candidate's own words", "sub"), _p(stay["own_words"])])]
@@ -531,13 +544,13 @@ def render_analysis_pdf(
     title = "V-HINT Analysis"
     story = _header(report, title, tenant_name, generated_at) + _overall(report)
     for key in spec.PARAMETER_KEYS:
-        story += _parameter(report["parameters"][key], bool(report["qa"].get(key)))
+        story += _parameter(report, key)
     if report["proof"]["attached"] and report["proof"]["note"]:
         story.append(_p(f"Proof reviewed: {report['proof']['note']}"))
     story += (
         _facts(report["facts"])
         + _decision(report.get("decision"))
-        + _join_stay(report.get(join_stay.SECTION_KEY))
+        + _join_stay(report)
         + _bgv(bgv)
     )
     return _build(story, title=title, report=report)
