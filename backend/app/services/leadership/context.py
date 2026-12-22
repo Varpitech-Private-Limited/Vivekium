@@ -75,7 +75,11 @@ __all__ = [
     "SOURCE_LABELS",
     "SOURCE_MD",
     "SOURCES",
+    "active_company_leaders",
+    "active_head",
+    "company_input",
     "company_profiles",
+    "company_stand_in",
     "context_digest",
     "frozen_from_row",
     "latest_profile",
@@ -84,6 +88,7 @@ __all__ = [
     "record_for_job",
     "refresh",
     "resolve_for_job",
+    "same_input",
 ]
 
 CONTEXT_SCHEMA_VERSION = 1
@@ -340,6 +345,73 @@ def _sources(lines: Iterable[LeadershipLine]) -> dict[str, dict[str, Any]]:
     return sources
 
 
+async def active_company_leaders(
+    session: AsyncSession, tenant_id: uuid.UUID
+) -> list[tuple[User, LeadershipProfile | None]]:
+    """The company leaders who can sign in, with what each last submitted. An
+    invitation nobody accepted holds no role."""
+    return [
+        (leader, profile)
+        for leader, profile in await company_profiles(session, tenant_id)
+        if leader.status == UserStatus.active
+    ]
+
+
+async def active_head(
+    session: AsyncSession, tenant_id: uuid.UUID, department_id: uuid.UUID
+) -> User | None:
+    """The head of one department who can sign in."""
+    return (
+        await session.execute(
+            select(User)
+            .where(
+                User.tenant_id == tenant_id,
+                User.role == Role.functional_head,
+                User.department_id == department_id,
+                User.status == UserStatus.active,
+            )
+            .order_by(User.created_at, User.id)
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
+async def company_stand_in(
+    session: AsyncSession, tenant_id: uuid.UUID
+) -> LeadershipProfile | None:
+    """The latest company-wide version an administrator wrote for the empty
+    seat."""
+    return (
+        await session.execute(
+            select(LeadershipProfile)
+            .where(
+                LeadershipProfile.tenant_id == tenant_id,
+                LeadershipProfile.department_id.is_(None),
+                LeadershipProfile.on_behalf.is_(True),
+            )
+            .order_by(LeadershipProfile.version.desc(), LeadershipProfile.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
+async def company_input(session: AsyncSession, tenant_id: uuid.UUID) -> list[LeadershipProfile]:
+    """The company-wide input in force: what each company leader last submitted.
+
+    While none of them has, the version an administrator wrote for the empty
+    seat (`leadership_profiles.on_behalf`). A leader's own words replace it the
+    moment they submit them."""
+    own = [
+        profile
+        for _leader, profile in await company_profiles(session, tenant_id)
+        if profile is not None
+    ]
+    if own:
+        return own
+    stand_in = await company_stand_in(session, tenant_id)
+    return [stand_in] if stand_in is not None else []
+
+
 async def resolve_for_job(session: AsyncSession, job: Any) -> LeadershipContext | None:
     """The job's leadership context as it stands NOW, or None when none applies."""
     tenant_id = job.tenant_id
@@ -349,9 +421,7 @@ async def resolve_for_job(session: AsyncSession, job: Any) -> LeadershipContext 
         head = await latest_profile(session, tenant_id, department_id=department_id)
         if head is not None:
             profiles.append(head)
-    for _leader, profile in await company_profiles(session, tenant_id):
-        if profile is not None:
-            profiles.append(profile)
+    profiles.extend(await company_input(session, tenant_id))
     lines = _lines(profiles)
     if not lines:
         return None
@@ -424,6 +494,10 @@ def _said(context: LeadershipContext | None) -> dict[str, Any] | None:
     return {k: v for k, v in context.as_json().items() if k != "department_name"}
 
 
+def same_input(a: LeadershipContext | None, b: LeadershipContext | None) -> bool:
+    return _said(a) == _said(b)
+
+
 async def refresh(session: AsyncSession, job: Any) -> None:
     """Bring an unlocked job's leadership context up to what the leaders say now.
 
@@ -445,7 +519,7 @@ async def refresh(session: AsyncSession, job: Any) -> None:
         return
     frozen = await load_frozen(session, saved.get("leadership_context_id"))
     current = await resolve_for_job(session, job)
-    if _said(frozen.context if frozen else None) == _said(current):
+    if same_input(frozen.context if frozen else None, current):
         return
     updated = {key: value for key, value in saved.items() if key != "leadership_context_id"}
     if current is not None:

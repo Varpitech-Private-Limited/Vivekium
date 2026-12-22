@@ -2,6 +2,7 @@
 // pipeline, AI Matching, the databank, invitations, emails, sharing, Team review,
 // resumes, background verification and the workspace search. See ../README.md.
 import { findCandidate, findJob, moveStage, notify, sendEmail } from "@/lib/demo-sim/actions";
+import { freezeCycle, readinessOf, refusalOf } from "@/lib/demo-sim/evaluation";
 import { aiMatch, employersToAsk, setupOf } from "@/lib/demo-sim/hiring";
 import { textPdf } from "@/lib/demo-sim/pdf";
 import { JOHN } from "@/lib/demo-sim/seed";
@@ -10,7 +11,7 @@ import { getState, newId } from "@/lib/demo-sim/store";
 import { GRADES, PARAMETERS, type Application, type Candidate, type DemoState, type Grade, type Job, type Stage } from "@/lib/demo-sim/types";
 import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
 import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/types";
-import { file, refuse, route } from "../router";
+import { file, refuse, reply, route } from "../router";
 import { jobsFor, now, onJob, permissionsOn, reaches } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
@@ -329,11 +330,20 @@ route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) =
 
 // AI Matching: the resume check, words only -----------------------------------
 
-route("POST", "/matching/jobs/:id/run", async ({ params }) => {
-  const { s } = await onJob(params.id, "trigger_matching", "Your role on this job does not run AI Matching.");
+route("GET", "/jobs/:id/evaluation-readiness", async ({ params }) => {
+  const { s, job } = await onJob(params.id, "view_company_jobs");
+  return readinessOf(s, job);
+});
+
+route("POST", "/matching/jobs/:id/run", async ({ params, body }) => {
+  const { s, job } = await onJob(params.id, "trigger_matching", "Your role on this job does not run AI Matching.");
+  const readiness = readinessOf(s, job);
+  if (!readiness.ready) return reply(409, { detail: refusalOf(readiness), readiness });
   const count = s.applications.filter((app) => app.jobId === params.id).length;
   await change((draft) => {
-    (draft.hiring.matchRuns ??= {})[params.id] = now();
+    const at = now();
+    freezeCycle(draft, params.id, at, Boolean(fields<{ new_cycle: boolean }>(body).new_cycle));
+    (draft.hiring.matchRuns ??= {})[params.id] = at;
   });
   return { candidate_count: count, task_id: `match-${params.id}-${Date.now()}` };
 });

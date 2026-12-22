@@ -17,9 +17,10 @@ A tag never carries its quote to the client: the quote is the grounding record,
 kept for the server's own checks, and a resume passage is not something the
 ranked table needs in order to say "Python".
 
-STALENESS IS DERIVED, never stored. A reading is out of date when the job's
-skills (the contract digest) changed after it, or when the application now
-points at a different resume than the one that was read.
+STALENESS IS DERIVED, never stored. A reading is out of date when it was made
+against skills that are neither the job's now nor those of one of its evaluation
+cycles, or when the application now points at a different resume than the one
+that was read.
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import assessment_contract, hiring_pipeline
+from app.services import assessment_contract, evaluation_cycles, hiring_pipeline
 from app.services.yukti import config, ranking
 
 __all__ = [
@@ -158,19 +159,27 @@ def pre_grade_word(status: str | None, pre_score: float | None) -> str | None:
 
 @dataclass(frozen=True)
 class JobSkillsView:
-    """The job's current skill names by id and its current contract digest."""
+    """The skill names by id and the contract digest of the job now, and the
+    contract digests its evaluation cycles froze."""
 
     names: Mapping[str, str]
     digest: str
+    cycle_digests: frozenset[str] = frozenset()
 
 
 async def job_skills_view(db: AsyncSession, job_id: uuid.UUID) -> JobSkillsView:
     """Read ONCE per page or per email batch, never per row: the contract the
-    candidates are measured against (snapshot when locked, else live rows)."""
+    candidates are measured against (snapshot when locked, else live rows). A
+    skill only an earlier evaluation cycle had keeps the name it had there."""
     contract = await assessment_contract.load_contract(db, job_id)
+    names: dict[str, str] = {}
+    digests: set[str] = set()
+    for frozen in await evaluation_cycles.contracts(db, job_id):
+        digests.add(frozen.digest)
+        names.update((str(skill.id), skill.name) for skill in frozen.skills)
+    names.update((str(skill.id), skill.name) for skill in contract.skills)
     return JobSkillsView(
-        names={str(skill.id): skill.name for skill in contract.skills},
-        digest=contract.digest,
+        names=names, digest=contract.digest, cycle_digests=frozenset(digests)
     )
 
 
@@ -271,15 +280,18 @@ def is_stale(
     read_profile_id: Any,
     current_profile_id: Any,
     current_digest: str,
+    cycle_digests: frozenset[str] = frozenset(),
 ) -> tuple[bool, list[str]]:
-    """(needs a refresh, the lines that say why). Derived, never stored."""
+    """(needs a refresh, the lines that say why). Derived, never stored. A
+    reading made in an evaluation cycle stands on that cycle, so a later skills
+    edit does not date it: the job's own changed-inputs notice says that."""
     if status == config.STATUS_LEGACY:
         return True, [LINE_LEGACY]
     if status != config.STATUS_SCORED:
         return False, []
     lines: list[str] = []
     digest = provenance.get("contract_digest") if isinstance(provenance, Mapping) else None
-    if digest != current_digest:
+    if digest != current_digest and digest not in cycle_digests:
         lines.append(LINE_SKILLS_CHANGED)
     if str(read_profile_id or "") != str(current_profile_id or ""):
         lines.append(LINE_RESUME_CHANGED)
@@ -348,6 +360,7 @@ def ai_match_fields(
         read_profile_id=row.get("yukti_profile_id"),
         current_profile_id=row.get("profile_id"),
         current_digest=view.digest,
+        cycle_digests=view.cycle_digests,
     )
     pipeline_status = row.get("status")
     return {
@@ -388,6 +401,7 @@ def ai_score_summary(link: Any, view: JobSkillsView) -> dict[str, Any]:
         read_profile_id=getattr(link, "yukti_profile_id", None),
         current_profile_id=getattr(link, "profile_id", None),
         current_digest=view.digest,
+        cycle_digests=view.cycle_digests,
     )
     return {
         "grade_word": pre_grade_word(status, getattr(link, "yukti_pre_score", None)),

@@ -18,6 +18,7 @@
 // a Save the lines it did not use come back with the reason, verbatim.
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { Check, Sparkles } from "lucide-react";
 
 import { VivekiumAiMark } from "@/components/brand";
@@ -58,6 +59,15 @@ export interface LeadershipProfile extends Fields {
   saved_at: string;
   lines_not_used: { text: string; reason: string }[];
   used_ai_draft: boolean;
+  /** An administrator wrote it while nobody held the role. */
+  on_behalf?: boolean;
+}
+
+/** A leadership role nobody holds. */
+export interface EmptySeat {
+  label: string;
+  department: DepartmentRef | null;
+  profile: LeadershipProfile | null;
 }
 
 export interface LeadershipMe {
@@ -142,7 +152,9 @@ function savedLine(profile: LeadershipProfile): string {
     month: "short",
     year: "numeric",
   });
-  return `Version ${profile.version}, saved by ${profile.saved_by ?? "a former team member"} on ${when}.`;
+  return `Version ${profile.version}, saved by ${profile.saved_by ?? "a former team member"}${
+    profile.on_behalf ? ", because nobody held the role," : ""
+  } on ${when}.`;
 }
 
 /** One poll period, then however long the tab stays hidden. */
@@ -223,7 +235,8 @@ export function LeadershipEditor({ me, onSaved }: { me: LeadershipMe; onSaved: (
         </CardTitle>
         <CardDescription>
           Your words are used to rank candidates and to write and score their
-          assessments. They never hold up a job.
+          assessments. Candidates can apply before you write; AI Matching waits
+          for it.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -300,6 +313,125 @@ export function LeadershipEditor({ me, onSaved }: { me: LeadershipMe; onSaved: (
         ) : null}
       </CardContent>
     </Card>
+  );
+}
+
+/** Input for the leadership roles nobody holds, by an administrator. The server
+ *  refuses a role somebody holds, and the version keeps who wrote it. */
+export function EmptySeats({
+  seats,
+  first,
+  onSaved,
+}: {
+  seats: EmptySeat[];
+  /** The role to open: a department id, or "company". From the checklist's link. */
+  first: string | null;
+  onSaved: (seats: EmptySeat[]) => void;
+}) {
+  const idOf = (seat: EmptySeat) => seat.department?.id ?? "company";
+  const [open, setOpen] = React.useState<string | null>(first);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Roles nobody holds</CardTitle>
+        <CardDescription>
+          AI Matching needs this input. You can write it on behalf of the role; your name stays on
+          the record, and a leader who joins later replaces it with their own.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {seats.map((seat) => (
+          <section
+            key={idOf(seat)}
+            aria-label={seat.label}
+            className="space-y-4 rounded-xl border border-border p-4"
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="min-w-0">
+                <h3 className="font-semibold">{seat.label}</h3>
+                <p className="text-sm">
+                  {seat.profile ? savedLine(seat.profile) : "Nothing saved yet."}
+                </p>
+              </div>
+              {open === idOf(seat) ? null : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="ml-auto"
+                  onClick={() => setOpen(idOf(seat))}
+                >
+                  {seat.profile ? "Edit on their behalf" : "Write on their behalf"}
+                </Button>
+              )}
+            </div>
+            {open === idOf(seat) ? (
+              <EmptySeatForm
+                seat={seat}
+                onSaved={(next) => {
+                  setOpen(null);
+                  onSaved(next);
+                }}
+                onCancel={() => setOpen(null)}
+              />
+            ) : null}
+          </section>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function EmptySeatForm({
+  seat,
+  onSaved,
+  onCancel,
+}: {
+  seat: EmptySeat;
+  onSaved: (seats: EmptySeat[]) => void;
+  onCancel: () => void;
+}) {
+  const { toast } = useToast();
+  const [fields, setFields] = React.useState<Fields>(() => fieldsFrom(seat.profile));
+  const [saving, setSaving] = React.useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const next = await apiPut<{ seats: EmptySeat[] }>("/leadership/on-behalf", {
+        ...fields,
+        department_id: seat.department?.id ?? null,
+      });
+      toast({ title: `Saved on behalf of: ${seat.label}` });
+      onSaved(next.seats);
+    } catch (error) {
+      toast({
+        title: "Not saved",
+        description: error instanceof Error ? error.message : undefined,
+        variant: "destructive",
+      });
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="space-y-5">
+      {questions(seat.department?.name ?? null).map(({ key, label, hint }) => (
+        <Field
+          key={key}
+          id={`seat-${seat.department?.id ?? "company"}-${key}`}
+          label={label}
+          hint={hint}
+          value={fields[key]}
+          onChange={(value) => setFields((current) => ({ ...current, [key]: value }))}
+        />
+      ))}
+      <div className="flex flex-wrap gap-3">
+        <Button type="button" onClick={() => void save()} disabled={saving}>
+          {saving ? "Saving" : "Save on their behalf"}
+        </Button>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
+          Cancel
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -395,6 +527,9 @@ export function LeadershipIntelligencePage() {
   const { can } = usePermissions();
   const canAuthor = can(CAP.authorLeadershipIntelligence);
   const canView = can(CAP.viewLeadershipIntelligence);
+  const canComplete = can(CAP.completeEvaluationInputs);
+  const wanted = useSearchParams().get("for");
+  const [seats, setSeats] = React.useState<EmptySeat[]>([]);
   const [me, setMe] = React.useState<LeadershipMe | null>(null);
   const [company, setCompany] = React.useState<LeadershipCompany | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -402,17 +537,21 @@ export function LeadershipIntelligencePage() {
   const load = React.useCallback(async () => {
     setError(null);
     try {
-      const [mine, overview] = await Promise.all([
+      const [mine, overview, empty] = await Promise.all([
         canAuthor ? apiGet<LeadershipMe>("/leadership/me") : Promise.resolve(null),
         canView ? apiGet<LeadershipCompany>("/leadership/company") : Promise.resolve(null),
+        canComplete
+          ? apiGet<{ seats: EmptySeat[] }>("/leadership/on-behalf")
+          : Promise.resolve({ seats: [] }),
       ]);
+      setSeats(empty.seats);
       setMe(mine);
       setCompany(overview);
     } catch (failure) {
       // A failed read is never rendered as an empty answer.
       setError(failure instanceof Error ? failure.message : "Leadership Intelligence could not be loaded.");
     }
-  }, [canAuthor, canView]);
+  }, [canAuthor, canView, canComplete]);
 
   React.useEffect(() => {
     void load();
@@ -444,6 +583,16 @@ export function LeadershipIntelligencePage() {
         />
       ) : null}
       {me && !me.can_author && me.refusal ? <p className="text-sm">{me.refusal}</p> : null}
+      {seats.length > 0 ? (
+        <EmptySeats
+          seats={seats}
+          first={wanted}
+          onSaved={(next) => {
+            setSeats(next);
+            void refreshOverview().catch(() => undefined);
+          }}
+        />
+      ) : null}
       {company ? <LeadershipOverview company={company} canEdit={canAuthor} /> : null}
     </div>
   );

@@ -527,7 +527,7 @@ async def _lock_and_start(
     # Before the comparison: binding refreshes it too, and questions must never
     # be bound to leadership input they were not written against.
     await leadership_context.refresh(session, job)
-    current = await assessment_contract.load_contract(session, job.id)
+    current = await assessment_contract.load_contract_for_conversation(session, conversation.id)
     if conversation.questions_contract_digest != current.digest:
         await _regenerate(session, conversation, link, now=now)
         return False

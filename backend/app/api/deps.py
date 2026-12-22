@@ -340,8 +340,10 @@ async def get_candidate_db(
 
 # ── Capability gate (RBAC) ───────────────────────────────────────────────────
 
-def require_capability(capability: str):
-    """Dependency factory: 403 unless the caller holds the capability.
+def require_capability(capability: str, *alternatives: str):
+    """Dependency factory: 403 unless the caller holds the capability, or one of
+    the `alternatives` for a route two permissions open. Such a route decides in
+    its body which of them applies.
 
     Where the route's path names a job, an application, a candidate, a profile,
     a conversation, a verification or a recording, it is held ON THAT JOB, and a
@@ -357,6 +359,13 @@ def require_capability(capability: str):
         user: CurrentUser = Depends(get_current_user),
         session: AsyncSession = Depends(get_tenant_db, scope="function"),
     ) -> CurrentUser:
+        for other in alternatives:
+            try:
+                await job_access.require_route(session, user, other, request.path_params)
+                return user
+            except HTTPException as refused:
+                if refused.status_code != status.HTTP_403_FORBIDDEN:
+                    raise
         await job_access.require_route(session, user, capability, request.path_params)
         return user
 

@@ -293,6 +293,9 @@ VIEW_COMPLIANCE_DOCUMENTS = "view_compliance_documents"
 
 #: Write my own leadership input, and read the company's (spec 2.13, 26).
 AUTHOR_LEADERSHIP_INTELLIGENCE = "author_leadership_intelligence"
+#: Write the evaluation input of a role nobody holds (2026-12-23, 0166). The
+#: record keeps who wrote it and for which role.
+COMPLETE_EVALUATION_INPUTS = "complete_evaluation_inputs"
 VIEW_LEADERSHIP_INTELLIGENCE = "view_leadership_intelligence"
 
 #: Tell the developers whether the V-HINT Analysis was right (W-41, 0150).
@@ -360,6 +363,7 @@ ALL_CAPABILITIES.extend(
         SUBMIT_HIRING_RECOMMENDATION, APPROVE_REQUISITION, APPROVE_FRAMEWORK,
         APPROVE_DECISION, VIEW_BGV_FINDINGS, DOWNLOAD_BGV_DOCUMENTS,
         VIEW_CANDIDATE_COMMUNICATION, MANAGE_INTELLIGENCE_CONFIGURATION,
+        COMPLETE_EVALUATION_INPUTS,
     ]
 )
 
@@ -496,6 +500,7 @@ _MATRIX: dict[str, str] = {
     CONNECT_OWN_MAILBOX:               "A  A  A  A  A  A  A  A  A  A  A  A  A",
     # A leader writes their own Leadership Intelligence; the owner reads it.
     AUTHOR_LEADERSHIP_INTELLIGENCE:    "o  o  o  o  o  o  A  A  A  o  o  o  o",
+    COMPLETE_EVALUATION_INPUTS:        "A  A  o  o  o  o  o  o  o  o  o  o  o",
     VIEW_LEADERSHIP_INTELLIGENCE:      "A  o  o  o  o  o  A  A  o  o  o  o  o",
     # 5.1 Jobs and requisitions
     CREATE_JOB:                        "A  A  A  A  C  -  -  -  -  A  o  -  -",
@@ -696,6 +701,7 @@ PERMISSION_CATALOGUE: dict[str, tuple[str, str]] = {
     MANAGE_INTELLIGENCE_CONFIGURATION: ("Manage HR configuration", _INSIGHT),
     EXPORT_RECORDS: ("Export records in bulk", _INSIGHT),
     AUTHOR_LEADERSHIP_INTELLIGENCE: ("Write leadership input", _INSIGHT),
+    COMPLETE_EVALUATION_INPUTS: ("Complete inputs for an empty role", _INSIGHT),
     VIEW_LEADERSHIP_INTELLIGENCE: ("View leadership input", _INSIGHT),
     MANAGE_STAFF: ("Manage staff", _COMPANY),
     ASSIGN_ROLES: ("Assign roles and access rules", _COMPANY),

@@ -27,6 +27,17 @@ class LeadershipSaveIn(BaseModel):
     ai_draft_sources: list[str] | None = Field(default=None, max_length=10)
 
 
+class LeadershipOnBehalfIn(BaseModel):
+    """Input for a leader's role nobody holds. None: the whole company's."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    department_id: uuid.UUID | None = None
+    goals: str = Field(default="", max_length=FIELD_MAX_CHARS)
+    requirements: str = Field(default="", max_length=FIELD_MAX_CHARS)
+    ideal_person: str = Field(default="", max_length=FIELD_MAX_CHARS)
+
+
 class DepartmentRefOut(BaseModel):
     id: uuid.UUID
     name: str
@@ -49,6 +60,8 @@ class LeadershipProfileOut(BaseModel):
     ideal_person: str = ""
     lines_not_used: list[ExcludedLineOut] = Field(default_factory=list)
     used_ai_draft: bool = False
+    #: An administrator wrote it while nobody held the role.
+    on_behalf: bool = False
 
 
 class LeadershipMeOut(BaseModel):
@@ -92,3 +105,13 @@ class LeaderEntryOut(BaseModel):
 class LeadershipCompanyOut(BaseModel):
     company: list[LeaderEntryOut] = Field(default_factory=list)
     departments: list[LeaderEntryOut] = Field(default_factory=list)
+
+
+class EmptySeatOut(BaseModel):
+    label: str
+    department: DepartmentRefOut | None = None
+    profile: LeadershipProfileOut | None = None
+
+
+class EmptySeatsOut(BaseModel):
+    seats: list[EmptySeatOut]

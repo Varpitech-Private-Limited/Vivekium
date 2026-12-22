@@ -58,6 +58,20 @@ snapshot written before 0135 still verifies and the frozen 0118 formula is
 unchanged. Yukti, Vaada, the V-HINT Analysis and Miti's rubrics read the leadership
 context from HERE, never live: a leadership edit after the freeze cannot move
 how an applied candidate is assessed (spec 21, rule 37.9).
+
+SNAPSHOTS AND EVALUATION CYCLES (2026-12-23, migration 0166)
+------------------------------------------------------------
+A cycle (`services/evaluation_cycles`) is what one AI Matching run froze: the
+company, the job settings AND the contract. It never copies the contract; it
+names a snapshot here. `snapshot_for_cycle` reuses the latest snapshot when it
+says what the job says now, and otherwise writes one with `source='cycle'`:
+before any application that is the live skills, after one it is the frozen
+skills with the leadership input submitted since.
+
+A `cycle` snapshot does NOT freeze the job: `frozen_since` ignores it, so the
+skills stay editable until somebody applies, exactly as v10 says. An application
+bound to a cycle is questioned and graded against THAT cycle's snapshot
+(`load_contract_for_link`, `lock_contract`), whatever the job's latest is.
 """
 from __future__ import annotations
 
@@ -65,7 +79,7 @@ import hashlib
 import json
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -74,8 +88,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import AssessmentConversation, JobCompetency
 from app.models.job import Job
+from app.models.candidate import JobCandidateLink
+from app.models.evaluation_cycle import JobEvaluationCycle
 from app.models.job_skill_snapshot import (
     SNAPSHOT_SOURCE_APPLICATION,
+    SNAPSHOT_SOURCE_CYCLE,
     SNAPSHOT_SOURCE_LOCK,
     JobSkillSnapshot,
 )
@@ -297,7 +314,8 @@ async def _latest_snapshot(db: AsyncSession, job_id: uuid.UUID) -> JobSkillSnaps
 
 
 async def is_locked(db: AsyncSession, job_id: uuid.UUID) -> bool:
-    """True once a snapshot exists for the job. The table, never a stamp."""
+    """True once an application or a start has frozen the job. The table, never
+    a stamp."""
     return await frozen_since(db, job_id) is not None
 
 
@@ -305,12 +323,14 @@ async def frozen_since(db: AsyncSession, job_id: uuid.UUID) -> datetime | None:
     """When the job's JD and skills were FIRST frozen, or None if they are not.
 
     The earliest snapshot's `locked_at`, asked of the table. A later version
-    does not move the day the job stopped being editable.
+    does not move the day the job stopped being editable, and a snapshot a
+    matching run wrote (`source='cycle'`) froze nothing.
     """
     frozen_at: datetime | None = (
         await db.execute(
             select(func.min(JobSkillSnapshot.locked_at)).where(
-                JobSkillSnapshot.job_id == job_id
+                JobSkillSnapshot.job_id == job_id,
+                JobSkillSnapshot.source != SNAPSHOT_SOURCE_CYCLE,
             )
         )
     ).scalar_one()
@@ -488,11 +508,53 @@ async def _live_contract(db: AsyncSession, job: Job) -> AssessmentContract:
 
 
 async def load_contract(db: AsyncSession, job_id: uuid.UUID) -> AssessmentContract:
-    """The latest snapshot when the job is locked, else the live rows."""
-    snapshot = await _latest_snapshot(db, job_id)
+    """The latest snapshot when the job is locked, else the live rows.
+
+    The JOB's contract. For one application, `load_contract_for_link`."""
+    if await is_locked(db, job_id):
+        snapshot = await _latest_snapshot(db, job_id)
+        if snapshot is not None:
+            return await _read_snapshot(db, snapshot)
+    return await _live_contract(db, await _job(db, job_id))
+
+
+async def load_snapshot(db: AsyncSession, snapshot_id: uuid.UUID) -> AssessmentContract:
+    """The contract one snapshot states, verified against its digest."""
+    snapshot = await db.get(JobSkillSnapshot, snapshot_id)
+    if snapshot is None:
+        raise ContractIntegrityError(f"job_skill_snapshots {snapshot_id} is not readable")
+    return await _read_snapshot(db, snapshot)
+
+
+async def _cycle_snapshot(db: AsyncSession, link_id: uuid.UUID) -> JobSkillSnapshot | None:
+    """The snapshot named by the cycle this application is bound to, if any."""
+    content = (
+        await db.execute(
+            select(JobEvaluationCycle.content_json)
+            .join(JobCandidateLink, JobCandidateLink.evaluation_cycle_id == JobEvaluationCycle.id)
+            .where(JobCandidateLink.id == link_id)
+        )
+    ).scalar_one_or_none()
+    if content is None:
+        return None
+    snapshot_id = uuid.UUID(content["contract"]["snapshot_id"])
+    snapshot = await db.get(JobSkillSnapshot, snapshot_id)
+    if snapshot is None:
+        raise ContractIntegrityError(
+            f"application {link_id} is in a cycle whose snapshot {snapshot_id} is not readable"
+        )
+    return snapshot
+
+
+async def load_contract_for_link(
+    db: AsyncSession, link_id: uuid.UUID, job_id: uuid.UUID
+) -> AssessmentContract:
+    """What THIS application is assessed against before it starts: its own
+    cycle's contract, or the job's when it is in no cycle."""
+    snapshot = await _cycle_snapshot(db, link_id)
     if snapshot is not None:
         return await _read_snapshot(db, snapshot)
-    return await _live_contract(db, await _job(db, job_id))
+    return await load_contract(db, job_id)
 
 
 async def load_contract_for_conversation(
@@ -501,8 +563,8 @@ async def load_contract_for_conversation(
     """The contract THIS conversation runs against.
 
     Bound: the bound snapshot, and the conversation's stored digest must equal
-    it. Not bound and not started: the job's current contract (a question
-    written before the start reads the same thing the start will lock). Not
+    it. Not bound and not started: the application's own (`load_contract_for_link`:
+    a question written before the start reads what the start will bind). Not
     bound but started: `ContractNotBound`, never a fallback to the live rows.
     """
     conversation = (
@@ -518,7 +580,9 @@ async def load_contract_for_conversation(
                 f"assessment conversation {conversation_id} started at "
                 f"{conversation.started_at.isoformat()} with no skills snapshot bound"
             )
-        return await load_contract(db, conversation.job_id)
+        return await load_contract_for_link(
+            db, conversation.job_candidate_link_id, conversation.job_id
+        )
     snapshot = await db.get(JobSkillSnapshot, conversation.skill_snapshot_id)
     if snapshot is None:
         raise ContractIntegrityError(
@@ -562,10 +626,11 @@ async def _write_snapshot(
     link_id: uuid.UUID | None,
     application_id: uuid.UUID | None,
 ) -> JobSkillSnapshot:
-    """The ONE writer of a `job_skill_snapshots` row, and of its audit row.
+    """The ONE writer of a `job_skill_snapshots` row, and of its audit row
+    (a `cycle` one has none of its own: the cycle's row says who ran what).
 
     The caller holds `locks.advisory_xact_lock(SKILLS, job.id)` and has seen
-    that no snapshot exists. Writes the live contract as the next version and
+    that nothing has frozen this content. Writes the live contract as the next version and
     ONE `audit_log` row in a single INSERT through `audit.record_action` (the
     2026-09-20 rule). `link_id` is stored on the snapshot only when an
     APPLICATION froze the job; `application_id` is the audit row's
@@ -599,6 +664,8 @@ async def _write_snapshot(
     )
     db.add(snapshot)
     await db.flush()
+    if source == SNAPSHOT_SOURCE_CYCLE:
+        return snapshot
     metadata: dict[str, Any] = {
         "source": source,
         "version": snapshot.version,
@@ -655,9 +722,8 @@ async def freeze_at_application(
     invitation never call this: they are not applications.
     """
     await locks.advisory_xact_lock(db, locks.SKILLS, job_id)
-    snapshot = await _latest_snapshot(db, job_id)
-    if snapshot is not None:
-        return await _read_snapshot(db, snapshot)
+    if await is_locked(db, job_id):
+        return await load_contract(db, job_id)
     job = await _job(db, job_id)
     live = await _lockable_contract(db, job)
     if live is None:
@@ -671,6 +737,46 @@ async def freeze_at_application(
         conversation_id=None, link_id=link_id, application_id=link_id,
     )
     return await _read_snapshot(db, snapshot)
+
+
+async def snapshot_for_cycle(db: AsyncSession, job: Job) -> tuple[uuid.UUID, AssessmentContract]:
+    """The snapshot a new evaluation cycle names: (its id, the contract).
+
+    The job's contract with the leadership input submitted by now. Reuses the
+    latest snapshot when it already says exactly that, so a run after an
+    application normally writes nothing. The caller holds the SKILLS lock and
+    has checked that the skills are saved.
+    """
+    await leadership_context.refresh(db, job)
+    contract = await load_contract(db, job.id)
+    if contract.locked:
+        # `refresh` leaves a frozen job alone. The cycle is where input a leader
+        # submitted after the first application joins the contract.
+        current = await leadership_context.resolve_for_job(db, job)
+        held = contract.leadership
+        if not leadership_context.same_input(held.context if held else None, current):
+            leadership = None
+            if current is not None:
+                leadership = leadership_context.frozen_from_row(
+                    await leadership_context.record_for_job(
+                        db, job, current, held.skill_sources if held else {}
+                    )
+                )
+            contract = replace(
+                contract,
+                leadership=leadership,
+                digest=compute_digest(
+                    contract.skills, contract.role_summary, contract.grade,
+                    _leadership_digest(leadership),
+                ),
+            )
+    latest = await _latest_snapshot(db, job.id)
+    if latest is None or latest.digest != contract.digest:
+        latest = await _write_snapshot(
+            db, job, contract, source=SNAPSHOT_SOURCE_CYCLE,
+            conversation_id=None, link_id=None, application_id=None,
+        )
+    return latest.id, await _read_snapshot(db, latest)
 
 
 async def lock_contract(
@@ -687,7 +793,8 @@ async def lock_contract(
     `uq_job_skill_snapshots_version` is the second line.
 
     * A conversation already bound gets its own snapshot back, unchanged.
-    * A job already frozen binds the conversation to the latest snapshot.
+    * An application in an evaluation cycle binds to that cycle's snapshot.
+    * Otherwise a job already frozen binds it to the latest snapshot.
     * Otherwise (the job's first application predated its saved skills, so
       nothing could freeze then) the skills must be saved and non-empty
       (`ContractNotReady`), and the live contract is written as the next
@@ -714,18 +821,21 @@ async def lock_contract(
     if conversation.skill_snapshot_id is not None:
         return await load_contract_for_conversation(db, conversation_id)
 
+    own = await _cycle_snapshot(db, conversation.job_candidate_link_id)
     snapshot = await _latest_snapshot(db, job_id)
-    if snapshot is None:
+    if not await is_locked(db, job_id):
         job = await _job(db, job_id)
         live = await _lockable_contract(db, job)
-        if live is None:
+        if live is not None:
+            snapshot = await _write_snapshot(
+                db, job, live, source=SNAPSHOT_SOURCE_LOCK,
+                conversation_id=conversation_id,
+                link_id=None,
+                application_id=conversation.job_candidate_link_id,
+            )
+        elif own is None:
             raise ContractNotReady()
-        snapshot = await _write_snapshot(
-            db, job, live, source=SNAPSHOT_SOURCE_LOCK,
-            conversation_id=conversation_id,
-            link_id=None,
-            application_id=conversation.job_candidate_link_id,
-        )
+    snapshot = own or snapshot
 
     contract = await _read_snapshot(db, snapshot)
     conversation.skill_snapshot_id = snapshot.id

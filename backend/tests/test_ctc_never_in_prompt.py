@@ -351,6 +351,8 @@ def _yukti_answer(task_type: str, messages: list[dict]) -> str:
 
 
 async def _seed_yukti_world() -> tuple[fx.World, uuid.UUID]:
+    from tests import evaluation_fixtures
+
     w = await fx.seed(
         skills=[
             ("must_have", "Kafka stream processing", True, "sutra", None, "Ran Kafka in production."),
@@ -399,6 +401,7 @@ async def _seed_yukti_world() -> tuple[fx.World, uuid.UUID]:
                         "v": json.dumps(VALIDATION),
                     },
                 )
+    await evaluation_fixtures.freeze(w.job)
     return w, link
 
 

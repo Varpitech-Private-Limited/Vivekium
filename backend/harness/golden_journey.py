@@ -57,6 +57,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Protocol
 
+from app.services.vhint.join_stay import DRIVER_KEYS
 from app.workers import dispatch as dispatch_mod
 
 __all__ = [
@@ -111,6 +112,36 @@ HEAD_FIELDS = {
 #: world (a department row is what onboarding leaves behind).
 DEPARTMENT = "Settlements"
 
+#: What a run asks for beyond the skills and the leaders' input: the company's
+#: facts and the locked V-HINT settings.
+COMPANY_FACTS = {
+    "company_name": "Harness Settlements", "headquarters": "Pune", "industry": "Fintech",
+    "employee_band": "51-200",
+}
+VHINT_SETTINGS = {
+    "job_grade": "Managerial",
+    "outcomes": [
+        {"text": text}
+        for text in (
+            "Close the settlement ledger by the first working day of each month",
+            "Reconcile every partner bank before the next posting run",
+            "Write the runbook another engineer uses during an incident",
+            "Bring the two new partner banks onto the settlement platform",
+            "Lead the review after each production incident",
+        )
+    ],
+    "pay_min_inr": 1800000,
+    "pay_max_inr": 2600000,
+    "join_stay": {
+        "stay_horizon_years": 3,
+        "needed_by_date": "2027-03-01",
+        "max_notice_days": 60,
+        "notice_buyout_allowed": False,
+        "decision_days_after_final_round": 5,
+        "role_offer": {key: {"level": "Offered"} for key in DRIVER_KEYS},
+    },
+}
+
 #: The ordered gates. The pytest module judges state at every one of these,
 #: the harness records each as a trajectory stage. The leaders save first
 #: (2026-09-29); then CONTRACT v10's order: the JD, the skills drafted from it,
@@ -126,6 +157,7 @@ GATES = (
     "posting_previewed",
     "job_published",
     "applied",
+    "inputs_completed",
     "matched",
     "invited",
     "questions_written",
@@ -710,11 +742,26 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
     state.responses["frozen_setup"] = body
     gate("applied", state)
 
+    # ── What AI Matching asks for. Nobody waited for it until here ────────
+    refused, body = client.call("run_too_early", "POST", f"{V1}/matching/jobs/{state.job}/run")
+    _expect("run_too_early", refused, body, 409)
+    if body["readiness"]["ready"]:
+        raise JourneyError(f"a run was refused with nothing missing: {body}")
+    status, body = client.call("company_facts", "PUT", f"{V1}/companies/me/profile/facts",
+                               json=COMPANY_FACTS)
+    _expect("company_facts", status, body, 200)
+    # Nobody is this job's Hiring Manager, so the administrator stands in.
+    settings_path = f"{V2}/vhint/jobs/{state.job}/settings"
+    status, body = client.call("vhint_settings", "PUT", settings_path, json=VHINT_SETTINGS)
+    _expect("vhint_settings", status, body, 200)
+    status, body = client.call("vhint_lock", "POST", f"{settings_path}/lock")
+    _expect("vhint_lock", status, body, 200)
+    gate("inputs_completed", state)
+
     # ── AI Matching (Yukti, the resume stage) ─────────────────────────────
     status, body = client.call("run_matching", "POST", f"{V1}/matching/jobs/{state.job}/run")
     _expect("run_matching", status, body, 202)
-    # Publish asked for a run too; both read the same saved skills.
-    _run_dispatched(state, "pickready.run_matching", at_least=2)
+    _run_dispatched(state, "pickready.run_matching")
     status, body = client.call("ranked_before", "GET", f"{V1}/jobs/{state.job}/candidates")
     _expect("ranked_before", status, body, 200)
     state.responses["ranked_before"] = body

@@ -28,6 +28,7 @@ vi.mock("@/lib/use-permissions", () => ({
 }));
 
 import {
+  EmptySeats,
   LeadershipEditor,
   LeadershipOverview,
   REASON_WORDS,
@@ -185,5 +186,23 @@ describe("the company overview", () => {
     expect(screen.getByText(SAVED.goals)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Ravi, CFO, Finance" })).toBeTruthy();
     expect(screen.getByText("Nothing saved yet.")).toBeTruthy();
+  });
+});
+
+describe("a role nobody holds", () => {
+  it("opens the role the checklist named, saves for it, and keeps who wrote it", async () => {
+    const seat = { label: "Head of People", department: { id: "dep-people", name: "People" }, profile: null };
+    const saved = { ...seat, profile: { ...SAVED, on_behalf: true } };
+    api.apiPut.mockResolvedValue({ seats: [saved] });
+    const onSaved = vi.fn();
+    const { rerender } = render(<EmptySeats seats={[seat]} first="dep-people" onSaved={onSaved} />);
+    fireEvent.change(screen.getByLabelText("Department goals"), { target: { value: "Keep every record right." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save on their behalf" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith([saved]));
+    expect(api.apiPut).toHaveBeenCalledWith("/leadership/on-behalf", {
+      department_id: "dep-people", goals: "Keep every record right.", requirements: "", ideal_person: "",
+    });
+    rerender(<EmptySeats seats={[saved]} first={null} onSaved={onSaved} />);
+    expect(screen.getByText(/saved by Asha, because nobody held the role,/)).toBeTruthy();
   });
 });

@@ -676,3 +676,42 @@ async def test_a_conversation_whose_recorded_digest_disagrees_is_refused() -> No
     finally:
         await _drop(factory, w)
         await engine.dispose()
+
+
+async def test_an_application_starts_on_the_snapshot_of_its_own_cycle() -> None:
+    """Two applications matched in two cycles, with a skill edited between.
+    Each is questioned and locked against its own; a third, never matched, gets
+    what the job says. A cycle's snapshot alone freezes nothing."""
+    from tests import evaluation_fixtures as ex
+
+    engine, factory = await _factory()
+    w = await _seed(factory, conversations=3)
+    try:
+        first = await ex.freeze(w.job)
+        async with factory() as session:
+            async with superadmin_scope(session):
+                assert not await contract_api.is_locked(session, w.job)
+                await session.execute(
+                    text("UPDATE job_competencies SET name = 'Python 3' WHERE id = :i"),
+                    {"i": w.skills["Python"]},
+                )
+                await session.commit()
+        second = await ex.freeze(w.job)
+        await ex.bind(w.links[0], first)
+        await ex.bind(w.links[1], second)
+        before = []
+        for conversation in w.conversations:
+            async with factory() as session:
+                async with superadmin_scope(session):
+                    before.append(
+                        await contract_api.load_contract_for_conversation(session, conversation)
+                    )
+        locked = [await _lock(factory, w, conversation) for conversation in w.conversations]
+    finally:
+        await _drop(factory, w)
+        await engine.dispose()
+    for contracts in (before, locked):
+        assert "Python" in {skill.name for skill in contracts[0].skills}
+        assert "Python 3" in {skill.name for skill in contracts[1].skills}
+        assert "Python 3" in {skill.name for skill in contracts[2].skills}
+    assert [c.digest for c in before] == [c.digest for c in locked]

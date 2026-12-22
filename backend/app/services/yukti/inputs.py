@@ -45,6 +45,7 @@ from app.services import (
     assessment_contract,
     compensation_guard,
     conversation_guardrails,
+    evaluation_cycles,
 )
 from app.services.assessment_contract import ContractSkill
 from app.services.yukti import anonymise, config
@@ -334,11 +335,14 @@ def jd_text(job: Any) -> str:
 # ── The two builders ─────────────────────────────────────────────────────────
 
 
-async def job_context(db: AsyncSession, job: Any) -> JobContext:
-    """The job, as the Yukti prompt reads it. Read once per run."""
-    contract = await assessment_contract.load_contract(db, job.id)
-    # Needs come from the CONTRACT, which `scoring.score_links` has just
-    # brought up to date (`leadership/context.refresh`).
+async def job_context(
+    db: AsyncSession, job: Any, cycle: evaluation_cycles.EvaluationCycle
+) -> JobContext:
+    """The job, as the Yukti prompt reads it: what the CYCLE froze, never the
+    live rows. Read once per run and cycle."""
+    contract = await evaluation_cycles.contract_of(db, cycle)
+    job = evaluation_cycles.job_as_frozen(job, cycle)
+    # Needs come from the cycle's CONTRACT.
     needs = needs_from_leadership(contract.leadership)
     markdown = str(getattr(job, "jd_markdown", None) or "").strip()
     source = markdown or jd_text(job)

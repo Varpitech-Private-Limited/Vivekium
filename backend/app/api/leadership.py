@@ -28,13 +28,16 @@ from app.api.deps import (
     require_organisation_wide,
 )
 from app.schemas.leadership import (
+    EmptySeatsOut,
     LeadershipCompanyOut,
     LeadershipDraftOut,
     LeadershipDraftStartOut,
     LeadershipMeOut,
+    LeadershipOnBehalfIn,
     LeadershipSaveIn,
 )
 from app.services import capabilities as caps
+from app.services import evaluation_readiness
 from app.services.leadership import draft as leadership_draft
 from app.services.leadership import profiles
 from app.workers import status as run_status
@@ -76,7 +79,39 @@ async def save_my_leadership(
         )
     except profiles.LeadershipRefused as exc:
         raise _refused(exc) from exc
+    await evaluation_readiness.wake(session, user.tenant_id)
     return LeadershipMeOut.model_validate(view)
+
+
+@router.get("/on-behalf", response_model=EmptySeatsOut)
+async def empty_seats(
+    user: CurrentUser = Depends(require_organisation_wide(caps.COMPLETE_EVALUATION_INPUTS)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> EmptySeatsOut:
+    """The leadership roles nobody holds, for the person who may write for them."""
+    return EmptySeatsOut.model_validate(
+        {"seats": await profiles.empty_seats(session, user.tenant_id)}
+    )
+
+
+@router.put("/on-behalf", response_model=EmptySeatsOut)
+async def save_on_behalf(
+    body: LeadershipOnBehalfIn,
+    user: CurrentUser = Depends(require_organisation_wide(caps.COMPLETE_EVALUATION_INPUTS)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> EmptySeatsOut:
+    """Save a NEW version for a role nobody holds. 409 while somebody does."""
+    try:
+        await profiles.save_on_behalf(
+            session, tenant_id=user.tenant_id, user_id=user.user_id,
+            actor_role=str(getattr(user.role, "value", user.role)), **body.model_dump(),
+        )
+    except profiles.LeadershipRefused as exc:
+        raise _refused(exc) from exc
+    await evaluation_readiness.wake(session, user.tenant_id)
+    return EmptySeatsOut.model_validate(
+        {"seats": await profiles.empty_seats(session, user.tenant_id)}
+    )
 
 
 @router.post(

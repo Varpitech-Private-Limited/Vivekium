@@ -230,6 +230,7 @@ async def test_a_leadership_edit_after_the_freeze_moves_no_contract(world, monke
 
 
 async def test_yukti_reads_leadership_needs_from_the_contract(world, monkeypatch) -> None:
+    from app.services import evaluation_cycles
     from app.services.yukti import config as yukti_config
     from app.services.yukti import inputs as yukti_inputs
     from app.services.yukti import scoring as yukti_scoring
@@ -239,7 +240,13 @@ async def test_yukti_reads_leadership_needs_from_the_contract(world, monkeypatch
     fx.install(monkeypatch, fx.FakeRouter(fx.context_answer(ACTIVE)))
     await fx.run_as(w, _save(w))
 
-    ctx = await fx.run_as(w, lambda s, j: yukti_inputs.job_context(s, j), commit=False)
+    async def _context(session, job):
+        cycle = await evaluation_cycles.freeze(
+            session, job, created_by=None, task_id=None, given_by=[]
+        )
+        return await yukti_inputs.job_context(session, job, cycle)
+
+    ctx = await fx.run_as(w, _context, commit=False)
     # Leadership lines are the only source of named needs, within the cap.
     assert all(n.source in yukti_config.LEADERSHIP_NEED_SOURCES for n in ctx.needs)
     assert {n.text for n in ctx.needs} == {lf.CEO_LINE, lf.FH_LINE}
