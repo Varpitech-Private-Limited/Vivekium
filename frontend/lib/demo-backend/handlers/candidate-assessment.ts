@@ -245,7 +245,7 @@ const RULES = [
   "Stay in fullscreen and keep this window in front until you finish. Each of these counts as one attempt to break the rules: leaving fullscreen, switching tab or leaving the window, trying to copy or paste, typing far faster than you did earlier, and entering an answer very quickly after a long pause. You are warned for the first three. The assessment is never stopped for them: you can always finish, and every attempt is recorded for the hiring team.",
   "If your camera or microphone stops, the assessment pauses, its clock stops, and you have two minutes to fix it. This can happen at most twice. A further stop, or not fixing it within two minutes, ends the assessment.",
   "Copying, cutting, pasting and dragging text are blocked, and every attempt is noted in the report.",
-  "Questions come one at a time. You can mark a question for later and come back to it. An answer you submit is final.",
+  "The paper has 30 questions, shown one at a time. You can mark a question for later and come back to it. Only marked questions open again. An answer you submit is final.",
   "One clock of 60 minutes covers the whole paper, measured by our server. When the time runs out, your paper is handed in with the answers you have chosen.",
 ];
 

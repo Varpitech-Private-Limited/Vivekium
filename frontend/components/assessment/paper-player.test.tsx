@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProctoringProvider } from "@/components/proctoring/proctoring-context";
-import type { ProctoringBridge } from "@/lib/assessment/contracts";
+import type { AnswerBehaviour, ProctoringBridge } from "@/lib/assessment/contracts";
 import type { PaperView } from "@/lib/assessment/paper";
 import { resetDemo, update } from "@/lib/demo-sim/store";
 import { setupOf } from "@/lib/demo-sim/hiring";
@@ -21,7 +21,7 @@ const wire = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  const send = (method: "GET" | "POST" | "PUT") => async (path: string, body?: unknown) => {
+  const send = (method: "GET" | "POST" | "PUT" | "DELETE") => async (path: string, body?: unknown) => {
     const { DemoRefusal, match } = await import("@/lib/demo-backend/router");
     wire.calls.push({ method, path, body });
     if (wire.down) throw new actual.ApiError(0, null, "network");
@@ -34,7 +34,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       throw error;
     }
   };
-  return { ...actual, apiGet: send("GET"), apiPost: send("POST"), apiPut: send("PUT") };
+  return { ...actual, apiGet: send("GET"), apiPost: send("POST"), apiPut: send("PUT"), apiDelete: send("DELETE") };
 });
 vi.mock("@/components/assessment/code-editor", () => ({
   CodeEditor: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => (
@@ -43,8 +43,9 @@ vi.mock("@/components/assessment/code-editor", () => ({
 }));
 
 import "@/lib/demo-backend/handlers/candidate";
+import "@/lib/demo-backend/handlers/candidate-profile";
 import { signIn } from "@/lib/demo-backend/session";
-import { apiGet, apiPost } from "@/lib/api";
+import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { FINAL_ONCE, PaperPlayer } from "./paper-player";
 import { REVIEWED_NOT_RUN } from "./paper-coding-answer";
 import { numberRanges } from "./paper-review";
@@ -52,6 +53,19 @@ import { numberRanges } from "./paper-review";
 const LINK = "app-john-backend";
 const PAPER = `/api/v2/assessments/papers/${LINK}`;
 const ended = vi.fn();
+const collect = vi.fn<ProctoringBridge["collectAnswerBehaviour"]>();
+const TYPED: AnswerBehaviour = {
+  keydown_offsets_ms: [10, 90],
+  backspace_offsets_ms: [90],
+  blocked_action_count: 0,
+  focus_ms: 100,
+  mouse_samples: 0,
+  mouse_path_px: 0,
+  mouse_idle_ms: 0,
+  mouse_clicks: 0,
+  option_click_offsets_ms: [],
+  scroll_events: 0,
+};
 
 const bridge = (paused: boolean): ProctoringBridge => ({
   status: "active",
@@ -68,7 +82,7 @@ const bridge = (paused: boolean): ProctoringBridge => ({
     onOptionClick: vi.fn(),
     onScroll: vi.fn(),
   }),
-  collectAnswerBehaviour: () => null,
+  collectAnswerBehaviour: collect,
   onConversationEnded: ended,
 });
 
@@ -85,6 +99,9 @@ async function prepare(level = "Junior") {
     draft.hiring.setups["job-backend"].grade = level as never;
   });
   await apiPost(`/api/v2/assessments/conversations/links/${LINK}/consent`, { agreed: true });
+  // John's profile holds a project that could not be read, which holds a paper.
+  const { projects } = await apiGet<{ projects: { id: string; status: string }[] }>("/portal/me/projects");
+  for (const { id, status } of projects) if (status.startsWith("failed")) await apiDelete(`/portal/me/projects/${id}`);
   await apiGet(PAPER);
   vi.setSystemTime(Date.now() + 5_000);
   await apiPost(`/api/v2/proctoring/links/${LINK}/session`, { consent: true });
@@ -107,6 +124,7 @@ async function submitOne(number: number) {
 }
 
 beforeEach(() => {
+  collect.mockReset().mockReturnValue(null);
   vi.useFakeTimers({ toFake: ["Date"] });
   window.localStorage.clear();
   Object.assign(wire, { down: false, calls: [], alter: null });
@@ -260,9 +278,31 @@ describe("moving through the paper", () => {
     expect(screen.queryByRole("button", { name: /\brun\b/i })).toBeNull();
     expect((screen.getByRole("button", { name: "Submit answer" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(await screen.findByLabelText("Your code"), { target: { value: "export const groupByDay = () => [];" } });
+    // How it was typed goes with the answer, also when the first try is lost:
+    // the shell gives it once.
+    collect.mockReturnValueOnce(TYPED);
+    wire.down = true;
+    press("Submit answer");
+    await screen.findByText(/did not reach us/);
+    wire.down = false;
     press("Submit answer");
     await screen.findByRole("heading", { name: "Question 30" });
+    const sent = wire.calls.filter(({ body }) => (body as { action?: string } | undefined)?.action === "submit").slice(-2);
+    expect(sent.map(({ body }) => (body as { behaviour?: unknown }).behaviour)).toEqual([TYPED, TYPED]);
+    collect.mockReturnValueOnce({ ...TYPED, focus_ms: 7 });
+    press("Mark for later");
+    await waitFor(() => expect(wire.calls.at(-1)?.body).toMatchObject({ action: "mark", behaviour: { focus_ms: 7 } }));
   }, 30_000);
+
+  it("sends no typing with a choice or a draft", async () => {
+    collect.mockReturnValue(TYPED);
+    await sit();
+    choose(0);
+    await waitFor(() => expect(wire.calls.some(({ body }) => (body as { action?: string } | undefined)?.action === "save")).toBe(true));
+    press("Submit answer");
+    await screen.findByRole("heading", { name: "Question 2" });
+    expect(JSON.stringify(wire.calls)).not.toContain("behaviour");
+  });
 });
 
 describe("the clock", () => {

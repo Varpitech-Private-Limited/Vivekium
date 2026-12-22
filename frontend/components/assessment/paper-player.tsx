@@ -26,7 +26,7 @@ import { useProctoring } from "@/components/proctoring/proctoring-context";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { isAnswerComplete } from "@/lib/assessment/answers";
-import type { ProctoringFieldHooks } from "@/lib/assessment/contracts";
+import type { AnswerBehaviour, ProctoringFieldHooks } from "@/lib/assessment/contracts";
 import { isCodingQuestion, type PaperView } from "@/lib/assessment/paper";
 import { usePaper } from "@/lib/assessment/use-paper";
 import { useVisibleInterval } from "@/lib/visible-poll";
@@ -121,6 +121,16 @@ function RunningPaper({
     }
     seen.current = place;
   }, [place]);
+
+  // How a coding answer was typed. Collecting it empties it, so it is kept
+  // here for a second try when the first did not arrive.
+  const typed = React.useRef<{ id: string; behaviour: AnswerBehaviour } | null>(null);
+  const typing = (): AnswerBehaviour | null => {
+    if (!question || !isCodingQuestion(question)) return null;
+    const behaviour = bridgeRef.current.collectAnswerBehaviour(`paper:${question.id}`);
+    if (behaviour) typed.current = { id: question.id, behaviour };
+    return typed.current?.id === question.id ? typed.current.behaviour : null;
+  };
 
   const blocked = run.held || run.busy || run.timeUp;
   const openFromSheet = async (id: string) => {
@@ -243,10 +253,10 @@ function RunningPaper({
           <div className="mt-7 border-t border-border pt-5">
             <InlineError className="mb-4">{run.notice}</InlineError>
             <div className="flex flex-wrap items-center gap-3">
-              <Button type="button" size="lg" disabled={blocked || !complete} onClick={() => void act(run.submit)}>
+              <Button type="button" size="lg" disabled={blocked || !complete} onClick={() => void act(() => run.submit(typing()))}>
                 Submit answer
               </Button>
-              <Button type="button" size="lg" variant="outline" className="px-5" disabled={blocked} onClick={() => void act(run.mark)}>
+              <Button type="button" size="lg" variant="outline" className="px-5" disabled={blocked} onClick={() => void act(() => run.mark(typing()))}>
                 <Flag aria-hidden="true" />
                 {question.status === "marked"
                   ? "Keep for later"
