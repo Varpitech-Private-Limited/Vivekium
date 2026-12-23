@@ -419,7 +419,7 @@ describe("the public source", () => {
     expect(everything.filter((path) => !path.includes(".test.") && /SketchCity|sketch-city/.test(readFileSync(path, "utf8")))).toEqual([]);
     const { default: config } = await import("../../next.config.js");
     const redirects = (await config.redirects?.()) ?? [];
-    expect(redirects.filter(({ source }: { source: string }) => !source.startsWith("/org/"))).toEqual([
+    expect(redirects.filter(({ source }: { source: string }) => !/^\/org(\/|$)/.test(source))).toEqual([
       { source: "/about", destination: "/company", permanent: true },
       { source: "/pricing", destination: "/investment", permanent: true },
       { source: "/docs", destination: "/why", permanent: false },

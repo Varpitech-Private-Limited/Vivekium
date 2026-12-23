@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -19,6 +19,12 @@ describe("next.config.js", () => {
     const listed: string[] = nextConfig.experimental?.optimizePackageImports ?? [];
     expect(listed.length).toBeGreaterThan(0);
     for (const name of listed) expect(source, name).toContain(`from "${name}"`);
+  });
+
+  // A page that calls `redirect()` shows an empty workspace after every sign-in.
+  it("opens the company workspace on Jobs without a page in between", async () => {
+    expect(await nextConfig.redirects?.()).toContainEqual({ source: "/org", destination: "/org/jobs", permanent: false });
+    expect(existsSync(join(ROOT, "app/(org)/org/page.tsx"))).toBe(false);
   });
 
   it("keeps React Strict Mode on", () => {
