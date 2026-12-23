@@ -203,7 +203,7 @@ async def _earlier(
                 "employer": (tenant.name if tenant else None) or "Not recorded",
                 "title": ((content or {}).get("job") or {}).get("title") or job.title,
                 "grade_level": ((content or {}).get("job") or {}).get("grade")
-                or job.level or "Not recorded",
+                or (settings.job_grade if settings else None) or "Not recorded",
                 "location": (settings.work_location if settings else None)
                 or asked.get("work_mode_location"),
                 "reporting_line": None,
