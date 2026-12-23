@@ -404,6 +404,10 @@ describe("the device pause", () => {
     expect(screen.getByText("Your camera has stopped, so the assessment is paused.")).toBeTruthy();
     expect(screen.getByTestId("bridge-paused").textContent).toBe("held");
     expect(screen.getByText(MONITORING_PAUSED)).toBeTruthy();
+    // The panel stands alone: the paper is out of sight, and still there for the return.
+    const paper = screen.getByTestId("bridge-paused").closest(".invisible");
+    expect(paper).not.toBeNull();
+    expect(paper!.contains(screen.getByText(PAUSE_TITLE))).toBe(false);
   });
 
   it("stays down for a glitch still inside its allowance", async () => {
