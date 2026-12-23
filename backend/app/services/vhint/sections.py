@@ -131,20 +131,50 @@ NOT_REVIEWED = (
     "so it is not graded and it is not held against the candidate."
 )
 
+#: The remarks of a parameter no evidence reached: what is unknown and how to
+#: find out, never a reading of the candidate. At least the minimum length every
+#: parameter has, and four texts, because no sentence is said twice in a report.
+_NOT_ASSESSED_REMARKS = {
+    spec.JOB_REQUIREMENTS: (
+        "Insufficient evidence. The skills this job asks for could not be graded, so this "
+        "section carries no grade and none should be read into that. The hiring team said the "
+        "{title} work cannot be done without these skills, which makes them the first thing to "
+        "settle at {level} level. Ask the candidate to walk through a recent piece of work that "
+        "needed the main skill. Listen for what they did themselves, how they checked it and "
+        "what they would change now. A short practical task would settle more than a longer "
+        "conversation."
+    ),
+    spec.FUNCTIONAL_ALIGNMENT: (
+        "Insufficient evidence. Nothing recorded shows how the candidate would work inside this "
+        "function, so the fit is open and not a weakness. Knowing the work is different from "
+        "fitting the way a {title} role is run, where decisions are shared and other teams "
+        "depend on the result. At {level} level that difference shows early. In the next "
+        "conversation, ask who they worked with last, what was theirs to decide and how a "
+        "disagreement with another team ended. A person who worked beside them can confirm the "
+        "answer."
+    ),
+    spec.BUSINESS_MATCH: (
+        "Insufficient evidence. The assessment gathered nothing that shows how the candidate "
+        "reads a business like this one. Good practice in one company can be the wrong choice "
+        "in another, because customers, money and pace differ. For a {title} at {level} level, "
+        "that judgement is worth testing before an offer is made. Describe a real choice this "
+        "business faced and ask what they would have wanted to know before deciding. The "
+        "questions they ask back will say a great deal. Leave this part out of any comparison "
+        "with other candidates until that has happened."
+    ),
+    spec.PERFORMANCE_OUTCOMES: (
+        "Insufficient evidence. What results the candidate would deliver is not known from this "
+        "assessment, so the section is left without a grade. A {title} is judged on what the "
+        "work achieves, and a resume can only claim that. At {level} level, ask for a result "
+        "they are known for, how people knew it was real and what it cost to reach. Then ask "
+        "what happened to it after they moved on. Check the account with a person who saw the "
+        "work, and weigh it beside the parts of this analysis that do carry a grade."
+    ),
+}
 
-def not_assessed_remarks(label: str, purpose: str, why: str, *, title: str, level: str) -> str:
-    """The remarks of a parameter no evidence reached. At least the minimum
-    length every parameter has, because a reader who asks why it is empty is
-    owed an answer as full as any other."""
-    return (
-        f"Insufficient evidence. The assessment gathered nothing that bears on {label}, so no "
-        f"grade is given here and nothing is held against the candidate. This part of the "
-        f"analysis looks at the following. {purpose} For the {title} role at {level} level it "
-        f"still matters, because {why}. Treat it as open and not as a weakness. In the next "
-        f"conversation, ask for one recent piece of work, what the candidate decided "
-        f"personally, who else was involved, and what changed afterwards. Weigh that answer "
-        f"before the final decision, beside the parts of this analysis that do carry evidence."
-    )
+
+def not_assessed_remarks(key: str, *, title: str, level: str) -> str:
+    return _NOT_ASSESSED_REMARKS[key].format(title=title, level=level)
 
 
 OVERALL_NOT_ASSESSED = (

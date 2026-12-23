@@ -327,14 +327,13 @@ def _parameter(
     contradictions = written.get("contradictions") or []
     contradicted = {entry["line"] for entry in contradictions}
     by_id = {line.id: line for line in block.lines}
-    points: dict[str, list[str]] = {"aligned": [], "partial": [], "gaps": []}
-    where = {rating.GRADE_HIGHLY: "aligned", rating.GRADE_MATCHING: "aligned",
-             rating.GRADE_PARTLY: "partial", rating.GRADE_NOT: "gaps"}
+    points: dict[str, list[str]] = {standing: [] for standing in evidence.STANDINGS}
     for line in block.lines:
         if line.assessed:
-            points[where[line.grade]].append(
-                f"{line.name}: {lines[line.id]['consequence'].strip()}"
-            )
+            for standing in line.standings:
+                points[standing].append(
+                    f"{line.name}: {lines[line.id]['points'][standing].strip()}"
+                )
     own_axes = [group for group in block.groups if group.key != spec.OUTCOMES_GROUP]
     if block.key != spec.JOB_REQUIREMENTS:
         chart = [(group.label, group.grade) for group in own_axes]
@@ -372,7 +371,7 @@ def _parameter(
         ],
         "assumptions": [*assumptions, *(t.strip() for t in written.get("assumptions") or [])],
         "remarks": written["remarks"].strip() if written else sections.not_assessed_remarks(
-            label, purpose, spec.WHY_IT_MATTERS[block.key], title=title, level=level
+            block.key, title=title, level=level
         ),
         "probes": [p.strip() for p in written["probes"]] if written
         else list(spec.OPEN_PROBES[block.key]),
@@ -473,7 +472,14 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
         ),
         *(prose.parameter(session, block, context=context) for block in assessed),
     )
-    written = {block.key: text for block, text in zip(assessed, texts)}
+    said = {
+        f"{key}.{name}": text for key, reading in predicted.items()
+        for name, text in (reading | dict(enumerate(reading["probes"]))).items()
+        if isinstance(text, str)
+    }
+    written, said = await prose.settle(
+        session, list(zip(assessed, texts)), context=context, said=said
+    )
     parameters = [
         _parameter(
             block, written.get(block.key),
@@ -485,7 +491,7 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
     ]
     result = grading.overall(level, blocks, skills, must_have_failed=must_have_failed)
     opening = await prose.overall(
-        session, context=context, result=result, blocks=parameters
+        session, context=context, result=result, blocks=parameters, said=said
     ) if assessed else {
         "narrative": sections.OVERALL_NOT_ASSESSED, "strengths": [], "gaps": [],
         "focus": [spec.OPEN_PROBES[spec.JOB_REQUIREMENTS][0]],

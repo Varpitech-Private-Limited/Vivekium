@@ -177,19 +177,30 @@ def stay(answers: Mapping[str, Any], inputs: Mapping[str, Any] | None) -> Readin
     )
 
 
+_NOT_ASSESSED = {
+    JOINING: (
+        "Insufficient evidence. There is no reading on joining, because {missing}. This is a gap "
+        "in what is known and it is not held against the candidate. It says nothing about how "
+        "serious they are about the role. The hiring team can close it with a short call. Ask "
+        "when they could start, what has to end first and whether anyone else is waiting for "
+        "their answer. Agree on a date to speak again, and write down what each side promised. "
+        "Until then, plan the offer without assuming that it will be accepted or refused."
+    ),
+    STAY: (
+        "Insufficient evidence. How long the candidate would stay cannot be read, because "
+        "{missing}. That silence is not a sign of leaving early and should not be treated as "
+        "one. Ask what they want from the next job, what made them leave the last one and what "
+        "they need to know before deciding. Compare the answers with what the role can really "
+        "offer, and say plainly where it falls short. A frank talk about the first year does "
+        "more for staying than any reading made in advance of it."
+    ),
+}
+
+
 def _not_assessed(reading: Reading) -> dict[str, Any]:
-    what = "joining" if reading.key == JOINING else "staying"
     return {
         "statement": f"Not assessed: {reading.missing}.",
-        "rationale": (
-            f"Insufficient evidence. There is no reading on {what}, because {reading.missing}. "
-            "This is a gap in what is known and it is not held against the candidate. It says "
-            "nothing about how serious they are about the role. The hiring team can close it in "
-            "one conversation. Ask what the candidate wants from the next job, what would hold "
-            "them back, and what they need to know before deciding. Compare the answers with "
-            "what the role can really offer, and write down both sides. Until then, plan the "
-            "offer and the first months without assuming either outcome."
-        ),
+        "rationale": _NOT_ASSESSED[reading.key].format(missing=reading.missing),
         "probes": list(OPEN_PROBES[reading.key]),
     }
 
