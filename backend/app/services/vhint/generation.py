@@ -446,7 +446,7 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
     tags = await prose.tag(session, brief=context.brief, units=source.units, outcomes=outcomes)
     blocks = [
         grading.requirements(skills, source.units, must_have_failed=must_have_failed),
-        *(grading.aligned(key, source.units, tags, outcomes) for key in spec.AXES),
+        *(grading.aligned(key, source.units, tags, skills, outcomes) for key in spec.AXES),
     ]
     compared = facts.compute(
         application=source.link.validation_json,
@@ -514,7 +514,8 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
             "radar": [
                 {"key": p["key"], "label": p["label"], "grade": p["grade"]} for p in parameters
             ],
-            **{key: [t.strip() for t in opening[key]] for key in ("strengths", "gaps", "focus")},
+            **{key: [t["text"].strip() for t in opening[key]] for key in ("strengths", "gaps")},
+            "focus": [t.strip() for t in opening["focus"]],
             "must_have_note": result.must_have_note,
         },
         "parameters": parameters,

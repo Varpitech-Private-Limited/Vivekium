@@ -1,4 +1,4 @@
-# version: 5
+# version: 6
 # Write one parameter of a V-HINT Analysis. services/vhint/prose, one call per
 # parameter, run side by side. Every grade is decided in code and given as a
 # word; this prompt writes the reasoning around it and never changes it.
@@ -11,6 +11,7 @@ The user message gives the job, its level and what that level is weighed on (`le
 - `assessment`: for each task, what the candidate was asked to handle (`task`), a short note of what their choice or their code shows (`shows`), how strong it was (`strength`) and where the report lists it (`counts_as`: aligned, partial or gaps).
 - `resume`: what the candidate's resume states about it. This is a claim.
 - `projects`: what was read in the files of a project the candidate added (`found`) and what its public history shows about who did the work (`who_did_it`). The candidate says the work is theirs: that is a claim. A project is known only by its label; write the label exactly as given.
+A line's grade is the skill's one grade for the whole report. A group's grade comes only from the evidence listed under that group, so the two may differ: say what this evidence shows about this part of the work, and argue with neither.
 `candidate_history`, `not_assessed` and `already_written` may also be given. `already_written` holds sentences that clash with another section of this report: say something else, and open differently.
 
 What makes the analysis worth reading:

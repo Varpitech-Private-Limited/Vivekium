@@ -71,12 +71,16 @@ class Skill:
 class Line:
     id: str
     name: str
+    #: What the evidence listed under this line earns.
     score: float | None
     units: tuple[Unit, ...] = ()
+    #: The named skill's own score. A skill has one grade in the whole report,
+    #: so a line under a working area shows this and not `score`.
+    skill_score: float | None = None
 
     @property
     def grade(self) -> str:
-        return match_word(self.score)
+        return match_word(self.score if self.skill_score is None else self.skill_score)
 
     @property
     def assessed(self) -> bool:
@@ -197,21 +201,32 @@ def requirements(
 
 
 def aligned(
-    key: str, units: Sequence[Unit], tags: Tags, outcomes: Sequence[Mapping[str, str]] = ()
+    key: str, units: Sequence[Unit], tags: Tags, skills: Sequence[Skill],
+    outcomes: Sequence[Mapping[str, str]] = (),
 ) -> Parameter:
-    """One of the other three parameters: the answers by working area."""
+    """One of the other three parameters: the answers by working area. An area
+    is graded only on the answers that bear on it, and a skill named under it
+    keeps the one grade it has in Job-based Requirements."""
     placed = tags.axes.get(key, {})
+    recorded = {(skill.bucket, skill.name): skill.score for skill in skills}
     groups: list[Group] = []
     for axis, label in spec.AXES[key]:
         on_axis = [unit for unit in units if placed.get(unit.id) == axis]
-        names = list(dict.fromkeys(unit.skill for unit in on_axis))
+        by_skill: dict[tuple[str, str], list[Unit]] = {}
+        for unit in on_axis:
+            by_skill.setdefault((unit.bucket, unit.skill), []).append(unit)
+        # An answer nobody could review says nothing here about a graded skill.
+        shown = [
+            (named, rows) for named, rows in by_skill.items()
+            if _weighted(rows) is not None or recorded.get(named) is None
+        ]
         groups.append(
             Group(
                 axis, label, _weighted(on_axis),
                 tuple(
-                    Line(f"{axis}_{index}", name, _weighted(rows), tuple(rows))
-                    for index, name in enumerate(names, 1)
-                    for rows in [[u for u in on_axis if u.skill == name]]
+                    Line(f"{axis}_{index}", named[1], _weighted(rows), tuple(rows),
+                         recorded.get(named))
+                    for index, (named, rows) in enumerate(shown, 1)
                 ),
             )
         )

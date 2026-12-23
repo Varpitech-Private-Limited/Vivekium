@@ -14,12 +14,15 @@ import json
 import pathlib
 import re
 import uuid
+from collections import Counter
 from datetime import date, datetime, timezone
 
 import pytest
 
 from app.models.proctoring import OUTCOME_COMPLETED, OUTCOME_TERMINATED_WARNINGS
 from app.services import llm_router, rating
+from app.services.assessment_contract import ContractSkill
+from app.services.assessment_paper import blueprint
 from app.services.proctoring import report as proctoring_report
 from app.services.projects.skills import project_evidence_for_skills, project_names
 from app.services.vhint import (
@@ -38,7 +41,7 @@ from app.workers import dispatch, tasks, tasks_proctoring
 from harness.doubles.vhint_model import OUTCOMES, Model
 from tests import conversation_world as cw
 from tests import paper_world as pw
-from tests.test_miti_paper import bank, candidate  # noqa: F401  (fixtures)
+from tests.test_miti_paper import candidate  # noqa: F401  (a fixture)
 
 A, B, C, D = (key for key, *_ in spec.REPORT_PARAMETERS)
 
@@ -129,7 +132,7 @@ def test_a_working_area_is_the_weighted_mean_of_what_bears_on_it() -> None:
     tags = Tags(
         axes={D: {"e1": "delivery", "e2": "delivery", "e3": "scale"}}, outcomes={"e2": "o1"}
     )
-    block = grading.aligned(D, units, tags, [{"id": "o1", "text": "Ship on time"}])
+    block = grading.aligned(D, units, tags, [], [{"id": "o1", "text": "Ship on time"}])
     scores = {g.key: g.score for g in block.groups}
     assert scores == {
         "business_impact": None, "delivery": 90.0, "scale": None, "sustainability": None,
@@ -167,7 +170,7 @@ def test_a_part_nobody_asked_about_is_never_strong_evidence() -> None:
 
     def read(asked: list[str]) -> grading.Parameter:
         axes = {D: {u.id: asked[n % len(asked)] for n, u in enumerate(units)}}
-        return grading.aligned(D, units, Tags(axes=axes))
+        return grading.aligned(D, units, Tags(axes=axes), [])
 
     whole, part = read(areas), read(areas[:3])
     assert (whole.confidence, part.confidence) == (grading.STRONG, grading.MODERATE)
@@ -435,7 +438,7 @@ def model(monkeypatch) -> Model:
 
 
 @pytest.fixture
-async def seeded(candidate, bank):  # noqa: F811
+async def seeded(candidate):  # noqa: F811
     """Builds a paper world and removes it afterwards."""
     factory = cw.sessions()
     worlds = []
@@ -524,6 +527,8 @@ async def test_a_paper_becomes_a_complete_report(seeded, model) -> None:
     assert body["joining"]["grade"] == body["stay"]["grade"] == "Not assessed"
     assert body["background"]["employers"] == []
 
+    _agrees_with_itself(body)
+
     # The transcript: every question once, in order, with its result word.
     items = [i for s in body["transcript"]["sections"] for i in s["items"]]
     assert {i["number"]: i["result"] for i in items} == {
@@ -546,6 +551,148 @@ async def test_a_paper_becomes_a_complete_report(seeded, model) -> None:
     for kind, payload in model.requests:
         text = json.dumps(payload)
         assert '"score"' not in text and "correct_option" not in text, kind
+
+
+def _agrees_with_itself(body) -> None:
+    """What a reader could otherwise catch the report contradicting."""
+    requirements, *areas = body["parameters"]
+    grades = {ln["name"]: ln["grade"] for g in requirements["groups"] for ln in g["lines"]}
+    right = {"aligned": [], "faults": []}
+    for block in body["parameters"]:
+        for group in block["groups"]:
+            if block in areas and group["key"] != spec.OUTCOMES_GROUP:
+                for line in group["lines"]:
+                    assert line["grade"] == grades[line["name"]], (block["key"], line["name"])
+            for line in group["lines"]:
+                if line["grade"] == "Not assessed":
+                    assert line["finding"].startswith("Insufficient evidence.")
+        right["aligned"] += block["aligned"]
+        right["faults"] += block["partial"] + block["gaps"]
+    assert bool(body["overall"]["strengths"]) is bool(right["aligned"])
+    assert bool(body["overall"]["gaps"]) is bool(right["faults"])
+
+
+async def test_an_area_is_graded_only_on_what_bears_on_it(seeded, monkeypatch) -> None:
+    """Reconciliation work bears on execution. The two skills answered badly bear
+    on nothing in this section, so they are not read into it."""
+    must_have = cw.SKILLS["must_have"][0]
+    model = Model(areas={must_have: {B: "execution"}})
+    monkeypatch.setattr(llm_router, "invoke_llm", model)
+    factory, world = await seeded(FULL)
+    await _grade(world)
+    await _monitored(world)
+    await _write(world)
+    (row,) = await _analyses(factory, world)
+    _agrees_with_itself(row.content_json)
+    requirements, functional, business, _ = row.content_json["parameters"]
+    assert [(g["key"], g["grade"], [ln["name"] for ln in g["lines"]]) for g in functional["groups"]] == [
+        ("functional_depth", "Not assessed", []), ("leadership", "Not assessed", []),
+        ("execution", "Highly Matching", [must_have]),   # (1*1 + 0.5*1 + 1*5) / 7 = 92.9
+        ("stakeholder_influence", "Not assessed", []),
+    ]
+    assert {text.split(":")[0] for key in ("aligned", "partial", "gaps") for text in functional[key]} == {
+        must_have
+    }
+    assert business["grade"] == "Not assessed"
+
+
+async def test_one_skill_has_one_grade_wherever_it_is_named(seeded, monkeypatch) -> None:
+    """Two right answers and two wrong ones, a right one alone under one area:
+    the area reads its own evidence and the skill keeps its grade."""
+    class Halves(Model):
+        def _tags(self, payload: dict) -> dict:
+            ids = [q["id"] for q in payload["questions"]]
+            return super()._tags(payload) | {
+                B: {q: "execution" if n == 0 else "functional_depth" for n, q in enumerate(ids)}
+            }
+
+    monkeypatch.setattr(llm_router, "invoke_llm", Halves())
+    factory, world = await seeded(
+        [pw.Q("must_have", "single", right) for right in (True, True, False, False)]
+    )
+    await _grade(world)
+    await _monitored(world)
+    await _write(world)
+    (row,) = await _analyses(factory, world)
+    _agrees_with_itself(row.content_json)
+    groups = {g["key"]: g for g in row.content_json["parameters"][1]["groups"]}
+    assert groups["execution"]["grade"] == "Highly Matching"         # 1 of 1
+    assert groups["functional_depth"]["grade"] == "Not Matching"     # 1 of 3
+    assert [groups[k]["lines"][0]["grade"] for k in ("execution", "functional_depth")] == [
+        "Not Matching", "Not Matching"                               # 2 of 4
+    ]
+
+
+async def test_a_must_have_no_question_tested_is_not_assessed(seeded, model) -> None:
+    """Everything else was answered right, and none of it is read as this skill."""
+    factory, world = await seeded(
+        [pw.Q(bucket, "single", True) for bucket in ("nice_to_have", "behavioural") * 2]
+    )
+    await _grade(world)
+    await _monitored(world)
+    await _write(world)
+    (row,) = await _analyses(factory, world)
+    body = row.content_json
+    _agrees_with_itself(body)
+    job = body["parameters"][0]
+    group, line = job["groups"][0], job["groups"][0]["lines"][0]
+    assert (line["name"], group["grade"], line["grade"]) == (
+        cw.SKILLS["must_have"][0], "Not assessed", "Not assessed"
+    )
+    assert line["finding"] == sections.NO_EVIDENCE and line["evidence"] == []
+    assert {"grade": "Not assessed",
+            "meaning": "Nothing was collected to judge this. It is not a negative finding."
+            } in body["scale"]
+    # It holds the section and the whole at Matching, and the report says why.
+    assert job["grade"] == body["overall"]["grade"] == "Matching"
+    assert "was not assessed" in body["overall"]["must_have_note"]
+    assert line["name"] in job["coverage"]
+
+
+@pytest.mark.parametrize("level", spec.JOB_GRADES)
+@pytest.mark.parametrize("is_it", [True, False])
+def test_the_paper_asks_about_every_must_have_twice(level, is_it) -> None:
+    skills = tuple(
+        ContractSkill(uuid.uuid4(), f"{bucket} {n}", bucket, n, None)
+        for bucket in ("must_have", "nice_to_have", "behavioural") for n in range(1, 6)
+    )
+    asked = Counter(
+        slot.skill.name for slot in blueprint.plan(blueprint.blueprint_for(level, is_it=is_it), skills)
+    )
+    assert all(asked[s.name] >= 2 for s in skills if s.bucket == "must_have")
+    assert all(asked[s.name] >= 1 for s in skills)
+
+
+@pytest.mark.parametrize(
+    ("answers", "reply", "reason"),
+    [
+        (False, {"strengths": [{"from": ["gaps_1"], "text": "Keeps the figures honest."}]},
+         "no section has a point for it"),
+        (True, {"strengths": []}, "return strengths as a list of one"),
+        (True, {"strengths": [{"from": ["gaps_1"], "text": "Keeps the figures honest."}]},
+         "strengths may rest only on: aligned_1"),
+        (True, {"gaps": [{"from": ["aligned_1"], "text": "Tells the lenders late."}]},
+         "no section has a point for it"),
+    ],
+)
+async def test_the_opening_page_agrees_with_the_sections(monkeypatch, answers, reply, reason) -> None:
+    point = {True: "aligned", False: "gaps"}[answers]
+    block = {key: [] for key in (*evidence.STANDINGS, "contradictions")} | {
+        "label": "Job", "grade": "Matching", "confidence": "Limited evidence", "coverage": "All.",
+        "remarks": "Said.", point: ["Reconciliation: finds the break before the lenders do."],
+    }
+    result = grading.overall("Junior", [_scored(A, 80)], [], must_have_failed=False)
+    context = prose.Context(brief=prose.Brief("Engineer", "Junior"))
+
+    async def write():
+        return await prose.overall(None, context=context, result=result, blocks=[block], said={})
+
+    monkeypatch.setattr(llm_router, "invoke_llm", Model())
+    written = await write()
+    assert (bool(written["strengths"]), bool(written["gaps"])) == (answers, not answers)
+    monkeypatch.setattr(llm_router, "invoke_llm", Model(spoil=lambda kind, n, draft: draft | reply))
+    with pytest.raises(prose.VHintGenerationFailed, match=reason):
+        await write()
 
 
 async def test_every_blank_is_graded_and_no_reason_is_guessed(seeded, model) -> None:
@@ -746,7 +893,7 @@ async def test_locked_settings_add_the_outcomes_and_the_two_readings(seeded, mod
     await _write(world)
     (row,) = await _analyses(factory, world)
     body = row.content_json
-    assert row.settings_version == 1 and body["job"]["level"] == "Managerial"
+    assert row.settings_version == 1 and body["job"]["grade_level"] == "Managerial"
     group = body["parameters"][3]["groups"][-1]
     assert [line["name"] for line in group["lines"]] == [o["text"] for o in OUTCOMES]
     assert [line["grade"] for line in group["lines"]] == ["Partly Matching"] + ["Not assessed"] * 4
@@ -1061,6 +1208,7 @@ async def test_thirty_questions_grade_every_part_and_are_all_listed(seeded, monk
             said |= {f"{key}.{group['key']}.{line['name']}": line["finding"]
                      for line in group["lines"]}
     assert text_rules.repeated(said) == []
+    _agrees_with_itself(body)
     assert set(_numbers(body)) == {".transcript.sections.items.number"}
 
     items = sorted(
