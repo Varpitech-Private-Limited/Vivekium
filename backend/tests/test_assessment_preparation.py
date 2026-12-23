@@ -30,6 +30,7 @@ from app.workers import runtime
 from app.workers.tasks_questions import generate_candidate_questions
 from harness.doubles import paper_model
 from tests import conversation_world as cw
+from tests import evaluation_fixtures
 from tests import paper_world as pw
 from tests.candidate_session import close_candidate_session, create_candidate_session
 
@@ -256,4 +257,6 @@ async def test_polling_the_preparation_is_not_held_to_the_start_limit(candidate,
 
 
 async def _world(candidate):
-    return await pw.seed(cw.sessions(), candidate_id=candidate.candidate_id, questions=False)
+    world = await pw.seed(cw.sessions(), candidate_id=candidate.candidate_id, questions=False)
+    await evaluation_fixtures.bind(world.link, await evaluation_fixtures.freeze(world.job))
+    return world

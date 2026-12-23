@@ -36,7 +36,8 @@ function onScreen(report: VHintReport): string[] {
   return found;
 }
 
-async function inPdf(path: string): Promise<string[]> {
+/** Every line of text drawn in the PDF, in order. */
+async function drawnIn(path: string): Promise<string[]> {
   const { body } = (await get(path)) as DemoReply;
   const text = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -44,8 +45,12 @@ async function inPdf(path: string): Promise<string[]> {
     reader.onerror = () => reject(reader.error);
     reader.readAsText(body as Blob, "latin1");
   });
+  return [...text.matchAll(/\((.*?)\) Tj/g)].map((found) => found[1]);
+}
+
+async function inPdf(path: string): Promise<string[]> {
+  const drawn = await drawnIn(path);
   // The large overall grade takes two lines.
-  const drawn = [...text.matchAll(/\((.*?)\) Tj/g)].map((found) => found[1]);
   return drawn.map((line, index) => (line === "Matching" && isWord(`${drawn[index - 1]} Matching`) ? `${drawn[index - 1]} Matching` : line)).filter(isWord);
 }
 
@@ -85,4 +90,13 @@ it.each([SAT, "app-meena-data"])("%s: every grade and evidence word on the scree
   expect(pdf[5]).toBe(screen[5]);
   expect(pdf[6]).toBe(screen[10]);
   expect(pdf.slice(11)).toEqual(screen.slice(11));
+});
+
+it.each([SAT, "app-meena-data"])("%s: a part of the report has one heading, on the screen and in the PDF", async (id) => {
+  const { container } = render(<VHintReportView report={(await get(`/api/v2/vhint/links/${id}`)) as VHintReport} />);
+  const drawn = (await drawnIn(`/api/v2/vhint/links/${id}/pdf`)).join(" ").replace(/\s+/g, " ");
+  // The PDF prints the remarks in a tinted box and the signals as a table, without a heading of their own.
+  const headings = [...container.querySelectorAll("article h2, article h3, article h4:not(li h4), article th")].map((node) => node.textContent!).filter((text) => !["Remarks", "Signals"].includes(text));
+  expect(headings.length).toBeGreaterThan(40);
+  for (const heading of new Set(headings)) expect(drawn, heading).toContain(heading.replaceAll("(", "\\(").replaceAll(")", "\\)"));
 });

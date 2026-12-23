@@ -9,6 +9,7 @@ import io
 import json
 import re
 import time
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,8 +19,9 @@ from app.services import llm_router
 from app.prompts import registry
 from app.services.assessment_formats import types
 from app.services.assessment_paper import coding_review, delivery, syntax, syntax_child
+from app.services.miti import paper as miti_paper
 from app.workers import dispatch as dispatch_mod
-from app.workers.tasks_paper import review_paper_coding
+from app.workers.tasks_paper import reconcile_assessment_papers, review_paper_coding
 from tests import conversation_world as cw
 from tests import paper_world as pw
 from tests.candidate_session import close_candidate_session, create_candidate_session
@@ -423,3 +425,22 @@ async def test_a_review_that_fails_is_retried_then_recorded_as_not_assessed(
     stored = (await pw.answers(cw.sessions(), finished))[pw.CODING]
     assert stored.ai_evaluation_json == coding_review.NOT_ASSESSED
     assert dispatch_mod.recorded_names() == [delivery.SCORE_TASK]
+
+
+@pytest.mark.parametrize(("hours", "resent"), [(0.5, False), (24.5, True), (47, False), (49, False)])
+async def test_a_review_the_sweep_resends_is_waited_for(finished, hours, resent) -> None:
+    """The nightly sweep and the nightly scoring check start together. An answer
+    half an hour old at one sweep is a day and a half hour old at the next."""
+    factory = cw.sessions()
+    await pw.run(
+        factory, "UPDATE assessment_answers SET submitted_at = :at WHERE conversation_id = :c",
+        at=datetime.now(timezone.utc) - timedelta(hours=hours), c=str(finished.conversation),
+    )
+    await asyncio.to_thread(reconcile_assessment_papers)
+    asked = [call for call in dispatch_mod.recorded() if call.name == delivery.REVIEW_TASK]
+    assert ([str(finished.link)] in [list(call.args) for call in asked]) is resent
+    async with factory() as s:
+        async with s.begin():
+            async with cw.superadmin_scope(s):
+                waits = await miti_paper.scoring_waits(s, finished.conversation)
+    assert bool(waits) is (hours < 48)

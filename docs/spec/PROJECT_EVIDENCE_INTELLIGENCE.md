@@ -12,7 +12,7 @@ A candidate may add projects: a name, up to 100 words, and a ZIP file or a publi
 
 ## The gate (every kind of job)
 
-`gate.py` answers whether a paper may be written. No question is written and no assessment starts until every project of the candidate is read. A project that could not be read blocks too, with one sentence, until the candidate retries or removes it. With no project nothing waits. A project read after an unstarted paper was written makes the paper be written again.
+`gate.py` answers whether a paper may be written. No question is written and no assessment starts until every project of the candidate is read. A project that could not be read blocks too, with one sentence, until the candidate retries or removes it. With no project nothing waits. A project read after an unstarted paper was written makes the paper be written again. Reading always ends (see Attempts), so a project never waits for good, and the candidate may remove one at any time.
 
 ## The pipeline
 
@@ -23,8 +23,10 @@ A candidate may add projects: a name, up to 100 words, and a ZIP file or a publi
 
 - **The record comes first.** It is read back from the database and compared before any original is deleted. From then on the project is ready and the assessment no longer waits.
 - **Failure is explicit:** `failed_security` (the archive tripped a guard), `failed_extraction` (nothing readable, or the repository was refused), `failed_evidence_generation` (the saved record did not read back). An unreachable source is an outage and is retried; it is never recorded as a smaller project.
+- **Attempts are counted on the row** (`telemetry_json`) and the last one ends the project as `failed_extraction`, with a sentence that asks the candidate to try again or to remove it and add another copy. Four failures to get the files (`fetch_failures`). Four runs in which the reader gave no answer for any file, in the same counter: a busy worker is no verdict on the files, so each one below the bound is tried again at once as a new job. Three workers lost while reading (`lost_runs`, counted by the next claim after 150 seconds of silence). Two unexpected errors (`crashes`). Five new dispatches by the nightly sweep (`sweep_redispatches`). The candidate's own retry starts every count again.
 - **Every file is accounted for:** read, or listed with the reason it was not. One slow file costs that file.
-- `pickready.process_candidate_project` runs it. The sweep `pickready.reconcile_project_intake` retries deletions, lost runs and missing interpretations. A bucket rule deletes anything left under `project-intake/` after 30 days.
+- `pickready.process_candidate_project` runs it. The sweep `pickready.reconcile_project_intake` retries deletions, lost runs and missing interpretations. It runs once a night.
+- **Retention, as the candidate reads it:** the original files are deleted once the record is saved, and the last copy of them is gone within about two days. If a project could not be read, its files are kept until the candidate removes it, for 30 days at most (a bucket rule on `project-intake/`).
 
 | Module in `backend/app/services/projects/` | Does |
 |---|---|
@@ -59,14 +61,16 @@ A candidate may add projects: a name, up to 100 words, and a ZIP file or a publi
 A submission is hostile until proven boring.
 
 - Nothing from a project is run, built, installed or served.
-- A path that leaves the archive, a link, an encrypted entry, a control character in a name, an unreadable member or a declared bomb refuses the whole archive. Sizes are counted again while reading, and nested archives share one budget.
+- A path that leaves the archive, a link, an encrypted entry, a control character in a name, an unreadable member or a declared bomb refuses the whole archive. An entry must be stored or deflated, the two methods whose output can be bounded while it is read; any other compression method is refused with a sentence that asks for an ordinary ZIP. Sizes are counted again while reading, and nested archives share one budget.
 - Text a person would not see is recorded and set aside. Names and passages that read as instructions, credentials or abuse are left out. Pay is removed before any model reads a project.
 - Outbound requests go through `services/egress.py`: an exact list of hosts, checked on every redirect, public addresses only, bounded reads.
-- Files are read in a child process with no credential, which is stopped when a file takes too long (`services/projects/reading.py`). It is a process and not a separate machine. There is no malware scanner; the bytes are never served back.
+- Files are read in a child process with no credential, which is stopped when a file takes too long (`services/projects/reading.py`). It is a process and not a separate machine. Resumes and other uploaded PDF and Word files go through the same process ([ESD section 10](../architecture/ESD.md)). There is no malware scanner; the bytes are never served back.
 
 ## Limits
 
-Defaults in `backend/app/core/config.py` (`project_*`): 10 projects a candidate; 20 files of 25 MB and 100 MB in all for an upload; 2,000 archive entries, 200 MB extracted, two levels deep; 400 files of 512 KB from a repository, the most telling first; 120 findings. `GITHUB_API_TOKEN` is optional, raises the public API limit and grants no private access.
+Defaults in `backend/app/core/config.py` (`project_*`): 10 projects a candidate; 20 files of 25 MB and 100 MB in all for an upload; 2,000 archive entries, 200 MB extracted, two levels deep; 400 files of 512 KB from a repository, the most telling first; 120 findings. One file may take 15 seconds and all of them 40.
+
+The worker has 1,024 MB. The reading process may use 400 MB (`reading.CHILD_BYTES`), and the files of one project held at once, uploads, unpacked archives and repository together, may be 200 MB (`project_max_extracted_bytes`). A larger project is refused, and the page says so before the upload. `GITHUB_API_TOKEN` is optional, raises the public API limit and grants no private access.
 
 ## Tests
 

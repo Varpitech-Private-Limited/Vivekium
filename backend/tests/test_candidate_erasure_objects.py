@@ -38,6 +38,7 @@ satisfies an assertion here.
 """
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import pytest
@@ -617,51 +618,105 @@ async def test_an_s3_object_under_the_old_default_label_is_still_erased(
         await engine.dispose()
 
 
+async def _share_resume(session, world: World, sharer: uuid.UUID) -> str:
+    """The subject's resume on a second profile of theirs and on another
+    person's: three rows, one object (resume keys were content addresses)."""
+    key = f"resumes/{world.subject}.pdf"
+    await session.execute(
+        text(
+            "INSERT INTO candidates (id, full_name, email, consent_databank) "
+            "VALUES (:c, 'Sharer', :e, false)"
+        ),
+        {"c": str(sharer), "e": f"{sharer}@objects.test"},
+    )
+    for owner in (world.subject, sharer):
+        await session.execute(
+            text(
+                "INSERT INTO profiles (id, candidate_id, resume_public_id, "
+                "resume_storage_provider) VALUES (:p, :c, :k, 's3')"
+            ),
+            {"p": str(uuid.uuid4()), "c": str(owner), "k": key},
+        )
+    return key
+
+
+async def _leave(session, candidate: uuid.UUID):
+    """The rows' half of an erasure; the objects' half is the caller's."""
+    request = await erasure.open_deletion_request(
+        session, candidate, reason=deletion_requests.REASON_CANDIDATE_REQUESTED
+    )
+    await erasure.cascade_erasure(session, candidate)
+    await erasure.mark_rows_erased(session, request)
+    return request
+
+
+@pytest.mark.parametrize("order", ["one_after_the_other", "one_pass", "same_moment"])
 @pytest.mark.asyncio
-async def test_a_resume_object_another_candidate_still_uses_is_not_enumerated() -> None:
-    """SEC-A07: resume keys are content-addressed, so identical bytes on two
-    candidates are ONE object. Erasing one person must not delete the file the
-    other still reads; the last reference's erasure removes it."""
+async def test_a_shared_resume_goes_with_the_last_person_who_names_it(
+    monkeypatch, order: str
+) -> None:
+    """SEC-A07: while somebody else names the file it stays, and the first
+    person's request still completes. Two people who leave together must not
+    each count the other: the file would then stay for ever."""
     engine, factory = await _factory_or_skip()
-    world = World()
-    sharer, sharer_profile = uuid.uuid4(), uuid.uuid4()
+    world, sharer = World(), uuid.uuid4()
+    store = _FakeStore(world.subject_keys)
+    _install(monkeypatch, store)
+    done = deletion_requests.STATE_COMPLETED
+
+    async def _erase_alone(candidate: uuid.UUID, rows_gone=None, may_finish=None) -> None:
+        # Its own engine: this module's pool holds one connection.
+        own_engine, own_factory = await _factory_or_skip()
+        async with own_factory() as session:
+            async with superadmin_scope(session):
+                request = await _leave(session, candidate)
+                if rows_gone is not None:
+                    rows_gone.set()
+                    await may_finish.wait()
+                await erasure.run_object_deletion(session, request)
+                assert request.state == done
+                await session.commit()
+        await own_engine.dispose()
+
     try:
         async with factory() as session:
             async with superadmin_scope(session):
                 await _seed(session, world)
-                await session.execute(
-                    text(
-                        "INSERT INTO candidates (id, full_name, email, consent_databank) "
-                        "VALUES (:c, 'Sharer', :e, false)"
-                    ),
-                    {"c": str(sharer), "e": f"{sharer}@objects.test"},
-                )
-                await session.execute(
-                    text(
-                        "INSERT INTO profiles (id, candidate_id, resume_public_id, "
-                        "resume_storage_provider) VALUES (:p, :c, :k, 's3')"
-                    ),
-                    {
-                        "p": str(sharer_profile),
-                        "c": str(sharer),
-                        "k": f"resumes/{world.subject}.pdf",
-                    },
-                )
+                key = await _share_resume(session, world, sharer)
                 await session.commit()
-                found = await erasure.candidate_object_keys(session, world.subject)
-                last = await erasure.candidate_object_keys(session, sharer)
-
-        keys = {entry["key"] for entry in found}
-        assert f"resumes/{world.subject}.pdf" not in keys
-        assert keys == world.subject_keys - {f"resumes/{world.subject}.pdf"}
-        # Positive control: the sharer owns the same key, and the subject's
-        # profile also references it, so neither may delete it while both exist.
-        assert {entry["key"] for entry in last} == set()
+        if order == "one_after_the_other":
+            await _erase_alone(world.subject)
+            assert store.keys == {key}, "the file the other person still reads"
+            await _erase_alone(sharer)
+        elif order == "one_pass":
+            async with factory() as session:
+                async with superadmin_scope(session):
+                    requests = [await _leave(session, c) for c in (world.subject, sharer)]
+                    for request in requests:
+                        await erasure.run_object_deletion(session, request)
+                        assert request.state == done
+                    await session.commit()
+        else:
+            # Neither has committed when both ask who still names the file.
+            gone = asyncio.Event(), asyncio.Event()
+            both = asyncio.Event()
+            tasks = [
+                asyncio.create_task(_erase_alone(candidate, event, both))
+                for candidate, event in zip((world.subject, sharer), gone)
+            ]
+            await asyncio.wait_for(asyncio.gather(*(e.wait() for e in gone)), 60)
+            both.set()
+            await asyncio.wait_for(asyncio.gather(*tasks), 60)
+        assert store.keys == set()
     finally:
         async with factory() as session:
             async with superadmin_scope(session):
                 await session.execute(
                     text("DELETE FROM candidates WHERE id = :c"), {"c": str(sharer)}
+                )
+                await session.execute(
+                    text("DELETE FROM candidate_deletion_requests WHERE candidate_id = :c"),
+                    {"c": str(sharer)},
                 )
                 await _cleanup(session, world)
         await engine.dispose()

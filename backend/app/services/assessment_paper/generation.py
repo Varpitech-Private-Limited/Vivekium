@@ -34,7 +34,7 @@ from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import MODE_PAPER
 from app.models.job import Job
 from app.prompts import registry
-from app.services import agent_loop, locks
+from app.services import agent_loop, evaluation_cycles, locks
 from app.services.assessment_contract import ContractSkill
 from app.services.assessment_paper import bank, inputs as paper_inputs, verify, writing
 from app.services.assessment_paper import blueprint as bp
@@ -127,12 +127,16 @@ async def generate_candidate_questions(
 
     Runs inside `commit_before_model_calls`, under the caller's lease. Raises
     `LookupError` without an invitation, `ContractNotReady` without saved
-    skills, and `PaperIncomplete` when it could not be finished.
+    skills, `NotMatched` before a matching run has taken the application in, and `PaperIncomplete` when it could not be finished.
     """
     conversation = await _conversation(session, link.id)
     existing = await _questions(session, link.id)
     inputs = await paper_inputs.read_inputs(session, job, conversation)
-    if conversation.started_at is not None or (
+    if conversation.started_at is not None:
+        return QuestionSet(tuple(existing), created=False)
+    if inputs.cycle_id is None:
+        raise evaluation_cycles.NotMatched()
+    if (
         existing
         and conversation.mode == MODE_PAPER
         and conversation.questions_contract_digest == inputs.contract.digest

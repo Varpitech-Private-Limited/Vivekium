@@ -50,21 +50,24 @@ A candidate agrees once per assessment, and the row stores `privacy_policy_versi
 
 ## 6. The text of 2026-12-23 (built, release pending, W-89 and W-96)
 
-Only Terms section 6 changes. The lawyer has not reviewed it (O-L1). The effective date (23 December 2026) and `assessment_terms_version` (`2026-12-23`) moved with it; if the release is on a later day, both move to that day.
+Terms sections 6 and 10 change, and the Plans & Pricing page with section 10. The lawyer has not reviewed it (O-L1). The effective date (23 December 2026) and `assessment_terms_version` (`2026-12-23`) moved with it; if the release is on a later day, both move to that day.
 
 | Before | After |
 |---|---|
+| "The recording is stored, and the client organisation's hiring team for that job can view it." | "The recording is stored for the client organisation's hiring team for that job." The next sentence says when they can view it |
 | "each question has its own time limit" | "one time limit covers all of its questions" |
+| Nothing about pasting, or about when the time stops | "Copying, cutting, pasting and dragging text are blocked, and each attempt is recorded. The time stops while the assessment is paused for a lost camera or microphone, and it does not stop when the internet connection is lost." |
 | "They can download it only where the candidate's choice about recorded video in the candidate portal allows it." | "They can view and download it only where the candidate's consent allows it." |
 | "Where an assessment offers spoken answers, an answer" | "New assessments have no spoken answers. Where an assessment that began earlier offers them, an answer" |
 | "An assessment is complete when the last question has been answered or its time has run out." | "An assessment is complete when the candidate submits it or its time has run out." |
 | "If a candidate does not open an assessment, or leaves it and does not return, no V-HINT Analysis is prepared from it." | "If a candidate does not open an assessment, no V-HINT Analysis is prepared from it. If a candidate leaves an assessment and does not return, a V-HINT Analysis may be prepared from the answers already given." |
+| Section 10 and the Plans & Pricing page: "the last question has been answered or its time has run out" | "the candidate has submitted it or its time has run out" |
+
+**Why section 10 changes.** A report is charged when a paper is handed in, by the candidate or by the clock, and never when monitoring ended the session (`services/assessment_paper/delivery.finish`; `test_the_candidate_submits_once_and_the_choices_are_scored`, `test_a_session_proctoring_ended_closes_the_paper`). The billing page already said so.
 
 **The Privacy Policy does not change.** Section 7 says an Analysis "the candidate has allowed the employer to download" can still be downloaded after the job closes. That stays true: the consent of W-96 names downloading, and a withdrawal closes it.
 
 **Who is asked to agree again.** Nobody because of the date. The product stores no acceptance of the Terms for an account, and no screen compares versions at sign-in. A candidate agrees once for each assessment, before it starts, and that row stores the new version. A candidate who had agreed and not started is shown the consent again because the consent wording changed (W-96). One who had started is not asked, and keeps the wording and versions already accepted.
-
-**Left as it is, for the owner:** Terms 10 and the Plans & Pricing page say an assessment is completed when "the last question has been answered or its time has run out". A paper is completed when the candidate submits it or its time runs out. It is a sentence about what is charged, so it was not changed here.
 
 ## 7. What none of these changes touch
 

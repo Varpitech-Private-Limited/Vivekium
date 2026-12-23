@@ -144,6 +144,10 @@ export function RowActions({
   const noReport = row.has_report
     ? null
     : row.vhint_report_detail || "There is no V-HINT Analysis for this candidate yet.";
+  const noVideo =
+    !row.video_status || row.video_status === "No recording"
+      ? row.video_status_detail || "There is no recording for this candidate."
+      : null;
   const resume = row.has_resume
     ? resumeTabUrl({
         profileId: row.profile_id,
@@ -211,12 +215,13 @@ export function RowActions({
         />
       ) : null}
       {handlers.onOpenVideo ? (
-        // Never blocked: the window it opens says what there is to watch, and
-        // keeps looking while a recording is still being prepared.
+        // Open while a recording is being prepared or has failed: the window says
+        // so and keeps looking. Without a recording there is nothing to open.
         <RowAction
           icon={VIDEO_ICON[row.video_status ?? ""] ?? VideoOff}
           label="Video"
-          name={`Video of ${who}. ${row.video_status_detail || row.video_status || "No recording"}`}
+          name={noVideo ? `Video of ${who}` : `Video of ${who}. ${row.video_status_detail || row.video_status}`}
+          reason={noVideo}
           quiet={row.video_status !== "Ready"}
           onClick={() => handlers.onOpenVideo?.(row)}
         />

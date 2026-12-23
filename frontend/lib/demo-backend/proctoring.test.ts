@@ -87,9 +87,9 @@ describe("how code was typed", () => {
   });
 
   it("more than twenty-five keys a second for five seconds is no hand", () => {
-    expect(fastAnswer(keys(126, 40))).toBe(5_000);
-    expect(fastAnswer(keys(125, 40))).toBeNull();
-    expect(fastAnswer(keys(400, 41))).toBeNull();
+    expect(fastAnswer(keys(127, 39))).toBe(4_914);
+    expect(fastAnswer(keys(126, 39))).toBeNull();
+    expect(fastAnswer(keys(400, 40))).toBeNull();
     expect(fastAnswer(keys(400, 30))).toBe(11_970);
   });
 

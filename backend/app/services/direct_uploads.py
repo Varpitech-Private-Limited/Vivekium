@@ -82,6 +82,11 @@ NOT_FOUND_DETAIL = "That upload was not found. Please upload the file again."
 PENDING_DETAIL = "The file is still being checked. Please try again in a moment."
 EMPTY_DETAIL = "The selected file is empty."
 NOT_WHOLE_DETAIL = "The file did not arrive whole. Please upload it again."
+UNCHECKED_DETAIL = (
+    "This file could not be checked after several tries. Save it again and upload the new copy."
+)
+#: Checks of one file that may start. The queue delivers a message five times.
+MAX_CHECKS = 3
 CHANGED_DETAIL = "The file changed after it was checked. Please upload it again."
 
 
@@ -377,8 +382,17 @@ async def verify(key: str) -> str:
         return "already_checked"
     kind = KINDS[record["kind"]]
     data, etag = await run_in_threadpool(object_storage.get_bytes_with_etag, key)
+    # Counted before the check, so a check that takes the worker down is
+    # counted too and the queue's next deliveries come to an end.
+    record["checks"] = int(record.get("checks", 0)) + 1
+    counted = _dump(record)
+    if not await kv.compare_and_set(_pk(upload_id), raw, counted, RECORD_TTL_SECONDS):
+        return "already_checked"
+    raw = counted
     updated = dict(record)
     try:
+        if record["checks"] > MAX_CHECKS:
+            raise HTTPException(status_code=422, detail=UNCHECKED_DETAIL)
         if len(data) != int(record["size"]):
             raise HTTPException(status_code=422, detail=NOT_WHOLE_DETAIL)
         mime_type = await run_in_threadpool(

@@ -429,6 +429,7 @@ const LIMITS = {
   max_files: 20,
   max_file_bytes: 25 * 1024 * 1024,
   max_total_bytes: 100 * 1024 * 1024,
+  max_unpacked_bytes: 200 * 1024 * 1024,
   description_max_words: 100,
   supported_repository_hosts: ["github.com"],
 };

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildReport } from "@/lib/demo-sim/hiring-report";
 import { createSeed } from "@/lib/demo-sim/seed";
 import { MATCH_WORDS, type VHintReport } from "@/lib/vhint-report";
+import { RadarChart } from "./grade";
 import { VHintReportView } from "./report";
 
 const state = createSeed();
@@ -20,8 +21,8 @@ describe("VHintReportView", () => {
   it("keeps the owner's order, with the questions and answers last", () => {
     render(<VHintReportView report={sample("app-meena-data")} />);
     expect(screen.getAllByRole("heading", { level: 2 }).map((item) => item.textContent)).toEqual([
-      "Candidate",
-      "Job brief",
+      "About the candidate",
+      "The job",
       "How to read the grades",
       "Overall Analysis",
       "Job-based Requirements",
@@ -74,6 +75,12 @@ describe("VHintReportView", () => {
     expect(within(screen.getByRole("list", { name: "Grade for each parameter" })).getAllByRole("listitem")).toHaveLength(4);
   });
 
+  it("shows a long skill name whole on the chart", () => {
+    render(<RadarChart name="Skills" axes={["Financial planning and analysis for a growth company", "Integrity", "Clear writing"].map((label) => ({ label, grade: "Matching" }))} />);
+    const shown = [...document.querySelectorAll("svg text")].map((label) => [...label.querySelectorAll("tspan")].map((line) => line.textContent).join(" "));
+    expect(shown).toEqual(["Financial planning and analysis for a growth company", "Integrity", "Clear writing"]);
+  });
+
   it("moves the reader and the keyboard focus to a section", () => {
     const report = sample("app-meena-data");
     Element.prototype.scrollIntoView = vi.fn();
@@ -108,7 +115,7 @@ describe("VHintReportView", () => {
     const table = screen.getByRole("table");
     expect(within(table).getAllByRole("rowheader")).toHaveLength(report.background.employers.length);
     expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
-      "Employer", "Response", "Period of work", "Job title", "Compensation", "Third-party checks reported by the employer", "Education", "Address", "Identity proof",
+      "Previous employer", "Response", "Employment period", "Job title", "Compensation", "Third-party checks by the previous employer", "Education", "Address", "Identity proof",
     ]);
   });
 

@@ -14,12 +14,13 @@ import { buildReport, PHRASE } from "@/lib/demo-sim/hiring-report";
 import type { AnalysisSettings, EmploymentCheck } from "@/lib/demo-sim/seed-hiring";
 import { getState, newId, update } from "@/lib/demo-sim/store";
 import { GRADES, type Application, type DemoState, type Grade } from "@/lib/demo-sim/types";
-import { findStaff, holds, type StaffMember } from "@/lib/demo-sim/workspace";
+import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
 import type { ReportState, VHintReport, VHintReportResponse } from "@/lib/vhint-report";
 import { refuse, reply, route } from "../router";
 import { signedIn } from "../session";
 import { requireSession } from "./auth";
 import { readRuntime } from "./candidate-assessment";
+import { mayOn } from "./jobs-shared";
 import "./assessment-transcript";
 
 const V = "/api/v2/vhint";
@@ -77,8 +78,8 @@ function staff(state: DemoState): StaffMember {
   return member;
 }
 
-function need(member: StaffMember, capability: string): void {
-  if (!holds(member, capability)) throw refuse(403, NO_PERMISSION);
+function need(state: DemoState, member: StaffMember, capability: string, id: string): void {
+  if (!mayOn(state, member, id, capability)) throw refuse(403, NO_PERMISSION);
 }
 
 function jobOf(state: DemoState, member: StaffMember, jobId: string) {
@@ -99,7 +100,7 @@ function analysed(state: DemoState, member: StaffMember, linkId: string): Applic
 /** Who may set how candidates are judged: the holder of the permission, or an
  * administrator while the job has no Hiring Manager (`api/vhint.py` `_stands_in`). */
 const mayEditSettings = (state: DemoState, member: StaffMember, jobId: string) =>
-  holds(member, "edit_job_philosophy") || (holds(member, "complete_evaluation_inputs") && managersOf(state, jobId).length === 0);
+  mayOn(state, member, jobId, "edit_job_philosophy") || (mayOn(state, member, jobId, "complete_evaluation_inputs") && managersOf(state, jobId).length === 0);
 
 // ── Settings (spec sections 5 to 9, V-55) ───────────────────────────────────
 
@@ -256,7 +257,7 @@ function saveSettings(a: Settings, body: SettingsIn): void {
 route("GET", `${V}/jobs/:id/settings`, ({ params }) => {
   const state = getState();
   const member = staff(state);
-  need(member, "view_company_jobs");
+  need(state, member, "view_company_jobs", params.id);
   return settingsOut(state, member, params.id);
 });
 
@@ -317,7 +318,7 @@ route("POST", `${V}/jobs/:id/settings/suggest-join-stay`, ({ params }) => {
 route("GET", `${V}/jobs/:id/analyses`, ({ params }): VHintListRow[] => {
   const state = getState();
   const member = staff(state);
-  need(member, "view_candidate_reports");
+  need(state, member, "view_candidate_reports", params.id);
   const job = jobOf(state, member, params.id);
   return state.applications
     .filter((item) => item.jobId === job.id && item.assessment.report)
@@ -365,10 +366,10 @@ function withoutDetail(report: VHintReport): VHintReport {
 function reportFor(state: DemoState, member: StaffMember, application: Application): VHintReport {
   const built = buildReport(state, application);
   if (!built) throw refuse(404, NOT_READY);
-  const report = holds(member, "view_bgv_findings")
+  const report = mayOn(state, member, application.id, "view_bgv_findings")
     ? built
     : { ...built, background: { status: "Verification findings are not included in this copy.", employers: [] } };
-  return holds(member, "view_detailed_analysis") ? report : withoutDetail(report);
+  return mayOn(state, member, application.id, "view_detailed_analysis") ? report : withoutDetail(report);
 }
 
 /** The report, the recorded decision and whether this person may record one. */
@@ -378,7 +379,7 @@ function responseFor(state: DemoState, member: StaffMember, application: Applica
     ...reportFor(state, member, application),
     job_id: application.jobId,
     decision: decision ? { choice: decision.choice, reason: decision.reason || null, at: decision.at } : null,
-    can_decide: holds(member, "submit_hiring_recommendation"),
+    can_decide: mayOn(state, member, application.id, "submit_hiring_recommendation"),
   };
 }
 
@@ -390,7 +391,7 @@ function responseFor(state: DemoState, member: StaffMember, application: Applica
 export function demoVHintReport(linkId: string, state: DemoState = getState()): VHintReport | null {
   const member = findStaff(state, signedIn()?.personaId ?? null);
   const application = state.applications.find((item) => item.id === linkId);
-  if (!member || !application?.assessment.report || !holds(member, "view_candidate_reports")) return null;
+  if (!member || !application?.assessment.report || !mayOn(state, member, linkId, "view_candidate_reports")) return null;
   if (!visibleJobs(state, member).some((job) => job.id === application.jobId)) return null;
   return reportFor(state, member, application);
 }
@@ -398,14 +399,14 @@ export function demoVHintReport(linkId: string, state: DemoState = getState()): 
 route("GET", `${V}/links/:id`, ({ params }) => {
   const state = getState();
   const member = staff(state);
-  need(member, "view_candidate_reports");
+  need(state, member, "view_candidate_reports", params.id);
   return responseFor(state, member, analysed(state, member, params.id));
 });
 
 route("GET", `${V}/links/:id/state`, ({ params }): ReportState => {
   const state = getState();
   const member = staff(state);
-  need(member, "view_candidate_reports");
+  need(state, member, "view_candidate_reports", params.id);
   const { assessment } = employerApplication(state, member, params.id);
   if (assessment.report) return { state: "ready", message: "The V-HINT Analysis is ready.", waiting_for: [] };
   if (assessment.status === "complete") return { state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [] };
@@ -421,7 +422,7 @@ route("POST", `${V}/links/:id/manager-decision`, ({ params, body }) => {
   let out: VHintReportResponse | null = null;
   update((draft) => {
     const member = staff(draft);
-    need(member, "submit_hiring_recommendation");
+    need(draft, member, "submit_hiring_recommendation", params.id);
     const application = analysed(draft, member, params.id);
     if (!decision || !DECISIONS.includes(decision)) throw refuse(422, "Choose one of the listed decisions.");
     const given = (reason ?? "").trim();
@@ -436,7 +437,7 @@ route("POST", `${V}/links/:id/manager-decision`, ({ params, body }) => {
 route("POST", `${V}/links/:id/feedback`, ({ params, body }) => {
   const state = getState();
   const member = staff(state);
-  need(member, "give_ai_feedback");
+  need(state, member, "give_ai_feedback", params.id);
   analysed(state, member, params.id);
   const { verdict, section, note } = (body ?? {}) as { verdict?: string; section?: string | null; note?: string | null };
   if (!verdict || !VERDICTS.includes(verdict)) throw refuse(422, "Choose Accurate, Partly accurate or Not accurate.");
@@ -486,7 +487,7 @@ function bgvSection(state: DemoState, member: StaffMember, application: Applicat
     window_ends: new Date(new Date(day0).getTime() + 15 * 86_400_000).toISOString(),
     summary_at: null,
     // The findings are their own permission; the state alone is `view_bgv`.
-    employers: holds(member, "view_bgv_findings") ? employers : [],
+    employers: mayOn(state, member, application.id, "view_bgv_findings") ? employers : [],
   };
 }
 
@@ -509,7 +510,7 @@ function accessOut(state: DemoState, member: StaffMember, application: Applicati
       can_request: choice !== null && !granted && request === null,
       undertaking: UNDERTAKING,
     } as ReportAccess["access"],
-    bgv: holds(member, "view_bgv") ? bgvSection(state, member, application) : null,
+    bgv: mayOn(state, member, application.id, "view_bgv") ? bgvSection(state, member, application) : null,
   };
 }
 
@@ -530,7 +531,7 @@ function employerApplication(state: DemoState, member: StaffMember, linkId: stri
 route("GET", "/api/v2/report-access/links/:id", ({ params }) => {
   const state = getState();
   const member = staff(state);
-  need(member, "view_candidate_reports");
+  need(state, member, "view_candidate_reports", params.id);
   return accessOut(state, member, employerApplication(state, member, params.id));
 });
 
@@ -538,7 +539,7 @@ route("POST", "/api/v2/report-access/links/:id/request", ({ params, body }) => {
   let out: ReportAccess | null = null;
   update((draft) => {
     const member = staff(draft);
-    need(member, "download_reports");
+    need(draft, member, "download_reports", params.id);
     const application = employerApplication(draft, member, params.id);
     if ((body as { undertaking?: boolean } | null)?.undertaking !== true) throw refuse(422, "Tick the undertaking before sending the request.");
     if (!accessOut(draft, member, application).access.can_request) throw refuse(409, "A request has already been sent, or none is needed.");

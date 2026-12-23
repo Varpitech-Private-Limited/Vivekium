@@ -126,6 +126,20 @@ describe("VHintReportScreen", () => {
     expect(await screen.findByRole("button", { name: DOWNLOAD })).toBeTruthy();
   });
 
+  it("says that a report could not be written, in the server's words", async () => {
+    const sentence = "The V-HINT Analysis could not be written after several attempts.";
+    api.mockImplementation((path: string) =>
+      path.endsWith("/state") ? Promise.resolve({ state: "failed", message: sentence, waiting_for: [] }) : Promise.reject(new ApiError(404, null, sentence)),
+    );
+    apiGet.mockResolvedValue(access(null));
+    open();
+    expect(await screen.findByText("The report could not be written")).toBeTruthy();
+    expect(screen.getByText(sentence)).toBeTruthy();
+    expect(screen.queryByText("The report is not ready")).toBeNull();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: DOWNLOAD })).toBeNull();
+  });
+
   it("shows the server's sentence and a retry when the report could not be loaded", async () => {
     apiGet.mockResolvedValue(access(null));
     api.mockRejectedValue(new ApiError(500, null, "Something went wrong on our side."));

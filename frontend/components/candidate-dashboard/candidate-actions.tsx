@@ -67,7 +67,7 @@ export function InvitationBar({
   const sendInvitations = async () => {
     setInviting(true);
     try {
-      const res = await apiPost<{ invited: number; skipped: unknown[] }>(
+      const res = await apiPost<{ invited: number; skipped: { reason: string }[] }>(
         `/pipeline/jobs/${jobId}/select-candidates`,
         { link_ids: invitable.map((r) => r.link_id) }
       );
@@ -75,7 +75,7 @@ export function InvitationBar({
         title: `${res.invited} assessment invitation${res.invited === 1 ? "" : "s"} sent`,
         description:
           res.skipped.length > 0
-            ? `${res.skipped.length} skipped, already past this stage.`
+            ? `${res.skipped.length} skipped. ${[...new Set(res.skipped.map((s) => s.reason))].join(" ")}`
             : "Only invited candidates can take the assessment.",
       });
       onSent();

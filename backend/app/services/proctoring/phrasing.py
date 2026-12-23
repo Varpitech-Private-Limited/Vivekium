@@ -309,7 +309,8 @@ _FINDINGS: dict[str, str] = {
     "FAST_TEXT_ENTRY": (
         "{answers} entered faster than a person can usually type, or far faster "
         "than the candidate's own typing elsewhere in the assessment. This can "
-        "also happen with an assistive input method."
+        "also happen with an assistive input method, or when a candidate has "
+        "planned their answer in advance."
     ),
     "QUICK_ANSWER_AFTER_GAP": (
         "{answers} typed in a very short time after a long stretch with no "

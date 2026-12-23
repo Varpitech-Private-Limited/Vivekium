@@ -37,9 +37,7 @@ from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.concurrency import run_in_threadpool
 
-from app.services import object_storage
 
 #: What erasure records this object WAS. One kind, because a certificate and an
 #: address proof are deleted identically and a distinction that changes no
@@ -102,9 +100,11 @@ async def delete_document(
     there is.
 
     THE ROW GOES FIRST AND THE BYTES SECOND, deliberately. The object is shared
-    by content address, so another row may still reference it; the delete is
-    attempted only when no row does.
+    by content address, so the erasure's own deleter decides whether another
+    row still names it.
     """
+    from app.services import erasure  # noqa: PLC0415 -- erasure imports this module
+
     key = (
         await session.execute(
             text(
@@ -116,47 +116,22 @@ async def delete_document(
     ).scalar()
     if key is None:
         return False
-    await _drop_object_if_unreferenced(session, str(key))
+    outcome = await erasure.delete_candidate_objects(
+        session, [{"key": str(key), "kind": KIND_BGV_DOCUMENT}]
+    )
+    if outcome.remaining:
+        raise BGVDocumentNotDeleted(
+            f"a withdrawn document is not confirmed deleted: {outcome.failure}"
+        )
     return True
 
 
 class BGVDocumentNotDeleted(RuntimeError):
     """The row is gone and the bytes are still readable.
 
-    `object_storage.delete` is best-effort and never raises, which is right on
-    a rollback path and wrong here: a candidate's certificate reported as
-    removed and still sitting in the store is the one outcome this module must
-    never produce quietly. So the delete is followed by a HEAD, the same
-    contract the project-intake pipeline holds itself to, and this is what an
-    unconfirmed deletion looks like from the outside.
+    A candidate's certificate reported as removed and still sitting in the
+    store is the one outcome this module must never produce quietly.
     """
-
-
-async def _drop_object_if_unreferenced(session: AsyncSession, key: str) -> None:
-    """Remove one object once no row names it, and CONFIRM it is gone.
-
-    The key is a content address, so two candidates who uploaded byte-identical
-    files share one object: erasing one person must not remove the other's
-    document, and the reference check is what keeps that true.
-    """
-    still_referenced = (
-        await session.execute(
-            text(
-                "SELECT 1 FROM candidate_bgv_documents WHERE object_key = :key "
-                "LIMIT 1"
-            ),
-            {"key": key},
-        )
-    ).scalar()
-    if still_referenced is not None:
-        return
-    await run_in_threadpool(object_storage.delete, key)
-    # "The delete call returned" is the same class of non-evidence as "the
-    # pipeline was green" (Project Evidence brief section 27). Ask.
-    if await run_in_threadpool(object_storage.exists, key):
-        raise BGVDocumentNotDeleted(
-            f"object {key} is still readable after a delete was issued"
-        )
 
 
 # ── The erasure hook ─────────────────────────────────────────────────────────
@@ -165,9 +140,7 @@ async def _drop_object_if_unreferenced(session: AsyncSession, key: str) -> None:
 async def candidate_document_keys(
     session: AsyncSession, candidate_id: uuid.UUID | str
 ) -> tuple[dict[str, str], ...]:
-    """Every object key only this candidate's BGV documents name. The key is a
-    content address, so a file another candidate also uploaded is theirs too
-    and stays until the last of them is erased.
+    """Every object key this candidate's BGV documents name.
 
     Shaped exactly like `erasure.candidate_object_keys` entries,
     `{"key": ..., "kind": ...}`, so the two concatenate without a translation
@@ -185,12 +158,9 @@ async def candidate_document_keys(
     rows = (
         await session.execute(
             text(
-                "SELECT object_key FROM candidate_bgv_documents mine "
+                "SELECT object_key FROM candidate_bgv_documents "
                 "WHERE candidate_id = :cid "
-                "AND object_key IS NOT NULL AND btrim(object_key) <> '' "
-                "AND NOT EXISTS (SELECT 1 FROM candidate_bgv_documents other "
-                "WHERE other.object_key = mine.object_key "
-                "AND other.candidate_id <> mine.candidate_id)"
+                "AND object_key IS NOT NULL AND btrim(object_key) <> ''"
             ),
             {"cid": str(identifier)},
         )

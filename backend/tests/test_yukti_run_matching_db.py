@@ -493,3 +493,42 @@ async def test_a_run_reads_the_cycle_and_each_application_stays_in_its_own(monke
     assert not any("LATE_MARKER" in resume for resume in titled[False])
     assert old_row["evaluation_cycle_id"] == ids["cycle"]
     assert new_row["evaluation_cycle_id"] == newer
+
+
+@pytest.mark.parametrize("edited", [True, False])
+async def test_an_assessment_started_on_another_contract_joins_no_cycle(
+    monkeypatch, edited
+) -> None:
+    """It started in no cycle. When it started on other skills than the run's
+    cycle holds, joining would grade it on one job and report on another; when
+    the skills are the same, the cycle is the job it is already assessed on."""
+    from app.services import assessment_contract
+
+    ids = await _seed()
+    w, conversation = ids["world"], uuid.uuid4()
+    try:
+        if edited:
+            await http.sql(
+                w,
+                "UPDATE job_competencies SET name = 'Dairy logistics' "
+                "WHERE job_id = :j AND category = 'must_have'",
+                j=w.job,
+            )
+        async with fx.sessions()() as session, session.begin(), superadmin_scope(session):
+            await session.execute(
+                text(
+                    "INSERT INTO assessment_conversations (id, tenant_id, job_id, "
+                    "job_candidate_link_id, grade, status, started_at) VALUES "
+                    "(:i, :t, :j, :l, 'non_managerial', 'active', now())"
+                ),
+                {"i": conversation, "t": w.tenant, "j": w.job, "l": ids["link"]},
+            )
+            await assessment_contract.lock_contract(session, w.job, conversation)
+        waiting = await ex.add_application(w)
+        await _run(ids, monkeypatch, Router())
+        started, other = await _link_row(ids["link"]), await _link_row(waiting)
+    finally:
+        await _drop(ids)
+    assert other["evaluation_cycle_id"] == ids["cycle"]
+    assert started["evaluation_cycle_id"] == (None if edited else ids["cycle"])
+    assert started["yukti_status"] == other["yukti_status"], "it is matched all the same"
