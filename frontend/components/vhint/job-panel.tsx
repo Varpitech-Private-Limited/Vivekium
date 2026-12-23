@@ -13,6 +13,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { RatingLabel } from "@/components/rating-label";
 import { api } from "@/lib/api";
 import { uploadDirect } from "@/lib/direct-upload";
+import { CAP } from "@/lib/permissions";
+import { useJobAccess } from "@/lib/use-job-access";
 import { JoinStayFields, joinStayBody, joinStayForm } from "./join-stay-fields";
 import type { VHintListRow, VHintSettings } from "./types";
 
@@ -314,23 +316,30 @@ function CandidateList({ jobId, rows }: { jobId: string; rows: VHintListRow[] })
 export function VHintJobPanel({ jobId }: { jobId: string }) {
   const [rows, setRows] = React.useState<VHintListRow[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  // The settings alone bring people here who may not read the reports.
+  const access = useJobAccess(jobId);
+  const canRead = access.can(CAP.viewCandidateReports);
 
   React.useEffect(() => {
+    if (!canRead) return;
     api<VHintListRow[]>(`/api/v2/vhint/jobs/${jobId}/analyses`)
       .then(setRows)
       .catch((cause: Error) => setError(cause.message));
-  }, [jobId]);
+  }, [jobId, canRead]);
 
   return (
     <div className="space-y-6">
       <SettingsCard jobId={jobId} />
-      <section aria-labelledby="vhint-candidates" className="space-y-3">
-        <h2 id="vhint-candidates" className="text-lg font-bold">
-          Candidates
-        </h2>
-        {error ? <p className="text-sm">{error}</p> : null}
-        {rows ? <CandidateList jobId={jobId} rows={rows} /> : null}
-      </section>
+      {access.error ? <InlineError>{access.error}</InlineError> : null}
+      {canRead ? (
+        <section aria-labelledby="vhint-candidates" className="space-y-3">
+          <h2 id="vhint-candidates" className="text-lg font-bold">
+            Candidates
+          </h2>
+          {error ? <p className="text-sm">{error}</p> : null}
+          {rows ? <CandidateList jobId={jobId} rows={rows} /> : null}
+        </section>
+      ) : null}
     </div>
   );
 }

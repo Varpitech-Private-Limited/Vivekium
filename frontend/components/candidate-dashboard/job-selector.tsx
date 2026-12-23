@@ -38,8 +38,9 @@ export function useJobParam(): [string, (id: string) => void] {
   return [current, setJob];
 }
 
-/** The jobs the caller may see. The server scopes the list (tenant, then
- *  department), so the picker never offers a job that would answer 404. */
+/** The jobs the caller may see, the archived ones last: their candidates can
+ *  still be read. The server scopes the list (tenant, then department), so the
+ *  picker never offers a job that would answer 404. */
 export function useVisibleJobs(): {
   jobs: Job[];
   loading: boolean;
@@ -50,8 +51,12 @@ export function useVisibleJobs(): {
   const [error, setError] = React.useState<string | null>(null);
   React.useEffect(() => {
     let active = true;
-    apiGet<Job[]>("/jobs")
-      .then((list) => active && setJobs(list))
+    apiGet<Job[]>("/jobs?include_archived=true")
+      .then(
+        (list) =>
+          active &&
+          setJobs([...list.filter((job) => !job.archived_at), ...list.filter((job) => job.archived_at)])
+      )
       .catch(
         (cause) =>
           active &&
@@ -94,7 +99,7 @@ export function JobSelector({
         {allLabel ? <option value="">{allLabel}</option> : null}
         {jobs.map((job) => (
           <option key={job.id} value={job.id}>
-            {job.department ? `${job.title}, ${job.department}` : job.title}
+            {[job.title, job.department, job.archived_at && "archived"].filter(Boolean).join(", ")}
           </option>
         ))}
       </select>
