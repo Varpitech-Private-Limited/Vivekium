@@ -232,7 +232,7 @@ describe("moving through the paper", () => {
     choose(3);
     press("Mark for later");
     await screen.findByRole("heading", { name: "Question 2" });
-    const sheet = screen.getByRole("region", { name: "Conceptual" });
+    const sheet = screen.getByRole("region", { name: "Conceptual questions" });
     fireEvent.click(within(sheet).getByRole("button", { name: "Open question 1, marked for later" }));
     await screen.findByRole("heading", { name: "Question 1" });
     expect(screen.getByRole("button", { name: "Keep for later" })).toBeTruthy();

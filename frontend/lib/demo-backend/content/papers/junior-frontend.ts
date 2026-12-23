@@ -444,60 +444,34 @@ Images below the fold        900 ms`,
   // ── Coding ───────────────────────────────────────────────────────────────
   coding({
     skill: TS,
-    language: "typescript",
-    languages: ["typescript", "javascript"],
     prompt: "Write `groupByDay`. It takes a list of delivery events and returns them grouped by calendar day, newest day first, with the events inside each day from oldest to newest.\n\nEvents arrive in no particular order. Do not change the list you are given.",
     constraints: "Each event has an `id` and an `at`, an ISO 8601 time in UTC such as `2026-12-22T09:30:00Z`.\nTreat days as UTC days.\nAn empty list gives an empty result.",
-    starter: `interface DeliveryEvent {
-  id: string;
-  at: string;
-}
-
-interface Day {
-  date: string; // "2026-12-22"
-  events: DeliveryEvent[];
-}
-
-export function groupByDay(events: DeliveryEvent[]): Day[] {
-  // Your code here
-}
-`,
     when: "asked to write a function that groups delivery events by day",
     ask: "Talk us through a function you wrote that sorts or groups data. Which cases did you test?",
     full: ["wrote a full solution that groups the events", "A complete attempt shows somebody who can turn a list of rules into working code."],
     started: ["started grouping the events and stopped before the function was usable", "There is too little code to show how everyday data would be handled at work."],
     explanation: "A clear answer copies before sorting, groups with a map in one pass and handles the empty list without a special case.",
     looksFor: [
-      "Leaves the given list unchanged",
-      "Groups in one pass instead of searching the list again for each day",
-      "Gets both orders right: days newest first, events oldest first",
-      "Uses names a colleague would understand",
+      { does: "gathers the events of each day in one pass", signs: [String.raw`\bmap\b|dict|dictionary|hashmap|groupingBy|groupBy\(|Record<|\{\}`] },
+      { does: "takes the day from the time of each event in UTC", signs: [String.raw`:\s*10\]|(slice|substr|substring)\(0,\s*10\)|split\(["']T|toLocalDate|\.date\(|\.date\b|utc|\.format\(`] },
+      { does: "puts the days in order from new to old and the events from old to new", signs: ["sort|order_?by", String.raw`reverse|desc|>|-1|\bb\b.*\ba\b`] },
+      { does: "leaves the given list as it was", signs: [String.raw`sorted\(|\.slice\(\)|\[\.\.\.|toSorted|copy|new ArrayList|\.stream\(|order_?by|append\(|push|add\(|emplace`] },
     ],
   }),
   coding({
     skill: REACT,
-    language: "typescript",
-    languages: ["typescript", "javascript"],
-    prompt: "Write a React hook `useParcelStatus(id)` that returns the status of a parcel for a tracking page.\n\nIt loads the status when the page opens and again whenever `id` changes. The page needs to show that it is loading, the status once it arrives, or a message when it could not be loaded, with a way to try again.",
-    constraints: "Call `fetchStatus(id, signal)`. It returns a promise of a string and rejects when the request fails or the signal is aborted.\nA slow answer for an old `id` must never appear under a new one.\nYou may use React's own hooks and nothing else.",
-    starter: `import { useEffect, useState } from "react";
-
-declare function fetchStatus(id: string, signal: AbortSignal): Promise<string>;
-
-export function useParcelStatus(id: string) {
-  // Your code here
-}
-`,
-    when: "asked to write the part of a tracking page that loads a parcel's status",
-    ask: "Show us how a screen of yours loads data. What does the user see when it fails?",
-    full: ["wrote a complete piece that loads the status", "A finished piece of this kind is the core of most screens in this job."],
-    started: ["started the loading code and did not finish it", "Loading data safely is daily work here, so this is worth seeing done in person."],
-    explanation: "A strong answer models the three states as one value, aborts in the effect's cleanup and gives the page a retry that runs the same path.",
+    prompt: "Write `pageState`. A tracking page asks the server for a status each time the user opens another parcel, and the answers do not always come back in the order in which they were asked for. The function takes the list of what has happened so far and returns what the page must show now.",
+    constraints: "Each entry has a `kind` (`asked`, `arrived` or `failed`), a `request` (a whole number that grows with every request) and a `text` (the status, or the message of a failure).\nThe entries can stand in any order.\nReturn a `kind` (`loading`, `loaded` or `failed`) and the `text` that goes with it. If nothing was asked for yet, the `kind` is `empty`.",
+    when: "asked to write the function that decides what a tracking page shows",
+    ask: "Show us how a screen of yours loads data. What does the user see when an old answer comes in late?",
+    full: ["wrote a complete function for what the page must show", "A finished piece of this kind is the core of most screens in this job."],
+    started: ["started the function for the page's state and did not finish it", "Loading data safely is daily work here, so this is worth seeing done in person."],
+    explanation: "A strong answer finds the newest request first and then looks only at the answer to that one, so a late answer to an old request is never shown.",
     looksFor: [
-      "Aborts or ignores the earlier request when `id` changes or the page closes",
-      "Keeps loading, loaded and failed as one state that cannot contradict itself",
-      "Does not report an aborted request as an error",
-      "Offers a retry without repeating the loading code",
+      { does: "finds the newest request", signs: [String.raw`\bmax\b|\.max\(|newest|latest|\blast\b|sort|request\S*\s*[<>]`] },
+      { does: "ignores an answer to an older request", signs: [String.raw`request["'\])]*\s*(===?|!==?|<|\.equals)|(===?|!==?)\s*(newest|latest|last|current|\w+\.request)`] },
+      { does: "tells loading, loaded and failed apart", signs: ["loading", "loaded", "failed"] },
+      { does: "has an answer for a page that has not asked for anything", signs: [String.raw`\bempty\b`] },
     ],
   }),
 ]);
