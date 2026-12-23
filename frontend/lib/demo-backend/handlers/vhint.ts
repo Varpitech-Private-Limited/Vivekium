@@ -383,7 +383,7 @@ function responseFor(state: DemoState, member: StaffMember, application: Applica
 }
 
 /**
- * The V-HINT report as the person signed in may read it; null when there is
+ * The V-HINT Analysis as the person signed in may read it; null when there is
  * none they may read. The id is the link id, which in the demo is the
  * application id.
  */

@@ -114,6 +114,8 @@ class StoredResumeOut(BaseModel):
     filename: str | None = None
     size_bytes: int | None = None
     uploaded_at: datetime | None = None
+    #: Why the file could not be read, for the candidate, or null.
+    problem: str | None = None
 
 
 class ApplyContextOut(BaseModel):
@@ -1410,6 +1412,7 @@ def _resume_summary(profile: Profile | None) -> StoredResumeOut:
         filename=profile.resume_original_filename,
         size_bytes=profile.resume_size_bytes,
         uploaded_at=profile.resume_uploaded_at,
+        problem=(profile.intake_scan_json or {}).get("refused"),
     )
 
 
@@ -2136,6 +2139,8 @@ async def apply_to_job(
                 status_code=422,
                 detail="No main resume to reuse, upload one with this application",
             )
+        if problem := _resume_summary(previous_profile).problem:
+            raise HTTPException(status_code=422, detail=problem)
         resume_reused = True
     else:
         raise HTTPException(

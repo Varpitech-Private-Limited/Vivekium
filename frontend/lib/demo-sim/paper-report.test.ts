@@ -45,6 +45,7 @@ const graded = (report: VHintReport) => [
   ...report.parameters.flatMap((part) => [[part.label, part.grade], ...part.groups.flatMap((group) => [[`${part.label}, ${group.label}`, group.grade], ...group.lines.map((line) => [`${part.label}, ${group.label}, ${line.name}`, line.grade])])]),
 ];
 
+const style = (pick: Pick) => Object.keys(STYLES).find((key) => STYLES[key] === pick);
 const cases = Object.values(DEMO_PAPERS).flatMap((paper) => Object.entries(STYLES).map(([style, pick]) => ({ key: paper.key, style, paper, pick })));
 
 describe("the report of a paper sat in the demo", () => {
@@ -78,6 +79,27 @@ describe("the report of a paper sat in the demo", () => {
     expect(said).not.toMatch(/\u2014|undefined|null null|question \d|option [A-F]\b|\bscored?\b/i);
   });
 
+  it.each(cases)("$key, $style answers: tells strengths and gaps in connected words, each in its own place", ({ paper, pick }) => {
+    const { report, answers } = sit(paper, pick);
+    const told = report.parameters.flatMap((part) => [part.remarks, ...part.groups.map((group) => group.remarks)]);
+    // No figures, no option letters and nobody spoken to: the report is about the candidate.
+    for (const text of [...told, ...report.overall.narrative.split("\n\n").slice(0, 2)]) expect(text).not.toMatch(/\d|\byour?\b|\boption [a-d]\b/i);
+    const sentences = told.flatMap((text) => text.split(/(?<=\.)\s+/)).filter((text) => !text.startsWith("The hiring team"));
+    expect(sentences.filter((text, index) => sentences.indexOf(text) !== index)).toEqual([]);
+
+    report.parameters.forEach((part, topic) => {
+      const about = paper.questions.filter((question) => question.topic === topic);
+      const did = (...words: string[]) => about.filter((question) => words.includes(outcomeOf(question, answers[question.id]))).flatMap((question) => (question.type === "coding" ? [question.full[0], question.started[0]] : question.options.map((option) => option.did)));
+      const from = (items: string[], sources: string[]) => items.every((item) => sources.some((source) => item.includes(source)));
+      const best = did("Correct", "Strongest choice");
+      if (best.length) expect(from(part.aligned, best), part.label).toBe(true);
+      else expect(part.aligned).toEqual([`Nothing in ${part.label} was answered well enough to count as a strength.`]);
+      expect(from(part.partial, did("Partly correct", "Acceptable choice", "Reviewed")), part.label).toBe(true);
+      expect(from(part.gaps, did("Not correct", "Weak choice", "Harmful choice", "Reviewed")), part.label).toBe(true);
+      if (style(pick) === "best") expect(part.gaps).toEqual([]);
+    });
+  });
+
   it("follows the answers, and a must-have that was not shown holds the overall grade", () => {
     for (const paper of Object.values(DEMO_PAPERS)) {
       expect(sit(paper, worst).report.overall.grade, paper.key).toBe("Not Matching");
@@ -93,7 +115,7 @@ describe("the report of a paper sat in the demo", () => {
       const { report } = sit(item, best);
       const [job] = report.parameters;
       const lines = job.groups.flatMap((group) => group.lines);
-      const unasked = lines.filter((line) => line.finding.startsWith("No question named this skill")).length;
+      const unasked = lines.filter((line) => line.finding.startsWith("No question was about")).length;
       if (unasked * 2 > lines.length) expect(job.confidence, item.key).toBe("Limited evidence");
       else if (unasked) expect(job.confidence, item.key).not.toBe("Strong evidence");
     }

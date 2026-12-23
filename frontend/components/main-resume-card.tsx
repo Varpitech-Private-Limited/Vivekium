@@ -136,6 +136,7 @@ export function MainResumeCard({
                 .filter(Boolean)
                 .join(" · ")}
             </div>
+            {stored.problem ? <InlineError className="mt-3">{stored.problem}</InlineError> : null}
           </div>
         ) : (
           <EmptyState

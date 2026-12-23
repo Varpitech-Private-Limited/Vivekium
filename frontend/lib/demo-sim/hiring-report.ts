@@ -1,4 +1,4 @@
-// The V-HINT report (4.0) of one application, in the contract's shape. Each
+// The V-HINT Analysis (4.0) of one application, in the contract's shape. Each
 // finished sample assessment has a written dossier over the paper its job
 // used: the dossier says what was chosen and what it showed, and this file
 // lays both out with the profile, the employer checks and the job's settings.
@@ -65,6 +65,7 @@ const AXES = {
 const CHART_POINTS = 8;
 
 const listed = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+const big = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const small = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const longDay = (at: Date) => at.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
@@ -161,7 +162,7 @@ function skillEvidence(name: string, paper: Sat, profile: CandidateProfile, resu
   return [
     observed("Assessment", said.join(" ") || "Read from the choices across the case studies. No question asked for it by name."),
     ...paper.coding.flatMap(({ task, work }) => (task.skill === name && work ? [observed("Coding", work.review)] : [])),
-    { source: "Resume", status: "Candidate-reported", text: resume ?? (onList ? "Named in the list of skills, without an example." : "The resume does not mention it.") },
+    { source: "Resume", status: "Candidate-reported", text: resume ?? (onList ? "Named in the list of skills, without an example." : "Not mentioned.") },
   ];
 }
 
@@ -194,7 +195,7 @@ const axisLines = (paper: Sat, axis: Axis): Line[] =>
       name: part.label,
       grade: CASE_GRADE[mark],
       finding: mark === "N" ? "The candidate left this open, so nothing was shown." : `Chose to ${small(chosen(part, mark))}.`,
-      evidence: [observed("Assessment", `Case study: ${study.title}. ${part.why}`)],
+      evidence: [observed("Assessment", `Case study, ${study.title}. ${part.why}`)],
     }));
 
 function outcomeGroup(results: Dossier["outcomes"]["results"], outcomes: string[]): Group[] {
@@ -256,9 +257,6 @@ function parameter(index: number, letter: Letter, written: Written, groups: Grou
     probes: written.probes,
   };
 }
-
-/** Ends the name of a line that no question was about. */
-const IN_OTHERS = " in the other answers";
 
 /** Why a missing Must-have holds the overall grade back, as services/vhint/grading.py says it. */
 function mustHaveNote(lines: Line[]): string | null {
@@ -431,29 +429,36 @@ const AREA_WORDS: Record<keyof typeof AXES, [Axis, RegExp][]> = {
   performance_outcomes: [["impact", /money|value|improv/i], ["delivery", /plan|day|test|deliver|releas|asking/i], ["scale", /across|lead|people|shared|team|others|delegat/i], ["sustain", /./]],
 };
 
-/** The paper's note on a choice speaks to its author; the report speaks of the candidate. */
-const spoken = (note: string) => note.replace(/\byour\b/g, "their").replace(/\b(makes) you\b/gi, "$1 them").replace(/\byou\b/g, "they");
+/** How an answer counts in the report: a strength, half of one, a gap, or nothing to read. */
+type Level = "strong" | "partial" | "poor" | "open";
+const LEVEL: Partial<Record<Result, Level>> = { Right: "strong", "Strongest choice": "strong", "Partly right": "partial", "Acceptable choice": "partial", "Workable solution": "partial", [NO_RESPONSE]: "open" };
+
+/** The paper's note on an answer: what the candidate did, and what that means for a job like this one. */
+function noteOn(question: Held["paper"]["questions"][number], answer: Parameters<typeof credit>[1], result: Result): { did: string; so: string } {
+  if (question.type === "coding") {
+    const [did, so] = result === "Weak solution" ? question.started : question.full;
+    return { did, so };
+  }
+  const picked = chosenOptions(question, answer);
+  const right = picked.filter((option) => option.correct);
+  const wrong = picked.filter((option) => !option.correct);
+  if (!right.length || !wrong.length) return { did: picked.map((option) => option.did).join(", and "), so: picked[0]?.so ?? "" };
+  return { did: `${right.map((option) => option.did).join(", and ")}, but also ${wrong[0].did}`, so: wrong[0].so };
+}
 
 /** Everything the report says of one answer, from the paper's own words. */
 function answered({ paper, record }: Held) {
   return paper.questions.map((question) => {
     const answer = record.answers[question.id] ?? null;
     const outcome = outcomeOf(question, answer);
-    const earned = credit(question, answer);
-    const result: Result = outcome === "Reviewed" && earned < 0.6 ? "Weak solution" : RESULT[outcome];
-    const shown = question.type === "coding" ? [] : chosenOptions(question, answer).filter((option) => (earned >= 0.6 ? option.correct !== false : !option.correct));
-    const shows =
-      result === NO_RESPONSE ? null
-      : question.type === "coding" ? (earned >= 0.6 ? "Wrote a full attempt at the task" : "Started the task and left most of it unwritten")
-      : result === "Partly right" && shown.length === 0 ? "Gives part of a full answer and misses the rest"
-      : spoken((shown[0] ?? chosenOptions(question, answer)[0]).shows);
-    return { question, answer, result, sound: earned >= 0.6, shows, setting: paper.cases.find((item) => item.id === question.caseId) ?? null };
+    const result: Result = outcome === "Reviewed" && credit(question, answer) < 0.6 ? "Weak solution" : RESULT[outcome];
+    return { question, answer, result, level: LEVEL[result] ?? "poor", ...noteOn(question, answer, result), setting: paper.cases.find((item) => item.id === question.caseId) ?? null };
   });
 }
 type Answered = ReturnType<typeof answered>;
 
 /** The paper marks code words with backticks for its own screen; a report is read as plain text. */
-const plain = (text: string) => text.replaceAll("`","");
+const plain = (text: string) => text.replaceAll("`", "");
 
 function paperTranscript(answers: Answered): VHintReport["transcript"] {
   const items = answers.map(({ question, answer, result, setting }): TranscriptItem => {
@@ -481,23 +486,37 @@ function paperTranscript(answers: Answered): VHintReport["transcript"] {
   };
 }
 
-const sentence = (text: string) => text.replace(/[.\s]*$/, ".");
-const notes = (items: string[]) => items.map(sentence).join(" ");
 const unique = (items: string[]) => [...new Set(items)];
-const strong = (answers: Answered) => unique(answers.flatMap(({ sound, shows }) => (sound && shows ? [shows] : [])));
-const weak = (answers: Answered) => unique(answers.flatMap(({ sound, shows }) => (!sound && shows ? [shows] : [])));
+const isAre = (items: string[]) => (items.length > 1 ? "were" : "was");
 
-/** What some answers showed, best and weakest first, in one or two sentences. */
-function finding(answers: Answered): string {
-  const [good] = strong(answers);
-  const [poor] = weak(answers);
-  if (!good && !poor) return "The candidate left this open, so nothing was shown.";
-  return [good, poor && good ? `In another answer: ${small(poor)}` : poor].filter((text): text is string => Boolean(text)).map(sentence).join(" ");
+/** The answers of one level that say most: decisions before knowledge, and one from each case before a second. */
+function pick(answers: Answered, level: Level, count: number): Answered {
+  const weight = ({ question, result }: Answered[number]) => (result === "Harmful choice" ? 3 : question.section === "case_study" ? 2 : question.section === "coding" ? 1 : 0);
+  const fit = answers.filter((item) => item.level === level).sort((a, b) => weight(b) - weight(a));
+  const place = ({ question }: Answered[number]) => question.caseId ?? question.skill;
+  const first = fit.filter((item, index) => fit.findIndex((other) => place(other) === place(item)) === index);
+  return [...first, ...fit.filter((item) => !first.includes(item))].slice(0, count);
 }
 
+/** One answer as an analyst would tell it: the situation, what the candidate did and what that means. */
+const told = (name: string, { question, did, so }: Answered[number]) => `${big(question.when)}, ${name} ${did}. ${so}`;
+/** One answer as a point in a list. */
+const point = ({ question, setting, did }: Answered[number]) => `${setting?.title ?? question.skill}: ${did}.`;
+const noneAligned = (label: string) => `Nothing in ${label} was answered well enough to count as a strength.`;
+
+/** What the answers on one subject showed: the best of them, and the weakest where it differs. */
+function finding(name: string, answers: Answered): string {
+  const ranked = (["strong", "partial", "poor"] as const).flatMap((level) => pick(answers, level, 1));
+  if (!ranked.length) return `${name} left this unanswered, so it has to be asked about in person.`;
+  const [best] = ranked;
+  const last = ranked[ranked.length - 1];
+  return (last === best ? [best] : [best, last]).map((item) => told(name, item)).join(" ");
+}
+
+/** Where each answer was given and how it did. Two alike are said once. */
 const evidenceOf = (answers: Answered): Evidence[] =>
-  answers.map(({ question, shows, setting }) =>
-    observed(question.type === "coding" ? "Coding" : "Assessment", `${setting ? `Case study: ${setting.title}` : question.type === "coding" ? "Coding task" : "Conceptual question"}. ${sentence(shows ?? "No answer was given")}`),
+  unique(answers.map(({ question, result, setting }) => `${setting ? `Case study, ${setting.title}` : question.type === "coding" ? `Coding task on ${question.skill}` : `Conceptual question on ${question.skill}`}: ${result}`)).map((text) =>
+    observed(text.startsWith("Coding") ? "Coding" : "Assessment", text),
   );
 
 const rank = (grade: Match) => (MATCH_WORDS as readonly Match[]).indexOf(grade);
@@ -509,42 +528,77 @@ function middle(lines: Line[]): Match {
   return grades.includes("Not Matching") && rank(grade) < 2 ? "Partly Matching" : grade;
 }
 
-const REACHED: Record<Match, string> = {
-  "Highly Matching": "The answers here were sound almost throughout.",
-  Matching: "Most of the answers here were sound, with a point or two to ask about.",
-  "Partly Matching": "Some of the answers here were sound and some were not, so ask for examples.",
-  "Not Matching": "Little of this was shown in the answers. Ask for real examples before relying on it.",
-  "Not assessed": NO_EVIDENCE,
+/** What the three lists of skills say as a whole. */
+const LIST_REMARKS: Record<string, (name: string, shown: string[], thin: string[]) => string[]> = {
+  must_have: (_, shown, thin) => [
+    shown.length ? `The answers support ${listed(shown)}.` : "",
+    thin.length ? `${listed(thin)} ${isAre(thin)} not shown firmly enough, and this job cannot go without ${thin.length > 1 ? "them" : "it"}.` : "Nothing that this job cannot go without is missing.",
+  ],
+  nice_to_have: (name, shown, thin) => [
+    shown.length ? `${name} would also bring ${listed(shown)} to the team.` : "",
+    thin.length ? `${listed(thin)} would have to grow in the role, and that alone is no reason to say no.` : "",
+  ],
+  capabilities: (name, shown, thin) => [
+    shown.length ? `The way ${name} worked through the case studies speaks for ${listed(shown)}.` : "",
+    thin.length ? `${listed(thin)} ${isAre(thin)} hard to see in the case studies, so ask for a real example.` : "",
+  ],
 };
 
-function skillLines(readings: SkillReading[], answers: Answered): Line[] {
-  return readings.map(({ name, grade, asked, onResume }) => {
+function skillLines(name: string, readings: SkillReading[], answers: Answered): Line[] {
+  return readings.map(({ name: skill, grade, asked, onResume }) => {
     const own = answers.filter(({ question }) => asked.includes(question));
     return {
-      name,
+      name: skill,
       grade: PHRASE[grade],
-      finding: own.length ? finding(own) : `No question named this skill, so it is read from the nearest answers${onResume ? " and the resume" : ""}. Ask about it directly.`,
-      evidence: [
-        ...(own.length ? evidenceOf(own) : [observed("Assessment", "Read from the other answers on the paper.")]),
-        { source: "Resume", status: "Candidate-reported", text: onResume ? "Named on the resume." : "The resume does not mention it." },
-      ],
+      finding: own.length ? finding(name, own) : `No question was about ${skill} itself. The grade follows from the nearest answers${onResume ? " and the resume" : ""}, so ask for an example.`,
+      evidence: [...evidenceOf(own), { source: "Resume", status: "Candidate-reported", text: onResume ? "Named there." : "Not mentioned." }],
     };
   });
 }
 
+/** How one area went, in four wordings so that the areas of a section do not read alike. */
+const WENT: Record<Match, string[]> = {
+  "Highly Matching": ["held up well from start to finish", "brought out sound answers every time", "showed a sure hand", "left nothing important to ask about"],
+  Matching: ["held up, with small points to talk through", "brought out sound answers for the most part", "showed good sense, if not always the best choice", "left only small points open"],
+  "Partly Matching": ["held up only in part", "brought out sound answers and weak ones", "showed good sense in some places and not in others", "left as many questions open as it settled"],
+  "Not Matching": ["did not hold up well enough for this job", "brought out answers that would cause trouble here", "showed too little to rely on", "left the main questions open"],
+  "Not assessed": ["was not examined"],
+};
+/** For each working area: what to say when no question was about it, and what to ask in the interview. */
+const AREA: Record<string, (name: string) => [unseen: string, ask: string]> = {
+  functional_depth: (name) => ["The depth of professional knowledge was not tested on its own.", `Ask ${name} to explain one professional decision in detail, and keep asking why.`],
+  leadership: (name) => [`${name} was not put in charge of anyone in these questions, so leading people is still to be seen.`, `Ask how ${name} has brought people with different views to one decision.`],
+  execution: (name) => ["Seeing a plan through was not a subject of its own here.", `Ask ${name} about a plan that met trouble and what was changed to save it.`],
+  stakeholder_influence: (name) => ["Winning somebody over was not asked for directly, so influence on others is an open point.", `Ask whom ${name} last had to persuade, and what changed that person's mind.`],
+  sector_context: (name) => ["The sector itself did not come up as a subject.", `Ask which rules and habits of this sector ${name} has already worked with.`],
+  business_model: (name) => ["Where a company's income comes from was touched on only through other subjects.", `Ask ${name} to explain in a few sentences how this company earns its money.`],
+  growth_stage: (name) => ["No question turned on a company that is changing its size.", `Ask what ${name} would do differently where everything is growing fast.`],
+  strategic_agenda: (name) => ["The direction of the company was not a subject of its own.", `Ask what ${name} knows about where this company wants to go, and how this role helps.`],
+  business_impact: (name) => ["Impact in figures was not asked for, so it is judged from the choices around it.", `Ask for one result with its figures before and after, and for what ${name} did to move it.`],
+  delivery: (name) => ["Keeping a promised date was not tested by itself.", `Ask ${name} about the last promise that was hard to keep, and how it was kept.`],
+  scale: (name) => ["Work of a larger size was not part of these questions.", `Ask about the largest piece of work ${name} has carried, and what broke first as it grew.`],
+  sustainability: (name) => ["Whether results last was not asked about directly.", `Ask what ${name} started that is still running today, and who looks after it.`],
+};
+
+const areaAnswers = (axis: Axis, part: keyof typeof AXES, answers: Answered) => answers.filter(({ question }) => AREA_WORDS[part].find(([, words]) => words.test(question.skill))?.[0] === axis);
+
 /** One working area: a line for each thing its questions read. */
-function areaGroup([axis, key, label]: readonly [Axis, string, string], part: keyof typeof AXES, answers: Answered, whole: Match): Group {
-  const own = answers.filter(({ question }) => AREA_WORDS[part].find(([, words]) => words.test(question.skill))?.[0] === axis);
+function areaGroup(name: string, [axis, key, label]: readonly [Axis, string, string], part: keyof typeof AXES, answers: Answered, whole: Match): Group {
+  const own = areaAnswers(axis, part, answers);
+  const [unseen, ask] = AREA[key](name);
   if (!own.length) {
-    const remarks = "No question was about this alone. It is read from the other answers in this section, so ask about it directly.";
-    return { key, label, grade: whole, remarks, lines: [{ name: `${label}${IN_OTHERS}`, grade: whole, finding: finding(answers), evidence: evidenceOf(answers).slice(0, 2) }] };
+    return { key, label, grade: whole, remarks: `${unseen} ${ask}`, lines: [{ name: label, grade: whole, finding: `The answers below come nearest to ${small(label)} and speak to it only indirectly.`, evidence: evidenceOf([...answers].sort((a, b) => Number(a.level === "open") - Number(b.level === "open"))).slice(0, 2) }] };
   }
-  const lines = unique(own.map(({ question }) => question.skill)).map((name): Line => {
-    const about = own.filter(({ question }) => question.skill === name);
-    return { name, grade: gradeOfAnswers(about), finding: finding(about), evidence: evidenceOf(about) };
+  const lines = unique(own.map(({ question }) => question.skill)).map((skill): Line => {
+    const about = own.filter(({ question }) => question.skill === skill);
+    return { name: skill, grade: gradeOfAnswers(about), finding: finding(name, about), evidence: evidenceOf(about) };
   });
   const grade = gradeOfAnswers(own);
-  return { key, label, grade, remarks: REACHED[grade], lines };
+  const [best, ...rest] = [...lines].sort((a, b) => rank(a.grade) - rank(b.grade));
+  const last = rest.at(-1);
+  const names = lines.map((line) => line.name);
+  const seen = last && last.grade !== best.grade ? `${name} was strongest on ${best.name} and least sure on ${last.name}.` : `${listed(names)} ${WENT[best.grade][AXES[part].findIndex(([one]) => one === axis)]}.`;
+  return { key, label, grade, remarks: rank(grade) > 1 ? `${seen} ${ask}` : seen, lines };
 }
 
 const gradeOfAnswers = (answers: Answered): Match =>
@@ -556,39 +610,116 @@ const PROBES: Record<ParameterKey, string[]> = {
   business_match: ["What do you understand about how this company earns its money, and where would your role help?", "Tell us about a decision where the customer and the budget wanted different things. What did you recommend?", "Which rule or duty in your field do people most often forget, and how do you keep to it?"],
   performance_outcomes: ["Tell us about a result you are proud of. What was it like before, and what stayed after you had finished?", "Describe a piece of work that ran late. When did you know, and whom did you tell?", "What would you want to have finished in your first months here, and how would we see it?"],
 };
-const NEXT_TALK: Record<ParameterKey, string> = {
-  job_requirements: "In the interview, ask the candidate to walk through one recent piece of work that used these skills, and listen for what they decided and did themselves. Where the paper had no question that named a skill, the grade is held lower and a few minutes of direct questions will settle it.",
-  functional_alignment: "In the interview, take one situation the candidate has really been in and follow it from the first sign of trouble to the end. Listen for the order in which things were done, who was told and when, and what the candidate would do differently with the same facts today.",
-  business_match: "In the interview, describe one real choice this business has faced and ask what the candidate would want to know before deciding. Listen for the customer, the cost and the rules that apply, and for whether the candidate asks about them without being led there.",
-  performance_outcomes: "In the interview, go through the outcomes expected of this role one at a time and ask for the nearest thing the candidate has already done. Listen for what changed, how anybody could tell, and whether the result lasted after the candidate had moved on to other work.",
+/** How each parameter is told: the verdict, the turn to what was weaker, and what to do in the interview. */
+interface Telling {
+  verdict: Record<Match, (name: string) => string>;
+  /** Before the weak answers. */
+  turn: string;
+  /** Before answers that were half right, when none was weak. */
+  short: string;
+  /** When neither. */
+  clean: string;
+  open: (name: string, subjects: string) => string;
+  talk: (name: string, subject: string) => string;
+}
+const TELLING: Record<ParameterKey, Telling> = {
+  job_requirements: {
+    verdict: {
+      "Highly Matching": (name) => `${name} has what the job asks for, and the answers hold up against each other.`,
+      Matching: (name) => `${name} covers most of what the job asks for, with a few places where the knowledge is thinner.`,
+      "Partly Matching": (name) => `${name} covers a part of what the job asks for, and the rest would have to be learned here or seen in another way.`,
+      "Not Matching": (name) => `${name} has not shown that the essentials of this job are in place.`,
+      "Not assessed": () => NO_EVIDENCE,
+    },
+    turn: "The knowledge gave way elsewhere.",
+    short: "Elsewhere the direction was right and the answer stopped short.",
+    clean: "None of the answers here would have led the work in a wrong direction.",
+    open: (name, subjects) => `${name} did not answer everything on ${subjects}, and a requirement that is seen only in part cannot be counted on.`,
+    talk: (name, subject) => `The interview should begin with ${subject}. Have ${name} walk through one recent piece of work that needed it, and listen for what was decided and done in person and what was left to others.`,
+  },
+  functional_alignment: {
+    verdict: {
+      "Highly Matching": (name) => `${name} handles such situations with a steady hand, and one choice fits the next.`,
+      Matching: (name) => `${name} handles most such situations well and would settle into this way of working.`,
+      "Partly Matching": (name) => `${name} is sure of the way in some of these situations and not in others.`,
+      "Not Matching": (name) => `The way ${name} worked through these situations would not yet hold in this job.`,
+      "Not assessed": () => NO_EVIDENCE,
+    },
+    turn: "In other situations the judgement was weaker.",
+    short: "Some choices were workable without being the best on offer.",
+    clean: "No choice in this section would have made a situation worse.",
+    open: (name, subjects) => `What ${name} would do about ${subjects} is not fully known, because not every question on it was answered.`,
+    talk: (name, subject) => `To test this in person, take one real situation from ${name}'s own work that turned on ${subject} and follow it from the first sign of trouble to the end. What matters is the order of the steps, who was told and when.`,
+  },
+  business_match: {
+    verdict: {
+      "Highly Matching": (name) => `${name} thinks of what a decision does to customers, money and trust without being led there.`,
+      Matching: (name) => `${name} usually sees what a decision means for customers and for cost, and now and then stops a step short of it.`,
+      "Partly Matching": (name) => `${name} sees the business side of some decisions and misses it in others.`,
+      "Not Matching": (name) => `${name} rarely connected a decision with what it would do to customers, cost or trust.`,
+      "Not assessed": () => NO_EVIDENCE,
+    },
+    turn: "The cost to the business was overlooked in other answers.",
+    short: "In some answers the business side was seen and not followed to its end.",
+    clean: "Customers, cost and trust were kept in view throughout this section.",
+    open: (name, subjects) => `On ${subjects} the reading is incomplete, because ${name} left a question open.`,
+    talk: (name, subject) => `A good test is a choice this company has really faced around ${subject}. Describe it, ask what ${name} would want to know before deciding, and notice whether customers, cost and rules come up without a hint.`,
+  },
+  performance_outcomes: {
+    verdict: {
+      "Highly Matching": (name) => `${name} goes for results that last and brings other people along.`,
+      Matching: (name) => `${name} mostly works towards results that last, with some choices that deserve a second look.`,
+      "Partly Matching": (name) => `${name} would reach some results well and put others at risk on the way.`,
+      "Not Matching": () => "The choices made here would put the results of this role at risk.",
+      "Not assessed": () => NO_EVIDENCE,
+    },
+    turn: "Other choices would have worked against the result.",
+    short: "A few choices would get there by a longer road.",
+    clean: "Nothing chosen here would have cost the team a result.",
+    open: (name, subjects) => `What ${name} left unanswered on ${subjects} keeps the picture incomplete.`,
+    talk: (name, subject) => `Go through the outcomes expected of this role one by one and ask for the nearest thing ${name} has already done, beginning with ${subject}. Listen for what changed, how anybody could tell, and whether it lasted.`,
+  },
 };
 
-function paperParameter(index: number, grade: Grade, groups: Group[], answers: Answered, indirect: string[]): ReportParameter {
+/** The analysis of one parameter in words: why it matters here, what was strong, what was weaker and what to do about it. */
+function remarksOn(name: string, index: number, grade: Match, role: string, groups: Group[], answers: Answered): string {
   const { key, label } = PARTS[index];
-  const [good, poor] = [strong(answers), weak(answers)];
-  const open = answers.some(({ shows }) => !shows);
-  const shown = answers.filter(({ shows }) => shows).length;
+  const say = TELLING[key];
+  const [good, half, poor, open] = [pick(answers, "strong", 2), pick(answers, "partial", 2), pick(answers, "poor", 2), pick(answers, "open", 3)];
+  const thin = poor.length ? poor : half;
+  // The interview starts at a requirement that was not shown, or else at the answer that went least well.
+  const missing = groups.find((group) => group.key === "must_have")?.lines.find((line) => rank(line.grade) > 1);
+  const subject = missing?.name ?? [...poor, ...open, ...half, ...good][0].question.skill;
+  const tell = (items: Answered) => items.map((item) => told(name, item));
+  if (!good.length && !thin.length) {
+    return [`${role} ${name} left every question on ${label} open, so nothing here can be judged and it counts as not shown.`, say.talk(name, subject)].join("\n\n");
+  }
+  return [
+    [role, say.verdict[grade](name), ...(good.length ? tell(good) : [noneAligned(label)])],
+    [...(thin.length ? [...(good.length ? [poor.length ? say.turn : say.short] : []), ...tell(thin)] : [say.clean]), open.length ? say.open(name, listed(unique(open.map(({ question }) => question.skill)))) : ""],
+    [say.talk(name, subject)],
+  ].map((part) => part.filter(Boolean).join(" ")).join("\n\n");
+}
+
+function paperParameter(name: string, index: number, grade: Grade, role: string, groups: Group[], answers: Answered, indirect: string[]): ReportParameter {
+  const { key, label } = PARTS[index];
+  const shown = answers.filter(({ level }) => level !== "open").length;
   // What no question was about is weaker evidence, however many answers there are.
   const parts = key === "job_requirements" ? groups.flatMap((group) => group.lines).length : AXES[key].length;
   const behind = indirect.length * 2 > parts ? 0 : indirect.length ? Math.min(shown, 5) : shown;
-  const remarks = [
-    REACHED[PHRASE[grade]],
-    good.length ? `What the better answers showed: ${notes(good.slice(0, 3))}` : "No answer in this section was strong enough to stand on its own.",
-    poor.length ? `What the weaker answers showed: ${notes(poor.slice(0, 3))}` : open ? "" : "No answer in this section was a poor one.",
-    open ? "Questions were left open here, and an open question counts as not shown." : "",
-    NEXT_TALK[key],
-  ];
-  const [subject] = groups.flatMap((group) => group.lines).filter((line) => line.grade === "Not Matching" || line.grade === "Partly Matching");
+  const [aligned, partial, gaps] = (["strong", "partial", "poor"] as const).map((level) => pick(answers, level, 4).map(point));
+  // The answers that went least well say what to ask first.
+  const asks = (["poor", "open", "partial"] as const).flatMap((level) => pick(answers, level, 3).map(({ question }) => question.ask)).slice(0, 3);
   return {
     ...parameter(
       index,
       LETTER[grade],
       {
-        remarks: remarks.filter(Boolean).join(" "),
-        aligned: good.slice(0, 3),
-        partial: poor.slice(3, 6),
-        gaps: poor.slice(0, 3),
-        probes: [...PROBES[key], ...(subject ? [`One subject to go deeper on: ${subject.name.replace(IN_OTHERS, "")}. Where have you needed it at work, and what did you find hard?`] : [])],
+        remarks: remarksOn(name, index, PHRASE[grade], role, groups, answers),
+        aligned: aligned.length ? aligned : [noneAligned(label)],
+        partial,
+        gaps,
+        probes: [...asks, ...PROBES[key]].slice(0, 4),
       },
       groups,
       behind,
@@ -664,6 +795,22 @@ function monitored(application: Application, startedAt: string | null): VHintRep
   return sessionId && startedAt ? proctoringSection(events ?? []) : NOT_CAPTURED;
 }
 
+/** The answers as a whole, before a missing Must-have holds the grade back. */
+const IN_ALL: Record<Grade, string> = {
+  "Very High": "Nearly every answer would stand in this job, and the judgement in the cases was strong.",
+  High: "Most of the answers would stand in this job, and a few are worth talking through.",
+  Medium: "Some of the answers would stand in this job and others would not, so the picture is uneven.",
+  Low: "Few of the answers would stand in this job.",
+};
+
+/** The answer that speaks most for the candidate beside the one that speaks most against, the heavier side first. */
+function weighed(name: string, against: boolean, high?: Answered[number], low?: Answered[number]): string {
+  if (!high && !low) return `No answer of ${name}'s stood out, either as a strength or as a weakness.`;
+  if (!high) return `Nothing in the answers stood out as a strength. ${told(name, low!)}`;
+  if (!low) return told(name, high);
+  return against ? `What weighs most is this. ${told(name, low)} There is also something to build on. ${told(name, high)}` : `${told(name, high)} The picture is less sure in another place. ${told(name, low)}`;
+}
+
 type Core = Pick<VHintReport, "overall" | "parameters" | "joining" | "stay" | "proctoring" | "transcript">;
 
 /** The report of a paper sat in the demo: its own questions, answers and outcomes, and nothing beside them. */
@@ -671,45 +818,54 @@ function fromPaper(application: Application, held: Held, facts: Facts, skills: J
   const report = application.assessment.report!;
   const { paper, record } = held;
   const answers = answered(held);
+  const [name] = facts.profile.name.split(" ");
+  const bearingOn = (index: number) => answers.filter(({ question }) => question.topic === index);
   const read = (names: string[], kind: "work" | "conduct") => readSkills(paper, record.answers, names, kind, facts.profile);
   const lists = [["must_have", "Must-have", read(skills.must, "work")], ["nice_to_have", "Nice-to-have", read(skills.nice, "work")], ["capabilities", "Capabilities", read(skills.behavioural, "conduct")]] as const;
-  const parameters = PARAMETERS.map((name, index) => {
+  const parameters = PARAMETERS.map((title, index) => {
     const { key } = PARTS[index];
-    const { grade } = report.parameters[name];
-    const about = answers.filter(({ question }) => question.topic === index);
+    const { grade } = report.parameters[title];
+    const about = bearingOn(index);
     if (key === "job_requirements") {
       const groups = lists.filter(([, , readings]) => readings.length).map(([groupKey, label, readings]): Group => {
-        const lines = skillLines(readings, answers);
-        const middling = middle(lines);
-        return { key: groupKey, label, grade: middling, remarks: REACHED[middling], lines };
+        const lines = skillLines(name, readings, answers);
+        const [shown, thin] = [true, false].map((wanted) => lines.filter((line) => rank(line.grade) < 2 === wanted).map((line) => line.name));
+        return { key: groupKey, label, grade: middle(lines), remarks: LIST_REMARKS[groupKey](name, shown, thin).filter(Boolean).join(" "), lines };
       });
-      return paperParameter(index, grade, groups, about, lists.flatMap(([, , readings]) => readings.filter((item) => !item.asked.length).map((item) => item.name)));
+      return paperParameter(name, index, grade, paper.role[index], groups, about, lists.flatMap(([, , readings]) => readings.filter((item) => !item.asked.length).map((item) => item.name)));
     }
-    const groups = AXES[key].map((area) => areaGroup(area, key, about, PHRASE[grade]));
-    const indirect = groups.filter((group) => group.lines[0].name.endsWith(IN_OTHERS)).map((group) => small(group.label));
+    const groups = AXES[key].map((area) => areaGroup(name, area, key, about, PHRASE[grade]));
+    const indirect = AXES[key].filter(([axis]) => !areaAnswers(axis, key, about).length).map(([, , label]) => small(label));
     const results = outcomes.map((): [Letter, string] => [LETTER[grade], "No question named this outcome. It is read from the answers on planning, delivery and results."]);
-    return paperParameter(index, grade, key === "performance_outcomes" ? [...groups, ...outcomeGroup(results, outcomes)] : groups, about, indirect);
+    return paperParameter(name, index, grade, paper.role[index], key === "performance_outcomes" ? [...groups, ...outcomeGroup(results, outcomes)] : groups, about, indirect);
   });
-  const best = [...parameters].sort((a, b) => rank(a.grade) - rank(b.grade));
-  const strengths = unique(best.flatMap((part) => part.aligned.slice(0, 1)));
-  const gaps = unique([...best].reverse().flatMap((part) => part.gaps.slice(0, 1)));
+  // Best part first, so the clearest strength leads and the weakest part's gap comes last.
+  const order = parameters.map((_, index) => index).sort((a, b) => rank(parameters[a].grade) - rank(parameters[b].grade));
+  const leading = (level: Level, parts: number[]) => parts.flatMap((index) => pick(bearingOn(index), level, 1));
+  const [strengths, gaps] = [leading("strong", order), leading("poor", [...order].reverse())];
+  // The narrative takes answers the four remarks have not told yet, where there are any.
+  const fresh = (level: Level, parts: number[]) => parts.flatMap((index) => pick(bearingOn(index), level, 3).slice(2))[0] ?? leading(level, parts)[0];
+  const [high, low] = [fresh("strong", order), fresh("poor", [...order].reverse())];
+  const [top, bottom] = [parameters[order[0]], parameters[order[order.length - 1]]];
   // The weakest subjects first: what the next conversation is for.
   const lines = parameters.flatMap((part) => part.groups.filter((group) => group.key !== "expected_outcomes").flatMap((group) => group.lines));
-  const focus = unique((["Not Matching", "Partly Matching"] as const).flatMap((grade) => lines.filter((line) => line.grade === grade).map((line) => line.name.replace(IN_OTHERS, ""))));
-  const [name] = facts.profile.name.split(" ");
+  const focus = unique((["Not Matching", "Partly Matching"] as const).flatMap((grade) => lines.filter((line) => line.grade === grade).map((line) => line.name)));
   return {
     overall: {
       grade: PHRASE[report.overall],
       recommendation: NEXT_STEP[report.overall].words,
       narrative: [
-        `${name} sat the assessment for the ${facts.job.title} role. ${report.summary}`,
-        [strengths.length ? `The clearest strengths in the answers: ${notes(strengths.slice(0, 2))}` : "Nothing in the answers stood out as a strength.", gaps.length ? `The points to look at again: ${notes(gaps.slice(0, 2))}` : ""].filter(Boolean).join(" "),
+        [
+          `${name} sat the assessment for the ${facts.job.title} role. ${IN_ALL[gradeAnswers(paper.questions, record.answers)]}`,
+          top.grade === bottom.grade ? "The four parts of the analysis point the same way." : `${top.label} is the strongest part of the picture and ${bottom.label} the one to look at most closely.`,
+        ].join(" "),
+        weighed(name, rank(PHRASE[report.overall]) > 1, high, low),
         NEXT_STEP[report.overall].why,
       ].join("\n\n"),
       confidence: overallConfidence(parameters),
       radar: parameters.map(({ key, label, grade }) => ({ key, label, grade })),
-      strengths,
-      gaps,
+      strengths: strengths.map(point),
+      gaps: gaps.map(point),
       focus: focus.length ? focus.slice(0, 5) : ["How the candidate would use these strengths in this role"],
       must_have_note: mustHaveNote(parameters[0].groups.find((group) => group.key === "must_have")?.lines ?? []),
     },
@@ -760,7 +916,7 @@ function written(dossier: Dossier, paper: Paper, facts: Facts, skills: JobSkills
 
 const money = (amount: string) => `Rs. ${Number(amount).toLocaleString("en-IN")}`;
 
-/** The V-HINT report of one application, or null before its assessment is graded. */
+/** The V-HINT Analysis of one application, or null before its assessment is graded. */
 export function buildReport(state: DemoState, application: Application): VHintReport | null {
   const job = findJob(state, application.jobId);
   const profile = findCandidate(state, application.candidateId)?.profile;
@@ -808,7 +964,7 @@ export function buildReport(state: DemoState, application: Application): VHintRe
     job: {
       employer: findCompany(state, job.companyId)?.name ?? "Vivekium customer",
       title: job.title,
-      level: settings.grade || setup.grade,
+      grade_level: settings.grade || setup.grade,
       location: `${settings.workMode || MODE[job.mode]}, ${settings.location || job.location}`,
       reporting_line: setup.reportingTo || null,
       compensation: settings.payMin && settings.payMax ? `${money(settings.payMin)} to ${money(settings.payMax)} a year` : null,

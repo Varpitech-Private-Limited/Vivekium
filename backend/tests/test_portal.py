@@ -327,6 +327,7 @@ async def test_apply_context_reports_stored_resume_and_duplicate(monkeypatch) ->
     resume to reuse, and has this candidate already applied? (FR-6.2/9.2.)"""
     from app.api import portal as portal_mod
     from app.core.db import superadmin_scope
+    from app.services import candidate_identity
 
     async def fake_store(_upload_id, _user):
         return _asset("https://res.cloudinary.test/ctx.pdf")
@@ -378,7 +379,29 @@ async def test_apply_context_reports_stored_resume_and_duplicate(monkeypatch) ->
         assert other.application_id is None
         assert other.resume.has_resume is True
         assert other.resume.filename == "cv.pdf"
-        assert stored.has_resume is True
+        assert stored.has_resume is True and stored.problem is None
+
+        # The resume on record turns out to be unreadable: applying with it is
+        # refused with the reason, never sent in as an empty profile.
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    main = await portal_mod._main_resume_profile(
+                        s, await candidate_identity.require_candidate(s, user.user_id)
+                    )
+                    main.intake_scan_json = {"refused": "Upload the new copy."}
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    told = await portal_mod.apply_context(fx.jobs[1], user=user, session=s)
+                    with pytest.raises(portal_mod.HTTPException) as refused:
+                        await portal_mod.apply_to_job(
+                            fx.jobs[1], resume_upload_id=None, reuse_previous=True,
+                            application_source="direct",
+                            user=user, session=s, validation=_VALIDATION,
+                        )
+        assert told.resume.problem == refused.value.detail == "Upload the new copy."
+        assert refused.value.status_code == 422
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
