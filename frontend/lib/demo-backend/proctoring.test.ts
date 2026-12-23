@@ -100,6 +100,16 @@ describe("the report section", () => {
     expect(section.review_note).toBe(CLOSING);
   });
 
+  it("says a microphone lost together with the camera stopped once, never that it did not", () => {
+    const section = proctoringSection([
+      { type: "CAMERA_STREAM_FAILED", at: at(1), note: "paused" },
+      { type: "MIC_STREAM_FAILED", at: at(1), note: "repeat" },
+      { type: "DEVICE_RECOVERED", at: at(5), durationMs: 4_000, note: "resumed" },
+    ]);
+    expect(section.checks[2].status).toBe("The microphone stopped working once during the assessment.");
+    expect(section.summary).toContain("paused once");
+  });
+
   it("says why a session ended, and prints no count or timing as a figure", () => {
     const section = proctoringSection([
       { type: "MIC_STREAM_FAILED", at: at(1), note: "paused" },

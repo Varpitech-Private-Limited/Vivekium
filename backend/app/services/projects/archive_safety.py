@@ -10,7 +10,9 @@ Two outcomes, never confused:
 * A REFUSAL (`ArchiveRejected`) for something only an attack or a broken file
   carries: a path that escapes, a symbolic link, an encrypted member, an
   implausible compression ratio, more files or bytes than the limits. The whole
-  archive goes, because one crafted entry says what the archive is for.
+  archive goes, because one crafted entry says what the archive is for. So does
+  an archive that two programs could read as two different things: more than one
+  ending, ZIP64 records, one name used twice.
 * A SKIP, recorded with its reason, for something an honest project contains: a
   file in a format nobody reads, one file over the size limit, a dependency
   folder. The rest of the project is read.
@@ -22,6 +24,7 @@ there both are skipped and recorded instead (`from_repository=True`).
 from __future__ import annotations
 
 import io
+import re
 import stat
 import struct
 import zipfile
@@ -78,6 +81,8 @@ class SkippedFile:
 
 @dataclass
 class Extraction:
+    #: The archive's own comment: in a repository archive, the commit.
+    comment: bytes = b""
     files: list[ExtractedFile] = field(default_factory=list)
     skipped: list[SkippedFile] = field(default_factory=list)
 
@@ -114,16 +119,55 @@ def _is_traversal(name: str) -> bool:
     return any(segment == ".." for segment in normalised.split("/"))
 
 
+_TRAILER = b"PK\x05\x06"
+_TRAILER_BYTES = 22
+#: A trailer and the longest comment that may follow it.
+_TAIL_BYTES = _TRAILER_BYTES + 65_535
+_ZIP64_LOCATOR = b"PK\x06\x07"
+_ZIP64_LOCATOR_BYTES = 20
+
+NOT_A_ZIP = "The archive could not be read as a ZIP file."
+
+
+def _directory_bytes(data: bytes) -> int:
+    """The size of the directory `zipfile` is about to load, or a refusal when
+    the archive could be read in more than one way."""
+    # The trailer `zipfile` picks: a last one with no comment, else the last
+    # signature in the tail.
+    at = len(data) - _TRAILER_BYTES
+    if data[at : at + 4] != _TRAILER or data[-2:] != b"\0\0":
+        at = data.rfind(_TRAILER, max(len(data) - _TAIL_BYTES, 0))
+    if at < 0 or at + _TRAILER_BYTES > len(data):
+        raise ArchiveRejected(NOT_A_ZIP)
+    entries, size, offset = struct.unpack("<10xH2L", data[at : at + 20])
+    if (
+        data[max(at - _ZIP64_LOCATOR_BYTES, 0) : at].startswith(_ZIP64_LOCATOR)
+        or entries == 0xFFFF or 0xFFFFFFFF in (size, offset)
+    ):
+        raise ArchiveRejected("The archive is in the ZIP64 form, which is for very large files. Pack it again.")
+    start = max(len(data) - _TAIL_BYTES, 0)
+    endings = [
+        start + match.start()
+        for match in re.finditer(_TRAILER, data[start:])
+        if start + match.start() + _TRAILER_BYTES
+        + int.from_bytes(data[start + match.start() + 20 :][:2], "little") == len(data)
+    ]
+    if endings != [at] or offset + size != at:
+        raise ArchiveRejected("The archive is damaged or is two archives in one. Pack the files again.")
+    return size
+
+
 def _open(data: bytes, max_directory_bytes: int) -> zipfile.ZipFile:
-    trailer = data.rfind(b"PK\x05\x06", max(0, len(data) - 65_557))
-    if trailer >= 0 and len(data) >= trailer + 22:
-        (directory_bytes,) = struct.unpack("<L", data[trailer + 12 : trailer + 16])
-        if directory_bytes > max_directory_bytes:
-            raise ArchiveRejected("The archive contains more entries than the processing limit.")
+    if _directory_bytes(data) > max_directory_bytes:
+        raise ArchiveRejected("The archive contains more entries than the processing limit.")
     try:
-        return zipfile.ZipFile(io.BytesIO(data))
+        archive = zipfile.ZipFile(io.BytesIO(data))
     except (zipfile.BadZipFile, OSError, ValueError, NotImplementedError) as exc:
-        raise ArchiveRejected("The archive could not be read as a ZIP file.") from exc
+        raise ArchiveRejected(NOT_A_ZIP) from exc
+    names = [info.filename.replace("\\", "/") for info in archive.infolist() if not info.is_dir()]
+    if len(set(names)) != len(names):
+        raise ArchiveRejected("The archive holds two files with the same name. Pack the files again.")
+    return archive
 
 
 def _read(archive: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> bytes:
@@ -154,7 +198,8 @@ def _inspect(
     for info in archive.infolist():
         if info.is_dir():
             continue
-        if _is_traversal(info.filename):
+        # The two differ when the archive also carries the name in Unicode.
+        if _is_traversal(info.filename) or _is_traversal(info.orig_filename):
             raise ArchiveRejected("The archive contains an entry whose path escapes the archive.")
         path = info.filename.replace("\\", "/")
         if from_repository:
@@ -212,6 +257,7 @@ def extract(
     found = Extraction()
     entries = 50_000 if from_repository else limits.max_archive_entries
     with _open(data, entries * _DIRECTORY_BYTES_PER_ENTRY) as archive:
+        found.comment = archive.comment
         for path, info in _inspect(archive, limits, found, from_repository=from_repository):
             payload = _read(archive, info, limits.max_file_bytes)
             budget.bytes_read += len(payload)

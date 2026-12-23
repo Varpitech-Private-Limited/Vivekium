@@ -20,9 +20,9 @@ from app.prompts import fragments, registry
 from app.services import llm_router
 from app.services.assessment_formats import types
 from app.services.assessment_paper import blueprint as bp
-from app.services.assessment_paper import screen
 from app.services.assessment_paper.inputs import PaperInputs, PersonalContext
 from app.services.assessment_paper.verify import SINGLE_ANSWER, Unit, key_ids
+from app.services.safety import screen
 
 logger = logging.getLogger(__name__)
 
