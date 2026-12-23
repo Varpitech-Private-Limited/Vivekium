@@ -27,7 +27,8 @@ from app.schemas.vhint_report import VHintReport
 from app.services import assessment_transcript, bgv_runs, reference_code, vhint_view
 from app.services.proctoring import phrasing
 from app.services.proctoring import report as proctoring_report
-from app.services.vhint import facts, join_stay, legacy
+from app.services.projects.skills import project_names
+from app.services.vhint import evidence, facts, join_stay, legacy
 
 NOT_MONITORED = "No proctoring report was recorded for this assessment."
 
@@ -127,7 +128,9 @@ async def load(
     analysis = await latest_analysis(session, link.id)
     background = await background_section(session, link, findings=findings)
     if analysis is not None and analysis.report_version == "4.0":
-        payload = dict(analysis.content_json) | {"background": background}
+        payload = evidence.with_project_names(
+            analysis.content_json, analysis.project_ids_json, await project_names(session, link.id)
+        ) | {"background": background}
         written_at, source_id = analysis.created_at, analysis.id
     else:
         source = (

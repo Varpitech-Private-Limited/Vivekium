@@ -1,5 +1,5 @@
 id: integration.the_golden_journey
-version: 3
+version: 4
 tier: integration
 description: >
   The golden end-to-end journey (CONTRACT v4 item 1), driven over HTTP by the
@@ -9,14 +9,12 @@ description: >
   previews the Final Job Posting and publishes it; two candidates apply, and
   the first application freezes the JD and the skills (CONTRACT v10); AI
   Matching reads both resumes; the
-  recruiter invites one; that candidate opens a proctored assessment and
-  answers typed prose, a spoken answer, a multiple choice, a fill-in-the-blank
-  and a coding question (Run, then Submit); the conversation completes; the
-  sandbox executes the coding answer; Miti grades, the proctoring report follows,
+  recruiter invites one; that candidate opens a proctored assessment paper and
+  answers its thirty questions, setting some aside and reopening them, then
+  hands it in; the coding answers are reviewed; Miti grades, the proctoring report follows,
   and Siddhi writes the V-HINT Analysis once from both; Yukti re-ranks the table on the
-  assessment; the recruiter reads the executive profile. Only the model (at
-  the router), the code sandbox (its provider seam) and speech to text (its
-  one function) are doubled, with the in-memory object store for S3.
+  assessment; the recruiter reads the executive profile. Only the model (at the
+  router) is doubled, with the in-memory object store for S3.
 tags: [journey, golden, assessment, grading, proctoring, ranking, no-numbers]
 
 given:
@@ -39,10 +37,7 @@ expect:
     - facts.golden_rival_ranked_first_before == true
     - facts.golden_assessed_ranked_first_after == true
     - facts.golden_frozen_at_application == true
-    - facts.golden_answered.voice == 1
-    - facts.golden_answered.mcq == 1
-    - facts.golden_answered.fill_blank == 1
-    - facts.golden_answered.coding == 1
+    - facts.golden_questions_answered == 30
   trajectory:
     - leadership_saved
     - job_created
@@ -58,10 +53,9 @@ expect:
     - questions_written
     - proctoring_opened
     - started
-    - voice_transcribed
-    - coding_run
+    - answered
     - completed
-    - coding_executed
+    - coding_reviewed
     - graded
     - reported
     - proctoring_reported

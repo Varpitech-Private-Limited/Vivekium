@@ -17,6 +17,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
+from app.models.candidate import JobCandidateLink
 from app.models.proctoring import OUTCOME_COMPLETED, OUTCOME_TERMINATED_WARNINGS
 from app.services import llm_router, rating
 from app.services.proctoring import report as proctoring_report
@@ -28,6 +29,7 @@ from app.services.vhint import (
     grading,
     predictions,
     prose,
+    reading,
     sections,
     spec,
     text_rules,
@@ -776,6 +778,9 @@ async def test_a_project_explains_the_report_and_never_moves_a_grade(
                 async with factory() as s:
                     async with cw.superadmin_scope(s):
                         names = await project_names(s, world.link)
+                        opened = await reading.load(
+                            s, await s.get(JobCandidateLink, world.link), detail=True, findings=False
+                        )
     finally:
         await pw.drop_projects(cw.sessions(), candidate.candidate_id)
     bodies = {status: row.content_json for status, row in rows.items()}
@@ -812,6 +817,8 @@ async def test_a_project_explains_the_report_and_never_moves_a_grade(
     finding = shown["parameters"][0]["groups"][0]["lines"][0]["finding"]
     assert finding.startswith(f'The files of the project "{NAME}" (Project 1) show')
     assert not any(project_id in json.dumps(shown) for project_id in ids.values())
+    # And it is what the report page is given.
+    assert opened.report.parameters[0].groups[0].lines[0].finding == finding
 
     # A project that failed reads exactly as none: nobody is told of it.
     for status in ("failed_evidence", None):

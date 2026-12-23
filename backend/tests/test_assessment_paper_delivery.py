@@ -265,6 +265,45 @@ async def test_a_paper_for_another_contract_is_thrown_away_with_its_situations(
     assert dispatch_mod.recorded_names().count(GENERATE) == 1
 
 
+async def test_a_second_evaluation_cycle_does_not_rewrite_a_paper_already_written(
+    candidate, world
+) -> None:
+    """The paper belongs to the cycle its application was matched in. Skills
+    edited for the next cycle are the next applicants' and not this one's."""
+    from app.core.db import superadmin_scope
+    from app.models.candidate import JobCandidateLink
+    from app.models.job import Job
+    from app.services import evaluation_cycles
+
+    factory = cw.sessions()
+
+    async def freeze(*, bind: bool):
+        async with factory() as s, s.begin(), superadmin_scope(s):
+            cycle = await evaluation_cycles.freeze(
+                s, await s.get(Job, world.job), created_by=None, task_id=None, given_by=[]
+            )
+            if bind:
+                evaluation_cycles.bind(await s.get(JobCandidateLink, world.link), cycle)
+            return await evaluation_cycles.contract_of(s, cycle)
+
+    first = await freeze(bind=True)
+    await cw.set_conversation(factory, world, questions_contract_digest=first.digest)
+    await pw.run(
+        factory, "UPDATE job_competencies SET name = 'Another skill' WHERE id = :s",
+        s=str(world.skills["must_have"]),
+    )
+    second = await freeze(bind=False)
+    assert second.digest != first.digest
+    with cw.client(candidate) as http:
+        assert pw.ok(pw.Sitting(http, world).start())["state"] == "in_progress"
+    assert GENERATE not in dispatch_mod.recorded_names()
+    bound = await cw.committed(
+        factory, "SELECT s.digest FROM job_skill_snapshots s JOIN assessment_conversations c "
+        "ON c.skill_snapshot_id = s.id WHERE c.id = :c", c=str(world.conversation),
+    )
+    assert [row.digest for row in bound] == [first.digest]
+
+
 # ── Answering (A13 to A15) ───────────────────────────────────────────────────
 
 
@@ -709,6 +748,57 @@ async def test_a_paper_nobody_closed_is_refused_and_then_closed_by_the_sweep(
     assert dispatch_mod.recorded_names() == [delivery.SCORE_TASK]
     await asyncio.to_thread(run_functional_assessment, str(world.link))
     assert graded == [world.link]
+
+
+async def test_grading_a_paper_again_counts_each_answer_once(candidate, world, monkeypatch) -> None:
+    """A retry after a crash, a redelivery and the sweeps all reach the same
+    grading. The bank hears of each answer once, and of a blank never."""
+    from app.services import functional_assessment, llm_router
+    from app.workers.tasks import release_held_assessments, run_functional_assessment
+
+    async def _no_model(*_args, **_kwargs):
+        raise AssertionError("a paper is graded without a model")
+
+    monkeypatch.setattr(llm_router, "invoke_llm", _no_model)
+    factory, link = cw.sessions(), str(world.link)
+    reports = "SELECT id FROM functional_skills_reports WHERE job_candidate_link_id = :l"
+
+    async def counted() -> tuple[int, float]:
+        item = (await cw.committed(
+            factory, "SELECT answered_count, score_total FROM question_bank_items WHERE id = :b",
+            b=str(world.bank_item),
+        ))[0]
+        return item.answered_count, round(float(item.score_total), 3)
+
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        tab.start()
+        pw.ok(tab.put(pw.SINGLE, pw.CHOICE))
+        pw.ok(tab.put(pw.MULTI, pw.picks("a", "b")))
+        pw.ok(tab.put(pw.SECOND, pw.pick("b")))
+        pw.ok(tab.put(pw.CASE_1, pw.pick("b")))
+        pw.ok(tab.put(pw.CASE_2, None, "mark"))
+        pw.ok(tab.submit())
+    assert await counted() == (0, 0.0)
+
+    real = functional_assessment.run_assessment
+
+    async def _crash(session, job, found):
+        await real(session, job, found)
+        raise ConnectionError("the worker lost its database")
+
+    monkeypatch.setattr(functional_assessment, "run_assessment", _crash)
+    with pytest.raises(ConnectionError):
+        await asyncio.to_thread(run_functional_assessment, link)
+    monkeypatch.setattr(functional_assessment, "run_assessment", real)
+
+    await asyncio.gather(*(asyncio.to_thread(run_functional_assessment, link) for _ in range(2)))
+    await asyncio.to_thread(reconcile_assessment_papers)
+    await asyncio.to_thread(release_held_assessments, str(world.tenant))
+    await asyncio.to_thread(run_functional_assessment, link)
+    assert len(await cw.committed(factory, reports, l=link)) == 1
+    # 1 + 1 + 0 + 0.7 over the four answered; the marked blank is not an answer.
+    assert await counted() == (4, 2.7)
 
 
 async def test_a_device_pause_past_its_grace_ends_the_paper_in_the_request(

@@ -118,7 +118,7 @@ async def project_evidence_for_skills(
     link, projects = await _projects_of(session, link_id)
     if link is None or not projects:
         return []
-    contract = await assessment_contract.load_contract(session, link.job_id)
+    contract = await assessment_contract.load_contract_for_link(session, link.id, link.job_id)
     found: list[dict[str, Any]] = []
     for skill in contract.skills:
         for number, project in enumerate(projects, start=1):
