@@ -52,7 +52,7 @@ In one transaction and in this order: the employer's credit for one report (402 
 ## 5. The clock, answering and the end
 
 - **One clock of 60 minutes** (`clock.py`), measured by the server from the start and the recorded pauses (a lost camera or microphone, a warning). The browser sends no time. An answer in flight has `assessment_submit_grace_seconds` (5). The time left stays in view at the top of the paper.
-- **A lost connection does not stop the clock.** The screen says so, keeps the answer on the device and sends it when the connection is back. An answer that arrives after the time is over does not count.
+- **A lost connection does not stop the clock.** The rules before the start say so, and so does the screen when it happens. The screen keeps the answer on the device and sends it when the connection is back. An answer that arrives after the time is over does not count.
 - **A lost camera or microphone stops the clock and hides the question.** The server sends no question, takes no answer and accepts no submission until the device is back. A warning stops the clock for 30 seconds at most and leaves the question in place.
 - **The monitoring status has a row of its own** at the foot of the page, on a phone as well, and never covers a question.
 - **Actions:** `save` keeps a choice, `mark` keeps the question for later, `submit` is final. Only a marked question opens again. A linked case is answered part by part, and only the whole case can be marked. A question's state is `current`, `unseen`, `marked`, `submitted` or `locked`.

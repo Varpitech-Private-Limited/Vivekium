@@ -1149,6 +1149,7 @@ def test_the_rules_read_before_the_start_describe_the_paper() -> None:
     for said in (
         "30 questions", f"{paper_clock.PAPER_MINUTES} minutes", "Only marked questions open again",
         "An answer you submit is final", "your paper is handed in",
+        "It keeps running if you lose your internet connection",
     ):
         assert said in rules, said
     assert "time limit" not in rules and "cannot skip" not in rules

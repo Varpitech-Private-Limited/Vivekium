@@ -153,6 +153,9 @@ describe("before the clock", () => {
     expect(candidate_rules[4]).toBe(
       "The paper has 30 questions, shown one at a time. You can mark a question for later and come back to it. Only marked questions open again. An answer you submit is final."
     );
+    expect(candidate_rules[5]).toBe(
+      "One clock of 60 minutes covers the whole paper, measured by our server. It keeps running if you lose your internet connection. When the time runs out, your paper is handed in with the answers you have chosen."
+    );
   });
 
   it("starts the clock once", async () => {
