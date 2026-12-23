@@ -207,6 +207,35 @@ def test_an_open_finding_still_holds_the_stage_and_is_not_named(world: World) ->
     assert (table.status_code, table.json()["detail"]) == (403, STAGE_DISABLED_NOT_SHARED)
 
 
+@pytest.mark.parametrize("flagged", [True, False])
+@pytest.mark.parametrize("given", [True, False])
+def test_the_hold_follows_the_finding_never_the_consent(  # noqa: F811
+    world: World, flagged: bool, given: bool
+) -> None:
+    """A finding holds the stage with or without the consent; no finding, no hold."""
+    from app.api.dashboard import STAGE_DISABLED_NOT_SHARED, STAGE_DISABLED_UNDER_REVIEW
+
+    _sit(world)
+    _result(world, flagged=flagged)
+    if not given:
+        consent(world, "withdrawn")
+    seen = world.call(
+        "owner", "GET", f"{API}/dashboard/jobs/{world.job}/candidates/{world.link}/stage"
+    ).json()
+    held = STAGE_DISABLED_UNDER_REVIEW if given else STAGE_DISABLED_NOT_SHARED
+    assert (seen["can_move"], seen["disabled_reason"]) == (
+        (False, held) if flagged else (True, None)
+    )
+    joined = world.call(
+        "owner", "POST", f"{API}/intelligence/applications/{world.link}/offer",
+        json={"event": "joined", "on": "2026-12-01"},
+    )
+    if flagged:
+        assert (joined.status_code, joined.json()["detail"]) == (403, held)
+    else:
+        assert joined.status_code != 403
+
+
 def test_a_team_review_copies_no_grade_after_a_withdrawal(world: World) -> None:  # noqa: F811
     """A calibration record and its audit row both hold the grade."""
     copies = (

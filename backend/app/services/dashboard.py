@@ -712,7 +712,14 @@ async def integrity_hold(session: AsyncSession, link_id: uuid.UUID) -> str | Non
             text(
                 f"""
                 SELECT 1 FROM job_candidate_links link
-                {_LATEST_EVALUATION}
+                -- Not `_LATEST_EVALUATION`: that join reads only what may be
+                -- shown, and a withdrawn consent must never lift the lock.
+                LEFT JOIN LATERAL (
+                    SELECT e.id, e.gate_results_json FROM evaluations e
+                    WHERE e.link_id = link.id
+                    ORDER BY e.created_at DESC, e.id DESC
+                    LIMIT 1
+                ) eval ON TRUE
                 WHERE link.id = :lid AND {_UNDER_REVIEW_SQL}
                 """
             ),
