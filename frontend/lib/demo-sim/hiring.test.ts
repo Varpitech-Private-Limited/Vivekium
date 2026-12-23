@@ -131,14 +131,14 @@ describe("the analysis", () => {
     expect(employersToAsk(s, john).map((item) => item.company)).toEqual([second]);
     const { token } = s.hiring.checks.at(-1)!;
     expect(renderEmail(s.emails[0]).action?.href).toBe(`/verify-employment/${token}`);
-    const answers = { period: true, title: false, pay: true, third_party: true, education: true, address: true };
+    const answers = { period: true, title: false, pay: true, third_party: true, education: true, address: true, identity: true };
     expect(() => answerCheck(s, token, { period: true })).toThrow("Answer every required statement.");
     answerCheck(s, token, answers);
     expect(() => answerCheck(s, token, answers)).toThrow("already been completed");
     const { background } = buildReport(s, s.applications.find((item) => item.id === "app-john-platform")!)!;
     expect(background.status).toBe("In progress");
     expect(background.employers.find((row) => row.employer === first)).toMatchObject({
-      response: "Responded", period: expect.stringContaining("(Verified)"), title: expect.stringContaining("(Not confirmed)"), compensation: "Verified", education: "Yes", address: "Yes", identity: "Not reported",
+      response: "Responded", period: expect.stringContaining("(Verified)"), title: expect.stringContaining("(Not confirmed)"), compensation: "Verified", education: "Yes", address: "Yes", identity: "Yes",
     });
     expect(background.employers.find((row) => row.employer === second)).toMatchObject({ response: "Not initiated", compensation: "Pending", education: "Not reported" });
   });

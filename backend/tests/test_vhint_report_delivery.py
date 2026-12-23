@@ -369,6 +369,14 @@ def test_every_previous_employer_is_a_row_and_only_a_confirmed_answer_verifies(w
     assert "Verified" not in json.dumps([asked, never])
     # Reading a verification finding is on the record.
     assert len(world.audit(bgv_workflow.AUDIT_FINDINGS_READ)) == 1
+    # That form was sent back before it asked about an identity proof.
+    sql(
+        "UPDATE bgv_verifications SET form_answers_json = form_answers_json || "
+        " '{\"identity_verified_at_onboarding\": true}' "
+        "WHERE candidate_id = :c AND responded_at IS NOT NULL", c=world.candidate,
+    )
+    newer = world.call("owner", "GET", url(world)).json()["background"]["employers"][0]
+    assert newer == {**answered, "identity": "Yes"}
 
 
 @pytest.mark.parametrize(

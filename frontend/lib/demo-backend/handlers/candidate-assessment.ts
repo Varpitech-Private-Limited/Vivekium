@@ -82,7 +82,7 @@ const TERMS = {
   ],
   consent_version: "2026-12-23.1",
   privacy_policy_version: "2026-12-22",
-  terms_version: "2026-12-22",
+  terms_version: "2026-12-23",
 };
 
 const consentState = (application: Application) => ({ consented: Boolean(application.assessment.consentedAt), consent: TERMS });

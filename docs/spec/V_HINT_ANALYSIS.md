@@ -95,7 +95,7 @@ The consent is the one tick that starts the assessment; its wording is in [ASSES
 | The candidate | Report | Video |
 |---|---|---|
 | Consented on the current wording | View and download as soon as it is ready | Watch and download |
-| Refused or withdrew on the current wording | Closed, viewing included | Closed |
+| Refused or withdrew on the current wording | Closed, viewing included. A default, not an owner ruling ([OPEN](../decisions/OPEN.md) O-V2) | Closed |
 | Consented on the earlier wording (report only) | View and download | Watch; download only if the earlier choice about recorded video allowed a copy |
 | Refused or withdrew on the earlier wording | View only | Closed |
 | Accepted the employer's request | View and download | Closed |
@@ -195,7 +195,7 @@ An analysis of version 3.0, and an assessment graded before the V-HINT Analysis 
 ## 17. Open
 
 - The ESI pay threshold (V-26) and the cost of one report (O-J4) are not set.
-- The previous-employer form asks about education and address and not about an identity proof, so that column always reads "Not reported".
+- The previous-employer form asks about an identity proof since 2026-12-23 (built, release pending). A form sent back before that reads "Not reported" in that column.
 
 ## 18. Join and Stay
 

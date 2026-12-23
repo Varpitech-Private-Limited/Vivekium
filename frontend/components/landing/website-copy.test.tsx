@@ -116,6 +116,8 @@ const OMITTED: Record<string, string[]> = {
   ],
   // The word PLAN above each plan's name.
   pricing: ["PLAN"],
+  // The Terms carry the date of their latest change (LEGAL_PAGES.md section 6).
+  terms: ["Effective date: 22 December 2026"],
 };
 
 const flat = (text: string) => text.replace(/\u2019/g, "'").replace(/ \u2197/g, "").replace(/\s+/g, " ").trim().toLowerCase();
