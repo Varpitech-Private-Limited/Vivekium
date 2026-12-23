@@ -2,11 +2,11 @@
 // access panel with its background verification section
 // (/api/v2/report-access/links). See ../README.md. Shapes: backend/app/api/vhint.py,
 // report_access.py, ai_feedback.py (the panel's decision on one employer check
-// is handlers/jobs-candidates.ts); types: components/vhint/types.ts and
-// components/report-access-panel.tsx. A link id here is the application id.
-// The PDFs are handlers/vhint-pdf.ts, built from `demoVHintReport`.
+// is handlers/jobs-candidates.ts); types: lib/vhint-report.ts,
+// components/vhint/types.ts and components/report-access-panel.tsx. A link id here is the application id.
+// The PDF is handlers/vhint-pdf.ts, built from `demoVHintReport`.
 import type { ReportAccess } from "@/components/report-access-panel";
-import type { JoinStayInputs, VHintListRow, VHintReport, VHintSettings } from "@/components/vhint/types";
+import type { JoinStayInputs, VHintListRow, VHintSettings } from "@/components/vhint/types";
 import { findCandidate, findJob } from "@/lib/demo-sim/actions";
 import { draftOutcomes, NEXT_STEP, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
 import { buildReport, PHRASE } from "@/lib/demo-sim/hiring-report";
@@ -14,12 +14,12 @@ import type { AnalysisSettings, EmploymentCheck } from "@/lib/demo-sim/seed-hiri
 import { getState, newId, update } from "@/lib/demo-sim/store";
 import { GRADES, type Application, type DemoState, type Grade } from "@/lib/demo-sim/types";
 import { findStaff, holds, type StaffMember } from "@/lib/demo-sim/workspace";
-import { NARRATIVES } from "../content";
+import type { ReportState, VHintReport, VHintReportResponse } from "@/lib/vhint-report";
 import { refuse, reply, route } from "../router";
 import { signedIn } from "../session";
 import { requireSession } from "./auth";
 import { readRuntime } from "./candidate-assessment";
-import "./vhint-assessment-reports";
+import "./assessment-transcript";
 
 const V = "/api/v2/vhint";
 const NOT_READY = "The V-HINT Analysis is not ready yet.";
@@ -28,8 +28,7 @@ const JOB_GRADES = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"];
 const WORK_MODES = ["Work from office", "Work from home", "Hybrid"];
 const DECISIONS = ["Proceed to next round", "Hold", "Do not proceed", "Refer to the functional head"];
 const VERDICTS = ["Accurate", "Partly accurate", "Not accurate"];
-const SECTIONS = ["overall", "A", "B", "C", "D", "facts", "join_stay"];
-const KEYS = ["A", "B", "C", "D"] as const;
+const SECTIONS = ["overall", "A", "B", "C", "D", "join_stay"];
 /** The decision each recommendation agrees with (spec section 10). */
 const AGREES: Record<string, string> = {
   Proceed: "Proceed to next round",
@@ -317,16 +316,18 @@ route("GET", `${V}/jobs/:id/analyses`, ({ params }): VHintListRow[] => {
     .map((item) => {
       const { report } = item.assessment;
       const grades = report!.parameters;
-      const written = NARRATIVES[item.id];
       return {
         rank: GRADES.indexOf(report!.overall),
         row: {
           link_id: item.id,
           candidate_name: findCandidate(state, item.candidateId)?.profile.name ?? null,
-          phrase: written?.phrase ?? PHRASE[report!.overall],
-          grades: written
-            ? { A: written.parameters.A.grade, B: written.parameters.B.grade, C: written.parameters.C.grade, D: written.parameters.D.grade }
-            : { A: grades["Job-based requirements"].grade, B: grades["Functional alignment"].grade, C: grades["Business match"].grade, D: grades["Performance outcomes"].grade },
+          phrase: PHRASE[report!.overall],
+          grades: {
+            A: grades["Job-based requirements"].grade,
+            B: grades["Functional alignment"].grade,
+            C: grades["Business match"].grade,
+            D: grades["Performance outcomes"].grade,
+          },
           decision: state.hiring.decisions[item.id]?.choice ?? null,
         },
       };
@@ -335,49 +336,48 @@ route("GET", `${V}/jobs/:id/analyses`, ({ params }): VHintListRow[] => {
     .map(({ row }) => row);
 });
 
-/** The recommendation the decision is compared with: the written analysis's, or the sample grade's. */
-const recommendationOf = (application: Application) => NARRATIVES[application.id]?.recommendation ?? NEXT_STEP[application.assessment.report!.overall].words;
-
-/** For somebody who may read the report and not the detailed analysis. */
+/** For somebody who may read the report and not the detailed analysis (services/vhint/reading.py `without_detail`). */
 function withoutDetail(report: VHintReport): VHintReport {
-  const section = report.join_stay;
+  const outlook = { signals: [], unknowns: [], probes: [] };
   return {
     ...report,
-    overall: { ...report.overall, first_questions: [] },
-    parameters: Object.fromEntries(
-      KEYS.map((key) => {
-        const { label, grade, emphasis, summary } = report.parameters[key];
-        return [key, { label, grade, emphasis, summary, probes: [] as string[] }];
-      }),
-    ) as VHintReport["parameters"],
-    qa: {},
-    proof: { attached: report.proof.attached, note: null },
-    join_stay: section && { ...section, stay: { ...section.stay, own_words: null, drivers: [], tenure: [], next_round_questions: [] } },
+    overall: { ...report.overall, strengths: [], gaps: [] },
+    parameters: report.parameters.map((part) => ({
+      ...part,
+      chart: [], groups: [], aligned: [], partial: [], gaps: [], contradictions: [], assumptions: [], probes: [],
+      coverage: "The findings behind this grade are part of the detailed analysis.",
+    })),
+    joining: { ...report.joining, ...outlook },
+    stay: { ...report.stay, ...outlook },
+    proctoring: { ...report.proctoring, events: [] },
+    transcript: { note: "The questions and answers are part of the detailed analysis, which your access on this job does not include.", sections: [] },
   };
 }
 
 function reportFor(state: DemoState, member: StaffMember, application: Application): VHintReport {
   const built = buildReport(state, application);
   if (!built) throw refuse(404, NOT_READY);
-  const emphasis = EMPHASIS[built.job.grade];
-  const report: VHintReport = {
-    ...built,
-    // An analysis is only ever written on a locked job.
-    lock_status: "Locked",
-    can_decide: holds(member, "submit_hiring_recommendation"),
-  };
-  if (emphasis) KEYS.forEach((key) => (report.parameters[key] = { ...report.parameters[key], emphasis: emphasis[key] }));
-  if (!holds(member, "view_bgv_findings") && report.join_stay) {
-    // "Confirmed by employer" is a verification finding.
-    report.join_stay = { ...report.join_stay, stay: { ...report.join_stay.stay, tenure: report.join_stay.stay.tenure.map((row) => ({ ...row, source: "From the candidate" })) } };
-  }
+  const report = holds(member, "view_bgv_findings")
+    ? built
+    : { ...built, background: { status: "Verification findings are not included in this copy.", employers: [] } };
   return holds(member, "view_detailed_analysis") ? report : withoutDetail(report);
 }
 
+/** The report, the recorded decision and whether this person may record one. */
+function responseFor(state: DemoState, member: StaffMember, application: Application): VHintReportResponse {
+  const decision = state.hiring.decisions[application.id];
+  return {
+    ...reportFor(state, member, application),
+    job_id: application.jobId,
+    decision: decision ? { choice: decision.choice, reason: decision.reason || null, at: decision.at } : null,
+    can_decide: holds(member, "submit_hiring_recommendation"),
+  };
+}
+
 /**
- * The V-HINT Analysis the report page shows the person signed in, with the
- * written analysis merged in; null when there is none they may read. The id is
- * the link id, which in the demo is the application id.
+ * The V-HINT report as the person signed in may read it; null when there is
+ * none they may read. The id is the link id, which in the demo is the
+ * application id.
  */
 export function demoVHintReport(linkId: string, state: DemoState = getState()): VHintReport | null {
   const member = findStaff(state, signedIn()?.personaId ?? null);
@@ -391,23 +391,36 @@ route("GET", `${V}/links/:id`, ({ params }) => {
   const state = getState();
   const member = staff(state);
   need(member, "view_candidate_reports");
-  return reportFor(state, member, analysed(state, member, params.id));
+  return responseFor(state, member, analysed(state, member, params.id));
+});
+
+route("GET", `${V}/links/:id/state`, ({ params }): ReportState => {
+  const state = getState();
+  const member = staff(state);
+  need(member, "view_candidate_reports");
+  const { assessment } = employerApplication(state, member, params.id);
+  if (assessment.report) return { state: "ready", message: "The V-HINT Analysis is ready.", waiting_for: [] };
+  if (assessment.status === "complete") return { state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [] };
+  return {
+    state: "waiting",
+    message: "There is no V-HINT Analysis yet.",
+    waiting_for: [assessment.status === "in progress" ? "The candidate has not finished the assessment." : "The candidate has not started the assessment."],
+  };
 });
 
 route("POST", `${V}/links/:id/manager-decision`, ({ params, body }) => {
   const { decision, reason } = (body ?? {}) as { decision?: string; reason?: string | null };
-  let out: VHintReport | null = null;
+  let out: VHintReportResponse | null = null;
   update((draft) => {
     const member = staff(draft);
     need(member, "submit_hiring_recommendation");
     const application = analysed(draft, member, params.id);
     if (!decision || !DECISIONS.includes(decision)) throw refuse(422, "Choose one of the listed decisions.");
     const given = (reason ?? "").trim();
-    const recommendation = recommendationOf(application);
-    if (!given && AGREES[recommendation] !== decision) throw refuse(422, "This differs from the V-HINT recommendation. Give a short reason.");
+    if (!given && AGREES[NEXT_STEP[application.assessment.report!.overall].words] !== decision) throw refuse(422, "This differs from the V-HINT recommendation. Give a short reason.");
     if (given && (words(given) > 25 || given.includes("\u2014"))) throw refuse(422, "Keep the reason to 25 words, without a long dash.");
     draft.hiring.decisions[application.id] = { choice: decision, reason: given, by: member.name, at: now() };
-    out = reportFor(draft, member, application);
+    out = responseFor(draft, member, application);
   });
   return out;
 });
@@ -438,7 +451,7 @@ function employerStatus(check: EmploymentCheck): string {
 }
 
 function bgvSection(state: DemoState, member: StaffMember, application: Application): ReportAccess["bgv"] & Record<string, unknown> {
-  const checks = state.hiring.checks.filter((check) => check.candidateId === application.candidateId) ;
+  const checks = state.hiring.checks.filter((check) => check.candidateId === application.candidateId && check.sentAt);
   const experienced = Boolean(findCandidate(state, application.candidateId)?.profile.experience.length);
   if (!checks.length) {
     return { state: experienced ? "Not started" : "No previous employer", day0: null, window_ends: null, summary_at: null, employers: [] };

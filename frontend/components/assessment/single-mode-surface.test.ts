@@ -47,6 +47,10 @@ const RETIRED: Array<[string, RegExp]> = [
   ["the answer edit route", new RegExp("/answers/" + "\\$\\{")],
   ["the advisory time phrase", new RegExp(["time", "guidance"].join("-") + "|" + ["time", "AllocationPhrase"].join(""))],
   ["the retake explanation", new RegExp(["recent", "prior", "report"].join("_"))],
+  // 2026-12-23: the paper route says itself whether the questions are ready,
+  // so the conversation's own preparation check went with its module.
+  ["the preparation route", new RegExp("links/\\$\\{[^}]+\\}/" + "preparation")],
+  ["the preparation module", new RegExp("lib/assessment/" + "preparation")],
 ];
 
 const SELF = "single-mode-surface.test.ts";
@@ -114,6 +118,8 @@ describe("the single-mode assessment surface", () => {
       `components/assessment/${["mode", "selection"].join("-")}.tsx`,
       `components/assessment/${["video", "interview"].join("-")}.tsx`,
       `lib/assessment/${["time", "guidance"].join("-")}.ts`,
+      `lib/assessment/${"preparation"}.ts`,
+      `lib/demo-backend/handlers/${["candidate", "questions"].join("-")}.ts`,
     ]) {
       expect(existsSync(join(frontendRoot, deleted)), deleted).toBe(false);
     }
