@@ -216,7 +216,7 @@ async def test_a_coding_answer_is_refused_rather_than_graded_by_reading(monkeypa
     """A coding answer is reviewed by `assessment_paper/coding_review`. A caller
     that routes one here fails loudly, before any model is called."""
     sent = _responder(monkeypatch, [_valid_evidence_output()])
-    with pytest.raises(ValueError, match="sandbox"):
+    with pytest.raises(ValueError, match="coding answer"):
         await evaluation.evaluate(
             None, question_type=types.CODING, prompt="q", answer_text=CODE, item_name="Python"
         )
