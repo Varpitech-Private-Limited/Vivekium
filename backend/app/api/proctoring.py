@@ -37,6 +37,7 @@ from app.api.deps import (
     require_capability,
 )
 from app.models.assessment import AssessmentConversation
+from app.models.dual_mode import MODE_PAPER
 from app.models.candidate import JobCandidateLink
 from app.models.job import Job
 from app.models.proctoring import OUTCOME_ACTIVE, ProctoringSession
@@ -129,15 +130,35 @@ async def _session_out(
 
 @router.get("/config", response_model=ProctoringConfigOut)
 async def get_client_config(
-    _user: CurrentUser = Depends(get_current_candidate),
+    link_id: uuid.UUID | None = None,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ProctoringConfigOut:
     """The browser-side thresholds and the rules the candidate is shown before
-    starting, both from the same object the server enforces."""
+    starting, both from the same object the server enforces.
+
+    `link_id` names the application: a candidate finishing an assessment
+    started before the paper existed reads the rules it runs under (W-91)."""
     config = get_config()
+    paper = True
+    if link_id is not None:
+        link, _job = await _candidate_link(session, user, link_id)
+        conversation = (
+            await session.execute(
+                select(AssessmentConversation).where(
+                    AssessmentConversation.job_candidate_link_id == link.id
+                )
+            )
+        ).scalars().first()
+        paper = (
+            conversation is None
+            or conversation.started_at is None
+            or conversation.mode == MODE_PAPER
+        )
     return ProctoringConfigOut(
         config=client_config(),
         max_warnings=config.max_warnings,
-        candidate_rules=phrasing.candidate_rules(config),
+        candidate_rules=phrasing.candidate_rules(config, paper=paper),
     )
 
 

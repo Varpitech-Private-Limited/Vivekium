@@ -58,6 +58,7 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.dual_mode import MODE_PAPER
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
 from app.models.enums import Role
 from app.services import entitlements
@@ -225,10 +226,10 @@ async def invite_batch(
             text(
                 """
                 INSERT INTO assessment_conversations
-                    (id, tenant_id, job_id, job_candidate_link_id, grade, status,
+                    (id, tenant_id, job_id, job_candidate_link_id, grade, status, mode,
                      next_question_index, invitation_sent_at, invited_by, created_at)
                 VALUES
-                    (gen_random_uuid(), :tid, :jid, :lid, :grade, 'active', 0,
+                    (gen_random_uuid(), :tid, :jid, :lid, :grade, 'active', :mode, 0,
                      :at, :actor, :at)
                 ON CONFLICT (job_candidate_link_id) DO UPDATE
                 SET grade = CASE
@@ -250,6 +251,7 @@ async def invite_batch(
                 "jid": str(job_id),
                 "lid": str(link_id),
                 "grade": grade,
+                "mode": MODE_PAPER,
                 "at": now,
                 "actor": str(actor_user_id),
             },

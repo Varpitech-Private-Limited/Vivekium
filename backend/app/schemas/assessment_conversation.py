@@ -184,19 +184,9 @@ class HistoryEntryOut(BaseModel):
     answer: str
 
 
-class PreparationOut(BaseModel):
-    """The cheap read a browser polls while its questions are written.
-
-    `preparing`: keep polling. `ready`: call the start once. `failed`: the
-    preparation did not finish; show `message` and offer the start again."""
-
-    status: str
-    message: str | None = None
-
-
 class ConversationOut(BaseModel):
     conversation_id: uuid.UUID
-    #: active | preparing | paused | completed | terminated
+    #: active | paused | completed | terminated
     status: str
     prompt: str | None
     progress_label: str
@@ -207,7 +197,7 @@ class ConversationOut(BaseModel):
     #: The format of the prompt on screen. None once the conversation is over
     #: and on a follow-up or re-ask, which is always answered in prose.
     question: QuestionOut | None = None
-    #: The turn on screen; 0 and no `turn` while preparing or once finished.
+    #: The turn on screen; 0 and no `turn` once finished.
     turn_seq: int = 0
     turn: TurnOut | None = None
     #: Whether this turn may be SPOKEN: a prose turn in a deployment where

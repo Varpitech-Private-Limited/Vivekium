@@ -319,13 +319,10 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="active")
     next_question_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
-    # ── Assessment mode (migration 0081), READ-ONLY since 2026-09-24 ─────────
-    # There is ONE assessment mode (Appendix B section 1). The column stays so a
-    # row written while the video interview existed still says what it was;
-    # every new row takes the server default, `conversational`, and no route
-    # writes it (`tests/test_video_interview_mode_removed.py`). Migration 0123
-    # relabelled every UNSTARTED video row, which had written nothing in that
-    # mode.
+    # ── Assessment mode (migrations 0081 and 0165) ───────────────────────────
+    # `paper` is every assessment not started before the paper existed (W-89):
+    # the invitation writes it, and opening an older invitation nobody started
+    # moves it over. The other values say what an earlier row was.
     mode: Mapped[str] = mapped_column(
         String(20), nullable=False, default="conversational",
         server_default="conversational",

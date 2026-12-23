@@ -48,6 +48,7 @@ def aws(monkeypatch):
         ("pickready.send_email", Queue.MAIL),
         ("pickready.send_security_email", Queue.WAITING_PERSON),
         ("pickready.run_functional_assessment", Queue.SCORING),
+        ("pickready.review_paper_coding", Queue.SCORING),
         ("pickready.run_matching", Queue.BULK),
         ("pickready.process_assessment_video", Queue.BULK),
         ("pickready.sweep_background_jobs", Queue.DATA_DUTIES),

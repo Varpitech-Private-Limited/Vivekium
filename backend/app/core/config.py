@@ -827,7 +827,7 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-21.2"
+    assessment_consent_version: str = "2026-12-23.1"
     assessment_privacy_policy_version: str = "2026-12-22"
     assessment_terms_version: str = "2026-12-22"
     #: ONE agreement since 2026-12-21 (owner, walkthrough line 1246): a single

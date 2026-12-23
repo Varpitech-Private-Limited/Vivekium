@@ -124,7 +124,7 @@ export function ProctoringShell({
   React.useEffect(() => {
     let cancelled = false;
     setConfigError(null);
-    fetchClientConfig()
+    fetchClientConfig(linkId)
       .then((response) => {
         if (!cancelled) setLoaded(response);
       })
@@ -138,7 +138,7 @@ export function ProctoringShell({
     return () => {
       cancelled = true;
     };
-  }, [configAttempt]);
+  }, [configAttempt, linkId]);
 
   // Whatever happens, the camera light goes out. A tab closed mid-assessment
   // must not leave a stream running behind it.
