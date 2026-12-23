@@ -41,7 +41,7 @@ def test_the_consent_is_one_agreement_to_the_terms_and_privacy_policy() -> None:
     """Owner 2026-12-21 (walkthrough line 1246): one tick, one line."""
     settings = get_settings()
     text = settings.assessment_consent_text
-    assert settings.assessment_consent_version == "2026-12-23.1"
+    assert settings.assessment_consent_version == "2026-12-24.1"
     assert text == "I agree to Vivekium's Terms of Service and Privacy Policy."
     assert chr(8212) not in text
     assert not hasattr(settings, "assessment_consent_text_video")
@@ -72,7 +72,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         body = shown.json()
         assert body["consented"] is False
         assert body["consent"]["text"] == get_settings().assessment_consent_text
-        assert body["consent"]["consent_version"] == "2026-12-23.1"
+        assert body["consent"]["consent_version"] == "2026-12-24.1"
         assert body["consent"]["statements"] == list(STATEMENTS)
         assert "mode" not in body and "modes" not in body
         assert set(body["consent"]) == {
@@ -97,7 +97,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         )
         assert [
             (row.assessment_mode, row.consent_version, row.report_download) for row in consents
-        ] == [("conversational", "2026-12-23.1", "consented")]
+        ] == [("conversational", "2026-12-24.1", "consented")]
         stage_b = await cw.committed(
             factory,
             "SELECT count(*) AS n FROM candidate_consents WHERE candidate_id = :c",
