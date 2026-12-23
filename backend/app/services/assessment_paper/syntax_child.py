@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import ast
 import importlib
+import io
 import json
-import re
 import sys
+import tokenize
 
 #: key: (its name for a person, the module of its grammar, the grammar in it).
 #: Python is parsed by Python itself.
@@ -29,12 +30,6 @@ Fault = tuple[int, str] | None
 #: Where text stands that the program does not use, as (first byte, last byte).
 Asides = list[tuple[int, int]]
 
-#: A string is matched only so that a "#" inside it is not read as a comment.
-_PYTHON_TEXT = re.compile(
-    rb"\"\"\"(?:\\.|[^\\])*?(?:\"\"\"|\Z)|'''(?:\\.|[^\\])*?(?:'''|\Z)"
-    rb"|\"(?:\\.|[^\"\\\n])*+\"?|'(?:\\.|[^'\\\n])*+'?|(?P<comment>#[^\n]*)",
-    re.DOTALL,
-)
 #: Directives that hold words for a person or a tool, beside the comments.
 _NOTES = frozenset({
     "preproc_region", "preproc_endregion", "preproc_error", "preproc_warning", "preproc_pragma", "preproc_call",
@@ -42,22 +37,38 @@ _NOTES = frozenset({
 _PLAIN_STRINGS = frozenset({"string", "string_literal", "concatenated_string", "raw_string_literal"})
 
 
-def _read_python(source: bytes) -> tuple[Fault, Asides]:
-    asides = [match.span() for match in _PYTHON_TEXT.finditer(source) if match["comment"]]
+def _read_python(source: bytes) -> tuple[Fault, Asides, bool]:
+    text = source.decode("utf-8")
+    lines = text.split("\n")
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line.encode("utf-8")) + 1)
+
+    def at(row: int, column: int) -> int:
+        return starts[row - 1] + len(lines[row - 1][:column].encode("utf-8"))
+
+    asides: Asides = []
+    located = True
     try:
-        tree = ast.parse(source.decode("utf-8"))
+        for token in tokenize.generate_tokens(io.StringIO(text).readline):
+            if token.type == tokenize.COMMENT:
+                asides.append((at(*token.start), at(*token.end)))
+    except (tokenize.TokenError, SyntaxError):
+        located = False
+    try:
+        tree = ast.parse(text)
     except SyntaxError as exc:
-        return (max(exc.lineno or 1, 1), ""), asides
-    starts = [0, *(at + 1 for at, byte in enumerate(source) if byte == 10)]
+        return (max(exc.lineno or 1, 1), ""), asides, located
     for node in ast.walk(tree):
         # A string that is a whole statement, as a docstring is, does nothing.
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
             asides.append((starts[node.lineno - 1] + node.col_offset, starts[node.end_lineno - 1] + node.end_col_offset))
-    return None, asides
+    return None, asides, located
 
 
-def _read_grammar(language: str, source: bytes) -> tuple[Fault, Asides]:
-    """Walked without recursion: the candidate chooses how deep the tree is."""
+def _read_grammar(language: str, source: bytes) -> tuple[Fault, Asides, bool]:
+    """Walked without recursion: the candidate chooses how deep the tree is.
+    Text the grammar could not read may hold a comment it did not see."""
     import tree_sitter  # noqa: PLC0415
 
     _, module, grammar = PARSERS[language]
@@ -65,8 +76,10 @@ def _read_grammar(language: str, source: bytes) -> tuple[Fault, Asides]:
     cursor = parser.parse(source).walk()
     fault: Fault = None
     asides: Asides = []
+    located = True
     while True:
         node = cursor.node
+        located = located and not node.is_error
         if fault is None and (node.is_missing or node.is_error):
             fault = node.start_point[0] + 1, node.type if node.is_missing and not node.is_named else ""
         aside = "comment" in node.type or node.type in _NOTES or (
@@ -79,12 +92,12 @@ def _read_grammar(language: str, source: bytes) -> tuple[Fault, Asides]:
             continue
         while not cursor.goto_next_sibling():
             if not cursor.goto_parent():
-                return fault, asides
+                return fault, asides, located
 
 
 def main() -> None:
     """The code on standard input, one line of JSON out: null when the parser
-    gave up, or [the first fault or null, the asides]."""
+    gave up, or [the first fault or null, the asides, whether all were found]."""
     if sys.platform != "win32":  # the worker is Linux; a developer's machine has no such limit
         import resource  # noqa: PLC0415
 

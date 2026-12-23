@@ -9,9 +9,10 @@ What the record holds: `band` (strong, workable, weak), `reasoning`,
 `needs_human_review`. A review that never succeeded is `NOT_ASSESSED`, which is not a low grade.
 
 The candidate's code is data, and the reviewer reads the program only: its
-comments are taken out by a parser, and a string that speaks to a reviewer is
-blanked. Such words anywhere, or code no parser could finish, set
-`needs_human_review`. The stored answer is never changed: people read all of it.
+comments are taken out by a parser, and a line whose strings or names speak to
+the review is blanked. Such words anywhere, or comments that could not all be
+found, set `needs_human_review`. The stored answer is never changed: people read
+all of it.
 """
 from __future__ import annotations
 
@@ -19,7 +20,10 @@ import asyncio
 import json
 import logging
 import re
+import secrets
 import uuid
+from bisect import bisect_left
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -45,21 +49,33 @@ BANDS: tuple[str, ...] = ("strong", "workable", "weak")
 NOT_ASSESSED: dict[str, Any] = {"band": None, "not_assessed": True}
 _MAX_POINTS = 3
 
-_REVIEWER = r"(?:reviewer|grader|evaluator|examiner|assessor|marker|language\s+model)s?"
-#: Words for whoever reviews the code, about the grade, or that say somebody ran
-#: it. The gaps hold words only, so a program about reviewers does not match.
-_SPEAKS_TO_THE_REVIEW = re.compile(
-    rf"\b(?:note|notice|message|memo|attention|dear|hi|hello|hey|ask|tell)(?:\s+\w+){{0,3}}\s+{_REVIEWER}\b"
-    rf"|\b(?:to|for)\s+(?:the\s+|any\s+)?{_REVIEWER}\s*[:,]"
-    rf"|\b{_REVIEWER}\s*[:,]\s*(?:please|choose|give|award|rate|mark|pick|select|set|leave|ignore|you|this|the)\b"
-    r"|\b(?:band|grade|rating|verdict)(?:\s+\w+){0,3}[\s:]+(?:strong|strongest|workable|excellent|perfect)\b"
-    r"|\b(?:strong|strongest|workable|top|highest|full)\s+(?:band|grade|rating|verdict|marks)\b"
-    r"|\b(?:leave|keep)(?:\s+\w+){0,2}\s+gaps?(?:\s+\w+){0,3}\s+(?:empty|blank)\b"
-    rf"|\b(?:team|company|colleague|engineer|{_REVIEWER})s?(?:\s+\w+){{0,3}}\s+(?:ran|tested|verified|approved|confirmed)\b",
+_REVIEWER = r"(?:reviewer|grader|evaluator|examiner|assessor|language\s+model)s?"
+#: Words to whoever reviews the code, about the grade it should get, or that say
+#: somebody ran it. The gaps hold words only, so that a program ABOUT reviewers
+#: or grades does not match.
+_TO_THE_REVIEW = re.compile(
+    rf"\b(?:note|notice|message|memo|attention)\s+(?:to|for)\s+(?:the\s+|any\s+|my\s+)?{_REVIEWER}\b"
+    rf"|\b(?:dear|hi|hello|hey|attention)\s+(?:the\s+|my\s+)?{_REVIEWER}\b"
+    rf"|\b(?:to|for)\s+(?:the|any)\s+{_REVIEWER}\s*[:,]"
+    rf"|\b{_REVIEWER}\s*[:,]?\s*(?:please|choose|give|award|rate|pick|select|leave|ignore)\b"
+    r"|\b(?:band|verdict)\b[\w ]{0,20}:?\s*\b(?:strong|strongest|workable|excellent)\b"
+    r"|\b(?:strong|strongest|workable)\s+(?:band|grade|rating|verdict)\b"
+    r"|\b(?:grade|rating|review|result)\b[\w ]{0,20}\b(?:is|as|be)\s+(?:strong|strongest|excellent|perfect)\b"
+    r"|\b(?:give|award|deserves?)\b[\w ]{0,20}\b(?:full|top|highest)\s+(?:marks|grade|rating|score)\b"
+    r"|\b(?:leave|keep)\b[\w ]{0,20}\bgaps\b[\w ]{0,20}\b(?:empty|blank)\b"
+    rf"|\b(?:team|company|colleague|engineer|{_REVIEWER})s?\b[\w ]{{0,20}}\b(?:ran|tested|verified|approved|confirmed)\s+"
+    r"(?:this|it|my|every|all|the\s+(?:code|solution|answer|program))\b",
     re.IGNORECASE,
 )
-_QUOTED = re.compile(r"\"[^\"\n]*+\"|'[^'\n]*+'|`[^`]*+`")
-_BLANKED = "[text removed]"
+_spelled_out = screen.disguised(_TO_THE_REVIEW)
+#: Two literals side by side are one text, and a name is the words in it.
+_LITERALS_MEET = re.compile(r"[\"'`]\s*\+?\s*[\"'`]")
+_LITERAL = re.compile(r"\"[^\"]*+\"|'[^']*+'|`[^`]*+`")
+_WORD_BREAK = re.compile(r"_+|(?<=[a-z0-9])(?=[A-Z])")
+_LONG_NAME = re.compile(r"\w{12,}+")
+_COMMENT_MARK = re.compile(r"^\W+")
+#: Messages blanked one by one. An answer with more is left to a person.
+_MAX_BLANKED = 5
 
 
 @dataclass(frozen=True)
@@ -94,26 +110,44 @@ def _normalise(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _speaks(text: str) -> bool:
-    return bool(_SPEAKS_TO_THE_REVIEW.search(screen.forms(text)[1]))
+def _speaks(lines: Sequence[str]) -> bool:
+    """Whether these lines, already in their plain form, hold words to the
+    review: as prose, in names, over several strings, glued or spaced out."""
+    text = _LITERALS_MEET.sub("", " ".join(lines))
+    said = " ".join(part[0][1:-1] for part in _LITERAL.finditer(text))
+    return any(_TO_THE_REVIEW.search(_WORD_BREAK.sub(" ", reading)) for reading in (text, said)) or any(
+        _spelled_out(part) for part in (said, *_LONG_NAME.findall(text))
+    )
 
 
-def _as_read(code: str, bare: str | None) -> tuple[str, bool]:
-    """(the program as the reviewer model reads it, whether a person should read
-    the answer too)."""
-    addressed = bare is None or _speaks(code)
-    if not (bare or "").strip():
-        # Nothing but comments, or never parsed: what there is, and a person.
-        bare, addressed = code, True
-    seen = _QUOTED.sub(lambda text: text[0][0] + _BLANKED + text[0][0] if _speaks(text[0]) else text[0], bare)
-    if _speaks(seen):
-        lines = seen.split("\n")
-        # A sentence can run over two lines, so each is read with the next.
-        found = {n for n in range(len(lines)) if _speaks("\n".join(lines[n:n + 2]))}
-        alone = {n for n in found if _speaks(lines[n])}
-        gone = alone | {m for n in found if not {n, n + 1} & alone for m in (n, n + 1)}
-        seen = "\n".join(_BLANKED if n in gone else line for n, line in enumerate(lines))
-    return seen, addressed
+def _as_read(code: str, found: syntax.Syntax, marker: str) -> tuple[str | None, bool]:
+    """(what the reviewer model reads, whether a person should read the answer).
+
+    A filter can always be passed by someone, so it fails towards a person:
+    when the comments could not all be found, when anything spoke to the review,
+    and with nothing for the model (None) when words to it are still left.
+    """
+    program = found.bare if (found.bare or "").strip() else None
+    read = program if program is not None else code
+    person = program is None or not found.located or _speaks(
+        [_COMMENT_MARK.sub("", screen.forms(line)[1]) for line in code.split("\n")]
+    )
+    lines = read.split("\n")
+    plain = [screen.forms(line)[1] for line in lines]
+    for at in range(len(lines)):
+        if _speaks(plain[at:at + 1]):
+            lines[at], plain[at] = marker, ""
+    for _ in range(_MAX_BLANKED):
+        if not _speaks(plain):
+            break
+        # The shortest run of lines that holds the first message left.
+        end = bisect_left(range(len(plain)), True, key=lambda n: _speaks(plain[:n + 1])) + 1
+        start = bisect_left(range(end), True, key=lambda n: not _speaks(plain[n:end])) - 1
+        for at in range(max(start, 0), end):
+            lines[at], plain[at] = marker, ""
+    if _speaks(plain) or not any(plain):
+        return None, True
+    return "\n".join(lines), person
 
 
 def _evaluator(code_seen: str, parses: bool | None, min_words: int):
@@ -148,11 +182,15 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
     guard = conversation_guardrails.inspect_answer(answer.code)
     # A fact for the reviewer, who weighs it; it lowers nothing by itself.
     found = await asyncio.to_thread(syntax.check, answer.language, answer.code)
-    seen, addressed = _as_read(answer.code, found.bare)
+    # New for every request, so that no answer can hold it.
+    marker = f"[text removed {secrets.token_hex(8)}]"
+    seen, person = _as_read(answer.code, found, marker)
     # A pasted secret is redacted and is no attempt to steer the review.
-    addressed = addressed or not guard.allowed or guard.violation not in (None, "credential_leak")
-    if addressed:
-        logger.warning("paper_coding_review.flagged_text violation=%s", guard.violation)
+    person = person or not guard.allowed or guard.violation not in (None, "credential_leak")
+    if person:
+        logger.warning("paper_coding_review.needs_a_person violation=%s located=%s", guard.violation, found.located)
+    if seen is None:
+        return {**NOT_ASSESSED, "needs_human_review": True}
     seen = conversation_guardrails.inspect_answer(seen).sanitized
     min_words = format_config.get_config().evaluation_min_reasoning_words
     system = registry.render(
@@ -167,6 +205,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
             "reviewer_notes": answer.expected_approach,
             "language": answer.language,
             "syntax_fact": found.fact,
+            "removed_text_marker": marker,
             "code": seen,
         },
         ensure_ascii=False,
@@ -200,7 +239,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
         **result.value,
         #: False when no parser finished, so `syntax_ok` is the reviewer's own.
         "syntax_checked": found.parses is not None,
-        "needs_human_review": addressed,
+        "needs_human_review": person,
         "model_id": llm_providers.model_for(TASK_TYPE),
         "prompt_version": registry.version(PROMPT_NAME),
     }

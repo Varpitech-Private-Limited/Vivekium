@@ -47,6 +47,8 @@ class Syntax:
     #: The code without its comments and the strings that are no part of a
     #: statement, line for line. None when no parser finished.
     bare: str | None = field(default=None, repr=False, compare=False)
+    #: Whether every comment was found for certain, and so is out of `bare`.
+    located: bool = field(default=False, compare=False)
 
 
 NOT_ESTABLISHED = Syntax(None, "not established")
@@ -78,14 +80,14 @@ def check(language: str, code: str) -> Syntax:
     if found is None:
         logger.warning("paper_syntax.not_finished language=%s chars=%d", language, len(code))
         return NOT_ESTABLISHED
-    fault, asides = found
+    fault, asides, located = found
     bare = _without(source, asides)
     if fault is None:
-        return Syntax(True, "it parses", bare)
+        return Syntax(True, "it parses", bare, located)
     line, missing = fault
     where = f"near line {_LINE_WORDS[line]}" if line < len(_LINE_WORDS) else f"after line {_LINE_WORDS[-1]}"
     what = f"a '{missing}' is missing {where}" if missing else f"the part that begins {where} cannot be read"
-    return Syntax(False, f"it does not parse: {what}", bare)
+    return Syntax(False, f"it does not parse: {what}", bare, located)
 
 
 def _without(source: bytes, asides: list[list[int]]) -> str:

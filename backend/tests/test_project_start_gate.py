@@ -60,13 +60,13 @@ async def test_one_call_says_whether_the_paper_may_be_written_and_knows_the_proj
             return None if read_at is None else written + timedelta(hours=read_at)
 
     answer = await gate.paper_readiness(
-        _Both(*statuses), SimpleNamespace(), uuid.uuid4(), written_at=written
+        _Both(*statuses), SimpleNamespace(), uuid.uuid4(), projects_read_at=written
     )
     assert (answer.may_write, answer.knows_latest, answer.detail) == expected
 
 
 @pytest.mark.asyncio
-async def test_one_parse_rewrites_the_questions_at_most_once() -> None:
+async def test_a_paper_knows_only_the_projects_read_before_its_run_read_them() -> None:
     parsed = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
     hour = timedelta(hours=1)
 
@@ -74,14 +74,9 @@ async def test_one_parse_rewrites_the_questions_at_most_once() -> None:
         async def scalar(self, _query):
             return parsed
 
-    job = SimpleNamespace(role_classification="non_stem")
-    ask = lambda written, requested: gate.parsed_after(  # noqa: E731
-        _Parsed(), job, uuid.uuid4(), written, requested
-    )
-    assert await ask(parsed - hour, None)
-    assert await ask(parsed - hour, parsed - hour)
-    assert not await ask(parsed - hour, parsed + hour)
-    assert not await ask(parsed + hour, None)
+    assert await gate.parsed_after(_Parsed(), uuid.uuid4(), parsed - hour)
+    # The run after it read the projects later, so one parse rewrites once.
+    assert not await gate.parsed_after(_Parsed(), uuid.uuid4(), parsed + hour)
 
 
 def test_only_a_zip_may_be_uploaded() -> None:

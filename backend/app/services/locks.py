@@ -235,7 +235,7 @@ async def single_run(
 # logical inputs (the same namespace and subject); the holder releases it in a
 # `finally`. A worker killed mid-run cannot release, so the lease expires after
 # the longest worker timeout (900 s, `infra/modules/functions`), when that
-# worker is certainly gone.
+# worker is certainly gone, unless the caller's own run ends sooner and says so.
 
 LEASE_TTL_SECONDS = 900
 
@@ -244,14 +244,16 @@ def _lease_key(namespace: str, subject: str | uuid.UUID) -> str:
     return f"lease:{namespace}:{subject}"
 
 
-async def try_lease(namespace: str, subject: str | uuid.UUID) -> str | None:
+async def try_lease(
+    namespace: str, subject: str | uuid.UUID, *, seconds: int = LEASE_TTL_SECONDS
+) -> str | None:
     """The holder token when THIS caller now holds the lease, None when another
     run does. A store outage raises `KvUnavailable`: the run fails and retries
     rather than running unguarded."""
     from app.core import kv  # noqa: PLC0415
 
     token = uuid.uuid4().hex
-    if await kv.set_if_absent(_lease_key(namespace, subject), token, LEASE_TTL_SECONDS):
+    if await kv.set_if_absent(_lease_key(namespace, subject), token, seconds):
         return token
     logger.info("locks.lease_held namespace=%s subject=%s another run holds it", namespace, subject)
     return None
@@ -267,16 +269,18 @@ async def release_lease(namespace: str, subject: str | uuid.UUID, token: str) ->
         await kv.delete_if(_lease_key(namespace, subject), token)
     except kv.KvUnavailable:
         logger.warning(
-            "locks.lease_release_failed namespace=%s subject=%s it expires in %ds",
-            namespace, subject, LEASE_TTL_SECONDS,
+            "locks.lease_release_failed namespace=%s subject=%s it expires on its own",
+            namespace, subject,
         )
 
 
 @asynccontextmanager
-async def lease(namespace: str, subject: str | uuid.UUID) -> AsyncIterator[bool]:
+async def lease(
+    namespace: str, subject: str | uuid.UUID, *, seconds: int = LEASE_TTL_SECONDS
+) -> AsyncIterator[bool]:
     """`async with lease(...) as acquired:` and CHECK `acquired`, for the reason
     `single_run` gives. Released on exit, whatever the body did."""
-    token = await try_lease(namespace, subject)
+    token = await try_lease(namespace, subject, seconds=seconds)
     try:
         yield token is not None
     finally:
