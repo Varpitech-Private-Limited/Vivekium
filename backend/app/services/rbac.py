@@ -755,7 +755,8 @@ async def load_job_resource(
         await session.execute(
             text(
                 "SELECT j.id, j.tenant_id, j.lifecycle_state, j.department_id, "
-                "EXISTS (SELECT 1 FROM job_skill_snapshots s WHERE s.job_id = j.id) "
+                "EXISTS (SELECT 1 FROM job_skill_snapshots s WHERE s.job_id = j.id "
+                "AND s.source <> 'cycle') "
                 "AS skills_locked "
                 "FROM jobs j WHERE j.id = :jid"
             ),

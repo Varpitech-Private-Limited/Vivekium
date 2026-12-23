@@ -57,9 +57,8 @@ from typing import Any, Callable, Mapping, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import locks
+from app.services import evaluation_cycles, locks
 from app.services.assessment_contract import BUCKET_MUST_HAVE, BUCKET_NICE_TO_HAVE
-from app.services.leadership import context as leadership_context
 from app.services.yukti import answers, config, grounding, inputs, projects
 from app.services.yukti.grounding import GroundedJudgement
 
@@ -459,14 +458,11 @@ async def score_links(
 
     The profile paired with a link MUST be the one the link was made with;
     `inputs.candidate_input` refuses anything else.
+
+    EACH LINK IS READ IN ITS OWN CYCLE (`services/evaluation_cycles`): the one
+    it was first matched in, or the job's latest, which it joins when this
+    reading is written. A job with no cycle has nothing to be read against.
     """
-    # A leader may have written since the skills were saved; a no-op once a
-    # candidate has applied. Committed at once: it takes the job's SKILLS lock,
-    # which must not be held across the judge's model calls. Committed BEFORE it
-    # too: a matching run has already updated the jobs row, and an application
-    # takes SKILLS first and that row second.
-    await db.commit()
-    await leadership_context.refresh(db, job)
     await db.commit()
     held: dict[Any, str] = {}
     try:
@@ -495,21 +491,27 @@ async def _score_links(
     now = datetime.now(timezone.utc)
     model_id = llm_providers.model_for(config.TASK_TYPE)
     prompt_version = registry.version(config.PROMPT_NAME)
-    ctx = await inputs.job_context(db, job)
-    needs_by_ref = {need.ref: need for need in ctx.needs}
-    compensation = getattr(job, "compensation_json", None)
-
     unique: dict[uuid.UUID, tuple[Any, Any | None]] = {}
     for link, profile in pairs:
         unique.setdefault(link.id, (link, profile))
+    cycles = await evaluation_cycles.for_links(
+        db, job.id, {link.evaluation_cycle_id for link, _ in unique.values()}
+    )
+    contexts: dict[uuid.UUID, inputs.JobContext] = {}
+    for cycle in cycles.values():
+        if cycle is None:
+            raise ValueError(f"job {job.id} has no evaluation cycle to match against")
+        contexts[cycle.id] = await inputs.job_context(db, job, cycle)
 
-    ready: list[tuple[Any, inputs.CandidateInput]] = []
+    ready: dict[uuid.UUID, list[tuple[Any, inputs.CandidateInput]]] = {}
     for link, profile in unique.values():
         token = await locks.try_lease(locks.YUKTI_LINK, link.id)
         if token is None:
             summary.skipped_locked.append(link.id)
             continue
         held[link.id] = token
+        cycle = cycles[link.evaluation_cycle_id]
+        ctx = contexts[cycle.id]
         prepared = await inputs.candidate_input(db, ctx, link, profile)
         if isinstance(prepared, inputs.NotEvaluable):
             summary.outcomes[link.id] = failed_outcome(
@@ -521,44 +523,53 @@ async def _score_links(
                 prompt_version=prompt_version,
             )
             continue
-        ready.append((link, prepared))
+        ready.setdefault(cycle.id, []).append((link, prepared))
 
-    total = len(ready)
+    total = sum(len(group) for group in ready.values())
     done = 0
-    for start in range(0, total, config.BATCH_SIZE):
-        batch = ready[start : start + config.BATCH_SIZE]
-        results = await judge.judge_batch(db, ctx, [c for _, c in batch])
-        for link, candidate in batch:
-            result = results[candidate.link_id]
-            if isinstance(result, judge.JudgeFailure):
-                summary.outcomes[link.id] = failed_outcome(
+    by_id = {cycle.id: cycle for cycle in cycles.values() if cycle is not None}
+    for cycle_id, group in ready.items():
+        ctx = contexts[cycle_id]
+        needs_by_ref = {need.ref: need for need in ctx.needs}
+        compensation = evaluation_cycles.job_as_frozen(job, by_id[cycle_id]).compensation_json
+        for start in range(0, len(group), config.BATCH_SIZE):
+            batch = group[start : start + config.BATCH_SIZE]
+            results = await judge.judge_batch(db, ctx, [c for _, c in batch])
+            for link, candidate in batch:
+                result = results[candidate.link_id]
+                if isinstance(result, judge.JudgeFailure):
+                    summary.outcomes[link.id] = failed_outcome(
+                        ctx,
+                        link.id,
+                        candidate.profile_id,
+                        result.reason,
+                        model_id=model_id,
+                        prompt_version=prompt_version,
+                    )
+                    continue
+                grounded = projects.apply(
+                    grounding.ground(ctx.skills, needs_by_ref, result, candidate.resume_text),
+                    candidate.projects,
+                )
+                summary.outcomes[link.id] = outcome_from_judgement(
                     ctx,
-                    link.id,
-                    candidate.profile_id,
-                    result.reason,
+                    candidate,
+                    grounded,
+                    answers.words(getattr(link, "validation_json", None), compensation),
                     model_id=model_id,
                     prompt_version=prompt_version,
                 )
-                continue
-            grounded = projects.apply(
-                grounding.ground(ctx.skills, needs_by_ref, result, candidate.resume_text),
-                candidate.projects,
-            )
-            summary.outcomes[link.id] = outcome_from_judgement(
-                ctx,
-                candidate,
-                grounded,
-                answers.words(getattr(link, "validation_json", None), compensation),
-                model_id=model_id,
-                prompt_version=prompt_version,
-            )
-        done += len(batch)
-        if on_progress is not None:
-            on_progress(done, total)
+            done += len(batch)
+            if on_progress is not None:
+                on_progress(done, total)
 
     for link_id, outcome in summary.outcomes.items():
-        if not apply_outcome(unique[link_id][0], outcome, now=now):
+        link = unique[link_id][0]
+        if not apply_outcome(link, outcome, now=now):
             summary.kept_prior.append(link_id)
+        elif not outcome.is_transient_failure:
+            # A reading the model never finished has matched nobody yet.
+            evaluation_cycles.bind(link, cycles[link.evaluation_cycle_id])
 
     logger.info(
         "yukti.score_links job_id=%s scored=%d not_assessed=%d kept_prior=%d "

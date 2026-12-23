@@ -84,6 +84,11 @@ vi.mock("@/components/assessment-retention-panel", () => ({
 vi.mock("@/components/candidate-ranking-table", () => ({
   CandidateRankingTable: () => null,
 }));
+vi.mock("@/components/ai-matching", () => ({
+  AiMatchingPanel: ({ canRun }: { canRun: boolean }) => (
+    <section aria-label="AI Matching stub">{canRun ? "may run" : "reads only"}</section>
+  ),
+}));
 vi.mock("@/components/databank-upload", () => ({ DatabankUpload: () => null }));
 vi.mock("@/components/pipeline-status", () => ({ PipelineFunnel: () => null }));
 vi.mock("@/components/email-composition-modal", () => ({
@@ -264,6 +269,15 @@ describe("what this person may do on this job", () => {
     expect(screen.queryByRole("button", { name: "Close stub" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Renew stub" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Candidates" })).toBeNull();
+  });
+
+  it("shows what AI Matching needs to everybody on the job, and the run by permission", async () => {
+    await renderPage();
+    expect((await screen.findByRole("region", { name: "AI Matching stub" })).textContent).toBe("reads only");
+    cleanup();
+    fixtures.codes = [...fixtures.codes, "trigger_matching"];
+    await renderPage();
+    expect((await screen.findByRole("region", { name: "AI Matching stub" })).textContent).toBe("may run");
   });
 
   it.each(["/jobs/job-1", "/jobs/job-1/access"])(

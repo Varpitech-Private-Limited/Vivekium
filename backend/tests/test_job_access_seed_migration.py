@@ -65,6 +65,7 @@ def test_the_template_restates_the_code() -> None:
             for role in caps.CLIENT_ROLES
         }
         for capability in caps.PERMISSION_CATALOGUE
+        if capability != caps.COMPLETE_EVALUATION_INPUTS  # Seeded by 0166.
     }
     natural = {role.value: job_role for role, job_role in job_access.NATURAL_JOB_ROLE.items()}
     assert module.NATURAL.items() <= natural.items()

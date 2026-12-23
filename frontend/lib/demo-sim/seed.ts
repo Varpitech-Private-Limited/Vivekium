@@ -3,6 +3,7 @@
 // are the 90000 block, and nothing here is copied from a customer.
 import resume from "./resume.json";
 import { seedIntelligence } from "./seed-intelligence";
+import { seedCycles } from "./evaluation-inputs";
 import { WORKSPACE_PERSONAS, accessSeed, createWorkspaceSeed } from "./seed-workspace";
 import { hiringCandidates, hiringEmails, hiringJobs, hiringSeed, withAnswers, type AnalysisSettings, type HiringState } from "./seed-hiring";
 import { reportOf } from "@/lib/demo-backend/content/reports";
@@ -461,7 +462,7 @@ function withNorthwindSettings(hiring: HiringState, ago: (days: number, hours?: 
   for (const [jobId, analysis] of Object.entries(NORTHWIND_SETTINGS)) {
     const setup = hiring.setups[jobId];
     if (!setup) continue;
-    setup.analysis = structuredClone(analysis);
+    setup.analysis = { ...structuredClone(analysis), lockedBy: "Divya Sample" };
     // The job's level and the level in its V-HINT settings are one fact.
     setup.grade = analysis.grade;
     setup.reportingTo = REPORTING_TO[jobId] ?? setup.reportingTo;
@@ -657,7 +658,23 @@ export function createSeed(now: Date = new Date()): DemoState {
     { id: "cand-radhika", profile: { ...structuredClone(RADHIKA), resume: { fileName: "radhika-example-resume.pdf", updatedAt: daysAgo(24) } } },
     ...hiringCandidates(daysAgo),
   ];
+<<<<<<< HEAD
   return {
+=======
+  /** A seeded analysis obeys the same must-have rule as one the demo writes. One with a
+   * written analysis takes its grades from that analysis, which applied the rule itself. */
+  const graded = (applications: Application[]) =>
+    applications.map((item) => {
+      const { report: given, turns } = item.assessment;
+      const written = NARRATIVES[item.id];
+      if (written) return given ? { ...item, assessment: { ...item.assessment, report: narrativeReport(written) } } : item;
+      if (!given) return item;
+      const evidence = mustHaveEvidence(hiring.setups[item.jobId].skills.must, candidates.find((one) => one.id === item.candidateId)?.profile, turns);
+      return { ...item, assessment: { ...item.assessment, report: withMustHaves(given, evidence) } };
+    });
+
+  const state: DemoState = {
+>>>>>>> lane/readiness
     version: 2,
     ...createWorkspaceSeed(daysAgo),
     access: accessSeed(daysAgo),
@@ -755,4 +772,6 @@ export function createSeed(now: Date = new Date()): DemoState {
     ].map((item) => ({ ...item, given: true, history: [{ given: true, at: daysAgo(30) }] })),
     candidateSettings: { emailUpdates: true, keepProfile: true, confirmedAt: daysAgo(30) },
   };
+  // The Planning input was written again after Data Analyst and Operations Planner were matched.
+  return seedCycles(state, ["job-data", "job-ops"]);
 }

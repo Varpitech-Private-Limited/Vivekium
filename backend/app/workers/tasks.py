@@ -864,6 +864,25 @@ def run_matching(ctx: TaskContext, job_id: str):
 
 
 @task(
+    name="pickready.start_waiting_matching",
+    queue=Queue.WAITING_PERSON,
+    rls="tenant",
+    max_attempts=2,
+    backoff_seconds=5.0,
+)
+def start_waiting_matching(tenant_id: str):
+    """Start AI Matching on this company's published jobs that waited for an
+    evaluation input and have every one now. Sent after each input is saved
+    (`services/evaluation_readiness.wake`)."""
+    from app.services import evaluation_readiness
+
+    async def _task():
+        async with _tenant_worker_session(tenant_id) as session:
+            await evaluation_readiness.start_waiting(session, uuid.UUID(tenant_id))
+    _run(_task())
+
+
+@task(
     name="pickready.draft_job_skills",
     queue=Queue.WAITING_PERSON,
     rls="tenant",
@@ -978,8 +997,8 @@ def reconcile_job_setup():
     from app.models.job import SKILLS_DRAFT_DRAFTING, SKILLS_DRAFT_NOT_STARTED, Job
     from sqlalchemy import func
 
-    from app.models.job_skill_snapshot import JobSkillSnapshot
-    from app.services import skills
+    from app.models.job_skill_snapshot import SNAPSHOT_SOURCE_CYCLE, JobSkillSnapshot
+    from app.services import evaluation_readiness, skills
 
     #: Bounded per tick. Each selected job costs one dispatch here and at most
     #: one model call in its own invocation.
@@ -991,7 +1010,12 @@ def reconcile_job_setup():
                 select(JobCompetency.id).where(JobCompetency.job_id == Job.id).exists()
             )
             frozen = (
-                select(JobSkillSnapshot.id).where(JobSkillSnapshot.job_id == Job.id).exists()
+                select(JobSkillSnapshot.id)
+                .where(
+                    JobSkillSnapshot.job_id == Job.id,
+                    JobSkillSnapshot.source != SNAPSHOT_SOURCE_CYCLE,
+                )
+                .exists()
             )
             jobs = (
                 await session.execute(
@@ -1028,9 +1052,6 @@ def reconcile_job_setup():
                     .limit(BATCH)
                 )
             ).scalars().all()
-            if not jobs:
-                logger.debug("job_setup.reconcile_noop")
-                return
             queued = 0
             skipped: dict[str, int] = {}
             for job in jobs:
@@ -1062,6 +1083,10 @@ def reconcile_job_setup():
                 "job_setup.reconciled examined=%d queued=%d skipped=%s",
                 len(jobs), queued, skipped or "{}",
             )
+            # The other thing a job waits for: published, never matched, and an
+            # input completed by something that sent no wake (an invitation
+            # accepted, a policy changed).
+            await evaluation_readiness.start_waiting(session)
     _run(_task())
 
 
