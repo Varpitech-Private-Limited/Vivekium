@@ -26,8 +26,8 @@ GRADES = ("non_managerial", "managerial", "leadership", "cxo")
 # ── Question counts ──────────────────────────────────────────────────────────
 #
 # The per-grade ranges this section pinned were deleted on 2026-09-25: the
-# budget is one question per skill above the grade's floor, pinned in
-# `tests/test_question_budget_and_mix.py`.
+# paper holds exact counts per level, pinned in
+# `tests/test_assessment_paper_rules.py`.
 
 def test_the_standalone_technical_track_is_gone() -> None:
     """Draft v4 folded technical depth into the matrix's Must-have items.

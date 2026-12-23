@@ -1,7 +1,7 @@
 """The V-HINT Analysis version 4.0: four parameters, joining, stay, proctoring.
 
 Revision ID: 0168_vhint_report_4
-Revises: 0167_project_record
+Revises: 0166_evaluation_cycles
 
 1. `vhint_analyses.report_version` accepts `4.0`, the new default. Analyses
    written as 3.0 are immutable and keep their version.
@@ -21,7 +21,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0168_vhint_report_4"
-down_revision = "0167_project_record"
+down_revision = "0166_evaluation_cycles"
 branch_labels = None
 depends_on = None
 

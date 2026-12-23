@@ -336,6 +336,32 @@ async def _questions_for_job(
     )
 
 
+async def _bank_items_for_tenant(reader: StateReader, world: World, arg: str | None) -> Any:
+    return await reader.scalar(
+        "SELECT count(*) FROM question_bank_items WHERE tenant_id = :t", {"t": _tenant(world)}
+    )
+
+
+async def _cases_for_link(reader: StateReader, world: World, arg: str | None) -> Any:
+    return await reader.scalar(
+        "SELECT count(*) FROM assessment_cases WHERE job_candidate_link_id = :l", {"l": str(world.id("link"))}
+    )
+
+
+async def _conversation_mode(reader: StateReader, world: World, arg: str | None) -> Any:
+    return await reader.scalar(
+        "SELECT mode FROM assessment_conversations WHERE id = :c", {"c": str(world.id("conversation"))}
+    )
+
+
+async def _preparation_failed(reader: StateReader, world: World, arg: str | None) -> Any:
+    """Whether the run recorded a failure the candidate is told about."""
+    return await reader.scalar(
+        "SELECT questions_failed_at IS NOT NULL FROM assessment_conversations WHERE id = :c",
+        {"c": str(world.id("conversation"))},
+    )
+
+
 async def _conversation_status(
     reader: StateReader, world: World, arg: str | None
 ) -> Any:
@@ -653,6 +679,10 @@ _STATE: dict[str, StateProbe] = {
     "assessment_conversations.count_for_link": _conversations_for_link,
     "assessment_conversations.count_for_job": _conversations_for_job,
     "candidate_questions.count_for_job": _questions_for_job,
+    "assessment_cases.count_for_link": _cases_for_link,
+    "question_bank_items.count_for_tenant": _bank_items_for_tenant,
+    "assessment_conversations.mode": _conversation_mode,
+    "assessment_conversations.preparation_failed": _preparation_failed,
     "assessment_conversations.status": _conversation_status,
     "assessment_conversations.credit_event": _conversation_credit_event,
     "vhint_analyses.count_for_link": _analyses_for_link,

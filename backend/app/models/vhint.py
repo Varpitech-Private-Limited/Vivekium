@@ -67,6 +67,8 @@ class JobVHintSettings(Base, UUIDPKMixin, CreatedAtMixin):
     locked_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
+    #: The job role `locked_by` locked for, when nobody held it (migration 0166).
+    locked_on_behalf_of: Mapped[str | None] = mapped_column(String(24))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )

@@ -8,8 +8,8 @@ beside the proctoring gate.
 ONE CONSENT SINCE 2026-09-24 (Appendix B section 1: one assessment mode). The
 screen shows one agreement, `assessment_consent_text`, and beside it
 `STATEMENTS`: what that one tick also records and the Terms it names do not
-say (the session recording, the transcription of spoken answers, and the
-employer's download for this job only). Rows keep `assessment_mode =
+say (the session recording, and sharing the report and the video with the
+hiring team, download included: W-96). Rows keep `assessment_mode =
 'conversational'`, the one mode, so the column and its CHECK read every row
 ever written.
 
@@ -23,6 +23,8 @@ rather than whatever the settings say today.
 """
 from __future__ import annotations
 
+import hashlib
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -47,17 +49,59 @@ AGREEMENT_REQUIRED_DETAIL = (
 )
 
 
-#: What the assessment records and who sees it, as the code does it: the
-#: proctored session is recorded with sound (`services/proctoring`), the hiring
-#: team may play it (`api/videos.py`), and a spoken answer is transcribed.
-SESSION_TEXT = (
-    "My camera and microphone record the session, the employer can view the "
-    "recording and my reports, and any answer I speak is turned into text."
+#: What the assessment records: the proctored session, with sound.
+SESSION_TEXT = "My camera and microphone record the session."
+#: Who sees the result (W-96). Its version and digest are stamped on the row,
+#: so the row names what was shown.
+SHARING_TEXT = (
+    "My report and the video of the session are shared with the hiring team "
+    "for this job. They may view and download both, for this job only, and may "
+    "not use them for another job or purpose within the organisation without "
+    "my consent."
 )
-#: Shown beside the one tick. The second is the sentence whose version and
-#: digest `report_access.record_tick` stamps, so the row names what was shown.
-#: A change here moves `assessment_consent_version`.
-STATEMENTS: tuple[str, ...] = (SESSION_TEXT, report_access.TICK_TEXT)
+#: 1 covered downloading the report only; 2 covers the report and the video.
+SHARING_VERSION = 2
+#: Shown beside the one tick. A change here moves `assessment_consent_version`.
+STATEMENTS: tuple[str, ...] = (SESSION_TEXT, SHARING_TEXT)
+
+_ONE_TICK = "I agree to Vivekium's Terms of Service and Privacy Policy."
+#: What an assessment still in progress may have been agreed under, by
+#: `consent_version`: (text, statements). A candidate midway finishes the old
+#: assessment under the words they accepted (W-91). Goes with the old engine.
+_EARLIER_WORDINGS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "2026-12-11": (
+        "Before you begin the assessment, please understand and agree to the "
+        "following. Your camera and microphone record the whole session, audio "
+        "and video, while you answer. The recording is compressed and stored "
+        "securely, and only the hiring team for this role can view it. It is "
+        "deleted when the job closes. If you choose to speak an answer, your speech is "
+        "converted to text by an automated speech-to-text service (Amazon "
+        "Transcribe); only the text is kept, and that text is your final answer. "
+        "Vivekium collects what you submit during the assessment: your written "
+        "and spoken answers, your responses to multiple-choice, fill-in-the-blank "
+        "and coding questions, and session data such as timings and interaction "
+        "records. Copying and pasting are blocked, and every attempt is recorded. "
+        "Your answers are analyzed by AI as part of your evaluation and may be "
+        "included in the report the hiring team receives about your candidacy. "
+        "If you do not agree, you will not be able to take the assessment.",
+        (),
+    ),
+    "2026-12-21": (_ONE_TICK, ()),
+    "2026-12-21.2": (
+        _ONE_TICK,
+        (
+            "My camera and microphone record the session, the employer can view the "
+            "recording and my reports, and any answer I speak is turned into text.",
+            "The employer may download my reports for this job only. They may not use "
+            "them for another job or purpose within the organisation without my consent.",
+        ),
+    ),
+}
+#: Shown for a wording not held here, rather than words nobody agreed to.
+_EARLIER_UNKNOWN = "You accepted the consent terms when you started this assessment."
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -85,6 +129,34 @@ def terms_for() -> ConsentTerms:
         consent_version=settings.assessment_consent_version,
         privacy_policy_version=settings.assessment_privacy_policy_version,
         terms_version=settings.assessment_terms_version,
+    )
+
+
+def shown_terms(
+    conversation: AssessmentConversation, consent: AssessmentConsent | None
+) -> ConsentTerms:
+    """The terms this candidate's screen shows: the current ones before the
+    start, and after it the ones the assessment was started under."""
+    current = terms_for()
+    if (
+        conversation.started_at is None
+        or consent is None
+        or consent.consent_version == current.consent_version
+    ):
+        return current
+    if consent.consent_version not in _EARLIER_WORDINGS:
+        logger.error(
+            "consent.wording_not_held version=%s conversation_id=%s",
+            consent.consent_version, conversation.id,
+        )
+    text, statements = _EARLIER_WORDINGS.get(consent.consent_version, (_EARLIER_UNKNOWN, ()))
+    return ConsentTerms(
+        assessment_mode=consent.assessment_mode,
+        text=text,
+        statements=statements,
+        consent_version=consent.consent_version,
+        privacy_policy_version=consent.privacy_policy_version,
+        terms_version=consent.terms_version,
     )
 
 
@@ -119,6 +191,28 @@ async def require_consent(
     return consent
 
 
+def covers_sharing(consent: AssessmentConsent | None) -> bool:
+    """Whether the row is an agreement, still standing, to share the report and
+    the video with the hiring team."""
+    return (
+        consent is not None
+        and consent.report_download == report_access.CONSENTED
+        and (consent.report_download_version or 0) >= SHARING_VERSION
+    )
+
+
+async def require_sharing_consent(
+    session: AsyncSession, conversation: AssessmentConversation
+) -> AssessmentConsent:
+    """The consent a NEW assessment starts under, or a 409 (W-96)."""
+    consent = await require_consent(session, conversation)
+    if not covers_sharing(consent):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=CONSENT_REQUIRED_DETAIL
+        )
+    return consent
+
+
 async def record_consent(
     session: AsyncSession,
     conversation: AssessmentConversation,
@@ -131,15 +225,17 @@ async def record_consent(
     ONE TICK SINCE 2026-12-21 (owner, walkthrough line 1246). The single
     agreement to the Terms of Service and Privacy Policy is the whole consent:
     the per-item Stage B list and the separate download tick are gone. The
-    screen states beside the tick that the employer may download this job's
-    reports for this job only (`STATEMENTS`), so the agreement records the
-    download consent as "Consented" on the same row; after that it changes only through
+    screen states beside the tick that the hiring team may view and download
+    the report and the session video (`STATEMENTS`), so the agreement records
+    that consent on the same row; after that it changes only through
     `services/report_access` (the candidate's withdrawal, or the employer's
     request).
 
     Idempotent per conversation: accepting twice returns the original row,
     because the audit question is "did they consent, to which version, when",
-    and the first acceptance is the answer.
+    and the first acceptance is the answer. One exception, before the start
+    only: a row that does not cover sharing (an earlier wording, or withdrawn
+    since) takes the terms the candidate is agreeing to now.
 
     Only acceptance is recorded. A decline collects nothing and stores
     nothing; the caller simply does not start the assessment.
@@ -153,22 +249,27 @@ async def record_consent(
             detail=AGREEMENT_REQUIRED_DETAIL,
         )
     existing = await find_consent(session, conversation.id)
-    if existing is not None:
+    if existing is not None and (
+        conversation.started_at is not None or covers_sharing(existing)
+    ):
         return existing
     terms = terms_for()
-    consent = AssessmentConsent(
+    consent = existing or AssessmentConsent(
         tenant_id=conversation.tenant_id,
         candidate_id=candidate_id,
         conversation_id=conversation.id,
         job_candidate_link_id=conversation.job_candidate_link_id,
         assessment_mode=terms.assessment_mode,
         consent_status="granted",
-        consented_at=datetime.now(timezone.utc),
-        consent_version=terms.consent_version,
-        privacy_policy_version=terms.privacy_policy_version,
-        terms_version=terms.terms_version,
     )
-    report_access.record_tick(consent, consented=True)
+    consent.consented_at = datetime.now(timezone.utc)
+    consent.consent_version = terms.consent_version
+    consent.privacy_policy_version = terms.privacy_policy_version
+    consent.terms_version = terms.terms_version
+    consent.report_download = report_access.CONSENTED
+    consent.report_download_version = SHARING_VERSION
+    consent.report_download_digest = hashlib.sha256(SHARING_TEXT.encode("utf-8")).hexdigest()
+    consent.report_download_withdrawn_at = None
     session.add(consent)
     await session.flush()
     return consent

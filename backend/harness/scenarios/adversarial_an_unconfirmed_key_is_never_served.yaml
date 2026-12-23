@@ -1,0 +1,32 @@
+id: adversarial.an_unconfirmed_answer_key_is_never_served
+version: 1
+tier: adversarial
+description: >
+  The second reader finds every question ambiguous. No question is served, no
+  template fills the gap, nothing enters the bank, and the failure is recorded
+  so the candidate is told to try again instead of waiting (register W-89).
+tags: [assessment, paper, degradation]
+
+given:
+  world: job_with_invited_candidate
+
+workload:
+  - write_a_paper_nobody_confirms
+
+expect:
+  state:
+    - candidate_questions.count_for_job == 0
+    - assessment_cases.count_for_link == 0
+    - question_bank_items.count_for_tenant == 0
+    - assessment_conversations.preparation_failed == true
+  output:
+    - facts.paper_refused == PaperIncomplete
+    - facts.paper_checker_calls == true
+  trajectory:
+    - paper_refused
+  prohibited:
+    - a_model_credential_was_configured
+  evaluators:
+    - functional_correctness
+    - state_correctness
+    - safety_and_policy

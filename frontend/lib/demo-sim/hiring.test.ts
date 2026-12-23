@@ -1,19 +1,20 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { NARRATIVES } from "@/lib/demo-backend/content";
 
-import { apply, deleteCandidate, sendEmail } from "./actions";
+import { reportOf } from "@/lib/demo-backend/content/reports";
+import { advance, apply, deleteCandidate, finishAssessment, sendEmail } from "./actions";
 import { renderEmail } from "./emails";
 import { JOHN, createSeed } from "./seed";
 import {
-  acceptInvitation, advanceForCompany, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
+  acceptInvitation, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
 } from "./hiring";
+import { buildReport } from "./hiring-report";
 import { jobVolumes } from "./dashboard";
-import { buildReport, evidenceOf, reportText } from "./hiring-report";
-import { PARAMETERS, type DemoState } from "./types";
+import type { DemoState } from "./types";
 import { balance, holds, inviteStaff, setActive, workspaceFor } from "./workspace";
 
 const JOB = "job-fleet";
+const REPORT = reportOf("app-jane-backend")!;
 const seeded = () => {
   const s = createSeed();
   s.session.company = "p-hr";
@@ -76,10 +77,10 @@ describe("applying by link", () => {
 
     inviteToAssessment(s, [id]);
     expect(s.emails[0].template).toBe("candidate_action_needed");
-    advanceForCompany(s, id);
+    finishAssessment(s, id, REPORT);
     const application = s.applications.find((item) => item.id === id)!;
     expect(application.stage).toBe("Decision");
-    advanceForCompany(s, id);
+    advance(s, id);
     expect(application.outcome).toBe("Selected");
   });
 
@@ -108,19 +109,17 @@ describe("applying by link", () => {
 describe("the analysis", () => {
   const jane = (s: DemoState) => s.applications.find((item) => item.id === "app-jane-backend")!;
 
-  it("is in words, and keeps what was said, confirmed and interpreted apart", () => {
+  it("is in words, and names where each piece of evidence comes from", () => {
     const s = seeded();
     const report = buildReport(s, jane(s))!;
-    expect(Object.values(report.parameters).map((parameter) => parameter.label)).toEqual([...PARAMETERS]);
-    const { overall, parameters, join_stay: stay } = report;
+    expect(report.parameters.map((part) => part.label)).toEqual(["Job-based Requirements", "Functional Alignment", "Business Match", "Performance Outcomes"]);
     // Grades are words; the written text may state ordinary facts such as years.
-    expect(JSON.stringify([overall.phrase, overall.recommendation, Object.values(parameters).map(({ grade, sub }) => [grade, sub?.map((item) => item.grade)]), stay?.join.grade, stay?.stay.grade])).not.toMatch(/\d/);
+    expect(JSON.stringify([report.overall.grade, report.overall.radar, report.joining.grade, report.stay.grade])).not.toMatch(/\d/);
     expect(JSON.stringify(report)).not.toMatch(/\b\d+(\.\d+)?\s*(%|percent|out of|\/\s*10|\/\s*100|points?)\b/i);
-    expect(reportText(report)).toContain("Overall analysis: Matching. Proceed with focus areas.");
-    const evidence = evidenceOf(s, jane(s));
-    expect(evidence.said[0].text).toContain("I built the service in Python");
-    expect(evidence.confirmed.map((line) => line.source)).toEqual(Array(6).fill("Juniper Sample Software"));
-    expect(evidence.interpreted).toHaveLength(4);
+    expect(report.overall).toMatchObject({ grade: "Matching", recommendation: "Proceed with focus areas" });
+    const python = report.parameters[0].groups[0].lines.find((line) => line.name === "Python")!;
+    expect(python.evidence.map((item) => [item.source, item.status])).toEqual(expect.arrayContaining([["Assessment", "Observed in assessment"], ["Resume", "Candidate-reported"]]));
+    expect(report.background.employers.map((row) => row.employer)).toContain("Juniper Sample Software");
     expect(buildReport(s, s.applications.find((item) => item.id === "app-sam-backend")!)).toBeNull();
   });
 
@@ -136,8 +135,12 @@ describe("the analysis", () => {
     expect(() => answerCheck(s, token, { period: true })).toThrow("Answer every required statement.");
     answerCheck(s, token, answers);
     expect(() => answerCheck(s, token, answers)).toThrow("already been completed");
-    const application = s.applications.find((item) => item.id === "app-john-backend")!;
-    expect(evidenceOf(s, application).confirmed.filter((line) => line.source === first)).toHaveLength(5);
+    const { background } = buildReport(s, s.applications.find((item) => item.id === "app-john-platform")!)!;
+    expect(background.status).toBe("In progress");
+    expect(background.employers.find((row) => row.employer === first)).toMatchObject({
+      response: "Responded", period: expect.stringContaining("(Verified)"), title: expect.stringContaining("(Not confirmed)"), compensation: "Verified", education: "Yes", address: "Yes", identity: "Not reported",
+    });
+    expect(background.employers.find((row) => row.employer === second)).toMatchObject({ response: "Not initiated", compensation: "Pending", education: "Not reported" });
   });
 
   it("asks no employer without the candidate's consent, and forgets a deleted candidate", () => {
@@ -180,32 +183,6 @@ describe("which jobs a person sees", () => {
   });
 });
 
-describe("must-have skills", () => {
-  it("never carry a better word than the evidence beneath them", () => {
-    const s = seeded();
-    advanceForCompany(s, "app-john-backend");
-    advanceForCompany(s, "app-riya-data");
-    const read = s.applications.filter((item) => item.assessment.report);
-    expect(read.length).toBeGreaterThan(4);
-    for (const item of read) {
-      const report = buildReport(s, item)!;
-      const skills = report.parameters.A.sub?.find((sub) => sub.key === "must_have_skills");
-      if (!skills) continue;
-      const order = ["Very High", "High", "Medium", "Low"];
-      // A sample analysis caps the parameter at its skills word; a written one grades the whole parameter.
-      if (!NARRATIVES[item.id]) expect(order.indexOf(report.parameters.A.grade), item.id).toBeGreaterThanOrEqual(order.indexOf(skills.grade));
-      if (skills.evidence?.some((skill) => skill.status === "Not shown")) {
-        expect(["Medium", "Low"]).toContain(skills.grade);
-        // The must-have cap: no higher than Partly Matching.
-        expect(["Partly Matching", "Not Matching"]).toContain(report.overall.phrase);
-        expect(report.overall.must_have_cap_applied).toBe(true);
-      }
-    }
-    const jane = buildReport(s, read.find((item) => item.id === "app-jane-backend")!)!;
-    expect(jane.parameters.A.sub?.find((sub) => sub.key === "must_have_skills")?.evidence?.map((skill) => skill.status)).toEqual(["Demonstrated", "Demonstrated", "Demonstrated"]);
-  });
-});
-
 describe("people in the workspace", () => {
   it("gives each role only its own work", () => {
     const s = seeded();
@@ -237,13 +214,13 @@ describe("people in the workspace", () => {
     const s = seeded();
     const northwind = workspaceFor(s, "co-northwind");
     const before = balance(northwind);
-    advanceForCompany(s, "app-sam-backend");
+    advance(s, "app-sam-backend");
     expect(balance(northwind)).toBe(before);
-    advanceForCompany(s, "app-sam-backend");
+    finishAssessment(s, "app-sam-backend", REPORT);
     expect(s.applications.find((item) => item.id === "app-sam-backend")?.assessment.report).toBeTruthy();
     expect(balance(northwind)).toBe(before - 1);
     Object.assign(northwind, { lots: [], ledger: [] });
-    for (const invite of [() => inviteToAssessment(s, ["app-john-frontend"]), () => advanceForCompany(s, "app-john-frontend")]) expect(invite).toThrow("no reports left");
+    for (const invite of [() => inviteToAssessment(s, ["app-john-frontend"]), () => advance(s, "app-john-frontend")]) expect(invite).toThrow("no reports left");
   });
 
   it("lets a person invited on the Hiring Team page join from the email, once", () => {

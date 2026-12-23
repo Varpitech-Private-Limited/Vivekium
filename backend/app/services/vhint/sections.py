@@ -112,7 +112,7 @@ def job_brief(job: Any, tenant: Any, settings: Any, level: str) -> dict[str, Any
     return {
         "employer": tenant.name if tenant is not None else COMPANY,
         "title": job.title,
-        "level": level,
+        "grade_level": level,
         "location": place or (str(location) if location else None),
         "reporting_line": str(brief["reporting_to"]) if brief.get("reporting_to") else None,
         "compensation": pay,

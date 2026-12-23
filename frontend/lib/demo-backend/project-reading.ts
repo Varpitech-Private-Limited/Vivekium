@@ -120,6 +120,16 @@ export function hiringEvidence(rows: ProjectRow[]) {
   };
 }
 
+/** Why an assessment waits for the projects (services/projects/gate.py), in
+ *  its words, or null when it may go ahead. */
+export function projectsHold(rows: ProjectRow[]): string | null {
+  const statuses = rows.map((row) => projectOut(row).status);
+  if (statuses.some((status) => status.startsWith("failed"))) {
+    return "A project you added could not be read. Open My Profile, then retry or remove that project, and start the assessment again.";
+  }
+  return statuses.some((status) => status === "submitted" || status === "processing") ? "Your project is still being read" : null;
+}
+
 // ── What a reading holds ────────────────────────────────────────────────────
 
 const UPLOADED = "The project was uploaded as files, which carry no history of who did the work.";
@@ -279,15 +289,24 @@ const SAMPLES: Record<string, ProjectUnderstood> = {
     technologies: ["Excel"],
     findings: [
       found("Document", ["Daily dispatch", "Weekly stock count"], "internship-report.docx", null, "documentation"),
-      found("Spreadsheet columns", ["Date", "Route", "Cases", "Short"], "dispatch-tracker.xlsx", "sheet Dispatch", "data"),
+      found("Spreadsheet columns", ["Dispatch", "Date", "Route", "Cases", "Short"], "dispatch-tracker.xlsx", "sheet 1", "data"),
     ],
   }),
   "Weekly reconciliation sheet": record({
     summary: "Compares counted stock with the system and names the cause of each difference.",
     technologies: ["Excel"],
     findings: [
-      found("Spreadsheet formulas", ["SUMIFS", "XLOOKUP"], "reconciliation.xlsx", "sheet Week"),
-      found("Spreadsheet columns", ["Item", "Counted", "System", "Difference", "Cause"], "reconciliation.xlsx", "sheet Week", "data"),
+      found("Spreadsheet formulas", ["SUMIFS", "XLOOKUP"], "reconciliation.xlsx", null),
+      found("Spreadsheet columns", ["Week", "Item", "Counted", "System", "Difference", "Cause"], "reconciliation.xlsx", "sheet 1", "data"),
+    ],
+  }),
+  "Bus delay dashboard": record({
+    summary: "Shows which city bus routes run late, by hour and by day.",
+    technologies: ["Excel", "SQL"],
+    findings: [
+      found("SQL queries", ["late_trips", "routes"], "queries/late_trips.sql", "line 1"),
+      found("Spreadsheet formulas", ["COUNTIFS", "AVERAGEIFS"], "dashboard.xlsx", "sheet Summary"),
+      found("Written notes", ["Where the data comes from"], "notes.md", "line 1", "documentation"),
     ],
   }),
 };
@@ -303,7 +322,7 @@ const JOHNS: Pick<ProjectRow, "name" | "description" | "repository_url" | "failu
       technologies: ["AWS", "GitHub Actions", "Terraform"],
       findings: [
         found("Cloud infrastructure written as code", ["aws_ecs_cluster", "aws_ecs_service", "aws_lb"], "infra/main.tf", "line 1", "infrastructure"),
-        found("Continuous integration workflow", ["plan", "deploy", "rollback"], ".github/workflows/deploy.yml", null, "infrastructure"),
+        found("Continuous integration workflow", ["plan", "deploy", "rollback"], ".github/workflows/release.yml", null, "infrastructure"),
         found("Project README", ["What this is", "What I would change"], "README.md", "line 1", "documentation"),
       ],
       read_from: "Read from the public repository at commit 4be1d07a92.",

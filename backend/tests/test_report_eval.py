@@ -51,7 +51,7 @@ async def test_the_eval_actually_exercises_the_agents() -> None:
         "no_numbers_to_a_client",
         "radar_has_no_visible_numbers",
         "culture_competency_refused",
-        "question_counts_by_grade",
+        "question_counts_by_level",
         "unanswered_is_not_matching",
         "probe_anchors",
         "no_report_reuse",

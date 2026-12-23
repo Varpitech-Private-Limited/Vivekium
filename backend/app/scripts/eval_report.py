@@ -42,8 +42,9 @@ from dataclasses import dataclass, field
 from app.services import functional_assessment as fa
 from app.services import vhint_view
 from app.services.siddhi import remarks as siddhi_remarks
-from app.services.assessment_questions import budget as question_budget
+from app.services.assessment_paper import blueprint as paper_blueprint
 from app.services import matching, ppi
+from app.services.vhint.spec import JOB_GRADES
 from app.services.yukti import ranking
 from app.services.rating import (
     GRADE_HIGHLY,
@@ -403,47 +404,17 @@ def _measure_culture_is_refused() -> Result:
     return result
 
 
-def _measure_question_counts_by_grade() -> Result:
-    """How many questions: ONE PER SKILL IN THE CONTRACT, never fewer than the
-    grade's floor (Appendix B, PLAN-p3 WP2).
-
-    SUPERSEDES the per-grade RANGE this measured until the stage 2 integration
-    (Master Directive Part 3 section 6: 12 to 18 non-managerial up to 18 to 25
-    CXO, resolved from the matrix size). Phase 3 WP2 replaced it with the
-    count-based budget in `assessment_questions.budget`: with at most five
-    skills per bucket a job asks 8 to 15 questions, and every skill is asked.
-    The measurement moved with the rule rather than being deleted, because a
-    budget that silently drops below the floor, or below one question per
-    skill, changes what a real candidate is asked.
-    """
-    result = Result("question_counts_by_grade")
-    #: The floors `core/config.py` ships (`assessment_question_floor_*`).
-    expected_floor = {
-        "non_managerial": 10,
-        "managerial": 10,
-        "leadership": 10,
-        "cxo": 8,
-    }
-    for grade, floor in expected_floor.items():
-        actual = question_budget.question_floor(grade)
-        result.record(actual == floor, f"{grade}: floor {actual}, expected {floor}")
-    # One per skill above the floor, the floor below it: both ends, because a
-    # silent clamp in either direction changes how long somebody sits in an
-    # interview. Fifteen is the most a saved contract can hold (three buckets
-    # of at most five).
-    for grade, floor in expected_floor.items():
-        for skills in (0, 1, floor, 15):
-            budget = question_budget.question_budget(grade, skills)
-            result.record(
-                budget == max(skills, floor),
-                f"{grade} gave {budget} questions for {skills} skills, "
-                f"expected {max(skills, floor)}",
-            )
-    # A grade nobody recognises must not silently produce zero questions.
-    result.record(
-        question_budget.question_budget(None, 0) > 0,
-        "an unknown grade produced no questions",
-    )
+def _measure_question_counts_by_level() -> Result:
+    """What a paper holds (W-89, design section 2): exact counts per level and
+    field. A count that drifts changes what a real candidate is asked."""
+    result = Result("question_counts_by_level")
+    early_it, early, senior = (15, 13, 2), (15, 15, 0), (10, 20, 0)
+    for level in JOB_GRADES:
+        for is_it in (True, False):
+            expected = senior if level not in paper_blueprint.EARLY_LEVELS else early_it if is_it else early
+            held = paper_blueprint.blueprint_for(level, is_it=is_it)
+            actual = (held.conceptual, held.case_study, held.coding)
+            result.record(actual == expected, f"{level}: {actual}, expected {expected}")
     return result
 
 
@@ -509,7 +480,7 @@ async def run() -> list[Result]:
         _measure_no_numbers_reach_a_client(),
         _measure_radar_carries_no_numbers(),
         _measure_culture_is_refused(),
-        _measure_question_counts_by_grade(),
+        _measure_question_counts_by_level(),
         _measure_unanswered_grades_not_matching(),
         _measure_probe_selection(),
         _measure_report_reuse_is_retired(),

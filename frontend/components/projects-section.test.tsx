@@ -53,7 +53,7 @@ const UNDERSTOOD = {
   domains: [],
   technologies: ["Excel"],
   findings: [
-    { kind: "implementation", statement: "Spreadsheet formulas", names: ["NPV", "IRR"], path: "model.xlsx", location: "sheet Cash flow" },
+    { kind: "implementation", statement: "Spreadsheet formulas", names: ["NPV", "IRR"], path: "model.xlsx", location: "sheet 1" },
   ],
   read_from: "Read from the uploaded files.",
   coverage: "Some of the files were read. The rest are listed with the reason.",

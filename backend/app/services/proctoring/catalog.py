@@ -175,6 +175,9 @@ _ENTRIES: tuple[EventSpec, ...] = (
     EventSpec("AI_TEXT_SIGNAL", PATH_C, GROUP_ANSWERS, client_emittable=False),
     EventSpec("SESSION_QUALITY_DEGRADED", PATH_C, GROUP_SYSTEM, client_emittable=True),
     EventSpec("MONITORING_INTERRUPTED", PATH_C, GROUP_SYSTEM, client_emittable=False),
+    # Coding text that came with no typing timings (`behaviour.py`): a gap in
+    # the monitoring, so it is stated with the other gaps and never a finding.
+    EventSpec("TYPING_TIMINGS_MISSING", PATH_C, GROUP_SYSTEM, client_emittable=False),
     EventSpec("INTEGRITY_CHECK_WARNING", PATH_C, GROUP_SYSTEM, client_emittable=True),
     EventSpec("CAMERA_STREAM_INTERRUPTED", PATH_C, GROUP_CAMERA, client_emittable=True),
     EventSpec("MIC_STREAM_INTERRUPTED", PATH_C, GROUP_AUDIO, client_emittable=True),

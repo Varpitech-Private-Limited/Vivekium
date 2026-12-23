@@ -16,13 +16,8 @@ WHAT CHANGED, IN ONE PLACE
   answer is replaced by what the server holds.
 - NO EDITING. The answer-edit route is deleted; past exchanges come back
   read-only on every response.
-- THE FIRST START re-checks credit, binds the conversation to the frozen
-  contract in the same transaction that stamps `started_at`
-  (`assessment_contract.lock_contract`: since CONTRACT v10 the job was frozen
-  at its first genuine application, and the start is the idempotent backstop
-  that freezes only a job whose first application predated its saved skills)
-  and logs the `stage=vaada` digest; questions written against a different
-  contract are regenerated before anything is asked.
+- ONLY WHAT IS ALREADY STARTED (W-89). A conversation is resumed and finished
+  here; preparing and starting a new assessment is `api/assessment_paper.py`.
 - SPOKEN ANSWERS, transcribed server-side with the clock paused, and final.
 - Work about a committed row is dispatched AFTER the commit.
 """
@@ -33,7 +28,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -47,7 +42,7 @@ from app.api.deps import (
 from app.core.config import get_settings
 from app.models.assessment import AssessmentConversation, CandidateQuestion
 from app.models.candidate import JobCandidateLink
-from app.models.dual_mode import MODE_CONVERSATIONAL
+from app.models.dual_mode import MODE_CONVERSATIONAL, MODE_PAPER, AssessmentConsent
 from app.models.job import Job
 from app.models.tenant import Tenant
 from app.models.vhint import JoinStayAnswers
@@ -72,7 +67,6 @@ from app.schemas.assessment_conversation import (
     HistoryEntryOut,
     InvitationResolveOut,
     JoinStayAnswerIn,
-    PreparationOut,
     TurnOut,
     VoiceAnswerOut,
     VoiceUploadLinkIn,
@@ -83,23 +77,17 @@ from app.schemas.assessments import QuestionOut
 from app.schemas.proctoring import TerminationOut
 from app.services import (
     assessment_consent,
-    assessment_contract,
     assessment_invite,
     candidate_identity,
     cost_telemetry,
-    entitlements,
-    hiring_pipeline,
     job_posting,
-    locks,
     object_storage,
 )
 from app.services.assessment_conversation import pauses, timers, turns
 from app.services.assessment_formats import types as question_types
-from app.services.leadership import context as leadership_context
 # PROCTORING IS MANDATORY (proctoring-spec-doc.md, principle P4). The gate is
 # this module's only import-time dependency on the proctoring package, so the
 # scoring isolation the package promises stays visible in the import graph.
-from app.services.projects import gate as project_gate
 from app.services.proctoring import gate as proctoring_gate
 from app.services.rate_limit import rate_limit
 # The sanctioned media package: a spoken answer is stored and transcribed
@@ -113,20 +101,13 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-STATUS_PREPARING = "preparing"
 STATUS_PAUSED = "paused"
-PREPARING_LABEL = "Preparing your assessment"
 
 NOT_INVITED_DETAIL = (
     "This assessment is not open to you yet. The hiring team invites "
     "candidates individually, and you will be emailed if they invite you."
 )
-#: What a candidate reads when the employer's credit cannot pay for a NEW
-#: assessment. It names no billing term: the balance is the employer's
-#: business, and the employer sees the refusal on their own screens.
-#: The candidate's refusal at a start the employer's credits cannot cover.
-#: Worded once, in `services/entitlements`.
-START_CREDIT_DETAIL = entitlements.START_ASSESSMENT_DETAIL
+PAPER_DETAIL = "Open this assessment from its own page to begin or continue it."
 RETIRED_MODE_DETAIL = (
     "This assessment was begun as a video interview, which is no longer "
     "offered, so it cannot continue here. Please contact the hiring team."
@@ -277,7 +258,9 @@ async def resolve_invitation(
 
     # Already submitted wins over the window: a candidate who finished on the
     # last day should be shown their submission, not told the job has closed.
-    if conversation is not None and conversation.completed_at is not None:
+    if conversation is not None and (
+        conversation.completed_at is not None or conversation.submit_reason is not None
+    ):
         return _invite_out(
             "completed",
             redirect_to=f"/portal/applications?application={link.id}",
@@ -405,162 +388,14 @@ async def _candidate_conversation(
 
 
 def _refuse_retired_mode(conversation: AssessmentConversation) -> None:
-    """A session BEGUN in the retired video interview mode cannot continue as a
-    conversation: its records belong to the other mode. Migration 0123 moved
-    every unstarted one; a started one can only be a row from before it."""
+    """A paper is answered on its own routes. A session BEGUN in the retired
+    video interview mode cannot continue as a conversation: its records
+    belong to the other mode. Migration 0123 moved every unstarted one; a
+    started one can only be a row from before it."""
+    if conversation.mode == MODE_PAPER:
+        raise HTTPException(status_code=409, detail=PAPER_DETAIL)
     if conversation.mode != MODE_CONVERSATIONAL:
         raise HTTPException(status_code=409, detail=RETIRED_MODE_DETAIL)
-
-
-#: The least time between a failed preparation and the next dispatch.
-RETRY_GAP_SECONDS = 60
-
-
-def _request_generation(
-    session: AsyncSession,
-    conversation: AssessmentConversation,
-    link: JobCandidateLink,
-    *,
-    now: datetime,
-    force: bool,
-) -> None:
-    """Ask for this candidate's questions, AFTER the commit, at most once per
-    `assessment_question_redispatch_seconds` unless `force`.
-
-    Generation is a Fargate task, and a repeated start must not start another
-    each time. A FAILED preparation (`_preparation_failed`) is always asked
-    again: that is the candidate's "Try again".
-    """
-    last = conversation.questions_requested_at
-    window = get_settings().assessment_question_redispatch_seconds
-    failed = _preparation_failed(conversation, now)
-    if not force and not failed and last is not None and (now - last).total_seconds() < window:
-        return
-    # A retry after a failure waits RETRY_GAP_SECONDS from the failure: every
-    # dispatch is a paid model run, and "Try again" pressed repeatedly must not
-    # become one run per rate-limited start call.
-    failed_at = conversation.questions_failed_at
-    if not force and failed_at is not None and (now - failed_at).total_seconds() < RETRY_GAP_SECONDS:
-        return
-    conversation.questions_requested_at = now
-    conversation.questions_failed_at = None
-    dispatch_after_commit(session, "pickready.generate_candidate_questions", args=[str(link.id)])
-
-
-def _preparation_failed(conversation: AssessmentConversation, now: datetime) -> bool:
-    """Whether the last request for questions has ended without them: the run
-    recorded a failure, or nothing came back inside the redispatch window (a
-    lost dispatch or a killed worker writes no failure, so the window is what
-    makes that terminal too). Asked only while no question exists."""
-    if conversation.questions_failed_at is not None:
-        return True
-    last = conversation.questions_requested_at
-    window = get_settings().assessment_question_redispatch_seconds
-    return last is not None and (now - last).total_seconds() >= window
-
-
-async def _regenerate(
-    session: AsyncSession,
-    conversation: AssessmentConversation,
-    link: JobCandidateLink,
-    *,
-    now: datetime,
-    paced: bool = False,
-) -> None:
-    """Throw away questions written against a contract that is not the one
-    this start would lock, and ask for them again.
-
-    SAFE BECAUSE NOTHING HAS BEEN ASKED: this runs only while `started_at` is
-    NULL, so there is no answer, no transcript and no turn. A NULL digest
-    counts as a mismatch, which is what catches a question set generated
-    before the digest existed (or for an application that was never invited
-    under the current skills).
-
-    Only a STAMPED mismatch re-dispatches at once: those questions were
-    written against another contract, so the skills really changed. An
-    UNSTAMPED set waits out the redispatch window like any other request,
-    because a generator that stopped stamping would otherwise be sent again
-    on every poll of this route, one Fargate task each time.
-    """
-    stamped = conversation.questions_contract_digest is not None
-    await session.execute(
-        delete(CandidateQuestion).where(CandidateQuestion.job_candidate_link_id == link.id)
-    )
-    conversation.next_question_index = 0
-    conversation.pending_prompt = None
-    conversation.pending_question_key = None
-    conversation.pending_domain = None
-    conversation.pending_kind = None
-    conversation.delivered_prompt = None
-    conversation.reasks_used = 0
-    conversation.follow_ups_used = 0
-    conversation.questions_contract_digest = None
-    conversation.questions_contract_version = None
-    conversation.composition_json = None
-    await session.flush()
-    logger.info(
-        "assessment_start.questions_regenerated conversation_id=%s stamped=%s",
-        conversation.id, stamped,
-    )
-    _request_generation(session, conversation, link, now=now, force=stamped and not paced)
-
-
-async def _lock_and_start(
-    session: AsyncSession,
-    job: Job,
-    link: JobCandidateLink,
-    conversation: AssessmentConversation,
-    *,
-    now: datetime,
-) -> bool:
-    """Lock the contract and stamp the start, or regenerate. Returns whether
-    the conversation started.
-
-    Under the SKILLS advisory lock a skills edit also takes, so the contract
-    read here is the contract `lock_contract` binds: the comparison and the
-    binding cannot be split by an edit. The digest the questions carry is
-    compared with it BEFORE binding, so a start that has to regenerate binds
-    nothing. Normally the job is frozen already (CONTRACT v10: at the first
-    genuine application) and this binds the existing snapshot.
-    """
-    await locks.advisory_xact_lock(session, locks.SKILLS, job.id)
-    # Before the comparison: binding refreshes it too, and questions must never
-    # be bound to leadership input they were not written against.
-    await leadership_context.refresh(session, job)
-    current = await assessment_contract.load_contract(session, job.id)
-    if conversation.questions_contract_digest != current.digest:
-        await _regenerate(session, conversation, link, now=now)
-        return False
-    try:
-        contract = await assessment_contract.lock_contract(session, job.id, conversation.id)
-    except assessment_contract.ContractNotReady as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    conversation.started_at = now
-    await session.flush()
-    if hiring_pipeline.can_transition(link.status, hiring_pipeline.ASSESSMENT_IN_PROGRESS):
-        await hiring_pipeline.apply_transition(
-            session,
-            link_id=link.id,
-            tenant_id=link.tenant_id,
-            target=hiring_pipeline.ASSESSMENT_IN_PROGRESS,
-        )
-    # VAADA'S HALF OF THE DIGEST PAIR. Miti logs `stage=miti` over the same
-    # bound snapshot at grading, and a test proves the two are identical.
-    assessment_contract.log_digest(assessment_contract.STAGE_VAADA, conversation.id, contract)
-    return True
-
-
-def _preparing(
-    conversation: AssessmentConversation, label: str = PREPARING_LABEL
-) -> ConversationOut:
-    return ConversationOut(
-        conversation_id=conversation.id,
-        status=STATUS_PREPARING,
-        prompt=None,
-        progress_label=label,
-        answered_questions=0,
-        total_questions=0,
-    )
 
 
 async def _view(
@@ -693,19 +528,18 @@ async def start_conversation(
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ConversationOut:
-    """Open the assessment, or come back to it.
+    """Come back to a conversation already STARTED. A new assessment is a paper
+    (`api/assessment_paper.py`).
 
-    In order: the invitation (the row IS the invitation), proctoring, the one
-    mode, consent; on the FIRST start the credit re-check, then questions
-    (missing: `preparing`, dispatched after the commit), then the contract
-    (lock and stamp `started_at` in one transaction, or regenerate when the
-    questions were written against a different contract). A turn that expired
-    while the candidate was away is submitted by the server; the first turn is
-    opened once. A reload returns the SAME turn and the SAME clock.
+    In order: the invitation (the row IS the invitation), proctoring, the mode,
+    consent. A turn that expired while the candidate was away is submitted by
+    the server. A reload returns the SAME turn and the SAME clock.
     """
     tally = cost_telemetry.begin()
     link, job = await _candidate_link(session, user, link_id)
     conversation = await _invited_conversation(session, link, lock=True)
+    if conversation.started_at is None or conversation.mode == MODE_PAPER:
+        raise HTTPException(status_code=409, detail=PAPER_DETAIL)
     now = datetime.now(timezone.utc)
     ended = await _ended_by_device_grace(session, conversation, now=now)
     if ended is not None:
@@ -714,46 +548,7 @@ async def start_conversation(
     _refuse_retired_mode(conversation)
     await assessment_consent.require_consent(session, conversation)
 
-    if conversation.started_at is None:
-        # A running conversation always finishes; a NEW one must be payable.
-        refused = await entitlements.restriction_reason(
-            session,
-            job.tenant_id,
-            entitlements.ACTION_START_ASSESSMENT,
-            role_classification=job.role_classification,
-            starting_conversation_id=conversation.id,
-        )
-        if refused is not None:
-            logger.warning(
-                "assessment_start.refused_credit tenant_id=%s job_id=%s link_id=%s",
-                job.tenant_id, job.id, link.id,
-            )
-            raise HTTPException(status_code=402, detail=refused)
-
-    if conversation.started_at is None:
-        # S-30: the projects given are parsed before anything starts.
-        waiting = await project_gate.waiting_on(session, job, link.candidate_id)
-        if waiting == project_gate.FAILED:
-            raise HTTPException(status_code=409, detail=project_gate.FAILED_DETAIL)
-        if waiting == project_gate.READING:
-            return _preparing(conversation, project_gate.READING_LABEL)
-
     rows = await turns.conversation_prompts(session, job, link)
-    if not rows:
-        _request_generation(session, conversation, link, now=now, force=False)
-        return _preparing(conversation)
-    if conversation.started_at is None:
-        if await project_gate.parsed_after(
-            session, job, link.candidate_id, min(question.created_at for *_, question in rows),
-            conversation.questions_requested_at,
-        ):
-            # Paced: a candidate can cause a parse at will (retry), so it never
-            # skips the redispatch window.
-            await _regenerate(session, conversation, link, now=now, paced=True)
-            return _preparing(conversation)
-        if not await _lock_and_start(session, job, link, conversation, now=now):
-            return _preparing(conversation)
-
     ctx = turns.TurnContext(
         session=session, job=job, link=link, conversation=conversation,
         prompts=turns.as_prompts(rows), proctoring_session=proctoring_session,
@@ -771,49 +566,6 @@ async def start_conversation(
         await turns.open_turn(session, conversation, ctx.prompts)
     await _flush_cost(ctx, tally)
     return await _view(ctx)
-
-
-PREPARATION_FAILED_DETAIL = (
-    "We could not prepare your assessment. Please try again in a few minutes."
-)
-
-
-# The browser polls THIS while its questions are written, never the start: the
-# start is a rate-limited write, and polling it every few seconds locked a
-# candidate out with 429s on 2026-12-20. Reads only, with its own ceiling.
-@router.get(
-    "/conversations/links/{link_id}/preparation",
-    response_model=PreparationOut,
-    dependencies=[Depends(rate_limit("assessment_preparation", limit=120, window=60))],
-)
-async def preparation_status(
-    link_id: uuid.UUID,
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> PreparationOut:
-    """Whether this candidate's assessment is ready to start, still being
-    prepared, or failed to prepare."""
-    link, job = await _candidate_link(session, user, link_id)
-    conversation = await _invited_conversation(session, link, lock=False)
-    if conversation.started_at is not None:
-        return PreparationOut(status="ready")
-    written = (
-        await session.execute(
-            select(CandidateQuestion.id)
-            .where(CandidateQuestion.job_candidate_link_id == link.id)
-            .limit(1)
-        )
-    ).first()
-    if written is not None:
-        return PreparationOut(status="ready")
-    if await project_gate.waiting_on(session, job, link.candidate_id) == project_gate.READING:
-        return PreparationOut(status="preparing", message=project_gate.READING_LABEL)
-    if _preparation_failed(conversation, datetime.now(timezone.utc)):
-        return PreparationOut(status="failed", message=PREPARATION_FAILED_DETAIL)
-    if conversation.questions_requested_at is None:
-        # Nothing has been asked for yet: the start asks.
-        return PreparationOut(status="ready")
-    return PreparationOut(status="preparing", message=PREPARING_LABEL)
 
 
 @router.post(
@@ -1210,13 +962,18 @@ async def acknowledge_voice_failure(
 # There is one assessment mode and one consent text.
 
 
-def _consent_state(consent: object | None) -> ConsentStateOut:
+def _consent_state(
+    consent: AssessmentConsent | None, conversation: AssessmentConversation
+) -> ConsentStateOut:
     from app.services import report_access  # noqa: PLC0415
 
-    terms = assessment_consent.terms_for()
-    choice = getattr(consent, "report_download", None)
+    terms = assessment_consent.shown_terms(conversation, consent)
+    choice = consent.report_download if consent is not None else None
     return ConsentStateOut(
-        consented=consent is not None,
+        # Before the start an earlier wording is asked again (W-96).
+        consented=consent is not None and (
+            conversation.started_at is not None or assessment_consent.covers_sharing(consent)
+        ),
         report_download=report_access.CONSENT_WORDS.get(choice or ""),
         consent=ConsentTermsOut(
             text=terms.text,
@@ -1234,12 +991,12 @@ async def get_assessment_consent(
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ConsentStateOut:
-    """The consent terms exactly as the server will stamp them, and whether
-    this session has accepted them (spec 3.2: the wording is configuration, so
+    """The consent terms exactly as the server will stamp them (after the
+    start, as it stamped them), and whether this session has accepted them (spec 3.2: the wording is configuration, so
     the client renders what it is given and holds no copy of its own)."""
     _link, _job, conversation = await _candidate_conversation(session, user, link_id)
     consent = await assessment_consent.find_consent(session, conversation.id)
-    return _consent_state(consent)
+    return _consent_state(consent, conversation)
 
 
 @router.post("/conversations/links/{link_id}/consent", response_model=ConsentStateOut)
@@ -1259,7 +1016,7 @@ async def accept_assessment_consent(
         candidate_id=link.candidate_id,
         agreed=body.agreed,
     )
-    return _consent_state(consent)
+    return _consent_state(consent, conversation)
 
 
 # ── Join and Stay: the candidate's questions (spec section 18.4, V-56) ───────
@@ -1287,9 +1044,9 @@ def _join_stay_state(
         "questions": join_stay.questions(),
         "answers": dict(row.answers_json or {}) if row is not None else {},
         "finished": finished,
-        # Never a hard gate: once the first turn is open the candidate is
-        # never interrupted (build decision 1).
-        "due": not finished and not conversation.turn_seq,
+        # Never a hard gate: once the clock runs the candidate is never
+        # interrupted (build decision 1).
+        "due": not finished and conversation.started_at is None,
     }
 
 

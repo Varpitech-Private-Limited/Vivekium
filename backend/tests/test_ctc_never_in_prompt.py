@@ -111,30 +111,22 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "tests/test_leadership_draft.py::test_the_leadership_draft_carries_no_compensation",
     ),
     # ── Phase 3 / 4: the assessment ─────────────────────────────────────────
-    "app/services/assessment_questions/generate.py::_write_prose.execute": Builder(
-        "Phase 3 WP2 (redacted at the stage 2 integration)",
-        "resume passages and parsed fields, redacted; the skills and role summary",
+    "app/services/assessment_paper/writing.py::_call": Builder(
+        "W-89 assessment paper",
+        "the job, its outcomes and leadership input; for a personal situation "
+        "the resume and project evidence; for the check, the written questions",
         CANARY,
-        "_write_prose redacts the resume text and summary; _resume_excerpt strips compensation keys",
+        "PaperInputs.for_writer and screen.prepare redact every free text",
     ),
     "app/services/coding_assessment/review.py::review_code_quality.execute": Builder(
         "Phase 4 WP-4B2",
         "the coding question, the candidate's program and its test outcome words",
         REVIEWED,
     ),
-    "app/services/assessment_formats/generation.py::anchor_evidence.execute": Builder(
-        "Phase 3", "the resume, its summary and project evidence, each redacted", CANARY,
-        "test_the_evidence_anchoring_prompt_carries_no_compensation",
-    ),
-    "app/services/assessment_formats/generation.py::write_structured.execute": Builder(
-        "Phase 3 / Phase 4", "the role summary and resume excerpt, each redacted", CANARY,
-        "test_the_structured_question_prompt_carries_no_compensation",
-    ),
-    "app/services/assessment_formats/coding_generation.py::write_coding_question.execute": Builder(
-        "Phase 4 WP-4B1",
-        "job title, grade, experience band, Sutra's role summary and one skill",
-        CANARY,
-        "build_messages is the one place the request is assembled; no compensation, JD or resume field",
+    "app/services/assessment_paper/coding_review.py::review.execute": Builder(
+        "W-89 the assessment paper",
+        "the coding question, its reviewer notes and the candidate's program",
+        REVIEWED,
     ),
     "app/services/ppi_interview.py::write_question.execute": Builder(
         "Phase 3", "JD markdown, resume, anchor and recent turns, each redacted", CANARY,
@@ -363,7 +355,7 @@ class CapturingRouter:
 def as_read(sent: str) -> str:
     """A request as a model reads it. Some builders send JSON with every
     character outside ASCII escaped; an escape hides nothing from a model."""
-    return screen.plain(re.sub(r"\\+u([0-9a-f]{4})", lambda m: chr(int(m.group(1), 16)), sent))
+    return screen.forms(re.sub(r"\\+u([0-9a-f]{4})", lambda m: chr(int(m.group(1), 16)), sent))[1]
 
 
 def _leaked(sent: str) -> list[str]:
@@ -406,6 +398,8 @@ def _yukti_answer(task_type: str, messages: list[dict]) -> str:
 
 
 async def _seed_yukti_world() -> tuple[fx.World, uuid.UUID]:
+    from tests import evaluation_fixtures
+
     w = await fx.seed(
         skills=[
             ("must_have", "Kafka stream processing", True, "sutra", None, "Ran Kafka in production."),
@@ -454,6 +448,7 @@ async def _seed_yukti_world() -> tuple[fx.World, uuid.UUID]:
                         "v": json.dumps(VALIDATION),
                     },
                 )
+    await evaluation_fixtures.freeze(w.job)
     return w, link
 
 
@@ -677,89 +672,32 @@ def test_the_sutra_payload_carries_no_compensation() -> None:
 
 
 @every_disguise
-def test_the_coding_question_request_carries_no_compensation() -> None:
-    """`write_coding_question.execute` sends exactly `build_messages`, which
-    is pure, so the canary runs the builder itself over a job whose
-    compensation and JD carry the sentinel. The role summary is Sutra's
-    output, written from the redacted `sutra._payload` canaried above."""
+async def test_the_paper_requests_carry_no_compensation(monkeypatch) -> None:
+    """Both writers' requests, for every kind of question, with the sentinel in
+    every free text they read, as a caller that forgot to redact would hold it."""
     from app.services.assessment_contract import ContractSkill
-    from app.services.assessment_formats import coding_generation as gen
-    from app.services.code_execution import limits
+    from app.services.assessment_paper import blueprint, inputs, verify, writing
 
-    languages = ["python"]
-    messages = gen.build_messages(
-        job=_job_namespace(),
-        skill=ContractSkill(
-            id=uuid.uuid4(),
-            name="Log analysis and incident triage",
-            bucket="must_have",
-            priority=1,
-            evidence_line="Has traced a production incident from logs to its root cause.",
-        ),
-        role_summary="Keeps the payments platform running and leads its incident response.",
-        grade="managerial",
-        languages=languages,
-        reference_language="python",
-        limits={key: limits.for_language(key) for key in languages},
+    skills = tuple(
+        ContractSkill(id=uuid.uuid4(), name=f"Skill {bucket}", bucket=bucket, priority=1, evidence_line="Has run it.")
+        for bucket in ("must_have", "behavioural")
+    )
+    job = inputs.PaperInputs(
+        contract=SimpleNamespace(role_summary=RESUME_WITH_PAY), title="Senior Data Engineer", level="Junior",
+        level_inferred=False, is_it=True, role_family="data", job_description=JD_WITH_PAY,
+        outcomes=(RESUME_WITH_PAY,), leadership=({"from": "Department head", "text": RESUME_WITH_PAY},),
+    )
+    personal = inputs.personal_context(
+        parsed={}, resume_text=RESUME_WITH_PAY, project_evidence=RESUME_WITH_PAY, passages=(RESUME_WITH_PAY,),
+        project_names=(), degraded=(),
     )
     router = CapturingRouter(lambda task, messages: "{}")
-    router.sent.append(messages)
-    _assert_no_pay(router)
-
-
-@every_disguise
-async def test_the_prose_question_request_carries_no_compensation(monkeypatch) -> None:
-    """`_write_prose.execute` sends the request `_write_prose` assembles; the
-    canary hands it a resume and a summary carrying the sentinel, as a caller
-    that forgot to redact would."""
-    from app.services.assessment_questions import generate
-
-    competency = uuid.uuid4()
-    router = CapturingRouter(lambda task, messages: "{}")
     _install(monkeypatch, router)
-    await generate._write_prose(
-        None,
-        job=SimpleNamespace(title="Senior Data Engineer"),
-        contract=SimpleNamespace(grade="managerial", role_summary="Runs the data platform."),
-        slots=[
-            SimpleNamespace(
-                index=0, category="must_have", skill_name="Kafka", competency_id=competency
-            )
-        ],
-        skills={competency: SimpleNamespace(evidence_line="Has run Kafka in production.")},
-        resume_excerpt=RESUME_WITH_PAY,
-        resume_text=RESUME_WITH_PAY,
-        project_evidence="",
-    )
-    _assert_no_pay(router)
-
-
-# The five call sites that were once registered PENDING (TEST-01 / AI-13). Each
-# runs the real builder with the pay lines in every input it reads.
-
-
-@every_disguise
-async def test_the_evidence_anchoring_prompt_carries_no_compensation(monkeypatch) -> None:
-    from tests import test_assessment_formats_generation as gen
-
-    router = CapturingRouter(lambda task, messages: json.dumps({"questions": []}))
-    _install(monkeypatch, router)
-    await gen._anchor(gen._slots(1), resume=RESUME_WITH_PAY)
-    _assert_no_pay(router)
-    assert "Owned the Kafka ingestion pipeline" in router.text()
-
-
-@every_disguise
-async def test_the_structured_question_prompt_carries_no_compensation(monkeypatch) -> None:
-    from app.services.assessment_formats import generation, types
-    from tests import test_assessment_formats_generation as gen
-
-    router = CapturingRouter(lambda task, messages: "{}")
-    _install(monkeypatch, router)
-    await generation.write_structured(
-        None, job=gen._job(), skill=gen._skill(), role_summary=gen.ROLE_SUMMARY,
-        slot=gen._structured_slot(types.MCQ_SINGLE), resume_excerpt=RESUME_WITH_PAY,
-    )
+    units = verify.units_of(blueprint.plan(blueprint.blueprint_for("Junior", is_it=True), skills))
+    for unit in units:
+        await writing.write(
+            None, [unit], job, personal if unit.personal else None, revisions={}, avoid=[], longest=(), seconds=60
+        )
     _assert_no_pay(router)
     assert "Owned the Kafka ingestion pipeline" in router.text()
 

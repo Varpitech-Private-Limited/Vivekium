@@ -166,6 +166,7 @@ function PausedProbe() {
     <>
       <p>The first question</p>
       <p data-testid="bridge-paused">{bridge.paused ? "held" : "running"}</p>
+      <button onClick={() => bridge.onConversationEnded("completed")}>Hand in</button>
     </>
   );
 }
@@ -239,6 +240,8 @@ describe("consent", () => {
     fireEvent.click(screen.getByRole("button", { name: CONSENT_RETRY }));
     expect(await screen.findByText(RULES[0])).toBeTruthy();
     expect(fetchClientConfig).toHaveBeenCalledTimes(2);
+    // An assessment begun before the paper keeps its own rules, so each ask names it.
+    expect(fetchClientConfig).toHaveBeenLastCalledWith("link-1");
   });
 
   it("does not reach the assessment or the devices until the explicit action", async () => {
@@ -304,6 +307,13 @@ describe("the running session", () => {
     await startSession();
     expect(screen.getByText("Monitoring active")).toBeTruthy();
     expect(screen.getByText("No warnings so far")).toBeTruthy();
+  });
+
+  it("stops saying it monitors once the assessment is over and the camera is released", async () => {
+    await startSession();
+    fireEvent.click(screen.getByRole("button", { name: "Hand in" }));
+    await vi.waitFor(() => expect(screen.queryByText("Monitoring active")).toBeNull());
+    expect(screen.getByText("The first question")).toBeTruthy();
   });
 
   it("blocks on the server's warning message and updates the indicator to its count", async () => {

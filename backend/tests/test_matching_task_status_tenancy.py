@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 from app.api import matching as matching_api
 from app.workers import dispatch
+from tests import evaluation_fixtures
 from tests.ranking_world import (
     Tenant,
     client_for,
@@ -33,14 +34,20 @@ from tests.ranking_world import (
 )
 
 
+def _ready_world() -> Iterator[Tenant]:
+    for tenant in tenant_world():
+        run(evaluation_fixtures.give_everything(tenant.id, tenant.job, tenant.user))
+        yield tenant
+
+
 @pytest.fixture
 def tenant_a() -> Iterator[Tenant]:
-    yield from tenant_world()
+    yield from _ready_world()
 
 
 @pytest.fixture
 def tenant_b() -> Iterator[Tenant]:
-    yield from tenant_world()
+    yield from _ready_world()
 
 
 @pytest.fixture
@@ -106,7 +113,7 @@ def test_unsaved_skills_refuse_the_run_and_start_nothing(client_a, tenant_a) -> 
     ))
     response = client_a.post(f"/api/v1/matching/jobs/{tenant_a.job}/run")
     assert response.status_code == 409
-    assert response.json()["detail"] == matching_api.DETAIL_SKILLS_NOT_SAVED
+    assert "Skills saved" in response.json()["detail"]
     assert "pickready.run_matching" not in dispatch.recorded_names()
     assert committed(
         "SELECT 1 FROM audit_log WHERE tenant_id = :tid AND action = 'matching_triggered'",

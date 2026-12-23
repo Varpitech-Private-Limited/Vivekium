@@ -2,6 +2,8 @@
 
 // The one thing the demo adds to the product's pages: a strip that says the
 // data is invented, who you are viewing as, and how to switch or start again.
+// It takes its own room at the bottom of the window (`--demo-bar` in
+// globals.css) and lies under dialogs and menus, so it covers none of them.
 import * as React from "react";
 import Link from "next/link";
 import { Mail, RotateCcw, Users } from "lucide-react";
@@ -14,20 +16,31 @@ export function DemoBar() {
   const who = signedIn();
   const persona = state.personas.find((item) => item.id === who?.personaId);
   const link =
-    "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current";
+    "inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current";
+  // On a phone the links are their icons, so the person and the role fit whole.
+  const label = "sr-only md:not-sr-only";
   return (
     <div
       role="note"
-      className="fixed bottom-2 left-1/2 z-[60] flex w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-0.5 rounded-full bg-navy-600 px-2 text-xs text-white shadow-lg dark:bg-white dark:text-black"
+      data-demo-bar
+      className="fixed inset-x-0 bottom-0 z-[45] flex h-[var(--demo-bar)] items-center justify-center gap-0.5 bg-navy-600 px-2 text-xs text-white dark:bg-white dark:text-black"
     >
-      <span className="truncate px-2">
-        Demo with sample data{persona ? `: ${persona.name}, ${persona.role}` : ""}
-      </span>
+      <p className="min-w-0 flex-1 px-1 leading-4 md:flex-none md:px-2">
+        <span className="md:hidden">Demo data</span>
+        <span className="hidden md:inline">Demo with sample data</span>
+        {persona ? (
+          <>
+            <span>: {persona.name}</span>
+            <span className="hidden md:inline">, </span>
+            <span className="block md:inline">{persona.role}</span>
+          </>
+        ) : null}
+      </p>
       <Link className={link} href="/" onClick={() => signOut()}>
-        <Users className="h-3.5 w-3.5" aria-hidden="true" /> Switch person
+        <Users className="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" /> <span className={label}>Switch person</span>
       </Link>
       <Link className={link} href="/demo-sim/emails">
-        <Mail className="h-3.5 w-3.5" aria-hidden="true" /> Emails
+        <Mail className="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" /> <span className={label}>Emails</span>
       </Link>
       <button
         type="button"
@@ -39,7 +52,7 @@ export function DemoBar() {
           window.location.assign("/");
         }}
       >
-        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Reset
+        <RotateCcw className="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" /> <span className={label}>Reset</span>
       </button>
     </div>
   );

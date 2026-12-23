@@ -282,6 +282,8 @@ def _system_sentences(events: list[EventView], ps_quality: str) -> list[str]:
     # read as an all-clear for a period the monitoring was blind.
     if any(e.event_type == "INTEGRITY_CHECK_WARNING" for e in events):
         sentences.append(phrasing.MONITORING_COMPONENT_STOPPED)
+    if any(e.event_type == "TYPING_TIMINGS_MISSING" for e in events):
+        sentences.append(phrasing.TYPING_NOT_RECORDED)
     return sentences
 
 

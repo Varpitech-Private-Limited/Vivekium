@@ -43,7 +43,7 @@ export function MonitoringIndicator({
 }) {
   return (
     <div
-      className="fixed bottom-4 right-4 z-40 flex items-center gap-2 border border-border bg-surface px-3 py-2 text-xs shadow-card"
+      className="fixed bottom-[calc(1rem+var(--demo-bar,0px))] right-4 z-40 flex items-center gap-2 border border-border bg-surface px-3 py-2 text-xs shadow-card"
       role="status"
       aria-live="polite"
     >

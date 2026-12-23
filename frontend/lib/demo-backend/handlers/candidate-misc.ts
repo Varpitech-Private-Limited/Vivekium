@@ -139,7 +139,7 @@ function teamApplication(linkId: string): Application {
 /** A drawn sample session, captioned as one, for every seeded candidate who
  *  finished: no real person appears in it. */
 const SAMPLE_VIDEO = "/demo/assessment-session.mp4";
-const SAMPLE_SECONDS = 16;
+const SAMPLE_SECONDS = 17;
 
 /** The recording in the server's words (services/assessment_video_access.py).
  *  The candidates list and the player both read it from here. */

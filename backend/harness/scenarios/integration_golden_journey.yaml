@@ -52,6 +52,7 @@ expect:
     - posting_previewed
     - job_published
     - applied
+    - inputs_completed
     - matched
     - invited
     - questions_written

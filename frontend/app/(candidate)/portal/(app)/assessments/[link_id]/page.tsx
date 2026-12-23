@@ -1,16 +1,15 @@
 "use client";
 
-// The assessment page: one consent screen, then the proctoring shell around
-// the assessment (Appendix B section 1: one mode).
+// The assessment page: one consent screen, then what stands before the paper
+// (Appendix B section 1: one mode).
 //
 // There is no mode choice. Every candidate ticks the one agreement to the
-// Terms of Service and Privacy Policy, is offered the optional Join and Stay questions (V-56),
-// and only then does the proctoring shell take over (the
-// server's rules and the agreement to them, the system check, the monitoring
-// session) before the assessment mounts: consent, rules, system check,
-// questions, in that order. A session already consented to goes straight
-// back into the assessment, so a reload mid-assessment never re-asks a
-// settled question.
+// Terms of Service and Privacy Policy, is asked once about projects when the
+// profile has none, is offered the optional Join and Stay questions (V-56),
+// and only then does the paper open (`PaperGate`): prepared first, then the
+// proctoring shell with its rules and system check, then the questions. A
+// session already consented to goes straight back into the paper, so a reload
+// never re-asks a settled question.
 //
 // The server enforces every gate this page renders: a hand-crafted request
 // that skips a step meets the same 409 the screens prevent.
@@ -20,16 +19,29 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { AssessmentConsentScreen } from "@/components/assessment/assessment-consent-screen";
-import { AssessmentConversation } from "@/components/assessment/assessment-conversation";
 import { JoinStayStep, type JoinStay } from "@/components/assessment/join-stay-step";
+import { PaperGate } from "@/components/assessment/paper-gate";
+import {
+  closeProjectPrompt,
+  openProjectPrompt,
+  ProjectPrompt,
+  projectPromptDue,
+} from "@/components/assessment/project-prompt";
 import { BrandLoader } from "@/components/brand";
-import { ProctoringShell } from "@/components/proctoring/proctoring-shell";
 import { ErrorState } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
 import type { AssessmentConsentState } from "@/lib/types";
 
-type Step = "loading" | "load_failed" | "consent" | "join_check" | "join_stay" | "assessment";
+type Step =
+  | "loading"
+  | "load_failed"
+  | "consent"
+  | "project_check"
+  | "projects"
+  | "join_check"
+  | "join_stay"
+  | "assessment";
 
 export default function AssessmentPage() {
   const { link_id: linkId } = useParams<{ link_id: string }>();
@@ -45,7 +57,7 @@ export default function AssessmentPage() {
       .then((loaded) => {
         if (cancelled) return;
         setState(loaded);
-        setStep(loaded.consented ? "join_check" : "consent");
+        setStep(loaded.consented ? "project_check" : "consent");
       })
       .catch((loadError: unknown) => {
         if (cancelled) return;
@@ -69,8 +81,10 @@ export default function AssessmentPage() {
           { agreed: true }
         );
         setState(updated);
-        if (updated.consented) setStep("join_check");
-        else setError("Your agreement was not recorded. Please try again.");
+        if (updated.consented) {
+          openProjectPrompt(linkId);
+          setStep("project_check");
+        } else setError("Your agreement was not recorded. Please try again.");
       } catch (acceptError: unknown) {
         setError(
           acceptError instanceof Error
@@ -83,6 +97,19 @@ export default function AssessmentPage() {
     },
     [linkId]
   );
+
+  React.useEffect(() => {
+    if (step !== "project_check") return;
+    let cancelled = false;
+    void projectPromptDue(linkId).then((due) => {
+      if (cancelled) return;
+      if (!due) closeProjectPrompt(linkId);
+      setStep(due ? "projects" : "join_check");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [step, linkId]);
 
   React.useEffect(() => {
     if (step !== "join_check") return;
@@ -104,7 +131,7 @@ export default function AssessmentPage() {
     };
   }, [step, linkId]);
 
-  if (step === "loading" || step === "join_check") {
+  if (step === "loading" || step === "project_check" || step === "join_check") {
     return <BrandLoader label="Loading your assessment" />;
   }
 
@@ -137,13 +164,20 @@ export default function AssessmentPage() {
     );
   }
 
+  if (step === "projects") {
+    return (
+      <ProjectPrompt
+        onContinue={() => {
+          closeProjectPrompt(linkId);
+          setStep("join_check");
+        }}
+      />
+    );
+  }
+
   if (step === "join_stay" && joinStay) {
     return <JoinStayStep linkId={linkId} data={joinStay} onDone={() => setStep("assessment")} />;
   }
 
-  return (
-    <ProctoringShell linkId={linkId}>
-      <AssessmentConversation linkId={linkId} />
-    </ProctoringShell>
-  );
+  return <PaperGate linkId={linkId} />;
 }

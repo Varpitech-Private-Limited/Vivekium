@@ -194,7 +194,7 @@ def test_a_grade_word_and_a_recommendation_the_database_knows() -> None:
     source = path.read_text(encoding="utf-8")
     for word in (*rating.GRADES, spec.NOT_ASSESSED):
         assert word in source, word
-    assert module.down_revision == "0167_project_record"
+    assert module.down_revision == "0166_evaluation_cycles"
 
 
 def test_the_retired_report_parts_are_gone() -> None:

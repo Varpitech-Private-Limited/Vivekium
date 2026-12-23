@@ -101,9 +101,7 @@ CODE_SOURCE_MAX_CHARS = 20_000
 #: characters. Equal to the default `code_execution_max_output_chars`.
 CODING_OUTPUT_EXCERPT_MAX_CHARS = 4_000
 
-#: The database's ceiling on hidden tests per question. The configured range
-#: (`coding_hidden_tests_min/max`) sits inside it; the settings validator
-#: refuses a maximum above this.
+#: The database's ceiling on hidden tests per question.
 HIDDEN_TESTS_MAX = 30
 
 # ── coding_runs.status ───────────────────────────────────────────────────────

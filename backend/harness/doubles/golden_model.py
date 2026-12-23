@@ -38,6 +38,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
+from harness.doubles import paper_model
 from harness.doubles.vhint_model import Model as VHintModel
 
 __all__ = ["GoldenModel", "UnscriptedTask"]
@@ -185,138 +186,15 @@ def _yukti(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
 
 # ── Question writing ─────────────────────────────────────────────────────────
 
-#: The prose angles, cycled by slot index, so every slot's question is distinct
-#: and names the skill the slot was placed on.
-_PROSE_ANGLES: tuple[str, ...] = (
-    "Walk me through a settlement problem where {skill} decided the outcome. What did you do yourself, and why?",
-    "Tell me about a time your approach to {skill} failed in production. What did you change afterwards?",
-    "Describe the hardest trade off you made involving {skill}, and how you knew it was the right call.",
-    "How would you explain your way of working with {skill} to a new engineer on the settlement team?",
-    "Give me a concrete example of {skill} under deadline pressure, including what you decided first.",
-    "What would you do differently about {skill} if you rebuilt the reconciliation service today?",
-    "Tell me about a disagreement over {skill} with a colleague and how it was settled.",
-    "Describe how you checked that your work on {skill} was correct before it reached production.",
-    "Which part of {skill} do you find hardest to teach, and how do you teach it anyway?",
-    "Tell me about a decision involving {skill} that you would defend to a regulator.",
-    "Describe a time {skill} saved an incident from getting worse. What did you notice first?",
-    "How do you decide when your work on {skill} is good enough to ship?",
-    "Walk me through the last design review where {skill} was the main topic.",
-    "Tell me about feedback you received on {skill} and what you changed because of it.",
-    "Describe a shortcut involving {skill} that you refused to take, and why.",
-)
-
-#: The sub types an anchored evidence question may carry.
-_SUB_TYPES = (
-    "project_deep_dive",
-    "decision_justification",
-    "claim_substantiation",
-    "failure_trade_off",
-    "scope_clarification",
-)
-
-
-def _questions(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
-    request = _user_payload(messages)
-    slots = request.get("slots") if isinstance(request, Mapping) else None
-    if not isinstance(slots, list) or not slots:
-        raise UnscriptedTask("question_generation was asked for no slots")
-    if len(slots) > len(_PROSE_ANGLES):
-        raise UnscriptedTask(f"question_generation was asked for {len(slots)} slots")
-    return {
-        "questions": [
-            {
-                "index": slot["index"],
-                "prompt": _PROSE_ANGLES[position].format(skill=slot["skill"]),
-            }
-            for position, slot in enumerate(slots)
-        ]
-    }
-
-
-def _resume_sentences(text: str, *, minimum: int = 20) -> list[str]:
-    """Whole sentences of the resume the request carried, verbatim, so an
-    anchor passes the product's own word-for-word check."""
-    found = [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text or "")]
-    return [part for part in found if len(part) >= minimum]
-
-
-def _anchored(request: Mapping[str, Any]) -> Any:
-    sentences = _resume_sentences(str(request.get("candidate_resume") or ""))
-    slots = list(request.get("slots") or [])
-    if len(slots) > len(sentences):
-        raise UnscriptedTask(
-            f"evidence anchoring asked for {len(slots)} anchors and the resume "
-            f"holds {len(sentences)} quotable sentences"
-        )
-    return {
-        "questions": [
-            {
-                "index": slot["index"],
-                "prompt": (
-                    f"Your resume says: {sentences[position]} Take me through what "
-                    f"{slot['skill']} demanded of you there and what you decided."
-                ),
-                "resume_anchor": sentences[position],
-                "sub_type": str(slot.get("suggested_sub_type") or _SUB_TYPES[position % len(_SUB_TYPES)]),
-                "anchor_source": "resume",
-            }
-            for position, slot in enumerate(slots)
-        ]
-    }
-
-
 #: The objective answer keys. The candidate in `harness.golden_journey`
 #: answers with exactly these.
 MCQ_CORRECT = "b"
 FILL_BLANK_ANSWER = "debit"
 
 
-def _mcq_single() -> Any:
-    return {
-        "prompt": "Which control catches a settlement file that was applied to the ledger twice?",
-        "payload": {
-            "options": [
-                {"id": "a", "text": "Comparing the file total with the bank's closing balance"},
-                {"id": MCQ_CORRECT, "text": "An idempotency key on each settlement file, checked before posting"},
-                {"id": "c", "text": "Retrying the posting job until it stops raising errors"},
-                {"id": "d", "text": "Sorting the entries by value date before posting them"},
-            ],
-            "correct_option_id": MCQ_CORRECT,
-        },
-        "misconceptions": {
-            "a": "Believes a matching total proves each entry was posted exactly once.",
-            "c": "Treats retrying until quiet as the same thing as idempotent posting.",
-            "d": "Confuses ordering the entries with detecting a duplicated file.",
-        },
-    }
-
-
-def _fill_blank() -> Any:
-    return {
-        "prompt": "Complete the sentence.",
-        "payload": {
-            "template": "In double entry bookkeeping every ___ is matched by an equal and opposite credit.",
-            "blanks": [{"index": 0, "accepted": [FILL_BLANK_ANSWER], "case_sensitive": False}],
-        },
-    }
-
-
-def _composition(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
-    """`format_composition` serves two writers: the evidence anchoring batch
-    (its request carries the slots) and one objective question (its system
-    prompt names the format). Told apart by what the request carries, and
-    refused when it is neither of the two formats the journey serves."""
-    request = _user_payload(messages)
-    if isinstance(request, Mapping) and isinstance(request.get("slots"), list):
-        return _anchored(request)
-    system = next(
-        (str(m.get("content") or "") for m in messages if m.get("role") == "system"), ""
-    )
-    if "fill-in-the-blank" in system:
-        return _fill_blank()
-    if "exactly one correct option" in system:
-        return _mcq_single()
-    raise UnscriptedTask("format_composition was asked for a format this script does not write")
+def _paper(answer: Callable[[Mapping[str, Any]], Any]) -> Answer:
+    """The assessment paper's writer and its blind checker (`paper_model`)."""
+    return lambda model, messages: answer(_user_payload(messages))
 
 
 # ── Coding: the problem, its tests and every program the sandbox runs ───────
@@ -393,49 +271,8 @@ CODING = CodingProblem(
     },
 )
 
-CODING_TITLE = "Unsettled bank positions"
 #: The fragment of the candidate's program the reviewer cites, verbatim.
 CODING_CITATION = "totals[bank] = totals.get(bank, 0) + int(amount)"
-
-
-def _coding_question(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
-    request = _user_payload(messages)
-    if not isinstance(request, Mapping):
-        raise UnscriptedTask("coding_question_generation was asked without a JSON payload")
-    languages = [str(item["key"]) for item in request.get("languages") or []]
-    missing = [key for key in languages if key not in CODING.starters]
-    if missing:
-        raise UnscriptedTask(f"coding_question_generation for unscripted languages {missing}")
-    return {
-        "title": CODING_TITLE,
-        "statement": (
-            "A settlement file lists one entry per line: a bank code and a signed amount in "
-            "paise. Entries for the same bank net against each other. Print every bank whose "
-            "entries do not net to zero, in alphabetical order, each with its net amount. If "
-            "every bank nets to zero, print BALANCED."
-        ),
-        "input_format": (
-            "The first line holds the number of entries. Each following line holds a bank "
-            "code and an integer amount separated by one space."
-        ),
-        "output_format": (
-            "One line per unsettled bank, the code, a space and the net amount, or the single "
-            "word BALANCED."
-        ),
-        "constraints": "Bank codes are upper case letters and amounts fit in a signed integer.",
-        "starter_code": {key: CODING.starters[key] for key in languages},
-        "visible_tests": [
-            {"stdin": stdin, "expected_stdout": out, "explanation": why}
-            for stdin, out, why in CODING.visible
-        ],
-        "hidden_tests": [{"stdin": stdin, "expected_stdout": out} for stdin, out in CODING.hidden],
-        "reference_solution": CODING.reference,
-        "expected_approach": (
-            "Accumulate a net amount per bank in one pass, keep the banks whose net is not "
-            "zero and sort them. The edge cases are an empty file, a bank that nets to zero "
-            "and several unsettled banks."
-        ),
-    }
 
 
 def _coding_review(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
@@ -664,9 +501,7 @@ SCRIPT: dict[str, Answer] = {
     "assessment_context": _assessment_context,
     "yukti_matching": _yukti,
     "extraction": _extraction,
-    "question_generation": _questions,
-    "format_composition": _composition,
-    "coding_question_generation": _coding_question,
+    **{task: _paper(answer) for task, answer in paper_model.ANSWERS.items()},
     "coding_quality_review": _coding_review,
     "conversation_turn": _conversation_turn,
     "answer_evaluation": _answer_evaluation,

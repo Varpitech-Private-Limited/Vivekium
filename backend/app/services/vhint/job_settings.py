@@ -33,12 +33,15 @@ from starlette.concurrency import run_in_threadpool
 from app.models.assessment import FunctionalSkillsReport
 from app.models.job import Job
 from app.models.vhint import JobVHintSettings, JobVHintSettingsChange, VHintDecision
-from app.services import object_storage
+from app.services import job_team, object_storage
 from app.services.video import storage as video_storage
 from app.services.vhint import join_stay, spec
 from app.services.vhint.text_rules import EM_DASH, word_count
 
 logger = logging.getLogger(__name__)
+
+#: The job role that owes these settings.
+HIRING_MANAGER = "hiring_manager"
 
 _UNSET = object()
 
@@ -226,6 +229,10 @@ async def lock(session: AsyncSession, *, job: Job, user_id: uuid.UUID | None) ->
         raise SettingsRefused(join_stay.lock_refusal(missing))
     row.locked_at = datetime.now(timezone.utc)
     row.locked_by = user_id
+    # Nobody holds the seat these settings belong to: the record says so.
+    row.locked_on_behalf_of = (
+        None if await job_team.active_holders(session, job.id, HIRING_MANAGER) else HIRING_MANAGER
+    )
     row.updated_at = row.locked_at
     await discard_kpi_file(row)
     await session.flush()

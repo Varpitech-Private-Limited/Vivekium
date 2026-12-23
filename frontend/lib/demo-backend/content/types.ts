@@ -1,84 +1,128 @@
-// The written V-HINT Analysis of one sample candidate, in the structure of the
-// V-HINT Analysis Developer Specification (sections 4 to 8 and 19) and written
-// as a real analysis would be: detailed, specific to the person, words only.
-// No score, percentage or rank anywhere. Paragraphs are separated by a blank
-// line ("\n\n").
+// How the demo's V-HINT content is written: one paper for each job, and one
+// dossier for each application that has a report. `demo-sim/hiring-report.ts`
+// puts the two together as the 4.0 report. Everything is invented.
+import type { Code } from "@/lib/vhint-report";
 
-export type GradeWord = "Very High" | "High" | "Medium" | "Low";
-export type JobLevel = "Entry Level" | "Junior" | "Managerial" | "Leadership" | "CXO";
-export type Phrase = "Highly Matching" | "Matching" | "Partly Matching" | "Not Matching";
-export type Recommendation = "Proceed" | "Proceed with focus areas" | "Hold" | "Do not proceed";
+/** Where a case question shows in the report: a part of one of the three later parameters. */
+export type Axis =
+  | "depth" | "leadership" | "execution" | "stakeholders" // Functional Alignment
+  | "sector" | "model" | "stage" | "agenda" // Business Match
+  | "impact" | "delivery" | "scale" | "sustain"; // Performance Outcomes
 
-export interface NarrativeQa {
+export interface Conceptual {
+  skill: string;
   question: string;
-  /** The candidate's full answer, first person. */
-  answer: string;
-  /** V-HINT's reading of the answer: two to four sentences. */
-  v_hint_remark: string;
+  /** More than one right answer makes a "choose every correct answer" question. */
+  right: string | string[];
+  why: string;
+  /** The wrong answers a candidate here may have picked. */
+  wrong: string[];
+  code?: Code;
 }
 
-export interface NarrativeSub {
-  grade: GradeWord;
-  /** At least 200 words, in paragraphs. */
-  text: string;
+/** One question of a case. Every choice starts with a verb: "Ask the depot lead ...". */
+export interface CasePart {
+  skill: string;
+  axis: Axis;
+  /** What the choice shows, as the report names it. */
+  label: string;
+  question: string;
+  strongest: string;
+  acceptable?: string;
+  weak?: string;
+  harmful?: string;
+  why: string;
 }
 
-export interface NarrativeOutcome {
-  /** The outcome the job will be judged on, at most 30 words. */
-  text: string;
-  status: "Reached" | "Not clear" | "Not reached";
-  /** What the candidate showed for it: at least 120 words. */
-  description: string;
+export interface CaseStudy {
+  title: string;
+  situation: string;
+  parts: CasePart[];
 }
 
-export interface NarrativeParameter {
-  grade: GradeWord;
-  /** At least 675 words. */
-  summary: string;
-  /** At least eight questions asked in the assessment, with the candidate's full answers. */
-  qa: NarrativeQa[];
-  /** Three to five plain questions for the next interview, each under about 20 words. */
+export interface CodingTask {
+  skill: string;
+  title: string;
+  question: string;
+}
+
+export interface Paper {
+  conceptual: Conceptual[];
+  cases: CaseStudy[];
+  coding: CodingTask[];
+}
+
+/** H Highly Matching, M Matching, P Partly Matching, N Not Matching, U Not assessed. */
+export type Letter = "H" | "M" | "P" | "N" | "U";
+
+export interface Written {
+  /** At least 75 words. */
+  remarks: string;
+  aligned: string[];
+  partial: string[];
+  gaps: string[];
+  probes: string[];
+  contradictions?: string[];
+  assumptions?: string[];
+}
+
+type Four<Key extends string> = Record<Key, [Letter, string]>;
+
+export interface Outlook {
+  likelihood: "Very High" | "High" | "Medium" | "Low" | "Not assessed";
+  statement: string;
+  rationale: string;
+  unknowns: string[];
   probes: string[];
 }
 
-export interface VHintNarrative {
-  applicationId: string;
-  job_level: JobLevel;
-  phrase: Phrase;
-  recommendation: Recommendation;
-  /** At least 675 words. */
-  overall: string;
-  /** The sub-parameters to probe in the next round, by label, for every parameter below Very High. */
+export interface Dossier {
+  /**
+   * What the candidate chose, in paper order. Conceptual: R right, W or V one
+   * of the wrong answers, P part of a set, N no response. Cases: S strongest,
+   * A acceptable, K weak, X harmful, N no response.
+   */
+  marks: { conceptual: string; cases: string; coding?: { result: "Strong solution" | "Workable solution" | "Weak solution"; answer: string; code: Code; review: string }[] };
+  grades: { overall: Letter; job: Letter; functional: Letter; business: Letter; outcomes: Letter };
+  narrative: string;
+  strengths: string[];
+  gaps: string[];
   focus: string[];
-  /** Exactly three. */
-  first_questions: string[];
-  parameters: {
-    /** Job-based requirements. */
-    A: NarrativeParameter & {
-      subs: {
-        qualification: NarrativeSub;
-        experience_years: NarrativeSub;
-        responsibilities: NarrativeSub;
-        must_have_skills: NarrativeSub & { evidence: { name: string; status: "Demonstrated" | "Partly shown" | "Not shown" }[] };
-        nice_to_have_skills: NarrativeSub & { evidence: { name: string; status: "Demonstrated" | "Partly shown" | "Not shown" }[] };
-        capabilities_at_grade: NarrativeSub;
-      };
-      /** One line: what this job level is expected to do, at most 30 words. */
-      expected_at_grade: string;
-    };
-    /** Functional alignment. */
-    B: NarrativeParameter & {
-      subs: { function_knowledge: NarrativeSub; practices_process_fit: NarrativeSub; function_stakeholders: NarrativeSub };
-    };
-    /** Business match. */
-    C: NarrativeParameter & {
-      subs: { business_context: NarrativeSub; business_priorities: NarrativeSub; working_environment: NarrativeSub };
-    };
-    /** Performance outcomes: exactly five, no sub-parameters. */
-    D: NarrativeParameter & { outcomes: NarrativeOutcome[] };
+  /** Every skill of the job: its grade, what was found, and what the resume says of it. */
+  skills: Record<string, [Letter, string, string?]>;
+  job: Written & { groups: { must: [Letter, string]; nice?: [Letter, string]; capabilities: [Letter, string] } };
+  functional: Written & { groups: Four<"depth" | "leadership" | "execution" | "stakeholders"> };
+  business: Written & { groups: Four<"sector" | "model" | "stage" | "agenda"> };
+  outcomes: Written & {
+    groups: Four<"impact" | "delivery" | "scale" | "sustain">;
+    /** One for each performance outcome the job is locked on, in order. */
+    results: [Letter, string][];
   };
-  join: { grade: GradeWord; /** At least 675 words. */ paragraph: string };
-  stay: { grade: GradeWord; /** At least 675 words. */ paragraph: string };
-  /** Four to six questions for the next round about joining and staying. */
-  next_round_questions: string[];
+  joining: Outlook;
+  stay: Outlook;
+  /** A session the proctoring flagged for a person to look at. */
+  flagged?: { summary: string; events: { minute: number; label: string; detail: string }[] };
 }
+
+/** Compact authoring of a conceptual question. */
+export const ask = (skill: string, question: string, right: string | string[], why: string, wrong: string[], code?: Code): Conceptual => ({
+  skill,
+  question,
+  right,
+  why,
+  wrong,
+  ...(code ? { code } : {}),
+});
+
+/** Compact authoring of a case question: strongest, acceptable, weak, harmful. */
+export const part = (skill: string, axis: Axis, label: string, question: string, choices: [string, string?, string?, string?], why: string): CasePart => ({
+  skill,
+  axis,
+  label,
+  question,
+  strongest: choices[0],
+  acceptable: choices[1],
+  weak: choices[2],
+  harmful: choices[3],
+  why,
+});
