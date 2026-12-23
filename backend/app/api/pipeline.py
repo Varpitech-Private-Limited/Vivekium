@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, get_tenant_db, require_capability
 from app.services import assessment_invitations, capabilities as caps
+from app.services import dashboard as dashboard_service
 from app.services import job_access, job_team
 from app.services import email_outbox
 from app.services import hiring_pipeline as pipeline
@@ -190,6 +191,11 @@ async def change_status(
     )
     if pipeline.normalize(body.status) in pipeline.SYSTEM_ONLY_TARGETS:
         raise HTTPException(status_code=409, detail=pipeline.SYSTEM_ONLY_REFUSAL)
+    # The same hold as the dashboard's stage control: an open integrity finding
+    # keeps the stage where it is until a human records a decision.
+    held = await dashboard_service.integrity_hold(session, link_id)
+    if held is not None:
+        raise HTTPException(status_code=403, detail=held)
     if pipeline.normalize(body.status) == pipeline.ASSESSMENT_INVITED:
         # "Move to: Assessment invitation sent" IS an invitation, so it goes
         # through the one invitation path. Applied directly it wrote the stage
@@ -397,7 +403,10 @@ async def schedule_interview(
     # Advance the pipeline alongside the booking, but only when that is a legal
     # move — booking a second round while one is already scheduled leaves the
     # status where it is, and must not fail because of that.
-    if pipeline.can_transition(row["status"], pipeline.INTERVIEW_SCHEDULED):
+    # A stage held for an integrity finding stays where it is; the booking stands.
+    if pipeline.can_transition(
+        row["status"], pipeline.INTERVIEW_SCHEDULED
+    ) and await dashboard_service.integrity_hold(session, link_id) is None:
         result = await pipeline.apply_transition(
             session,
             link_id=link_id,

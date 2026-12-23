@@ -695,6 +695,36 @@ _RANK_JOINS = f"""
            ON rep.job_candidate_link_id = link.id AND {report_access.MAY_READ_SQL}
 """
 
+STAGE_DISABLED_UNDER_REVIEW = "Pending integrity review, HR Manager only"
+#: The same lock when the finding behind it may not be shown (W-96).
+STAGE_DISABLED_NOT_SHARED = "An HR Manager must record a decision before this stage can change."
+
+
+async def integrity_hold(session: AsyncSession, link_id: uuid.UUID) -> str | None:
+    """Why an open integrity finding holds this application's stage, or None.
+
+    Every route that moves a stage by hand asks this: the dashboard's stage
+    control and the Candidates table alike. A withdrawn consent hides the
+    finding and never lifts the lock.
+    """
+    held = (
+        await session.execute(
+            text(
+                f"""
+                SELECT 1 FROM job_candidate_links link
+                {_LATEST_EVALUATION}
+                WHERE link.id = :lid AND {_UNDER_REVIEW_SQL}
+                """
+            ),
+            {"lid": str(link_id), "g3_gate": hiring_gates.G3},
+        )
+    ).first()
+    if held is None:
+        return None
+    shared = await report_access.load_sharing(session, link_id)
+    return STAGE_DISABLED_UNDER_REVIEW if shared.read is None else STAGE_DISABLED_NOT_SHARED
+
+
 #: An open integrity finding is G3 recorded as failed with no disposition
 #: against that evaluation. Both halves are required: G3 failing is a finding,
 #: and a recorded human decision is what closes it. No flag auto-clears, and

@@ -382,7 +382,7 @@ function skillName(name: unknown, bucket: Bucket): string {
   if (!clean) throw refuse(422, "A skill needs a name.");
   if (clean.length > 255) throw refuse(422, "That name is too long for a skill. Shorten it.");
   if (bucket === "behavioural" && /\b(culture|cultural)\b/i.test(clean)) {
-    throw refuse(422, "Culture is not assessable as a Behavioural Competency. Cultural fit cannot be judged accurately from a single assessment, so PPI does not claim to measure it. Please use a competency describing an observable behaviour.");
+    throw refuse(422, "Culture is not assessable as a Behavioural Competency. Cultural fit cannot be judged accurately from a single assessment, so Vivekium does not claim to measure it. Please use a competency describing an observable behaviour.");
   }
   return clean;
 }

@@ -200,6 +200,11 @@ def test_an_open_finding_still_holds_the_stage_and_is_not_named(world: World) ->
     assert world.call("hr_head", "GET", path).json()["under_integrity_review"] is True
     refused = world.call("owner", "POST", path, json={"status": "hold"})
     assert (refused.status_code, refused.json()["detail"]) == (403, STAGE_DISABLED_NOT_SHARED)
+    # The Candidates table moves a stage by its own route, and is held the same.
+    table = world.call(
+        "owner", "POST", f"{API}/pipeline/applications/{world.link}/change-status", json={"status": "hold"}
+    )
+    assert (table.status_code, table.json()["detail"]) == (403, STAGE_DISABLED_NOT_SHARED)
 
 
 def test_a_team_review_copies_no_grade_after_a_withdrawal(world: World) -> None:  # noqa: F811
