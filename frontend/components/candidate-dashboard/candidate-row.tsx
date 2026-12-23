@@ -56,9 +56,11 @@ export interface RowHandlers {
 
 /** In a table too narrow for the words, each action is its icon alone: a
  *  square, with its name and state in a tooltip and for screen readers. */
-const COMPACT = "[@container(max-width:827px)]:w-8 [@container(max-width:827px)]:px-0";
-const WORD = "[@container(max-width:827px)]:hidden";
-const ACTION = cn("h-8 gap-1.5 px-2 max-lg:h-11 max-lg:w-full", COMPACT);
+const COMPACT = "[@container(max-width:903px)]:w-8 [@container(max-width:903px)]:px-0";
+const WORD = "[@container(max-width:903px)]:hidden";
+/** A little less room: the words stay and the space around them shrinks. */
+const TIGHT = "[@container(min-width:904px)_and_(max-width:1055px)]:gap-1 [@container(min-width:904px)_and_(max-width:1055px)]:px-1.5";
+const ACTION = cn("h-8 gap-1.5 px-2 max-lg:h-11 max-lg:w-full", COMPACT, TIGHT);
 const NOT_YET = "border-dashed bg-transparent font-normal shadow-none";
 
 /** What an action is, on hover and on keyboard focus. */
@@ -174,7 +176,7 @@ export function RowActions({
   return (
     <div
       data-row-actions
-      className="flex items-center gap-1.5 max-lg:grid max-lg:grid-cols-2 max-lg:gap-2"
+      className="flex items-center gap-1.5 [@container(max-width:1055px)]:gap-1 max-lg:grid max-lg:grid-cols-2 max-lg:gap-2"
     >
       {!handlers.canOpenResume ? null : resume ? (
         // A real link, so middle-click and "open in new window" work.

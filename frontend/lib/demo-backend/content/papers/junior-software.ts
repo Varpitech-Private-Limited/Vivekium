@@ -445,51 +445,35 @@ export const UNTIDY_MODULE = caseStudy(
 
 export const DOUBLE_CHARGES = coding({
   skill: CODE,
-  language: "python",
-  languages: ["python"],
-  prompt: "Write `double_charges`. It takes a list of charges and returns the ids of the orders that were charged more than once within 60 seconds.\n\nThe charges arrive in no particular order. List each order id once, in alphabetical order.",
-  constraints: "Each charge is a dictionary with `order_id` (text) and `at` (whole seconds since midnight).\nTwo charges exactly 60 seconds apart count.\nAn empty list gives an empty result.",
-  starter: `def double_charges(charges: list[dict]) -> list[str]:
-    # Your code here
-    pass
-`,
+  prompt: "Write `doubleCharges`. It takes a list of charges and returns the ids of the orders that were charged more than once within 60 seconds.\n\nThe charges arrive in no particular order. List each order id once, in alphabetical order.",
+  constraints: "Each charge has an `order_id` (text) and an `at` (whole seconds since midnight).\nTwo charges exactly 60 seconds apart count.\nAn empty list gives an empty result.",
   when: "asked to write a function that finds orders charged more than once",
   ask: "Talk us through a function you wrote lately. Which unusual inputs did you try?",
   full: ["wrote a full solution to the task", "A complete attempt shows somebody who can turn a rule about payments into working code."],
   started: ["began the function and left most of it unwritten", "There is too little code to show how a rule about payments would be handled at work."],
   explanation: "A clear answer groups the times by order, sorts each group and compares neighbours, so that three charges and unsorted input are both handled.",
   looksFor: [
-    "Compares each charge with the next one in time, not only the first with the second",
-    "Includes a gap of exactly 60 seconds",
-    "Does not depend on the order in which the charges arrive",
-    "Returns each order once",
+    { does: "compares each charge with the next one in time", signs: ["sort|order_?by", String.raw`[\[(]\s*\w+\s*[+-]\s*1\s*[\])]|\bzip\b|\b(prev|last|next|earlier|later)\w*|pairwise`] },
+    { does: "keeps the charges of different orders apart", signs: [String.raw`order_?id`, String.raw`\bmap\b|dict|dictionary|hashmap|group|\{\}|order_?id\S*\s*(===?|\.equals)`] },
+    { does: "counts a gap that is exactly at the limit", signs: [String.raw`<=\s*60|60\s*>=|>\s*60|60\s*<|<\s*61`] },
+    { does: "returns each order once", signs: [String.raw`\bset\b|set[<({]|hashset|treeset|distinct|unique|\bmap\b|dict|contains|includes|\.has\(|not in|break`] },
   ],
 });
 
-export const WAIT_FOR = coding({
+export const UNSTABLE_NAMES = coding({
   skill: TEST,
-  language: "typescript",
-  languages: ["typescript", "javascript"],
-  prompt: "Write `waitFor`. It calls `check` again and again until it returns `true`, so that an automated test can wait for something to happen without a fixed pause.\n\nIt resolves as soon as `check` returns `true`, and rejects with a clear message when `timeoutMs` has passed.",
-  constraints: "Call `check` at once, and then every `intervalMs`.\n`check` may throw while the page is not ready. Treat that as \"not yet\".\nThe message on a timeout should help the person who reads a failed test.",
-  starter: `export async function waitFor(
-  check: () => boolean | Promise<boolean>,
-  timeoutMs = 5000,
-  intervalMs = 100,
-): Promise<void> {
-  // Your code here
-}
-`,
-  when: "asked to write a helper that waits for a page to be ready",
-  ask: "Tell us about code of yours that has to wait for something. How does it give up?",
-  full: ["wrote a complete helper that waits for the page", "A finished helper of this kind is what makes a team's automated checks dependable."],
-  started: ["started the helper and did not finish it", "Waiting code is where automated checks go wrong, so this is worth seeing done in person."],
-  explanation: "A strong answer checks before it waits, keeps the last error for the message and never waits much beyond the limit.",
+  prompt: "Write `unstableChecks`. It takes the results of many automated runs and returns the names of the checks that cannot be trusted: those that both passed and failed on the same version of the software.\n\nName every such check only one time and put the names in the order of the alphabet.",
+  constraints: "Each result has a `check` (a name), a `version` (text) and `passed` (true or false).\nA check that failed on one version and passed on a later one was repaired. It is not unstable.\nThe results can stand in any order.",
+  when: "asked to write a function that finds the automated checks nobody can trust",
+  ask: "How do you find out that an automated check fails at random? What do you do with it then?",
+  full: ["wrote a complete function that finds the unstable checks", "Somebody who can write this can keep a team's automated checks worth listening to."],
+  started: ["started the function for unstable checks and did not finish it", "Checks that fail at random cost a team its trust in them, so this is worth seeing done in person."],
+  explanation: "A strong answer gathers the results of each check and version together and names a check only when one such group holds both a pass and a failure.",
   looksFor: [
-    "Calls `check` before the first pause",
-    "Handles both a plain and a promised result",
-    "Reports the time limit and the last error on a timeout",
-    "Leaves no timer running once it has finished",
+    { does: "looks at the results of one check on one version together", signs: ["version", String.raw`\bmap\b|dict|dictionary|hashmap|group|\bset\b|\{\}`] },
+    { does: "asks for both a pass and a failure before it names a check", signs: ["passed", String.raw`\band\b|&&|&|(len\([^\n]*\)|size\(\)|count|length)\s*(>|===?)|not in|\.has\(|contains`] },
+    { does: "names each check once", signs: [String.raw`\bset\b|set[<({]|hashset|treeset|distinct|unique|contains|includes|not in|\.has\(`] },
+    { does: "puts the names in alphabetical order", signs: ["sort|order_?by|treeset|treemap"] },
   ],
 });
 
@@ -501,5 +485,5 @@ export const JUNIOR_SOFTWARE = buildPaper("junior-software", "Software Engineer,
 ], [
   THREE_WEIGHTS, FIXED_WAIT, TRUSTED_API_CHECK, MISSING_POSTCODE, PAID_TWICE, PAGE_COUNT, MISSING_CUSTOMERS, LAST_SLOT, MANY_CHANGES, READ_THE_LOG, UNSAFE_QUERY, LEAKED_KEY, MANY_QUERIES, TWICE_THE_TIME, SAVE_FAILS,
   UNSTABLE_CHECKS, CHARGED_TWICE, EXPORT_STOPS, IS_IT_TESTED, UNTIDY_MODULE, REVIEW_CASE, GENERATED_CODE_CASE,
-  DOUBLE_CHARGES, WAIT_FOR,
+  DOUBLE_CHARGES, UNSTABLE_NAMES,
 ]);

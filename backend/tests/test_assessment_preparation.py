@@ -241,6 +241,27 @@ async def test_a_request_that_never_came_back_turns_terminal(candidate, monkeypa
         await cw.cleanup(factory, world)
 
 
+async def test_an_application_no_run_has_matched_waits_for_the_company(candidate, monkeypatch) -> None:
+    """Invited before cycles on a job that kept no contract. Nothing the
+    candidate does can help, so the page says whose step it is and asks for no
+    run; once AI Matching has taken them in, the next look writes the paper."""
+    cw.quiet_models(monkeypatch)
+    factory = cw.sessions()
+    world = await pw.seed(factory, candidate_id=candidate.candidate_id, questions=False)
+    try:
+        with cw.client(candidate) as http:
+            for waiting in (_preparation(http, world), http.post(f"{pw.BASE}/{world.link}/start").json()):
+                assert waiting["state"] == "failed"
+                assert waiting["message"] == delivery.WAITING_FOR_COMPANY_DETAIL
+            assert dispatch_mod.recorded_names().count(GENERATE) == 0
+
+            await evaluation_fixtures.bind(world.link, await evaluation_fixtures.freeze(world.job))
+            assert _preparation(http, world)["state"] == "preparing"
+            assert dispatch_mod.recorded_names().count(GENERATE) == 1
+    finally:
+        await cw.cleanup(factory, world)
+
+
 async def test_polling_the_preparation_is_not_held_to_the_start_limit(candidate, monkeypatch) -> None:
     """The start allows ten a minute; the poll a browser makes must outlast
     that many reads without a 429."""

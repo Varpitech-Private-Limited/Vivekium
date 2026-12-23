@@ -1129,8 +1129,8 @@ async def _finish_turn(ctx: TurnContext) -> None:
         # AFTER THE COMMIT. A scoring run started before this transaction
         # commits reads a conversation that is not yet complete; one sent
         # before a rollback scores a completion that never happened. A lost
-        # invoke is repaired by `release_held_assessments` (hourly) and
-        # `reconcile_context_index` (hourly).
+        # invoke is repaired by `release_held_assessments` (nightly) and
+        # `reconcile_context_index` (nightly).
         dispatch_after_commit(session, "pickready.run_functional_assessment", args=[str(link.id)])
         dispatch_after_commit(session, "pickready.index_document", args=["assessment", str(link.id)])
         await session.flush()

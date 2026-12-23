@@ -49,7 +49,7 @@ export function sessionUser(state: DemoState = getState()): { user: User; capabi
     email: persona.email,
     email_verified: true,
     phone_verified: true,
-    password_enabled: false,
+    password_enabled: true,
   };
   if (who.portal === "company") {
     const member = findStaff(state, persona.id);

@@ -1434,4 +1434,6 @@ export interface EvaluationReadiness {
   cycle: { version: number; created_at: string } | null;
   inputs_changed: boolean;
   changed: string[];
+  /** Invited candidates whose questions wait for a run, as a sentence. */
+  waiting: string | null;
 }

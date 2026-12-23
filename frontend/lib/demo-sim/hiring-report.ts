@@ -4,14 +4,17 @@
 // lays both out with the profile, the employer checks and the job's settings.
 // An assessment that a visitor sits in the demo has no dossier: its report is
 // read from that paper, its answers and their outcomes. Words only.
-import { DOSSIERS, gradeOf } from "@/lib/demo-backend/content/reports";
+import { DOSSIERS, EARLIER, gradeOf } from "@/lib/demo-backend/content/reports";
 import { PAPERS } from "@/lib/demo-backend/content/question-sets";
-import { answerText, chosenOptions, credit, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
+import { chosenOptions, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
+import { NOT_REVIEWED, reviewCode } from "@/lib/demo-backend/content/papers/code-review";
 import { readPaper, type GroupReading, type SkillReading } from "@/lib/demo-backend/content/papers/reading";
 import type { Axis, CasePart, Dossier, Letter, Paper, Written } from "@/lib/demo-backend/content/types";
 import { readRuntime } from "@/lib/demo-backend/handlers/candidate-assessment";
 import { proctoringSection } from "@/lib/demo-backend/proctoring";
 import { paperOf } from "@/lib/demo-backend/handlers/candidate-paper";
+import { projectsOf } from "@/lib/demo-backend/project-reading";
+import { projectEvidenceForSkills, projectRows, type ProjectEvidence } from "@/lib/demo-backend/project-skills";
 import {
   LEGAL_NAME,
   MATCH_WORDS,
@@ -28,9 +31,10 @@ import {
   type TranscriptItem,
   type VHintReport,
 } from "@/lib/vhint-report";
-import { findCandidate, findCompany, findJob } from "./actions";
+import { findCandidate } from "./actions";
+import { earlierReport } from "./earlier-report";
 import { referenceCode } from "./format";
-import { NEXT_STEP, setupOf } from "./hiring";
+import { inputsFor, NEXT_STEP } from "./hiring";
 import type { EmploymentCheck, JobSetup } from "./seed-hiring";
 import { type Application, type CandidateProfile, type DemoState, type Grade, type Job } from "./types";
 
@@ -106,9 +110,9 @@ function transcript({ conceptual, cases, coding }: Sat): VHintReport["transcript
       kind: right.length > 1 ? "More than one correct answer" : "One correct answer",
       question: item.question,
       code: item.code ?? null,
-      answer: answer[mark]?.join("; ") ?? NO_RESPONSE,
+      answer: answer[mark]?.join("\n") ?? NO_RESPONSE,
       result: FACT_RESULT[mark],
-      correct_answer: right.join("; "),
+      correct_answer: right.join("\n"),
       explanation: item.why,
     };
   });
@@ -155,8 +159,8 @@ function went(good: boolean[], word: string, none: string): string {
   return share === 1 ? `${word} throughout` : share >= 0.6 ? `mostly ${word}` : share > 0 ? `${word} only in part` : none;
 }
 
-/** What stands behind one skill: the resume, the paper and any code. */
-function skillEvidence(name: string, paper: Sat, profile: CandidateProfile, resume: string | undefined): Evidence[] {
+/** What stands behind one skill: the resume, the paper, any code and the projects. */
+function skillEvidence(name: string, paper: Sat, { profile, projects }: Facts, resume: string | undefined): Evidence[] {
   const facts = paper.conceptual.filter(({ item }) => item.skill === name).map(({ mark }) => mark === "R");
   const choices = paper.cases.filter(({ part }) => part.skill === name).map(({ mark }) => mark === "S" || mark === "A");
   const said = [
@@ -168,17 +172,18 @@ function skillEvidence(name: string, paper: Sat, profile: CandidateProfile, resu
     ...(said.length ? [observed("Assessment", said.join(" "))] : []),
     ...paper.coding.flatMap(({ task, work }) => (task.skill === name && work ? [observed("Coding", work.review)] : [])),
     { source: "Resume", status: "Candidate-reported", text: resume ?? (onList ? "Named in the list of skills, without an example." : "Not mentioned.") },
+    ...projectRows(projects, name),
   ];
 }
 
 /** The server's own words (services/vhint/sections.py). */
 const NO_EVIDENCE = "Insufficient evidence. The assessment had no question on this, so it is not graded and it is not held against the candidate.";
 
-function skillGroups(dossier: Dossier, paper: Sat, profile: CandidateProfile, skills: JobSetup["skills"]): Group[] {
+function skillGroups(dossier: Dossier, paper: Sat, facts: Facts, skills: JobSetup["skills"]): Group[] {
   const lines = (names: string[]): Line[] =>
     names.map((name) => {
       const [letter, finding, resume] = dossier.skills[name] ?? (["U", NO_EVIDENCE] as [Letter, string, string?]);
-      return { name, grade: WORD[letter], finding, evidence: skillEvidence(name, paper, profile, resume) };
+      return { name, grade: WORD[letter], finding, evidence: skillEvidence(name, paper, facts, resume) };
     });
   const { must, nice, capabilities } = dossier.job.groups;
   return (
@@ -300,9 +305,11 @@ const OFFERED: Record<string, string> = { Offered: "offered", Partly: "offered i
 interface Facts {
   job: Job;
   profile: CandidateProfile;
-  settings: ReturnType<typeof setupOf>["analysis"];
+  settings: JobSetup["analysis"];
   answers: Record<string, string>;
   employers: { employer: string; title: string; from: string; to: string }[];
+  /** What the candidate's projects show. It supports a grade and never sets one. */
+  projects: ProjectEvidence[];
 }
 
 const quoted = ({ answers }: Facts, about: RegExp) => {
@@ -428,7 +435,7 @@ function leading(parameters: ReportParameter[]): Pick<VHintReport["overall"], "s
 type Held = NonNullable<ReturnType<typeof paperOf>>;
 const wordOf = (grade: Grade | null): Match => (grade ? PHRASE[grade] : "Not assessed");
 
-const RESULT: Record<OutcomeWord, Result> = {
+const RESULT: Record<OutcomeWord, Result | null> = {
   Correct: "Right",
   "Partly correct": "Partly right",
   "Not correct": "Wrong",
@@ -436,27 +443,27 @@ const RESULT: Record<OutcomeWord, Result> = {
   "Acceptable choice": "Acceptable choice",
   "Weak choice": "Weak choice",
   "Harmful choice": "Harmful choice",
-  // The demo reads code only for whether a full attempt was made.
-  Reviewed: "Workable solution",
+  "Strong solution": "Strong solution",
+  "Workable solution": "Workable solution",
+  "Weak solution": "Weak solution",
+  "Not reviewed": null,
   "Not answered": NO_RESPONSE,
 };
 const KIND = { mcq_single: "One correct answer", mcq_multi: "More than one correct answer", case_single: "Case study", coding: "Coding" } as const;
 const SECTIONS = { conceptual: "Conceptual questions", case_study: "Case study questions", coding: "Coding questions" } as const;
 
-/** How an answer counts in the report: a strength, half of one, a gap, or nothing to read. */
-type Level = "strong" | "partial" | "poor" | "open";
-const LEVEL: Partial<Record<Result, Level>> = { Right: "strong", "Strongest choice": "strong", "Partly right": "partial", "Acceptable choice": "partial", "Workable solution": "partial", [NO_RESPONSE]: "open" };
+/** How an answer counts in the report: a strength, half of one, a gap, or nothing to read.
+ *  "none" is code that could not be reviewed: it counts for nothing, for or against. */
+type Level = "strong" | "partial" | "poor" | "open" | "none";
+const LEVEL: Partial<Record<Result, Level>> = { Right: "strong", "Strong solution": "strong", "Strongest choice": "strong", "Partly right": "partial", "Acceptable choice": "partial", "Workable solution": "partial", [NO_RESPONSE]: "open" };
 
 /** Said after a choice that was right but not complete, so that its praise does not stand alone. */
 const LEFT_OUT = ["Something else that mattered here was left out.", "That is right as far as it goes, and a part of the answer is missing.", "The question had more to it than this choice covers."];
 
 /** The paper's note on an answer: what the candidate did, and what that means for a job like this one. */
-function noteOn(question: Held["paper"]["questions"][number], answer: Parameters<typeof credit>[1], result: Result): { did: string; so: string } {
+function noteOn(question: Held["paper"]["questions"][number], answer: Parameters<typeof outcomeOf>[1], result: Result | null): { did: string; so: string } {
   if (result === NO_RESPONSE) return { did: "", so: "" };
-  if (question.type === "coding") {
-    const [did, so] = result === "Weak solution" ? question.started : question.full;
-    return { did, so };
-  }
+  if (question.type === "coding") return answer && "code" in answer ? reviewCode(question, answer) : { did: "", so: "" };
   const picked = chosenOptions(question, answer);
   const right = picked.filter((option) => option.correct);
   const wrong = picked.filter((option) => !option.correct);
@@ -468,9 +475,8 @@ function noteOn(question: Held["paper"]["questions"][number], answer: Parameters
 function answered({ paper, record }: Held) {
   return paper.questions.map((question) => {
     const answer = record.answers[question.id] ?? null;
-    const outcome = outcomeOf(question, answer);
-    const result: Result = outcome === "Reviewed" && credit(question, answer) < 0.6 ? "Weak solution" : RESULT[outcome];
-    return { question, answer, result, level: LEVEL[result] ?? "poor", ...noteOn(question, answer, result), setting: paper.cases.find((item) => item.id === question.caseId) ?? null };
+    const result = RESULT[outcomeOf(question, answer)];
+    return { question, answer, result, level: result ? (LEVEL[result] ?? "poor") : ("none" as const), ...noteOn(question, answer, result), setting: paper.cases.find((item) => item.id === question.caseId) ?? null };
   });
 }
 type Answered = ReturnType<typeof answered>;
@@ -488,12 +494,12 @@ function paperTranscript(answers: Answered): VHintReport["transcript"] {
       case_title: setting?.title ?? null,
       situation: setting?.situation ?? null,
       question: plain(coding ? `${question.prompt}\n\n${question.constraints}` : question.prompt),
-      code: coding ? { language: question.language, text: question.starter } : question.code,
-      answer: result === NO_RESPONSE ? NO_RESPONSE : coding ? "The code is shown as it was written." : plain(answerText(question, answer)),
+      code: coding ? null : question.code,
+      answer: result === NO_RESPONSE ? NO_RESPONSE : coding ? "The candidate's code is shown below." : plain(chosenOptions(question, answer).map((option) => option.text).join("\n")),
       answer_code: coding && answer && "code" in answer && result !== NO_RESPONSE ? { language: answer.language, text: answer.code } : null,
       result,
-      correct_answer: coding ? null : plain(best.map((option) => option.text).join("; ")),
-      explanation: plain(coding ? reviewed(`${question.explanation} A reviewer looks for this: ${question.looksFor.map(small).join("; ")}.`, answer && "code" in answer ? answer.code : "") : question.explanation),
+      correct_answer: coding ? null : plain(best.map((option) => option.text).join("\n")),
+      explanation: coding ? (answer && "code" in answer && result !== NO_RESPONSE ? reviewed(reviewCode(question, answer).reasoning, answer.code) : null) : plain(question.explanation),
     };
   });
   return {
@@ -542,6 +548,7 @@ function fresh(story: Story, answers: Answered, level: Level, count: number): An
 /** What the answers on one subject showed: the best of them, and the weakest where it differs. */
 function finding(story: Story, place: string, subject: string, answers: Answered): string {
   if (!answers.length) return NO_EVIDENCE;
+  if (answers.every(({ level }) => level === "none")) return `${NOT_REVIEWED} Ask about it in person.`;
   const ranked = (["strong", "partial", "poor"] as const).flatMap((level) => pick(answers, level, 1));
   if (!ranked.length) return `${story.name} left this unanswered, so it has to be asked about in person.`;
   const [best] = ranked;
@@ -555,7 +562,7 @@ function finding(story: Story, place: string, subject: string, answers: Answered
 
 /** Where each answer was given and how it did. Two alike are said once. */
 const evidenceOf = (answers: Answered): Evidence[] =>
-  unique(answers.map(({ question, result, setting }) => `${setting ? `Case study, ${setting.title}` : question.type === "coding" ? `Coding task on ${question.skill}` : `Conceptual question on ${question.skill}`}: ${result}`)).map((text) =>
+  unique(answers.filter(({ level }) => level !== "none").map(({ question, result, setting }) => `${setting ? `Case study, ${setting.title}` : question.type === "coding" ? `Coding task on ${question.skill}` : `Conceptual question on ${question.skill}`}: ${result}`)).map((text) =>
     observed(text.startsWith("Coding") ? "Coding" : "Assessment", text),
   );
 
@@ -588,7 +595,10 @@ const UNSEEN: Record<string, string> = {
   expected_outcomes: "could not be graded, because no question reached that far",
 };
 
-function linesOf(story: Story, place: string, readings: SkillReading[], answers: Answered, resume: string | null): Line[] {
+/** What stands beside the answers for a skill of the job. */
+interface Beside { resume: string; projects: ProjectEvidence[] }
+
+function linesOf(story: Story, place: string, readings: SkillReading[], answers: Answered, beside: Beside | null): Line[] {
   return readings.map(({ name, grade, asked }) => {
     const own = answers.filter(({ question }) => asked.includes(question));
     return {
@@ -596,15 +606,15 @@ function linesOf(story: Story, place: string, readings: SkillReading[], answers:
       grade: wordOf(grade),
       // An outcome is read from skills that have their own findings in the sections before it.
       finding: place === LIST_LABELS.expected_outcomes && own.length ? `Read from the answers on ${listed(unique(own.map(({ question }) => question.skill)))}, which are described above.` : finding(story, place, name, own),
-      evidence: [...evidenceOf(own), ...(resume === null ? [] : [{ source: "Resume", status: "Candidate-reported", text: resume.includes(name.toLowerCase()) ? "Named there." : "Not mentioned." } as const])],
+      evidence: [...evidenceOf(own), ...(beside ? [{ source: "Resume", status: "Candidate-reported", text: beside.resume.includes(name.toLowerCase()) ? "Named there." : "Not mentioned." } as const, ...projectRows(beside.projects, name)] : [])],
     };
   });
 }
 
 /** One list of the job: its skills, or the outcomes expected of the role. */
-function listGroup(story: Story, { key, grade, lines: readings }: GroupReading, answers: Answered, resume: string | null): Group {
+function listGroup(story: Story, { key, grade, lines: readings }: GroupReading, answers: Answered, beside: Beside | null): Group {
   const label = LIST_LABELS[key];
-  const lines = linesOf(story, label, readings, answers, resume);
+  const lines = linesOf(story, label, readings, answers, beside);
   const unseen = namesOf(lines, (word) => word === "Not assessed");
   const said = LIST_REMARKS[key](story.name, namesOf(lines, (word) => rank(word) < 2), namesOf(lines, (word) => word !== "Not assessed" && rank(word) > 1));
   return { key, label, grade: wordOf(grade), remarks: [...said, unseen.length ? `${key === "expected_outcomes" ? quotedList(unseen) : listed(unseen)} ${UNSEEN[key]}.` : ""].filter(Boolean).join(" "), lines };
@@ -733,7 +743,7 @@ function remarksOn(story: Story, index: number, grade: Match, role: string, grou
   const { name } = story;
   const { key, label } = PARTS[index];
   const say = TELLING[key];
-  if (!answers.length) return NO_REQUIREMENT_SEEN(name);
+  if (answers.every(({ level }) => level === "none")) return NO_REQUIREMENT_SEEN(name);
   const has = (level: Level) => answers.some((item) => item.level === level);
   const weak: Level = has("poor") ? "poor" : "partial";
   const open = pick(answers, "open", 3);
@@ -772,7 +782,7 @@ function paperParameter(story: Story, index: number, grade: Match, role: string,
       probes: [...asks, ...PROBES[key]].slice(0, 4),
     },
     groups,
-    answers.filter(({ level }) => level !== "open").length,
+    answers.filter(({ level }) => level !== "open" && level !== "none").length,
   );
 }
 
@@ -877,7 +887,7 @@ function fromPaper(application: Application, held: Held, facts: Facts, setup: Jo
   const parameters = reading.parameters.map(({ grade, groups: read }, index) => {
     const { key } = PARTS[index];
     const groups = read.map((group, place) =>
-      group.key in LIST_LABELS ? listGroup(story, group, answers, key === "job_requirements" ? resume : null) : areaGroup(story, AXES[key as keyof typeof AXES][place], place, group, answers),
+      group.key in LIST_LABELS ? listGroup(story, group, answers, key === "job_requirements" ? { resume, projects: facts.projects } : null) : areaGroup(story, AXES[key as keyof typeof AXES][place], place, group, answers),
     );
     return paperParameter(story, index, wordOf(grade), paper.role[index], groups, behind[index]);
   });
@@ -932,7 +942,7 @@ function written(dossier: Dossier, paper: Paper, facts: Facts, skills: JobSetup[
   /** How many answers bear on the areas of one parameter. */
   const count = (key: keyof typeof AXES) => AXES[key].reduce((sum, [axis]) => sum + answers.cases.filter(({ part }) => part.axis === axis).length, 0);
   const parameters = [
-    parameter(0, WORD[grades.job], dossier.job, skillGroups(dossier, answers, facts.profile, skills), paper.conceptual.length),
+    parameter(0, WORD[grades.job], dossier.job, skillGroups(dossier, answers, facts, skills), paper.conceptual.length),
     parameter(1, WORD[grades.functional], dossier.functional, groupsOf("functional_alignment", dossier.functional.groups), count("functional_alignment")),
     parameter(2, WORD[grades.business], dossier.business, groupsOf("business_match", dossier.business.groups), count("business_match")),
     parameter(3, WORD[grades.outcomes], dossier.outcomes, [...groupsOf("performance_outcomes", dossier.outcomes.groups), ...outcomeGroup(dossier.outcomes.results, outcomes)], count("performance_outcomes")),
@@ -961,19 +971,22 @@ const money = (amount: string) => `Rs. ${Number(amount).toLocaleString("en-IN")}
 
 /** The V-HINT Analysis of one application, or null before its assessment is graded. */
 export function buildReport(state: DemoState, application: Application): VHintReport | null {
-  const job = findJob(state, application.jobId);
-  const profile = findCandidate(state, application.candidateId)?.profile;
+  const { job, setup, company } = inputsFor(state, application);
+  const candidate = findCandidate(state, application.candidateId);
+  const profile = candidate?.profile;
   const dossier = DOSSIERS[application.id];
+  const earlier = EARLIER[application.id];
   const held = paperOf(application);
-  if (!job || !profile || !application.assessment.report || (!dossier && !held)) return null;
+  if (!job || !profile || !application.assessment.report || (!dossier && !earlier && !held)) return null;
 
-  const setup = setupOf(state, job.id);
   const { analysis: settings, skills } = setup;
   const checks = state.hiring.checks.filter((check) => check.candidateId === application.candidateId);
   const employers = profile.experience.length ? profile.experience.map(({ company, title, from, to }) => ({ employer: company, title, from, to })) : checks.map(({ employer, title, from, to }) => ({ employer, title, from, to }));
-  const facts: Facts = { job, profile, settings, employers, answers: application.assessment.joinStay ?? {} };
   const outcomes = settings.outcomes.filter((text) => text.trim());
   const at = new Date(application.history.find((event) => event.stage === "Decision")?.at ?? application.appliedAt);
+  const named = [...skills.must, ...skills.nice, ...skills.behavioural];
+  const projects = projectEvidenceForSkills(projectsOf(candidate), named, at.getTime());
+  const facts: Facts = { job, profile, settings, employers, answers: application.assessment.joinStay ?? {}, projects };
   const last = employers[0];
   const started = Number(employers.at(-1)?.from.match(/\d{4}/)?.[0]);
   const years = started ? at.getFullYear() - started : 0;
@@ -1005,7 +1018,7 @@ export function buildReport(state: DemoState, application: Application): VHintRe
       ].filter((fact) => fact.value),
     },
     job: {
-      employer: findCompany(state, job.companyId)?.name ?? "Vivekium customer",
+      employer: company ?? "Vivekium customer",
       title: job.title,
       grade_level: settings.grade || setup.grade,
       location: `${settings.workMode || MODE[job.mode]}, ${settings.location || job.location}`,
@@ -1014,7 +1027,11 @@ export function buildReport(state: DemoState, application: Application): VHintRe
       joining_requirement: settings.joiningDays ? `Within ${settings.joiningDays} days` : null,
     },
     scale: SCALE,
-    ...(held ? fromPaper(application, held, facts, setup) : written(dossier, PAPERS[job.id], facts, skills, outcomes)),
+    ...(held
+      ? fromPaper(application, held, facts, setup)
+      : earlier
+        ? { ...earlierReport(earlier, profile, skills, outcomes, NEXT_STEP[gradeOf(earlier.grades.overall)].words), proctoring: proctoring(undefined) }
+        : written(dossier, PAPERS[job.id], facts, skills, outcomes)),
     background: background(employers, checks),
   };
 }

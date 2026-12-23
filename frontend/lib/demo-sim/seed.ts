@@ -469,7 +469,7 @@ function withNorthwindSettings(hiring: HiringState, ago: (days: number, hours?: 
     if (analysis.payMin && analysis.payMax) setup.pay = [Number(analysis.payMin), Number(analysis.payMax)];
   }
   if (hiring.setups["job-backend"]) hiring.setups["job-backend"].grade = "Managerial";
-  hiring.matchRuns = { ...hiring.matchRuns, "job-trainee": ago(3), "job-head-eng": ago(5), "job-cfo": ago(6) };
+  hiring.matchRuns = { ...hiring.matchRuns, "job-trainee": ago(3), "job-head-eng": ago(5), "job-cfo": ago(4) };
   hiring.decisions["app-kiran-backend"] = { choice: "Do not proceed", reason: "", by: "Divya Sample", at: ago(4) };
   hiring.decisions["app-omar-frontend"] = { choice: "Proceed to next round", reason: "The interview showed the accessibility work in depth.", by: "Divya Sample", at: ago(7) };
   const all = { period: true, title: true, pay: true, third_party: true, education: true, address: true, identity: true, rehire: true };
@@ -637,13 +637,16 @@ export function createSeed(now: Date = new Date()): DemoState {
     { company: "Deccan Sample Textiles (example)", title: "Senior Accountant", location: "Hyderabad", from: "Jun 2013", to: "Mar 2019", work: "Closed the books of two plants and led the move from spreadsheets to one accounting system." },
   ];
   devika.profile.education = [{ degree: "Chartered Accountant", school: "Sample Institute of Accountants, Hyderabad", from: "2009", to: "2013" }];
+  devika.profile.projects = [{ name: "Rolling cash forecast", role: "Author", link: "Shown on request", about: "The thirteen week cash forecast she built at Charminar, with the note that explains it to the board." }];
+  const neha = person("cand-neha", "Neha Example", "Office Executive", "Hyderabad", ["Excel", "Accounts payable", "Payroll", "Clear writing"], daysAgo(9));
+  neha.profile.projects = [{ name: "Supplier payment tracker", role: "Author", link: "Shown on request", about: "A sheet that lists supplier bills by due date and shows which ones wait for an approval." }];
   const candidates = [
     { id: JOHN, profile: parsedResume(daysAgo(16)) },
     jane,
     person("cand-sam", "Sam Sample", "Software Engineer", "Chennai", ["Java", "API design"], daysAgo(16)),
     riya,
     devika,
-    person("cand-neha", "Neha Example", "Office Executive", "Hyderabad", ["Excel", "Accounts payable", "Payroll", "Clear writing"], daysAgo(9)),
+    neha,
     omar,
     { id: "cand-meena", profile: { ...structuredClone(MEENA), resume: { fileName: "meena-example-resume.pdf", updatedAt: daysAgo(9) } } },
     { id: "cand-kiran", profile: { ...structuredClone(KIRAN), resume: { fileName: "kiran-example-resume.pdf", updatedAt: daysAgo(12) } } },

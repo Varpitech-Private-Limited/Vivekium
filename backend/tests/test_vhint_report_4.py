@@ -43,6 +43,7 @@ from app.services.vhint import (
 )
 from app.services.vhint.grading import Skill, Tags
 from app.workers import dispatch, tasks, tasks_proctoring
+from app.workers.runtime import TaskContext
 from harness.doubles.vhint_model import OUTCOMES, Model
 from tests import conversation_world as cw
 from tests import paper_world as pw
@@ -425,6 +426,9 @@ FULL = [
 ]
 
 
+FIRST = TaskContext(run_id="", name="", attempt=1, max_attempts=1)
+
+
 async def _run(task, *args) -> None:
     await asyncio.to_thread(task, *args)
 
@@ -434,11 +438,11 @@ async def _grade(world) -> None:
 
 
 async def _monitored(world) -> None:
-    await _run(tasks_proctoring.generate_proctoring_report, str(world.link))
+    await _run(tasks_proctoring.generate_proctoring_report, FIRST, str(world.link))
 
 
 async def _write(world) -> None:
-    await _run(tasks.generate_vhint_analysis, str(world.link))
+    await _run(tasks.generate_vhint_analysis, FIRST, str(world.link))
 
 
 async def _analyses(factory, world) -> list:
@@ -564,6 +568,11 @@ async def test_a_paper_becomes_a_complete_report(seeded, model) -> None:
     assert [s["key"] for s in body["transcript"]["sections"]] == [
         "conceptual", "case_study", "coding"
     ]
+    several = next(i for i in items if i["number"] == 2)
+    assert several["kind"] == sections.SEVERAL
+    assert several["correct_answer"] == (
+        "Compare the ledger with the bank file\nMatch on reference and amount"
+    )
     blank = next(i for i in items if i["number"] == 5)
     assert blank["answer"] == "No response recorded"
     assert blank["correct_answer"] == "Compare the ledger with the bank file"
@@ -862,7 +871,7 @@ async def test_two_runs_at_once_write_one_and_pay_once(seeded, model) -> None:
     assert model.calls["overall"] == 1
 
 
-async def test_the_hourly_sweep_repairs_a_missing_analysis_and_stops(seeded, model) -> None:
+async def test_the_nightly_sweep_repairs_a_missing_analysis_and_stops(seeded, model) -> None:
     factory, world = await seeded(FULL)
     await _grade(world)
     await _monitored(world)

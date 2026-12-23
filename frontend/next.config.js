@@ -283,23 +283,26 @@ const nextConfig = {
     ];
 
     // The demo simulation: never indexed, and the browser itself refuses any
-    // request that leaves this origin. The last matching policy wins.
-    const demoHeaders = [
+    // request that leaves this origin. On the demo's own host a page may also
+    // ask GitHub's two public addresses, for the repository a visitor names
+    // (lib/demo-backend/github.ts). The last matching policy wins.
+    const demoPolicy = contentSecurityPolicy().replace(/ https:[^ ;]*/g, "");
+    const demoHeaders = (policy) => [
       { key: "X-Robots-Tag", value: "noindex, nofollow" },
-      {
-        key: "Content-Security-Policy",
-        value: contentSecurityPolicy().replace(/ https:[^ ;]*/g, ""),
-      },
+      { key: "Content-Security-Policy", value: policy },
     ];
+    const demoHostHeaders = demoHeaders(
+      demoPolicy.replace("connect-src", "connect-src https://api.github.com https://raw.githubusercontent.com"),
+    );
     baseline.push(
+      { source: "/demo-sim/:path*", headers: demoHeaders(demoPolicy) },
+      { source: "/demo/:path+", headers: demoHeaders(demoPolicy) },
       {
         source: "/:path*",
         has: [{ type: "header", key: "x-viewer-host", value: "demo.vivekium.com" }],
-        headers: demoHeaders,
+        headers: demoHostHeaders,
       },
-      { source: "/:path*", has: [{ type: "host", value: "demo.localhost" }], headers: demoHeaders },
-      { source: "/demo-sim/:path*", headers: demoHeaders },
-      { source: "/demo/:path+", headers: demoHeaders },
+      { source: "/:path*", has: [{ type: "host", value: "demo.localhost" }], headers: demoHostHeaders },
     );
 
     const security =

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { reportOf } from "@/lib/demo-backend/content/reports";
-import { advance, agreeToAssessment, finishAssessment, moveStage } from "./actions";
+import { advance, finishAssessment } from "./actions";
 import { STATUS_LABEL } from "@/lib/intelligence";
 import { context, detail, overview } from "./intelligence";
 import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
@@ -28,6 +28,8 @@ import {
   expireReports,
   fileDocument,
   findStaff,
+  needReportToStart,
+  needReportsToCreateJob,
   holds,
   inviteStaff,
   openSupport,
@@ -279,18 +281,34 @@ describe("reports and plans", () => {
     expect(balance(nw())).toBe(51);
   });
 
-  it("never goes below zero: without a report nobody is invited, starts or finishes, on either side", () => {
+  it("asks before an invitation, a start and a new job, and finishes what was started into the negative", () => {
     const { lots } = nw();
-    Object.assign(nw(), { lots: [], ledger: [] });
-    const none = /Northwind Example Pvt Ltd has no reports left/;
-    expect(() => finishAssessment(s, "app-john-backend", reportOf("app-jane-backend")!)).toThrow(none);
-    expect(() => agreeToAssessment(s, "app-john-backend", ["Yes"], false)).toThrow(none);
-    expect(() => advance(s, "app-john-frontend")).toThrow(none);
-    expect(() => moveStage(s, "app-sam-backend", "Action needed")).toThrow(none);
-    expect([balance(nw()), lotsLeft()]).toEqual([0, 0]);
-    Object.assign(nw(), { lots, ledger: [{ id: "led-one", at: lots[0].at, event: "added", delta: 1, note: "Test" }] });
-    advance(s, "app-john-frontend");
-    expect(s.applications.find((item) => item.id === "app-john-frontend")?.stage).toBe("Action needed");
+    const jobOf = (id: string) => s.jobs.find((job) => job.id === s.applications.find((item) => item.id === id)!.jobId);
+    const open = s.applications.filter((item) => item.stage === "Action needed" && jobOf(item.id)!.companyId === NW).length;
+    const holds = (reports: number) =>
+      Object.assign(nw(), { lots: [{ ...lots[0], left: reports }], ledger: [{ id: "led-one", at: lots[0].at, event: "added", delta: reports, note: "Test" }] });
+
+    // Every open invitation holds a report, so one more needs one more.
+    holds(open);
+    expect(() => advance(s, "app-john-frontend")).toThrow(`${open + 1} reports in all. Current balance: ${open} reports, 1 short.`);
+    expect(() => needReportToStart(s, jobOf("app-john-backend"), "app-john-backend")).not.toThrow();
+    holds(open - 1);
+    expect(() => needReportToStart(s, jobOf("app-john-backend"), "app-john-backend")).toThrow("This assessment cannot be started right now.");
+    expect(() => needReportsToCreateJob(s, NW)).not.toThrow();
+    holds(0);
+    expect(() => needReportsToCreateJob(s, NW)).toThrow("Your reports are used up, so new jobs cannot be created.");
+
+    finishAssessment(s, "app-john-backend", reportOf("app-jane-backend")!);
+    expect([balance(nw()), lotsLeft()]).toEqual([-1, 0]);
+    // The next plan pays for it first.
+    buyPlan(s, OWNER, "growth");
+    expect(lotsLeft()).toBe(balance(nw()));
+  });
+
+  it("uses no report for a session that monitoring ended", () => {
+    const before = balance(nw());
+    finishAssessment(s, "app-john-backend", reportOf("app-jane-backend")!, false);
+    expect(balance(nw())).toBe(before);
   });
 });
 

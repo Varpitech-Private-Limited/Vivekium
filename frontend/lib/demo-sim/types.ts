@@ -115,6 +115,8 @@ export interface Assessment {
   turns: Turn[];
   /** Words only, filled when the assessment is complete. */
   report: Report | null;
+  /** Where the report of a sample application stands instead: still being written, waiting for the session's record, or given up. */
+  unwritten?: "writing" | "session" | "failed";
 }
 
 export type Outcome = "Selected" | "Not proceeding" | "Withdrawn";
@@ -162,7 +164,9 @@ export type EmailTemplate =
   | "staff_invite"
   | "employment_check"
   | "account_deleted"
-  | "outreach";
+  | "outreach"
+  | "security_code"
+  | "account_exists";
 
 export interface DemoEmail {
   id: string;

@@ -12,6 +12,8 @@ import { LogoGlyph } from "@/components/brand/logo";
 import { cn } from "@/lib/utils";
 import {
   evidenceLead,
+  correctLabel,
+  optionsIn,
   paragraphs,
   type Code,
   type EmployerCheck,
@@ -539,6 +541,20 @@ function CodeBlock({ code, label }: { code: Code; label: string }) {
   );
 }
 
+/** The options chosen or correct, one to a line where there are several. */
+function Said({ item, text }: { item: TranscriptItem; text: string }) {
+  const options = optionsIn(item, text);
+  return options ? (
+    <ul className="list-disc space-y-1 pl-5">
+      {options.map((option) => (
+        <li key={option}>{option}</li>
+      ))}
+    </ul>
+  ) : (
+    text
+  );
+}
+
 function Answer({ item }: { item: TranscriptItem }) {
   return (
     <li className="py-5">
@@ -553,14 +569,16 @@ function Answer({ item }: { item: TranscriptItem }) {
         <div className="border-l-4 border-teal-600 pl-4">
           <dt className="text-body-sm font-semibold">Candidate&apos;s answer</dt>
           <dd className="whitespace-pre-line break-words">
-            {item.answer}
+            <Said item={item} text={item.answer} />
             {item.answer_code ? <CodeBlock code={item.answer_code} label="Code written" /> : null}
           </dd>
         </div>
         {item.correct_answer ? (
           <div className="pl-5">
-            <dt className="text-body-sm font-semibold">{item.case_title ? "Strongest choice" : "Correct answer"}</dt>
-            <dd className="whitespace-pre-line break-words">{item.correct_answer}</dd>
+            <dt className="text-body-sm font-semibold">{correctLabel(item)}</dt>
+            <dd className="whitespace-pre-line break-words">
+              <Said item={item} text={item.correct_answer} />
+            </dd>
           </div>
         ) : null}
         {item.explanation ? (

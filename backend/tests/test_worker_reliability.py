@@ -247,7 +247,7 @@ async def test_an_analysis_that_starts_before_scoring_lets_go_is_written(
     monkeypatch.setattr(llm_router, "invoke_llm", vh.Model())
     async with locks.lease(locks.SCORING, link) as scoring:
         assert scoring
-        await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
+        await asyncio.to_thread(tasks.generate_vhint_analysis, vh.FIRST, str(link))
     assert await _versions(link) == [1]
 
 
@@ -270,11 +270,11 @@ async def test_a_settings_change_during_a_run_still_gets_its_analysis(world, mon
                 ),
             )
             # The run the change dispatches arrives while this one is writing.
-            await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
+            await asyncio.to_thread(tasks.generate_vhint_analysis, vh.FIRST, str(link))
         return await model(*args, **kwargs)
 
     monkeypatch.setattr(llm_router, "invoke_llm", change_then_answer)
-    await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
+    await asyncio.to_thread(tasks.generate_vhint_analysis, vh.FIRST, str(link))
     assert await _versions(link) == [1, 2]
 
 
@@ -284,7 +284,7 @@ async def test_a_duplicate_run_for_the_same_version_pays_for_nothing(world, monk
     monkeypatch.setattr(llm_router, "invoke_llm", model)
     async with locks.lease(locks.VHINT, f"{link}:1") as held:
         assert held
-        await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
+        await asyncio.to_thread(tasks.generate_vhint_analysis, vh.FIRST, str(link))
     assert not model.calls and await _versions(link) == []
 
 

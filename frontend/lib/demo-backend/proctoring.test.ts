@@ -115,6 +115,7 @@ describe("the report section", () => {
       { type: "TYPING_TIMINGS_MISSING", at: at(90) },
     ]);
     expect(section.status).toBe("No flags observed");
+    expect(section.summary).toMatch(/^Assessment completed\. No concern was found\. Two notes were recorded\. /);
     expect(section.summary).toContain("Monitoring was interrupted for about a minute during the assessment. For at least one coding answer,");
     expect(section.checks.at(-1)).toEqual({ label: "Monitoring", status: "Incomplete for part of the session." });
     expect(section.events.map(({ label }) => label)).toEqual(["Monitoring was interrupted", "A coding answer arrived without a record of its typing"]);
@@ -124,6 +125,12 @@ describe("the report section", () => {
     const section = proctoringSection([{ type: "LOW_TYPED_RATIO", at: at(1) }, { type: "UNIFORM_TEXT_ENTRY", at: at(2), durationMs: 20_000 }]);
     expect(section.status).toBe("Flagged for review");
     expect(section.checks[3].status).toMatch(/^One answer contained more text than the recorded keystrokes.*One answer was entered in a single uninterrupted stretch/);
+  });
+
+  it("never sums up a blocked attempt as no issues", () => {
+    const section = proctoringSection([{ type: "BLOCKED_ACTION_ATTEMPTED", at: at(1), action: "paste" }]);
+    expect(section.status).toBe("Flagged for review");
+    expect(section.summary).toMatch(/^Assessment completed\. The most notable thing detected: /);
   });
 
   it("says nothing was found when nothing was", () => {

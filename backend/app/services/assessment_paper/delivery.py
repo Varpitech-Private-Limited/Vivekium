@@ -103,6 +103,12 @@ PREPARING_DETAIL = "Preparing your assessment"
 PREPARATION_FAILED_DETAIL = (
     "We could not prepare your assessment. Please try again in a few minutes."
 )
+#: No matching run has taken the application in, so nothing fixed exists to
+#: write the questions from. Only the company can change that.
+WAITING_FOR_COMPANY_DETAIL = (
+    "The company has one more step to complete before your questions can be written. "
+    "There is nothing you need to do. Your invitation stays open and the clock has not started."
+)
 NOT_STARTED_DETAIL = "This assessment has not started yet."
 JOB_CLOSED_DETAIL = "This job has closed, so this assessment can no longer be started."
 NOT_FOUND_DETAIL = "That question was not found in this assessment."
@@ -332,6 +338,8 @@ async def prepare(paper: Paper, *, retry: bool = False) -> tuple[str, str | None
             paper.questions = []
             _request_questions(paper)
         return PREPARING, PREPARING_DETAIL
+    if paper.link.evaluation_cycle_id is None:
+        return FAILED, WAITING_FOR_COMPANY_DETAIL
     if _preparation_failed(paper):
         failed_at = conversation.questions_failed_at
         held = (

@@ -10,8 +10,7 @@
 
 - [ ] A1. 30 questions and one 60 minute clock for the whole paper. No time limit per question.
   - Product: `test_every_level_gets_its_exact_paper`, `test_the_clock_is_sixty_minutes_and_a_pause_moves_it`, `test_the_start_stamps_one_clock_and_a_second_start_returns_it`.
-  - Demo: `handlers/candidate-paper.test.ts` "starts the clock once".
-  - **Open:** no test says that a question has no time limit of its own; only the code shows it (`paper-question.tsx` sends 0).
+  - Demo: `handlers/candidate-paper.test.ts` "starts the clock once"; `paper-player.test.tsx` "leaves one question open for as long as the paper lasts" (the screen both use).
 - [ ] A2. Entry Level and Junior IT jobs: 15 conceptual, 13 case study, 2 coding.
   - Product: `test_every_level_gets_its_exact_paper`, `test_only_an_early_it_job_has_coding`, `test_an_it_title_is_an_it_job`, `test_department_and_skills_settle_a_title_that_does_not`, `test_a_first_candidate_gets_a_whole_paper`.
   - Demo: `content/papers/papers.test.ts` "fit every job in the seed".
@@ -66,8 +65,7 @@
   - Demo: `content/papers/papers.test.ts` "takes wrong ticks off right ones and gives nothing for ticking everything".
 - [ ] A16. Each coding question counts as 5 multiple choice questions.
   - Product: `test_a_skill_is_the_weighted_mean_of_its_points`, `test_the_coding_points_and_bands_are_the_agreed_ones`.
-  - Demo: `content/papers/index.ts`, `CODING_WEIGHT`.
-  - **Open:** no demo test fails if the weight changes.
+  - Demo: `content/papers/papers.test.ts` "counts a coding question as five multiple choice questions".
 - [ ] A17. A second AI call answers each question without the answer key. A disagreement means the question is rewritten.
   - Product: `test_the_checker_is_never_sent_the_key`, `test_the_second_reader_is_sent_no_resume_no_job_and_no_key`, `test_a_question_the_checker_answers_differently_is_rewritten`, `test_a_reading_that_differs_from_the_key_is_not_a_confirmation`, `test_a_coding_example_the_reader_works_out_differently_is_refused`.
   - Demo: nothing to show: its papers are written in advance.
@@ -92,7 +90,8 @@
 - [ ] A23. The paper is built to the standard of the established assessment publishers the founder named (Hogan, Korn Ferry, Gallup, Aon): a blueprint from job analysis, the same skills and weight for everybody on a job, situational judgement with graded options, checks on every answer key, and question statistics that retire weak questions. This is a design goal. No comparison is published, because none has been measured.
   - Product: `test_the_plan_is_the_same_for_every_candidate_on_a_job`, `test_no_id_order_place_or_length_finds_the_right_option_better_than_guessing`, `test_an_item_that_tells_nobody_apart_is_retired`.
   - Demo: `content/papers/papers.test.ts` "do not give the answer away by its place or its length".
-  - **Open:** the standard itself is not measured, and no test keeps a publisher's name off the website.
+  - Website: `website-copy.test.tsx` "names no assessment publisher, because nothing was compared with one", on every page.
+  - **Open:** the standard itself is not measured.
 
 ## B. Evaluation readiness
 
@@ -111,9 +110,9 @@
   - Product: `test_an_administrator_completes_an_empty_leaders_seat_and_the_record_says_so`, `test_an_administrator_locks_the_settings_of_a_job_with_no_hiring_manager`; `ai-matching.test.tsx` "says who completed an input on whose behalf".
   - Demo: `handlers/evaluation-readiness.test.ts` "keeps the empty role's form for administrators".
 - [ ] B5. A successful run freezes one immutable, versioned snapshot. Questions, assessment, grading and report all use it.
-  - Product: `test_a_complete_job_runs_once_and_freezes_one_cycle`, `test_the_database_refuses_to_rewrite_a_cycle`, `test_paper_grade_and_report_stay_in_the_cycle_the_person_was_matched_in`.
+  - Product: `test_a_complete_job_runs_once_and_freezes_one_cycle`, `test_the_database_refuses_to_rewrite_a_cycle`, `test_paper_grade_and_report_stay_in_the_cycle_the_person_was_matched_in`, `test_nobody_is_invited_before_a_matching_run_has_taken_them_in`.
   - Demo: `handlers/evaluation-readiness.test.ts` "has a job that is ready, with the cycle its last run froze".
-  - **Open:** being built: no paper without a cycle. In the demo the paper and report read the job as it is now, see B6.
+  - **Open:** in the demo the paper and report read the job as it is now, see B6.
 - [ ] B6. Later changes never alter a snapshot. The job says its inputs changed and a new cycle can be started; old results stay with their own snapshot.
   - Product: `test_a_later_edit_never_touches_the_cycle_and_a_person_starts_the_next`, `test_a_later_cycle_never_changes_a_paper_already_written`, `test_a_later_cycle_does_not_throw_a_written_paper_away`.
   - Demo: `handlers/evaluation-readiness.test.ts` "names what changed after a run, and starts a new cycle only when asked".
@@ -168,8 +167,8 @@
   - Demo: `pdf/vhint.test.ts` "holds the whole report in the server's order, under the server's file name".
 - [ ] D2. No candidate photograph.
   - Product: `report.test.tsx` "keeps the owner's order, with the questions and answers last" (the screen holds no picture).
-  - Demo: the same screen.
-  - **Open:** no test looks for a picture in the PDF, in the product or the demo.
+  - PDF: `test_every_section_has_its_radar_and_no_page_has_a_photograph`.
+  - Demo: the same screen; `pdf/vhint.test.ts` "draws a radar for the whole and for each parameter, and holds no picture".
 - [ ] D3. Highly Matching, Matching, Partly Matching or Not Matching on every section, every sub-section and every single skill. A Must-have skill that could not be assessed limits Job-based Requirements, and the overall grade, to Matching.
   - Product: `test_job_requirements_have_every_skill_and_miti_arithmetic`, `test_an_unassessed_must_have_holds_the_grade_at_matching`, `test_a_must_have_not_shown_caps_the_parameter_and_the_overall_and_says_so`, `test_one_skill_has_one_grade_wherever_it_is_named`; `report.test.tsx` "grades every section, every part and every single skill in a word".
   - Demo: `demo-sim/paper-report.test.ts` "leaves a skill that no question was about without a grade, and holds the overall at Matching for a must-have".
@@ -178,8 +177,8 @@
   - Demo: `handlers/vhint-routes.test.ts` "serves the 4.0 report with its decision, and no number beside a grade".
 - [ ] D5. Radar chart and coverage view for the overall section and each parameter.
   - Product: `report.test.tsx` "gives each radar its words as a text alternative, and lists them beside it"; `test_a_part_nobody_asked_about_is_never_strong_evidence` (coverage).
-  - Demo: the same screen.
-  - **Open:** no test looks for the radar in the PDF.
+  - PDF: `test_every_section_has_its_radar_and_no_page_has_a_photograph`. A chart of one or two lines is drawn as bars, not as a radar.
+  - Demo: the same screen; `pdf/vhint.test.ts` "draws a radar for the whole and for each parameter, and holds no picture".
 - [ ] D6. Each parameter: evidence with its source, what aligns, what is partial, gaps, remarks of at least 75 words, and 3 to 5 probing questions.
   - Product: `test_a_paper_becomes_a_complete_report`, `test_an_evidence_line_says_where_it_comes_from_in_words`.
   - Demo: `demo-sim/paper-report.test.ts` "grades every part in the four words and says enough".
@@ -216,8 +215,7 @@
   - Demo: `handlers/candidate-paper.test.ts` "needs the consent, then prepares the paper, then a monitored session"; `pdf/vhint.test.ts` "refuses, with the reason, a candidate who said no and a person without the permission".
 - [ ] D16. Older reports open in the new layout with their recorded findings. Nothing is graded again; what was never collected says Not assessed.
   - Product: `test_vhint_earlier_reports.py`, `test_an_assessment_from_before_the_analysis_opens_in_the_same_shape`, `test_a_version_three_analysis_opens_and_downloads`; `report.test.tsx` "opens an older report in the same layout and says so".
-  - Demo: none.
-  - **Open:** the demo holds no older report (`demo-sim/hiring-report.ts` always says it is new).
+  - Demo: Suraj Example on Operations Planner; `demo-sim/earlier-report.test.ts`.
 
 ## E. Login and administration site
 
@@ -241,10 +239,10 @@
 
 - [ ] G1. No screen or button in the demo says it is not simulated. That message is removed from the code.
   - Product: `coverage.test.ts` "answers every API call the product makes"; `scripts/demo-walk.mjs` looks for the old message.
-  - **Open:** the old message is gone, but `project-reading.ts` still tells the visitor that the demo does not open the link or the files. Smaller ones: the code notices in `candidate-misc.ts`, `workspace-billing.ts` and `workspace-company.ts`, the leadership draft in `workspace-company.ts`, and the sample resume in `jobs-candidates.ts`. The walk does not catch the wording of `project-reading.ts`.
+  - Demo: `demo-scope.test.tsx` "never tells a visitor that something is not simulated" reads the whole demo source; `security-codes.test.ts` (the emailed codes that took the place of the notices).
 - [ ] G2. Everything on this page works in the demo, including the new paper, readiness, projects, video, report and PDF, and looks and behaves the same as the product.
-  - Demo: the demo proofs above.
-  - **Open:** every line above with something open for the demo. Besides those, an uploaded resume is not read, and a new visitor gets the sample work history (`handlers/candidate-profile.ts`, `takeResume`), and a session that monitoring ended uses a report in the demo and none in the product (`demo-sim/actions.ts`, `finishAssessment`).
+  - Demo: the demo proofs above; `resume-reading.test.ts` (an uploaded PDF or Word resume is read and fills the profile); `workspace.test.ts` and `handlers/candidate-paper.test.ts` (reports are used as the server uses them).
+  - **Open:** every line above with something open for the demo.
 - [x] G4. The demo holds the company workspace and the candidate workspace only. No provider, staff or Business Development page, person, text or route, and no mention of the administration site.
 - [ ] G3. An automated walk opens every page and presses every control for every demo person, and fails on any unanswered call.
   - Demo: `scripts/demo-walk.mjs` (`npm run qa:demo`) opens every page it finds, for every person, and exits with an error on a fault.

@@ -2,11 +2,11 @@
 import { describe, expect, it } from "vitest";
 
 import { reportOf } from "@/lib/demo-backend/content/reports";
-import { advance, apply, deleteCandidate, finishAssessment, sendEmail } from "./actions";
+import { advance, apply, deleteCandidate, finishAssessment, moveStage, sendEmail } from "./actions";
 import { renderEmail } from "./emails";
 import { JOHN, createSeed } from "./seed";
 import {
-  acceptInvitation, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
+  acceptInvitation, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
 } from "./hiring";
 import { buildReport } from "./hiring-report";
 import type { DemoState } from "./types";
@@ -74,7 +74,7 @@ describe("applying by link", () => {
     expect(() => saveJd(s, JOB, job(s).jd)).toThrow("were fixed on");
     expect(() => saveSkills(s, JOB, setup(s).skills)).toThrow("were fixed on");
 
-    inviteToAssessment(s, [id]);
+    moveStage(s, id, "Action needed");
     expect(s.emails[0].template).toBe("candidate_action_needed");
     finishAssessment(s, id, REPORT);
     const application = s.applications.find((item) => item.id === id)!;
@@ -101,6 +101,9 @@ describe("applying by link", () => {
     const jane = s.candidates.find((person) => person.id === "cand-jane");
     expect(aiMatch(setup(s, "job-backend"), jane)).toEqual({ grade: "Medium", shown: ["Python"] });
     expect(aiMatch(setup(s, "job-backend"), undefined).grade).toBe("Low");
+    // A project adds a part to what the resume does not show, and nothing to what it does.
+    expect(aiMatch(setup(s, "job-backend"), undefined, ["Python"])).toEqual({ grade: "Medium", shown: [] });
+    expect(aiMatch(setup(s, "job-backend"), jane, ["Python"])).toEqual(aiMatch(setup(s, "job-backend"), jane));
     expect([familyFor("Data Analyst", "Engineering"), familyFor("Team Lead", "Finance"), familyFor("Architect", "Platform")]).toEqual(["data", "finance", "engineering"]);
   });
 });
@@ -217,7 +220,7 @@ describe("people in the workspace", () => {
     expect(s.applications.find((item) => item.id === "app-sam-backend")?.assessment.report).toBeTruthy();
     expect(balance(northwind)).toBe(before - 1);
     Object.assign(northwind, { lots: [], ledger: [] });
-    for (const invite of [() => inviteToAssessment(s, ["app-john-frontend"]), () => advance(s, "app-john-frontend")]) expect(invite).toThrow("no reports left");
+    expect(() => advance(s, "app-john-frontend")).toThrow("Not enough reports. Inviting 1 candidate to this STEM role");
   });
 
   it("lets a person invited on the Hiring Team page join from the email, once", () => {

@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { AnswerPayload } from "@/lib/assessment/contracts";
 import { DEMO_PAPERS, paperFor, type DemoPaper, type PaperEntry } from "@/lib/demo-backend/content/papers";
 import { AREAS, OUTCOME_SKILLS, SKILL_AREAS, type Area } from "@/lib/demo-backend/content/papers/areas";
+import { modelAnswer } from "@/lib/demo-backend/content/papers/model-answers";
 import { paperReport, readPaper, sameSkill } from "@/lib/demo-backend/content/papers/reading";
 import { PAPERS } from "@/lib/demo-backend/content/question-sets";
 import { DOSSIERS } from "@/lib/demo-backend/content/reports";
@@ -29,7 +30,7 @@ const RANKED = ["strongest", "acceptable", "weak", "harmful"];
 
 function answer(question: PaperEntry, place: number | null): AnswerPayload | null {
   if (place === null) return null;
-  if (question.type === "coding") return place > 1 ? null : { language: question.language as never, code: `${question.starter}\n${"  const row = group(list);\n".repeat(14)}  return row;` };
+  if (question.type === "coding") return place > 1 ? null : modelAnswer(question);
   const ranked = [...question.options].sort((a, b) => (question.type === "case_single" ? RANKED.indexOf(a.level!) - RANKED.indexOf(b.level!) : Number(b.correct) - Number(a.correct)));
   if (question.type !== "mcq_multi") return { selected_option_id: ranked[place].id };
   return { selected_option_ids: ranked.filter((option) => option.correct === place < 2).map((option) => option.id) };
@@ -42,7 +43,7 @@ function sit(id: string, style: string): { report: VHintReport; paper: DemoPaper
   const paper = paperFor(state.jobs.find((job) => job.id === application.jobId)!, setup.analysis.grade || setup.grade);
   const answers = Object.fromEntries(paper.questions.map((question, index) => [question.id, answer(question, STYLES[style](question, index))]));
   const at = new Date().toISOString();
-  Object.assign(runtimeOf(application), { sessionId: "sess", paper: { key: paper.key, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], marked: [] } });
+  Object.assign(runtimeOf(application), { sessionId: "sess", paper: { paper, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], reached: 0, pending: null } });
   finishAssessment(state, id, paperReport(readPaper(paper, answers, setup)));
   return { report: buildReport(state, application)!, paper };
 }
@@ -57,7 +58,7 @@ const observed = (line: Line) => line.evidence.filter((row) => row.status === "O
 
 describe("every report of the demo", () => {
   it("covers the written ones and every candidate who can sit a paper", () => {
-    expect(written).toHaveLength(20);
+    expect(written).toHaveLength(19);
     expect(new Set(sat.map(({ id }) => id))).toContain("app-john-backend");
     expect(new Set(sat.map(({ id }) => id))).toContain("app-devika-cfo");
   });
@@ -139,6 +140,27 @@ describe("every report of the demo", () => {
     const { leadership, stakeholder_influence: influence } = Object.fromEntries(open(id, "written").parameters[1].groups.map((group) => [group.key, group.lines.map((line) => line.name)]));
     expect(leadership).toEqual(parts.filter((part) => part.axis === "leadership").map((part) => part.label));
     expect(influence).toEqual(parts.filter((part) => part.axis === "stakeholders").map((part) => part.label));
+  });
+});
+
+describe("the projects in a report", () => {
+  it("stand beside a skill they show, and change no grade and no other word", () => {
+    const state = createSeed();
+    const without = structuredClone(state);
+    for (const candidate of without.candidates) Object.assign(candidate, { extra: { projects: [] } });
+    const rows: string[] = [];
+    for (const application of state.applications) {
+      const report = buildReport(state, application);
+      if (!report) continue;
+      for (const line of report.parameters.flatMap((part) => part.groups.flatMap((group) => group.lines))) {
+        rows.push(...line.evidence.filter((item) => item.source === "Project").map((item) => item.text));
+        line.evidence = line.evidence.filter((item) => item.source !== "Project");
+      }
+      expect(report, application.id).toEqual(buildReport(without, application));
+    }
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.join("\n")).toMatch(/^The project "[^"]+": .+ Read in .+\./);
+    expect(rows.join("\n")).toContain("The candidate added this project as their own work.");
   });
 });
 

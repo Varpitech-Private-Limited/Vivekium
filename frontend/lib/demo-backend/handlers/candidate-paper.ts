@@ -4,7 +4,9 @@
 // and a paper that hands itself in when the time is up.
 import { findCandidate, finishAssessment, findJob } from "@/lib/demo-sim/actions";
 import { setupOf } from "@/lib/demo-sim/hiring";
+import { getState, update } from "@/lib/demo-sim/store";
 import type { Application, DemoState } from "@/lib/demo-sim/types";
+import { needReportToStart } from "@/lib/demo-sim/workspace";
 import type { AnswerBehaviour, AnswerPayload } from "@/lib/assessment/contracts";
 import type {
   PaperAction,
@@ -15,7 +17,7 @@ import type {
   PaperView,
 } from "@/lib/assessment/paper";
 import type { WarningOut } from "@/lib/proctoring/api";
-import { answerText, DEMO_PAPERS, paperFor, type DemoPaper, type PaperEntry } from "../content/papers";
+import { answerText, LANGUAGES, paperFor, type DemoPaper, type PaperEntry } from "../content/papers";
 import { paperReport, readPaper } from "../content/papers/reading";
 import { projectsHold, projectsOf } from "../project-reading";
 import { refuse, route } from "../router";
@@ -26,7 +28,8 @@ import { change, me, myApplication, now } from "./candidate-common";
 /** One candidate's paper: what was answered, kept with the application so the
  *  report can be built from it after it is handed in. */
 export interface PaperRecord {
-  key: string;
+  /** The whole paper as it was written for this candidate, with its key. */
+  paper: DemoPaper;
   /** When the questions are ready; the demo takes a moment to write them. */
   readyAt: string;
   startedAt: string | null;
@@ -36,59 +39,86 @@ export interface PaperRecord {
   /** By question id: the submitted answer, or the choice kept so far. */
   answers: Record<string, AnswerPayload | null>;
   submitted: string[];
-  /** Question ids, or a case id for a whole linked case. */
-  marked: string[];
+  /** The place of the furthest question reached. Every one before it was submitted or marked. */
+  reached: number;
+  /** A marked question that was opened again, or null when the one reached is on screen. */
+  pending: string | null;
 }
 
 const MINUTES = 60;
 const PREPARING_MS = 4_000;
 const MAX_CODE = 20_000;
-const LABELS: Record<PaperSectionKey, string> = { conceptual: "Conceptual", case_study: "Case study", coding: "Coding" };
-const PREPARING = "Your questions are being written for this job and this level.";
-const PAUSED = "The assessment is paused because your camera or microphone stopped. Fix it to continue; your answers so far are saved.";
-const NOT_OPEN = "That question is not open. Here is where you are now.";
-const ALREADY = "That question has already been submitted. A submitted answer is final.";
+/** How long after the hour an answer sent in time may still arrive. */
+export const GRACE_MS = 5_000;
+export const LABELS: Record<PaperSectionKey, string> = { conceptual: "Conceptual questions", case_study: "Case study", coding: "Coding" };
+/** The server's own sentences. */
+export const SAID = {
+  preparing: "Preparing your assessment",
+  notStarted: "This assessment has not started yet.",
+  paused: "The assessment is paused because your camera or microphone stopped. Fix it to continue; your answers so far are saved.",
+  notFound: "That question was not found in this assessment.",
+  notOpen: "That question is not open. Your assessment shows the questions you can answer.",
+  already: "You have already submitted that question, so its answer cannot change.",
+  needed: "Choose or write an answer before you submit this question.",
+  shape: "That answer does not fit this question. Please answer it again.",
+};
+export const FINISHED: Record<NonNullable<PaperView["submit_reason"]>, string> = {
+  candidate: "Your assessment is submitted. There is nothing more to answer.",
+  time_up: "Your time is over, so your assessment was submitted. The answers you submitted and the choices you saved are counted.",
+  session_ended: "This assessment has ended. Your answers up to that point were saved and the hiring team has been informed why it ended.",
+};
 
 /** The paper an application holds, for the report. Null before it is begun. */
 export function paperOf(application: Application): { paper: DemoPaper; record: PaperRecord } | null {
   const record = readRuntime(application).paper;
-  return record ? { paper: DEMO_PAPERS[record.key], record } : null;
+  return record ? { paper: record.paper, record } : null;
 }
 
 function mustHave(application: Application): { paper: DemoPaper; record: PaperRecord } {
   const held = paperOf(application);
-  if (!held || !held.record.startedAt) throw refuse(409, "Start the assessment first.");
-  if (readRuntime(application).pause) throw refuse(409, PAUSED);
+  if (!held || !held.record.startedAt) throw refuse(409, SAID.notStarted);
+  if (readRuntime(application).pause) throw refuse(409, SAID.paused);
   return held;
 }
 
-/** What a question is marked under: its own id, or its whole case. */
-const markOf = (paper: DemoPaper, question: PaperEntry) =>
-  question.caseId && paper.cases.find((item) => item.id === question.caseId)!.parts > 1 ? question.caseId : question.id;
+const linked = (paper: DemoPaper, question: PaperEntry) => paper.cases.some((item) => item.id === question.caseId && item.parts > 1);
 
-/** Every question's place in the paper, worked out from what was answered. */
+/** Every question's place in the paper. In a linked case only the first part that is not submitted can be open. */
 function statuses(paper: DemoPaper, record: PaperRecord): Map<string, PaperItemStatus> {
-  const out = new Map<string, PaperItemStatus>();
-  const opened = new Set<string>();
-  let current: string | null = null;
-  for (const question of paper.questions) {
-    const group = markOf(paper, question);
-    if (record.submitted.includes(question.id)) out.set(question.id, "submitted");
-    else if (opened.has(group)) out.set(question.id, "locked");
-    else if (record.marked.includes(group)) {
-      out.set(question.id, "marked");
-      opened.add(group);
-    } else if (current === null) {
-      out.set(question.id, "current");
-      current = question.id;
-      opened.add(group);
-    } else out.set(question.id, "unseen");
-  }
-  return out;
+  const waiting = new Set<string>();
+  return new Map(
+    paper.questions.map((question, index): [string, PaperItemStatus] => {
+      if (record.submitted.includes(question.id)) return [question.id, "submitted"];
+      if (question.caseId && waiting.has(question.caseId)) return [question.id, "locked"];
+      if (question.caseId && index <= record.reached) waiting.add(question.caseId);
+      return [question.id, index === record.reached ? "current" : index < record.reached ? "marked" : "unseen"];
+    })
+  );
 }
 
-const withStatus = (paper: DemoPaper, places: Map<string, PaperItemStatus>, wanted: PaperItemStatus) =>
-  paper.questions.find((question) => places.get(question.id) === wanted) ?? null;
+/** The question the candidate is looking at, or none when every one was seen and none is open again. */
+function onScreen(paper: DemoPaper, record: PaperRecord): PaperEntry | null {
+  const again = paper.questions.find((question) => question.id === record.pending);
+  if (again && statuses(paper, record).get(again.id) === "marked") return again;
+  return paper.questions[record.reached] ?? null;
+}
+
+/** Choose what comes on screen after a question was submitted or marked. */
+function moveOn(paper: DemoPaper, record: PaperRecord, question: PaperEntry, was: PaperItemStatus, submitted: boolean): void {
+  const { questions } = paper;
+  const place = questions.indexOf(question);
+  if (was === "current") {
+    record.reached = place + 1;
+    // Only a whole case can be marked.
+    while (!submitted && question.caseId && questions[record.reached]?.caseId === question.caseId) record.reached += 1;
+    return;
+  }
+  if (record.pending !== question.id) return;
+  const states = statuses(paper, record);
+  const later = questions.slice(place + 1).find((item) => states.get(item.id) === "marked");
+  const nextPart = submitted && question.caseId && later?.caseId === question.caseId;
+  record.pending = later && (nextPart || record.reached >= questions.length) ? later.id : null;
+}
 
 /** What the candidate may see of a question: never a key, a level or a note. */
 function candidateView(paper: DemoPaper, question: PaperEntry, record: PaperRecord, status: "current" | "marked"): PaperQuestion {
@@ -102,9 +132,9 @@ function candidateView(paper: DemoPaper, question: PaperEntry, record: PaperReco
     payload:
       question.type === "coding"
         ? {
-            language: question.language,
-            language_options: question.languages,
-            starter_code: question.starter,
+            language: LANGUAGES[0],
+            language_options: LANGUAGES,
+            starter_code: "",
             constraints: question.constraints,
           }
         : {
@@ -142,7 +172,7 @@ function resume(runtime: Runtime): number {
   return waited;
 }
 
-function view(state: DemoState, application: Application, shownId?: string): PaperView {
+function view(state: DemoState, application: Application): PaperView {
   const job = findJob(state, application.jobId);
   if (!job) throw refuse(404, "This job is no longer available.");
   const level = setupOf(state, job.id).grade;
@@ -169,15 +199,16 @@ function view(state: DemoState, application: Application, shownId?: string): Pap
     submit_reason: null,
   };
   if (application.assessment.status === "complete") {
-    return { ...base, state: "finished", submit_reason: record?.submitReason ?? "candidate" };
+    const reason = record?.submitReason ?? "candidate";
+    return { ...base, state: "finished", message: FINISHED[reason], submit_reason: reason };
   }
   const hold = record?.startedAt ? null : projectsHold(projectsOf(me(state)));
   if (hold) return { ...base, state: "waiting_projects", message: hold };
-  if (!record || Date.now() < Date.parse(record.readyAt)) return { ...base, message: PREPARING };
+  if (!record || Date.now() < Date.parse(record.readyAt)) return { ...base, sections: [], message: SAID.preparing };
   if (!record.startedAt || !record.deadlineAt) return { ...base, state: "ready" };
 
   const places = statuses(paper, record);
-  const shown = shownId ? paper.questions.find((question) => question.id === shownId) : withStatus(paper, places, "current");
+  const shown = onScreen(paper, record);
   const place = shown && places.get(shown.id);
   return {
     ...base,
@@ -188,8 +219,8 @@ function view(state: DemoState, application: Application, shownId?: string): Pap
       id: question.id,
       number: question.number,
       section: question.section,
-      case_id: markOf(paper, question) === question.caseId ? question.caseId : null,
-      case_part: markOf(paper, question) === question.caseId ? question.casePart : null,
+      case_id: linked(paper, question) ? question.caseId : null,
+      case_part: linked(paper, question) ? question.casePart : null,
       status: places.get(question.id) as PaperItemStatus,
     })),
     // No question is shown while nobody watches it being read.
@@ -215,7 +246,7 @@ function finish(draft: DemoState, application: Application, reason: NonNullable<
     question: question.prompt,
     answer: answerText(question, record.answers[question.id] ?? null) || "Not answered.",
   }));
-  finishAssessment(draft, application.id, paperReport(readPaper(paper, record.answers, setupOf(draft, application.jobId))));
+  finishAssessment(draft, application.id, paperReport(readPaper(paper, record.answers, setupOf(draft, application.jobId))), reason !== "session_ended");
 }
 
 /** The monitoring ends the session, and the report says why. */
@@ -224,20 +255,30 @@ function endSession(draft: DemoState, application: Application, reason: Ending):
   finish(draft, application, "session_ended");
 }
 
-/** Hand the paper in when its time has gone, or when a pause has outlasted
- *  its two minutes. True when it did. The clock stands still in a pause. */
-function timeUp(draft: DemoState, application: Application): boolean {
-  if (application.assessment.status === "complete") return false;
+/** The moment the paper's time is over. The clock stands still in a pause. */
+const deadlineOf = (runtime: Runtime) => Date.parse(runtime.paper?.deadlineAt ?? "") + heldMs(runtime);
+
+/** Why the server closes this paper now, or null while it may go on: the hour
+ *  and its grace are over, or a pause has outlasted its two minutes. */
+function closing(application: Application): "time_up" | "DEVICE_RECOVERY_TIMED_OUT" | null {
   const runtime = readRuntime(application);
-  const deadline = runtime.paper?.deadlineAt;
-  if (runtime.pause) {
-    if (Date.now() < graceEnds(runtime.pause.openedAt)) return false;
-    endSession(draft, application, "DEVICE_RECOVERY_TIMED_OUT");
-    return true;
-  }
-  if (!deadline || Date.now() < Date.parse(deadline) + heldMs(runtime)) return false;
-  finish(draft, application, "time_up");
-  return true;
+  if (application.assessment.status === "complete" || !runtime.paper?.deadlineAt) return null;
+  if (runtime.pause) return Date.now() < graceEnds(runtime.pause.openedAt) ? null : "DEVICE_RECOVERY_TIMED_OUT";
+  return Date.now() > deadlineOf(runtime) + GRACE_MS ? "time_up" : null;
+}
+
+/** Close the paper when it is time to. True when it did. */
+function timeUp(draft: DemoState, application: Application): boolean {
+  const why = closing(application);
+  if (why === "time_up") finish(draft, application, why);
+  else if (why) endSession(draft, application, why);
+  return why !== null;
+}
+
+/** Close every paper whose time is over, whoever asks for whatever: the
+ *  server's own sweep, which needs no page of the candidate's to be open. */
+export function closeOverdue(): void {
+  if (getState().applications.some(closing)) update((draft) => draft.applications.forEach((application) => timeUp(draft, application)));
 }
 
 /** Judge how a coding answer was typed. Typing no hand can do, and a quick answer
@@ -259,22 +300,23 @@ function typed(runtime: Runtime, id: string, behaviour: AnswerBehaviour | null, 
   return warning;
 }
 
-/** The same shapes the server accepts, and nothing else. */
+/** The answer as it is stored: the shapes the server accepts, or null for no response. */
 function checked(question: PaperEntry, answer: unknown): AnswerPayload | null {
   if (answer === null || answer === undefined) return null;
   const sent = answer as Record<string, unknown>;
   const known = (id: unknown) => question.type !== "coding" && question.options.some((option) => option.id === id);
   if (question.type === "coding") {
-    if (typeof sent.code !== "string" || !question.languages.includes(String(sent.language))) throw refuse(422, "Send your code with its language.");
-    if (sent.code.length > MAX_CODE) throw refuse(422, "Your code is longer than this question allows. Shorten it and try again.");
-    return { language: String(sent.language), code: sent.code };
+    const code = String(sent.code ?? "");
+    if (!code.trim()) return null;
+    if (typeof sent.code !== "string" || !LANGUAGES.includes(String(sent.language)) || code.length > MAX_CODE) throw refuse(422, SAID.shape);
+    return { language: String(sent.language), code };
   }
   if (question.type === "mcq_multi") {
     const ids = sent.selected_option_ids;
-    if (!Array.isArray(ids) || ids.length === 0 || !ids.every(known)) throw refuse(422, "Choose from the answers shown.");
-    return { selected_option_ids: ids as string[] };
+    if (!Array.isArray(ids) || !ids.every(known)) throw refuse(422, SAID.shape);
+    return ids.length ? { selected_option_ids: [...(ids as string[])].sort() } : null;
   }
-  if (!known(sent.selected_option_id)) throw refuse(422, "Choose one of the answers shown.");
+  if (!known(sent.selected_option_id)) throw refuse(422, SAID.shape);
   return { selected_option_id: String(sent.selected_option_id) };
 }
 
@@ -292,7 +334,7 @@ route("GET", PAPER, ({ params }) =>
     if (held) runtime.paper = undefined;
     if (!held && !runtime.paper && job && application.assessment.status !== "complete") {
       runtime.paper = {
-        key: paperFor(job, setupOf(draft, job.id).grade).key,
+        paper: paperFor(job, setupOf(draft, job.id).grade),
         readyAt: new Date(Date.now() + PREPARING_MS).toISOString(),
         startedAt: null,
         deadlineAt: null,
@@ -300,7 +342,8 @@ route("GET", PAPER, ({ params }) =>
         submitReason: null,
         answers: {},
         submitted: [],
-        marked: [],
+        reached: 0,
+        pending: null,
       };
     }
     timeUp(draft, application);
@@ -313,7 +356,11 @@ route("POST", `${PAPER}/start`, ({ params }) =>
     const application = myApplication(draft, params.id);
     ready(draft, application);
     const runtime = runtimeOf(application);
-    if (timeUp(draft, application) || view(draft, application).state !== "ready") return view(draft, application);
+    if (timeUp(draft, application)) return view(draft, application);
+    if (!runtime.paper?.startedAt && application.assessment.status !== "complete") {
+      needReportToStart(draft, findJob(draft, application.jobId), application.id);
+    }
+    if (view(draft, application).state !== "ready") return view(draft, application);
     if (!runtime.sessionId) throw refuse(409, "Agree to the rules and check your camera and microphone before you start.");
     const record = runtime.paper as PaperRecord;
     record.startedAt = now();
@@ -329,10 +376,11 @@ route("GET", `${PAPER}/questions/:qid`, ({ params }) =>
     if (timeUp(draft, application) || application.assessment.status === "complete") return view(draft, application);
     const { paper, record } = mustHave(application);
     const place = statuses(paper, record).get(params.qid);
-    if (!place) throw refuse(404, "Not found");
-    if (place === "submitted") throw refuse(409, ALREADY);
-    if (place !== "marked" && place !== "current") throw refuse(409, NOT_OPEN);
-    return view(draft, application, params.qid);
+    if (!place) throw refuse(404, SAID.notFound);
+    if (place === "submitted") throw refuse(409, SAID.already);
+    if (place !== "marked" && place !== "current") throw refuse(409, SAID.notOpen);
+    record.pending = place === "marked" ? params.qid : null;
+    return view(draft, application);
   })
 );
 
@@ -342,43 +390,34 @@ route("PUT", `${PAPER}/questions/:qid`, ({ params, body }) =>
     if (timeUp(draft, application) || application.assessment.status === "complete") return view(draft, application);
     const { paper, record } = mustHave(application);
     const question = paper.questions.find((item) => item.id === params.qid);
-    if (!question) throw refuse(404, "Not found");
+    if (!question) throw refuse(404, SAID.notFound);
     const sent = (body ?? {}) as { answer?: unknown; action?: PaperAction; behaviour?: AnswerBehaviour };
+    if (!["submit", "mark", "save"].includes(sent.action ?? "")) throw refuse(422, "Submit the answer, mark it for later or save it.");
     const answer = checked(question, sent.answer);
     const place = statuses(paper, record).get(question.id);
     if (place === "submitted") {
       // The same answer again is a retry of a call whose reply was lost.
       if (JSON.stringify(record.answers[question.id]) === JSON.stringify(answer)) return view(draft, application);
-      throw refuse(409, ALREADY);
+      throw refuse(409, SAID.already);
     }
-    if (place !== "current" && place !== "marked") throw refuse(409, NOT_OPEN);
+    if (place !== "current" && place !== "marked") throw refuse(409, SAID.notOpen);
 
     const runtime = runtimeOf(application);
     if (question.type === "coding") {
       const code = (from: AnswerPayload | null | undefined) => (from && "code" in from ? from.code : null);
-      (runtime.typing ??= {})[question.id] = countNewText(runtime.typing?.[question.id], code(record.answers[question.id]) ?? question.starter, code(answer) ?? "");
+      (runtime.typing ??= {})[question.id] = countNewText(runtime.typing?.[question.id], code(record.answers[question.id]) ?? "", code(answer) ?? "");
     }
     if (sent.action === "save") {
       record.answers[question.id] = answer;
-      return view(draft, application, question.id);
+      return view(draft, application);
     }
-    const group = markOf(paper, question);
-    if (sent.action === "mark") {
-      const warning = typed(runtime, question.id, sent.behaviour ?? null, false);
-      record.answers[question.id] = answer;
-      if (!record.marked.includes(group)) record.marked.push(group);
-      return { ...view(draft, application), warning };
-    }
-    if (sent.action !== "submit") throw refuse(422, "Submit the answer, mark it for later or save it.");
-    if (!answer) throw refuse(422, "Choose or write an answer before you submit it.");
-    const warning = typed(runtime, question.id, sent.behaviour ?? null, true);
+    const submitted = sent.action === "submit";
+    if (submitted && !answer) throw refuse(422, SAID.needed);
+    const warning = typed(runtime, question.id, sent.behaviour ?? null, submitted);
     record.answers[question.id] = answer;
-    record.submitted.push(question.id);
-    // A marked case stays marked until its last part is in, and its next part
-    // is what opens now.
-    const next = paper.questions.find((item) => markOf(paper, item) === group && !record.submitted.includes(item.id));
-    if (!next) record.marked = record.marked.filter((item) => item !== group);
-    return { ...view(draft, application, place === "marked" ? next?.id : undefined), warning };
+    if (submitted) record.submitted.push(question.id);
+    moveOn(paper, record, question, place, submitted);
+    return { ...view(draft, application), warning };
   })
 );
 
@@ -388,7 +427,7 @@ route("POST", `${PAPER}/submit`, ({ params, body }) =>
     if (timeUp(draft, application) || application.assessment.status === "complete") return view(draft, application);
     mustHave(application);
     if ((body as { confirm?: unknown } | undefined)?.confirm !== true) throw refuse(422, "Confirm that you want to hand in the paper.");
-    finish(draft, application, "candidate");
+    finish(draft, application, Date.now() < deadlineOf(readRuntime(application)) ? "candidate" : "time_up");
     return view(draft, application);
   })
 );
@@ -448,7 +487,9 @@ function monitored(sid: string, events: Sent[]) {
     const application = myApplication(draft, linkOf(sid));
     const runtime = runtimeOf(application);
     let warning: WarningOut | null = null;
-    let ended: Ending | null = runtime.pause && timeUp(draft, application) ? "DEVICE_RECOVERY_TIMED_OUT" : null;
+    if (runtime.pause) timeUp(draft, application);
+    // A session that has already ended says so again, with the same reason.
+    let ended = (runtime.events?.find(({ type }) => type in ENDINGS)?.type ?? null) as Ending | null;
     for (const { event_type = "", occurred_at, duration_ms, metadata } of application.assessment.status === "complete" ? [] : events) {
       const event: MonitoringEvent = { type: event_type, at: occurred_at ?? now(), durationMs: duration_ms, action: metadata?.action };
       if (event_type === "INTEGRITY_CHECK_FAILED") ended = "INTEGRITY_CHECK_FAILED";

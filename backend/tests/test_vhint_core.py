@@ -20,11 +20,15 @@ from app.models.enums import Role
 from app.services import erasure, llm_router, rating
 from app.services.vhint import facts, generation, join_stay, spec, text_rules
 from app.workers import dispatch, tasks
+from app.workers.runtime import TaskContext
 from harness.doubles.vhint_model import OUTCOMES, Model
 from tests import conversation_world as cw
 from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
 from tests.candidate_session import close_candidate_session, create_candidate_session
+
+#: What the runtime hands a task on its first attempt.
+FIRST = TaskContext(run_id="", name="", attempt=1, max_attempts=1)
 
 #: The hiring manager's Join and Stay inputs (spec section 18.3), less the
 #: role offer, which the suggestion fills and the manager then edits.
@@ -225,7 +229,7 @@ async def test_lock_then_generate(world, monkeypatch) -> None:
             ),
         )
         monkeypatch.setattr(llm_router, "invoke_llm", Model())
-        await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
+        await asyncio.to_thread(tasks.generate_vhint_analysis, FIRST, str(link))
         content = await fx.run_as(
             w,
             lambda s, job: s.scalar(
