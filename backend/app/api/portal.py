@@ -116,6 +116,8 @@ class StoredResumeOut(BaseModel):
     uploaded_at: datetime | None = None
     #: Why the file could not be read, for the candidate, or null.
     problem: str | None = None
+    #: The last try found no time to read it. The file can still be used.
+    notice: str | None = None
 
 
 class ApplyContextOut(BaseModel):
@@ -1407,12 +1409,14 @@ async def replace_main_resume(
 def _resume_summary(profile: Profile | None) -> StoredResumeOut:
     if profile is None:
         return StoredResumeOut()
+    scan = profile.intake_scan_json or {}
     return StoredResumeOut(
         has_resume=True,
         filename=profile.resume_original_filename,
         size_bytes=profile.resume_size_bytes,
         uploaded_at=profile.resume_uploaded_at,
-        problem=(profile.intake_scan_json or {}).get("refused"),
+        problem=scan.get("refused"),
+        notice=scan.get("unread"),
     )
 
 
@@ -2591,6 +2595,8 @@ async def edit_application(
         apply_resume_asset(profile, await _claim_resume(resume_upload_id, user))
         profile.resume_text = None          # re-extracted by the parse task
         profile.embedding = None            # re-embedded from the new text
+        profile.parsed_fields_json = None   # these two described the old file
+        profile.intake_scan_json = None
         resume_replaced = True
 
     if refresh_profile_form:

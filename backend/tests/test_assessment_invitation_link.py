@@ -205,6 +205,8 @@ def _world(
     completed: bool = False,
     conversation: bool = True,
     posting_start: datetime | None = None,
+    closed_at: datetime | None = None,
+    archived_at: datetime | None = None,
 ):
     link_id = uuid.uuid4()
     link = SimpleNamespace(
@@ -221,6 +223,8 @@ def _world(
         posting_start_date=start,
         posting_end_date=start + timedelta(days=30),
         grace_period_end_date=start + timedelta(days=35),
+        closed_at=closed_at,
+        archived_at=archived_at,
     )
     rows = {
         JobCandidateLink: link,
@@ -328,6 +332,15 @@ async def test_a_closed_posting_is_its_own_state() -> None:
     out = await _resolve(link, session, user=_candidate())
     assert out.state == "window_closed"
     assert out.redirect_to is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ended", [{"closed_at": NOW}, {"archived_at": NOW}])
+async def test_a_closed_job_lets_only_a_started_assessment_go_on(ended) -> None:
+    link, session = _world(**ended)
+    assert (await _resolve(link, session, user=_candidate())).state == "window_closed"
+    link, session = _world(started=True, **ended)
+    assert (await _resolve(link, session, user=_candidate())).state == "in_progress"
 
 
 @pytest.mark.asyncio

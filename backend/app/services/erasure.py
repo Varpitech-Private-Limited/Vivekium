@@ -56,7 +56,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import cache, kv
 from app.models.deletion import CandidateDeletionRequest
-from app.services import audit, chunk_acl, deletion_requests
+from app.services import (
+    assessment_media_retention,
+    audit,
+    bgv_documents,
+    chunk_acl,
+    deletion_requests,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -639,8 +645,6 @@ async def cascade_erasure(
 #: the deleter refuses it rather than reporting a success it did not achieve.
 KIND_RESUME = "resume"
 KIND_RESUME_LEGACY = "resume_legacy_object_store"
-KIND_VIDEO_RAW = "assessment_video_raw"
-KIND_VIDEO_COMPRESSED = "assessment_video_compressed"
 KIND_PROJECT_INTAKE = "project_intake_original"
 KIND_CONVERSATION_ATTACHMENT = "conversation_attachment"
 KIND_CANDIDATE_PHOTO = "candidate_photo"
@@ -718,24 +722,15 @@ async def candidate_object_keys(
             {"key": str(key), "kind": KIND_RESUME_LEGACY if legacy else KIND_RESUME}
         )
 
-    # 2. Assessment recordings, BOTH keys. The raw object is normally deleted
-    # by the video pipeline once the compressed one is HEAD-verified, so
-    # `s3_raw_key` is usually already gone; it is enumerated anyway, because
-    # "usually already gone" is not a property an erasure may rely on, and a
-    # recording whose pipeline failed half way is exactly the row that still
-    # has one.
-    videos = await session.execute(
-        text(
-            "SELECT s3_raw_key, s3_compressed_key FROM video_recordings "
-            "WHERE candidate_id = :candidate_id"
-        ),
-        params,
+    # 2. Assessment media: the compressed recording, every raw segment (with the
+    # upload still open on it, if any) and every spoken answer. Asked of the
+    # module that also serves the job purge, so an object kind added there is
+    # erased here too. Raw objects are named even when the pipeline should have
+    # deleted them: "usually already gone" is not a property an erasure may
+    # rely on.
+    found.extend(
+        await assessment_media_retention.object_keys_for_candidate(session, identifier)
     )
-    for raw_key, compressed_key in videos.all():
-        if raw_key:
-            found.append({"key": str(raw_key), "kind": KIND_VIDEO_RAW})
-        if compressed_key:
-            found.append({"key": str(compressed_key), "kind": KIND_VIDEO_COMPRESSED})
 
     # 3. Staged project originals. `candidate_projects` rows are DELETED by the
     # cascade above, and the brief's own contract is that these objects are
@@ -785,6 +780,9 @@ async def candidate_object_keys(
     for (key,) in photo.all():
         found.append({"key": str(key), "kind": KIND_CANDIDATE_PHOTO})
 
+    # 6. Verification documents uploaded before that upload was retired (V-47).
+    found.extend(await bgv_documents.candidate_document_keys(session, identifier))
+
     # Deduplicated on (key, kind) while KEEPING ORDER. Two profiles holding the
     # same resume object is the normal case for a candidate who reuses a
     # resume, and deleting one key twice would make
@@ -825,6 +823,11 @@ def delete_object_verified(entry: dict[str, str]) -> bool:
         # not exist, and treating it as "already gone" would let a bug in
         # `candidate_object_keys` read as a successful erasure.
         raise ValueError("an enumerated object carried no key")
+    upload_id = entry.get("upload_id")
+    if upload_id:
+        # A recording segment still being uploaded: its parts are the
+        # candidate's too, and a DELETE of the key does not remove them.
+        video_storage.abort_multipart(key=key, upload_id=upload_id)
     return video_storage.delete_verified(key)
 
 

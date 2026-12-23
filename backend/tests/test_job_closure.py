@@ -126,13 +126,11 @@ def test_the_job_leaves_every_candidates_board(has_applied) -> None:
 
 # ── What closure must NOT stop ───────────────────────────────────────────────
 
-def test_a_candidate_already_in_the_pipeline_can_still_finish() -> None:
+def test_a_candidate_already_in_the_pipeline_can_still_correct_an_application() -> None:
     """`can_edit_application` deliberately takes no `closed_at`.
 
-    This is the predicate that lets someone finish an assessment they were
-    already invited to. Cutting it off would destroy work the client has
-    already been charged for, on the day they told us the requisition went
-    well. The absence of the parameter is the enforcement, so the signature is
+    This is the predicate that lets someone correct an application the team is
+    still reading. The absence of the parameter is the enforcement, so the signature is
     asserted rather than only the behaviour -- a later "consistency" edit that
     added it would otherwise pass every other test in this file.
     """

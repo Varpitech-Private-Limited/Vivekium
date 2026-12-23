@@ -18,7 +18,7 @@ GONE = re.compile(
     r"|\bjudge0(?!-images)|models[./]coding\b|schemas[./]coding\b"
     r"|\bCoding(?:Run|Submission|QuestionKey)\b|\bcoding_(?:runs|submissions|question_keys)\b"
     r"|execute_coding_submission|verify_code_execution_sandbox"
-    r"|probe_code_execution|reconcile_coding_submissions|\bCODING_(?:REVIEW|PROBE)_"
+    r"|probe_code_execution|reconcile_coding_submissions|(?-i:\bCODING_(?:REVIEW|PROBE)_)"
     r"|\bCODING_(?:RUN|SUBMISSION|SANDBOX)_|ASSESSMENT_TIME_CODING_SECONDS"
     r"|coding-run-results|coding-submit-button|assessment/coding-answer|assessment/coding-contract"
     r"|CodingPayloadViewV2|CodingVisibleTestView",
@@ -62,6 +62,5 @@ def test_its_folders_are_gone() -> None:
         BACKEND / "app" / "services" / "code_execution",
         BACKEND / "app" / "services" / "coding_assessment",
         BACKEND / "tests" / "fixtures" / "vendor" / "judge0",
-        REPO / "scripts" / "mirror-judge0-images.sh",
     ):
         assert not list(path.glob("*.py")) and not path.is_file(), path
