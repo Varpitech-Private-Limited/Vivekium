@@ -23,6 +23,8 @@
  * PW_CHANNEL=chrome uses the installed Chrome instead of Playwright's own.
  * PEOPLE=p-owner,cand-john walks only those people. PAGES=/org/jobs walks only
  * pages that start so. BROWSERS=2 runs fewer side by side (3 is the most).
+ * WIDTH=360 presses the controls on a phone's width; both widths are always looked at.
+ * Every page is opened and checked; of pages of one kind, the first PER_KIND are pressed.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,9 +35,10 @@ const SHOTS = process.argv[3];
 const ONLY = process.env.PEOPLE?.split(",");
 const PAGES = process.env.PAGES;
 const BROWSERS = Math.min(3, Number(process.env.BROWSERS ?? 3));
+const WIDTH = Number(process.env.WIDTH ?? 1440);
 /** Presses on one page before the walk says it is stuck. */
 const LIMIT = 400;
-/** Pages of one kind (one job, one candidate) that one person opens. */
+/** Pages of one kind (one job, one candidate) whose controls one person presses. */
 const PER_KIND = Number(process.env.PER_KIND ?? 2);
 /** Controls with one name (the same button on every row) pressed on one page. */
 const PER_NAME = 2;
@@ -62,6 +65,7 @@ const EXPECTED = [
   ["GET", /^\/jobs\/[^/]+\/candidates$/, [403], "the candidate table, for a role on the job that may not read profiles; the page says so"],
   ["GET", /^\/companies\/me\/staff$/, [403], "suggestions for the hiring team; a role that may not list the team types the names"],
   ["GET", /^\/dashboard\/jobs\/[^/]+\/candidates\/[^/]+\/profile$/, [404], "Candidate evidence before the assessment is complete; the panel says so"],
+  ["PUT", /^\/leadership\/on-behalf$/, [409], "saving a leader's sections with nothing written"],
   ["POST", /\/manager-decision$/, [422], "a decision against the recommendation, sent without its reason"],
   ["POST", /\/settings\/lock$/, [409], "locking the V-HINT settings before the questions are answered; the sentence names them"],
   ["GET", /^\/bgv\/form\//, [409], "an employment form that was already sent back"],
@@ -221,7 +225,7 @@ async function walk(browser, person, first) {
     faults.get(key).times += 1;
   };
 
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true, permissions: [] });
+  const context = await browser.newContext({ viewport: { width: WIDTH, height: 900 }, reducedMotion: "reduce", acceptDownloads: true, permissions: [] });
   await context.addInitScript(record);
   await context.addInitScript(() => {
     const hide = () => document.head?.insertAdjacentHTML("beforeend", "<style>nextjs-portal{display:none!important}</style>");
@@ -297,7 +301,9 @@ async function walk(browser, person, first) {
   while (queue.length) {
     const path = queue.shift();
     const kind = kindOf(path);
-    if (visited.has(path) || (kinds[kind] ?? 0) >= (path.includes("?") ? 1 : PER_KIND) || (PAGES && path !== person.home && !path.startsWith(PAGES))) continue;
+    const press = (kinds[kind] ?? 0) < (path.includes("?") ? 1 : PER_KIND);
+    // The same page under another address filter is opened once for each workspace.
+    if (visited.has(path) || (!press && path.includes("?") && !first) || (PAGES && path !== person.home && !path.startsWith(PAGES))) continue;
     kinds[kind] = (kinds[kind] ?? 0) + 1;
     visited.add(path);
     where = path;
@@ -306,7 +312,7 @@ async function walk(browser, person, first) {
     await collect();
     await add();
     await shot(path);
-    for (const width of [360, 1440]) {
+    for (const width of [1800 - WIDTH, WIDTH]) {
       await page.setViewportSize({ width, height: 900 });
       if (width === 360 && path === person.home) {
         last = "Open menu at 360px";
@@ -319,8 +325,10 @@ async function walk(browser, person, first) {
       await page.waitForTimeout(120);
       const over = await page.evaluate(wide).catch(() => null);
       if (over) fault("sideways scroll", `at ${width}px by ${over}`);
+      if (width !== WIDTH) await collect();
       if (width === 360) await shot(`${path}_360`);
     }
+    if (!press) continue;
 
     const at = page.url();
     const pressed = new Set();
@@ -405,12 +413,17 @@ async function walk(browser, person, first) {
   // The navigation once more, by clicking, so no page depends on a fresh load.
   where = "navigation";
   await open(person.home);
+  const menu = async () => {
+    if (WIDTH < 1024) await page.getByRole("button", { name: "Open menu" }).click({ timeout: 5000 }).catch((error) => fault("mobile menu", error.message.split("\n")[0]));
+  };
+  await menu();
   const rail = await page.locator("aside nav a[href], nav[aria-label] a[href]").evaluateAll((items) => [...new Set(items.filter((item) => item.checkVisibility()).map((item) => item.getAttribute("href")))]);
   for (const href of rail) {
     last = `click ${href}`;
     await page.locator(`nav a[href="${href}"]:visible`).first().click({ timeout: 5000 }).catch((error) => fault("navigation", `${href}: ${error.message.split("\n")[0]}`));
     await quiet(page);
     await collect();
+    await menu();
   }
   last = "Sign out";
   await page.getByRole("button", { name: "Sign out" }).first().click({ timeout: 5000 }).catch((error) => fault("sign out", error.message.split("\n")[0]));
