@@ -65,7 +65,7 @@ SES identity `vivekium.com` with DKIM and MAIL FROM, configuration set named on 
 
 ## 8. Watching and cost (`observability`, `budget.tf`)
 
-CloudWatch alarms on functions (crashes and HTTP 5xx), queues, the database, NAT forwarding and scoring, to an SNS topic mailed to the alert address; the CloudFront 5xx rate alarm lives in us-east-1 with its own topic to the same address; cost anomaly detection; a monthly budget (default 25 USD) alerting at 80 and 100 percent. Function, database and media task logs are kept 30 days.
+CloudWatch alarms on functions (crashes and HTTP 5xx), queues, the database, NAT forwarding, scoring, and the assessment's tasks, paper sweep and AI check ([runbook](ASSESSMENT_RUNBOOK.md)), to an SNS topic mailed to the alert address; the CloudFront 5xx rate alarm lives in us-east-1 with its own topic to the same address; cost anomaly detection; a monthly budget (default 25 USD) alerting at 80 and 100 percent. Function, database and media task logs are kept 30 days.
 
 ## 9. Secrets
 
