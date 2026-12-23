@@ -525,7 +525,7 @@ async def test_the_section_states_every_empty_group_in_words(monkeypatch) -> Non
          "required_level": 95, "ordinal": 1, "remark": "Strong."}
         for index, category in enumerate(ppi.CATEGORIES, 1)
     ]
-    section = await gap_analysis.build_gap_analysis(None, clean, {})
+    section = await gap_analysis.build_gap_groups(None, clean, {}, provenance=None)
     assert section["must_have_cap_applied"] is False
     for group in section["groups"]:
         assert group["items"] == []
@@ -545,9 +545,9 @@ async def test_the_cap_is_stated_on_the_must_have_group(monkeypatch) -> None:
         {"category": ppi.CATEGORY_MUST_HAVE, "name": "Kafka", "score": 20,
          "required_level": 95, "ordinal": 1, "remark": "No evidence offered."},
     ]
-    section = await gap_analysis.build_gap_analysis(
+    section = await gap_analysis.build_gap_groups(
         None, rows, {"Kafka": [{"question": "Describe a Kafka design.",
-                                "answer": "I have not used Kafka in production."}]}
+                                "answer": "I have not used Kafka in production."}]}, provenance=None
     )
     assert section["must_have_cap_applied"] is True
     must_have = section["groups"][0]
@@ -562,7 +562,7 @@ async def test_a_gap_reuses_its_item_remark_rather_than_rewriting_it(monkeypatch
         raise RuntimeError("no providers")
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _boom)
-    section = await gap_analysis.build_gap_analysis(None, _dimensions(), {})
+    section = await gap_analysis.build_gap_groups(None, _dimensions(), {}, provenance=None)
     sql = next(
         item
         for group in section["groups"]
@@ -589,7 +589,7 @@ async def test_a_degraded_probe_is_still_grounded_and_carries_no_em_dash(
         "SQL": [{"question": "How do you tune a slow query?",
                  "answer": "I added a covering index on the orders table"}]
     }
-    section = await gap_analysis.build_gap_analysis(None, _dimensions(), evidence)
+    section = await gap_analysis.build_gap_groups(None, _dimensions(), evidence, provenance=None)
     sql = next(
         item
         for group in section["groups"]
@@ -607,7 +607,7 @@ async def test_the_focus_summary_names_a_real_gap(monkeypatch) -> None:
         raise RuntimeError("no providers")
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _boom)
-    section = await gap_analysis.build_gap_analysis(None, _dimensions(), {})
+    section = await gap_analysis.build_gap_groups(None, _dimensions(), {}, provenance=None)
     assert "SQL" in section["focus_summary"]
 
 

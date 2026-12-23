@@ -128,7 +128,7 @@ class EndEvent:
     """
 
     conversation_id: str
-    #: One of `interviewer.STOP_CONDITIONS`.
+    #: One of `models.assessment.END_REASON_VALUES`.
     end_reason: str
     #: Base questions the candidate actually reached.
     questions_asked: int

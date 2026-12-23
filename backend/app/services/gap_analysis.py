@@ -46,7 +46,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,8 +66,6 @@ from app.services.rating import (
 )
 from app.services.siddhi import numbers as siddhi_numbers
 from app.services.siddhi import remarks as siddhi_remarks
-from app.services.siddhi import report as siddhi_report
-from app.services.siddhi import support as siddhi_support
 from app.services.siddhi import synthesis as siddhi_synthesis
 from app.services.siddhi.provenance import ProvenanceSink
 
@@ -80,7 +78,6 @@ __all__ = [
     "PROBES_TEMPLATE",
     "PROBES_EMPTY_STATE",
     "build_gap_groups",
-    "build_gap_analysis",
     "gap_items",
     "must_have_cap_applies",
     "probe_count_for",
@@ -589,69 +586,6 @@ async def build_gap_groups(
         "must_have_cap_applied": cap_applied,
         "groups": groups,
     }
-
-
-async def build_gap_analysis(
-    session: AsyncSession | None,
-    dimensions: list[dict[str, Any]],
-    evidence_by_item: dict[str, list[dict[str, Any]]],
-    *,
-    overall_summary: str | None = None,
-    overall_grade: str | None = None,
-    overall_remark_source: str | None = None,
-    validation: dict[str, Any] | None = None,
-    validation_points: dict[str, Any] | None = None,
-    claim_evidence: dict[str, Any] | None = None,
-    extra_nodes: Sequence[Any] = (),
-    passages: dict[str, list[dict[str, Any]]] | None = None,
-    provenance: ProvenanceSink | None = None,
-    passage_source: siddhi_support.PassageSource | None = None,
-) -> dict[str, Any]:
-    """The section, COMPOSED through Siddhi, as the report row stores it.
-
-    `build_gap_groups`, then `siddhi.report.compose_vhint` over the whole
-    report, with the result kept under Siddhi's own namespace on the row. This
-    is the call the current scoring orchestrator makes; the grading phase's
-    orchestrator calls the two halves itself, and when it does this wrapper has
-    no caller and is deleted with the old orchestrator.
-
-    WHAT CHANGED (Vivekium release). The composer used to RAISE on an uncited
-    statement, so the whole scoring task failed and the candidate got no
-    report. It now WITHHOLDS the statement and routes the report to review:
-    `result["siddhi"]["review"]` carries `needs_human_review` and the findings
-    (no prose), and the orchestrator ORs them into the report row. Nothing
-    uncited is rendered as cited, which is the rule the raise protected.
-    """
-    section = await build_gap_groups(
-        session, dimensions, evidence_by_item, provenance=provenance
-    )
-    composed = await siddhi_report.compose_vhint(
-        dimensions=dimensions,
-        evidence_by_item=evidence_by_item,
-        gap_groups=section["groups"],
-        focus_summary=section["focus_summary"],
-        overall_summary=overall_summary,
-        overall_grade=overall_grade,
-        overall_remark_source=overall_remark_source,
-        validation=validation,
-        validation_points=validation_points,
-        claim_evidence=claim_evidence,
-        extra_nodes=tuple(extra_nodes),
-        passages=passages,
-        embed=siddhi_support.semantic_embedder(),
-        passage_source=passage_source,
-    )
-    # SIDDHI'S OWN NAMESPACE ON THE IMMUTABLE ROW. The citation trail (with
-    # durable locators and support verdicts), the dashboard's Vivekium Note and
-    # the review verdict are properties of the report and survive with it.
-    # `GapAnalysisOut` does not declare the key, so it never crosses the API
-    # boundary as part of the section; `siddhi.trail` reads it.
-    #
-    # THE NOTE HERE IS NOT A SECOND SOURCE FOR THE DASHBOARD CELL. There is one
-    # producer, `siddhi.synthesis.ready_pick_note`: the dashboard renders the
-    # SENTENCE from `evaluations.aggregate_json`, and this row keeps the
-    # sentence WITH ITS CITATIONS.
-    return {**section, "siddhi": composed.siddhi_namespace()}
 
 
 # The two self-checks that used to run here are now

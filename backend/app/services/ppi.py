@@ -80,7 +80,6 @@ __all__ = [
     "RUBRIC_SCORED_CATEGORIES",
     "is_forbidden_competency",
     "load_framework",
-    "required_level_score",
     "requirement_word",
 ]
 
@@ -161,13 +160,9 @@ REQUIRED_LEVEL_SCORES: dict[str, int] = {
 }
 
 #: A job that requires NOTHING of an item would not have it in its matrix, so
-#: "Not Matching" is not an offered requirement level. An unrecognised value
-#: settles on the middle band rather than raising.
+#: "Not Matching" is not an offered requirement level: an item with none set
+#: takes the middle band.
 DEFAULT_REQUIRED_LEVEL = REQUIRED_LEVEL_SCORES[GRADE_MATCHING]
-
-
-def required_level_score(label: Any) -> int:
-    return REQUIRED_LEVEL_SCORES.get(str(label).strip(), DEFAULT_REQUIRED_LEVEL)
 
 
 # ── Sutra builds the matrix: `hiring/scorecard.compile_matrix` ──────────────
