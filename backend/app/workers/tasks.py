@@ -35,7 +35,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -1590,11 +1590,12 @@ def release_held_assessments(tenant_id: str | None = None):
                     == AssessmentConversation.job_candidate_link_id,
                 )
                 .where(
-                    # A paper is finished by its submit reason: one the
-                    # monitoring ended keeps its own status.
                     or_(
                         AssessmentConversation.status == "completed",
-                        AssessmentConversation.submit_reason.is_not(None),
+                        and_(
+                            AssessmentConversation.mode == MODE_PAPER,
+                            AssessmentConversation.submit_reason.is_not(None),
+                        ),
                     ),
                     FunctionalSkillsReport.id.is_(None),
                 )

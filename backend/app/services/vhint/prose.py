@@ -33,7 +33,14 @@ from app.services.agent_loop import Defect
 from app.services.projects.evidence import steering_lines
 from app.services.safety import screen
 from app.services.vhint import spec, text_rules
-from app.services.vhint.evidence import FromCandidate, Unit
+from app.services.vhint.evidence import (
+    ALIGNED,
+    GAPS,
+    PARTIAL,
+    STANDINGS,
+    FromCandidate,
+    Unit,
+)
 from app.services.vhint.grading import Line, Overall, Parameter, Tags
 from app.services.vhint.predictions import Reading
 
@@ -481,7 +488,16 @@ async def overall(
     blocks: Sequence[Mapping[str, Any]], said: Mapping[str, str],
 ) -> dict[str, Any]:
     """The opening page, written from the four finished parameters. `said` is
-    what they and the two readings say, so the page never copies them."""
+    what they and the two readings say, so the page never copies them. A
+    strength or a gap names the points it rests on, so this page and the
+    sections cannot disagree."""
+    points: dict[str, list[str]] = {standing: [] for standing in STANDINGS}
+
+    def numbered(standing: str, texts: Sequence[str]) -> list[dict[str, str]]:
+        ids = [f"{standing}_{len(points[standing]) + n}" for n in range(1, len(texts) + 1)]
+        points[standing] += ids
+        return [{"id": point, "text": text} for point, text in zip(ids, texts)]
+
     payload = {
         "job": context.brief.payload(),
         "overall": {
@@ -490,9 +506,8 @@ async def overall(
         },
         "parameters": [
             {key: block[key] for key in (
-                "label", "grade", "confidence", "coverage", "remarks", "aligned", "partial",
-                "gaps", "contradictions",
-            )}
+                "label", "grade", "confidence", "coverage", "remarks", "contradictions",
+            )} | {standing: numbered(standing, block[standing]) for standing in STANDINGS}
             for block in blocks
         ],
     }
@@ -503,14 +518,29 @@ async def overall(
             limit=spec.REMARKS_MAX_WORDS, names=context.names,
         )
         texts = {"narrative": value.get("narrative") or ""}
-        for name, least in (("strengths", 0), ("gaps", 0), ("focus", 1)):
-            points = value.get(name)
-            if not isinstance(points, list) or not least <= len(points) <= spec.POINTS_MAX:
+        for name, rests_on in (
+            ("strengths", points[ALIGNED]), ("gaps", points[PARTIAL] + points[GAPS]),
+            ("focus", None),
+        ):
+            written = value.get(name)
+            most = spec.POINTS_MAX if rests_on is None or rests_on else 0
+            if not isinstance(written, list) or not min(most, 1) <= len(written) <= most:
                 found.append(Defect(
-                    "count", name, f"return {name} as a list of {least} to {spec.POINTS_MAX} texts"
+                    "count", name,
+                    f"return {name} as a list of one to {most} entries" if most
+                    else f"return {name} as an empty list: no section has a point for it",
                 ))
                 continue
-            for index, text in enumerate(points):
+            for index, entry in enumerate(written):
+                text = entry
+                if rests_on is not None:
+                    text, cited = _dict(entry).get("text"), _list(_dict(entry).get("from"))
+                    if not cited or not all(point in rests_on for point in cited):
+                        found.append(Defect(
+                            "unsupported", f"{name}[{index}]",
+                            f"give {name}[{index}] the ids of the points it rests on in `from`; "
+                            f"{name} may rest only on: {', '.join(rests_on)}",
+                        ))
                 found += text_rules.check_prose(
                     text, location=f"{name}[{index}]", limit=spec.POINT_MAX_WORDS,
                     names=context.names,
