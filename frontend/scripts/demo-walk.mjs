@@ -4,16 +4,24 @@
  *
  * For each person it follows every link it finds to every page of this site,
  * and on each page fills the forms and presses every button, tab, menu,
- * disclosure, select and dialog control. Each page starts from the untouched
- * sample data, so one press never spoils the next page. Then it goes through
- * the navigation once more by clicking, and signs out.
+ * disclosure, select, option and dialog control. Each page starts from the
+ * untouched sample data, so one press never spoils the next page, and is opened
+ * again until a fresh page offers nothing that was not pressed. Then it goes
+ * through the navigation once more by clicking, and signs out.
+ *
+ * Three whole assessments are taken as well (`PAPERS`): the hiring team sends
+ * the invitation, the candidate opens the email, answers every question, comes
+ * back to a marked one and hands in, and the hiring team reads the report and
+ * downloads its PDF.
  *
  * It fails on:
  *   - a console error or warning, or an unhandled error or rejection;
  *   - a 4xx or 5xx answer, from the server or from the demo backend;
  *   - a request to any other host;
  *   - an error screen, or a page with an empty main area;
- *   - "not simulated", "undefined", "NaN", an em dash;
+ *   - "not simulated", "in the demo", "sample result" and the like outside the
+ *     demo's own foot bar; "undefined", "NaN", an em dash;
+ *   - a control that is shown and cannot be pressed;
  *   - a word about the provider side of the product or the staff host;
  *   - a number shown as a candidate's score or percentage;
  *   - a page that scrolls sideways at 1440 or 360 px.
@@ -21,13 +29,14 @@
  * Usage: start `next dev -p <port>`, then
  *   node scripts/demo-walk.mjs [baseUrl] [screenshot folder]
  * PW_CHANNEL=chrome uses the installed Chrome instead of Playwright's own.
- * PEOPLE=p-owner,cand-john walks only those people. PAGES=/org/jobs walks only
- * pages that start so. BROWSERS=2 runs fewer side by side (3 is the most).
+ * PEOPLE=p-owner,cand-john walks only those people, PEOPLE=papers only the
+ * three assessments. PAGES=/org/jobs walks only pages that start so.
+ * BROWSERS=2 runs fewer side by side (3 is the most).
  * WIDTH=360 presses the controls on a phone's width; both widths are always looked at.
- * Each assessment a candidate can take is also sat, from the consent to handing it in.
- * Every page is opened and checked; of pages of one kind, the first PER_KIND are pressed.
+ * SHARD=2/6 does the second of six parts, which together are the whole walk: the
+ * pages of a person who has many are shared out between the parts.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
@@ -37,12 +46,23 @@ const ONLY = process.env.PEOPLE?.split(",");
 const PAGES = process.env.PAGES;
 const BROWSERS = Math.min(3, Number(process.env.BROWSERS ?? 3));
 const WIDTH = Number(process.env.WIDTH ?? 1440);
+const [SHARD, SHARDS] = (process.env.SHARD ?? "1/1").split("/").map(Number);
 /** Presses on one page before the walk says it is stuck. */
-const LIMIT = 400;
-/** Pages of one kind (one job, one candidate) whose controls one person presses. */
-const PER_KIND = Number(process.env.PER_KIND ?? 2);
-/** Controls with one name (the same button on every row) pressed on one page. */
-const PER_NAME = 2;
+const LIMIT = 3000;
+/** From this many controls on, a page is shared out by control and not by address. */
+const SHARED = 40;
+/** How many parts the pages of a company person are shared out into. */
+const PARTS = Number(process.env.PARTS ?? (SHARDS > 1 ? 4 : 1));
+
+/**
+ * The assessments taken from the invitation to the PDF: an IT junior, a junior
+ * outside IT and a senior. Each candidate applies first, and the job is matched.
+ */
+const PAPERS = [
+  { id: "paper-junior-it", job: "job-qa", title: "QA Engineer", candidate: "cand-riya", team: "p-owner" },
+  { id: "paper-junior-office", job: "job-accounts-assistant", title: "Accounts Assistant", candidate: "cand-isha", team: "p-owner" },
+  { id: "paper-senior", job: "job-backend", title: "Senior Backend Engineer", candidate: "cand-devika", team: "p-owner" },
+];
 
 /** Pages with no link to them from inside: an email or another person sends them. */
 const DOORS = {
@@ -73,6 +93,7 @@ const EXPECTED = [
   ["GET", /^\/portal\/jobs\/[^/]+$/, [403], "the same page asks the candidate's own route next, which a company person may not read"],
   ["GET", /^\/companies\/invites\//, [410], "an invitation that was already used; the page says so"],
   ["GET", /^\/bgv\/form\//, [409], "an employment form that was already sent back"],
+  ["POST", /^\/api\/v2\/assessments\/jobs\/[^/]+\/skills$/, [409], "adding a skill that is already on the list; the walk types the same words everywhere"],
   ["POST", /\/skills\/save$/, [409], "saving the skills of a job that has no must-have skill"],
   ["POST", /^\/auth\/firebase\/session$/, [403], "joining by signing in, with an address that has no account yet"],
 ];
@@ -121,16 +142,19 @@ function inspect() {
   const found = [];
   const main = document.querySelector("main");
   if (!main || !main.innerText.trim()) found.push(["empty page", document.title]);
-  const shown = [document.body.innerText, ...[...document.querySelectorAll("[aria-label],[title],[placeholder]")].filter((item) => item.checkVisibility()).flatMap((item) => ["aria-label", "title", "placeholder"].map((name) => item.getAttribute(name) ?? ""))].join("\n");
-  const near = (match) => shown.slice(Math.max(0, match.index - 50), match.index + 60).replace(/\s+/g, " ");
+  // The foot bar, and the demo's own mailbox around the emails, are where the demo may speak about itself.
+  const own = document.querySelector("[data-demo-bar]")?.innerText;
+  const mailbox = location.pathname.startsWith("/demo-sim/");
+  const shown = [own ? document.body.innerText.replace(own, "") : document.body.innerText, ...[...document.querySelectorAll("[aria-label],[title],[placeholder]")].filter((item) => item.checkVisibility()).flatMap((item) => ["aria-label", "title", "placeholder"].map((name) => item.getAttribute(name) ?? ""))].join("\n");
+  const near = (match) => match.input.slice(Math.max(0, match.index - 50), match.index + 60).replace(/\s+/g, " ");
   const rules = {
-    "unbuilt words": /not simulated|not part of the demo|in the demo,|the demo does not/gi,
+    "unbuilt words": /not simulated|not (part of|available in) (the|this) demo|\b(in|on) (the|this) demo\b|\b(the|this) demo (does|do|is|has|can|will|keeps|shows|drafts|reads|goes)\b|\bsample (result|answer|report|data|resume)s?\b|\bsimulat(ed|ion)\b|\bany six digits\b/gi,
     "raw value": /\bundefined\b|\bNaN\b|\[object |Invalid Date/g,
     "em dash": /\u2014/g,
     "provider side": /admin\.vivekium|\bprovider (portal|console|side|workspace)\b|\bsuper admin portal\b|\bBD\b|business development/gi,
     "candidate number": /\b(score|scored|match|fit|confidence|rating|percentile|marks?)\b[^\n.]{0,25}?\b\d{1,3}(\.\d+)?\s?(%|\/\s?\d+|out of \d+)|\b\d{1,3}(\.\d+)?\s?%[^\n.]{0,15}\b(match|fit|confidence|score)\b/gi,
   };
-  for (const [kind, rule] of Object.entries(rules)) for (const match of shown.matchAll(rule)) found.push([kind, near(match)]);
+  for (const [kind, rule] of Object.entries(rules)) for (const match of (kind === "unbuilt words" && mailbox ? (document.querySelector("main article")?.innerText ?? "") : shown).matchAll(rule)) found.push([kind, near(match)]);
   const failed = [...document.querySelectorAll('[role="alert"] h1, [role="alert"] .text-subheading')].map((item) => item.textContent);
   if (failed.length) found.push(["error screen", failed.join("; ")]);
   return found;
@@ -160,7 +184,8 @@ function controls() {
     if (box.width < 2 && item.type !== "file") continue;
     const role = item.getAttribute("role") ?? (item.tagName === "INPUT" ? item.type : item.tagName.toLowerCase());
     const label = item.getAttribute("aria-label") || item.innerText || item.labels?.[0]?.innerText || item.getAttribute("title") || item.name || item.id || "";
-    const name = `${title} | ${role} ${label.replace(/\s+/g, " ").trim().slice(0, 70)}`;
+    // A count or a time in a label changes with every press; its place on the page does not.
+    const name = `${title} | ${role} ${label.replace(/\s+/g, " ").trim().replace(/\d+/g, "0").slice(0, 70)}`;
     count[name] = (count[name] ?? 0) + 1;
     const key = `${name} #${count[name]}`;
     item.setAttribute("data-walk", key);
@@ -191,6 +216,11 @@ async function fill(page) {
       : "Sample words for the walk";
     await field.fill(about.max > 0 ? value.slice(0, about.max) : value, { timeout: 1000 }).catch(() => undefined);
   }
+  const lists = page.locator("select:visible");
+  for (let index = 0, total = await lists.count(); index < total; index += 1) {
+    const list = lists.nth(index);
+    if (await list.evaluate((item) => !item.disabled && !item.value && item.options.length > 1, null, { timeout: 1000 }).catch(() => false)) await list.selectOption({ index: 1 }, { timeout: 1000 }).catch(() => undefined);
+  }
 }
 
 const OPENING = "opening the page";
@@ -202,9 +232,8 @@ const sample = (accept = "") =>
   : /pdf/.test(accept) || !accept ? { name: "sample.pdf", mimeType: "application/pdf", buffer: PDF }
   : { name: "sample.png", mimeType: "image/png", buffer: PNG };
 
-/** One page of many of its kind: /org/jobs/job-backend and /org/jobs/job-x. */
-const kindOf = (path) =>
-  path.replace(/\?.*/, "").split("/").map((part, index) => (index > 1 && (/\d|^(job|app|cand|link|conv|thread|req)-/.test(part) || /^(employers|apply)$/.test(path.split("/")[index - 1])) ? ":id" : part)).join("/") + (path.includes("?") ? `?${[...new URLSearchParams(path.split("?")[1]).keys()].join("&")}` : "");
+/** Which of `parts` presses something. */
+const partOf = (name, parts) => [...name].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 9973, 7) % parts;
 
 const quiet = async (page) => {
   await page.waitForTimeout(40);
@@ -212,10 +241,11 @@ const quiet = async (page) => {
   await page.waitForTimeout(20);
 };
 
-async function walk(browser, person, first) {
+async function walk(browser, { person, part = 0, parts = 1, paper, team }, first) {
   const faults = new Map();
   const visited = new Set();
   let presses = 0;
+  let looked = 0;
   let where = "";
   const from = {};
   /** Addresses that appeared only after a press, such as the page of a job just published. */
@@ -264,8 +294,15 @@ async function walk(browser, person, first) {
     }
     for (const [kind, text] of await page.evaluate(inspect).catch(() => [])) fault(kind, text);
   };
-  const shot = async (name) => SHOTS && page.screenshot({ path: join(SHOTS, `${person.id}${name.replace(/[^\w-]+/g, "_").slice(0, 90)}.png`) }).catch(() => undefined);
+  const shot = async (name) => SHOTS && page.screenshot({ path: join(SHOTS, `${paper?.id ?? person.id}${name.replace(/[^\w-]+/g, "_").slice(0, 90)}.png`) }).catch(() => undefined);
 
+  /** Sign in as somebody without touching what the demo holds so far. */
+  const become = (who) => page.evaluate((next) => localStorage.setItem("vivekium-demo-who", JSON.stringify(next)), { portal: who.portal, personaId: who.id });
+  const load = async (path) => {
+    await page.goto(`${BASE}${path}`, { waitUntil: "domcontentloaded", timeout: 120_000 });
+    await page.waitForSelector("main", { timeout: 60_000 }).catch(() => undefined);
+    await quiet(page);
+  };
   /** Open a page on untouched sample data, signed in as this person. */
   const open = async (path) => {
     if (!page.url().startsWith(BASE)) await page.goto(`${BASE}/demo-sim/emails`, { waitUntil: "commit" });
@@ -275,22 +312,27 @@ async function walk(browser, person, first) {
       localStorage.setItem("vivekium-demo-who", JSON.stringify(who));
       localStorage.setItem("pickready-theme", "light");
     }, { portal: person.portal, personaId: person.id });
-    await page.goto(`${BASE}${path}`, { waitUntil: "domcontentloaded", timeout: 120_000 });
-    await page.waitForSelector("main", { timeout: 60_000 }).catch(() => undefined);
-    await quiet(page);
+    await load(path);
   };
 
   /** Sit the paper that is open, by the way forward each screen offers. */
-  const FORWARD = [/^Submit answer$/, /^Submit the paper$/, /^Start the clock$/, /^Start the assessment/i, /\bagree\b/i, /^Finish and continue$/, /^Save and continue$/, /^Continue to the assessment$/, /^Continue Without Projects$/, /^Continue$/, /^Yes/];
+  const FORWARD = [/^Submit answer$/, /^Submit the paper$/, /^Start the clock$/, /^Start the assessment/i, /^Agree\b/i, /\bagree\b/i, /^Finish and continue$/, /^Save and continue$/, /^Continue to the assessment$/, /^Continue Without Projects$/, /^Continue$/, /^Yes/];
   const sit = async () => {
     const main = () => page.locator("main").innerText({ timeout: 2000 }).catch(() => "");
     let steps = 0;
     let questions = 0;
     let idle = 0;
+    /** The question kept for later, then opened again from the review. */
+    let kept = "";
+    let seen = "";
     while (steps < LIMIT && idle < 40) {
       const text = await main();
+      if (/Question \d+ of \d+/.test(text)) seen = text;
       if (/Your paper is handed in/.test(text)) {
-        await shot(`${where}_done`);
+        await shot(`${paper ? "" : where}_done`);
+        const total = Number(/Question \d+ of (\d+)/.exec(seen)?.[1]);
+        if (questions !== total) fault("paper not whole", `${questions} answers for ${total} questions`);
+        if (kept !== "opened") fault("paper not whole", "the marked question was not opened again");
         if (process.env.VERBOSE) console.log(`  ${person.id} ${where}: ${questions} questions, ${steps} presses`);
         return steps;
       }
@@ -305,7 +347,8 @@ async function walk(browser, person, first) {
       }
       await fill(page);
       let went = false;
-      for (const name of FORWARD) {
+      const mark = !kept && questions === 1 ? /^Mark (the whole case )?for later$/ : /Review before you hand in/.test(text) ? /^Open question/ : null;
+      for (const name of mark ? [mark, ...FORWARD] : FORWARD) {
         const button = page.getByRole("button", { name }).last();
         if (!(await button.isVisible().catch(() => false)) || !(await button.isEnabled().catch(() => false))) continue;
         last = `sitting: ${await button.innerText().catch(() => name.source)}`;
@@ -320,20 +363,83 @@ async function walk(browser, person, first) {
       idle = 0;
       steps += 1;
       if (/Submit answer/.test(last)) questions += 1;
+      if (/^sitting: Mark/.test(last)) kept = "marked";
+      if (/^sitting: Open/.test(last)) kept = "opened";
       await quiet(page);
       await collect();
       const over = await page.evaluate(wide).catch(() => null);
       if (over) fault("sideways scroll", `in the paper at ${WIDTH}px by ${over}`);
     }
-    await shot(`${where}_stopped`);
+    await shot(`${paper ? "" : where}_stopped`);
     fault("paper not finished", `after ${questions} answers, at: ${(await main()).replace(/\s+/g, " ").slice(0, 160)}`);
     return steps;
   };
 
+  /** One assessment from the invitation to the PDF, on one set of sample data. */
+  if (paper) {
+    const { job, title, id } = paper;
+    where = `${id}: applying and matching`;
+    last = OPENING;
+    await open("/portal");
+    const ask = (method, path, form) => page.evaluate(async ([method, path, form]) => {
+      const body = form ? Object.entries(form).reduce((all, [key, value]) => (all.append(key, value), all), new FormData()) : undefined;
+      const answer = await fetch(`/api/v1${path}`, { method, body });
+      return { ok: answer.ok, body: await answer.json().catch(() => null) };
+    }, [method, path, form]);
+    const applied = await ask("POST", `/portal/jobs/${job}/apply`, { reuse_previous: "true", validation: JSON.stringify({ role_interest: "The work of this team is the work I want to do next, and I have done it before." }) });
+    await become(team);
+    const matched = await ask("POST", `/matching/jobs/${job}/run`);
+    if (!applied.ok || !matched.ok) fault("paper not started", JSON.stringify([applied.body, matched.body]));
+    const link = applied.body?.link_id;
+
+    where = `${id}: sending the invitation`;
+    await load(`/org/candidates?job=${job}`);
+    const row = page.getByRole("checkbox", { name: new RegExp(person.name, "i") }).first();
+    const press = async (target, name) => {
+      last = name;
+      await target.click({ timeout: 10_000 }).catch((error) => fault("cannot be pressed", `${name}: ${error.message.split("\n")[0]}`));
+      presses += 1;
+      await quiet(page);
+      await collect();
+    };
+    await press(row, `tick ${person.name}`);
+    await press(page.getByRole("button", { name: "Send assessment invitations" }), "Send assessment invitations");
+    await shot("_invited");
+
+    where = `${id}: opening the invitation`;
+    await become(person);
+    await load("/demo-sim/emails");
+    await press(page.getByRole("button", { name: /assessment/i }).filter({ hasText: title }).filter({ hasText: person.name }).first(), "the invitation email");
+    await press(page.locator("main article").getByRole("link", { name: "Start the assessment" }), "Start the assessment");
+    await page.waitForURL(`**/portal/assessments/${link}`, { timeout: 30_000 }).catch(() => fault("navigation", `the invitation opened ${page.url()}`));
+    await quiet(page);
+    where = `${id}: sitting`;
+    presses += await sit();
+
+    where = `${id}: reading the report`;
+    await become(team);
+    await load(`/org/jobs/${job}/vhint/${link}`);
+    await collect();
+    await shot("_report");
+    last = "Download V-HINT Report (PDF)";
+    const file = page.waitForEvent("download", { timeout: 60_000 }).catch(() => null);
+    await press(page.getByRole("button", { name: last }), last);
+    const pdf = await (await file)?.path();
+    const bytes = pdf ? readFileSync(pdf) : Buffer.alloc(0);
+    if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-")) || bytes.length < 10_000) fault("no PDF", `${bytes.length} bytes`);
+    if (SHOTS) writeFileSync(join(SHOTS, `${id}.pdf`), bytes);
+    await context.close();
+    return { person: id, pages: 4, presses, faults: [...faults.values()] };
+  }
+
   const queue = [person.home, ...(first ? DOORS[person.portal] : [])];
   /** The names pressed on each address, so `?metric=x` presses only what `?` adds. */
   const known = {};
-  const kinds = {};
+  /** Pages only a press leads to. The other parts may never see them, so whoever finds one presses it. */
+  const found = new Set();
+  const mine = (path) => found.has(path) || partOf(path.replace(/\?.*/, ""), parts) === part;
+  /** Pages with so many controls that every part presses its share of them. */
+  const shared = new Set();
   const add = async () => {
     const links = await page.evaluate(() => [...document.querySelectorAll("a[href]")].filter((item) => item.checkVisibility() && !item.closest("[data-demo-bar]")).map((item) => item.href)).catch(() => []);
     // The mailbox holds everyone's emails; a link in one is for the person it was sent to.
@@ -348,23 +454,21 @@ async function walk(browser, person, first) {
         queue.push(path);
         from[path] = where;
         if (last !== OPENING) made.add(path);
+        if (last !== OPENING || found.has(where)) found.add(path);
       }
     }
   };
 
-  while (queue.length) {
-    const path = queue.shift();
-    const kind = kindOf(path);
-    const press = (kinds[kind] ?? 0) < (path.includes("?") ? 1 : PER_KIND);
-    // The same page under another address filter is opened once for each workspace.
-    if (visited.has(path) || (!press && path.includes("?") && !first) || (PAGES && path !== person.home && !path.startsWith(PAGES))) continue;
-    kinds[kind] = (kinds[kind] ?? 0) + 1;
-    visited.add(path);
+  /** Open a page, take its links and, when it is this part's, look at it at both widths. */
+  const look = async (path) => {
     where = path;
     last = OPENING;
     await open(path);
     await collect();
     await add();
+    if (parts > 1 && !found.has(path) && (await page.evaluate(controls).catch(() => ({ list: [] }))).list.length >= SHARED) shared.add(path);
+    if (!mine(path)) return shared.has(path);
+    looked += 1;
     await shot(path);
     for (const width of [1800 - WIDTH, WIDTH]) {
       await page.setViewportSize({ width, height: 900 });
@@ -382,28 +486,43 @@ async function walk(browser, person, first) {
       if (width !== WIDTH) await collect();
       if (width === 360) await shot(`${path}_360`);
     }
-    if (!press) continue;
+    return true;
+  };
 
+  /** Press everything on a page, and on every dialog and menu it opens. */
+  const pressAll = async (path) => {
+    where = path;
+    last = OPENING;
+    await open(path);
     const at = page.url();
     const pressed = new Set();
-    const names = {};
+    const failed = {};
+    /** What the other parts press here. A control that only a press of ours shows is ours. */
+    let theirs = shared.has(path) ? null : new Set();
     const filled = new Set();
+    const kept = new Set();
     let steps = 0;
+    /** Presses since the page was last opened on untouched data. */
+    let fresh = 0;
     const base = path.replace(/\?.*/, "");
     const before = path.includes("?") ? new Set(known[base]) : new Set();
     known[base] ??= new Set();
-    const forgiven = new Set();
-    const kept = new Set();
+    const restart = async () => {
+      await open(path);
+      filled.clear();
+      fresh = 0;
+    };
     /** When the last press led to another page: note that page and return to this one. */
     const back = async () => {
       if (page.url().split("#")[0] === at.split("#")[0]) return false;
       const went = page.url().replace(BASE, "");
-      if (went.startsWith("/") && !HUB.test(went) && !NOT_THEIRS[person.portal].test(went)) {
+      if (went.startsWith("/") && !HUB.test(went) && !NOT_THEIRS[person.portal].test(went) && !visited.has(went) && !queue.includes(went)) {
         queue.push(went);
-        from[went] ??= `${path}, ${last}`;
+        found.add(went);
+        made.add(went);
+        from[went] = `${path}, ${last}`;
       }
-      await open(path);
-      filled.clear();
+      await restart();
       return true;
     };
     while (steps < LIMIT) {
@@ -412,49 +531,57 @@ async function walk(browser, person, first) {
         filled.add(layer);
         await fill(page);
       }
-      const next = list.find((item) => !pressed.has(item.key) && !before.has(item.name) && (names[item.name] ?? 0) < (item.role === "option" ? 1 : PER_NAME) && !/\b(Sign out|Log out)\b/i.test(item.name)
-        // One choice from each list of options is enough; the rest differ only in the value.
-        && !(item.role === "option" && names[`option of ${last}`]));
+      if (!theirs) {
+        theirs = new Set(list.filter((item) => partOf(item.key, parts) !== part).map((item) => item.key));
+        list.filter((item) => theirs.has(item.key)).forEach((item) => known[base].add(item.name));
+      }
+      const next = list.find((item) => !pressed.has(item.key) && !theirs.has(item.key) && !before.has(item.name) && !/\b(Sign out|Log out)\b/i.test(item.name));
       if (!next) {
-        if (!layer) break;
+        if (!layer) {
+          // What an earlier press removed or disabled is there again on a fresh page.
+          if (!fresh) break;
+          await restart();
+          continue;
+        }
         await page.keyboard.press("Escape");
         let after = layer;
         for (let tries = 0; after === layer && tries < 15; tries += 1) {
-          await page.waitForTimeout(120);
+          await page.waitForTimeout(60);
           after = (await page.evaluate(controls).catch(() => ({ layer: "" }))).layer;
         }
         if (after === layer) {
           // Escape does not close it (a full-screen player), or the address itself opens it.
           if (kept.has(layer)) break;
           kept.add(layer);
-          await open(path);
+          await restart();
         }
         continue;
       }
       steps += 1;
+      fresh += 1;
       presses += 1;
       pressed.add(next.key);
-      names[next.name] = (names[next.name] ?? 0) + 1;
       known[base].add(next.name);
-      if (next.role === "option") names[`option of ${last}`] = 1;
-      else last = next.key;
+      last = next.key;
       const target = page.locator(`[data-walk="${next.key.replace(/["\\]/g, "\\$&")}"]`).first();
-      if (next.file) await target.setInputFiles(sample((await target.getAttribute("accept").catch(() => "")) ?? ""), { timeout: 1500 }).catch(() => undefined);
-      else
-        await target.click({ timeout: 2500 }).catch(async (error) => {
-          // Gone or changed since the list was made is fine; covered by something else is not.
-          const cover = /(<[^>]+>).*intercepts pointer events/.exec(error.message)?.[1];
-          if (cover && !forgiven.has(next.key) && ((await back()) || (await page.evaluate(controls)).layer !== layer)) {
-            // The press before this one was slow to open its dialog or page.
-            forgiven.add(next.key);
-            pressed.delete(next.key);
-            names[next.name] -= 1;
-            return;
-          }
-          // A notice covers what is under it until it goes.
-          if (cover && (await target.click({ timeout: 8000 }).then(() => false, () => target.isVisible().catch(() => false)))) fault("cannot be pressed", `${next.name} is under ${cover.slice(0, 160)}`);
-          else if (process.env.VERBOSE) console.log(`  ${person.id} not pressed: ${next.key} on ${path}: ${error.message.split("\n").at(-1).slice(0, 120)}`);
-        });
+      const error = await (next.file
+        ? target.getAttribute("accept", { timeout: 1500 }).then((accept) => target.setInputFiles(sample(accept ?? ""), { timeout: 1500 }))
+        : target.click({ timeout: 2500 })
+      ).then(() => null, (thrown) => thrown.message);
+      if (error) {
+        const cover = /(<[^>]+>).*intercepts pointer events/.exec(error)?.[1];
+        // It went, or a notice or a slow dialog covers it. A fresh page settles which, once.
+        if (failed[next.key]) {
+          if (cover || (await target.isVisible().catch(() => false))) fault("cannot be pressed", `${next.name}${cover ? ` is under ${cover.slice(0, 160)}` : ""}`);
+        } else {
+          failed[next.key] = true;
+          pressed.delete(next.key);
+          known[base].delete(next.name);
+          await restart();
+          fresh = 1;
+        }
+        continue;
+      }
       await quiet(page);
       await collect();
       await add();
@@ -462,12 +589,32 @@ async function walk(browser, person, first) {
     }
     if (process.env.VERBOSE) console.log(`  ${person.id} ${path}: ${steps} presses, ${Math.round((Date.now() - started) / 1000)}s`);
     if (steps >= LIMIT) fault("stuck", `more than ${LIMIT} presses`);
+  };
+
+  // Every page a link leads to is opened first, by every part, so all parts share out one list.
+  // Then the pages of this part are pressed, and so is each page only a press led to.
+  const todo = [];
+  while (queue.length || todo.length) {
+    if (queue.length) {
+      const path = queue.shift();
+      if (visited.has(path) || (PAGES && path !== person.home && !path.startsWith(PAGES))) continue;
+      visited.add(path);
+      if (await look(path)) todo.push(path);
+      continue;
+    }
+    const path = todo.shift();
+    await pressAll(path);
+    if (path.startsWith("/portal/assessments/")) {
+      where = `${path} (sitting)`;
+      await open(path);
+      presses += await sit();
+    }
   }
 
-  for (const path of [...visited].filter((item) => item.startsWith("/portal/assessments/"))) {
-    where = `${path} (sitting)`;
-    await open(path);
-    presses += await sit();
+  const result = () => ({ person: parts > 1 ? `${person.id} ${part + 1}/${parts}` : person.id, pages: looked, presses, faults: [...faults.values()] });
+  if (part > 0) {
+    await context.close();
+    return result();
   }
 
   // The navigation once more, by clicking, so no page depends on a fresh load.
@@ -490,7 +637,7 @@ async function walk(browser, person, first) {
   await page.getByRole("button", { name: "Sign out" }).first().click({ timeout: 5000 }).catch((error) => fault("sign out", error.message.split("\n")[0]));
   await page.waitForURL(`${BASE}/`, { timeout: 15_000 }).catch(() => fault("sign out", `ended at ${page.url()}`));
   await context.close();
-  return { person: person.id, pages: visited.size, presses, faults: [...faults.values()] };
+  return result();
 }
 
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -507,23 +654,35 @@ for (let index = 0; index < everyone; index += 1) {
   await hub.goto(BASE, { waitUntil: "domcontentloaded" });
   await hub.locator("section[aria-labelledby] li button").nth(index).click();
   await hub.waitForURL(/\/(org|portal)/, { timeout: 60_000, waitUntil: "commit" });
-  const { portal, personaId, email } = await hub.evaluate(() => {
+  const { portal, personaId, email, name } = await hub.evaluate(() => {
     const who = JSON.parse(localStorage.getItem("vivekium-demo-who"));
     const { personas } = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((key) => /^vivekium-demo-v\d/.test(key))));
-    return { ...who, email: personas.find((item) => item.id === who.personaId).email };
+    const { email, name } = personas.find((item) => item.id === who.personaId);
+    return { ...who, email, name };
   });
-  people.push({ id: personaId, email, portal, home: new URL(hub.url()).pathname });
+  people.push({ id: personaId, email, name, portal, home: new URL(hub.url()).pathname });
 }
 await first.close();
 
-const todo = people.filter((person) => !ONLY || ONLY.includes(person.id));
+const named = (id) => people.find((person) => person.id === id);
+const units = [
+  ...(!ONLY || ONLY.includes("papers") ? PAPERS.map((paper) => ({ person: named(paper.candidate), team: named(paper.team), paper })) : []),
+  ...people
+    .filter((person) => !ONLY || ONLY.includes(person.id))
+    .flatMap((person) => {
+      const parts = person.portal === "company" ? PARTS : 1;
+      return Array.from({ length: parts }, (_, part) => ({ person, part, parts }));
+    }),
+];
+const todo = units.filter((_, index) => index % SHARDS === SHARD - 1);
 const results = [];
 const started = Date.now();
 await Promise.all(
   Array.from({ length: Math.min(BROWSERS, todo.length) }, async () => {
     const browser = await launch();
-    for (let person = todo.shift(); person; person = todo.shift()) {
-      const result = await walk(browser, person, person.id === people.find((item) => item.portal === person.portal).id).catch((error) => ({ person: person.id, pages: 0, presses: 0, faults: [{ kind: "walk stopped", text: error.stack, page: "", after: "", person: person.id, times: 1 }] }));
+    for (let unit = todo.shift(); unit; unit = todo.shift()) {
+      const { person } = unit;
+      const result = await walk(browser, unit, person.id === people.find((item) => item.portal === person.portal).id).catch((error) => ({ person: unit.paper?.id ?? person.id, pages: 0, presses: 0, faults: [{ kind: "walk stopped", text: error.stack, page: "", after: "", person: person.id, times: 1 }] }));
       results.push(result);
       console.log(`${result.faults.length ? "FAIL" : "PASS"} ${result.person}: ${result.pages} pages, ${result.presses} presses, ${result.faults.length} faults, ${Math.round((Date.now() - started) / 1000)}s`);
     }
@@ -543,5 +702,5 @@ for (const { kind, text, page, after, people: who } of merged.values()) {
 }
 if (SHOTS) writeFileSync(join(SHOTS, "walk.json"), JSON.stringify(results, null, 1));
 const total = (name) => results.reduce((sum, result) => sum + result[name], 0);
-console.log(`\n${results.length} people, ${total("pages")} pages, ${total("presses")} presses, ${merged.size} faults`);
+console.log(`\n${new Set(results.map((result) => result.person.split(" ")[0])).size} people and papers, ${total("pages")} pages, ${total("presses")} presses, ${merged.size} faults`);
 process.exit(merged.size ? 1 : 0);

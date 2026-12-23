@@ -812,6 +812,103 @@ jobs:
         run: npm run build
 
   # ---------------------------------------------------------------------------
+  # The demo, as every sample person, in a real browser: every page opened, every
+  # control pressed, and three whole assessments taken from the invitation to the
+  # PDF (frontend/scripts/demo-walk.mjs says what fails it). The parts together
+  # are the whole walk.
+  demo-walk:
+    name: Demo walk (part ${{ matrix.part }} of 8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+
+    steps:
+      - name: Did this area change
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        with:
+          predicate-quantifier: some
+          filters: |
+            area:
+              - 'frontend/**'
+              - 'docs/DEMO_COVERAGE.md'
+              - '.github/workflows/ci.yml'
+
+      # A required check must report, so the job always runs; an untouched
+      # area skips its steps instead of leaving the check absent.
+      - name: Run or short-circuit
+        env:
+          RUN_ALL: ${{ github.event_name == 'workflow_dispatch' || inputs.full == true }}
+          AREA_CHANGED: ${{ steps.changes.outputs.area }}
+        run: |
+          if [ "$RUN_ALL" = "true" ] || [ "$AREA_CHANGED" = "true" ]; then
+            echo "RUN=true" >> "$GITHUB_ENV"
+          else
+            echo "RUN=false" >> "$GITHUB_ENV"
+            echo "::notice::No change in this area; its checks are skipped."
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.RUN == 'true'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: env.RUN == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        if: env.RUN == 'true'
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install the browser
+        if: env.RUN == 'true'
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Build
+        if: env.RUN == 'true'
+        working-directory: frontend
+        # The same placeholders as the build of frontend-checks; nothing ships.
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: ci-placeholder-not-a-real-key
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ci-placeholder.firebaseapp.com
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: ci-placeholder
+          NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ci-placeholder.appspot.com
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
+          NEXT_PUBLIC_FIREBASE_APP_ID: "1:000000000000:web:0000000000000000000000"
+        run: npm run build
+
+      - name: Walk the demo
+        if: env.RUN == 'true'
+        working-directory: frontend
+        env:
+          SHARD: ${{ matrix.part }}/8
+          BROWSERS: "2"
+        # The policy sends every address to https, and this server has none.
+        run: |
+          sed -i 's/; upgrade-insecure-requests//g' .next/routes-manifest.json
+          npx next start -p 3941 > server.log 2>&1 &
+          curl --silent --fail --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://demo.localhost:3941/
+          node scripts/demo-walk.mjs http://demo.localhost:3941 walk
+
+      - name: Keep what the walk saw
+        if: failure() && env.RUN == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: demo-walk-${{ matrix.part }}
+          path: |
+            frontend/walk
+            frontend/server.log
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
   # STATIC GATES: typing, structure and vendor honesty (spec-doc6 §10.3, §11.3,
   # §12.4).
   #
@@ -1418,6 +1515,7 @@ jobs:
       - golden-journey
       - previous-release-journey
       - frontend-checks
+      - demo-walk
       - code-quality
       - security-scan
       - terraform
