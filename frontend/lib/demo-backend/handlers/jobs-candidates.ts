@@ -13,6 +13,7 @@ import { GRADES, PARAMETERS, type Application, type Candidate, type DemoState, t
 import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
 import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/types";
 import { hiringEvidence, projectsOf } from "../project-reading";
+import { liftedBy, projectEvidenceForSkills } from "../project-skills";
 import { file, refuse, reply, route } from "../router";
 import { photoOf } from "./candidate-profile";
 import { videoState } from "./candidate-misc";
@@ -175,7 +176,11 @@ const NOT_MATCHED =
 
 function matchOf(s: DemoState, app: Application, candidate: Candidate | undefined) {
   if (!isMatched(s, app)) return null;
-  return aiMatch(inputsFor(s, app).setup, candidate);
+  const { setup } = inputsFor(s, app);
+  const evidence = candidate ? projectEvidenceForSkills(projectsOf(candidate), setup.skills.must) : [];
+  const lifted = liftedBy(evidence);
+  const match = aiMatch(setup, candidate, lifted);
+  return { ...match, lifted: lifted.filter((skill) => !match.shown.includes(skill)), inProjects: [...new Set(evidence.map((item) => item.skill))] };
 }
 
 function rowOf(s: DemoState, job: Job, app: Application) {
@@ -228,11 +233,12 @@ function rowOf(s: DemoState, job: Job, app: Application) {
     evidence_tags: match
       ? [
           ...match.shown.map((text) => ({ text, polarity: "positive" as const })),
-          ...must.filter((skill) => !match.shown.includes(skill)).map((text) => ({ text, polarity: "negative" as const })),
+          ...match.lifted.map((text) => ({ text, polarity: "positive" as const, source: "project" as const })),
+          ...must.filter((skill) => !match.shown.includes(skill) && !match.lifted.includes(skill)).map((text) => ({ text, polarity: "negative" as const })),
         ].map((tag, index) => ({ ...tag, skill_group: listOf(tag.text), shown_in_row: index < 3 }))
       : [],
     provenance: match
-      ? ["Resume check against the job's Must-have skills.", ...(report ? ["The Tatva Assessment is complete, and its V-HINT Analysis is part of the ranking."] : [])]
+      ? ["Resume check against the job's Must-have skills.", ...(match.inProjects.length ? [`Projects: ${match.inProjects.join(", ").replace(/, ([^,]*)$/, " and $1")}, seen in the project files the candidate added.`] : []), ...(report ? ["The Tatva Assessment is complete, and its V-HINT Analysis is part of the ranking."] : [])]
       : ["AI Matching has not read this resume yet. Run AI Matching to check it."],
     ai_match_stale: false,
     validation_answers: [
